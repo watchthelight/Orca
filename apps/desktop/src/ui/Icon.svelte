@@ -1,25 +1,60 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/ui/Icon.svelte | author: watchthelight </wtl> -->
-<!-- The interface's line icons: one 20 pixel grid, one stroke weight, drawn in the text color. -->
+<!-- The interface's icons: one 20 pixel grid and one stroke weight, drawn in the text color.
+     The transport's shapes are filled, as they are on every player. -->
 <script lang="ts" module>
+  interface Shape {
+    /** Drawn as a line. */
+    line?: string;
+    /** Drawn as a filled area. */
+    area?: string;
+  }
+
   const shapes = {
-    plus: "M10 4.5v11M4.5 10h11",
-    "arrow-right": "M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5",
-    "arrow-left": "M15.5 10h-11M9 5.5 4.5 10 9 14.5",
-    "chevron-down": "M5.5 8 10 12.5 14.5 8",
-    check: "M4.5 10.5 8 14l7.5-8",
-    settings:
-      "M10 5.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8zM10 3.1v2.5M10 14.4v2.5M3.1 10h2.5M14.4 10h2.5M13.11 6.89l1.77-1.77M5.12 14.88l1.77-1.77M13.11 13.11l1.77 1.77M5.12 5.12l1.77 1.77",
-  } as const;
+    plus: { line: "M10 4.5v11M4.5 10h11" },
+    "arrow-right": { line: "M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5" },
+    "arrow-left": { line: "M15.5 10h-11M9 5.5 4.5 10 9 14.5" },
+    "chevron-down": { line: "M5.5 8 10 12.5 14.5 8" },
+    check: { line: "M4.5 10.5 8 14l7.5-8" },
+    x: { line: "M5.5 5.5l9 9M14.5 5.5l-9 9" },
+    settings: {
+      line: "M10 5.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8zM10 3.1v2.5M10 14.4v2.5M3.1 10h2.5M14.4 10h2.5M13.11 6.89l1.77-1.77M5.12 14.88l1.77-1.77M13.11 13.11l1.77 1.77M5.12 5.12l1.77 1.77",
+    },
+    search: { line: "M9 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12.3 12.3l3.7 3.7" },
+    link: {
+      line: "M8.6 11.4a3 3 0 0 0 4.2 0l2.2-2.2a3 3 0 0 0-4.2-4.2l-.9.9M11.4 8.6a3 3 0 0 0-4.2 0L5 10.8A3 3 0 0 0 9.2 15l.9-.9",
+    },
+    grip: { line: "M5 7h10M5 10h10M5 13h10" },
+    queue: { line: "M4 6h12M4 10h12M4 14h7" },
+    top: { line: "M5 4.5h10M10 16V8M6.5 11.5 10 8l3.5 3.5" },
+    bars: { line: "M6 9v6M10 5v10M14 10.5V15" },
+    play: { area: "M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z" },
+    pause: { area: "M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z" },
+    next: { area: "M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z", line: "M15 5v10" },
+    previous: { area: "M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 0 1 0-.84l7.2-4.8a.5.5 0 0 1 .78.42z", line: "M5 5v10" },
+    shuffle: {
+      line: "M3.5 6.5h2.2a4 4 0 0 1 3.4 1.9l1.8 3.2a4 4 0 0 0 3.4 1.9h2.2M14.5 4.5l2 2-2 2M14.5 11.5l2 2-2 2M3.5 13.5h2.2a4 4 0 0 0 2.4-.8M16.5 6.5h-2.2a4 4 0 0 0-2.4.8",
+    },
+    repeat: {
+      line: "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2",
+    },
+    "repeat-one": {
+      line: "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2M9.3 8.9l1-.7v3.8",
+    },
+    volume: { line: "M3.5 8v4h2.7l3.8 3.2V4.8L6.2 8zM13 7.3a3.6 3.6 0 0 1 0 5.4M15.2 5.3a6.4 6.4 0 0 1 0 9.4" },
+  } as const satisfies Record<string, Shape>;
 
   export type IconName = keyof typeof shapes;
 </script>
 
 <script lang="ts">
   let { name, size = 20 }: { name: IconName; size?: number } = $props();
+
+  const shape = $derived<Shape>(shapes[name]);
 </script>
 
 <svg class="icon" viewBox="0 0 20 20" width={size} height={size} aria-hidden="true">
-  <path d={shapes[name]} />
+  {#if shape.area !== undefined}<path class="icon__area" d={shape.area} />{/if}
+  {#if shape.line !== undefined}<path d={shape.line} />{/if}
 </svg>
 
 <style>
@@ -30,5 +65,10 @@
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  .icon__area {
+    fill: currentColor;
+    stroke: none;
   }
 </style>

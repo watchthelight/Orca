@@ -82,6 +82,8 @@
   --lift: rgb(255 255 255 / 0.24);
   --lift-hover: rgb(255 255 255 / 0.42);
   --panel: #fff8e4;
+  --panel-blur: none;
+  --shadow: rgb(73 55 45 / 0.18);
   --presence: #8b9679;
   /* The players' marks are drawn in one quiet color each, never in full brand color. */
   --spotify: #2f4a3a;
@@ -133,6 +135,11 @@
   --t-art: 250ms;
   --t-tone: 700ms;
 
+  /* The artwork environment: how far the artwork behind the screen is blurred, and what lies
+     under it while it fades in. Its brightness is set per artwork (lib/art.ts). */
+  --art-blur: 24px;
+  --art-ground: #171b1e;
+
   --bar-height: 40px;
 }
 
@@ -150,7 +157,10 @@
   --wash-strong: rgb(255 255 255 / 0.15);
   --lift: rgb(255 255 255 / 0.06);
   --lift-hover: rgb(255 255 255 / 0.12);
-  --panel: #262d31;
+  /* A raised surface over artwork: a dark tint at half strength over a 16 pixel blur. */
+  --panel: rgb(24 29 32 / 0.5);
+  --panel-blur: blur(16px);
+  --shadow: rgb(0 0 0 / 0.3);
   --presence: #b9c4a6;
   --spotify: #f7f2e9;
   --tidal: #f7f2e9;
