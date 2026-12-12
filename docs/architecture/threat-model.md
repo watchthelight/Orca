@@ -47,7 +47,7 @@ Orca has no server of its own, no accounts and no update channel.
 | An open invitation | A code gets a request in front of the host. A link lets its first user in. |
 | The listener's network address | It places a person roughly on a map. The other member and the relay learn it. |
 | What someone listens to, and when | Private. Only the other member is meant to see it. |
-| Catalog credentials | Today a development client id and secret from the environment. Later a listener's sign-in token. |
+| Catalog credentials | The listener's refresh token in the Windows Credential Manager once they sign in. In development also a client id and secret from the environment. |
 | The machine | Nothing that arrives from outside may run code, read files or reach past Orca's own commands. |
 | The program people download | A build that was tampered with defeats everything else. |
 
@@ -118,8 +118,8 @@ Join (the commands `pod_create` and `pod_join`, which bind it in
 | `dns.iroh.link`, TCP 443 | The same | The host publishes which relay its two endpoints sit on. A guest with a code asks where the doorbell's key sits. | A key, the relay it uses, the address of whoever publishes or asks |
 | The system's name servers | The same | Names of the hosts above and below | Those names |
 | `openapi.tidal.com`, `auth.tidal.com` | A search, a pasted track link, a track the other side added | TIDAL's catalog | The query or track id, and the address |
-| `api.spotify.com`, `accounts.spotify.com` | The same, once a Spotify developer app exists (#2) | Spotify's catalog | The same |
-| `login.tidal.com` | Sign-in, which no screen offers yet | | |
+| `api.spotify.com`, `accounts.spotify.com` | The same, once the listener is signed in to Spotify (#2). `accounts.spotify.com` also when a token is traded or renewed. | Spotify's catalog | The same |
+| `login.tidal.com`, `accounts.spotify.com` in the listener's browser | The listener presses Sign in in Settings | The service's own sign-in page. Orca opens it and does not load it itself. | What a browser visit tells them, and Orca's client id |
 | `resources.tidal.com`, `i.scdn.co` | A cover is shown | Cover pictures | Which cover, and the address |
 | The other member, UDP | During a Pod | The link itself | The public address, and the local ones offered for a direct path |
 
@@ -210,9 +210,11 @@ The pages can do only what the shell lets them.
   (docs/evidence/e2e, the runs with a 21st step).
 - Each window is granted its own commands and nothing else. The main window: the Pod commands,
   player presence, search, covers, quit, taking the invitation link that was opened outside
-  Orca, becoming the compact player and the full window again, and clearing the match files.
-  That last command removes two files with fixed names in Orca's own folder and takes no
-  argument, so it cannot be pointed at another file. The loading window: three commands of
+  Orca, becoming the compact player and the full window again, clearing the match files, and
+  four commands for sign-in. The clearing command removes two files with fixed names in Orca's
+  own folder and takes no argument, so it cannot be pointed at another file. The sign-in
+  commands take the name of a service and nothing else: the page cannot name an address to
+  open, and it never receives a token. The loading window: three commands of
   its own. No file access, no shell, no free network request. The pages have none
   of Tauri's own grants for a window's size, place or standing above others: the one command
   for the compact player makes the main window 360 by 160, keeps it above other windows or not,
@@ -407,9 +409,13 @@ making it easier, and about other users of a shared machine.
 
 ## Not built, so not covered
 
-- Sign-in to a music service. The token store exists and uses the Windows Credential Manager,
-  and the sign-in code has a listener on the loopback address that takes one answer and closes.
-  No screen starts a sign-in, so that listener never opens and no token is ever stored.
+- A finished sign-in to a music service. Settings starts one since 2026-12-12: the shell opens
+  the service's sign-in page in the listener's browser and listens on the loopback address
+  (port 43117 for Spotify, 43118 for TIDAL) for one answer with this sign-in's `state` value,
+  for three minutes at most or until the listener cancels. On a real window the listener was
+  seen to open and to be gone after a cancel. What has not happened yet is a sign-in that came
+  back, so the trade of the code for tokens and the entry in the Windows Credential Manager
+  are covered by the tests in `crates/catalog` only.
 - The https invitation page (#6).
 - A setting for relays, for relay-only links, and a notice when a relay was ignored.
 

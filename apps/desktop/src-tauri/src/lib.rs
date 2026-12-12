@@ -18,6 +18,7 @@
 //! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
 //! in a browser or a chat reaches the window ([`opened_link`]).
 
+pub mod accounts;
 mod compact;
 pub mod cover;
 pub mod players;
@@ -36,6 +37,7 @@ use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
+use accounts::Accounts;
 use compact::Compact;
 use orca_protocol::invite::{Invitation, MAX_LINK_CHARS};
 use pod::Pods;
@@ -265,6 +267,36 @@ fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
     }
     let folder = pod::cache_folder(&app).ok_or("Orca's data folder cannot be opened")?;
     pod::forget_matches(&folder).map_err(|error| error.to_string())
+}
+
+/// How the sign-in to each music service stands.
+#[tauri::command]
+fn accounts(accounts: State<'_, Accounts>) -> Vec<accounts::Account> {
+    accounts.list()
+}
+
+/// Opens a service's sign-in page in the browser and waits for it, three minutes at most.
+#[tauri::command]
+async fn account_sign_in(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+) -> Result<(), accounts::SignInFailure> {
+    accounts.sign_in(player).await
+}
+
+/// Ends the wait of a sign-in that was started.
+#[tauri::command]
+fn account_cancel(accounts: State<'_, Accounts>) {
+    accounts.cancel();
+}
+
+/// Forgets the listener at a service.
+#[tauri::command]
+async fn account_sign_out(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+) -> Result<(), String> {
+    accounts.sign_out(player).await
 }
 
 /// The named sets of sync values and their ranges.
@@ -725,6 +757,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(opened)
         .manage(Seen::default())
         .manage(CloseAsked::default())
+        .manage(Accounts::open(pod::dev_sim()))
         .manage(Compact::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
@@ -750,7 +783,11 @@ pub fn run(launched: Instant) -> ExitCode {
             sync_presets,
             take_invitation,
             compact_player,
-            clear_matches
+            clear_matches,
+            accounts,
+            account_sign_in,
+            account_cancel,
+            account_sign_out
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();

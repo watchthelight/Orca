@@ -139,6 +139,16 @@
       onname={nothing}
       onselect={(player) => (selected = player)}
       onopen={nothing}
+      desk={{
+        list: () =>
+          Promise.resolve([
+            { player: "spotify", available: true, signedIn: true, waiting: false },
+            { player: "tidal", available: true, signedIn: false, waiting: false },
+          ]),
+        signIn: () => Promise.resolve(),
+        cancel: () => Promise.resolve(),
+        signOut: () => Promise.resolve(),
+      }}
       onclear={() => Promise.resolve(2)}
       onback={() => (screen = "home")}
     />

@@ -30,9 +30,17 @@ const COMMANDS: &[&str] = &[
     "take_invitation",
     "compact_player",
     "clear_matches",
+    "accounts",
+    "account_sign_in",
+    "account_cancel",
+    "account_sign_out",
 ];
 
 fn main() {
+    // The client ids of Orca's apps at the two services are built in when the build has them
+    // (src/accounts.rs). They are not secrets.
+    println!("cargo:rerun-if-env-changed=ORCA_SPOTIFY_CLIENT_ID");
+    println!("cargo:rerun-if-env-changed=ORCA_TIDAL_CLIENT_ID");
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
     tauri_build::try_build(attributes).expect("the Tauri build step failed");

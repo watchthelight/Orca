@@ -51,11 +51,11 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | # | What | Issue |
 | --- | --- | --- |
 | 1 | Decide on the terms risk of connecting Spotify and TIDAL. Both providers' developer terms have clauses against combining services. | #1 |
-| 2 | Register a Spotify developer app (Premium owner, loopback redirect URI) and pass on the client id. | #2 |
-| 3 | Add a redirect URI to the TIDAL developer app "Orca". | #3 |
+| 2 | The Spotify developer app exists since 2026-12-12 and Spotify knows its client id. Still to confirm on the dashboard: the redirect address `http://127.0.0.1:43117/callback`, and each listening account on the app's user list. Then sign in once in Settings. | #2 |
+| 3 | The TIDAL app has the redirect address `http://127.0.0.1:43118/callback` since 2026-12-12, by the owner's word. Sign in once in Settings to show it works. | #3 |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
 | 5 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
-| 6 | Code signing: builds are unsigned until a certificate exists. | #7 |
+| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12 and the identity check is in progress there. No certificate profile exists, so builds stay unsigned until it does. | #7 |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
@@ -112,6 +112,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tray icon. A click opens the window. The menu says host or guest and how the Pod stands, and offers play or pause, resync, leaving or ending the Pod, and quitting. Closing the window during a Pod hides it. Quitting in a Pod asks first, and so does ending a Pod with somebody else in it | done. The menus were read as Windows holds them and used in a simulated Pod. Not used with the real players | apps/desktop/src-tauri/src/tray.rs, docs/evidence/e2e/README.md ("The tray icons") |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Compact player: the Pod in a window of 360 by 160, with the cover, title and artists, previous, play or pause and next, the other person and one line on how the Pod stands. Optional always on top. A join request is answered there | done. Looked at on a real window at 100 and 150 percent with the laboratory's drawn covers, and used in a simulated Pod. Not used with the real players | apps/desktop/src/pod/Compact.svelte, apps/desktop/src-tauri/src/compact.rs, docs/evidence/e2e/README.md ("The compact player") |
+| Sign-in to Spotify and TIDAL in Settings | built. Passed simulation: the flow's tests in `crates/catalog`. On a real window a Spotify sign-in was started, waited, refused a second one and was cancelled, and its port closed. A finished sign-in: Not tested |
 | Clearing the track matches Orca keeps | done, in the settings. The file removal has a test, and a real window's shell answered the command once with nothing to remove. Not run with match files of a real Pod in place | `forget_matches` in `apps/desktop/src-tauri/src/pod.rs` |
 | A notice when the window hides to the tray | done as a question, asked once. The first close of a window during a Pod leaves the window open and says that the Pod goes on and Orca stays in the tray. A listener who has answered is not asked again. Passed simulation as step 11 of the end-to-end script. The later run, where the window closes without the question, was not run | docs/evidence/e2e/dev-sim-close-question.json |
 | Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
@@ -161,8 +162,10 @@ and comes back, and the question before quitting.
 1. The design correction on the real window: the audit's open problems, the states it did not
    reach, and the comparison of two compositions if the owner still wants it
    (docs/design/visual-audit.md).
-2. Sign-in to the listener's own service in the app, so that a build without development
-   credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
+2. Sign-in to the listener's own service is in Settings since 2026-12-12. Nobody has signed in
+   yet: that takes the owner at his browser (items 2 and 3 of his list). After the first
+   sign-in: a search on the sign-in token, and the release build given the two client ids
+   (repository variables `ORCA_SPOTIFY_CLIENT_ID` and `ORCA_TIDAL_CLIENT_ID`).
 3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
 4. A Pod between two machines on two networks, and the two same-service pairings.
@@ -175,10 +178,9 @@ and comes back, and the question before quitting.
 
 Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 
-- No Spotify developer app, so no Spotify catalog (#2). A Spotify listener searches the TIDAL
-  catalog and has to paste a Spotify link for every track by hand. The end-to-end runs did that.
-- No redirect URI on the TIDAL app, so no sign-in for a build without development credentials
-  (#3). Such a build has no catalog at all and cannot add a track.
+- No listener has signed in yet (#2, #3). Until one has, a Spotify listener searches the TIDAL
+  catalog on development credentials and pastes a Spotify link for every track by hand, as the
+  end-to-end runs did, and a build without development credentials has no catalog at all.
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
 - A Pod between two homes needs a second machine (item 10 above).
@@ -214,7 +216,7 @@ seek time and pairing rows come from the files in docs/evidence/e2e.
 | Seek, read back | Passed live: exact. A seek sent less than 1 s after another was lost in 3 of about 20 tries. | Passed live: lands 8 to 24 ms past the target. A seek to 0 is sent as 1 ms. |
 | Time a seek takes while playing | 113 to 240 ms over 24 seeks, by the second of the two reports Spotify makes (`scripts/probes/seek-lag-probe.ps1`) | 19 to 43 ms over 8 seeks |
 | Window focus back after a link is opened | Passed live from a command line (more than 20 loads) | Partially supported: failed about 1 time in 4 from a command line. From inside the app: Not tested |
-| Catalog search and ISRC lookup | Not tested (no developer app) | Passed live with client credentials (`cargo test -p orca-catalog -- --ignored`); sign-in flow Not tested |
+| Catalog search and ISRC lookup | Not tested (the app's client id is known to Spotify, `scripts/probes/client-id-known.sh`; nobody has signed in) | Passed live with client credentials (`cargo test -p orca-catalog -- --ignored`); sign-in flow Not tested |
 | Player's own queue | Not tested | Unsupported through permitted interfaces |
 | Local volume | Passed live | Passed live |
 | A whole Pod as host, the other service as guest | Passed live (one machine, TIDAL in preview mode) | Passed live (one machine, TIDAL in preview mode) |

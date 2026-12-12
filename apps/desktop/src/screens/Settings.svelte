@@ -3,6 +3,7 @@
      sees and the music player, and what it can report about itself. A setting appears here
      when it works. -->
 <script lang="ts">
+  import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits } from "../lib/profile";
@@ -23,6 +24,7 @@
     onname,
     onselect,
     onopen,
+    desk,
     onclear,
     onback,
   }: {
@@ -38,10 +40,65 @@
     onname: (name: string) => void;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
+    /** The sign-in to the music services. */
+    desk: AccountDesk;
     /** Removes the kept track matches. Resolves with how many files that was. */
     onclear: () => Promise<number>;
     onback: () => void;
   } = $props();
+
+  let accounts = $state<Account[] | null>(null);
+  /** What the last sign-in or sign-out came to, when it failed. */
+  let accountNotice = $state<string | null>(null);
+
+  async function readAccounts(): Promise<void> {
+    try {
+      accounts = await desk.list();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      accountNotice = words.accountsUnreadable(reason);
+    }
+  }
+
+  $effect(() => {
+    void readAccounts();
+  });
+
+  async function signIn(player: Player): Promise<void> {
+    accountNotice = null;
+    accounts = (accounts ?? []).map((account) =>
+      account.player === player ? { ...account, waiting: true } : account,
+    );
+    try {
+      await desk.signIn(player);
+    } catch (error) {
+      const failure = signInFailure(error);
+      if (failure.kind === "busy") accountNotice = words.signInBusy;
+      else if (failure.kind === "unavailable") {
+        accountNotice = words.noSignInWhy(playerWords.names[player]);
+      } else if (failure.kind === "failed") {
+        accountNotice = words.signInFailed(playerWords.names[player], failure.detail);
+      }
+    }
+    await readAccounts();
+  }
+
+  async function signOut(player: Player): Promise<void> {
+    accountNotice = null;
+    try {
+      await desk.signOut(player);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      accountNotice = words.signOutFailed(playerWords.names[player], reason);
+    }
+    await readAccounts();
+  }
+
+  function accountState(account: Account): string {
+    if (!account.available) return words.noSignIn;
+    if (account.waiting) return words.waitingForBrowser;
+    return account.signedIn ? words.signedIn : words.notSignedIn;
+  }
 
   let clearing = $state(false);
   /** What the last clearing came to, in words. */
@@ -126,6 +183,69 @@
       </div>
       {#if notice !== null}
         <p class="settings__notice" role="status">{notice}</p>
+      {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-accounts">
+      <h2 id="settings-accounts" class="settings__label">{words.accounts}</h2>
+      <p class="settings__line">{words.accountsLine}</p>
+      {#if accounts !== null}
+        <div class="settings__rows">
+          {#each accounts as account (account.player)}
+            {@const service = playerWords.names[account.player]}
+            <div class="settings__row settings__account">
+              <ProviderMark player={account.player} size={22} />
+              <span class="settings__service">{service}</span>
+              <span class="settings__state">{accountState(account)}</span>
+              {#if !account.available}
+                <button
+                  class="button button--line corner"
+                  type="button"
+                  disabled
+                  title={words.noSignInWhy(service)}
+                >
+                  {words.signIn}
+                </button>
+              {:else if account.waiting}
+                <button
+                  class="button button--line corner"
+                  type="button"
+                  onclick={() => void desk.cancel()}
+                >
+                  {words.cancelSignIn}
+                </button>
+              {:else if account.signedIn}
+                <button
+                  class="button button--line corner"
+                  type="button"
+                  onclick={() => void signOut(account.player)}
+                >
+                  {words.signOut}
+                </button>
+              {:else}
+                <button
+                  class="button button--line corner"
+                  type="button"
+                  onclick={() => void signIn(account.player)}
+                >
+                  {words.signIn}
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+      {#if accountNotice !== null}
+        <p class="settings__notice" role="status">{accountNotice}</p>
+      {:else if accounts?.some((account) => !account.available)}
+        <p class="settings__notice">
+          {words.noSignInWhy(
+            accounts
+              .filter((account) => !account.available)
+              .map((account) => playerWords.names[account.player])
+              .join(" and "),
+          )}
+        </p>
       {/if}
     </section>
 
@@ -289,6 +409,21 @@
 
   .settings__line {
     max-width: 52ch;
+    color: var(--fg-soft);
+  }
+
+  .settings__account {
+    gap: var(--s3);
+    padding-left: var(--s2);
+  }
+
+  .settings__service {
+    font: var(--text-strong);
+  }
+
+  .settings__state {
+    margin-left: auto;
+    font: var(--text-meta);
     color: var(--fg-soft);
   }
 
