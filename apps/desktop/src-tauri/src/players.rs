@@ -38,7 +38,7 @@ impl Player {
     /// each was read on the development machine on 2026-12-11 (Spotify 1.3.13 from the win32
     /// installer, TIDAL 2.48.0). The second Spotify form is the documented name of the Microsoft
     /// Store package and has not been seen there.
-    fn owns_session(self, id: &str) -> bool {
+    pub(crate) fn owns_session(self, id: &str) -> bool {
         match self {
             Self::Spotify => id == "Spotify.exe" || id.starts_with("SpotifyAB.SpotifyMusic_"),
             Self::Tidal => id == "com.squirrel.TIDAL.TIDAL",

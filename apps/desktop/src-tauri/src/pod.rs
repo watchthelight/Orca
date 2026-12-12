@@ -1,0 +1,535 @@
+// <wtl> project: orca | file: apps/desktop/src-tauri/src/pod.rs | author: watchthelight </wtl>
+//! The Pod this window is in: starting it, passing the page's requests on, and telling the page
+//! what it shows.
+//!
+//! Every decision about a Pod is the engine's (`orca-engine`). This module puts one side
+//! together from the player the person chose, the catalog this build can reach and a
+//! connection, keeps the handle, and sends the page each new view.
+//!
+//! Which catalog there is: `orca-catalog` reads development credentials from the environment
+//! (`ORCA_TIDAL_CLIENT_ID` and so on). Without them a side has no catalog. It can still play a
+//! track that carries an id of its own service, and the listener can name a track by pasting
+//! its link.
+
+use std::{
+    hash::{BuildHasher, Hasher},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use orca_catalog::{
+    Artwork, Catalog, CatalogError, Resolver, SimCatalog, SpotifyCatalog, TidalCatalog,
+    parse_track_link,
+};
+use orca_engine::{
+    CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
+};
+use orca_players::{Player as MediaPlayer, SimConfig, SimPlayer, WinMediaPlayer};
+use orca_protocol::{
+    Avatar, Permissions, Profile, ProviderKind, ProviderRef, Track, Validate, invite::Invitation,
+};
+use orca_sync::{LIMITS, Limits, Tuning};
+use orca_transport::{Config, GuestEndpoint, PodListener};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::{sync::Mutex, task::JoinHandle, time::timeout};
+
+use crate::players::Player;
+
+/// Event that carries a [`PodView`] to the page whenever the Pod changes.
+pub const VIEW: &str = "pod-view";
+/// Event that carries a [`Telemetry`] to the page about once a second.
+pub const TELEMETRY: &str = "pod-telemetry";
+
+/// How long the host's endpoint is given to become reachable from outside before the first
+/// invitation is made. An invitation made earlier works inside the local network only.
+const REACHABLE: Duration = Duration::from_secs(4);
+/// How long a Pod is given to say goodbye when the page closes it.
+const GOODBYE: Duration = Duration::from_secs(4);
+/// The most search results that are handed to the page.
+const HITS: usize = 24;
+/// The longest search text that is passed on.
+const MAX_QUERY_CHARS: usize = 120;
+
+/// The time each kind of player takes from play to sound, in milliseconds, until a Pod has
+/// measured it. From the G0 probes (docs/architecture/synchronization.md).
+const fn start_delay_guess(provider: ProviderKind) -> Option<i32> {
+    match provider {
+        ProviderKind::Spotify => Some(40),
+        ProviderKind::Tidal => Some(300),
+        _ => None,
+    }
+}
+
+/// Why a Pod could not be created or joined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StartFailure {
+    /// This window is in a Pod already.
+    Busy,
+    /// The text is neither a Pod code nor an invitation link.
+    Invitation,
+    /// The display name is empty or too long.
+    Name,
+    /// The player could not be watched.
+    Player {
+        /// What the player's adapter said.
+        detail: String,
+    },
+    /// No connection could be opened on this machine.
+    Network {
+        /// What the transport said.
+        detail: String,
+    },
+}
+
+/// Why a search or a pasted link gave nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FindFailure {
+    /// This window is in no Pod.
+    NoPod,
+    /// This build can reach no catalog.
+    NoCatalog,
+    /// The text is not a track link of Spotify or TIDAL.
+    NotALink,
+    /// The service has no track with this id.
+    NoSuchTrack,
+    /// The catalog did not answer.
+    Failed {
+        /// What the catalog said.
+        detail: String,
+    },
+}
+
+impl From<CatalogError> for FindFailure {
+    fn from(error: CatalogError) -> Self {
+        match error {
+            CatalogError::NotReady => Self::NoCatalog,
+            other => Self::Failed { detail: other.to_string() },
+        }
+    }
+}
+
+/// A track a search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Hit {
+    /// The track, ready to be put into the queue.
+    pub track: Track,
+    /// The address of its cover on the service's image host.
+    pub artwork: Option<String>,
+}
+
+/// What a pasted link names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Linked {
+    /// The service and the track's id there.
+    pub link: ProviderRef,
+    /// The track, when a catalog this build can reach knows it.
+    pub found: Option<Hit>,
+}
+
+/// The named sets of sync values and the range each value may take, for the Sync panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Presets {
+    /// The default.
+    pub balanced: Tuning,
+    /// Corrects sooner and more often.
+    pub precision: Tuning,
+    /// Corrects late and seldom.
+    pub smooth: Tuning,
+    /// What the engine holds every value to.
+    pub limits: Limits,
+}
+
+impl Presets {
+    /// The values `orca-sync` defines.
+    pub const fn get() -> Self {
+        Self {
+            balanced: Tuning::BALANCED,
+            precision: Tuning::PRECISION,
+            smooth: Tuning::SMOOTH,
+            limits: LIMITS,
+        }
+    }
+}
+
+/// What this side can look things up in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Reach {
+    /// The service of this side's player.
+    pub provider: ProviderKind,
+    /// The service whose catalog a search asks. `None` when there is none to ask.
+    pub search: Option<ProviderKind>,
+    /// Whether tracks the other side adds are looked up for this side's player.
+    pub lookup: bool,
+}
+
+#[derive(Debug)]
+struct Running {
+    pod: Pod,
+    provider: ProviderKind,
+    resolver: Arc<Resolver>,
+    search: Option<Arc<dyn Catalog>>,
+    others: Vec<Arc<dyn Catalog>>,
+    pumps: [JoinHandle<()>; 2],
+}
+
+impl Running {
+    fn over(&self) -> bool {
+        self.pod.view().borrow().state.over.is_some()
+    }
+
+    fn reach(&self) -> Reach {
+        Reach {
+            provider: self.provider,
+            search: self.search.as_ref().map(|catalog| catalog.provider()),
+            lookup: self.search.as_ref().is_some_and(|c| c.provider() == self.provider),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        for pump in &self.pumps {
+            pump.abort();
+        }
+    }
+}
+
+/// The Pod of this window, if it is in one.
+#[derive(Debug, Default)]
+pub struct Pods {
+    slot: Mutex<Option<Running>>,
+    /// A Pod is running. Read by the window's close handler, which cannot wait for the lock.
+    live: Arc<AtomicBool>,
+    covers: std::sync::OnceLock<Option<Artwork>>,
+}
+
+impl Pods {
+    /// Whether this window is in a Pod that has not ended.
+    pub fn live(&self) -> bool {
+        self.live.load(Ordering::Relaxed)
+    }
+
+    /// Creates a Pod, or joins the one `invitation` names.
+    pub async fn start(
+        &self,
+        app: &AppHandle,
+        player: Player,
+        name: String,
+        hue: u16,
+        invitation: Option<String>,
+    ) -> Result<(), StartFailure> {
+        let mut slot = self.slot.lock().await;
+        if slot.as_ref().is_some_and(|running| !running.over()) {
+            return Err(StartFailure::Busy);
+        }
+        *slot = None;
+        let invitation = match invitation {
+            Some(text) => {
+                Some(Invitation::parse(text.trim()).map_err(|_| StartFailure::Invitation)?)
+            }
+            None => None,
+        };
+        let name = name.trim().to_owned();
+        let avatar = Avatar { hue: hue % 360 };
+        let player = media_player(player).await?;
+        let provider = player.provider();
+        Profile { name: name.clone(), avatar, provider, caps: Vec::new() }
+            .validate()
+            .map_err(|_| StartFailure::Name)?;
+        let shelf = Shelf::of(provider, cache_folder(app).as_deref());
+        let tuning = Tuning::default();
+        let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
+        let network = |error: orca_transport::TransportError| StartFailure::Network {
+            detail: error.to_string(),
+        };
+        let config = Config::default();
+        let started = match invitation {
+            None => {
+                let listener = PodListener::bind(&config).await.map_err(network)?;
+                listener.ready(REACHABLE).await;
+                Pod::host(HostSetup {
+                    name,
+                    avatar,
+                    player,
+                    resolver: Arc::clone(&shelf.resolver),
+                    entrance: Arc::new(listener),
+                    tuning,
+                    start_delay_guess_ms: guess,
+                    seed: std::collections::hash_map::RandomState::new().build_hasher().finish(),
+                    code_lifetime: CODE_LIFETIME,
+                    confirm_everyone: false,
+                    permissions: Permissions::default(),
+                })
+            }
+            Some(invitation) => {
+                let endpoint = GuestEndpoint::bind(&config).await.map_err(network)?;
+                Pod::join(
+                    GuestSetup {
+                        name,
+                        avatar,
+                        app: format!("Orca {}", env!("CARGO_PKG_VERSION")),
+                        player,
+                        resolver: Arc::clone(&shelf.resolver),
+                        dialer: Arc::new(endpoint),
+                        tuning,
+                        start_delay_guess_ms: guess,
+                    },
+                    invitation,
+                )
+            }
+        };
+        let pod = started.map_err(|error| match error {
+            StartError::Profile(_) => StartFailure::Name,
+            other @ StartError::WrongService { .. } => {
+                StartFailure::Player { detail: other.to_string() }
+            }
+        })?;
+        self.live.store(true, Ordering::Relaxed);
+        let pumps = [
+            tokio::spawn(pump_view(app.clone(), pod.view(), Arc::clone(&self.live))),
+            tokio::spawn(pump_telemetry(app.clone(), pod.telemetry())),
+        ];
+        *slot = Some(Running {
+            pod,
+            provider,
+            resolver: shelf.resolver,
+            search: shelf.search,
+            others: shelf.others,
+            pumps,
+        });
+        Ok(())
+    }
+
+    /// Passes a request of the page to the Pod.
+    pub async fn command(&self, command: Command) -> Result<(), Refusal> {
+        let pod = self.slot.lock().await.as_ref().map(|running| running.pod.clone());
+        match pod {
+            Some(pod) => pod.command(command).await,
+            None => Err(Refusal::Over),
+        }
+    }
+
+    /// The Pod as it stands, for a page that has just loaded.
+    pub async fn view(&self) -> Option<PodView> {
+        self.slot.lock().await.as_ref().map(|running| running.pod.view().borrow().clone())
+    }
+
+    /// The inspector's numbers as last read.
+    pub async fn telemetry(&self) -> Option<Telemetry> {
+        self.slot.lock().await.as_ref().map(|running| running.pod.telemetry().borrow().clone())
+    }
+
+    /// What this side can look things up in.
+    pub async fn reach(&self) -> Option<Reach> {
+        self.slot.lock().await.as_ref().map(Running::reach)
+    }
+
+    /// Leaves or ends the Pod, waits a moment for the goodbye to go out, and forgets it.
+    pub async fn close(&self) {
+        let running = self.slot.lock().await.take();
+        self.live.store(false, Ordering::Relaxed);
+        let Some(running) = running else { return };
+        if !running.over() {
+            let goodbye = async {
+                let _ = running.pod.command(Command::Leave).await;
+                running.pod.ended().await;
+            };
+            let _ = timeout(GOODBYE, goodbye).await;
+        }
+    }
+
+    /// Tracks for a search text, best first.
+    pub async fn search(&self, query: &str) -> Result<Vec<Hit>, FindFailure> {
+        let catalog = {
+            let slot = self.slot.lock().await;
+            let running = slot.as_ref().ok_or(FindFailure::NoPod)?;
+            running.search.clone().ok_or(FindFailure::NoCatalog)?
+        };
+        let query: String = query.trim().chars().take(MAX_QUERY_CHARS).collect();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = catalog.search(&query, HITS).await?;
+        Ok(found
+            .into_iter()
+            .map(|entry| Hit { track: entry.track, artwork: entry.artwork })
+            .collect())
+    }
+
+    /// What a pasted track link names.
+    pub async fn link(&self, text: &str) -> Result<Linked, FindFailure> {
+        let link = parse_track_link(text.trim()).ok_or(FindFailure::NotALink)?;
+        let (resolver, others) = {
+            let slot = self.slot.lock().await;
+            let running = slot.as_ref().ok_or(FindFailure::NoPod)?;
+            (Arc::clone(&running.resolver), running.others.clone())
+        };
+        let entry = if link.provider == resolver.provider() {
+            match resolver.entry(&link.id).await {
+                Ok(Some(entry)) => Some(entry),
+                Ok(None) => return Err(FindFailure::NoSuchTrack),
+                Err(CatalogError::NotReady) => None,
+                Err(other) => return Err(other.into()),
+            }
+        } else {
+            match others.iter().find(|catalog| catalog.provider() == link.provider) {
+                Some(catalog) => match catalog.by_id(&link.id).await? {
+                    Some(entry) => Some(entry),
+                    None => return Err(FindFailure::NoSuchTrack),
+                },
+                None => None,
+            }
+        };
+        let found = entry.map(|entry| Hit { track: entry.track, artwork: entry.artwork });
+        Ok(Linked { link, found })
+    }
+
+    /// The bytes of a cover from a service's image host.
+    pub async fn cover(&self, address: &str) -> Result<Vec<u8>, String> {
+        let covers = self.covers.get_or_init(|| Artwork::new().ok());
+        let Some(covers) = covers else { return Err("no HTTP client".into()) };
+        covers.fetch(address).await.map_err(|error| error.to_string())
+    }
+}
+
+/// The catalogs one side works with.
+struct Shelf {
+    /// Finds this side's version of a track.
+    resolver: Arc<Resolver>,
+    /// What a search asks: this side's own catalog, or else another one that can be reached.
+    search: Option<Arc<dyn Catalog>>,
+    /// Catalogs of other services, for reading a pasted link of theirs.
+    others: Vec<Arc<dyn Catalog>>,
+}
+
+impl Shelf {
+    fn of(provider: ProviderKind, cache: Option<&Path>) -> Self {
+        if provider == ProviderKind::Simulated {
+            let catalog: Arc<dyn Catalog> = Arc::new(sim_catalog());
+            let resolver = Arc::new(Resolver::new(Arc::clone(&catalog)));
+            return Self { resolver, search: Some(catalog), others: Vec::new() };
+        }
+        let mut reachable: Vec<Arc<dyn Catalog>> = Vec::new();
+        if let Some(tidal) = TidalCatalog::from_env() {
+            reachable.push(Arc::new(tidal));
+        }
+        if let Some(spotify) = SpotifyCatalog::from_env() {
+            reachable.push(Arc::new(spotify));
+        }
+        let own = reachable.iter().find(|catalog| catalog.provider() == provider).cloned();
+        let others: Vec<_> =
+            reachable.iter().filter(|catalog| catalog.provider() != provider).cloned().collect();
+        let resolver = match &own {
+            Some(catalog) => Resolver::new(Arc::clone(catalog)),
+            None => Resolver::offline(provider),
+        };
+        let resolver = match (cache, provider) {
+            (Some(folder), ProviderKind::Spotify) => {
+                resolver.with_cache_file(folder.join("matches-spotify.json"))
+            }
+            (Some(folder), ProviderKind::Tidal) => {
+                resolver.with_cache_file(folder.join("matches-tidal.json"))
+            }
+            _ => resolver,
+        };
+        let search = own.or_else(|| others.first().cloned());
+        Self { resolver: Arc::new(resolver), search, others }
+    }
+}
+
+/// Where verified matches are kept between runs. `None` when the folder cannot be had.
+fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
+    let folder = app.path().app_local_data_dir().ok()?;
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
+}
+
+async fn media_player(player: Player) -> Result<Arc<dyn MediaPlayer>, StartFailure> {
+    if dev_sim() {
+        return Ok(Arc::new(SimPlayer::new(SimConfig::default())));
+    }
+    let provider = match player {
+        Player::Spotify => ProviderKind::Spotify,
+        Player::Tidal => ProviderKind::Tidal,
+    };
+    match WinMediaPlayer::start(provider).await {
+        Ok(player) => Ok(Arc::new(player)),
+        Err(error) => Err(StartFailure::Player { detail: error.to_string() }),
+    }
+}
+
+/// The start delay of the simulated player, which is known exactly.
+fn sim_delay(player: &Arc<dyn MediaPlayer>) -> Option<i32> {
+    (player.provider() == ProviderKind::Simulated)
+        .then(|| i32::try_from(SimConfig::default().start_latency.as_millis()).ok())
+        .flatten()
+}
+
+/// `ORCA_DEV_PLAYER=sim` puts a simulated player and a made-up catalog in place of the real
+/// ones, to look at the Pod screens without a sound. Debug builds only: a release build never
+/// reads it. The interface names the player as what it is.
+#[cfg(debug_assertions)]
+fn dev_sim() -> bool {
+    std::env::var("ORCA_DEV_PLAYER").is_ok_and(|value| value == "sim")
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_sim() -> bool {
+    false
+}
+
+/// The made-up catalog of the simulated player. The titles are invented.
+fn sim_catalog() -> SimCatalog {
+    SimCatalog::builder(ProviderKind::Simulated)
+        .entry("sim-1", "A distant horizon", &["Northern Lights"], 258_000, Some("ZZORC2600001"))
+        .entry("sim-2", "Blue hour", &["Stillwater"], 222_000, Some("ZZORC2600002"))
+        .entry("sim-3", "Weightless", &["Halcyon"], 246_000, Some("ZZORC2600003"))
+        .entry("sim-4", "Night drive", &["Afterglow"], 318_000, Some("ZZORC2600004"))
+        .entry("sim-5", "Low tide", &["Stillwater"], 185_000, Some("ZZORC2600005"))
+        .entry("sim-6", "Paper lanterns", &["Halcyon"], 168_000, Some("ZZORC2600006"))
+        .build()
+}
+
+fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+    if let Err(error) = app.emit(event, payload) {
+        eprintln!("orca: could not send {event}: {error}");
+    }
+}
+
+async fn pump_view(
+    app: AppHandle,
+    mut view: tokio::sync::watch::Receiver<PodView>,
+    live: Arc<AtomicBool>,
+) {
+    loop {
+        let now = view.borrow_and_update().clone();
+        if now.state.over.is_some() {
+            live.store(false, Ordering::Relaxed);
+        }
+        tell(&app, VIEW, now);
+        if view.changed().await.is_err() {
+            break;
+        }
+    }
+    // The engine has ended. What it published last is what the page keeps showing.
+    live.store(false, Ordering::Relaxed);
+    let last = view.borrow().clone();
+    tell(&app, VIEW, last);
+}
+
+async fn pump_telemetry(app: AppHandle, mut telemetry: tokio::sync::watch::Receiver<Telemetry>) {
+    loop {
+        let now = telemetry.borrow_and_update().clone();
+        tell(&app, TELEMETRY, now);
+        if telemetry.changed().await.is_err() {
+            break;
+        }
+    }
+}

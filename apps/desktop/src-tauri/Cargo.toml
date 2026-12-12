@@ -20,11 +20,19 @@ path = "src/main.rs"
 tauri-build.workspace = true
 
 [dependencies]
+orca-catalog.workspace = true
+orca-engine.workspace = true
+orca-players.workspace = true
 orca-protocol.workspace = true
+orca-sync.workspace = true
+orca-transport.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
-windows.workspace = true
+# The tray icon keeps a Pod within reach while the window is closed.
+tauri = { workspace = true, features = ["tray-icon"] }
+tokio.workspace = true
+# Storage_Streams reads the cover a player hands to the system media controls.
+windows = { workspace = true, features = ["Storage_Streams"] }
 
 [lints]
 workspace = true

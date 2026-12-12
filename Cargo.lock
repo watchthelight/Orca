@@ -3628,11 +3628,17 @@ dependencies = [
 name = "orca-desktop"
 version = "0.0.0"
 dependencies = [
+ "orca-catalog",
+ "orca-engine",
+ "orca-players",
  "orca-protocol",
+ "orca-sync",
+ "orca-transport",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
  "windows",
 ]
 

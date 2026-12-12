@@ -14,6 +14,19 @@ const COMMANDS: &[&str] = &[
     "app_info",
     "player_status",
     "open_player",
+    "pod_create",
+    "pod_join",
+    "pod_command",
+    "pod_view",
+    "pod_telemetry",
+    "pod_reach",
+    "pod_close",
+    "track_search",
+    "track_link",
+    "cover",
+    "player_cover",
+    "quit_orca",
+    "sync_presets",
 ];
 
 fn main() {

@@ -5,8 +5,14 @@
 //! drawn itself the `main` window is created hidden, and it is shown when every stage in
 //! [`startup`] has completed. Which window may call which command is set in `capabilities/`,
 //! and `build.rs` makes that binding.
+//!
+//! A Pod belongs to the shell, not to the page ([`pod`]). While the window is in one, closing
+//! the window hides it and the Pod goes on. The tray icon brings the window back, and quitting
+//! from there is asked about first.
 
+pub mod cover;
 pub mod players;
+pub mod pod;
 pub mod startup;
 
 use std::process::ExitCode;
@@ -14,16 +20,28 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tauri::ipc::Response;
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
+use pod::Pods;
 use startup::{FailedStep, Next, Snapshot, Stage, Tracker};
 
 const MAIN: &str = "main";
 const SPLASH: &str = "splash";
 /// Event that carries a [`Snapshot`] to the pages whenever startup moves.
 const PROGRESS: &str = "startup-progress";
+/// Event that tells the page somebody chose Quit while the window is in a Pod. The page asks
+/// before anything ends.
+const QUIT_ASKED: &str = "quit-asked";
+
+/// The words of the tray icon. They are the only text the shell itself puts on screen. The
+/// page's words are in `apps/desktop/src/strings/`.
+const TRAY_OPEN: &str = "Open Orca";
+const TRAY_QUIT: &str = "Quit";
 
 /// Shared by the commands, the window hooks and the supervisor thread, and read once more by
 /// [`run`] when the last window is gone.
@@ -122,6 +140,154 @@ fn player_status() -> Result<Vec<players::PlayerStatus>, String> {
 #[tauri::command(async)]
 fn open_player(player: players::Player) -> Result<(), String> {
     players::open(player)
+}
+
+#[tauri::command]
+async fn pod_create(
+    app: AppHandle,
+    pods: State<'_, Pods>,
+    player: players::Player,
+    name: String,
+    hue: u16,
+) -> Result<(), pod::StartFailure> {
+    pods.start(&app, player, name, hue, None).await
+}
+
+#[tauri::command]
+async fn pod_join(
+    app: AppHandle,
+    pods: State<'_, Pods>,
+    player: players::Player,
+    name: String,
+    hue: u16,
+    invitation: String,
+) -> Result<(), pod::StartFailure> {
+    pods.start(&app, player, name, hue, Some(invitation)).await
+}
+
+/// Everything the page asks of its Pod goes through here. The engine answers each request,
+/// and a refusal comes back with its reason.
+#[tauri::command]
+async fn pod_command(
+    pods: State<'_, Pods>,
+    command: orca_engine::Command,
+) -> Result<(), orca_engine::Refusal> {
+    pods.command(command).await
+}
+
+/// The Pod as it stands, for a page that has just loaded. Changes arrive as events after that.
+#[tauri::command]
+async fn pod_view(pods: State<'_, Pods>) -> Result<Option<orca_engine::PodView>, ()> {
+    Ok(pods.view().await)
+}
+
+#[tauri::command]
+async fn pod_telemetry(pods: State<'_, Pods>) -> Result<Option<orca_engine::Telemetry>, ()> {
+    Ok(pods.telemetry().await)
+}
+
+#[tauri::command]
+async fn pod_reach(pods: State<'_, Pods>) -> Result<Option<pod::Reach>, ()> {
+    Ok(pods.reach().await)
+}
+
+/// The named sets of sync values and their ranges.
+#[tauri::command]
+fn sync_presets() -> pod::Presets {
+    pod::Presets::get()
+}
+
+/// Leaves or ends the Pod and forgets it, so the window is free for another.
+#[tauri::command]
+async fn pod_close(pods: State<'_, Pods>) -> Result<(), ()> {
+    pods.close().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn track_search(
+    pods: State<'_, Pods>,
+    query: String,
+) -> Result<Vec<pod::Hit>, pod::FindFailure> {
+    pods.search(&query).await
+}
+
+#[tauri::command]
+async fn track_link(pods: State<'_, Pods>, text: String) -> Result<pod::Linked, pod::FindFailure> {
+    pods.link(&text).await
+}
+
+/// The bytes of a cover from a music service's image host.
+#[tauri::command]
+async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, String> {
+    pods.cover(&address).await.map(Response::new)
+}
+
+/// The bytes of the cover the player shows with `title`. An empty answer means there is none.
+#[tauri::command(async)]
+fn player_cover(player: players::Player, title: String) -> Result<Response, String> {
+    Ok(Response::new(cover::shown(player, &title)?.unwrap_or_default()))
+}
+
+/// The page's answer to [`QUIT_ASKED`]: leave or end the Pod, then quit.
+#[tauri::command]
+async fn quit_orca(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
+    pods.close().await;
+    app.exit(0);
+    Ok(())
+}
+
+/// Brings the main window back from the tray or from behind other windows.
+fn show_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window(MAIN) {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// Quit was chosen on the tray icon. In a Pod the page asks first, because quitting ends the
+/// Pod for the other person too.
+fn quit_from_tray(app: &AppHandle) {
+    if app.state::<Pods>().live() {
+        show_main(app);
+        if let Err(error) = app.emit(QUIT_ASKED, ()) {
+            eprintln!("orca: could not ask about quitting: {error}");
+        }
+    } else {
+        app.exit(0);
+    }
+}
+
+/// The tray icon: a click opens the window, the menu opens it or quits.
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItemBuilder::with_id("open", TRAY_OPEN).build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", TRAY_QUIT).build(app)?;
+    let menu = MenuBuilder::new(app).items(&[&open, &quit]).build()?;
+    let mut icon = TrayIconBuilder::with_id("orca")
+        .tooltip("Orca")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_main(app),
+            "quit" => quit_from_tray(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(picture) = app.default_window_icon() {
+        icon = icon.icon(picture.clone());
+    }
+    icon.build(app)?;
+    Ok(())
 }
 
 /// Fault switches, for looking at the stall and failure notices on a real window. They exist in
@@ -296,6 +462,7 @@ pub fn run(launched: Instant) -> ExitCode {
         Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
     let built = tauri::Builder::default()
         .manage(Arc::clone(&shell))
+        .manage(Pods::default())
         .invoke_handler(tauri::generate_handler![
             startup_state,
             splash_painted,
@@ -303,7 +470,20 @@ pub fn run(launched: Instant) -> ExitCode {
             quit_app,
             app_info,
             player_status,
-            open_player
+            open_player,
+            pod_create,
+            pod_join,
+            pod_command,
+            pod_view,
+            pod_telemetry,
+            pod_reach,
+            pod_close,
+            track_search,
+            track_link,
+            cover,
+            player_cover,
+            quit_orca,
+            sync_presets
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
@@ -313,15 +493,29 @@ pub fn run(launched: Instant) -> ExitCode {
                 _ => {}
             }
         })
-        .on_window_event(|window, event| {
-            if window.label() == SPLASH && matches!(event, WindowEvent::Destroyed) {
+        .on_window_event(|window, event| match (window.label(), event) {
+            (SPLASH, WindowEvent::Destroyed) => {
                 window
                     .app_handle()
                     .state::<Arc<Shell>>()
                     .update(|tracker, _| tracker.splash_closed());
             }
+            // Closing the window does not end a Pod. The window goes out of sight and the
+            // tray icon brings it back.
+            (MAIN, WindowEvent::CloseRequested { api, .. })
+                if window.app_handle().state::<Pods>().live() =>
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .setup(|app| {
+            if let Err(error) = tray(app) {
+                // Without the icon a hidden window could not be reached again, and the close
+                // handler above would strand a Pod. Better not to start.
+                return Err(format!("the tray icon could not be made: {error}").into());
+            }
             let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("orca-startup".into())

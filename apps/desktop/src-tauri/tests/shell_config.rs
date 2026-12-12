@@ -25,7 +25,25 @@ const MAIN_PAGE: &str = "lib/shell.ts";
 
 /// The commands each window may call. No command is granted to both.
 const SPLASH_COMMANDS: &[&str] = &["startup_state", "splash_painted", "quit_app"];
-const MAIN_COMMANDS: &[&str] = &["interface_ready", "app_info", "player_status", "open_player"];
+const MAIN_COMMANDS: &[&str] = &[
+    "interface_ready",
+    "app_info",
+    "player_status",
+    "open_player",
+    "pod_create",
+    "pod_join",
+    "pod_command",
+    "pod_view",
+    "pod_telemetry",
+    "pod_reach",
+    "pod_close",
+    "track_search",
+    "track_link",
+    "cover",
+    "player_cover",
+    "quit_orca",
+    "sync_presets",
+];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so
 /// each is moved by its own page. The main window also draws the three window controls, and it
@@ -140,7 +158,7 @@ fn the_shipped_content_policy_is_the_strict_one() {
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self' data:",
+        "img-src": "'self' data: blob:",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",
         "object-src": "'none'",
