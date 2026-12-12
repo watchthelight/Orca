@@ -1,15 +1,17 @@
 <!-- <wtl> project: orca | file: docs/evidence/release/README.md | author: watchthelight </wtl> -->
 # Release evidence
 
-What the release workflow did when it was tried (`.github/workflows/release.yml`,
-docs/RELEASING.md). A trial is a run started by hand without a tag. It builds the files and tries
-them on a second machine, and it leaves no release draft.
+What the release workflow did when it was tried and when it ran for the first tag
+(`.github/workflows/release.yml`, docs/RELEASING.md). A trial is a run started by hand without a
+tag. It builds the files and tries them on a second machine, and it leaves no release draft. The
+run of a tag does the same and then attests the files and makes the draft.
 
 | Run | Commit | Result | Record |
 | --- | --- | --- | --- |
 | 49002580397 | `0a81e1d` | build passed, verify failed | none kept |
 | 49005464727 | `94f5e8e` | build and verify passed | `trial-49005464727.txt`, `installed-orca-49005464727.png` |
 | 49007316810 | `4ae3ef8` | build and verify passed | `trial-49007316810.txt` |
+| 49014450873 | `b0a2650`, the tag `v0.1.0` | build, verify and draft passed | `tag-49014450873.txt` |
 
 ## The first trial
 
@@ -60,10 +62,48 @@ The portable program of this run is the one whose sockets were recorded at the h
 (`../network/home-release.json`). It was downloaded from the run, checked against the run's
 sums and started on the development machine without being installed.
 
+## The tag `v0.1.0`
+
+Pushed on 2026-12-12 at `b0a2650`, after CI had passed there (run 49013203747). Between the third
+trial's commit and this one only documents and records changed:
+`git diff --stat 4ae3ef8 b0a2650 -- crates apps Cargo.toml Cargo.lock rust-toolchain.toml pnpm-lock.yaml package.json .github scripts/notices scripts/ci`
+prints nothing.
+
+The run took eight minutes. The second machine found what it had found in the trials. The
+`draft` job ran for the first time: it checked the sums once more, attested the three files and
+left a draft prerelease named "Orca v0.1.0" with the installer, the portable program, the
+notices and the sums. Its notes are docs/releases/v0.1.0.md with the sums and the command
+below added at the end.
+
+The attestation says which workflow built the files, at which tag and from which commit. It is
+kept by GitHub (attestation 80344792 of the repository) and entered in Sigstore's public
+transparency log (entry 4371815070). That entry is public and cannot be taken back. It names
+the repository, the workflow, the tag, the commit and the three SHA-256 values, and nothing
+else.
+
+Checked afterwards from the development machine, on the files downloaded from the draft
+(`tag-49014450873.txt`, second part):
+
+- `sha256sum --check --strict Orca-v0.1.0-SHA256SUMS.txt` held for the three files.
+- `gh attestation verify <file> --repo watchthelight/Orca` ended with code 0 for each of them.
+- Without signing in, GitHub showed no release for the repository. The draft is not public.
+
+The two programs have other SHA-256 values than in the third trial, although the same source
+went in. The portable programs of the two runs were compared byte by byte: 24 of 15646208 bytes
+differ, namely the time the linker writes into the file, three more copies of it, and one
+identifier of 16 bytes beside them. So a second build of the same source does not give the same
+file, and the sums of a release can only be checked against the attestation, not by building
+again. The notices file has the same SHA-256 in the second trial, the third and this run.
+
+The draft's files were not installed on the development machine and not started there. The
+installed program of this run was started on GitHub's second machine only.
+
+Publishing the draft is the owner's step (docs/RELEASING.md, step 6).
+
 ## Not tried
 
 - A Pod in the installed program, and anything with a music player. The machine has none.
 - A machine without the WebView2 runtime, Windows 10, and an install over an older version.
 - A link clicked in a browser or a chat program.
-- The `draft` job, which attests the files and makes the release draft. It runs for a tag only,
-  and no tag has been pushed.
+- A download of the published release by somebody who is not signed in. Nothing is published.
+- A build that gives the same file twice.

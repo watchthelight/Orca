@@ -496,3 +496,45 @@ from a scratch folder. It used Orca's real data folder, and nothing was installe
 the registry. Windows' event logs, the power settings and the state of two services were read,
 and no service was started, stopped or changed. On GitHub: issue #25, and the files of run
 49007316810 as an artifact for 30 days.
+
+## 2026-12-12: the tag `v0.1.0` and its draft
+
+### Before the tag
+
+- CI passed at `b0a2650` (run 49013203747: gate, protocol, interface, rust) and the audit too
+  (run 49013203866).
+- `git fetch --tags` brought nothing, no tag and no release existed, and the versions in
+  `Cargo.toml` and `apps/desktop/package.json` read 0.1.0.
+- `git diff --stat 4ae3ef8 b0a2650` over the crates, the app, the lock files, the workflows and
+  the build scripts printed nothing. What the third trial built and tried is what the tag
+  builds.
+- The `draft` job had never run. Its first step, `sha256sum --check --strict` on the sums file,
+  was run in Git Bash on the files of the third trial and held, and the sums file has plain
+  line ends. That ruled out the one failure of that job that could be seen coming.
+
+### The tag and the run
+
+- `git tag v0.1.0 b0a2650` and `git push origin v0.1.0` at 19:10 UTC. Run 49014450873 took
+  eight minutes: `build`, `verify` and `draft` passed at the first attempt
+  (docs/evidence/release/tag-49014450873.txt).
+- The draft is a prerelease named "Orca v0.1.0" with four files. Downloaded from it, the three
+  files matched the sums and `gh attestation verify` accepted each.
+- Decision: the attestation counts as part of a release draft, which a session may make
+  without asking. It is a public entry in Sigstore's transparency log that cannot be taken
+  back. It names the repository, the workflow, the tag, the commit and three SHA-256 values,
+  all of which the public repository shows anyway.
+- Decision: the draft's files were not installed or started on the development machine. The
+  installed program of the same files ran on GitHub's second machine, and an install on the
+  owner's machine is the owner's to do (docs/RELEASING.md, step 6).
+- Found while reading the sums: the installer and the portable program have other SHA-256
+  values than in the third trial, with the same source. The two portable programs differ in
+  24 of 15646208 bytes: the linker's time stamp, three copies of it and one identifier of 16
+  bytes. A release cannot be checked by building it again. Nothing was changed for that.
+- Publishing stays with the owner. A fix after this goes out under a new version.
+
+### State left behind
+
+On GitHub: the tag `v0.1.0`, the draft prerelease with its four files, attestation 80344792 of
+the repository, entry 4371815070 in Sigstore's transparency log, and the run's files as an
+artifact for 30 days. On the development machine: the draft's four files in a scratch folder,
+and nothing installed or started.
