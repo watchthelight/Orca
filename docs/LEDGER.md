@@ -801,3 +801,15 @@ window (`ORCA_DEV_LAB="playing&close=1"`).
 On the development machine: one laboratory window and one pair of test windows were started
 and ended. The pair opened the tray menus at the pointer, as every run of the script does. No
 player was touched.
+
+## 2026-12-12: the audit's open problems, a second look
+
+- The Pod column: `width: min(100%, max(1280px, 160vh))`. Measured on two captures at 1900 by
+  1000 with the saturated cover: the cover went from 567 to 657 pixels, and the content's left
+  edge from 335 to 175 pixels. The window at 1100 by 740 and the least size are not touched by
+  the rule, because 160vh is below 1280 there.
+- Saturation rising with the darkening was tried for the gray room of a pale cover, looked at
+  on captures of the pale and the warm cover, and taken back. The audit says what it showed.
+- The small cover at the least size was looked at again and left. The capture reads as a
+  balanced window, and the rows that take the height are the people, the timeline and the
+  controls, which keep their sizes.

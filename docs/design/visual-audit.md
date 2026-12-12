@@ -95,6 +95,10 @@ dark enough for pale text. It reads as dull beside the others.
 Not changed. A dark foreground on pale covers would mean a third environment and a second set
 of colors for every control. Open.
 
+Tried and taken back: more saturation the darker a cover is made (1.15 rising to about 2.2).
+On the captures the pale cover's room gained a little blue and olive and still read as gray,
+and the warm cover's room turned a hard red. The filter is as it was.
+
 ### 4. At the least size the cover is small
 
 What is wrong: at 880 by 600 the cover is 244 pixels wide, 28 percent of the window. The
@@ -103,13 +107,22 @@ owner's layout has it dominate.
 Not changed. The rows above and below the cover keep their height, and the cover takes what
 is left. Open.
 
-### 5. In a wide window the title bar and the content do not line up
+### 5. In a wide window the content is a narrow column, and the cover is small in it
 
-What is wrong: the content keeps to 1280 pixels in the middle, and the title bar runs from
-edge to edge, so at 1900 the people's row begins about 320 pixels to the right of the mark
-above it.
+What is wrong: the content kept to 1280 pixels in the middle, whatever the height. At 1900 by
+1000 the cover was 567 pixels wide with empty ground above it, though the height had room for
+more, and the people's row began 335 pixels from the left edge, far from the mark in the title
+bar above it.
 
-Not changed. Open.
+Principle: the cover leads, and the layout follows the window it is in.
+
+Changed: the column is as wide as 1.6 times the window's height when that is more than 1280
+(`.pod` in `apps/desktop/src/screens/Pod.svelte`). Measured on captures at 1900 by 1000: the
+cover is 657 pixels wide and begins at the top of its row, and the content begins 175 pixels
+from the left edge. Capture: `captures/pod-wide.png`.
+
+Still open: the title bar runs from edge to edge and the content does not, so the two do not
+share a left edge in a window that is wider than the column.
 
 ### 6. The player's name three times
 
