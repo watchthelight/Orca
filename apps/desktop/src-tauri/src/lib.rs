@@ -338,6 +338,30 @@ fn dev_window(config: &mut WindowConfig) {
 #[cfg(not(debug_assertions))]
 fn dev_window(_config: &mut WindowConfig) {}
 
+/// `ORCA_DEV_DEBUG_PORT=<port>` opens the WebView's debugging port on the loopback address, so
+/// that a test can click and type in Orca's own windows (scripts/e2e). Debug builds only: a
+/// release build never reads it, and no build opens the port unless it is asked to.
+///
+/// Every window of one process shares a browser, and a browser takes one set of arguments,
+/// so the port is added to all of them. The other arguments are the ones the WebView library
+/// passes when none are given, so nothing else about the windows changes.
+#[cfg(debug_assertions)]
+fn dev_debug_port(config: &mut tauri::Config) {
+    let port = std::env::var("ORCA_DEV_DEBUG_PORT").ok().and_then(|text| text.parse::<u16>().ok());
+    let Some(port) = port.filter(|port| *port >= 1024) else { return };
+    let arguments = format!(
+        "--autoplay-policy=no-user-gesture-required \
+         --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+         --remote-debugging-port={port}"
+    );
+    for window in &mut config.app.windows {
+        window.additional_browser_args = Some(arguments.clone());
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_debug_port(_config: &mut tauri::Config) {}
+
 fn advance(app: &AppHandle, stage: Stage) {
     let news = app.state::<Arc<Shell>>().update(|tracker, now| {
         tracker.complete(stage, now);
@@ -460,6 +484,8 @@ fn reveal(app: &AppHandle) {
 pub fn run(launched: Instant) -> ExitCode {
     let shell =
         Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
+    let mut context = tauri::generate_context!();
+    dev_debug_port(context.config_mut());
     let built = tauri::Builder::default()
         .manage(Arc::clone(&shell))
         .manage(Pods::default())
@@ -523,7 +549,7 @@ pub fn run(launched: Instant) -> ExitCode {
             advance(app.handle(), Stage::Shell);
             Ok(())
         })
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match built {
         Ok(app) => app,
         Err(error) => {

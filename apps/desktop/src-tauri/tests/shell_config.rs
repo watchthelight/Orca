@@ -212,6 +212,27 @@ fn both_windows_can_be_moved() {
     }
 }
 
+/// A debugging port lets any program on the machine drive the window, so no shipped window may
+/// have one. The browser arguments are the only way to open it: the configuration names none,
+/// and the one place in the shell that sets them is compiled into debug builds alone.
+#[test]
+fn no_shipped_window_opens_a_debugging_port() {
+    let config = parse(CONFIG);
+    for window in config["app"]["windows"].as_array().expect("a list of windows") {
+        assert!(window.get("additionalBrowserArgs").is_none());
+    }
+    assert!(!CONFIG.contains("remote-debugging"));
+
+    let mut parts = SHELL.split("fn dev_debug_port(");
+    let before = parts.next().expect("the text before the switch").trim_end();
+    assert!(before.ends_with("#[cfg(debug_assertions)]"), "the switch is for debug builds");
+    let switch = parts.next().expect("the switch itself").trim_end();
+    assert!(switch.ends_with("#[cfg(not(debug_assertions))]"), "a release build has a stand-in");
+    assert_eq!(switch.matches("additional_browser_args").count(), 1);
+    assert_eq!(SHELL.matches("additional_browser_args").count(), 1, "set in the switch only");
+    assert_eq!(SHELL.matches("remote-debugging").count(), 1, "named in the switch only");
+}
+
 #[test]
 fn every_command_is_registered_permitted_and_granted_once() {
     let registered = set(list_after(SHELL, "generate_handler!")
