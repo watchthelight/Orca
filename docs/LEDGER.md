@@ -831,3 +831,15 @@ looked at in a laboratory window.
 
 State left behind on the development machine: two test windows started and ended, the second
 by its process id. Nothing was removed from Orca's data folder.
+
+## 2026-12-12: the built pages after the day's changes
+
+`scripts/e2e/two-instances.mjs --policy-reports` on the pages built at `21c64aa`, served by
+`scripts/e2e/serve-bundle.mjs` under the release policy, stand-in players: 28 of 28 steps in
+68 s, nothing blocked (docs/evidence/e2e/bundle-sim-21c64aa.json).
+
+Two runs before it do not count and are not recorded as results. The first used the program
+with the pages inside, which the script cannot drive. The second ran against the development
+server, which was still listening on port 1420 after its task had been stopped, so the page
+server could not start and the policy step had nothing to read. The development server's
+process was then ended by its process id.

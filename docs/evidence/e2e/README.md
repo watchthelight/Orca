@@ -27,6 +27,7 @@ Since commit `f4290e9` part of the Pod is steered from the two tray icons ("The 
 | Simulated players, built pages under the release policy, with the tray icons | Passed simulation | `bundle-sim-f4290e9.json` |
 | Simulated players, built pages under the release policy, with the compact player | Passed simulation | `bundle-sim-fa6b27f.json` |
 | Simulated players, development pages, with the question about closing the window | Passed simulation | `dev-sim-close-question.json` |
+| Simulated players, built pages under the release policy, with that question, the wider Pod column and the new darkening of the cover | Passed simulation | `bundle-sim-21c64aa.json` |
 
 A live pass here was made with the real Spotify and TIDAL programs on one machine, within the
 limits listed under "Reading these numbers" at the end. The two same-service pairings need a
@@ -83,6 +84,7 @@ node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal -
 | `bundle-sim-f4290e9.json` | simulated players on the built pages under the release policy, with six steps on the tray icons, started 19:55:01 |
 | `bundle-sim-fa6b27f.json` | simulated players on the built pages under the release policy, with one more step in the compact player, started 20:48:41 |
 | `dev-sim-close-question.json` | simulated players on the development pages, 27 steps, with the question about closing the window answered in step 11, started 21:11:04 |
+| `bundle-sim-21c64aa.json` | simulated players on the built pages under the release policy at `21c64aa`, 28 steps, started 21:23:01 |
 | `silent-window.json` | a run that was made to fail: the guest's browser was suspended on purpose, started 18:29:27 |
 | `seek-lag-spotify.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App Spotify`, 12 seeks |
 | `seek-lag-tidal.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App TIDAL -Seeks 8 -LowMs 3000 -HighMs 12000` |
