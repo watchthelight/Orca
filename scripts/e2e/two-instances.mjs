@@ -2,13 +2,16 @@
 // Two Orca windows on one machine, taken through a whole Pod the way two people would do it:
 // one creates the Pod, the other joins with the code and is let in, tracks are added, playback
 // is steered from both sides, the queue is edited from both sides, the guest leaves and comes
-// back with the link, and the host ends the Pod.
+// back with the link, and the host ends the Pod. Part of it is done on the tray icons: what
+// their menus say is read, and playback, resync and End Pod are chosen there.
 //
 // The windows are the debug build (target/debug/orca.exe), each with its own engine, joined by
 // the real link. Each window gets its own WebView2 profile and, through the debug build's
 // ORCA_DEV_DEBUG_PORT switch, a debugging port on the loopback address. This script clicks
 // and types through that port. Only Orca's own windows are driven this way, never a music
-// player (docs/decisions/0002-published-interfaces-only.md).
+// player (docs/decisions/0002-published-interfaces-only.md). The tray menus are read and
+// used through scripts/probes/tray-menu.ps1, which says how. Each reading puts the menu on
+// screen at the pointer for a moment.
 //
 // Before a run, from the repository root:
 //   cargo build -p orca-desktop
@@ -512,6 +515,68 @@ function threadsOf(side) {
     .filter((line) => line !== "");
 }
 
+/** The words of the tray icon that no page has. The shell's tray module holds them. */
+const trayWords = { open: "Open Orca", quit: "Quit", guest: "Guest", noPod: "Not in a Pod" };
+/** The tray menu of a window that is in no Pod. */
+const trayOutside = {
+  entries: [trayWords.open, null, trayWords.noPod, null, trayWords.quit],
+  usable: [trayWords.open, trayWords.quit],
+};
+
+/**
+ * The menu of a window's tray icon as Windows holds it (scripts/probes/tray-menu.ps1): the
+ * entries from top to bottom, with null for a dividing line, and the ones that can be chosen.
+ * With `choose`, that entry is chosen afterwards, the way a click on it does.
+ */
+function tray(side, choose = null) {
+  const child = children.find((one) => one.side === side)?.child;
+  if (child?.pid === undefined) throw new Error(`${side} has no process`);
+  const script = path.join(root, "scripts", "probes", "tray-menu.ps1");
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+  args.push("-ProcessId", String(child.pid));
+  if (choose !== null) args.push("-Choose", choose);
+  const done = spawnSync("powershell.exe", args, { encoding: "utf8" });
+  let read;
+  try {
+    read = JSON.parse(done.stdout);
+  } catch {
+    const said = `${done.stdout ?? ""} ${done.stderr ?? ""}`.trim();
+    throw new Error(`${side}: the tray menu could not be read (${said})`);
+  }
+  if (!read.window) throw new Error(`${side}: the program has no tray icon`);
+  if (!read.opened) throw new Error(`${side}: the tray menu did not open`);
+  // In a menu "&&" stands for one "&" on screen.
+  const shown = (entry) => entry.text.replaceAll("&&", "&");
+  const menu = {
+    entries: read.entries.map((entry) => (entry.separator === true ? null : shown(entry))),
+    usable: read.entries.filter((entry) => entry.enabled === true).map(shown),
+  };
+  if (choose !== null && read.chosen !== choose) {
+    throw new Error(`${side}: "${choose}" cannot be chosen on the tray menu ${JSON.stringify(menu)}`);
+  }
+  return menu;
+}
+
+/**
+ * Reads a side's tray menu until it is what `wanted` says, which may be worked out anew for
+ * every reading. The menu follows the Pod within the second its numbers take to arrive.
+ */
+async function trayShows(side, wanted, patience = 20_000) {
+  const stop = Date.now() + patience;
+  const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+  let menu;
+  let want;
+  do {
+    want = typeof wanted === "function" ? await wanted() : wanted;
+    menu = tray(side);
+    if (same(menu.entries, want.entries) && same(menu.usable, want.usable)) return menu;
+    await sleep(250);
+  } while (Date.now() < stop);
+  throw new Error(
+    `${side}: the tray menu reads ${JSON.stringify(menu)}, expected ${JSON.stringify(want)}`,
+  );
+}
+
 /**
  * Ends both windows and puts the players' volumes back. Calling it twice does no harm. The
  * browser under a window ends by itself when its window does. One that has stopped answering
@@ -975,6 +1040,83 @@ async function scenario() {
     await both("both players play again", playing, 20_000);
   });
 
+  /** A side's tray menu in a Pod with both people in it, for the three lines that change. */
+  const trayInside = (side, status, toggle) => {
+    const hosting = side === "host";
+    const leave = hosting ? words.endPod : words.leavePod;
+    return {
+      entries: [
+        trayWords.open,
+        null,
+        hosting ? words.host : trayWords.guest,
+        status,
+        null,
+        toggle,
+        words.resync,
+        leave,
+        null,
+        trayWords.quit,
+      ],
+      usable: [trayWords.open, toggle, words.resync, leave, trayWords.quit],
+    };
+  };
+
+  await step("both tray icons say what their window measured", async () => {
+    await settle();
+    const read = {};
+    for (const side of ["host", "guest"]) {
+      // "In sync" is the tray's word for a follower that holds the Pod's position, as it is
+      // the page's. The expectation is taken from the window's own numbers at each reading.
+      const menu = await trayShows(side, async () => {
+        const lock = (await windows[side].telemetry())?.mine.lock ?? null;
+        const held = lock === "locked" || lock === "cooldown";
+        return trayInside(side, held ? words.inSync : words.syncing, words.pause);
+      });
+      read[side] = menu.entries[3];
+    }
+    return read;
+  });
+
+  await step("host's window goes to the tray, and Pause on its icon stops both players", async () => {
+    const host = windows.host;
+    const seen = () => host.run(() => document.visibilityState);
+    // What the title bar's close button asks for. In a Pod the window goes to the tray.
+    await host.run(() => window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: "main" }));
+    await until("the host's page is out of sight", async () => (await seen()) === "hidden");
+    tray("host", words.pause);
+    await both("both players are paused", paused, 20_000);
+    // Nothing plays, so there is nothing to hold: the line says that the two are connected.
+    await trayShows("host", trayInside("host", playerWords.presence.connected, words.play));
+    await trayShows("guest", trayInside("guest", playerWords.presence.connected, words.play));
+    tray("host", trayWords.open);
+    await until("the host's window is back", async () => (await seen()) === "visible");
+  });
+
+  await step("guest plays on the tray icon and both players go on", async () => {
+    tray("guest", words.play);
+    await both("both players play again", playing, 20_000);
+  });
+
+  await step("guest resyncs on the tray icon and both players are held again", async () => {
+    tray("guest", words.resync);
+    const settled = await settle();
+    if (!settled.locked) {
+      throw new Error(`the players were not held again: ${JSON.stringify(settled.locks)}`);
+    }
+    return { held_again_after_ms: settled.after_ms };
+  });
+
+  await step("host chooses End Pod on the tray icon, is asked first and says no", async () => {
+    const host = windows.host;
+    const question = words.trayHost(set.guestName);
+    tray("host", words.endPod);
+    await host.reads(question);
+    await shots("asked");
+    await host.click({ kind: "button", name: words.cancel });
+    await until("the question is gone", async () => !(await host.run(readsInPage, question)));
+    await both("the Pod goes on", (view) => view.stage === "open" && playing(view), 10_000);
+  });
+
   await step("guest adds a track to play next and the host sees who added it", async () => {
     await add(windows.guest, [third], words.playNext);
     await supply([third]);
@@ -1144,6 +1286,39 @@ async function scenario() {
     await windows.guest.click({ kind: "button", name: words.home });
     await windows.guest.reach({ kind: "button", name: home.create }, 20_000);
     return { over: view.over };
+  });
+
+  await step("a host who is alone ends a Pod on the tray icon and is not asked", async () => {
+    const host = windows.host;
+    await trayShows("host", trayOutside);
+    await trayShows("guest", trayOutside);
+    await host.click({ kind: "button", name: home.create });
+    await until(
+      "the host has a new Pod",
+      async () => {
+        const now = await host.view();
+        return now !== null && now.stage === "open" && now.guest === null;
+      },
+      30_000,
+    );
+    await trayShows("host", {
+      entries: [
+        trayWords.open,
+        null,
+        words.host,
+        words.waitingForFriend,
+        null,
+        words.nothingPlaying,
+        words.resync,
+        words.endPod,
+        null,
+        trayWords.quit,
+      ],
+      usable: [trayWords.open, words.resync, words.endPod, trayWords.quit],
+    });
+    tray("host", words.endPod);
+    await host.reach({ kind: "button", name: home.create }, 20_000);
+    await trayShows("host", trayOutside);
   });
 }
 
