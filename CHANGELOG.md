@@ -29,6 +29,9 @@ Protocol-breaking changes are called out under their own heading.
 - A page server for that script that puts the built interface under the release program's
   content security policy (`scripts/e2e/serve-bundle.mjs`). The script then fails a run in which
   the policy blocked anything.
+- The threat model (`docs/architecture/threat-model.md`), the measurements of what Orca and the
+  browser under it connect to (`docs/evidence/network/`), and the probes that made them
+  (`scripts/probes/`).
 
 ### Fixed
 
@@ -41,6 +44,20 @@ Protocol-breaking changes are called out under their own heading.
   The next start of Orca takes that mute off.
 - A queue row stayed dimmed when its drag lost the pointer, as it does when another window comes
   to the front. The drag now ends and nothing is moved.
+
+### Security
+
+- The windows load their pages from https addresses. With Tauri's default address, a question
+  from a page to the shell that was under way while the main window closed went in clear text to
+  port 80 of the same computer.
+- The browser under the pages is started so that it finds no address for any name, asks for no
+  proxy, fetches no configuration and updates no components from Microsoft's servers. One
+  connection of the WebView2 runtime, to `substrate.office.com`, could not be stopped.
+- A window stays on the pages that came with the build. A page that asked to go to another site
+  used to be taken there.
+- The transport library's check for a login page in the way, a request to a relay over plain
+  http, is off.
+- The diagnostics export no longer holds the length of the playing track.
 
 ### Provider compatibility
 

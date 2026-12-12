@@ -249,3 +249,58 @@ was written, shown to make no difference there, and taken out again.
   Both players went to 1 percent for each run and got their volumes back. Spotify was left
   paused on a track of the test: the recording he had been playing could not be found by link,
   and the link loads had replaced his queue in any case. TIDAL was left paused.
+
+## 2026-12-12: what the program connects to, and the threat model
+
+- Until now the documents said what Orca connects to from reading the code. Probes were written
+  to see it from outside: `scripts/probes/net-surface.ps1` reads Windows' socket tables for Orca
+  and the processes it starts, `net-log-read.py` reads the net log that a debug build's browser
+  writes, and `ipc-at-close.mjs` and `leave-page.mjs` drive the main window through its
+  debugging port. Method, records and limits are in docs/evidence/network/README.md.
+- Orca's own process holds no socket at the home screen (`home-release.json`). In a Pod it
+  listens on no TCP port and connects out on port 443 to the iroh project's lookup service and
+  its four relays, and to nothing else (`pod-sim.json`). transport.md had said that the endpoint
+  is bound while the app idles. It is bound at Create or Join, and the document now says so.
+- Both copies of a Pod tried port 80 of three relays (`pod-sim-portal-check.json`). That is the
+  transport library's check for a login page in the way, over plain http. It is turned off in
+  `crates/transport/src/net.rs`, and the next record shows no port 80.
+- The WebView2 runtime made requests of its own: a configuration fetch on a first start, an
+  update question after 60 s with downloads over plain http (5,150,783 bytes in one run), and a
+  lookup of the name `wpad` at every start. Nine runs with a switch that existed only for them
+  showed which browser argument stops which. Three arguments went into every build. A
+  connection to `substrate.office.com` stayed whatever was tried (#21).
+- A question from a page to the shell goes to the browser's network stack when the main window
+  is closing. With Tauri's default page address that was clear text to port 80 of this computer:
+  4 requests and 3,027 bytes in one close (`ipc-at-close-http.txt`). With https addresses the
+  browser tried port 443 instead and sent no request. With the argument
+  `--host-resolver-rules="MAP * ~NOTFOUND"` it finds no address and opens no socket
+  (`ipc-at-close.txt`).
+- A page that asked to go to another site was taken there. A guard in the shell now keeps a
+  window on its own pages. With the guard alone one request for the other site still left
+  (8,555 bytes, `leave-page-guard-only.txt`), and with the name rule nothing does
+  (`leave-page.txt`).
+- The reader of the net log was wrong twice on the way. Its first version counted TCP sockets
+  only and missed a request that left over QUIC. Its second could not tell a request that was
+  sent from one that the browser answered from its cache, which made the first guard-only record
+  look clean. The reader now says how many requests were written to a connection, the probe can
+  give the browser a fresh profile, and the four leave-page records were taken again that way.
+- The diagnostics export held the playing track's length to the millisecond, which all but names
+  the recording. It was taken out.
+- The match files in Orca's data folder hold each found track's simplified title and artists
+  beside its ids. SECURITY.md had said they hold no titles, and was corrected.
+- Windows Firewall holds no rule for Orca and blocks inbound traffic without a rule in all three
+  profiles (`firewall.txt`, `scripts/probes/firewall-rules.ps1`).
+- docs/architecture/threat-model.md was written from all this and closes G1 (#16). What it leaves
+  open went into issues #21 (the runtime's own connection), #22 (relying on the iroh project's
+  servers), #23 (no dependency audit) and #24 (WebRTC from a page, not tried).
+- The two WebView findings are behavior of Tauri and WebView2 and not of Orca's code. Neither
+  project has been told. That is the owner's call.
+
+### State left on the machine
+
+The probes started the program some dozens of times, and each start took the foreground for a
+few seconds. The runs without the guard or the name rule sent requests to `example.org`, IANA's
+example domain, from this machine. A TLS listener of the probe sat on loopback port 443 for
+about ten seconds in two runs. Nothing was installed, and no firewall or system setting was
+changed. The net logs and the files that map "other 1" to an address were kept outside the
+repository.
