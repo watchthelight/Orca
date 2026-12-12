@@ -1,0 +1,231 @@
+// <wtl> project: orca | file: crates/players/examples/live.rs | author: watchthelight </wtl>
+//! Drives the real players from the command line, for the live checks.
+//!
+//! ```text
+//! live discover
+//! live launch <spotify|tidal>
+//! live observe <provider> [seconds]
+//! live play|pause <provider>
+//! live seek <provider> <ms>
+//! live volume <provider> [level]
+//! live load <provider> <id> <steps> <start_ms> [--title T] [--artist A] [--duration MS] [--runs N]
+//! live playwatch <provider> [seconds]     play, count the publications, pause
+//! ```
+//!
+//! Anything audible: set both players to 1 percent first (scripts/probes/app-audio.ps1), keep it
+//! short, and put volume, track, position and window back afterwards.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("This example drives the Windows players.");
+}
+
+#[cfg(windows)]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    runtime.block_on(windows_main())
+}
+
+#[cfg(windows)]
+type Failure = Box<dyn std::error::Error>;
+
+#[cfg(windows)]
+fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
+    match text.to_ascii_lowercase().as_str() {
+        "spotify" => Ok(orca_protocol::ProviderKind::Spotify),
+        "tidal" => Ok(orca_protocol::ProviderKind::Tidal),
+        other => Err(format!("unknown provider {other:?}, use spotify or tidal").into()),
+    }
+}
+
+#[cfg(windows)]
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+#[cfg(windows)]
+async fn windows_main() -> Result<(), Failure> {
+    use orca_players::{
+        Expect, LoadRequest, Player, WinMediaPlayer, discover, foreground_window, launch,
+    };
+    use std::time::Duration;
+    use tokio::time::{Instant, sleep};
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let command = args.first().map(String::as_str).unwrap_or("discover");
+    if command == "discover" {
+        for presence in discover().await {
+            println!("{presence:?}");
+        }
+        return Ok(());
+    }
+    let provider = parse_provider(args.get(1).ok_or("a provider is needed")?)?;
+    if command == "launch" {
+        launch(provider).await?;
+        println!("opened {provider:?}");
+        return Ok(());
+    }
+    let player = WinMediaPlayer::start(provider).await?;
+    println!("capabilities: {:?}", player.capabilities());
+    println!("start: {:?}", player.observe());
+
+    match command {
+        "observe" => {
+            let seconds: u64 = args.get(2).map_or(Ok(5), |s| s.parse())?;
+            let started = Instant::now();
+            let mut rx = player.watch();
+            let mut count = 0u64;
+            while started.elapsed() < Duration::from_secs(seconds) {
+                if tokio::time::timeout(Duration::from_millis(200), rx.changed()).await.is_ok() {
+                    count += 1;
+                    let now = Instant::now();
+                    let seen = rx.borrow_and_update().clone();
+                    println!(
+                        "+{:5} ms #{}: {:?} {:?} pos={:?} now={:?}",
+                        started.elapsed().as_millis(),
+                        seen.changed,
+                        seen.state,
+                        seen.track.as_ref().map(|t| (&t.title, &t.artists, t.duration_ms)),
+                        seen.position.map(|p| (p.ms, now.duration_since(p.at).as_millis())),
+                        seen.position_at(now),
+                    );
+                }
+            }
+            println!("{count} publications in {seconds} s; stats {:?}", player.stats());
+            println!("audio {:?}", player.audio_state());
+        }
+        "play" => println!("play -> {:?}", player.play().await),
+        "pause" => println!("pause -> {:?}", player.pause().await),
+        "seek" => {
+            let ms: u32 = args.get(2).ok_or("a position in ms is needed")?.parse()?;
+            let started = Instant::now();
+            let result = player.seek(ms).await;
+            let seen = player.observe();
+            println!(
+                "seek {ms} -> {result:?} in {} ms, reported {:?}",
+                started.elapsed().as_millis(),
+                seen.position.map(|p| p.ms)
+            );
+        }
+        "volume" => {
+            println!("volume {:?} audio {:?}", player.volume().await, player.audio_state());
+            if let Some(level) = args.get(2) {
+                let level: f32 = level.parse()?;
+                println!("set {level} -> {:?}", player.set_volume(level).await);
+                println!("volume {:?} audio {:?}", player.volume().await, player.audio_state());
+            }
+        }
+        "load" => {
+            let id = args.get(2).ok_or("a track id is needed")?.clone();
+            let steps: u32 = args.get(3).ok_or("steps are needed")?.parse()?;
+            let start_ms: u32 = args.get(4).ok_or("start_ms is needed")?.parse()?;
+            let request = LoadRequest {
+                id,
+                steps,
+                start_ms,
+                expect: Expect {
+                    title: flag(&args, "--title").unwrap_or_else(|| "Subwoofer Lullaby".into()),
+                    artists: vec![flag(&args, "--artist").unwrap_or_else(|| "C418".into())],
+                    duration_ms: flag(&args, "--duration").map_or(Ok(208_562), |d| d.parse())?,
+                },
+            };
+            let runs: u32 = flag(&args, "--runs").map_or(Ok(1), |r| r.parse())?;
+            for run in 1..=runs {
+                let audio_before = player.audio_state();
+                let focus_before = foreground_window();
+                // Sample the audio session while the load runs: how long was the player
+                // playing (by the media controls) while its session was not muted.
+                let sampler = {
+                    let rx = player.watch();
+                    let probe = Probe { provider };
+                    tokio::spawn(async move { probe.sample(rx).await })
+                };
+                let started = Instant::now();
+                let result = player.load(&request).await;
+                let wall = started.elapsed();
+                sampler.abort();
+                let (samples, exposed, ever_muted) = Probe { provider }.take();
+                println!("run {run}: {result:?}");
+                println!(
+                    "  wall {} ms; samples {samples}, playing and unmuted {exposed}, muted at some sample: {ever_muted}",
+                    wall.as_millis()
+                );
+                println!(
+                    "  audio before {audio_before:?} after {:?}; focus before {focus_before:#x} after {:#x}",
+                    player.audio_state(),
+                    foreground_window()
+                );
+                println!("  observation {:?}", player.observe());
+                sleep(Duration::from_millis(800)).await;
+            }
+        }
+        "playwatch" => {
+            let seconds: u64 = args.get(2).map_or(Ok(5), |s| s.parse())?;
+            let before = player.stats();
+            let mut rx = player.watch();
+            rx.borrow_and_update();
+            println!("play -> {:?}", player.play().await);
+            let started = Instant::now();
+            let mut stamps = Vec::new();
+            while started.elapsed() < Duration::from_secs(seconds) {
+                if tokio::time::timeout(Duration::from_millis(100), rx.changed()).await.is_ok() {
+                    stamps.push(started.elapsed().as_millis());
+                    rx.borrow_and_update();
+                }
+            }
+            println!("pause -> {:?}", player.pause().await);
+            let after = player.stats();
+            println!("observation changes in {seconds} s at ms offsets: {stamps:?}");
+            println!(
+                "timeline events {}, playback events {}, media events {}",
+                after.timeline_events - before.timeline_events,
+                after.playback_events - before.playback_events,
+                after.media_events - before.media_events
+            );
+        }
+        other => return Err(format!("unknown command {other:?}").into()),
+    }
+    Ok(())
+}
+
+/// Samples the player's audio session against what the media controls report.
+#[cfg(windows)]
+struct Probe {
+    provider: orca_protocol::ProviderKind,
+}
+
+#[cfg(windows)]
+static SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static EXPOSED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static MUTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+impl Probe {
+    async fn sample(&self, rx: tokio::sync::watch::Receiver<orca_players::Observation>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        SAMPLES.store(0, Relaxed);
+        EXPOSED.store(0, Relaxed);
+        MUTED.store(0, Relaxed);
+        // A second player object only for its audio_state.
+        let Ok(reader) = orca_players::WinMediaPlayer::start(self.provider).await else { return };
+        loop {
+            let playing = rx.borrow().state == orca_protocol::PlayerState::Playing;
+            if let Some(audio) = reader.audio_state() {
+                SAMPLES.fetch_add(1, Relaxed);
+                if audio.muted {
+                    MUTED.fetch_add(1, Relaxed);
+                } else if playing {
+                    EXPOSED.fetch_add(1, Relaxed);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    fn take(&self) -> (u32, u32, u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (SAMPLES.load(Relaxed), EXPOSED.load(Relaxed), MUTED.load(Relaxed))
+    }
+}

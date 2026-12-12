@@ -1,0 +1,160 @@
+// <wtl> project: orca | file: crates/players/src/win/discover.rs | author: watchthelight </wtl>
+//! Which players are installed, running and reachable, and how to start one.
+
+use orca_protocol::ProviderKind;
+use thiserror::Error;
+use windows::Foundation::Uri;
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSessionManager as MediaSessions,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+};
+use windows::System::Diagnostics::ProcessDiagnosticInfo;
+use windows::System::{LaunchQuerySupportStatus, LaunchQuerySupportType, Launcher};
+use windows::core::HSTRING;
+
+use super::{link_scheme, owns_session, program};
+
+/// How far a player is within reach, from the furthest away to the closest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresenceState {
+    /// Windows has no program registered for the player's link scheme and none is running.
+    NotInstalled,
+    /// Installed, not running.
+    Installed,
+    /// The program runs, but Windows lists no media session for it.
+    Running,
+    /// A media session exists: the player can be observed and steered.
+    Available,
+    /// A media session exists and reports playing.
+    Playing,
+    /// Windows could not be asked.
+    Error,
+}
+
+/// What discovery found for one provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Presence {
+    pub provider: ProviderKind,
+    pub state: PresenceState,
+    /// The media session id, when there is one.
+    pub session_id: Option<String>,
+    /// What went wrong, for [`PresenceState::Error`].
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum LaunchError {
+    #[error("{0:?} is not a player this crate can start")]
+    Unsupported(ProviderKind),
+    #[error("Windows did not open the link")]
+    Refused,
+    #[error("system call failed: {0}")]
+    Failed(String),
+}
+
+const PROVIDERS: [ProviderKind; 2] = [ProviderKind::Spotify, ProviderKind::Tidal];
+
+struct Sessions {
+    ids: Vec<(String, bool)>,
+}
+
+async fn media_sessions() -> windows::core::Result<Sessions> {
+    let manager = MediaSessions::RequestAsync()?.await?;
+    let mut ids = Vec::new();
+    for session in manager.GetSessions()? {
+        let id = session.SourceAppUserModelId()?.to_string();
+        let playing = session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+            .is_ok_and(|status| status == PlaybackStatus::Playing);
+        ids.push((id, playing));
+    }
+    Ok(Sessions { ids })
+}
+
+fn running_programs() -> windows::core::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for process in ProcessDiagnosticInfo::GetForProcesses()? {
+        // A process that ended between the listing and this call has no name to give.
+        if let Ok(name) = process.ExecutableFileName() {
+            names.push(name.to_string());
+        }
+    }
+    Ok(names)
+}
+
+/// Whether Windows has a program registered for the player's link scheme.
+async fn scheme_registered(provider: ProviderKind) -> windows::core::Result<bool> {
+    let Some(scheme) = link_scheme(provider) else { return Ok(false) };
+    let uri = Uri::CreateUri(&HSTRING::from(scheme))?;
+    let status = Launcher::QueryUriSupportAsync(&uri, LaunchQuerySupportType::Uri)?.await?;
+    Ok(status == LaunchQuerySupportStatus::Available
+        || status == LaunchQuerySupportStatus::AppUnavailable)
+}
+
+/// Every supported player with how far it is within reach, at this moment.
+pub async fn discover() -> Vec<Presence> {
+    let sessions = media_sessions().await;
+    let programs = running_programs();
+    let mut out = Vec::new();
+    for provider in PROVIDERS {
+        let wanted = program(provider).unwrap_or_default();
+        let running =
+            programs.as_ref().map(|names| names.iter().any(|n| n.eq_ignore_ascii_case(wanted)));
+        let mut found = Presence {
+            provider,
+            state: PresenceState::NotInstalled,
+            session_id: None,
+            detail: None,
+        };
+        match (&sessions, &running) {
+            (Err(error), _) => {
+                found.state = PresenceState::Error;
+                found.detail = Some(format!("media sessions: {error}"));
+            }
+            (_, Err(error)) => {
+                found.state = PresenceState::Error;
+                found.detail = Some(format!("running programs: {error}"));
+            }
+            (Ok(sessions), Ok(running)) => {
+                if let Some((id, playing)) =
+                    sessions.ids.iter().find(|(id, _)| owns_session(provider, id))
+                {
+                    found.state =
+                        if *playing { PresenceState::Playing } else { PresenceState::Available };
+                    found.session_id = Some(id.clone());
+                } else if *running {
+                    found.state = PresenceState::Running;
+                } else {
+                    match scheme_registered(provider).await {
+                        Ok(true) => found.state = PresenceState::Installed,
+                        Ok(false) => {}
+                        Err(error) => {
+                            found.state = PresenceState::Error;
+                            found.detail = Some(format!("link scheme query: {error}"));
+                        }
+                    }
+                }
+            }
+        }
+        out.push(found);
+    }
+    out
+}
+
+/// Opens a link through Windows, the way a browser link opens.
+pub(super) async fn open_link(link: &str) -> Result<(), LaunchError> {
+    let launched = async {
+        let uri = Uri::CreateUri(&HSTRING::from(link))?;
+        Launcher::LaunchUriAsync(&uri)?.await
+    }
+    .await
+    .map_err(|error| LaunchError::Failed(error.to_string()))?;
+    if launched { Ok(()) } else { Err(LaunchError::Refused) }
+}
+
+/// Opens the player through its link scheme, without loading a track.
+pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
+    let scheme = link_scheme(provider).ok_or(LaunchError::Unsupported(provider))?;
+    open_link(scheme).await
+}

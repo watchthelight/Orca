@@ -1,0 +1,302 @@
+// <wtl> project: orca | file: crates/players/src/win/raw.rs | author: watchthelight </wtl>
+//! The only module of this crate that uses `unsafe`.
+//!
+//! The Core Audio session API (the per-application volume and mute of the Windows mixer) and the
+//! foreground window calls are COM and Win32. The `windows` crate exposes them as `unsafe fn`
+//! and offers no Windows Runtime route to them. Everything here is a small safe function over
+//! them; no pointer or COM object leaves the module.
+//!
+//! Only session volume and mute are read or written. No audio is captured.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Media::Audio::{
+    AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
+    ISimpleAudioVolume, MMDeviceEnumerator, eConsole, eRender,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
+};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+};
+use windows::core::{BOOL, Interface, PWSTR};
+
+/// One audio session of a player on the default playback device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioSession {
+    pub pid: u32,
+    /// Identifies this session instance while it lives.
+    pub key: String,
+    pub volume: f32,
+    pub muted: bool,
+    /// The session is streaming right now.
+    pub active: bool,
+}
+
+/// Keeps COM initialized on this thread for the length of a call.
+struct ComScope(bool);
+
+impl ComScope {
+    fn enter() -> Self {
+        // SAFETY: plain initialization of the calling thread. A thread that already has a
+        // different apartment model returns an error, and COM is then usable as it stands.
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        Self(hr.is_ok())
+    }
+}
+
+impl Drop for ComScope {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: pairs the successful CoInitializeEx of `enter` on this same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+struct Session {
+    control: IAudioSessionControl2,
+    volume: ISimpleAudioVolume,
+    pid: u32,
+    key: String,
+}
+
+fn exe_name(pid: u32) -> Option<String> {
+    // SAFETY: the handle is closed before returning. The buffer and its length are valid for the
+    // call, and `size` says how much of it was written.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let result = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        );
+        let _ = CloseHandle(handle);
+        result.ok()?;
+        let path = String::from_utf16_lossy(&buffer[..size as usize]);
+        path.rsplit(['\\', '/']).next().map(str::to_owned)
+    }
+}
+
+/// The sessions on the default playback device that belong to a process of this program, for
+/// example `Spotify.exe`.
+fn sessions_of(program: &str) -> windows::core::Result<Vec<Session>> {
+    // SAFETY: every call below is made with COM initialized by the caller's `ComScope`. The
+    // interfaces are reference counted by the `windows` crate and released on drop.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
+        let list = manager.GetSessionEnumerator()?;
+        let count = list.GetCount()?;
+        let mut found = Vec::new();
+        let mut names: HashMap<u32, Option<String>> = HashMap::new();
+        for index in 0..count {
+            let Ok(control) = list.GetSession(index) else { continue };
+            let Ok(control2) = control.cast::<IAudioSessionControl2>() else { continue };
+            let Ok(pid) = control2.GetProcessId() else { continue };
+            if pid == 0 {
+                continue;
+            }
+            let name = names.entry(pid).or_insert_with(|| exe_name(pid));
+            if !name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(program)) {
+                continue;
+            }
+            let Ok(volume) = control.cast::<ISimpleAudioVolume>() else { continue };
+            let key = match control2.GetSessionInstanceIdentifier() {
+                Ok(text) => {
+                    let key = text.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(text.0 as *const c_void));
+                    key
+                }
+                Err(_) => format!("pid-{pid}-{index}"),
+            };
+            found.push(Session { control: control2, volume, pid, key });
+        }
+        Ok(found)
+    }
+}
+
+fn describe(session: &Session) -> windows::core::Result<AudioSession> {
+    // SAFETY: the interfaces are live for as long as `session` is.
+    unsafe {
+        Ok(AudioSession {
+            pid: session.pid,
+            key: session.key.clone(),
+            volume: session.volume.GetMasterVolume()?,
+            muted: session.volume.GetMute()?.as_bool(),
+            active: session.control.GetState().is_ok_and(|state| state == AudioSessionStateActive),
+        })
+    }
+}
+
+/// Volume and mute of every session of the program.
+pub fn audio_sessions(program: &str) -> windows::core::Result<Vec<AudioSession>> {
+    let _com = ComScope::enter();
+    sessions_of(program)?.iter().map(describe).collect()
+}
+
+/// Sets the session volume, 0.0 to 1.0. Returns how many sessions it reached.
+pub fn set_volume(program: &str, level: f32) -> windows::core::Result<usize> {
+    let _com = ComScope::enter();
+    let sessions = sessions_of(program)?;
+    for session in &sessions {
+        // SAFETY: the interface is live; a null context means no event context.
+        unsafe { session.volume.SetMasterVolume(level, std::ptr::null())? };
+    }
+    Ok(sessions.len())
+}
+
+/// Mutes every session of the program. The mute state each session had is put into `previous`
+/// the first time it is seen, keyed by session instance. Returns how many sessions it reached.
+pub fn mute(program: &str, previous: &mut HashMap<String, bool>) -> windows::core::Result<usize> {
+    let _com = ComScope::enter();
+    let sessions = sessions_of(program)?;
+    for session in &sessions {
+        // SAFETY: the interface is live; a null context means no event context.
+        unsafe {
+            if !previous.contains_key(&session.key) {
+                previous.insert(session.key.clone(), session.volume.GetMute()?.as_bool());
+            }
+            session.volume.SetMute(true, std::ptr::null())?;
+        }
+    }
+    Ok(sessions.len())
+}
+
+/// Puts back the mute state `mute` recorded, for the sessions that still exist.
+pub fn restore_mute(program: &str, previous: &HashMap<String, bool>) -> windows::core::Result<()> {
+    let _com = ComScope::enter();
+    let mut first_error = None;
+    for session in sessions_of(program)? {
+        if let Some(&was_muted) = previous.get(&session.key) {
+            // SAFETY: the interface is live; a null context means no event context.
+            if let Err(error) = unsafe { session.volume.SetMute(was_muted, std::ptr::null()) } {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// The window that has the keyboard focus, as a number. Zero when there is none.
+pub fn foreground_window() -> isize {
+    // SAFETY: takes no arguments and returns a handle value.
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Gives the focus to a window, if it still exists. Windows refuses focus changes from a process
+/// that is not in the foreground, so this joins the input queue of the thread that has focus for
+/// the duration of the call, which is the documented way around that. Returns whether the window
+/// has the focus afterwards.
+pub fn focus_window(target: isize) -> bool {
+    if target == 0 {
+        return false;
+    }
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only window handles and thread ids are passed. A stale handle is checked first, and
+    // the input queue is detached again whatever happens in between.
+    unsafe {
+        if !IsWindow(Some(window)).as_bool() {
+            return false;
+        }
+        if GetForegroundWindow() == window {
+            return true;
+        }
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindow(window, SW_RESTORE);
+        }
+        let current = GetForegroundWindow();
+        let holder = GetWindowThreadProcessId(current, None);
+        let mine = GetCurrentThreadId();
+        let attached =
+            holder != 0 && holder != mine && AttachThreadInput(mine, holder, true).as_bool();
+        if !SetForegroundWindow(window).as_bool() {
+            // Windows refused. This older call asks the shell to switch instead.
+            SwitchToThisWindow(window, true);
+        }
+        if attached {
+            let _ = AttachThreadInput(mine, holder, false);
+        }
+        GetForegroundWindow() == window
+    }
+}
+
+/// A top-level window of the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerWindow {
+    pub hwnd: isize,
+    pub minimized: bool,
+}
+
+unsafe extern "system" fn collect_window(window: HWND, list: LPARAM) -> BOOL {
+    // SAFETY: `list` is the address of the `Vec<isize>` that `player_windows` owns and keeps alive
+    // for the whole EnumWindows call, which runs this callback on the calling thread.
+    let list = unsafe { &mut *(list.0 as *mut Vec<isize>) };
+    list.push(window.0 as isize);
+    BOOL(1)
+}
+
+/// The visible top-level windows with a title that belong to a process of this program.
+pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
+    let mut all: Vec<isize> = Vec::new();
+    // SAFETY: the callback only pushes into `all`, which outlives the call.
+    unsafe {
+        let _ = EnumWindows(Some(collect_window), LPARAM(&mut all as *mut Vec<isize> as isize));
+    }
+    let mut names: HashMap<u32, Option<String>> = HashMap::new();
+    let mut found = Vec::new();
+    for raw_handle in all {
+        let window = HWND(raw_handle as *mut c_void);
+        // SAFETY: only window handles are passed. A handle that went stale in between makes the
+        // calls fail or answer false, which skips it.
+        let (pid, minimized) = unsafe {
+            if !IsWindowVisible(window).as_bool()
+                || GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.0.is_null())
+                || GetWindowTextLengthW(window) == 0
+            {
+                continue;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            (pid, IsIconic(window).as_bool())
+        };
+        let name = names.entry(pid).or_insert_with(|| exe_name(pid));
+        if name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(program)) {
+            found.push(PlayerWindow { hwnd: raw_handle, minimized });
+        }
+    }
+    found
+}
+
+/// Whether the window exists and is minimized.
+pub fn is_minimized(target: isize) -> bool {
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only a window handle is passed; a stale one answers false.
+    unsafe { IsWindow(Some(window)).as_bool() && IsIconic(window).as_bool() }
+}
+
+/// Minimizes a window, which hands the focus to the next window in the stacking order.
+pub fn minimize_window(target: isize) {
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only a window handle is passed; a stale one is checked first.
+    unsafe {
+        if IsWindow(Some(window)).as_bool() {
+            let _ = ShowWindow(window, SW_MINIMIZE);
+        }
+    }
+}

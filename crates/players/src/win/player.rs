@@ -1,0 +1,614 @@
+// <wtl> project: orca | file: crates/players/src/win/player.rs | author: watchthelight </wtl>
+//! The Spotify and TIDAL desktop players, observed and steered through the system media controls.
+
+use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use orca_protocol::{Capability, PlayerState, ProviderKind};
+use thiserror::Error;
+use tokio::sync::{oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, timeout};
+use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Session;
+
+use super::discover::open_link;
+use super::watch::{Shared, Wake, run};
+use super::{program, raw};
+use crate::matching::{Verdict, valid_track_id, verify};
+use crate::types::{
+    CommandError, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player,
+};
+
+/// Timeouts and tolerances. Every wait in this module is bounded by one of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WinConfig {
+    /// How often the safety-net poll looks, when no event came.
+    pub poll_interval: Duration,
+    /// How long a new track has to hold still before it is published.
+    pub settle: Duration,
+    /// The same when only the length changed, because the title may still be on its way.
+    pub settle_inconsistent: Duration,
+    /// One command to the media controls.
+    pub command_timeout: Duration,
+    /// From opening the link until the player plays something.
+    pub link_timeout: Duration,
+    /// One `next` press until the title changes.
+    pub step_timeout: Duration,
+    /// How long to wait for the player to report a seek.
+    pub seek_readback: Duration,
+    /// How often a seek is sent before giving up.
+    pub seek_attempts: u32,
+    /// Lengths may differ by this much and still be the same track.
+    pub duration_tolerance_ms: u32,
+    /// Mute the player's audio session while a track loads.
+    pub mute_during_load: bool,
+    /// Give the focus back to the window that had it before a load.
+    pub restore_focus: bool,
+}
+
+impl Default for WinConfig {
+    fn default() -> Self {
+        Self {
+            poll_interval: Duration::from_secs(2),
+            settle: Duration::from_millis(100),
+            settle_inconsistent: Duration::from_millis(600),
+            command_timeout: Duration::from_secs(3),
+            link_timeout: Duration::from_secs(10),
+            step_timeout: Duration::from_secs(4),
+            seek_readback: Duration::from_millis(500),
+            seek_attempts: 5,
+            duration_tolerance_ms: 2_000,
+            mute_during_load: true,
+            restore_focus: true,
+        }
+    }
+}
+
+/// How many times each kind of event woke the watcher, since it started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WinStats {
+    pub sessions_events: u64,
+    pub media_events: u64,
+    pub playback_events: u64,
+    pub timeline_events: u64,
+    pub passes: u64,
+}
+
+/// A player's audio session in the Windows mixer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AudioState {
+    pub volume: f32,
+    pub muted: bool,
+    /// The session is streaming.
+    pub active: bool,
+}
+
+#[derive(Debug, Error)]
+pub enum StartError {
+    #[error("{0:?} is not a player this crate can watch")]
+    Unsupported(ProviderKind),
+}
+
+/// The Spotify or TIDAL desktop player. Must be created inside a tokio runtime.
+pub struct WinMediaPlayer {
+    shared: Arc<Shared>,
+    rx: watch::Receiver<Observation>,
+    task: JoinHandle<()>,
+}
+
+impl std::fmt::Debug for WinMediaPlayer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WinMediaPlayer")
+            .field("provider", &self.shared.provider)
+            .field("observation", &*self.rx.borrow())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for WinMediaPlayer {
+    fn drop(&mut self) {
+        // Ending the task drops the event registrations, which removes their handlers.
+        self.task.abort();
+    }
+}
+
+fn failed(error: windows::core::Error) -> CommandError {
+    CommandError::Failed(error.to_string())
+}
+
+/// Mutes the player's audio sessions and puts the old state back, on every path out: `release`
+/// when the load is over, and the drop when it is cut short.
+struct MuteGuard {
+    program: &'static str,
+    previous: HashMap<String, bool>,
+    engaged: bool,
+    last: Option<Instant>,
+}
+
+impl MuteGuard {
+    fn new(program: &'static str) -> Self {
+        Self { program, previous: HashMap::new(), engaged: false, last: None }
+    }
+
+    /// Mutes every session of the player, including ones that appeared since the last call.
+    /// Calls closer than 40 ms apart are skipped.
+    fn engage(&mut self) {
+        let now = Instant::now();
+        if self.last.is_some_and(|last| now.duration_since(last) < Duration::from_millis(40)) {
+            return;
+        }
+        self.last = Some(now);
+        self.engaged = true;
+        let _ = raw::mute(self.program, &mut self.previous);
+    }
+
+    fn release(&mut self) {
+        if self.engaged {
+            self.engaged = false;
+            let _ = raw::restore_mute(self.program, &self.previous);
+        }
+    }
+}
+
+impl Drop for MuteGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+impl WinMediaPlayer {
+    /// Starts watching a player, with the default timeouts. Waits for the first look at the media
+    /// controls, a few milliseconds.
+    pub async fn start(provider: ProviderKind) -> Result<Self, StartError> {
+        Self::start_with(provider, WinConfig::default()).await
+    }
+
+    pub async fn start_with(provider: ProviderKind, config: WinConfig) -> Result<Self, StartError> {
+        if program(provider).is_none() {
+            return Err(StartError::Unsupported(provider));
+        }
+        let (tx, rx) = watch::channel(Observation::new(PlayerState::Absent));
+        let shared = Arc::new(Shared {
+            provider,
+            config,
+            tx,
+            session: Mutex::new(None),
+            caps: Mutex::new(Vec::new()),
+            wake: Arc::new(Wake::default()),
+        });
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let task = tokio::spawn(run(Arc::clone(&shared), ready_tx));
+        let _ = timeout(Duration::from_secs(3), ready_rx).await;
+        Ok(Self { shared, rx, task })
+    }
+
+    /// What woke the watcher, since it started.
+    pub fn stats(&self) -> WinStats {
+        let wake = &self.shared.wake;
+        WinStats {
+            sessions_events: wake.sessions.load(Ordering::Relaxed),
+            media_events: wake.media.load(Ordering::Relaxed),
+            playback_events: wake.playback.load(Ordering::Relaxed),
+            timeline_events: wake.timeline.load(Ordering::Relaxed),
+            passes: wake.passes.load(Ordering::Relaxed),
+        }
+    }
+
+    /// The player's audio session in the Windows mixer. `None` when it has none on the default
+    /// playback device, for example when the player is closed.
+    pub fn audio_state(&self) -> Option<AudioState> {
+        let program = program(self.shared.provider)?;
+        let sessions = raw::audio_sessions(program).ok()?;
+        let first = sessions.first()?;
+        Some(AudioState {
+            volume: first.volume,
+            muted: sessions.iter().all(|s| s.muted),
+            active: sessions.iter().any(|s| s.active),
+        })
+    }
+
+    fn program(&self) -> &'static str {
+        program(self.shared.provider).unwrap_or_default()
+    }
+
+    fn session(&self) -> Result<Session, CommandError> {
+        self.shared.session().ok_or(CommandError::NoPlayer)
+    }
+
+    /// One command to the media controls. Accepted means the player said yes, not that it is done.
+    async fn command(&self, session: &Session, what: Control) -> Result<(), CommandError> {
+        let operation = match what {
+            Control::Play => session.TryPlayAsync(),
+            Control::Pause => session.TryPauseAsync(),
+            Control::Next => session.TrySkipNextAsync(),
+        }
+        .map_err(failed)?;
+        let accepted = timeout(self.shared.config.command_timeout, operation)
+            .await
+            .map_err(|_| CommandError::Timeout)?
+            .map_err(failed)?;
+        if accepted {
+            Ok(())
+        } else {
+            Err(CommandError::Rejected(format!("{what:?} was not accepted")))
+        }
+    }
+
+    /// Waits until `pick` finds something in the observation, or the deadline passes. Keeps the
+    /// player muted while it waits.
+    async fn wait_for<T>(
+        &self,
+        rx: &mut watch::Receiver<Observation>,
+        guard: Option<&mut MuteGuard>,
+        deadline: Instant,
+        mut pick: impl FnMut(&Observation) -> Option<T>,
+    ) -> Option<T> {
+        let mut guard = guard;
+        loop {
+            let hit = pick(&rx.borrow_and_update());
+            if hit.is_some() {
+                return hit;
+            }
+            if let Some(guard) = guard.as_deref_mut() {
+                guard.engage();
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            let _ = timeout((deadline - now).min(Duration::from_millis(50)), rx.changed()).await;
+        }
+    }
+
+    /// Seeks and reads the position back. A seek sent right after a track change can be accepted
+    /// and lost, so it is repeated a bounded number of times. Returns the position read back.
+    async fn seek_confirmed(&self, session: &Session, target_ms: u32) -> Result<u32, CommandError> {
+        let config = &self.shared.config;
+        // TIDAL accepts a seek to exactly 0 ms and ignores it. 1 ms works.
+        let wire_ms = if self.shared.provider == ProviderKind::Tidal && target_ms == 0 {
+            1
+        } else {
+            target_ms
+        };
+        let mut rx = self.rx.clone();
+        {
+            let seen = rx.borrow_and_update();
+            if seen.state != PlayerState::Playing
+                && let Some(position) = seen.position
+                && position.ms.abs_diff(target_ms) <= 20
+                && target_ms != 0
+            {
+                // Already there. The player would not publish anything new.
+                return Ok(position.ms);
+            }
+        }
+        let mut last = CommandError::Timeout;
+        for _ in 0..config.seek_attempts.max(1) {
+            let sent = Instant::now();
+            let operation = session
+                .TryChangePlaybackPositionAsync(i64::from(wire_ms) * 10_000)
+                .map_err(failed)?;
+            let accepted = timeout(config.command_timeout, operation)
+                .await
+                .map_err(|_| CommandError::Timeout)?
+                .map_err(failed)?;
+            if !accepted {
+                last = CommandError::Rejected("the seek was not accepted".into());
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            let read_back = self
+                .wait_for(&mut rx, None, sent + config.seek_readback, |seen| {
+                    let position = seen.position?;
+                    // A publication from before the seek says nothing about it.
+                    if position.at + Duration::from_millis(40) < sent {
+                        return None;
+                    }
+                    let (expected, tolerance) = if seen.state == PlayerState::Playing {
+                        (
+                            u64::from(target_ms)
+                                + position.at.saturating_duration_since(sent).as_millis() as u64,
+                            250,
+                        )
+                    } else {
+                        (u64::from(target_ms), 100)
+                    };
+                    (u64::from(position.ms).abs_diff(expected) <= tolerance).then_some(position.ms)
+                })
+                .await;
+            if let Some(ms) = read_back {
+                return Ok(ms);
+            }
+            last = CommandError::Timeout;
+        }
+        Err(last)
+    }
+
+    /// Gives the focus back to `before`. The player takes it when its window opens and can take
+    /// it again a moment later, so this looks again a few times before it reports.
+    async fn restore_focus(before: isize) -> Option<bool> {
+        if before == 0 {
+            return None;
+        }
+        for _ in 0..6 {
+            if raw::foreground_window() != before {
+                raw::focus_window(before);
+            }
+            sleep(Duration::from_millis(120)).await;
+            if raw::foreground_window() == before {
+                return Some(true);
+            }
+        }
+        Some(raw::foreground_window() == before)
+    }
+
+    async fn load_inner(
+        &self,
+        request: &LoadRequest,
+        guard: &mut MuteGuard,
+        started: Instant,
+    ) -> Result<Loaded, LoadError> {
+        let config = &self.shared.config;
+        let provider = self.shared.provider;
+        let session = self.session().map_err(|_| {
+            LoadError::Player("the player is not running, or has no media session".into())
+        })?;
+        let tolerance = config.duration_tolerance_ms;
+        let wanted = |track: &ObservedTrack| verify(&request.expect, track, tolerance);
+        let mut rx = self.rx.clone();
+
+        if config.mute_during_load {
+            guard.engage();
+        }
+
+        // Pause first, so that "playing" below can only mean the link took effect.
+        if rx.borrow().state == PlayerState::Playing {
+            let _ = self.command(&session, Control::Pause).await;
+            self.wait_for(
+                &mut rx,
+                Some(&mut *guard),
+                Instant::now() + Duration::from_secs(2),
+                |o| (o.state != PlayerState::Playing).then_some(()),
+            )
+            .await;
+        }
+        let base = rx.borrow_and_update().clone();
+
+        let link = match provider {
+            ProviderKind::Spotify => format!("spotify:track:{}", request.id),
+            _ => format!("tidal://track/{}?play=true", request.id),
+        };
+        // Something new is playing: a publication after the link, in the playing state, that is
+        // not the track the player held before (or whose position was stamped after the link).
+        let fresh = |o: &Observation, link_sent: Instant| -> Option<ObservedTrack> {
+            if o.changed <= base.changed || o.state != PlayerState::Playing {
+                return None;
+            }
+            let track = o.track.as_ref()?;
+            let stamped_after = o.position.is_some_and(|p| p.at >= link_sent);
+            (Some(track) != base.track.as_ref() || stamped_after).then(|| track.clone())
+        };
+        // What the first publication after the link means. Spotify starts the exact track, so a
+        // different new track is a mismatch and the old track still showing is not. TIDAL starts
+        // the album, so any new track is the first step of the walk.
+        let first_stage =
+            |o: &Observation, link_sent: Instant| -> Option<Result<ObservedTrack, String>> {
+                let track = fresh(o, link_sent)?;
+                if provider != ProviderKind::Spotify {
+                    return Some(Ok(track));
+                }
+                match wanted(&track) {
+                    Verdict::Mismatch(why) if Some(&track) != base.track.as_ref() => Some(Err(why)),
+                    Verdict::Mismatch(_) => None,
+                    _ => Some(Ok(track)),
+                }
+            };
+        // Open the link, and once more if nothing happens in the first half of the time: a link
+        // handed to a player that is busy can get lost.
+        let mut first = None;
+        for _ in 0..2 {
+            let link_sent = Instant::now();
+            open_link(&link).await.map_err(|error| LoadError::Player(error.to_string()))?;
+            let deadline = link_sent + config.link_timeout / 2;
+            first = self
+                .wait_for(&mut rx, Some(&mut *guard), deadline, |o| first_stage(o, link_sent))
+                .await;
+            if first.is_some() {
+                break;
+            }
+        }
+        let first = first.ok_or(LoadError::Timeout)?.map_err(LoadError::Mismatch)?;
+
+        let landed: ObservedTrack = if provider == ProviderKind::Spotify {
+            first
+        } else {
+            // Walk forward from the album's first item.
+            let mut current = first;
+            if request.steps > 0 && wanted(&current).is_wanted() {
+                return Err(LoadError::Mismatch(format!(
+                    "the album started at the wanted track, {} presses were expected",
+                    request.steps
+                )));
+            }
+            for step in 1..=request.steps {
+                let previous = current.clone();
+                self.command(&session, Control::Next)
+                    .await
+                    .map_err(|error| LoadError::Player(format!("next: {error}")))?;
+                let deadline = Instant::now() + config.step_timeout;
+                current = self
+                    .wait_for(&mut rx, Some(&mut *guard), deadline, |o| {
+                        if o.state != PlayerState::Playing {
+                            return None;
+                        }
+                        o.track.as_ref().filter(|t| **t != previous).cloned()
+                    })
+                    .await
+                    .ok_or(LoadError::Timeout)?;
+                if step < request.steps && wanted(&current).is_wanted() {
+                    return Err(LoadError::Mismatch(format!(
+                        "reached the wanted track after {step} of {} presses; shuffle may be on",
+                        request.steps
+                    )));
+                }
+            }
+            if let Verdict::Mismatch(why) = wanted(&current) {
+                return Err(LoadError::Mismatch(format!(
+                    "after {} presses the player is on a different track ({why}); shuffle may be on",
+                    request.steps
+                )));
+            }
+            current
+        };
+        let preview = wanted(&landed) == Verdict::Preview;
+
+        // Hold it: pause, then seek.
+        self.command(&session, Control::Pause)
+            .await
+            .map_err(|error| LoadError::Player(format!("pause: {error}")))?;
+        let deadline = Instant::now() + config.command_timeout;
+        self.wait_for(&mut rx, Some(&mut *guard), deadline, |o| {
+            (o.state == PlayerState::Paused).then_some(())
+        })
+        .await
+        .ok_or(LoadError::Timeout)?;
+        let mut target = request.start_ms;
+        if landed.duration_ms > 0 {
+            // A preview is shorter than the track. Stay inside it.
+            let limit =
+                if preview { landed.duration_ms.saturating_sub(1_000) } else { landed.duration_ms };
+            target = target.min(limit);
+        }
+        let position_ms =
+            self.seek_confirmed(&session, target).await.map_err(|error| match error {
+                CommandError::Timeout => LoadError::Timeout,
+                other => LoadError::Player(format!("seek: {other}")),
+            })?;
+        if self.rx.borrow().state == PlayerState::Playing {
+            return Err(LoadError::Player("the player started playing again".into()));
+        }
+        Ok(Loaded {
+            took: started.elapsed(),
+            track: landed,
+            preview,
+            position_ms,
+            focus_restored: None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Control {
+    Play,
+    Pause,
+    Next,
+}
+
+#[async_trait]
+impl Player for WinMediaPlayer {
+    fn provider(&self) -> ProviderKind {
+        self.shared.provider
+    }
+
+    fn capabilities(&self) -> Vec<Capability> {
+        if self.shared.session().is_none() {
+            return Vec::new();
+        }
+        self.shared.caps.lock().map(|caps| caps.clone()).unwrap_or_default()
+    }
+
+    fn observe(&self) -> Observation {
+        self.rx.borrow().clone()
+    }
+
+    fn watch(&self) -> watch::Receiver<Observation> {
+        self.rx.clone()
+    }
+
+    async fn load(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
+        let started = Instant::now();
+        let config = &self.shared.config;
+        // Nothing is opened for an id that is not one.
+        if !valid_track_id(self.shared.provider, &request.id) {
+            return Err(LoadError::Unavailable(format!("{:?} is not a track id", request.id)));
+        }
+        let before = raw::foreground_window();
+        // Windows of the player that are minimized now. Opening a link restores them.
+        let minimized: Vec<isize> = raw::player_windows(self.program())
+            .into_iter()
+            .filter(|w| w.minimized)
+            .map(|w| w.hwnd)
+            .collect();
+        let mut guard = MuteGuard::new(self.program());
+        let total = config.link_timeout
+            + Duration::from_secs(10)
+            + config.step_timeout.saturating_mul(request.steps);
+        let mut result = match timeout(total, self.load_inner(request, &mut guard, started)).await {
+            Ok(result) => result,
+            Err(_) => Err(LoadError::Timeout),
+        };
+        // A failed load must not leave the player making sound when the mute comes off.
+        if result.is_err()
+            && let Ok(session) = self.session()
+        {
+            let _ = self.command(&session, Control::Pause).await;
+            // Stay muted until the player reports that it stopped.
+            let mut rx = self.rx.clone();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            self.wait_for(&mut rx, Some(&mut guard), deadline, |o| {
+                (o.state != PlayerState::Playing).then_some(())
+            })
+            .await;
+        }
+        guard.release();
+        if config.restore_focus {
+            // Put back what the link changed: a player window that was minimized goes down again,
+            // and the window that had the focus gets it back.
+            for window in minimized {
+                if !raw::is_minimized(window) {
+                    raw::minimize_window(window);
+                }
+            }
+            let restored = Self::restore_focus(before).await;
+            if let Ok(loaded) = &mut result {
+                loaded.focus_restored = restored;
+            }
+        }
+        result
+    }
+
+    async fn play(&self) -> Result<(), CommandError> {
+        let session = self.session()?;
+        self.command(&session, Control::Play).await
+    }
+
+    async fn pause(&self) -> Result<(), CommandError> {
+        let session = self.session()?;
+        self.command(&session, Control::Pause).await
+    }
+
+    async fn seek(&self, position_ms: u32) -> Result<(), CommandError> {
+        let session = self.session()?;
+        self.seek_confirmed(&session, position_ms).await.map(|_| ())
+    }
+
+    async fn volume(&self) -> Option<f32> {
+        raw::audio_sessions(self.program()).ok()?.first().map(|s| s.volume)
+    }
+
+    async fn set_volume(&self, level: f32) -> Result<(), CommandError> {
+        if !(0.0..=1.0).contains(&level) {
+            return Err(CommandError::Invalid(format!("volume {level} is outside 0 to 1")));
+        }
+        match raw::set_volume(self.program(), level) {
+            Ok(0) => Err(CommandError::Unsupported(
+                "the player has no audio session on the default playback device".into(),
+            )),
+            Ok(_) => Ok(()),
+            Err(error) => Err(failed(error)),
+        }
+    }
+}
