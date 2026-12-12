@@ -424,3 +424,75 @@ reached the iroh project's lookup service and relays. Nothing was installed here
 written to the registry: the installer ran on GitHub's machines only, and one file was taken out
 of it with 7-Zip for the comparison of the mark. On GitHub the two trials left their files as run
 artifacts for 30 days.
+
+## 2026-12-12: the records taken again, and a window that stood still
+
+### The checks on `main`
+
+- `4ae3ef8` on `main`: CI run 49007278265 and audit run 49007278284 passed.
+- A third trial of the release workflow, run 49007316810, built and verified on `main` at the
+  same commit (`7d7670e`, docs/evidence/release). Its files were downloaded and matched the
+  run's sums.
+
+### A window that stood still
+
+- The first run for the new Pod record, started 18:02:42 UTC, sat for 709.5 s in its second
+  step and then failed on an invitation code that had run out. The browser under the guest's
+  window had stopped answering a few seconds after its start, and it went on by itself at
+  18:14:33. What was read during the wait and afterwards is in docs/evidence/e2e/README.md, "A
+  window that stopped answering".
+- No crash, no hang report, no display or power event, no suspended thread. The owner was not at
+  the machine.
+- The one thing that lines up is Windows' Microsoft account service. Its log has a token request
+  3 s after the start and the next one in the second the browser went on, and the browser
+  started threads in the runtime's sign-in library in that second. Two single starts later the
+  same day show the same request 3 s in, once with the connection to `substrate.office.com`
+  right after it. So the runtime asks Windows for an account token at its start, and the
+  browser seems to have waited on that path. Nobody saw what its main thread was waiting for.
+  The cause is not established (#25).
+- Windows' event logs and System Informer's thread list were read for this. Only times and
+  kinds of entries are kept. No log text and nothing about an account is in the repository.
+- For comparison a browser of a test window was suspended from outside, twice. Its window gave
+  a blank capture once and none within two minutes the other time, and its threads read
+  "Suspended". The stalled window had shown its page, so it was probably not stopped from
+  outside.
+- Decision: `send` in `scripts/e2e/two-instances.mjs` gives a window 30 s, then the run fails,
+  lists what the window's processes are doing (`scripts/probes/process-threads.ps1`) and ends
+  what the windows started (`1dccc7a`). The suspended browser was the test of it
+  (`silent-window.json`).
+- Decision: the two starts in the script stay back to back. Spacing them would be a patch on a
+  mechanism nobody has shown, and it would hide a repeat that the time limit now reports.
+- Decision: the stall does not hold the tag back. It was seen once in twelve starts of a pair,
+  the product runs one copy on a machine, and the release notes name it. It stays open as #25.
+- Not done: telling Microsoft or the Tauri project. That is the owner's call (PROJECT_STATE.md,
+  item 14).
+
+### The records taken again
+
+- The Pod on the built pages, the release program at the home screen, the two page probes and
+  the firewall record, all at the source of `4ae3ef8` and on runtime 159.0.4402.55 (`3dc7dd4`,
+  `c613a47`). Each says what the record before it said: `orca.exe` listens on no TCP port,
+  holds no socket at the home screen and connects out on port 443 to the lookup service and
+  four relays in a Pod. The WebView holds its one connection to `substrate.office.com`.
+- Decision: the home-screen record comes from the portable program that GitHub's machines
+  built in the third trial, not from a build on the development machine. It is the kind of file
+  a release hands out, and it was started without being installed.
+- Decision: the new simulated run is kept beside the old one, as `bundle-sim-4ae3ef8.json`, so
+  that the numbers before and after the link work can both be read.
+- While following, the simulated player sat 25 to 26 ms behind the Pod's position in this run,
+  30.5 and 45.5 ms in the run before it and 43 to 44 ms in `bundle-sim.json`. The cause is
+  still not looked into.
+- The entries under "Unreleased" in CHANGELOG.md moved to 0.1.0, as docs/RELEASING.md asks
+  before a tag.
+
+### State left behind
+
+On the development machine: Orca's test windows opened about fifteen times on the main screen,
+twelve of them as a pair, and each took the foreground. Four simulated Pods were created and
+reached the iroh project's lookup service and relays. Two browser processes of test windows
+were suspended and then ended, and the test programs were ended by force where they did not
+end by themselves. The portable program of the third trial ran for about a minute and a half
+from a scratch folder. It used Orca's real data folder, and nothing was installed or written to
+the registry. Windows' event logs, the power settings and the state of two services were read,
+and no service was started, stopped or changed. On GitHub: issue #25, and the files of run
+49007316810 as an artifact for 30 days.

@@ -181,6 +181,14 @@ made outside the browser's own network stack, so its log does not show it, and n
 stopped it: `--disable-sync`, turning off the implicit sign-in feature, or all switches
 together. What is sent is not known.
 
+A later reading of Windows' own log of its Microsoft account service puts a token request about
+3 s after a start with a used profile, and the connection follows it
+(docs/evidence/network/README.md). So the runtime seems to ask Windows for a token of a
+Microsoft account, although the option that lets pages sign in with the Windows account is
+off. In one test start the browser under a window stood still for almost twelve minutes at
+about that point and then went on (#25). That costs the listener the window, not anything they
+keep secret, and its cause was not established.
+
 Two more things come from Microsoft's documentation and were not observed. A WebView2 process
 that crashes sends a minidump to Microsoft. The WebView library Orca uses (wry 0.58.2) has no
 setting for the option that would stop it. And WebView2 "collects required data that's
@@ -401,7 +409,8 @@ making it easier, and about other users of a shared machine.
 ## Open, in order of weight
 
 1. The WebView2 runtime's connection to `substrate.office.com`. Orca cannot stop it and does not
-   know what it carries (#21).
+   know what it carries (#21). The runtime's request for an account token at its start belongs
+   with it, and so does the one window that stood still for twelve minutes (#25).
 2. Every Pod between two networks depends on servers of the iroh project, which also see who
    connects to whom and from where (#22).
 3. A link admits its first user without a question, and a name proves nothing. Confirming every
