@@ -117,6 +117,9 @@ pub enum FindFailure {
     NotALink,
     /// The service has no track with this id.
     NoSuchTrack,
+    /// The service refused the request (status 401 or 403). A sign-in that the service does
+    /// not accept for Orca's app ends here.
+    Refused,
     /// The catalog did not answer.
     Failed {
         /// What the catalog said.
@@ -128,6 +131,7 @@ impl From<CatalogError> for FindFailure {
     fn from(error: CatalogError) -> Self {
         match error {
             CatalogError::NotReady => Self::NoCatalog,
+            CatalogError::Auth(_) | CatalogError::Status(403) => Self::Refused,
             other => Self::Failed { detail: other.to_string() },
         }
     }
@@ -634,7 +638,14 @@ async fn pump_tray(
 
 #[cfg(test)]
 mod tests {
-    use super::{MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};
+    use super::{CatalogError, FindFailure, MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};
+
+    #[test]
+    fn a_refusal_by_the_service_is_told_apart_from_a_failure() {
+        assert_eq!(FindFailure::from(CatalogError::Status(403)), FindFailure::Refused);
+        assert_eq!(FindFailure::from(CatalogError::Auth("no".into())), FindFailure::Refused);
+        assert!(matches!(FindFailure::from(CatalogError::Status(500)), FindFailure::Failed { .. }));
+    }
 
     #[test]
     fn forgetting_removes_the_match_files_and_nothing_else() {

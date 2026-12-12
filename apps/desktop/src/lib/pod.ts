@@ -374,6 +374,7 @@ export type FindFailure =
   | { kind: "no_catalog" }
   | { kind: "not_a_link" }
   | { kind: "no_such_track" }
+  | { kind: "refused" }
   | { kind: "failed"; detail: string };
 
 export interface Hit {

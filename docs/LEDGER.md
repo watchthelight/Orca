@@ -919,8 +919,9 @@ started and ended by their process ids.
 By the owner's word, read from the Spotify dashboard and changing nothing there: the redirect
 address `http://127.0.0.1:43117/callback` is saved for the app "Orca", and its user list holds
 1 of 5 accounts, his own. The app is in Spotify's development mode, so a listener who is not on
-that list can sign in and then gets refused by the catalog. Nothing in Orca tells such a
-listener why yet: the search would show the refusal as a failed search.
+that list can sign in and then gets refused by the catalog. A search that the service refuses (a rejected
+token, or status 403) has its own sentence since the same day, and it names the user list.
+That Spotify answers such a listener with 403 is from its documentation, not from a run here.
 
 Signing: the first identity check at Azure Artifact Signing failed on the address. The owner
 corrected the billing address and made a second request. Its state has not been read back,
