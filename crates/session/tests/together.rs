@@ -329,21 +329,34 @@ fn measured() {
             playing_for(&mut world, 9_000);
             let settled = worst(&world.watch(15_000, 100));
             let corrections = (seeks(&world.host_deck.given), seeks(&world.guest_deck.given));
-            // The second and third items start with what the first start showed.
-            let ended_at = {
-                let timeline = world.timeline();
-                timeline.at + u64::from(30_000 - timeline.position_ms) * 1000
-            };
-            world.run(8_000);
+            // The second and third items start with what the first start showed. The silence
+            // between two tracks is counted from the moment the first player stops.
+            let mut stopped_at = None;
+            for _ in 0..8_000 {
+                world.run(1);
+                let stopped = world.host_deck.state() != PlayerState::Playing
+                    || world.guest_deck.state() != PlayerState::Playing;
+                if stopped {
+                    stopped_at = Some(world.now);
+                    break;
+                }
+            }
+            let stopped_at = stopped_at.expect("the first track ends");
+            let cut_ms = 30_000 - world.host_deck.position_ms(world.now);
             playing_for(&mut world, 1_000);
             assert!(world.both_on(B), "{pair}");
-            let gap_ms = (world.timeline().at.saturating_sub(ended_at)) / 1000;
+            let gap_ms = (world.timeline().at.saturating_sub(stopped_at)) / 1000;
             let second = (world.host_error_ms(), world.guest_error_ms(), world.apart_ms());
             let rest = worst(&world.watch(20_000, 100));
+            let later = (
+                seeks(&world.host_deck.given) - corrections.0,
+                seeks(&world.guest_deck.given) - corrections.1,
+            );
             println!(
                 "{pair}, {timers}: first start host {:+} guest {:+} apart {:+}; \
                  after correction worst {settled} (seeks host {} guest {}); \
-                 second start host {:+} guest {:+} apart {:+}, worst {rest}; \
+                 second start host {:+} guest {:+} apart {:+}, worst {rest} \
+                 (seeks host {} guest {}); the first track stops {cut_ms} before its end, \
                  silence between tracks {gap_ms}",
                 first.0,
                 first.1,
@@ -353,6 +366,8 @@ fn measured() {
                 second.0,
                 second.1,
                 second.2,
+                later.0,
+                later.1,
             );
         }
     }
