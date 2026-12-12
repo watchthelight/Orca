@@ -11,7 +11,7 @@
 # The dependencies are audited in audit.yml. The installer is built and tried in release.yml.
 #
 # Every action is named by the commit of a release, with the release next to it. To move one on:
-#   gh api repos/actions/<name>/git/ref/tags/<tag> --jq .object.sha
+#   gh api repos/actions/<name>/commits/<tag> --jq .sha
 # No job gets a secret, and the token can only read.
 name: ci
 
@@ -25,8 +25,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run of the older one. Every commit on main keeps
+# its own run to the end, so that each has a result.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 defaults:

@@ -24,8 +24,9 @@ on:
 permissions:
   contents: read
 
+# As in ci.yml: only the runs of one pull request replace each other.
 concurrency:
-  group: audit-${{ github.event_name }}-${{ github.ref }}
+  group: audit-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 defaults:
