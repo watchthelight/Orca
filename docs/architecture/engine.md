@@ -27,6 +27,9 @@ what the session says. A rule about the Pod that is found in `orca-engine` is in
   (`orca_protocol::HostMicros`). The session crates take it as a number. Only `orca-engine` reads a
   clock.
 - The guest turns its own monotonic clock into host time with the offset from `orca-sync`.
+- Each engine also notes what the wall clock read when its own clock was zero. The host sends
+  that as `created_unix_ms`. The guest uses both readings only to say the clock offset as a
+  difference of wall clocks (docs/architecture/synchronization.md).
 - `orca-session` is told the time with every call and never waits, so its tests need no runtime:
   they move a number forward. Tests of the tasks in `orca-engine` run on `tokio::time` with the
   clock paused. Either way a test that covers ten minutes of a Pod takes milliseconds.

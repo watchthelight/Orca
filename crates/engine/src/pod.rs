@@ -1,10 +1,7 @@
 // <wtl> project: orca | file: crates/engine/src/pod.rs | author: watchthelight </wtl>
 //! The handle on a running side of a Pod.
 
-use std::{
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{sync::Arc, time::Duration};
 
 use orca_catalog::Resolver;
 use orca_players::Player;
@@ -116,11 +113,6 @@ fn same_service(player: &Arc<dyn Player>, resolver: &Resolver) -> Result<(), Sta
     if player == catalog { Ok(()) } else { Err(StartError::WrongService { player, catalog }) }
 }
 
-fn unix_ms() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-}
-
 impl Pod {
     /// Creates a Pod and runs its host side. Call it inside a tokio runtime.
     pub fn host(setup: HostSetup) -> Result<Self, StartError> {
@@ -131,7 +123,8 @@ impl Pod {
         let library = Library::new(setup.resolver, Arc::clone(&sink), false);
         let (mut core, view, telemetry) =
             Core::start(Role::Host, profile.clone(), setup.player, library, tuning, sink);
-        let mut config = HostConfig::new(PodId::random(), unix_ms(), profile, setup.seed);
+        let created = core.clock.started_unix_ms();
+        let mut config = HostConfig::new(PodId::random(), created, profile, setup.seed);
         config.confirm_everyone = setup.confirm_everyone;
         config.permissions = setup.permissions;
         let now = core.now();
@@ -153,7 +146,12 @@ impl Pod {
         let library = Library::new(setup.resolver, Arc::clone(&sink), true);
         let (core, view, telemetry) =
             Core::start(Role::Guest, profile.clone(), setup.player, library, tuning, sink);
-        let config = GuestConfig { app: setup.app, profile, clock: ClockConfig::default() };
+        let config = GuestConfig {
+            app: setup.app,
+            profile,
+            clock: ClockConfig::default(),
+            started_unix_ms: core.clock.started_unix_ms(),
+        };
         let mut side = GuestSide::new(config, tuning);
         if let Some(guess) = setup.start_delay_guess_ms {
             side.set_start_delay_guess(guess);

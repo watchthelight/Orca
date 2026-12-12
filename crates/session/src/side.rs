@@ -768,7 +768,7 @@ impl GuestSide {
                 now,
                 session.seq(),
                 |local| session.host_time(local),
-                session.clock_estimate(now),
+                session.clock_report(now),
             );
             effects.extend(self.session.report(status).into_iter().map(GuestEffect::Session));
         }

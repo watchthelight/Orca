@@ -5,7 +5,7 @@
 //! the engine was made, on tokio's monotonic clock, so a test that pauses tokio's time controls
 //! it. On the host this number is host time: it is zero when the Pod is created.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::time::Instant;
 
@@ -13,12 +13,22 @@ use tokio::time::Instant;
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     start: Instant,
+    start_unix_ms: u64,
 }
 
 impl Clock {
     /// A clock that reads zero now.
     pub fn start() -> Self {
-        Self { start: Instant::now() }
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let start_unix_ms = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
+        Self { start: Instant::now(), start_unix_ms }
+    }
+
+    /// What this machine's wall clock read when this clock read zero, in milliseconds since
+    /// 1970. It is only for saying times and clock offsets in familiar terms. Nothing is
+    /// scheduled by it.
+    pub fn started_unix_ms(&self) -> u64 {
+        self.start_unix_ms
     }
 
     /// The time now.

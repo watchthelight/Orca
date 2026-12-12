@@ -412,7 +412,8 @@ impl From<PathReport> for PathView {
 /// What the guest believes about the host's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ClockView {
-    /// Host time minus guest time, in microseconds. Not a playback error.
+    /// The host's wall clock minus this machine's, in microseconds, from the clock exchange.
+    /// Not a playback error.
     pub offset_us: i64,
     /// Half the width of the interval the true offset lies in, in microseconds.
     pub uncertainty_us: u64,

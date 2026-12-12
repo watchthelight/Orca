@@ -378,7 +378,7 @@ that is not known is `null`. A `status` is a report. It never changes session st
 | `error_ms` | Reported position minus expected position. Positive is ahead. |
 | `lock` | Drift controller state: `idle`, `acquiring`, `locked`, `correcting`, `cooldown`, `stabilizing`, `holding` |
 | `corrections` | Corrections made since the sender joined |
-| `offset_us`, `uncertainty_us` | Estimated difference between the two clocks and the half-width of the interval it lies in |
+| `offset_us`, `uncertainty_us` | Estimated host wall clock minus the sender's wall clock, and the half-width of the interval the estimate lies in |
 | `rtt_us` | Round-trip time of the clock exchange |
 | `drift_ppb` | Estimated rate at which the two clocks move apart, in parts per billion |
 

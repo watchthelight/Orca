@@ -447,7 +447,7 @@ impl Guest {
             expected_ms: self.position(now),
             protocol_minor: session.seat().map(|seat| seat.minor),
             path: self.line.as_ref().map(|line| line.link().path().into()),
-            clock: session.clock_estimate(now).map(Into::into),
+            clock: session.clock_report(now).map(Into::into),
             pings: Some(session.clock_stats().into()),
             status: self.side.status(now),
             theirs: session.host_status().copied(),

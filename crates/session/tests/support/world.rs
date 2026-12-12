@@ -187,6 +187,9 @@ impl World {
             app: "orca-test".to_owned(),
             profile: profile("Guest"),
             clock: ClockConfig::default(),
+            // The guest's clock runs an hour ahead of host time and both wall clocks agree, so
+            // the guest's read zero an hour before the Pod was created.
+            started_unix_ms: 1_700_000_000_000 - 3_600_000,
         };
         let mut world = Self {
             now: 0,

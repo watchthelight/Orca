@@ -39,6 +39,9 @@ pub struct GuestConfig {
     pub profile: Profile,
     /// How the clock estimator is run.
     pub clock: ClockConfig,
+    /// The guest's wall clock at guest time zero, in milliseconds since 1970. It is used only to
+    /// say the clock offset in familiar terms. Nothing is scheduled by it.
+    pub started_unix_ms: u64,
 }
 
 /// How the Pod ended for this guest.
@@ -160,6 +163,7 @@ pub struct GuestSession {
     pending: VecDeque<Intent>,
     last_ready: Option<Ready>,
     clock: Clock,
+    started_unix_ms: u64,
     next_ping: u64,
     host_status: Option<PeerStatus>,
     resyncs: u64,
@@ -181,6 +185,7 @@ impl GuestSession {
             pending: VecDeque::new(),
             last_ready: None,
             clock: Clock::new(config.clock),
+            started_unix_ms: config.started_unix_ms,
             next_ping: 0,
             host_status: None,
             resyncs: 0,
@@ -318,6 +323,19 @@ impl GuestSession {
     /// The estimate of the host's clock.
     pub fn clock_estimate(&self, now: u64) -> Option<ClockEstimate> {
         self.clock.estimate(now)
+    }
+
+    /// The estimate of the host's clock as an inspector shows it and a status report carries
+    /// it: the offset is the host's wall clock minus this machine's, not the difference of two
+    /// counters that started at different moments. Both sides say when their counter read zero
+    /// to the millisecond, so the figure is good to about a millisecond on top of the
+    /// uncertainty the estimate names.
+    pub fn clock_report(&self, now: u64) -> Option<ClockEstimate> {
+        let seat = self.seat.as_ref()?;
+        let mut estimate = self.clock.estimate(now)?;
+        estimate.offset_us =
+            wall_offset(seat.created_unix_ms, self.started_unix_ms, estimate.offset_us);
+        Some(estimate)
     }
 
     /// Counters of the clock exchange.
@@ -694,4 +712,43 @@ impl GuestSession {
 
 fn micros(ms: u32) -> u64 {
     u64::from(ms) * 1000
+}
+
+/// The largest offset a status report can carry: integers on the wire stay below 2^53.
+const WIDEST_OFFSET_US: i128 = (1 << 53) - 1;
+
+/// The host's wall clock minus the guest's, in microseconds. `offset_us` is host time minus
+/// guest time, and the two zeros are what each wall clock read when its side's time was zero.
+fn wall_offset(host_zero_unix_ms: u64, guest_zero_unix_ms: u64, offset_us: i64) -> i64 {
+    let zeros_ms = i128::from(host_zero_unix_ms) - i128::from(guest_zero_unix_ms);
+    let wall = (zeros_ms * 1000 + i128::from(offset_us)).clamp(-WIDEST_OFFSET_US, WIDEST_OFFSET_US);
+    i64::try_from(wall).expect("clamped to 53 bits")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wall_offset;
+
+    #[test]
+    fn two_sides_on_one_wall_clock_are_zero_apart() {
+        // The guest started 3.5 s after the Pod was created, so host time leads guest time by
+        // that much while the wall clocks agree.
+        assert_eq!(wall_offset(1_700_000_000_000, 1_700_000_003_500, 3_500_000), 0);
+        // The guest started first.
+        assert_eq!(wall_offset(1_700_000_003_500, 1_700_000_000_000, -3_500_000), 0);
+    }
+
+    #[test]
+    fn a_wall_clock_that_is_ahead_or_behind_shows() {
+        // Same moments as above, but the host's wall clock is 12 ms ahead of the guest's.
+        assert_eq!(wall_offset(1_700_000_000_012, 1_700_000_003_500, 3_500_000), 12_000);
+        assert_eq!(wall_offset(1_700_000_000_000, 1_700_000_003_517, 3_500_250), -16_750);
+    }
+
+    #[test]
+    fn a_wall_clock_that_was_never_set_stays_sendable() {
+        let widest = (1_i64 << 53) - 1;
+        assert_eq!(wall_offset(u64::MAX, 0, 0), widest);
+        assert_eq!(wall_offset(0, u64::MAX, 0), -widest);
+    }
 }

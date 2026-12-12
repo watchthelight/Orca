@@ -117,6 +117,14 @@ One error cannot be removed. If the way up is slower than the way down, the esti
 half the difference, and neither side can measure that from the four times. The uncertainty
 reported with the offset is the bound: half the round trip of the chosen sample.
 
+The offset the follower works with is host time minus guest time, two counters that started at
+different moments, so its size says only how much later one side was started. What the
+inspector shows and `PeerStatus.offset_us` carries is the same estimate said as the host's wall
+clock minus the guest's: the host tells when host time was zero (`created_unix_ms`), the guest
+knows what its own wall clock read when its time was zero, and the difference of the two is
+added. Both readings are whole milliseconds, so that figure is good to about a millisecond on
+top of the uncertainty. Nothing is scheduled by it.
+
 ## Starting a track together
 
 1. The host moves to the item: a new generation in state preparing.
