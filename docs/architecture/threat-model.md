@@ -209,9 +209,12 @@ The pages can do only what the shell lets them.
   under that policy and nothing was blocked, while a block made on purpose was reported
   (docs/evidence/e2e, the runs with a 21st step).
 - Each window is granted its own commands and nothing else. The main window: the Pod commands,
-  player presence, search, covers, quit, and taking the invitation link that was opened outside
-  Orca. The loading window: three commands of its own. No file
-  access, no shell, no free network request. Pinned by
+  player presence, search, covers, quit, taking the invitation link that was opened outside
+  Orca, and becoming the compact player and the full window again. The loading window: three
+  commands of its own. No file access, no shell, no free network request. The pages have none
+  of Tauri's own grants for a window's size, place or standing above others: the one command
+  for the compact player makes the main window 360 by 160, keeps it above other windows or not,
+  and puts it back. Pinned by
   `each_window_is_granted_exactly_its_own_commands`,
   `every_command_is_registered_permitted_and_granted_once` and
   `each_page_calls_what_it_is_granted_and_nothing_else`.
@@ -232,9 +235,10 @@ The pages can do only what the shell lets them.
   this and the guard.
 
 So a page that was somehow made to run foreign script could drive the Pod, search, start the
-music player and quit Orca. It has no command that reads a file or runs a program. To send out
-what it can read, an open invitation included, it would need a connection, and the three ways
-that were looked at are shut: the policy for script, the guard and the name rule for a
+music player, make its window small and keep it above others, and quit Orca. It has no command
+that reads a file or runs a program. To send out what it can read, an open invitation included,
+it would need a connection, and the three ways that were looked at are shut: the policy for
+script, the guard and the name rule for a
 navigation. WebRTC was not tried (#24). The policy's `connect-src` does not apply to it and a
 peer connection to a bare address needs no name lookup.
 

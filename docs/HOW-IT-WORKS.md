@@ -101,7 +101,7 @@ keeps no state of its own about the Pod.
 
 Two windows on one computer have been through a whole Pod with the real players, Spotify on one
 side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers,
-signing in to your own service from the app, and the small always-on-top player. Invitation
+signing in to your own service from the app, and a notice when the window hides. Invitation
 links open Orca, but so far only a test has opened one, never a click in a browser or a chat.
 PROJECT_STATE.md has the list.
 
@@ -143,6 +143,16 @@ from there. Play, pause and resync go straight to the Pod. Leaving brings the wi
 host who is not alone is asked first. The line "In sync" is the same measurement the Pod screen
 shows: your player is where the Pod is.
 
+### What is the compact player?
+
+The same window made small: 360 by 160, with the cover, the title, three buttons, the other
+person and one line on how the Pod stands. The button for it is beside the queue button on the
+Pod screen. The page asks the shell with one command (`compact_player` in
+`apps/desktop/src-tauri/src/lib.rs`), and `src/compact.rs` remembers where the full window was
+and how large, so "Full window" puts it back. The pin keeps the small window above other
+windows. The line comes from `apps/desktop/src/lib/standing.ts`, the same rules the Pod screen
+uses, so the two cannot say different things.
+
 ### How does a test read a tray menu?
 
 A tray menu belongs to Windows and not to the page, so the end-to-end script cannot click it the
@@ -150,6 +160,10 @@ way it clicks a button. `scripts/probes/tray-menu.ps1` sends Orca the message Wi
 right click on the icon. Orca opens its menu, the probe reads it with the menu calls of Windows,
 closes it, and can send the command for one entry. From the menu event on, Orca runs the code it
 runs for your click.
+
+`scripts/probes/window-state.ps1` does the same kind of reading for the window: its size, whether
+it is kept above others and whether its edge can be pulled. The test for the compact player
+needs that, because a page does not know it.
 
 ### Why not send the audio?
 

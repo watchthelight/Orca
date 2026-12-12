@@ -98,3 +98,9 @@ internet, changing DNS, spending money, using credentials that were not provided
   `scripts/probes/tray-menu.ps1`. The menu shows at the pointer for a moment and the test window
   takes the foreground, so a run disturbs whoever is typing on the machine. The probe posts
   window messages to the process it is given and to nothing else.
+- `scripts/probes/window-state.ps1` reads how the window of one Orca process stands: size,
+  scale, kept above others, edge to pull. It reads only, and only that process.
+- The design laboratory (development pages only) shows the compact player in any Pod state:
+  `ORCA_DEV_LAB="playing&compact=1"` with `ORCA_DEV_SIZE=360x160`. `ORCA_DEV_AT` is in the units
+  of the display it lands on: on the display at 150 percent that begins at -2560, the pixel
+  -2400,120 is asked for as -1600,80. A place on no display is dropped.

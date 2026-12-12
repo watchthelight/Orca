@@ -25,13 +25,15 @@ Since commit `f4290e9` part of the Pod is steered from the two tray icons ("The 
 | Spotify hosts, TIDAL joins, built pages under the release policy | Passed live | `bundle-live.json` |
 | Simulated players, built pages under the release policy, after the link work | Passed simulation | `bundle-sim-4ae3ef8.json` |
 | Simulated players, built pages under the release policy, with the tray icons | Passed simulation | `bundle-sim-f4290e9.json` |
+| Simulated players, built pages under the release policy, with the compact player | Passed simulation | `bundle-sim-fa6b27f.json` |
 
 A live pass here was made with the real Spotify and TIDAL programs on one machine, within the
 limits listed under "Reading these numbers" at the end. The two same-service pairings need a
 second machine or a second account and were not run. The last two rows are the same Pod on the
 built pages and have their own section below. The row after them is that Pod once more, at the
-source that the first tag is meant for ("After the link work"). The last row has six more steps,
-taken on the tray icons ("The tray icons").
+source that the first tag is meant for ("After the link work"). The row after that has six more
+steps, taken on the tray icons ("The tray icons"), and the last row one more in the compact
+player ("The compact player").
 
 ## Machine and programs
 
@@ -78,11 +80,12 @@ node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal -
 | `bundle-live.json` | Spotify as the host's player, TIDAL as the guest's, on the built pages under the release policy, started 14:13:42 |
 | `bundle-sim-4ae3ef8.json` | simulated players on the built pages under the release policy, after the link work, started 18:34:30 |
 | `bundle-sim-f4290e9.json` | simulated players on the built pages under the release policy, with six steps on the tray icons, started 19:55:01 |
+| `bundle-sim-fa6b27f.json` | simulated players on the built pages under the release policy, with one more step in the compact player, started 20:48:41 |
 | `silent-window.json` | a run that was made to fail: the guest's browser was suspended on purpose, started 18:29:27 |
 | `seek-lag-spotify.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App Spotify`, 12 seeks |
 | `seek-lag-tidal.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App TIDAL -Seeks 8 -LowMs 3000 -HighMs 12000` |
 
-The eight `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
+The nine `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
 first line is this repository's file header, added afterwards, and the line ends were changed to
 line feeds. Nothing else in them was touched.
 
@@ -461,6 +464,88 @@ What this leaves out:
   No run brought a refusal about.
 - Quit in a Pod was not chosen on the icon. The question it leads to is older than this work
   and is in no step either.
+
+## The compact player
+
+The compact player is the Pod in a window of 360 by 160 (commits `65c5893`, `bcb5ade` and
+`eeffa32`). The script got one step that takes the host's window through it (`fa6b27f`). With
+the policy step a run now has 28.
+
+Whether a window is kept above others, and whether its edge can be pulled, is nothing a page
+knows. `scripts/probes/window-state.ps1` reads it from Windows: the rectangle of the window
+titled "Orca" in the process it is given, the part the page draws in, the scale of the display,
+and the styles for "above other windows" and "has an edge to pull". It reads and sends nothing.
+
+```
+node scripts/e2e/two-instances.mjs --policy-reports target/e2e/csp-reports.jsonl --out target/e2e/bundle-compact
+```
+
+Step 15, "host's window becomes the compact player, steers both players and comes back", took
+2273 ms in `bundle-sim-fa6b27f.json`. What has to hold, in order:
+
+1. The host presses "Compact player" on the Pod screen. The part of the window the page draws
+   in becomes 360 by 160 in the design's units, and the window has no edge to pull, is not kept
+   above other windows and is not maximized.
+2. The page offers "Full window", and a picture of both windows is taken.
+3. Pause in the compact player pauses both players, and Play starts both again.
+4. "Always on top" is pressed and Windows says the window is kept above others. It is pressed
+   again and Windows says it no longer is.
+5. "Full window" is pressed. The window has the rectangle it had before step 1, has an edge to
+   pull again, and the Pod screen is back with its "Compact player" control.
+6. The Pod is open and plays on both sides.
+
+The record of that step holds the two sizes and the scale: 360 by 160, then 1100 by 740, on a
+display at 100 percent.
+
+The rest of the run:
+
+| Measured | `bundle-sim-fa6b27f.json` |
+| --- | --- |
+| Steps that held | 28 of 28, in 68 s |
+| Blocked by the policy during the Pod | 0 |
+| Blocks made on purpose that were reported | `style-src-attr`, `img-src` |
+| While following, host's player | -28 (-29 to -27) |
+| While following, guest's player | -26 (-27 to -26) |
+| After the host's seek, host's player | 8 (7 to 8) |
+| After the host's seek, guest's player | 8 (7 to 8) |
+| After the guest's seek, host's player | 8 (7 to 8) |
+| After the guest's seek, guest's player | 7.5 (7 to 8) |
+| Sync state of both sides in all three parts | locked |
+| Corrections made, host and guest | 0 and 0 |
+| Both sides in sync again after the host's seek | 3669 ms |
+| Both sides in sync again after the guest's seek | 3403 ms |
+| Both timelines when paused | 14847 ms and 14847 ms |
+| Path between the windows | local |
+
+Two runs were made, both passed. The first, at 20:44 UTC, used the development server and the
+working tree that became `fa6b27f`, had 27 steps and no policy step, and its file was not kept.
+The second is the one on record, with the debug program and the pages built at `fa6b27f`.
+
+Before the runs the compact player was looked at on a real window through the design
+laboratory, which draws one screen in one state: playing, paused, nothing playing, a host
+alone, somebody asking to join, a guest who is cut off, a Pod that is over, and the laboratory's
+bright, saturated, one-color and missing covers. A scratch script pressed the three controls on
+one laboratory window and read the window after each: from a window of 1100 by 740, from a
+maximized window, and on a display at 150 percent, where the page's picture was 540 by 240
+pixels for the same 360 by 160. Each time the window came back to the rectangle it had, and
+the maximized one came back maximized. No file was kept of those looks.
+
+What this leaves out:
+
+- The players were simulated. The compact player was not used with Spotify or TIDAL.
+- The controls were pressed through the debugging port. Nobody pressed them by hand, nobody
+  dragged the compact player, and the keyboard was not used in it.
+- The run was on a display at 100 percent. At 150 percent only the laboratory window was looked
+  at.
+- A join request was answered in the compact player in no run. That state was looked at in the
+  laboratory only, where the buttons do nothing.
+- The window grows back by itself for a question that has to be answered: quitting from the
+  tray, End Pod from the tray, an invitation link opened during a Pod. No run brought one of
+  those about while the window was compact.
+- A refusal, or a window that cannot be changed, is said in the compact player's line. No run
+  brought one about.
+- Whether a window kept above others stays above a program that fills the whole screen was not
+  looked at.
 
 ## Runs whose files were not kept
 

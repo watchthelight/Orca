@@ -615,3 +615,92 @@ ten of them as five pairs, and each took the foreground. Their tray menus opened
 for a moment at every reading and every choice the script made. Eight simulated Pods were
 created and reached the iroh project's lookup service and relays. Nothing was installed and no
 player was touched. On GitHub: the commits, and nothing else.
+
+## 2026-12-12: the compact player
+
+### Before it
+
+- CI passed at `3d81644`, the commit that recorded the tray work (run 49019681391), and so did
+  the audit (run 49019681168).
+
+### What was built
+
+- The compact player of the directive's section 20: the Pod in a window of 360 by 160 with the
+  cover, the title and artists, previous, play or pause and next, the other person, and one
+  line with a small mark on how the Pod stands. Always on top is a switch in it
+  (`65c5893` for the shell, `eeffa32` for the page).
+- The rules for what a screen says about a Pod moved into one file,
+  `apps/desktop/src/lib/standing.ts`, and the cover's fade into
+  `apps/desktop/src/pod/Artwork.svelte`, so the Pod screen, the screen after a Pod and the
+  compact player read the same rules (`bcb5ade`).
+- `scripts/probes/window-state.ps1` reads how the window stands as Windows holds it, and the
+  end-to-end script takes one step in the compact player (`fa6b27f`). The run on record held 28
+  of 28 steps with simulated players on the built pages (docs/evidence/e2e/README.md, "The
+  compact player").
+
+### Decisions
+
+- The compact player is the main window made small, with the same page in it. A second window
+  would need its own grants and its own copy of the Pod's state.
+- The page gets one command, `compact_player(on, on_top)`, and not Tauri's general grants for a
+  window's size, place and standing above others. The most a page can do with it is make its
+  own window 360 by 160 and keep that above other windows.
+- The compact window has no edge to pull and cannot be maximized, so a double click on it does
+  nothing. It is moved by dragging anywhere that is not a control.
+- It first stands with its lower right corner on the full window's lower right corner, which is
+  where the control is that was pressed. Later it stands where it was left, as long as a display
+  is still there.
+- Going back puts the window where it was, at its size, with its least size, and maximized if
+  it was. The full window is never kept above others.
+- Always on top is off until it is switched on, and the choice is kept in the profile.
+- Between the two sizes the page shows only its ground, so neither layout is drawn at the
+  other's size. The page waits for its own width to change, for at most 800 ms, and not for a
+  drawn frame, because a hidden window draws none.
+- The compact player is a face of the Pod screen and no screen of its own, so what the Pod
+  screen does for a host goes on: a refusal, or a window that cannot be changed, is said in the
+  compact player's line.
+- A join request is answered in the compact player: the name, the four digits, and Let in or
+  Decline. Growing the window for it would take it from above the other windows at the moment
+  somebody is asked something.
+- The window grows back by itself in two cases only: the Pod is gone, or a question has to be
+  answered for which the shell has already brought the window up (quitting, End Pod on the
+  tray, an invitation link).
+- A Pod that is over shows why, with Home under it.
+- The line says the first thing that fits: the connection, somebody at the door, this side's
+  player, the other person, then In sync, Syncing or Connected. Without trouble it is the line
+  of the tray menu. The mark beside it is filled only while the player holds the Pod's position.
+- The three buttons the Pod screen offers for a track one side cannot play are not in the
+  compact player. Its line names the trouble.
+- A page that loads asks for the full window once. A reload while compact cannot leave the full
+  layout in a small window.
+- `ORCA_DEV_SIZE` now lowers the least size of a debug window when it asks for less, and the
+  laboratory takes `compact=1`, so the compact layout can be looked at in any state.
+
+### Found on the way
+
+- `ORCA_DEV_AT` is in the units of the display it lands on. For the display at 150 percent that
+  begins at -2560, the corner -2400,120 in pixels is asked for as -1600,80. A place that is on
+  no display is dropped and Windows chooses one.
+- A scratch script of mine hung twice because it connected to the loading window's page, which
+  closes. The end-to-end script picks its page by address and was not affected.
+- The owner saw the old icon in his taskbar for the test windows. Measured again: the icon
+  file, the icon Windows reads from the rebuilt program and the running window's icon are the
+  orca. The taskbar there is NotchPixel's and keeps its own picture until it is restarted
+  (CLAUDE.md, "Build notes").
+
+### Not done
+
+- The compact player was not used with the real players, not pressed or dragged by hand, and
+  not run on the display at 150 percent by the end-to-end script.
+- No run answered a join request in it, brought a refusal about, or raised a question while the
+  window was compact.
+- A notice when the window hides to the tray.
+
+### State left behind
+
+On the development machine: debug copies of Orca were started 27 times, most for one picture
+each, all on the main screen but one, which stood on the display at 150 percent. Two pairs ran a
+simulated Pod, reached the iroh project's lookup service and relays, and opened their tray
+menus at the pointer as before. Two scratch runs that hung were ended by hand with everything
+they had started. Nothing was installed and no player was touched. On GitHub: the commits, and
+nothing else.
