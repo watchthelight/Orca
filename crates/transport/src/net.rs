@@ -9,7 +9,7 @@ use std::{
 use iroh::{
     Endpoint, EndpointId, RelayMode, SecretKey,
     address_lookup::{DnsAddressLookup, PkarrPublisher, PkarrResolver},
-    endpoint::{Connection, IdleTimeout, QuicTransportConfig, VarInt, presets},
+    endpoint::{Connection, IdleTimeout, NetReportConfig, QuicTransportConfig, VarInt, presets},
 };
 
 use crate::{
@@ -45,6 +45,16 @@ fn transport_config() -> Result<QuicTransportConfig, TransportError> {
         .build())
 }
 
+/// How an endpoint looks at its network. The https probes stay: on a network that blocks UDP
+/// they are the only way to pick a relay. The check for a captive portal goes. It is a request
+/// to a relay over plain http, the only thing an endpoint would send unencrypted, and its
+/// answer would only change how often the relays are asked again.
+fn report_config() -> NetReportConfig {
+    let mut config = NetReportConfig::default();
+    config.captive_portal_check = false;
+    config
+}
+
 /// Binds an endpoint. iroh is built without its port mapper (see the root manifest), so nothing
 /// here asks a router for anything.
 pub(crate) async fn bind(spec: Spec<'_>) -> Result<Endpoint, TransportError> {
@@ -53,7 +63,8 @@ pub(crate) async fn bind(spec: Spec<'_>) -> Result<Endpoint, TransportError> {
     }
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(spec.secret)
-        .transport_config(transport_config()?);
+        .transport_config(transport_config()?)
+        .net_report_config(report_config());
     if let Some(alpn) = spec.alpn {
         builder = builder.alpns(vec![alpn.to_vec()]);
     }
