@@ -6,7 +6,13 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- The tray menu says how the Pod stands and steers it: host or guest, one line for the Pod's
+  state, play or pause, resync, and leaving or ending the Pod. A host with somebody else in the
+  Pod is asked before the Pod ends. Outside a Pod the menu says so.
+- `scripts/probes/tray-menu.ps1` reads the tray menu as Windows holds it, and the end-to-end
+  script takes six of its steps on the tray icons.
 
 ## 0.1.0
 

@@ -83,7 +83,7 @@ events on it (`crates/session/src/guest.rs`).
 | `crates/players` | steering Spotify and TIDAL | `src/win/player.rs`, and `src/sim.rs` for the fake one |
 | `crates/catalog` | looking tracks up | `src/tidal.rs`, `src/spotify.rs`, `src/matching.rs` |
 | `crates/engine` | one side of a running Pod: everything above joined, and the views the screens are drawn from | `src/pod.rs`, `src/host.rs`, `src/guest.rs`, `src/view.rs` |
-| `apps/desktop/src-tauri` | the window, startup, the tray icon, the commands a screen can send | `src/lib.rs`, `src/pod.rs`, `src/startup.rs` |
+| `apps/desktop/src-tauri` | the window, startup, the tray icon and its menu, the commands a screen can send | `src/lib.rs`, `src/pod.rs`, `src/tray.rs`, `src/startup.rs` |
 | `apps/desktop/src` | what you see | `App.svelte`, `screens/`, `pod/` for the parts of the Pod screen, and `strings/` for every word on screen |
 | `scripts/e2e` | a script that drives two Orca windows through a whole Pod, and a page server that puts the built pages under the release program's content security policy for it | `two-instances.mjs`, `serve-bundle.mjs` |
 | `scripts/probes` | measurements from outside the code: what the real players do, and what Orca and the browser under it connect to | `net-surface.ps1`, `leave-page.mjs`, and docs/evidence/network for what they found |
@@ -136,6 +136,20 @@ to leave it first.
 The Pod keeps running, because it lives in the shell and not in the window. The window's page is
 told that nobody can see it (`page_seen` in the same file), so it stops drawing and stops looking
 for the music players until the window is back.
+
+The tray icon's menu follows the Pod meanwhile (`apps/desktop/src-tauri/src/tray.rs`). It says
+whether you host or are a guest and how the Pod stands, and you can play, pause, resync and leave
+from there. Play, pause and resync go straight to the Pod. Leaving brings the window back, and a
+host who is not alone is asked first. The line "In sync" is the same measurement the Pod screen
+shows: your player is where the Pod is.
+
+### How does a test read a tray menu?
+
+A tray menu belongs to Windows and not to the page, so the end-to-end script cannot click it the
+way it clicks a button. `scripts/probes/tray-menu.ps1` sends Orca the message Windows sends for a
+right click on the icon. Orca opens its menu, the probe reads it with the menu calls of Windows,
+closes it, and can send the command for one entry. From the menu event on, Orca runs the code it
+runs for your click.
 
 ### Why not send the audio?
 

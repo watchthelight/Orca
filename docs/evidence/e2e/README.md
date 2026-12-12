@@ -10,6 +10,7 @@ would: one creates it, the other joins with the code and is let in, tracks are a
 steered from both sides, the queue is edited from both sides, the guest leaves and comes back with
 the link, and the host ends the Pod. Each window has its own engine, and the two are joined by the
 real link. The script clicks and types in Orca's own windows only. It never drives a music player.
+Since commit `f4290e9` part of the Pod is steered from the two tray icons ("The tray icons").
 
 ## Results
 
@@ -23,12 +24,14 @@ real link. The script clicks and types in Orca's own windows only. It never driv
 | Simulated players, built pages under the release policy | Passed simulation | `bundle-sim.json` |
 | Spotify hosts, TIDAL joins, built pages under the release policy | Passed live | `bundle-live.json` |
 | Simulated players, built pages under the release policy, after the link work | Passed simulation | `bundle-sim-4ae3ef8.json` |
+| Simulated players, built pages under the release policy, with the tray icons | Passed simulation | `bundle-sim-f4290e9.json` |
 
 A live pass here was made with the real Spotify and TIDAL programs on one machine, within the
 limits listed under "Reading these numbers" at the end. The two same-service pairings need a
 second machine or a second account and were not run. The last two rows are the same Pod on the
 built pages and have their own section below. The row after them is that Pod once more, at the
-source that the first tag is meant for ("After the link work").
+source that the first tag is meant for ("After the link work"). The last row has six more steps,
+taken on the tray icons ("The tray icons").
 
 ## Machine and programs
 
@@ -39,6 +42,8 @@ source that the first tag is meant for ("After the link work").
   made a few minutes before that source was committed. This is not the release build.
 - The two runs on the built pages used the same debug program at the source of commit
   `74250ed`, with the pages from `pnpm -C apps/desktop build`.
+- The run with the tray icons used the debug program and the built pages at the source of
+  commit `f4290e9`.
 - The desktop programs: Spotify version 1.3.13.2972 and TIDAL version 2.48.0.0. The TIDAL account
   plays an excerpt of 30 or 60 seconds of each track, so the seeks went to 8 percent of the track
   (`--seek 0.08`).
@@ -72,11 +77,12 @@ node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal -
 | `bundle-sim.json` | simulated players on the built pages under the release policy, started 14:12:45 |
 | `bundle-live.json` | Spotify as the host's player, TIDAL as the guest's, on the built pages under the release policy, started 14:13:42 |
 | `bundle-sim-4ae3ef8.json` | simulated players on the built pages under the release policy, after the link work, started 18:34:30 |
+| `bundle-sim-f4290e9.json` | simulated players on the built pages under the release policy, with six steps on the tray icons, started 19:55:01 |
 | `silent-window.json` | a run that was made to fail: the guest's browser was suspended on purpose, started 18:29:27 |
 | `seek-lag-spotify.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App Spotify`, 12 seeks |
 | `seek-lag-tidal.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App TIDAL -Seeks 8 -LowMs 3000 -HighMs 12000` |
 
-The seven `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
+The eight `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
 first line is this repository's file header, added afterwards, and the line ends were changed to
 line feeds. Nothing else in them was touched.
 
@@ -176,10 +182,10 @@ in it.
 the built bundle on the port the debug program loads from and sends the policy from
 `tauri.conf.json` as a response header, with a report address added. The WebView reports every
 resource the policy blocks, and the server writes each report to a file. With `--policy-reports`
-the Pod script reads that file in a 21st step, and the run fails when anything was blocked
-during the Pod. The same step then makes the host's window break the policy twice on purpose,
-with a style attribute and with a picture from another site, and waits for both reports. An
-empty file could otherwise also mean that reports do not arrive.
+the Pod script reads that file in one more step at the end, the 21st then, and the run fails
+when anything was blocked during the Pod. The same step then makes the host's window break the
+policy twice on purpose, with a style attribute and with a picture from another site, and waits
+for both reports. An empty file could otherwise also mean that reports do not arrive.
 
 ```
 pnpm -C apps/desktop build
@@ -377,6 +383,85 @@ If a window stops answering again, the thread states are in the script's output.
 to read is what the browser's main thread waits for, before anything else is started on the
 machine.
 
+## The tray icons
+
+After the tag the tray menu got its Pod entries (commits `845bc07` and `4e7f232`): host or
+guest, one line on how the Pod stands, play or pause, resync, and leaving or ending the Pod. The
+script got six steps that read the menus and use them. With the policy step a run now has 27.
+
+A tray menu is no part of a page, so the debugging port does not reach it.
+`scripts/probes/tray-menu.ps1` posts the icon's hidden window the message Windows sends it for a
+right click on the icon, and the program opens its menu as it does for a person. The probe reads
+the open menu with the menu calls of Windows and closes it. To choose an entry it posts the
+command Windows posts for a click on that entry, so everything from the menu event on is the
+program's own path. An entry that is greyed out is never chosen. Each reading puts the menu on
+screen at the pointer for a moment, and the test window takes the foreground for it.
+
+```
+node scripts/e2e/two-instances.mjs --policy-reports target/e2e/csp-reports.jsonl --out target/e2e/bundle-tray
+```
+
+The six steps, with the time each took in `bundle-sim-f4290e9.json`:
+
+| | Step | ms | What has to hold |
+| --- | --- | --- | --- |
+| 10 | both tray icons say what their window measured | 4011 | Each menu reads, from the top: Open Orca, Host or Guest, the line for the sync state, Pause, Resync, End Pod or Leave Pod, Quit. The sync line is compared with the lock state the same window reports at that reading. Both read "In sync" |
+| 11 | host's window goes to the tray, and Pause on its icon stops both players | 2214 | The host's window is closed to the tray and its page calls itself hidden. Pause on the host's menu pauses both players. Both menus then read "Connected" and offer Play. Open Orca brings the window back |
+| 12 | guest plays on the tray icon and both players go on | 921 | Play on the guest's menu starts both players |
+| 13 | guest resyncs on the tray icon and both players are held again | 4511 | Resync on the guest's menu. Both sides were locked again 3918 ms later |
+| 14 | host chooses End Pod on the tray icon, is asked first and says no | 822 | The window asks "End Pod?" with the line "This ends the Pod for Friend too.". After Cancel the Pod is open and plays on both sides |
+| 26 | a host who is alone ends a Pod on the tray icon and is not asked | 6085 | After the first Pod both menus read "Not in a Pod". The host creates a second Pod. Its menu reads "Waiting for your friend", with "Nothing is playing" greyed out where Play would be. End Pod ends it without a question, and the menu reads "Not in a Pod" again |
+
+The rest of the run, in the terms of the tables above:
+
+| Measured | `bundle-sim-f4290e9.json` |
+| --- | --- |
+| Steps that held | 27 of 27, in 67 s |
+| Blocked by the policy during the Pod | 0 |
+| Blocks made on purpose that were reported | `style-src-attr`, `img-src` |
+| While following, host's player | -28 (-28 to -27) |
+| While following, guest's player | -27.5 (-29 to -27) |
+| After the host's seek, host's player | 0 (-1 to 0) |
+| After the host's seek, guest's player | -0.5 (-1 to 0) |
+| After the guest's seek, host's player | 7 (7 to 8) |
+| After the guest's seek, guest's player | 7 (6 to 8) |
+| Sync state of both sides in all three parts | locked |
+| Corrections made, host and guest | 0 and 0 |
+| Both sides in sync again after the host's seek | 3657 ms |
+| Both sides in sync again after the guest's seek | 2869 ms |
+| Both timelines when paused | 14985 ms and 14985 ms |
+| Path between the windows | direct |
+
+Before the first run the probe was tried on one debug copy that was in no Pod. It read "Open
+Orca", "Not in a Pod" greyed out and "Quit", and Quit chosen through it ended the program within
+3 s. No file was kept of that.
+
+Five runs followed. Times are UTC.
+
+| Ended | Outcome | File |
+| --- | --- | --- |
+| 19:46 | failed at step 10. The script expected a menu without the dividing line between the status lines and the actions. The menu was as built | not kept |
+| 19:47 | failed at step 11. The script looked up the word "Connected" under a wrong name. Both players had paused and the menu read as it should | not kept |
+| 19:49 | passed, 27 steps | not kept |
+| 19:51 | passed, 27 steps. The first run with the host's window in the tray for step 11 | not kept |
+| 19:56 | passed, 27 steps | `bundle-sim-f4290e9.json` |
+
+The first four ran on the working tree that became commits `845bc07` to `f4290e9`. The last
+used the debug program and the pages built at `f4290e9`.
+
+What this leaves out:
+
+- The players were simulated. The tray entries were not used with Spotify or TIDAL.
+- The probe starts where Windows hands the program the click. Where the icon sits on screen and
+  a click on it by hand were not part of a run, and neither was the keyboard in the menu.
+- In step 14 the script says no. The End Pod button of that question was not pressed. The Pod
+  screen's own End Pod ends the Pod in step 25.
+- Play, pause and resync on the icon can be refused, for one when the host locks playback
+  between two readings of a guest's menu. The window then comes up and the Pod screen says why.
+  No run brought a refusal about.
+- Quit in a Pod was not chosen on the icon. The question it leads to is older than this work
+  and is in no step either.
+
 ## Runs whose files were not kept
 
 Each run writes over the result of the one before. Four earlier live runs of the same day, all
@@ -414,8 +499,8 @@ The two live runs recorded above came after that change.
   240 ms to act on a seek and Orca aims 180 ms ahead, so one seek can land about 65 ms to either
   side.
 - The simulated player sat 26 ms behind while following in `sim.json`, 43 to 44 ms behind in
-  `bundle-sim.json` and 25 to 26 ms behind in `bundle-sim-4ae3ef8.json`. The cause has not been
-  looked into.
+  `bundle-sim.json`, 25 to 26 ms behind in `bundle-sim-4ae3ef8.json` and 27.5 to 28 ms behind in
+  `bundle-sim-f4290e9.json`. The cause has not been looked into.
 - The transport's round trip for the path is about ten times the round trip of the clock
   exchange on the same link. The two are measured by different parts of the program, and the gap
   between them has not been looked into either.

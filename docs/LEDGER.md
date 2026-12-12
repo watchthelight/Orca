@@ -538,3 +538,80 @@ On GitHub: the tag `v0.1.0`, the draft prerelease with its four files, attestati
 the repository, entry 4371815070 in Sigstore's transparency log, and the run's files as an
 artifact for 30 days. On the development machine: the draft's four files in a scratch folder,
 and nothing installed or started.
+
+## 2026-12-12: the Pod on the tray menu
+
+### Before it
+
+- CI passed at `3396c3d`, the commit that recorded the tag (run 49016112023: gate, protocol,
+  interface, rust), and so did the audit (run 49016111981).
+
+### What was built
+
+- The Pod entries of the tray menu, the part of the directive's tray list (section 20) that was
+  missing: host or guest, one line on how the Pod stands, play or pause, resync, and leaving or
+  ending the Pod (`845bc07` for the page, `4e7f232` for the shell). The tray has its own module
+  now, `apps/desktop/src-tauri/src/tray.rs`.
+- Every line comes from the engine's view and from this side's follower. "In sync" stands there
+  only while the follower holds the Pod's position, which is the rule of the page's line of
+  measurements.
+- `scripts/probes/tray-menu.ps1` reads the menu as Windows holds it and chooses entries
+  (`a6c610e`). The end-to-end script takes six steps on the tray icons (`f4290e9`). The run on
+  record held 27 of 27 steps with simulated players (docs/evidence/e2e/README.md, "The tray
+  icons").
+
+### Decisions
+
+- Two menus are made at the start, one for a window in no Pod and one for a window in a Pod. The
+  entries of the second are changed in place, and the icon is handed the one that applies. No
+  menu is made or dropped while Orca runs.
+- The Pod menu reads, from the top: Open Orca, a line, the role and the status, a line, the
+  three actions, a line, Quit. The role and the status are greyed out because they are not
+  actions.
+- The status says "Connected" when both people are there and nothing plays, so nothing has to
+  be held. The page shows no word in that state. A menu line cannot be empty.
+- "Guest", "Not in a Pod", "Open Orca" and "Quit" are the tray's own words. Every other word is
+  one the page has, and a test in the shell compares the spelling with the page's catalog
+  (`words_the_page_has_too_are_spelled_as_the_page_spells_them`).
+- The tooltip stays "Orca".
+- An entry that cannot work is greyed out, and its text or the line above it says why: "Nothing
+  is playing", "The host has locked playback.", or the status of a guest who is cut off.
+- Play, pause and resync go from the shell to the engine and need no page. When the Pod refuses
+  one, the window comes up and the Pod screen says why, because a menu that has closed cannot.
+- Leaving or ending on the tray brings the window up. A host with somebody else in the Pod is
+  asked first, with the words of the Pod screen's own question. A guest, and a host who is
+  alone, leave at once and land on the home screen.
+- Of two questions raised on the tray the later one is shown. Leave Pod takes a waiting quit
+  question away, and Cancel on the quit question takes a waiting leave question with it.
+- A name comes from the other person and stands in the line "<name> wants to join". In a menu
+  an `&` marks a shortcut key, so every `&` of that line is doubled and shows as one.
+- A report about a Pod carries the Pod's number, and the menu drops a report with another
+  number. A Pod that is gone cannot write into the menu of the next one.
+- `linkTitle` and `linkConfirm` in the catalog of interface strings became `leaveTitle` and
+  `leaveConfirm`, because two questions use them now.
+- The laboratory got no state for the new question. It is the component of the quit question,
+  which the laboratory shows.
+
+### Found on the way
+
+- The menu could be opened from a script on the development machine. The tray-icon crate does
+  nothing with a click unless Windows tells it where the icon is, and that call succeeded in
+  every reading.
+- The first two runs failed on the script's own expectations, not on the program: a dividing
+  line the script did not expect, and the word "Connected" looked up under a wrong name.
+
+### Not done
+
+- The End Pod button of the tray's question was not pressed in a run, no refusal was brought
+  about, and nobody clicked the icon by hand in a Pod. The real players were not used.
+- With a page that stands still (#25), Quit, Leave Pod and End Pod on the tray do nothing that
+  can be seen, because the page asks or leaves.
+- A notice when the window hides, the compact player and always on top.
+
+### State left behind
+
+On the development machine: debug copies of Orca were started eleven times on the main screen,
+ten of them as five pairs, and each took the foreground. Their tray menus opened at the pointer
+for a moment at every reading and every choice the script made. Eight simulated Pods were
+created and reached the iroh project's lookup service and relays. Nothing was installed and no
+player was touched. On GitHub: the commits, and nothing else.
