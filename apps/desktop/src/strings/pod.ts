@@ -1,0 +1,389 @@
+// <wtl> project: orca | file: apps/desktop/src/strings/pod.ts | author: watchthelight </wtl>
+// Every word of the Pod screens: joining, inviting, the queue, playback, and the lines that say
+// why something did not work. A line about a failure names the problem and, where there is
+// one, what to do next.
+import type {
+  DialFailure,
+  EndReason,
+  FindFailure,
+  InviteNotice,
+  LoadFailure,
+  PathKind,
+  PresetName,
+  Provider,
+  Refusal,
+  RefuseReason,
+  RejectReason,
+  RepeatMode,
+  Role,
+  StartFailure,
+} from "../lib/pod";
+
+const services: Record<Provider, string> = {
+  spotify: "Spotify",
+  tidal: "TIDAL",
+  simulated: "Simulated player",
+  none: "No player",
+  other: "Another player",
+};
+
+const refused: Record<RefuseReason, string> = {
+  full: "Pod is full",
+  busy: "The host is answering someone else. Try again in a moment.",
+  invitation: "Invalid code. Ask the host for a new code or link.",
+  declined: "The host declined.",
+  no_answer: "The host did not answer.",
+  version: "The host runs a version of Orca that this one cannot talk to. Update both.",
+  closed: "The Pod takes no guests right now.",
+  expired: "The code has expired. Ask the host for a new one.",
+  other: "The host refused the connection.",
+};
+
+const unreachable: Record<DialFailure, string> = {
+  unreachable: "The host could not be reached. Check the code and both internet connections.",
+  timeout: "The host did not answer in time.",
+  code_rejected: "Invalid code. No Pod has this code.",
+  refused: "The host refused the connection.",
+  local: "This computer could not open a connection.",
+};
+
+const ended: Record<EndReason, string> = {
+  host_ended: "The host ended the Pod.",
+  host_quit: "The host closed Orca, so the Pod has ended.",
+  removed: "The host removed you from the Pod.",
+  other: "The Pod has ended.",
+};
+
+const rejected: Record<RejectReason, string> = {
+  not_allowed: "The host has locked this.",
+  gone: "That track is no longer in the queue.",
+  anchor_gone: "The queue changed before the move arrived.",
+  full: "The queue is full.",
+  stale: "The queue changed before this arrived.",
+  invalid: "The host did not accept the change.",
+  too_fast: "Too many changes at once. Try again in a moment.",
+  other: "The host did not accept the change.",
+};
+
+const inviteNotices: Record<InviteNotice, string> = {
+  code_expired: "The code has expired.",
+  code_burned: "The code was entered wrongly too often and no longer works.",
+  revoked: "The invitations were cancelled.",
+  link_expired: "The link has expired.",
+  busy: "Somebody is joining already.",
+  failed: "No new invitation could be made.",
+};
+
+const loadFailures: Record<LoadFailure, string> = {
+  unavailable: "Track unavailable",
+  player: "The player did not load the track.",
+  timeout: "The player took too long to load the track.",
+  mismatch: "The player loaded a different track.",
+  independent: "Playing independently",
+  other: "The player does not hold the track.",
+};
+
+const paths: Record<PathKind, string> = {
+  direct: "Direct",
+  local: "Local network",
+  relayed: "Relay",
+  unavailable: "No path",
+};
+
+const pathsShort: Record<PathKind, string> = {
+  direct: "P2P",
+  local: "LAN",
+  relayed: "Relay",
+  unavailable: "No path",
+};
+
+const presets: Record<PresetName, string> = {
+  balanced: "Balanced",
+  precision: "Precision",
+  smooth: "Smooth",
+  custom: "Custom",
+};
+
+const repeats: Record<RepeatMode, string> = {
+  off: "Repeat off",
+  queue: "Repeat queue",
+  track: "Repeat track",
+};
+
+/** A whole number of milliseconds with its sign, as the instrument strip shows it. */
+function signed(ms: number): string {
+  const whole = Math.round(ms);
+  return `${whole < 0 ? "\u2212" : "+"}${Math.abs(whole)}ms`;
+}
+
+export const pod = {
+  services,
+  host: "Host",
+  /** The line under a name: the service, and the word Host for the host. */
+  roleLine: (service: string, role: Role): string =>
+    role === "host" ? `${service} \u00b7 Host` : service,
+
+  // The name the other side sees.
+  nameTitle: "Your name",
+  nameField: "Name",
+  nameHint: "Your friend sees this name.",
+  nameContinue: "Continue",
+  nameTooLong: "The name can be up to 40 characters.",
+
+  // Joining.
+  joinTitle: "Join a Pod",
+  joinField: "Pod code or link",
+  join: "Join",
+  back: "Back",
+  invalidCode: "Invalid code",
+  connecting: "Connecting\u2026",
+  waitingForHost: "Waiting for host",
+  sameNumberAtHost: "The host sees the same number.",
+  cancel: "Cancel",
+
+  // Inviting.
+  invite: "Invite",
+  queue: "Queue",
+  podCode: "Pod code",
+  copyLink: "Copy link",
+  copyCode: "Copy code",
+  copied: "Copied",
+  notCopied: (reason: string): string => `Not copied (${reason}).`,
+  newCode: "New code",
+  newLink: "New link",
+  waiting: "Waiting",
+  waitingForFriend: "Waiting for your friend",
+  podIsFull: "Pod is full",
+  wantsToJoin: (name: string): string => `${name} wants to join`,
+  sameNumberAtFriend: "Your friend sees the same number.",
+  admit: "Let in",
+  decline: "Decline",
+  askFirst: "Ask before letting anyone in",
+  askFirstTip: "On: a friend who opens the link waits until you let them in. A code always asks.",
+  inviteNotices,
+
+  // In the Pod.
+  endPod: "End Pod",
+  leavePod: "Leave Pod",
+  endQuestion: (name: string): string => `End the Pod for ${name} too?`,
+  guestMenu: (name: string): string => `What ${name} can do`,
+  inSync: "In sync",
+  reconnecting: "Reconnecting\u2026",
+  disconnected: "Disconnected",
+  syncing: "Syncing\u2026",
+  resync: "Resync",
+  mayQueue: "Can change the queue",
+  mayPlay: "Can control playback",
+  removeGuest: "Remove from Pod",
+  simulated: "Simulated player. No sound is played.",
+
+  // Playback.
+  play: "Play",
+  pause: "Pause",
+  next: "Next",
+  previous: "Previous",
+  shuffle: "Shuffle",
+  repeat: "Repeat",
+  repeats,
+  volume: "Volume",
+  position: "Position",
+  noVolume: "The player's volume cannot be read.",
+  playbackLocked: "The host has locked playback.",
+  nothingPlaying: "Nothing is playing",
+  playerAbsent: (service: string): string => `${service} is not running.`,
+  openPlayer: (service: string): string => `Open ${service}`,
+
+  // Queue.
+  upNext: "Up next",
+  addTracks: "Add tracks",
+  add: "Add",
+  playNext: "Play next",
+  playNow: "Play now",
+  moveToTop: "Move to top",
+  remove: "Remove",
+  clearQueue: "Clear queue",
+  clearQuestion: "Clear queue?",
+  queueEmpty: "Queue is empty",
+  queueLocked: "The host has locked the queue.",
+  showQueue: "Show queue",
+  hideQueue: "Hide queue",
+  summary: (tracks: number, minutes: number): string =>
+    `${tracks} ${tracks === 1 ? "track" : "tracks"} \u00b7 ${minutes} min`,
+  addedBy: (name: string): string => `Added by ${name}`,
+  reorderHint: "Drag to reorder",
+  moved: (title: string, place: number): string => `${title} moved to position ${place}`,
+  rowKeys: "Enter plays the track now. Alt with the arrow keys moves it. Delete removes it.",
+
+  // Adding tracks.
+  searchField: "Search or paste a track link",
+  searching: "Searching\u2026",
+  noResults: "No tracks found",
+  searchOn: (service: string): string => `Search uses the ${service} catalog.`,
+  noCatalog: "This build has no catalog to search. A track can be added by its link only.",
+  searchFailed: (reason: string): string => `The search failed (${reason}).`,
+  added: "Added",
+  close: "Close",
+
+  // A track this side cannot play.
+  trackUnavailable: "Track unavailable",
+  unavailableOn: (service: string): string => `Track unavailable on ${service}`,
+  unavailableFor: (name: string): string => `Track unavailable for ${name}`,
+  linkNeedsCatalog: "This build has no catalog that can read that link.",
+  looking: "Looking up\u2026",
+  otherRecording: (title: string): string => `Another recording was found: ${title}`,
+  useIt: "Use it",
+  linkField: (service: string): string => `${service} track link`,
+  useLink: "Use link",
+  pasteLink: "Paste link",
+  byHand: "Chosen by hand",
+  preview: "The player holds an excerpt of this track only.",
+  loadFailures,
+
+  // Sync.
+  sync: "Sync",
+  transport: "Transport",
+  latency: "Latency",
+  jitter: "Jitter",
+  offset: "Offset",
+  drift: "Drift",
+  driftOf: (name: string): string => `Drift, ${name}`,
+  playLatency: "Player latency",
+  corrections: "Corrections",
+  lastCorrection: "Last correction",
+  never: "None",
+  secondsAgo: (seconds: number): string => `${seconds} s ago`,
+  preset: "Preset",
+  presets,
+  threshold: "Correction threshold",
+  interval: "Correction interval",
+  manualOffset: "Manual offset",
+  follow: "Follow the Pod",
+  restoreDefaults: "Restore defaults",
+  resetClock: "Reset clock",
+  exportDiagnostics: "Export diagnostics",
+  exported: "Copied to the clipboard",
+  notMeasured: "Not measured",
+  paths,
+  tradeOff: "Tighter sync means more corrections. Each correction is a short break in the sound.",
+  reported:
+    "Positions are the ones the players report. The sound at the speakers is not measured.",
+  tips: {
+    transport: "How the two computers are connected.",
+    latency: "Round trip time of a message to the other side.",
+    jitter: "How much the round trip time varies.",
+    offset: "Difference between this computer's clock and the host's, measured over the connection.",
+    drift: "Your player's reported position minus the Pod's position.",
+    playLatency: "The time your player takes from the play command to playing, as measured.",
+    threshold: "A drift above this is corrected with a seek.",
+    interval: "The least time between two corrections.",
+    manualOffset:
+      "Shifts your player against the Pod. Positive plays later. For when the two sides sound apart although the drift is small.",
+    follow: "Off: Orca stops steering your player until this is turned on again.",
+  },
+  ms: (value: number): string => `${Math.round(value)} ms`,
+  /** A difference with its sign, as the Sync panel lists it. */
+  signedMs: (value: number): string => {
+    const whole = Math.round(value);
+    return `${whole < 0 ? "\u2212" : "+"}${Math.abs(whole)} ms`;
+  },
+  seconds: (ms: number): string => `${(ms / 1000).toFixed(1)} s`,
+  plusMinus: (value: number, spread: number): string =>
+    `${signed(value).replace("ms", "")} \u00b1 ${Math.round(spread)} ms`,
+
+  // The instrument strip.
+  strip: {
+    path: pathsShort,
+    signed,
+    rtt: (ms: number): string => `RTT ${Math.round(ms)}ms`,
+    offset: (ms: number): string => `Offset ${signed(ms)}`,
+    drift: (ms: number): string => `Drift ${signed(ms)}`,
+    stale: "Last measured too long ago to trust.",
+    open: "Open the sync panel",
+  },
+
+  // Quitting from the tray icon.
+  quitTitle: (role: Role): string => (role === "host" ? "End Pod and quit?" : "Leave Pod and quit?"),
+  quitHost: (name: string | null): string =>
+    name === null ? "Quitting ends the Pod." : `Quitting ends the Pod for ${name} too.`,
+  quitGuest: "Quitting leaves the Pod.",
+  quitConfirm: (role: Role): string => (role === "host" ? "End Pod and quit" : "Leave Pod and quit"),
+
+  // Why a Pod is over.
+  home: "Home",
+  over: {
+    left: "You left the Pod.",
+    endedByYou: "You ended the Pod.",
+    host_lost: "The connection to the host was lost and did not come back.",
+    unanswered: "The host did not answer.",
+    violation: "The connection was closed because of a protocol error.",
+    ended,
+    refused,
+    unreachable,
+  },
+
+  startFailure: (failure: StartFailure, player: string): string => {
+    switch (failure.kind) {
+      case "busy":
+        return "This window is in a Pod already.";
+      case "invitation":
+        return "Invalid code";
+      case "name":
+        return "The name must have 1 to 40 characters.";
+      case "player":
+        return `${player} could not be watched (${failure.detail}).`;
+      case "network":
+        return `No connection could be opened (${failure.detail}).`;
+    }
+  },
+
+  refusal: (refusal: Refusal): string => {
+    switch (refusal.kind) {
+      case "rejected":
+        return rejected[refusal.reason] ?? rejected.other;
+      case "host_only":
+        return "Only the host can do this.";
+      case "guest_only":
+        return "Only the guest can do this.";
+      case "over":
+        return "The Pod has ended.";
+      case "invalid":
+        return `The request was not valid (${refusal.what}).`;
+      case "no_item":
+        return "That track is no longer in the queue.";
+      case "wrong_service":
+        return "That link is from another music service.";
+      case "no_alternative":
+        return "No other recording was found.";
+      case "nobody_asking":
+        return "Nobody is waiting to join.";
+      case "invitation":
+        return `No invitation could be made (${refusal.what}).`;
+      case "nothing_current":
+        return "Nothing is playing.";
+      case "no_such_track":
+        return "The service has no track for that link.";
+      case "busy":
+        return "The last request is still running.";
+      case "player":
+        return `The player did not respond (${refusal.what}).`;
+    }
+  },
+
+  findFailure: (failure: FindFailure): string => {
+    switch (failure.kind) {
+      case "no_pod":
+        return "The Pod has ended.";
+      case "no_catalog":
+        return "This build has no catalog to search.";
+      case "not_a_link":
+        return "That is not a Spotify or TIDAL track link.";
+      case "no_such_track":
+        return "The service has no track for that link.";
+      case "failed":
+        return `The catalog did not answer (${failure.detail}).`;
+    }
+  },
+
+  /** For a failure the shell sent in a shape this build does not know. */
+  unknownFailure: (detail: string): string => `Something went wrong (${detail}).`,
+} as const;
