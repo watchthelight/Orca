@@ -1,0 +1,59 @@
+{
+  "status": "failed",
+  "players": "sim",
+  "host": "simulated",
+  "guest": "simulated",
+  "started": "2026-12-12T18:29:27.172Z",
+  "steps": [
+    {
+      "step": "both windows open on the start screen",
+      "ms": 458
+    },
+    {
+      "step": "host creates a Pod",
+      "ms": 6643,
+      "role": "host",
+      "player": "simulated",
+      "has_link": true
+    },
+    {
+      "step": "copy code answers on the page",
+      "ms": 157,
+      "said": "copied"
+    },
+    {
+      "step": "guest asks to join with the code",
+      "ms": 1044,
+      "same_number": true
+    },
+    {
+      "step": "host lets the guest in",
+      "ms": 369,
+      "host_player": "simulated",
+      "guest_player": "simulated"
+    },
+    {
+      "step": "host adds two tracks and the first one plays on both sides",
+      "ms": 1665,
+      "title": "A distant horizon",
+      "host_showing": "A distant horizon",
+      "guest_showing": "A distant horizon"
+    }
+  ],
+  "measured": {},
+  "error": "guest: the window did not answer Runtime.evaluate within 30 s",
+  "silent": {
+    "side": "guest",
+    "processes": [
+      "30968 orca: 0.95 s of processor time, threads: 9 EventPairLow, 23 Unknown, 6 UserRequest",
+      "22784 browser: 1.12 s of processor time, threads: 64 Suspended",
+      "5240 crashpad-handler: 0.02 s of processor time, threads: 3 EventPairLow, 2 Executive, 7 UserRequest",
+      "40036 gpu-process: 0.73 s of processor time, threads: 5 EventPairLow, 91 UserRequest",
+      "21536 utility network.mojom.NetworkService: 0.09 s of processor time, threads: 11 EventPairLow, 14 UserRequest",
+      "28964 utility storage.mojom.StorageService: 0.03 s of processor time, threads: 3 EventPairLow, 8 UserRequest",
+      "37792 renderer: 0.58 s of processor time, threads: 3 EventPairLow, 29 UserRequest"
+    ]
+  },
+  "finished": "2026-12-12T18:30:15.628Z",
+  "seconds": 48
+}
