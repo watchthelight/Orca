@@ -14,6 +14,9 @@ export interface AppInfo {
   startup: Snapshot;
 }
 
+/** The part of it that describes the build, which is what the settings screen lists. */
+export type BuildFacts = Omit<AppInfo, "startup">;
+
 export function parseAppInfo(value: unknown): AppInfo | null {
   if (typeof value !== "object" || value === null) return null;
   const { name, version, debug_build, protocol, protocol_minor, webview, startup } = value as Record<

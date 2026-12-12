@@ -1,0 +1,229 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/screens/Settings.svelte | author: watchthelight </wtl> -->
+<!-- Settings. It holds what this build can really change, which is the music player, and what
+     it can report about itself. A setting appears here when it works. -->
+<script lang="ts">
+  import type { BuildFacts } from "../lib/info";
+  import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
+  import { brand } from "../strings/brand";
+  import { players as playerWords } from "../strings/players";
+  import { settings as words } from "../strings/settings";
+  import Icon from "../ui/Icon.svelte";
+  import ProviderMark from "../ui/ProviderMark.svelte";
+
+  let {
+    info,
+    infoNotice,
+    statuses,
+    selected,
+    notice,
+    onselect,
+    onopen,
+    onback,
+  }: {
+    info: BuildFacts | null;
+    /** Why the build details are missing, in words, or null. */
+    infoNotice: string | null;
+    statuses: readonly PlayerStatus[] | null;
+    selected: Player;
+    notice: string | null;
+    onselect: (player: Player) => void;
+    onopen: (player: Player) => void;
+    onback: () => void;
+  } = $props();
+
+  function stateOf(player: Player): string {
+    const presence = presenceOf(statuses, player);
+    return presence === null ? "" : playerWords.presence[presence];
+  }
+</script>
+
+<div class="settings">
+  <div class="settings__column">
+    <header class="settings__head">
+      <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={onback}>
+        <Icon name="arrow-left" />
+      </button>
+      <h1 class="settings__title">{words.title}</h1>
+    </header>
+
+    <section class="settings__group" aria-labelledby="settings-player">
+      <h2 id="settings-player" class="settings__label">{playerWords.label}</h2>
+      <div class="settings__rows" role="radiogroup" aria-labelledby="settings-player">
+        {#each all as player (player)}
+          <div class="settings__row">
+            <button
+              class="choice corner"
+              type="button"
+              role="radio"
+              aria-checked={player === selected}
+              onclick={() => onselect(player)}
+            >
+              <span class="choice__dot" aria-hidden="true"></span>
+              <ProviderMark {player} size={22} />
+              <span class="choice__name">{playerWords.names[player]}</span>
+              <span class="choice__state">{stateOf(player)}</span>
+            </button>
+            {#if presenceOf(statuses, player) === "not_running"}
+              <button class="button button--line corner" type="button" onclick={() => onopen(player)}>
+                {playerWords.open(playerWords.names[player])}
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      {#if notice !== null}
+        <p class="settings__notice" role="status">{notice}</p>
+      {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-about">
+      <h2 id="settings-about" class="settings__label">{words.about}</h2>
+      {#if info !== null}
+        <dl class="settings__facts">
+          <dt>{words.version}</dt>
+          <dd>{words.versionOf(info.version, info.debug_build)}</dd>
+          <dt>{words.runtime}</dt>
+          <dd>{info.webview ?? words.runtimeUnknown}</dd>
+          <dt>{words.protocol}</dt>
+          <dd>{words.protocolOf(info.protocol, info.protocol_minor)}</dd>
+        </dl>
+      {:else if infoNotice !== null}
+        <p class="settings__notice" role="status">{infoNotice}</p>
+      {/if}
+      <p class="settings__copyright">{brand.copyright}</p>
+    </section>
+  </div>
+</div>
+
+<style>
+  /* The whole width scrolls, so the back control can hang in the margin beside the column
+     without being cut off. */
+  .settings {
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .settings__column {
+    width: min(560px, 100% - 2 * var(--s12));
+    margin: 0 auto;
+    padding: var(--s6) 0 var(--s8);
+    display: grid;
+    align-content: start;
+    gap: var(--s8);
+  }
+
+  .settings__head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-left: calc(-1 * (32px + var(--s2)));
+  }
+
+  .settings__back {
+    width: 32px;
+    padding: 0;
+  }
+
+  .settings__title {
+    font: var(--text-heading);
+  }
+
+  .settings__group {
+    display: grid;
+    gap: var(--s2);
+  }
+
+  .settings__label {
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+
+  .settings__rows {
+    border-top: 1px solid var(--rule-soft);
+  }
+
+  .settings__row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 52px;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+
+  .choice {
+    --r: var(--r-row);
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    height: 40px;
+    margin-left: calc(-1 * var(--s2));
+    padding: 0 var(--s2);
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+
+  .choice:hover {
+    background: var(--wash);
+  }
+
+  .choice__dot {
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--fg-soft);
+    border-radius: 50%;
+  }
+
+  .choice[aria-checked="true"] .choice__dot {
+    border: 5px solid var(--fg);
+  }
+
+  .choice__name {
+    font: var(--text-strong);
+  }
+
+  .choice__state {
+    margin-left: auto;
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .settings__facts {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    border-top: 1px solid var(--rule-soft);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .settings__facts dt,
+  .settings__facts dd {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+
+  .settings__facts dt {
+    color: var(--fg-soft);
+  }
+
+  .settings__facts dd {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settings__notice,
+  .settings__copyright {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .settings__notice {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .settings__copyright {
+    margin-top: var(--s2);
+  }
+</style>
