@@ -1,0 +1,132 @@
+<!-- <wtl> project: orca | file: docs/architecture/transport.md | author: watchthelight </wtl> -->
+# Peer transport
+
+How two ORCA instances reach each other and what the link gives the layers above it. The choice
+and its alternatives are in [decision 0005](../decisions/0005-peer-transport.md). Measurements are
+in [spikes/link](../../spikes/link/README.md).
+
+## What the link provides
+
+| Property | How |
+| --- | --- |
+| Identity | Each endpoint is an Ed25519 key pair. The Pod endpoint's key is random per Pod. |
+| Authentication of the host | The guest dials a public key taken from the invitation. TLS 1.3 completes only with the holder of that key. |
+| Authentication of the guest | Not by the link. The guest proves an invitation secret right after connecting ([invitations.md](invitations.md)). On reconnect, the guest is recognized by the key it was admitted with. |
+| Confidentiality and integrity | QUIC with TLS 1.3 between the two endpoints. A relay forwards ciphertext. |
+| Reliable ordered delivery | One bidirectional QUIC stream, the control stream. |
+| Unreliable timely delivery | QUIC datagrams, at most 1200 bytes each (the spike saw a limit of 1288). |
+| Path information | Which path carries data now, and its round-trip time, read from the connection. |
+
+## Establishing a connection
+
+1. The host binds its Pod endpoint before any invitation exists, and waits until the endpoint has
+   chosen a home relay. On a cold start this took 3.1 s in the spike, so ORCA binds the endpoint
+   for the next Pod while it idles on the home screen. `Create a Pod` then has an address at once.
+2. The guest binds its own endpoint with a fresh key.
+3. The guest dials the host's key. With an invitation link the relay is named in the ticket. With
+   only a key, the lookup service supplies it.
+4. The first packets travel through the relay. Both sides then try direct UDP paths (their local
+   addresses, and the public addresses the relay observed) and move to the best one that works.
+   In the spike this took 152 to 175 ms. If none works, the link stays on the relay.
+5. The guest opens the control stream and starts the handshake in [protocol.md](protocol.md).
+
+No step asks the user for anything, and none changes a router or a firewall. Outbound UDP and
+outbound HTTPS are all that is needed. On networks that block UDP entirely, the relay path over
+HTTPS still works.
+
+## Path states
+
+The interface shows one of four states. They are computed, never assumed.
+
+| State | Condition |
+| --- | --- |
+| `direct` | The selected path is a UDP path to a public address. |
+| `local network` | The selected path is a UDP path to a private, link-local or loopback address. |
+| `relayed` | The selected path goes through a relay. |
+| `unavailable` | There is no connection: never established, or lost and being retried. |
+
+The telemetry strip shortens these to `P2P`, `LAN`, `RELAY` and `OFFLINE`. A change of path is
+logged with a timestamp for the inspector's recovery history, and triggers a burst of clock
+samples, because the delay has just changed.
+
+## Liveness and loss of the link
+
+| Setting | Value | Reason |
+| --- | --- | --- |
+| QUIC keep-alive | 2 s | Keeps NAT mappings open and makes a dead path visible quickly |
+| QUIC idle timeout | 12 s | After this the connection is declared lost |
+| "Unstable" hint | 3 timing packets in a row unanswered | Shown as stale telemetry before the connection is given up |
+| Redial backoff | 0.5, 1, 2, 4, then every 5 s | Until the grace period ends |
+| Grace period | 120 s, a host setting | How long a seat is kept for a peer that dropped |
+
+These are starting values. They are confirmed or changed by the fault-injection tests in G3 and
+G6, and the measured outcome replaces this sentence.
+
+When the link is lost:
+
+- The guest keeps the last snapshot, shows `reconnecting`, keeps its player running on the last
+  known timeline, and redials with the same endpoint key.
+- The host keeps the guest's seat for the grace period. A connection from the admitted key is let
+  back in without an invitation and receives a fresh snapshot.
+- When the grace period ends with no return, the host frees the seat and can invite again. The
+  guest shows that the Pod is out of reach and offers to keep listening alone.
+
+If the host's machine changes network (Wi-Fi to cable, a new address), the endpoint is told about
+the change and re-registers with its relay. The guest's redial finds it through the relay named
+in the ticket.
+
+## What the public services see
+
+| Service | Sees | Does not see |
+| --- | --- | --- |
+| Relay | Both endpoint keys of a connection, both public IP addresses, packet sizes and timing | Any message content, who the people are, what is playing |
+| Lookup service | An endpoint key and the relay it uses; the IP address of whoever publishes or asks | Direct addresses (ORCA publishes the relay only), any message content |
+
+Both are run by the iroh project and are free. ORCA uses them as defaults and lets the relay and
+the lookup service be replaced in the settings file. A relay or a lookup server of the owner's
+would be the open-source `iroh-relay` and `iroh-dns-server`, and needs approval before it is
+deployed (issue #6).
+
+## Which servers ORCA contacts
+
+ORCA dials only the relays on its configured list and the configured lookup service. A relay
+address that arrives from outside, in a ticket or in a lookup answer, is used only when it is on
+that list. Otherwise it is dropped, and the inspector records that it was. Host and guest run the
+same build with the same list, so nothing is lost, and an invitation cannot point ORCA at a
+server of the inviter's choosing.
+
+Direct paths are different by nature. Finding one means sending UDP packets to the addresses the
+other peer reports for itself, and there is no list those could be checked against. The
+[threat model](threat-model.md) covers what that exposes.
+
+## Interface to the rest of ORCA
+
+`crates/transport` exposes a small interface and hides iroh behind it:
+
+- `Link`: send and receive frames on the control stream, send and receive datagrams, read the
+  path report, wait for closure.
+- `Listener`: accept links on the Pod endpoint, with the remote key attached.
+- `MemoryLink`: the same interface in memory, with scripted one-way delay per direction, jitter,
+  loss, reordering of datagrams and scheduled outages, driven by a virtual clock. Every protocol,
+  queue and synchronization test above the transport runs on this.
+
+## Not done, and why
+
+- **Port mapping.** Compiled out. It changes router state without consent.
+- **Discovery by local broadcast.** Two machines on one network already get a `local network`
+  path through the normal procedure, and both need the internet for their music anyway.
+- **Host migration.** If the host goes, the Pod ends. The directive rules migration out for the
+  first version unless consistency can be kept, and a second authority is exactly what the design
+  avoids.
+
+## Status
+
+| Item | Status |
+| --- | --- |
+| Link between two processes on one machine, direct | Passed live (spike) |
+| Link forced through the public relay | Passed live (spike) |
+| Link between two homes behind different routers | Not tested |
+| Behavior on a network that blocks UDP | Not tested |
+| Behavior on carrier-grade or symmetric NAT | Not tested |
+| Recovery after a network change | Not tested |
+| Relay allow-list for tickets and lookup answers | Not tested (product code, G3) |
