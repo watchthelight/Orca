@@ -913,3 +913,18 @@ resource folder.
 
 State left behind on the development machine: the development server and one test window
 started and ended by their process ids.
+
+## 2026-12-12: the owner's reading of the Spotify dashboard, and signing
+
+By the owner's word, read from the Spotify dashboard and changing nothing there: the redirect
+address `http://127.0.0.1:43117/callback` is saved for the app "Orca", and its user list holds
+1 of 5 accounts, his own. The app is in Spotify's development mode, so a listener who is not on
+that list can sign in and then gets refused by the catalog. Nothing in Orca tells such a
+listener why yet: the search would show the refusal as a failed search.
+
+Signing: the first identity check at Azure Artifact Signing failed on the address. The owner
+corrected the billing address and made a second request. Its state has not been read back,
+and there is no certificate profile, so nothing can be signed. Builds stay unsigned.
+
+None of this was measured by a run in this repository. Still not done: a sign-in that comes
+back, for either service.
