@@ -484,14 +484,17 @@ async function until(what, probe, patience = 15_000) {
   throw new Error(`never happened: ${what}`);
 }
 
-/** Waits until both sides show a Pod for which `holds` is true, and gives both views back. */
-async function both(what, holds, patience) {
+/**
+ * Waits until both sides show a Pod for which `holds` is true, and gives both views back.
+ * `agree`, when given, is asked about the two views together.
+ */
+async function both(what, holds, patience, agree = () => true) {
   return until(
     what,
     async () => {
       const [host, guest] = await Promise.all([windows.host.view(), windows.guest.view()]);
       if (host === null || guest === null) return null;
-      return holds(host) && holds(guest) ? { host, guest } : null;
+      return holds(host) && holds(guest) && agree(host, guest) ? { host, guest } : null;
     },
     patience,
   );
@@ -600,6 +603,9 @@ async function seek(side, share) {
       return playing(view) && at > share - 0.05 && at < share + 0.1;
     },
     20_000,
+    // After a short seek back, the place from before the click lies inside that range too, and
+    // the side that has not heard of the seek yet still shows it. Both have to show one place.
+    (host, guest) => Math.abs(host.position_ms - guest.position_ms) < 1000,
   );
   const settled = await settle();
   const heard = { settled, ...(await listen(4)) };
