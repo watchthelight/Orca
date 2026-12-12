@@ -1,0 +1,11 @@
+<wtl> project: orca | file: docs/evidence/links/open-link.txt | author: watchthelight </wtl>
+taken: 2026-12-12T17:34:02Z
+program: target/debug/orca.exe
+build: debug build with the pages inside, simulated player
+links were handed over as Windows does it, as an argument of a new start (scripts/probes/open-link.mjs)
+  held: started with orca://join/K7VX4P: the screen is "Join a Pod", its field holds "orca://join/K7VX4P", and the shell reports no Pod
+  held: a second start with 5 arguments that are no invitation link ended with code 0 after 26 ms: the field holds "orca://join/K7VX4P", 1 copy runs
+  held: a second start with orca://join/P4XV7K ended with code 0 after 25 ms: the field holds "orca://join/P4XV7K", 1 copy runs, and the shell reports no Pod
+  held: hosting a Pod (open) with the window closed to the tray (its page calls itself visible), a second start with orca://join/AAAAAA ended with code 0: the window is shown again and asks "End Pod?" with the line "An invitation link was opened. To join that Pod, end this one first."
+  held: answered with "Cancel": the question is gone and the shell reports the Pod (open)
+  held: the same link again, answered with "End Pod": the screen is "Join a Pod", its field holds "orca://join/AAAAAA", and the shell reports no Pod

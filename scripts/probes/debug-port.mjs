@@ -56,11 +56,13 @@ export function inPage(socket, work, ...args) {
   const id = asked;
   return new Promise((resolve, reject) => {
     const expression = `(${work.toString()})(...${JSON.stringify(args)})`;
-    socket.addEventListener("close", () => resolve(null), { once: true });
+    const closed = () => resolve(null);
+    socket.addEventListener("close", closed, { once: true });
     socket.addEventListener("message", function answer(event) {
       const message = JSON.parse(event.data);
       if (message.id !== id) return;
       socket.removeEventListener("message", answer);
+      socket.removeEventListener("close", closed);
       if (message.error) resolve(null);
       else if (message.result.exceptionDetails !== undefined) {
         reject(new Error(`the page threw: ${message.result.exceptionDetails.text}`));
