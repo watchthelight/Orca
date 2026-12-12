@@ -94,3 +94,7 @@ internet, changing DNS, spending money, using credentials that were not provided
   server, or `scripts/e2e/serve-bundle.mjs` for the built pages under the release policy (then
   pass `--policy-reports target/e2e/csp-reports.jsonl`). With `--players live` it makes Spotify
   and TIDAL play: the volume rule above applies.
+- The same script opens the tray menu of each test window many times, through
+  `scripts/probes/tray-menu.ps1`. The menu shows at the pointer for a moment and the test window
+  takes the foreground, so a run disturbs whoever is typing on the machine. The probe posts
+  window messages to the process it is given and to nothing else.
