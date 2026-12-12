@@ -157,6 +157,9 @@
 
   <div class="sync__body">
     {#if telemetry !== null}
+      {#if telemetry.relay_ignored}
+        <p class="sync__note" role="status">{words.relayIgnored}</p>
+      {/if}
       <dl class="sync__facts">
         <dt title={words.tips.transport}>{words.transport}</dt>
         <dd>{telemetry.path === null ? words.notMeasured : words.paths[telemetry.path.kind]}</dd>
@@ -338,6 +341,12 @@
     align-content: start;
     gap: var(--s6);
     padding: var(--s2) var(--s3) var(--s4) var(--s2);
+  }
+
+  .sync__note {
+    margin-bottom: var(--s3);
+    font: var(--text-meta);
+    color: var(--fg-soft);
   }
 
   /* Measurements, as they are read: the name, and the value in the instrument face. */

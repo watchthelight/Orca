@@ -264,6 +264,8 @@ export const pod = {
   exportDiagnostics: "Export diagnostics",
   exported: "Copied to the clipboard",
   notMeasured: "Not measured",
+  relayIgnored:
+    "The invitation named a relay server that Orca does not use. The connection was made without it.",
   paths,
   tradeOff: "Tighter sync means more corrections. Each correction is a short break in the sound.",
   reported:

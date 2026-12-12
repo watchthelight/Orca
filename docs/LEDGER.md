@@ -880,3 +880,18 @@ State left behind on the development machine: one tab opened in the owner's brow
 Spotify's sign-in page, one test window started and ended by its process id, the development
 server started and ended by its process id. Nothing was written to the Windows Credential
 Manager.
+
+## 2026-12-12: a relay that was left out, and a run after sign-in
+
+A guest's dial already knew when an invitation named a relay outside this build's list and
+counted it (`relay_ignored` in the transport, with a test). The engine dropped that. It now
+keeps it for the life of the Pod and the sync panel shows one line above its measurements.
+Hosts never set it. Not tested through a window: making it happen takes an invitation written
+by hand.
+
+`scripts/e2e/two-instances.mjs` on the development pages with the stand-in players after both
+changes: 27 of 27 steps in 69 s (docs/evidence/e2e/dev-sim-sign-in.json). The stand-in run
+has no sign-in, so it shows that the rest still works and nothing about sign-in.
+
+State left behind on the development machine: the development server and two test windows
+started and ended, the server by its process id. The run opened the tray menus at the pointer.

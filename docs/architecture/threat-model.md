@@ -417,7 +417,8 @@ making it easier, and about other users of a shared machine.
   back, so the trade of the code for tokens and the entry in the Windows Credential Manager
   are covered by the tests in `crates/catalog` only.
 - The https invitation page (#6).
-- A setting for relays, for relay-only links, and a notice when a relay was ignored.
+- A setting for relays and for relay-only links. (A relay that was left out is named in the
+  sync panel since 2026-12-12.)
 
 ## Open, in order of weight
 

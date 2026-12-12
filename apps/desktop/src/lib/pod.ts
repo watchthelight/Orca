@@ -303,6 +303,7 @@ export interface Telemetry {
   tuning: Tuning;
   unknown_messages: number;
   refetches: number;
+  relay_ignored: boolean;
   history: { at_ms: number; what: string }[];
 }
 

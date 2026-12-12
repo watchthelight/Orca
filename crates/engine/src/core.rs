@@ -76,6 +76,7 @@ pub(crate) struct Numbers {
     pub(crate) theirs: Option<PeerStatus>,
     pub(crate) unknown_messages: u64,
     pub(crate) refetches: u64,
+    pub(crate) relay_ignored: bool,
 }
 
 /// The part of an engine that is the same on both sides.
@@ -155,6 +156,7 @@ impl Core {
             tuning,
             unknown_messages: 0,
             refetches: 0,
+            relay_ignored: false,
             history: Vec::new(),
         });
         let core = Self {
@@ -399,6 +401,7 @@ impl Core {
             tuning: self.tuning,
             unknown_messages: numbers.unknown_messages,
             refetches: numbers.refetches,
+            relay_ignored: numbers.relay_ignored,
             history: self.history.iter().copied().collect(),
         });
     }

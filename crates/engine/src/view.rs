@@ -602,6 +602,9 @@ pub struct Telemetry {
     pub unknown_messages: u64,
     /// Guest: how often the whole state was fetched again.
     pub refetches: u64,
+    /// Guest: the invitation or the host's address named a relay this build does not use, and
+    /// the host was reached another way.
+    pub relay_ignored: bool,
     /// What happened to the link, newest last.
     pub history: Vec<HistoryEntry>,
 }
