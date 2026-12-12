@@ -221,4 +221,36 @@ mod tests {
         assert!(accounts.catalog(ProviderKind::Tidal).is_none());
         assert_eq!(accounts.sign_out(Player::Tidal).await, Ok(()));
     }
+
+    /// One search on each sign-in that Orca keeps on this machine. It wants both client ids in
+    /// the environment. Run it only while no copy of Orca runs: a service may hand out a new
+    /// sign-in when the kept one is used, and a running copy would be left holding the old one.
+    /// It prints how many tracks came back and the first title, and never a token.
+    #[tokio::test]
+    #[ignore = "uses the sign-in kept on this machine and calls the live services"]
+    async fn live_search_on_the_kept_sign_in() {
+        let accounts = Accounts::open(false);
+        let mut failed = Vec::new();
+        for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
+            let Some(catalog) = accounts.catalog(provider) else {
+                eprintln!("LIVE {provider:?}: no sign-in kept, not searched");
+                failed.push(provider);
+                continue;
+            };
+            let started = std::time::Instant::now();
+            match catalog.search("Subwoofer Lullaby C418", 5).await {
+                Ok(found) => eprintln!(
+                    "LIVE {provider:?}: {} tracks in {} ms, first {:?}",
+                    found.len(),
+                    started.elapsed().as_millis(),
+                    found.first().map(|hit| hit.track.title.as_str())
+                ),
+                Err(error) => {
+                    eprintln!("LIVE {provider:?}: no answer to use: {error}");
+                    failed.push(provider);
+                }
+            }
+        }
+        assert!(failed.is_empty(), "no search on the sign-in for {failed:?}");
+    }
 }
