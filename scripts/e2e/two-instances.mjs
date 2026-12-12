@@ -36,6 +36,10 @@
 //   node scripts/e2e/two-instances.mjs --policy-reports target/e2e/csp-reports.jsonl
 // The run then has one more step, which fails when the policy blocked anything during the Pod.
 //
+// --linger <seconds> keeps both windows open that long after the last step. It is for
+// scripts/probes/net-surface.ps1, which can then see what each program still holds once the
+// Pod is over.
+//
 // Pictures of both windows and result.json go to --out (default target/e2e/<players>).
 // The exit code is 0 when every step held.
 
@@ -70,6 +74,7 @@ function options(argv) {
     listen: 12,
     seek: 0.5,
     hold: false,
+    linger: 0,
     policy: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -92,11 +97,13 @@ function options(argv) {
     else if (flag === "--listen") set.listen = Number.parseInt(value(), 10);
     else if (flag === "--seek") set.seek = Number.parseFloat(value());
     else if (flag === "--hold") set.hold = true;
+    else if (flag === "--linger") set.linger = Number.parseInt(value(), 10);
     else if (flag === "--policy-reports") set.policy = path.resolve(root, value());
     else throw new Error(`unknown option ${flag}`);
   }
   if (set.players !== "sim" && set.players !== "live") throw new Error("--players is sim or live");
   if (!(set.seek > 0.02 && set.seek < 0.9)) throw new Error("--seek is a share of the track");
+  if (!(set.linger >= 0 && set.linger <= 60)) throw new Error("--linger is 0 to 60 seconds");
   for (const side of [set.host, set.guest]) {
     if (side !== "spotify" && side !== "tidal") throw new Error("a player is spotify or tidal");
   }
@@ -1112,6 +1119,7 @@ async function main() {
     // A player that is still loading its last track gets the time to finish, so that the end
     // of the windows does not catch it muted or on another track.
     if (live) await sleep(5000);
+    if (set.linger > 0) await sleep(set.linger * 1000);
   } catch (error) {
     record.status = "failed";
     record.error = String(error?.message ?? error);
