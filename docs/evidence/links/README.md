@@ -17,6 +17,8 @@ simulated player. Its lines say what held:
   holds that link. One copy runs.
 - While the window hosts a Pod and is closed to the tray, a link brings it back with the question
   "End Pod?". Cancel keeps the Pod. "End Pod" ends it and puts the link in the code field.
+- The page of a window in the tray calls itself hidden, and so does the page of a minimized
+  window. It calls itself visible again when a second start or Windows brings the window back.
 
 No Pod answers to the three addresses, and Join was never pressed, so nobody was asked to let
 anyone in. Step 4 creates a Pod of its own, which reaches the relay and the lookup service as
@@ -33,9 +35,11 @@ Not tried here:
   link to another program.
 - A release build's window. Nothing can read it from outside, which is intended.
 
-One thing the probe found by the way: the page of a window that is closed to the tray still
-reports itself as visible, so the timer that looks for the music players keeps running there.
-The record says so in the line about the tray.
+The first record, taken at commit `08dd146`, had the page of a window in the tray still calling
+itself visible. The browser under a page hears nothing about the window around it, so the timer
+that looks for the music players ran on in the tray. The shell now tells the page when its window
+goes out of sight and when it is back (`page_seen` in `apps/desktop/src-tauri/src/lib.rs`), and
+this record is from a build with that change.
 
 To take the record again, with no copy of Orca running:
 
