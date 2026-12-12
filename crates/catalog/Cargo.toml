@@ -10,10 +10,24 @@ publish.workspace = true
 
 [dependencies]
 orca-protocol.workspace = true
+async-trait.workspace = true
+data-encoding.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+unicode-normalization.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+keyring.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "io-util", "test-util"] }
 
 [lints]
 workspace = true

@@ -1,2 +1,91 @@
 // <wtl> project: orca | file: crates/catalog/src/lib.rs | author: watchthelight </wtl>
 //! Track lookup in the providers' catalogs and matching of one recording across services.
+//!
+//! What is here:
+//! - [`parse_track_link`] reads a pasted Spotify or TIDAL track link. It never fetches anything.
+//! - [`Catalog`] is the lookup trait. [`TidalCatalog`] and [`SpotifyCatalog`] implement it against
+//!   the providers' official web APIs, [`SimCatalog`] is the in-memory stand-in for tests.
+//! - [`TokenSource`] hands out access tokens: [`ClientCredentials`] for development builds and
+//!   [`AuthCodeSource`] (authorization code with PKCE, loopback redirect) for listeners, with a
+//!   [`TokenStore`] for the refresh token.
+//! - [`matching`] scores one catalog entry against a wanted track.
+//! - [`Resolver`] finds this side's version of a track: own id, then ISRC, then text.
+//!
+//! Everything a provider sends back is untrusted. Tracks leave this crate only after they pass the
+//! protocol's own validation, artwork only from the providers' image hosts.
+
+mod error;
+mod http;
+mod link;
+mod loopback;
+pub mod matching;
+mod pkce;
+mod resolver;
+mod sanitize;
+mod secret;
+mod sim;
+mod spotify;
+mod store;
+mod tidal;
+mod token;
+
+#[cfg(test)]
+mod live;
+#[cfg(test)]
+mod testutil;
+
+use async_trait::async_trait;
+use orca_protocol::{ProviderKind, Track};
+
+pub use error::CatalogError;
+pub use http::ALLOWED_HOSTS;
+pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
+pub use resolver::{FAILURE_TTL, Resolution, ResolveReport, Resolver, Source};
+pub use sanitize::normalize_isrc;
+pub use secret::Secret;
+pub use sim::{SimCalls, SimCatalog, SimCatalogBuilder};
+pub use spotify::SpotifyCatalog;
+#[cfg(windows)]
+pub use store::WindowsCredentialStore;
+pub use store::{MemoryTokenStore, TokenStore};
+pub use tidal::TidalCatalog;
+pub use token::{
+    AuthCodeSource, AuthConfig, ClientCredentials, DEFAULT_SIGN_IN_WAIT, EXPIRY_MARGIN,
+    SPOTIFY_REDIRECT_PORT, SignIn, TIDAL_REDIRECT_PORT, TokenSource,
+};
+
+/// One track as a provider's catalog knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogTrack {
+    /// The protocol track, with this provider's id in `refs`.
+    pub track: Track,
+    /// The id of the album the track was found on.
+    pub album_id: Option<String>,
+    /// TIDAL: the place of the track in its album's play order, counted from 0. `None` when it
+    /// is unknown, and always `None` for Spotify.
+    pub steps: Option<u32>,
+    /// The `https` address of the cover, on the provider's own image host.
+    pub artwork: Option<String>,
+}
+
+impl CatalogTrack {
+    /// The id this track has in the catalog of `provider`.
+    pub fn id_in(&self, provider: ProviderKind) -> Option<&str> {
+        self.track.refs.iter().find(|r| r.provider == provider).map(|r| r.id.as_str())
+    }
+}
+
+/// Lookup in one provider's catalog.
+#[async_trait]
+pub trait Catalog: Send + Sync + std::fmt::Debug {
+    /// Which provider this catalog belongs to.
+    fn provider(&self) -> ProviderKind;
+    /// Whether lookups can work right now: signed in, or development credentials present.
+    fn ready(&self) -> bool;
+    /// Text search, best hit first.
+    async fn search(&self, query: &str, limit: usize) -> Result<Vec<CatalogTrack>, CatalogError>;
+    /// Every track that carries this ISRC. For TIDAL the one with the fewest steps comes first.
+    async fn by_isrc(&self, isrc: &str) -> Result<Vec<CatalogTrack>, CatalogError>;
+    /// One track by its id in this catalog. `None` when the catalog does not know it.
+    async fn by_id(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError>;
+}

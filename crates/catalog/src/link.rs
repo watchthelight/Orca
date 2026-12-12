@@ -1,0 +1,198 @@
+// <wtl> project: orca | file: crates/catalog/src/link.rs | author: watchthelight </wtl>
+//! Parsing of track links that somebody pasted. Nothing here touches the network.
+
+use orca_protocol::{ProviderKind, ProviderRef};
+
+/// Length of a Spotify id: 22 base62 characters.
+const SPOTIFY_ID_LEN: usize = 22;
+/// Longest TIDAL track id, in digits.
+const TIDAL_ID_MAX_DIGITS: usize = 12;
+/// Longest text that is looked at. Anything longer is not a track link.
+const MAX_LINK_BYTES: usize = 512;
+
+/// Reads a track address: a web link or an app link of Spotify or TIDAL.
+///
+/// Accepted forms:
+/// - `https://open.spotify.com/track/<id>`, also with an `intl-xx/` prefix and a query or fragment
+/// - `spotify:track:<id>`
+/// - `https://tidal.com/browse/track/<id>`, `https://tidal.com/track/<id>`,
+///   `https://listen.tidal.com/track/<id>` and `https://listen.tidal.com/album/<a>/track/<id>`
+/// - `tidal://track/<id>`
+///
+/// Spotify ids are 22 base62 characters and TIDAL ids are 1 to 12 digits. Anything else gives
+/// `None`. The scheme and host are matched without regard to case, ids are matched exactly.
+pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
+    let text = text.trim();
+    if text.is_empty() || text.len() > MAX_LINK_BYTES || text.chars().any(char::is_control) {
+        return None;
+    }
+    if let Some(rest) = strip_prefix_ci(text, "spotify:track:") {
+        return spotify(rest);
+    }
+    if let Some(rest) = strip_prefix_ci(text, "tidal://track/") {
+        return tidal(cut_tail(rest));
+    }
+    let rest = strip_prefix_ci(text, "https://")?;
+    let (host, path) = rest.split_once('/')?;
+    let path = cut_tail(path);
+    let segments: Vec<&str> = path.split('/').collect();
+    match host.to_ascii_lowercase().as_str() {
+        "open.spotify.com" => {
+            let segments = match segments.as_slice() {
+                [first, tail @ ..] if is_intl_prefix(first) => tail,
+                all => all,
+            };
+            match segments {
+                ["track", id] => spotify(id),
+                _ => None,
+            }
+        }
+        "tidal.com" => match segments.as_slice() {
+            ["browse", "track", id] | ["track", id] => tidal(id),
+            _ => None,
+        },
+        "listen.tidal.com" => match segments.as_slice() {
+            ["track", id] | ["album", _, "track", id] => tidal(id),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Removes a query, a fragment and one trailing slash.
+fn cut_tail(path: &str) -> &str {
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    let path = &path[..end];
+    path.strip_suffix('/').unwrap_or(path)
+}
+
+/// `intl-de`, `intl-pt-br`: the locale prefix Spotify puts in front of the path.
+fn is_intl_prefix(segment: &str) -> bool {
+    segment.strip_prefix("intl-").is_some_and(|locale| {
+        (2..=8).contains(&locale.len())
+            && locale.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
+    })
+}
+
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then(|| &text[prefix.len()..])
+}
+
+/// Whether `id` has the form of a Spotify track id.
+pub fn is_spotify_id(id: &str) -> bool {
+    id.len() == SPOTIFY_ID_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Whether `id` has the form of a TIDAL track id.
+pub fn is_tidal_id(id: &str) -> bool {
+    (1..=TIDAL_ID_MAX_DIGITS).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn spotify(rest: &str) -> Option<ProviderRef> {
+    // The app link may carry a context: `spotify:track:<id>:...` is not accepted, a query is cut.
+    let id = cut_tail(rest);
+    is_spotify_id(id).then(|| ProviderRef { provider: ProviderKind::Spotify, id: id.to_owned() })
+}
+
+fn tidal(id: &str) -> Option<ProviderRef> {
+    is_tidal_id(id).then(|| ProviderRef { provider: ProviderKind::Tidal, id: id.to_owned() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SP: &str = "2hLRXbh7TwezpksciMibG1";
+
+    fn spotify_ref(id: &str) -> Option<ProviderRef> {
+        Some(ProviderRef { provider: ProviderKind::Spotify, id: id.to_owned() })
+    }
+
+    fn tidal_ref(id: &str) -> Option<ProviderRef> {
+        Some(ProviderRef { provider: ProviderKind::Tidal, id: id.to_owned() })
+    }
+
+    #[test]
+    fn spotify_forms() {
+        for link in [
+            format!("https://open.spotify.com/track/{SP}"),
+            format!("https://open.spotify.com/track/{SP}?si=abcdef"),
+            format!("https://open.spotify.com/intl-de/track/{SP}"),
+            format!("https://open.spotify.com/intl-pt-br/track/{SP}?si=x#frag"),
+            format!("  https://open.spotify.com/track/{SP}/  "),
+            format!("HTTPS://OPEN.SPOTIFY.COM/track/{SP}"),
+            format!("spotify:track:{SP}"),
+            format!("SPOTIFY:track:{SP}"),
+        ] {
+            assert_eq!(parse_track_link(&link), spotify_ref(SP), "{link}");
+        }
+    }
+
+    #[test]
+    fn tidal_forms() {
+        for link in [
+            "https://tidal.com/browse/track/488529245",
+            "https://tidal.com/track/488529245",
+            "https://tidal.com/browse/track/488529245?u",
+            "https://listen.tidal.com/track/488529245",
+            "https://listen.tidal.com/album/488529240/track/488529245",
+            "https://listen.tidal.com/album/488529240/track/488529245/",
+            "tidal://track/488529245",
+            "TIDAL://track/488529245",
+        ] {
+            assert_eq!(parse_track_link(link), tidal_ref("488529245"), "{link}");
+        }
+        assert_eq!(parse_track_link("tidal://track/1"), tidal_ref("1"));
+        assert_eq!(parse_track_link("tidal://track/123456789012"), tidal_ref("123456789012"));
+    }
+
+    #[test]
+    fn refused() {
+        for link in [
+            "",
+            "   ",
+            "hello",
+            "https://open.spotify.com/track/short",
+            "https://open.spotify.com/track/2hLRXbh7TwezpksciMibG1x",
+            "https://open.spotify.com/track/2hLRXbh7Twezpksci-ibG1",
+            "https://open.spotify.com/album/2hLRXbh7TwezpksciMibG1",
+            "https://open.spotify.com/intl-/track/2hLRXbh7TwezpksciMibG1",
+            "https://open.spotify.com/evil/track/2hLRXbh7TwezpksciMibG1",
+            "http://open.spotify.com/track/2hLRXbh7TwezpksciMibG1",
+            "https://open.spotify.com.evil.example/track/2hLRXbh7TwezpksciMibG1",
+            "https://evil.example/open.spotify.com/track/2hLRXbh7TwezpksciMibG1",
+            "spotify:album:2hLRXbh7TwezpksciMibG1",
+            "spotify:track:2hLRXbh7TwezpksciMibG1:extra",
+            "https://tidal.com/browse/track/",
+            "https://tidal.com/browse/track/abc",
+            "https://tidal.com/browse/track/1234567890123",
+            "https://tidal.com/browse/track/12a",
+            "https://tidal.com/browse/album/488529245",
+            "https://tidal.com/track/488529245/extra",
+            "https://listen.tidal.com/album/488529240",
+            "https://listen.tidal.com/playlist/488529245",
+            "tidal://album/488529245",
+            "tidal://track/",
+            "ftp://tidal.com/track/488529245",
+            "https://tidal.com/track/48852\u{0000}9245",
+            "https://tidal.com/track/488529245\u{0007}",
+        ] {
+            assert_eq!(parse_track_link(link), None, "{link:?}");
+        }
+        // White space around a pasted link is trimmed.
+        assert_eq!(parse_track_link("https://tidal.com/track/488529245\n"), tidal_ref("488529245"));
+    }
+
+    #[test]
+    fn long_text_is_refused() {
+        let link = format!("https://tidal.com/track/{}", "1".repeat(600));
+        assert_eq!(parse_track_link(&link), None);
+    }
+
+    #[test]
+    fn multibyte_text_does_not_panic() {
+        assert_eq!(parse_track_link("\u{1F3B5}\u{1F3B5}\u{1F3B5}\u{1F3B5}\u{1F3B5}"), None);
+        assert_eq!(parse_track_link("spotif\u{00E9}:track:x"), None);
+    }
+}
