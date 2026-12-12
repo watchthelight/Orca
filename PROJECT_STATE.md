@@ -51,11 +51,11 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | # | What | Issue |
 | --- | --- | --- |
 | 1 | Decide on the terms risk of connecting Spotify and TIDAL. Both providers' developer terms have clauses against combining services. | #1 |
-| 2 | The Spotify developer app exists since 2026-12-12 and Spotify knows its client id. Still to confirm on the dashboard: the redirect address `http://127.0.0.1:43117/callback`, and each listening account on the app's user list. Then sign in once in Settings. | #2 |
+| 2 | The Spotify developer app exists since 2026-12-12 and Spotify knows its client id. The owner read the dashboard on 2026-12-12: the redirect address `http://127.0.0.1:43117/callback` is saved, and the user list holds 1 of 5 accounts, his own. Every other listener has to be added there by the e-mail address of their Spotify account before their sign-in can search. Left: sign in once in Settings. | #2 |
 | 3 | The TIDAL app has the redirect address `http://127.0.0.1:43118/callback` since 2026-12-12, by the owner's word. Sign in once in Settings to show it works. | #3 |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
 | 5 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
-| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12 and the identity check is in progress there. No certificate profile exists, so builds stay unsigned until it does. | #7 |
+| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12. A first identity check failed on the address, and he made a second request the same day after correcting it. Its state has not been read back. No certificate profile exists, so builds stay unsigned until one does. | #7 |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
