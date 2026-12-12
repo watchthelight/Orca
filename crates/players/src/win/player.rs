@@ -35,6 +35,9 @@ pub struct WinConfig {
     pub command_timeout: Duration,
     /// From opening the link until the player plays something.
     pub link_timeout: Duration,
+    /// How long a track that is not the wanted one has to stay after a link before the load
+    /// gives up on it. The title and the length of a new track do not arrive together.
+    pub mismatch_patience: Duration,
     /// One `next` press until the title changes.
     pub step_timeout: Duration,
     /// How long to wait for the player to report a seek.
@@ -57,6 +60,7 @@ impl Default for WinConfig {
             settle_inconsistent: Duration::from_millis(600),
             command_timeout: Duration::from_secs(3),
             link_timeout: Duration::from_secs(10),
+            mismatch_patience: Duration::from_millis(1_500),
             step_timeout: Duration::from_secs(4),
             seek_readback: Duration::from_millis(500),
             seek_attempts: 5,
@@ -391,18 +395,28 @@ impl WinMediaPlayer {
             let stamped_after = o.position.is_some_and(|p| p.at >= link_sent);
             (Some(track) != base.track.as_ref() || stamped_after).then(|| track.clone())
         };
-        // What the first publication after the link means. Spotify starts the exact track, so a
-        // different new track is a mismatch and the old track still showing is not. TIDAL starts
-        // the album, so any new track is the first step of the walk.
-        let first_stage =
+        // What a publication after the link means. Spotify starts the exact track, so a
+        // different new track is a mismatch and the old track still showing is not. Spotify
+        // also changes the title and the length in separate publications, up to 360 ms apart
+        // (docs/research/provider-capabilities.md), so for a moment it shows a track that is
+        // neither the old one nor the new one. The watcher holds such a track back for a
+        // moment, and that was not always long enough: in a live run on 2026-12-12 a load
+        // ended on it. A track that looks wrong is therefore taken for wrong only once it has
+        // looked wrong for a while. TIDAL starts the album, so any new track is the first step
+        // of the walk.
+        let mut wrong_since: Option<Instant> = None;
+        let mut first_stage =
             |o: &Observation, link_sent: Instant| -> Option<Result<ObservedTrack, String>> {
                 let track = fresh(o, link_sent)?;
                 if provider != ProviderKind::Spotify {
                     return Some(Ok(track));
                 }
                 match wanted(&track) {
-                    Verdict::Mismatch(why) if Some(&track) != base.track.as_ref() => Some(Err(why)),
-                    Verdict::Mismatch(_) => None,
+                    Verdict::Mismatch(_) if Some(&track) == base.track.as_ref() => None,
+                    Verdict::Mismatch(why) => {
+                        let since = *wrong_since.get_or_insert_with(Instant::now);
+                        (since.elapsed() >= config.mismatch_patience).then_some(Err(why))
+                    }
                     _ => Some(Ok(track)),
                 }
             };
