@@ -9,6 +9,7 @@ them on a second machine, and it leaves no release draft.
 | --- | --- | --- | --- |
 | 49002580397 | `0a81e1d` | build passed, verify failed | none kept |
 | 49005464727 | `94f5e8e` | build and verify passed | `trial-49005464727.txt`, `installed-orca-49005464727.png` |
+| 49007316810 | `4ae3ef8` | build and verify passed | `trial-49007316810.txt` |
 
 ## The first trial
 
@@ -46,6 +47,18 @@ screen.
 Of the three windows in the record, `org.watchthelight.orca-siw` belongs to the plugin that keeps
 Orca to one copy. It has no size, and a second start sends its arguments there. The window
 without a title was not identified.
+
+## The third trial
+
+The same on `main`, three commits later. One of the three changed the program (`001e49e`).
+Everything the second machine checked held again (`trial-49007316810.txt`). The notices file
+came out with the same SHA-256 as in the second trial, and the two programs with other ones, as
+they must after a change to the source. The run's picture showed the same screen as the one
+kept from the second trial and was not kept.
+
+The portable program of this run is the one whose sockets were recorded at the home screen
+(`../network/home-release.json`). It was downloaded from the run, checked against the run's
+sums and started on the development machine without being installed.
 
 ## Not tried
 

@@ -1,0 +1,28 @@
+<wtl> project: orca | file: docs/evidence/release/trial-49007316810.txt | author: watchthelight </wtl>
+run: 49007316810 of .github/workflows/release.yml, started by hand on the branch main, no tag
+commit: 4ae3ef8
+from: 2026-12-12T18:01:15Z to 2026-12-12T18:10:00Z
+jobs: build success, verify success, draft skipped (it runs for a tag only)
+the lines below are the run's own, with the time stamps cut off, the build machine's folder
+written as <checkout> and the account's folder as %LOCALAPPDATA%
+build, on windows-2025-vs2026 20261207.335.1:
+  <checkout>\target\notices\THIRD-PARTY-NOTICES.txt: 438176 characters, 20 npm packages, 212 crate license texts
+  Finished 1 bundle at:
+  <checkout>\target\release\bundle\nsis\Orca_0.1.0_x64-setup.exe (4.51 MiB)
+  f7d4b9571c5927db739c082df28d310685f5d1eb5b11544192abbd0211aa6300  Orca-v0.1.0-windows-x64-setup.exe
+  5eca6d0767f74e90c031346faa6dca00b5b5326077b28148cbb45b82129790d5  Orca-v0.1.0-windows-x64-portable.exe
+  5193dc86eca0bac5326b5976f98ff1f29cdbd76880617939a55c0254c94b41b6  Orca-v0.1.0-THIRD-PARTY-NOTICES.txt
+verify, on windows-2025-vs2026 20261207.335.1:
+  Orca-v0.1.0-windows-x64-setup.exe: OK
+  Orca-v0.1.0-windows-x64-portable.exe: OK
+  Orca-v0.1.0-THIRD-PARTY-NOTICES.txt: OK
+  Orca-v0.1.0-windows-x64-setup.exe: signature status NotSigned, product Orca 0.1.0, 4724802 bytes
+  Orca-v0.1.0-windows-x64-portable.exe: signature status NotSigned, product Orca 0.1.0, 15646208 bytes
+  WebView2 runtime on this machine: 158.0.4370.61
+  installed for this account only, in %LOCALAPPDATA%\Orca, the portable program with the package mark NSS
+  registered for orca:// links: "%LOCALAPPDATA%\Orca\orca.exe" "%1"
+  windows of orca.exe after 25 s: 'Orca', 'org.watchthelight.orca-siw', ''
+  listening TCP ports of orca.exe: 0
+  a second start with a link ended with code 0
+  copies of orca.exe after two links: 1
+  program folder, list entry and link scheme are gone; data folder kept: True
