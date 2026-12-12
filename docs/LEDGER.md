@@ -953,3 +953,36 @@ program ran on this machine outside the release workflow's own checks.
 The copy is not a release: it is unsigned, built on the development machine, and it goes
 stale with the next commit. It uses Orca's real data folder and the real entries in the
 Windows Credential Manager.
+
+## 2026-12-12: the owner signed in, and an installer for a second PC
+
+The owner signed in to Spotify and to TIDAL in the local copy of the release program. Read
+here: `cmdkey /list` names an entry for each service under "Orca". The code writes that
+entry only after the service has traded the code for a sign-in with a refresh token
+(`finish` in `crates/catalog/src/token.rs`), so both trades worked, TIDAL's without a client
+secret. Nothing else about the sign-ins was measured. No search has been made on either.
+
+A check for that exists now and has not run: `live_search_on_the_kept_sign_in` in
+`apps/desktop/src-tauri/src/accounts.rs`, ignored by default. It makes one search on each kept
+sign-in and prints the count and the first title. It waits for a moment in which no Orca
+runs: a service may hand out a new sign-in when the kept one is used, and a running copy
+would then hold one that no longer works.
+
+The owner asked for a build that a friend can install on her own PC, to join a Pod on Spotify
+that he hosts on TIDAL, and said not to publish or send anything. Done on the development
+machine at `bd6e4d7`:
+
+- `node scripts/notices/build.mjs`, then `pnpm -C apps/desktop tauri build --config
+  src-tauri/tauri.release.conf.json -- --locked` with both client ids set.
+- The installer is 5,096,483 bytes. Unpacked with 7-Zip into a scratch folder and not run:
+  it holds the program and the license file, and the program differs from
+  `target/release/orca.exe` in 3 bytes, the package mark the bundler writes. `installer.nsi`
+  has the install mode `currentUser` and no WebView2 download.
+- A copy lies in a folder in the owner's Downloads, under a name with the commit in it, with
+  a page of instructions and the SHA-256. Nothing was uploaded, published or sent, and the
+  draft release is untouched.
+
+It is unsigned, and the page says what Windows shows for that. It carries the version 0.1.0
+like the draft, and is newer than the draft. Not tested: the installer run on any PC, a Pod
+between two PCs, any call to Spotify's catalog, a free Spotify account. The friend's Spotify
+account has to be on the user list of Orca's Spotify app first.
