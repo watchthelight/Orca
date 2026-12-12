@@ -1,7 +1,18 @@
 # <wtl> project: orca | file: .github/workflows/ci.yml | author: watchthelight </wtl>
-# The lint gate on every push and pull request: file headers, prose and plain-ASCII rules, secret
-# scan. Rust and frontend jobs are added in the commits that create the workspace and the app, so
-# this file never claims a check that does not run.
+#
+# Runs on every push to main and on every pull request.
+#
+#   gate       file headers, prose and plain-ASCII rules, secret scan
+#   protocol   the protocol fixtures match their source, and a second implementation in Python
+#              agrees with the Rust crate on every vector
+#   rust       formatting, clippy with warnings as errors, the workspace's tests, on Windows
+#   interface  types and the Svelte compiler's warnings as errors, the tests, a build of the pages
+#
+# The dependencies are audited in audit.yml. The installer is built and tried in release.yml.
+#
+# Every action is named by the commit of a release, with the release next to it. To move one on:
+#   gh api repos/actions/<name>/git/ref/tags/<tag> --jq .object.sha
+# No job gets a secret, and the token can only read.
 name: ci
 
 on:
@@ -18,13 +29,22 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "24.24.0"
+
 jobs:
   gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       - name: headers, prose lint, secret scan
@@ -34,3 +54,68 @@ jobs:
           python -I scripts/scan.py
       - name: scripts compile
         run: python -m compileall -q scripts
+
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: the fixtures match their source
+        run: python -I scripts/checks/protocol_fixtures.py
+      - name: packages for the second implementation, pinned by hash
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r scripts/checks/requirements.txt
+      - name: the second implementation agrees on every vector
+        run: python scripts/checks/protocol_vectors.py
+
+  rust:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      # Smaller build output. What is compiled and tested stays the same.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the compiler that rust-toolchain.toml names
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+      - name: formatting
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: tests
+        run: cargo test --workspace --all-targets --locked
+
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: pnpm, checked against its hash
+        run: bash scripts/ci/install-pnpm.sh
+      - name: packages as the lock file names them
+        run: pnpm install --frozen-lockfile
+      - name: types and the Svelte compiler's warnings
+        run: pnpm -C apps/desktop check
+      - name: tests
+        run: pnpm -C apps/desktop test
+      - name: build of the pages
+        run: pnpm -C apps/desktop build
