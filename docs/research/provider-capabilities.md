@@ -72,12 +72,16 @@ one track at a time into its local player.
 
 | Host | Guest | Status |
 | --- | --- | --- |
-| Spotify | TIDAL | Not tested |
-| TIDAL | Spotify | Not tested |
+| Spotify | TIDAL | Passed live (2026-12-12, both windows on one machine, TIDAL in preview mode) |
+| TIDAL | Spotify | Passed live (2026-12-12, both windows on one machine, TIDAL in preview mode) |
 | Spotify | Spotify | Not tested |
 | TIDAL | TIDAL | Not tested |
 
-Pairings can only be tested once the session engine exists (G3) and the live adapters exist (G4).
+The two mixed pairings went through a whole Pod with `scripts/e2e/two-instances.mjs`: create, join,
+play, pause, skip, seek from both sides, queue edits from both sides, leave, return and end. The
+result files and the limits of those runs are in [docs/evidence/e2e](../evidence/e2e/README.md). No
+Pod has run between two machines yet. The two same-service pairings need a second machine or a
+second account.
 
 ## Spotify measurements
 
@@ -95,6 +99,13 @@ GSMTC, track paused at 25.8 s at the start and put back there afterwards.
 Timeline publications during 5 s of steady playback: 4, with gaps of 8 ms, 230 ms and 3259 ms
 (minimum, median, maximum). A reader has to compute the position as
 `Position + (now - LastUpdatedTime)` while the status is Playing.
+
+The 30 ms for a seek while playing is Spotify's first report, and it is not the last word. On
+2026-12-12 `scripts/probes/seek-lag-probe.ps1` sent 24 seeks to a playing Spotify in two runs. Each
+was followed by a first report that puts the time the seek took at 5 to 21 ms, and then by a second
+report 113 to 240 ms after the seek that moves the position back by that much (medians of the two
+runs: 175 and 189 ms). TIDAL showed no such second step over 8 seeks: 19 to 43 ms. The output of
+one Spotify run and of the TIDAL run is kept in [docs/evidence/e2e](../evidence/e2e/README.md).
 
 Link `spotify:track:<id>`, opened with the shell (two runs):
 

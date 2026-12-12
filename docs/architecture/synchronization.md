@@ -160,7 +160,7 @@ minus expected position, goes to the drift controller of `crates/sync`:
 | Deadband | 40 ms | once a correction is wanted it stays wanted until the error is under this. An error under the threshold that was never over it is left alone |
 | Cooldown | 8 s after a correction, then 16 s and 32 s while corrections keep being needed | no repeated seeking |
 | Rate | at most 4 corrections in any minute | the same, as a hard cap |
-| Lead | the seek is aimed ahead by the time a seek takes to show, 30 ms at first | adapts by what the last correction missed by |
+| Lead | the seek is aimed ahead by the time the player takes to act on a seek: 30 ms at first, 180 ms for Spotify | learned from every aimed seek, see below |
 | Trust | a reading taken on a stale clock estimate is not acted on | nothing is corrected on a guess |
 
 The states the interface shows are the controller's own: idle, stabilizing, acquiring, locked,
@@ -197,6 +197,15 @@ there.
 
 A seek moves the timeline at once and each side seeks its player if it is more than the
 threshold away from the new place.
+
+Every seek of a running player is aimed ahead by the lead, whether it follows a seek in the
+Pod or is a correction. The first settled reading afterwards says what the seek missed by, and
+the lead less that miss is the time the player took. A miss inside the deadband changes
+nothing. Two seeks in a row that took the same time, to within the deadband, are believed
+outright. So is the very first seek when it misses by more than the threshold, because then
+the starting value does not fit the player at all. Any other miss moves the lead part of the
+way, because one player's seeks differ among themselves: Spotify's by about 60 ms to either
+side.
 
 Going back within three seconds of an item's start returns to the item before it. Later than
 that, the item starts again, which is a seek inside the same generation and needs no load.
@@ -291,11 +300,15 @@ default and the results below were obtained with it.
 
 Where the starting values come from: the settling time (1.5 s) and the quiet time (1.2 s) cover
 the slowest command seen in G0 (305 ms) several times over. The lead of 30 ms is the slower of
-the two seeks measured while playing. The start lead has to cover the way to the guest and the
-slowest start (305 ms). The threshold and the deadband are judgments: far enough above the
-18 ms by which a reported position missed its target after a seek in G0 that a correction is
-not followed by another, and under the 150 ms the directive prefers. All of them were checked in
-simulation. None has been confirmed in a live Pod.
+the two seeks measured while playing in G0, read from each player's first report. For TIDAL
+that holds: 19 to 43 ms over 8 seeks on 2026-12-12. Spotify reports twice after a seek, and by
+its second report a seek took 113 to 240 ms over 24 seeks, so a Spotify side starts with
+180 ms ([the measurements](../evidence/e2e/README.md#seek-lag)). The start lead has to cover
+the way to the guest and the slowest start (305 ms). The threshold and the deadband are
+judgments: far enough above the 18 ms by which a reported position missed its target after a
+seek in G0 that a correction is not followed by another, and under the 150 ms the directive
+prefers. All of them were checked in simulation, and two live Pods on one machine ran with
+them (see further down).
 
 ## What the simulation showed
 
@@ -348,6 +361,46 @@ those guesses the stand-ins would start within a few milliseconds of each other,
 prove nothing: the stand-ins were built from the same two numbers. Whether the real players
 start as G0 measured them is a question for G4.
 
+## What two live Pods showed
+
+Status: **Passed live**, on one machine. Every number in this section is copied from the files
+in [docs/evidence/e2e](../evidence/e2e/README.md), which also says what the runs do not show.
+
+On 2026-12-12 `scripts/e2e/two-instances.mjs` took two Orca windows through a whole Pod with
+the real players: once with Spotify as the host's player and TIDAL as the guest's, once the
+other way round. Balanced tuning. A figure is the player's reported position minus the
+timeline's, the median of the samples, and a minus sign means the player was behind.
+
+| Measured | Spotify hosts | TIDAL hosts |
+| --- | --- | --- |
+| Following for 10 s, host's player | -71 ms | 8 ms |
+| Following for 10 s, guest's player | -2 ms | -79 ms |
+| After the host's seek, host's and guest's player | 23 ms and -1 ms | -8 ms and -42.5 ms |
+| After the guest's seek, host's and guest's player | -49 ms and -4.5 ms | -3.5 ms and 47 ms |
+| Both sides locked again after a seek | 3.4 s both times | 3.7 s and 3.9 s |
+| Corrections in the whole run | 1, on the TIDAL side | 1, on the TIDAL side |
+
+Against the directive's targets, by reported positions on one machine:
+
+| Target | Result |
+| --- | --- |
+| Steady alignment preferably under 150 ms, acceptably under 300 ms | the two players' reports were 69 ms and 87 ms apart while following, and at most 51 ms apart after a seek (differences of the rows above) |
+| A meaningful desynchronization noticed within about two seconds | Not tested live |
+| Recovery within about five seconds after the link returns | Not tested live. The guest left on purpose and was back in the Pod by link in 0.7 to 0.8 s, which is not a dropped link |
+
+What the runs answer and what they leave open:
+
+- The TIDAL side was corrected once on the first track of each Pod and the Spotify side never.
+  So TIDAL started more than the threshold from the timeline both times, with the starting
+  guess of 300 ms. By how much, and in which direction, was not recorded.
+- Spotify stayed 71 and 79 ms behind for the whole listening time. That is under the
+  threshold, so nothing moved it. Where it settles differs between Pods: two earlier runs of
+  the same day had it 12 ms behind and 19 ms ahead.
+- A seek on the Spotify side landed between 49 ms behind and 47 ms ahead, which fits a seek
+  time of 113 to 240 ms aimed at with 180.
+- Nothing here was measured between two machines, and nothing was measured by ear or by
+  microphone.
+
 ## Limits
 
 - Reported alignment is not audible alignment. See the top of this page.
@@ -355,6 +408,10 @@ start as G0 measured them is a question for G4.
 - On the first track of a Pod the start time is a guess, and the two sides may be audibly apart
   until one correction has been made.
 - Two sides may stand up to twice the threshold apart without either correcting.
+- A player that settles inside the threshold stays there. In the live runs Spotify sat 71 and
+  79 ms behind the timeline for as long as it was watched.
+- Spotify's seeks take 113 to 240 ms and differ from one to the next, so a seek on that side
+  lands up to about 65 ms early or late however well the lead is learned.
 - A link that is slower one way shifts the guest by half the difference and nothing shows it.
 - Each resume leaves the side that pressed play ahead by about the time its intent took to
   reach the host, within the threshold.
