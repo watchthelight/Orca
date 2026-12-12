@@ -5,8 +5,8 @@ Last updated: 2026-12-12.
 
 ## Current gate
 
-**G1, architecture and protocol**, is still open on one document: the threat model (#16). G0
-closed on 2026-12-11. No later gate is closed.
+**G2, the design laboratory**, is the open gate. G0 closed on 2026-12-11. G1, architecture and
+protocol, closed on 2026-12-12 with the threat model (#16). No later gate is closed.
 
 On 2026-12-11 the owner asked for the app to be built through to an end-to-end test without a stop
 at each gate. Work that belongs to G2 (the interface), G3 (the vertical slice) and G4 (the real
@@ -24,6 +24,11 @@ nothing.
 What that does not cover: no Pod has run between two machines, the two same-service pairings are
 untested, no Pod has been driven in the release program itself, and a build without development
 credentials in its environment cannot look a track up, so it cannot add one (see Blockers).
+
+What the program connects to was measured from outside the code (docs/evidence/network). At the
+home screen Orca's own process holds no socket. In a Pod it listens on no TCP port and connects
+out on port 443 to the iroh project's lookup service and relays, and to nothing else. The
+WebView2 runtime under the pages makes one connection of its own that Orca could not stop (#21).
 
 ## Waiting on the owner
 
@@ -43,6 +48,8 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 10 | A second Windows machine on another network, for a Pod between two homes. | |
 | 11 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public, so this comes first. | docs/LICENSING.md |
 | 12 | Say when a prerelease may be published. Builds stay release drafts until then. | |
+| 13 | Rely on the iroh project's public relays and lookup service, or run our own. Every Pod between two networks goes through them, and Orca has no agreement with the project. | #22 |
+| 14 | Say whether the Tauri project and Microsoft should be told about two behaviors of the WebView that the measurements found: a page's request reaches the network while its window closes, and a refused navigation sends its request first. Orca works around both. Nobody has been told. | docs/architecture/threat-model.md |
 
 ## Completed work
 
@@ -71,7 +78,8 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | Queue consistency model (#14) | written and implemented; a property test replays the host's events on a guest queue | docs/architecture/queue.md, crates/queue |
 | Synchronization (#15) | designed and implemented. Passed simulation with all four pairings of two stand-in players. Passed live with the two mixed pairings of the real players on one machine, by the positions the players report | docs/architecture/synchronization.md, docs/evidence/e2e/README.md |
 | Contracts between the engine crates | written | docs/architecture/engine.md |
-| Threat model (#16) | not written | |
+| Threat model (#16) | written. Each claim is marked as measured, tested or read. Nothing in it was tested from a second machine | docs/architecture/threat-model.md |
+| What the program connects to | measured with probes from outside the code: the sockets of Orca and of the WebView under it at the home screen and through a whole Pod, the browser's own net log, a page's requests while its window closes, and a page that tries to leave. What was found and what was done about each is in the threat model. One finding stays open (#21) | docs/evidence/network/README.md, scripts/probes |
 
 ### G2, interface (in part)
 
@@ -118,21 +126,23 @@ and comes back, the question before quitting, and the window hiding to the tray.
 
 ## Pending work
 
-1. docs/architecture/threat-model.md (#16).
-2. The design correction on the real window: captures of the remaining states and sizes, the
+1. The design correction on the real window: captures of the remaining states and sizes, the
    written audit, a second composition for the Pod screen, and the documents it asks for.
-3. `orca://` links from outside the app with a single running copy, the compact player, always on
+2. `orca://` links from outside the app with a single running copy, the compact player, always on
    top, and the rest of the tray menu.
-4. Sign-in to the listener's own service in the app, so that a build without development
+3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
-5. Release workflow: installer and portable exe built by GitHub Actions from a tag, with
-   checksums, as a release draft that the owner publishes. Rust and interface suites in CI.
-6. A Pod between two machines on two networks, and the two same-service pairings.
+4. Release workflow: installer and portable exe built by GitHub Actions from a tag, with
+   checksums, as a release draft that the owner publishes. Rust and interface suites in CI, and
+   an audit of the dependencies (#23).
+5. A Pod between two machines on two networks, and the two same-service pairings.
+6. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
+   way to clear the match files, and a notice when a relay named in an invitation was ignored.
 7. G5 to G8 as the directive lists them.
 
 ## Blockers
 
-Nothing blocks items 1 to 3 and 5 above. For the rest:
+Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 
 - No Spotify developer app, so no Spotify catalog (#2). A Spotify listener searches the TIDAL
   catalog and has to paste a Spotify link for every track by hand. The end-to-end runs did that.
@@ -213,6 +223,18 @@ docs/architecture/synchronization.md.
   the player in the Windows volume mixer.
 - Without a catalog of its own service a side shows no cover in the queue rows, and the listener
   pastes a link for each track.
+- The WebView2 runtime connects to `substrate.office.com` a few seconds after a start, whatever
+  Orca passes it. What it sends is not known (#21).
+- Three of the four browser arguments that keep the WebView off the network are not on Microsoft's
+  list of supported flags. A runtime update can drop one without notice, so the network records
+  are taken again before a release (docs/evidence/network/README.md).
+- Whoever knows a Pod code can answer the door in the host's place and hand a guest a ticket to a
+  Pod of their own. Only comparing the match number shows it (decision 0006).
+- The match files in Orca's data folder keep a simplified title and the artists of every track
+  that was matched, and nothing in the app clears them.
+- No audit of the dependencies runs (#23).
+- Nothing was tested between two machines: Windows Firewall, real routers, a network that blocks
+  UDP.
 - NotchPixel could only be observed from outside. No tokens, motion timings or geometry from it.
 - Several provider terms were read from secondary renderings of the pages and are marked UNVERIFIED
   in docs/research/provider-interfaces.md.
@@ -240,6 +262,10 @@ docs/architecture/synchronization.md.
 | `4577a5d`, `692c8ac` | the end-to-end record and the documents that rest on it |
 | `a7546c9`, `8720d04` | the mute a killed load left behind, and the line for a player that does not answer |
 | `566a635`, `5cfedc6`, `74250ed` | a drag that lost the pointer, the script's check after a seek, and the built pages under the release policy |
+| `9f36871`, `9bb0ab2` | the transport's plain http check turned off; https page addresses, the name rule and the navigation guard in the shell |
+| `9b22b9d`, `87ff156`, `6a13b57` | the cache test's name, the export without the track length, `--linger` in the end-to-end script |
+| `9b56224` to `7a77dd0` | the network probes and their records |
+| `3aa5a12` to `02312e6` | the threat model and the documents corrected with it |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
@@ -247,20 +273,21 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 ## Latest release
 
 None. No installer has been built yet. `tauri build --no-bundle` makes a release program on the
-development machine. It was started once on 2026-12-12 and showed the loading window and then
-the home screen, with the page coming out of the program itself (docs/evidence/startup/README.md,
-"The release program of 2026-12-12"). No Pod has been driven in it: it has no debugging port for
-the script to click through. The built pages and the release policy were driven in the debug
-program instead (docs/evidence/e2e/README.md, "The built pages under the release policy").
+development machine. Started on 2026-12-12, it showed the loading window and then the home
+screen, with the page coming out of the program itself (docs/evidence/startup/README.md, "The
+release program of 2026-12-12"), and its sockets were recorded at the home screen for 92 s
+(docs/evidence/network/home-release.json). No Pod has been driven in it: it has no debugging
+port for the script to click through. The built pages and the release policy were driven in the
+debug program instead (docs/evidence/e2e/README.md, "The built pages under the release policy").
 
 ## Current test results
 
-Run on 2026-12-12 at commit `8720d04`.
+Run on 2026-12-12 at commit `9b22b9d`.
 
 | Suite | Result |
 | --- | --- |
-| `cargo test --workspace --all-targets` | 414 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
-| by crate | catalog 122, desktop shell 39, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
+| `cargo test --workspace --all-targets` | 417 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
+| by crate | catalog 122, desktop shell 42, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
 | `pnpm -C apps/desktop test` | 38 passed in 4 files |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
@@ -268,17 +295,23 @@ Run on 2026-12-12 at commit `8720d04`.
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
 | the same on the built pages under the release policy, simulated players | Passed simulation, 21 steps, 48 s, nothing blocked (docs/evidence/e2e/bundle-sim.json) |
 | the same on the built pages, Spotify hosts and TIDAL joins | Passed live, 21 steps, 63 s, nothing blocked (docs/evidence/e2e/bundle-live.json) |
-| CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48978682552 |
+| `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |
+| the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
+| `scripts/probes/ipc-at-close.mjs`, a page's requests while the main window closes | no address found and no socket opened (docs/evidence/network/ipc-at-close.txt) |
+| `scripts/probes/leave-page.mjs`, a page that tries four ways of leaving | the window stayed on its page and 0 bytes went out (docs/evidence/network/leave-page.txt) |
+| CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48999580564 |
 
 The first three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits
 after it, and the two on the built pages at `74250ed`. One earlier run on the built pages failed
-at the drag of step 14 and the cause was not found (docs/evidence/e2e/README.md). CI runs the
-lint gate only. The Rust and interface suites run in the pre-commit hook on the
-development machine.
+at the drag of step 14 and the cause was not found (docs/evidence/e2e/README.md). The network
+records were taken from the working tree that became `9f36871` and `9bb0ab2`, and the ones named
+"before", "http", "no-guard" or "guard-only" from builds without the change they measure. CI runs
+the lint gate only. The Rust and interface suites run in the pre-commit hook on the development
+machine.
 
 ## Next concrete actions
 
-1. Write the threat model.
-2. Capture the states the design correction lists and write its audit.
-3. Add the release workflow and make the first build a release draft.
-4. Register `orca://` and keep to one running copy.
+1. Add the release workflow, with the Rust and interface suites and a dependency audit in CI,
+   and make the first build a release draft.
+2. Register `orca://` and keep to one running copy.
+3. Capture the states the design correction lists and write its audit.
