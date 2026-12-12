@@ -3,7 +3,10 @@
 // one creates the Pod, the other joins with the code and is let in, tracks are added, playback
 // is steered from both sides, the queue is edited from both sides, the guest leaves and comes
 // back with the link, and the host ends the Pod. Part of it is done on the tray icons: what
-// their menus say is read, and playback, resync and End Pod are chosen there.
+// their menus say is read, and playback, resync and End Pod are chosen there. Part of it is
+// done in the compact player: the host's window becomes one, steers both players from there
+// and goes back to its full size, with the window's size, edge and place above other windows
+// read from Windows each time (scripts/probes/window-state.ps1).
 //
 // The windows are the debug build (target/debug/orca.exe), each with its own engine, joined by
 // the real link. Each window gets its own WebView2 profile and, through the debug build's
@@ -578,6 +581,29 @@ async function trayShows(side, wanted, patience = 20_000) {
 }
 
 /**
+ * How a window stands as Windows holds it (scripts/probes/window-state.ps1): its rectangle and
+ * the part the page draws in, in pixels of its display, the display's scale, and whether it is
+ * kept above other windows and has an edge that can be pulled.
+ */
+function frame(side) {
+  const child = children.find((one) => one.side === side)?.child;
+  if (child?.pid === undefined) throw new Error(`${side} has no process`);
+  const script = path.join(root, "scripts", "probes", "window-state.ps1");
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+  args.push("-ProcessId", String(child.pid));
+  const done = spawnSync("powershell.exe", args, { encoding: "utf8" });
+  let read;
+  try {
+    read = JSON.parse(done.stdout);
+  } catch {
+    const said = `${done.stdout ?? ""} ${done.stderr ?? ""}`.trim();
+    throw new Error(`${side}: the window could not be read (${said})`);
+  }
+  if (!read.found) throw new Error(`${side}: the program has no window`);
+  return read;
+}
+
+/**
  * Ends both windows and puts the players' volumes back. Calling it twice does no harm. The
  * browser under a window ends by itself when its window does. One that has stopped answering
  * may not, and would then hold the profile folder against the next run, so after such a
@@ -1115,6 +1141,44 @@ async function scenario() {
     await host.click({ kind: "button", name: words.cancel });
     await until("the question is gone", async () => !(await host.run(readsInPage, question)));
     await both("the Pod goes on", (view) => view.stage === "open" && playing(view), 10_000);
+  });
+
+  await step("host's window becomes the compact player, steers both players and comes back", async () => {
+    const host = windows.host;
+    const full = frame("host");
+    // What the page draws in, in the units the design is in (96 to the inch).
+    const drawn = (now) => ({
+      width: Math.round((now.client_width * 96) / now.dpi),
+      height: Math.round((now.client_height * 96) / now.dpi),
+    });
+    await host.click({ kind: "button", name: words.compactPlayer });
+    const small = await until("the host's window is the compact player", () => {
+      const now = frame("host");
+      const size = drawn(now);
+      return size.width === 360 && size.height === 160 ? now : null;
+    });
+    if (small.sizable || small.topmost || small.maximized) {
+      throw new Error(`the compact player stands wrong: ${JSON.stringify(small)}`);
+    }
+    await host.reach({ kind: "button", name: words.fullWindow });
+    await shots("compact");
+    await host.click({ kind: "button", name: words.pause });
+    await both("both players are paused", paused, 20_000);
+    await host.click({ kind: "button", name: words.play });
+    await both("both players play again", playing, 20_000);
+    await host.click({ kind: "button", name: words.alwaysOnTop });
+    await until("the compact player is kept above other windows", () => frame("host").topmost);
+    await host.click({ kind: "button", name: words.alwaysOnTop });
+    await until("the compact player is no longer kept above", () => !frame("host").topmost);
+    await host.click({ kind: "button", name: words.fullWindow });
+    const same = (now) => ["x", "y", "width", "height"].every((key) => now[key] === full[key]);
+    const back = await until("the host's window is back where it was, at its size", () => {
+      const now = frame("host");
+      return same(now) && now.sizable && !now.topmost ? now : null;
+    });
+    await host.reach({ kind: "button", name: words.compactPlayer });
+    await both("the Pod goes on", (view) => view.stage === "open" && playing(view), 10_000);
+    return { compact: drawn(small), scale: small.dpi / 96, full: drawn(back) };
   });
 
   await step("guest adds a track to play next and the host sees who added it", async () => {
