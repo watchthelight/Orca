@@ -1,18 +1,18 @@
 <!-- <wtl> project: orca | file: ARCHITECTURE.md | author: watchthelight </wtl> -->
-# ORCA architecture
+# Orca architecture
 
-Status: baseline from gate G0. It fixes the shape of the system and the rules that do not change.
-The parts marked "decided in G1" are open until the G1 documents land under `docs/architecture/`.
+The shape of the system and the rules that do not change. Which parts exist today is in
+PROJECT_STATE.md. A walk through the code in plain words is in docs/HOW-IT-WORKS.md.
 
-## What ORCA is
+## What Orca is
 
 Two people, each with their own music service and their own player, hear the same recording at the
-same moment. ORCA does not play, carry or store audio. It carries what is playing, where the playhead
+same moment. Orca does not play, carry or store audio. It carries what is playing, where the playhead
 is, and the queue the two share. A session is a Pod. The person who creates it is the Pod host.
 
 ## Rules that do not change
 
-1. The host's ORCA process owns the Pod: identity, admission, invitation validity, permissions,
+1. The host's Orca process owns the Pod: identity, admission, invitation validity, permissions,
    current track, playback timeline, queue and its revision, playback generation, event sequence,
    reference clock, lifecycle. The guest proposes, the host validates and commits.
 2. No server owns any of that. A rendezvous or relay may help two instances find each other and may
@@ -30,68 +30,62 @@ is, and the queue the two share. A session is a Pod. The person who creates it i
 ## Parts
 
 ```
-+--------------------------- ORCA process (one per person) ----------------------------+
-|                                                                                      |
-|  interface (Svelte 5, TypeScript)          apps/desktop/src, packages/design-system  |
-|      |  commands and events over Tauri IPC                                           |
-|  shell (Tauri 2): windows, tray, orca:// links, single instance   apps/desktop       |
-|      |                                                                               |
-|  engine: one actor per Pod, wires everything below                crates/engine      |
-|      |                                                                               |
-|      +-- session host (authoritative state machine, host only)    crates/session-host|
-|      +-- session client (replica and pending intents, guest only) crates/session     |
-|      +-- queue (ids, revisions, mutations; used by both roles)    crates/queue       |
-|      +-- synchronization (clock estimate, timeline, drift control) crates/sync       |
-|      +-- track resolver (canonical identity, matching, confidence) crates/resolver   |
-|      +-- provider adapter for the local player                    crates/provider-*  |
-|      +-- transport (find the peer, encrypted channel, framing)    crates/transport   |
-|      +-- protocol (message types, versions, limits)               crates/protocol    |
-|      +-- diagnostics (bounded series, redacted export)            crates/diagnostics |
-|      +-- config and secrets (settings file, OS credential store)  crates/config      |
-+--------------------------------------------------------------------------------------+
++--------------------------- Orca process (one per person) --------------------------+
+|                                                                                    |
+|  interface (Svelte 5, TypeScript)                        apps/desktop/src          |
+|      |  commands and events over Tauri IPC                                         |
+|  shell (Tauri 2): windows, startup, player presence      apps/desktop/src-tauri    |
+|      |                                                                             |
+|  engine: the running Pod, joins everything below         crates/engine             |
+|      |                                                                             |
+|      +-- session: host and guest state machines          crates/session            |
+|      +-- queue: one line with a mark, host edits         crates/queue              |
+|      +-- sync: clock estimate, drift controller, tuning  crates/sync               |
+|      +-- catalog: provider web APIs, matching, sign-in   crates/catalog            |
+|      +-- players: media controls, links, simulated one   crates/players            |
+|      +-- transport: encrypted link, invitations          crates/transport          |
+|      +-- protocol: messages, framing, limits             crates/protocol           |
++------------------------------------------------------------------------------------+
             |                                             |
-     local player (Spotify or TIDAL desktop app)     the other ORCA instance
+     local player (Spotify or TIDAL desktop app)     the other Orca instance
 ```
 
-The engine crates do not depend on Tauri. Session host, session client, queue and synchronization
-are written without I/O or clocks of their own: they take events and a timestamp and return new
-state and actions. That is what makes them testable with simulated time, simulated networks and
-simulated players, which the directive requires for G3 and for the sync tests.
+The crates do not depend on Tauri. Session, queue and sync are written without input, output or
+clocks of their own: they take events and a timestamp and return new state and actions. That is
+what lets them be tested with simulated time, simulated networks and simulated players. What each
+crate offers the others is fixed in docs/architecture/engine.md.
 
 | Directive component | Where it lives |
 | --- | --- |
 | Native desktop shell | `apps/desktop/src-tauri` |
-| Visual interface | `apps/desktop/src`, `packages/design-system` |
-| Embedded host server | `crates/session-host`, run inside the host's process by `crates/engine` |
+| Visual interface | `apps/desktop/src` |
+| Embedded host server | the host side of `crates/session`, run inside the host's process by `crates/engine` |
 | Peer transport | `crates/transport` |
 | Session coordinator | `crates/engine` with `crates/session` |
 | Synchronization engine | `crates/sync` |
-| Provider adapters | `crates/provider-core`, `provider-winmedia`, `provider-spotify`, `provider-tidal`, `provider-sim` |
-| Universal track resolver | `crates/resolver` |
+| Provider adapters | `crates/players` for the local player, `crates/catalog` for the provider's web API |
+| Universal track resolver | `crates/catalog` (matching and the resolver) |
 | Shared queue engine | `crates/queue` |
-| Local configuration | `crates/config` |
-| Diagnostics | `crates/diagnostics` |
-| Optional rendezvous and relay | decided in G1; nothing of ORCA's own is deployed without the owner's approval |
+| Local configuration and diagnostics | `crates/engine` |
+| Optional rendezvous and relay | nothing of Orca's own: the iroh project's public relays and lookup service (decisions 0005 and 0006) |
 
 ## Provider adapters
 
-One trait, explicit capability flags, explicit connection states, as the directive lists them. Three
-layers:
+A player is whatever implements the `Player` trait in `crates/players`: observe, load a track and
+hold it paused, play, pause, seek, volume. Capabilities are explicit flags and presence is one of a
+fixed list of states (not installed, installed, running, available, playing, error).
 
-- `provider-core`: the trait, the capability flags (track observation, artwork, position, play,
-  pause, seek, next, previous, track loading, search, queue observation, queue modification,
-  playback event subscription), the discovery states (not installed, installed but not running,
-  running, available for control, connected, actively playing, connected with limited capabilities,
-  temporarily unavailable, error) and the catalog trait used by the resolver.
-- `provider-winmedia`: what both players share on Windows. A GSMTC session wrapper with position
-  extrapolation, a link opener that hands focus back, the Core Audio session for volume and mute, and
-  detection of installed and running players.
-- `provider-spotify`, `provider-tidal`: what differs. Link formats, the load procedure (one link on
-  Spotify; link plus verified `next` presses on TIDAL), known quirks (TIDAL ignores a seek to 0 ms
-  and publishes blank titles during a change; Spotify updates duration before title), and the client
-  for the provider's official web API with sign-in through the authorization-code flow with PKCE.
-- `provider-sim`: a deterministic player with configurable command latency, load time, position
-  noise and failure injection. It is labelled as simulated everywhere it appears.
+- The Windows adapter serves both services. It reads and steers the player through the system
+  media controls, opens tracks through the player's registered link scheme and hands window focus
+  back, and uses the Core Audio session for volume and for silence while a track is cued.
+- What differs per service is small: the link format and the load procedure (one link on Spotify;
+  a link plus verified `next` presses on TIDAL) and the known quirks (TIDAL ignores a seek to 0 ms
+  and publishes blank titles during a change; Spotify updates duration before title).
+- The simulated player has configurable command latency, load time, position noise and failures.
+  It is labelled as simulated everywhere it appears.
+
+The provider's web API is a separate concern in `crates/catalog`: search, lookup by ISRC and by
+id, and sign-in through the authorization-code flow with PKCE.
 
 Measured behavior of the real players is in docs/research/provider-capabilities.md.
 
@@ -99,13 +93,14 @@ Measured behavior of the real players is in docs/research/provider-capabilities.
 
 ```
 Pod
-  id, created_at, protocol version
-  participants: host, guest (at most one), each with display name, avatar seed, provider, capabilities
-  invitation: code, token, expires_at, attempts, revoked
-  playback: generation, sequence, state (stopped | loading | playing | paused),
-            track (canonical identity), position_ms at reference host time
-  queue: revision, items (stable ids), repeat mode
+  id, creation time, protocol version
+  participants: host, guest (at most one), each with display name, avatar, provider, capabilities
+  invitations: open code and link secrets, their age, failed attempts
+  playback: generation, state (idle | preparing | playing | paused),
+            current item, position_ms at a host time
+  queue: revision, history, current, upcoming (stable ids), repeat mode
   readiness per participant for the current generation
+  permissions, event sequence
 ```
 
 The expected playhead at host time `t` is `position_ms + (t - reference)` while playing and
@@ -113,26 +108,23 @@ The expected playhead at host time `t` is `position_ms + (t - reference)` while 
 Each instance compares the expected playhead with what its player reports and lets the drift
 controller decide whether to correct.
 
-## Open until G1
+## Design documents
 
-| Topic | What gets decided | Document |
-| --- | --- | --- |
-| Peer transport | library, direct and relayed paths, LAN, how the path type is reported | `docs/architecture/transport.md` |
-| Rendezvous | how a six-character code finds the host without a server ORCA runs | `docs/architecture/invitations.md` |
-| Wire format | framing, encoding, versioning, size limits | `docs/architecture/protocol.md` |
-| Queue consistency | mutation set, ordering references, conflict rules, idempotency | `docs/architecture/queue.md` |
-| Synchronization | clock filter, timeline invariants, controller states and defaults | `docs/architecture/synchronization.md` |
-| Threat model | assets, attackers, mitigations, residual risk | `docs/architecture/threat-model.md` |
+| Topic | Document |
+| --- | --- |
+| Peer transport: library, direct and relayed paths, how the path type is reported | `docs/architecture/transport.md` |
+| Invitations: codes, links, proofs, admission rules | `docs/architecture/invitations.md` |
+| Wire format: messages, framing, versioning, size limits | `docs/architecture/protocol.md` |
+| Queue: edits, ordering, conflicts, replay | `docs/architecture/queue.md` |
+| Contracts between the crates | `docs/architecture/engine.md` |
+| Synchronization and the threat model | not written yet (issues #15 and #16) |
 
 ## Repository layout
 
 ```
-apps/desktop/          Tauri shell and Svelte interface
-crates/                Rust workspace (see the table above)
-packages/design-system tokens, corner primitive, artwork environment
-services/              optional self-hosted helpers; nothing here is deployed without approval
-tests/                 cross-crate scenarios: two instances, simulated network, simulated players
-scripts/               lint gate, probes against the real players, release helpers
-assets/                brand, fonts with their licenses
-docs/                  research, decisions, architecture, prompts, ledger
+apps/desktop/     Tauri shell (src-tauri) and Svelte interface (src)
+crates/           the Rust workspace
+spikes/link/      the transport experiment that decisions 0005 and 0006 rest on
+scripts/          lint gate, probes against the real players, design helpers
+docs/             research, decisions, architecture, prompts, evidence, ledger
 ```
