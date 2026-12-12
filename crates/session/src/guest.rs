@@ -305,6 +305,12 @@ impl GuestSession {
         self.away_until
     }
 
+    /// The guest's last report about loading an item: the generation it was about, and whether
+    /// the player holds the item or why it does not.
+    pub const fn last_ready(&self) -> Option<Ready> {
+        self.last_ready
+    }
+
     // -----------------------------------------------------------------------------------------
     // The clock
     // -----------------------------------------------------------------------------------------
@@ -546,7 +552,12 @@ impl GuestSession {
         vec![GuestOutput::Send(GuestMessage::Resync)]
     }
 
-    fn violation(&mut self) -> Vec<GuestOutput> {
+    /// The host sent something that breaks the protocol: a frame that does not read as a
+    /// message, or a message out of place. The connection is closed and the Pod is over here.
+    pub fn violation(&mut self) -> Vec<GuestOutput> {
+        if matches!(self.phase, Phase::Over(_)) {
+            return Vec::new();
+        }
         let mut out = vec![GuestOutput::Close(close::VIOLATION)];
         out.extend(self.finish(Finish::Violation));
         out

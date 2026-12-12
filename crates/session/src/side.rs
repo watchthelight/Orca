@@ -648,6 +648,12 @@ impl GuestSide {
         self.after(now, out)
     }
 
+    /// The host sent something that breaks the protocol.
+    pub fn violation(&mut self, now: u64) -> Vec<GuestEffect> {
+        let out = self.session.violation();
+        self.after(now, out)
+    }
+
     /// A datagram from the host.
     pub fn datagram(&mut self, now: u64, bytes: &[u8]) -> Vec<GuestEffect> {
         self.session.datagram(now, bytes);
