@@ -1,0 +1,108 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/pod/Backdrop.svelte | author: watchthelight </wtl> -->
+<!-- The artwork environment: the cover of the recording that plays, blurred and darkened,
+     behind the whole window. Two pictures take turns. The next cover is put into the one that
+     is not showing and fades in over the other, so a change of track never passes through an
+     empty or a white frame. In Sunrise this layer is transparent and the page's own light
+     shows. -->
+<script lang="ts">
+  import { showsArtwork, type Environment } from "../lib/environment";
+
+  let { environment }: { environment: Environment } = $props();
+
+  const first = $derived(environment.buffers[0]);
+  const second = $derived(environment.buffers[1]);
+</script>
+
+<div class="backdrop" data-on={showsArtwork(environment)} aria-hidden="true">
+  {#if first !== null}
+    {#key first.key}
+      <img
+        class="backdrop__art"
+        class:backdrop__art--front={environment.front === 0}
+        src={first.url}
+        alt=""
+        decoding="sync"
+        style:--brightness={first.brightness}
+      />
+    {/key}
+  {/if}
+  {#if second !== null}
+    {#key second.key}
+      <img
+        class="backdrop__art"
+        class:backdrop__art--front={environment.front === 1}
+        src={second.url}
+        alt=""
+        decoding="sync"
+        style:--brightness={second.brightness}
+      />
+    {/key}
+  {/if}
+  <div class="backdrop__shade"></div>
+</div>
+
+<style>
+  /* The layer keeps the order of its pictures to itself, so that at full opacity too the
+     screen and the title bar stay above it. */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--art-ground);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--t-tone) var(--ease);
+  }
+
+  .backdrop[data-on="true"] {
+    opacity: 1;
+  }
+
+  /* The picture is larger than the window, so the soft edge the blur makes lies outside it.
+     The picture behind stays whole until the one in front has covered it, then drops out. */
+  .backdrop__art {
+    position: absolute;
+    inset: -12%;
+    width: 124%;
+    height: 124%;
+    object-fit: cover;
+    filter: blur(var(--art-blur)) brightness(var(--brightness)) saturate(1.15);
+    opacity: 0;
+    transition: opacity 0s linear var(--t-art);
+  }
+
+  .backdrop__art--front {
+    z-index: 1;
+    opacity: 1;
+    transition: opacity var(--t-art) linear;
+  }
+
+  @starting-style {
+    .backdrop__art--front {
+      opacity: 0;
+    }
+  }
+
+  /* A little more depth toward the lower edge, where the small text is. */
+  .backdrop__shade {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.22));
+  }
+
+  @media (forced-colors: active) {
+    .backdrop {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .backdrop,
+    .backdrop__art,
+    .backdrop__art--front {
+      transition: none;
+    }
+  }
+</style>

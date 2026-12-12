@@ -1,0 +1,710 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/pod/Queue.svelte | author: watchthelight </wtl> -->
+<!-- The Pod queue: the track that plays, then what comes after it, in order. Both people work
+     on the same list. What it shows is the host's list as last reported. A row that was just
+     dragged is shown in its new place until the host has answered. -->
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { ArtSource } from "../lib/art";
+  import {
+    clock,
+    friend,
+    mayQueue,
+    mine,
+    minutes,
+    theirs,
+    type Item,
+    type Place,
+    type PodView,
+    type Refusal,
+    type RepeatMode,
+  } from "../lib/pod";
+  import { findFailure, type PodLink } from "../lib/session.svelte";
+  import { pod as words } from "../strings/pod";
+  import Avatar from "../ui/Avatar.svelte";
+  import Cover from "../ui/Cover.svelte";
+  import Icon from "../ui/Icon.svelte";
+
+  let {
+    view,
+    art,
+    link,
+    onadd,
+    onrefused,
+  }: {
+    view: PodView;
+    art: ArtSource;
+    link: PodLink;
+    /** Opens the search for tracks. */
+    onadd: () => void;
+    onrefused: (refusal: Refusal) => void;
+  } = $props();
+
+  let list = $state<HTMLElement | null>(null);
+  /** A row on its way: where it came from and the gap it is over, counted in rows. */
+  let drag = $state<{ id: string; from: number; to: number } | null>(null);
+  /** The order the person last made, kept until the host's list has moved on. */
+  let made = $state<{ rev: number; order: string[] } | null>(null);
+  let clearing = $state(false);
+  /** The row a link is being pasted for, and what has been typed. */
+  let attaching = $state<{ id: string; text: string; notice: string | null } | null>(null);
+  let said = $state("");
+
+  const allowed = $derived(mayQueue(view) && view.stage === "open");
+  const current = $derived(view.queue.current);
+  const upcoming = $derived.by(() => {
+    const rows = view.queue.upcoming;
+    if (made === null || made.rev !== view.queue.rev) return rows;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = made.order.flatMap((id) => byId.get(id) ?? []);
+    return ordered.length === rows.length ? ordered : rows;
+  });
+  const myService = $derived(words.services[view.player.provider]);
+  const friendName = $derived(friend(view)?.name ?? null);
+  const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "queue", queue: "track", track: "off" };
+
+  function person(id: 0 | 1): { name: string; hue: number } | null {
+    const who = id === 0 ? view.host : view.guest;
+    return who === null ? null : { name: who.name, hue: who.avatar.hue };
+  }
+
+  async function ask(command: Parameters<PodLink["send"]>[0]): Promise<boolean> {
+    const refusal = await link.send(command);
+    if (refusal !== null) onrefused(refusal);
+    return refusal === null;
+  }
+
+  /** What a row says under its title. */
+  function second(item: Item): string {
+    if (item.mine.lookup === "unavailable") return words.unavailableOn(myService);
+    if (item.mine.lookup === "offered" && item.mine.other !== null) {
+      return words.otherRecording(item.mine.other.title);
+    }
+    if (theirs(view, item.availability).state === "unavailable" && friendName !== null) {
+      return words.unavailableFor(friendName);
+    }
+    return item.track.artists.join(", ");
+  }
+
+  function troubled(item: Item): boolean {
+    return (
+      item.mine.lookup === "unavailable" ||
+      item.mine.lookup === "offered" ||
+      theirs(view, item.availability).state === "unavailable" ||
+      mine(view, item.availability).state === "unavailable"
+    );
+  }
+
+  function placeAt(id: string, index: number): Place {
+    const others = upcoming.filter((row) => row.id !== id);
+    const before = others[index];
+    const after = others[index - 1];
+    if (after === undefined) return { at: "next" };
+    if (before === undefined) return { at: "end" };
+    return { at: "between", after: after.id, before: before.id };
+  }
+
+  async function moveTo(item: Item, index: number): Promise<void> {
+    const others = upcoming.filter((row) => row.id !== item.id);
+    const place = placeAt(item.id, index);
+    const order = others.map((row) => row.id);
+    order.splice(index, 0, item.id);
+    made = { rev: view.queue.rev, order };
+    said = words.moved(item.track.title, index + 1);
+    if (!(await ask({ do: "move", item: item.id, place }))) made = null;
+  }
+
+  function grab(event: PointerEvent, item: Item, index: number): void {
+    if (!allowed || event.button !== 0) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag = { id: item.id, from: index, to: index };
+  }
+
+  function dragged(event: PointerEvent): void {
+    if (drag === null || list === null) return;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-upcoming]"));
+    let to = rows.length;
+    for (const [index, row] of rows.entries()) {
+      const box = row.getBoundingClientRect();
+      if (event.clientY < box.top + box.height / 2) {
+        to = index;
+        break;
+      }
+    }
+    drag = { ...drag, to };
+    // Near the upper or the lower edge the list moves along.
+    const frame = list.getBoundingClientRect();
+    if (event.clientY < frame.top + 28) list.scrollBy(0, -10);
+    else if (event.clientY > frame.bottom - 28) list.scrollBy(0, 10);
+  }
+
+  function dropped(): void {
+    if (drag === null) return;
+    const { id, from, to } = drag;
+    drag = null;
+    const index = to > from ? to - 1 : to;
+    const item = upcoming[from];
+    if (index === from || item === undefined || item.id !== id) return;
+    void moveTo(item, index);
+  }
+
+  /** Whether the gap above row `index` is where the dragged row would land. */
+  function gapAbove(index: number): boolean {
+    return drag !== null && drag.to === index && index !== drag.from && index !== drag.from + 1;
+  }
+
+  const gapAtEnd = $derived(
+    drag !== null && drag.to === upcoming.length && drag.from !== upcoming.length - 1,
+  );
+
+  async function refocus(id: string): Promise<void> {
+    await tick();
+    list?.querySelector<HTMLElement>(`[data-id="${id}"] .row__main`)?.focus();
+  }
+
+  function keyed(event: KeyboardEvent, item: Item, index: number): void {
+    if (event.key === "Escape" && drag !== null) {
+      drag = null;
+      return;
+    }
+    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    if (step !== 0 && !event.altKey) {
+      // Without Alt the arrows walk the list.
+      const mains = Array.from(list?.querySelectorAll<HTMLElement>(".row__main") ?? []);
+      const at = mains.indexOf(event.currentTarget as HTMLElement);
+      const to = mains[at + step];
+      if (to !== undefined) {
+        event.preventDefault();
+        to.focus();
+      }
+      return;
+    }
+    if (!allowed || index < 0) return;
+    if (step !== 0) {
+      event.preventDefault();
+      const to = index + step;
+      if (to < 0 || to >= upcoming.length) return;
+      void moveTo(item, to).then(() => refocus(item.id));
+    } else if (event.key === "Delete") {
+      event.preventDefault();
+      void ask({ do: "remove", item: item.id });
+    }
+  }
+
+  function jump(item: Item): void {
+    if (current?.id === item.id) return;
+    void ask({ do: "jump", item: item.id });
+  }
+
+  async function clear(): Promise<void> {
+    clearing = false;
+    await ask({ do: "clear" });
+  }
+
+  async function attach(item: Item): Promise<void> {
+    if (attaching === null || attaching.id !== item.id) return;
+    const text = attaching.text.trim();
+    if (text === "") return;
+    try {
+      const linked = await link.link(text);
+      if (linked.link.provider !== view.player.provider) {
+        attaching = { ...attaching, notice: words.refusal({ kind: "wrong_service" }) };
+        return;
+      }
+      const refusal = await link.send({ do: "attach", item: item.id, link: linked.link });
+      if (refusal === null) attaching = null;
+      else attaching = { ...attaching, notice: words.refusal(refusal) };
+    } catch (error) {
+      attaching = { id: item.id, text, notice: words.findFailure(findFailure(error)) };
+    }
+  }
+</script>
+
+{#snippet row(item: Item, index: number)}
+  {@const adder = person(item.added_by)}
+  {@const isCurrent = index < 0}
+  <li
+    class="row corner"
+    class:row--current={isCurrent}
+    class:row--dragged={drag?.id === item.id}
+    class:row--gap={!isCurrent && gapAbove(index)}
+    class:row--troubled={troubled(item)}
+    data-id={item.id}
+    data-upcoming={isCurrent ? undefined : ""}
+  >
+    <button
+      class="row__main"
+      type="button"
+      aria-current={isCurrent ? "true" : undefined}
+      aria-describedby="queue-keys"
+      onclick={(event) => {
+        if (event.detail === 0) jump(item);
+      }}
+      ondblclick={() => jump(item)}
+      onkeydown={(event) => keyed(event, item, index)}
+    >
+      <Cover load={() => art.thumb(item.track, item.mine.artwork)} key={item.id} />
+      <span class="row__text">
+        <span class="row__title">{item.track.title}</span>
+        <span class="row__by">{second(item)}</span>
+      </span>
+    </button>
+    <span class="row__actions">
+      {#if item.mine.lookup === "offered"}
+        <button
+          class="button button--quiet corner row__word"
+          type="button"
+          onclick={() => void ask({ do: "accept_alternative", item: item.id })}
+        >
+          {words.useIt}
+        </button>
+      {:else if item.mine.lookup === "unavailable" && view.player.provider !== "simulated"}
+        <button
+          class="button button--quiet corner row__word"
+          type="button"
+          onclick={() => (attaching = { id: item.id, text: "", notice: null })}
+        >
+          {words.pasteLink}
+        </button>
+      {/if}
+      {#if allowed && !isCurrent}
+        {#if index > 0}
+          <button
+            class="icon-button corner"
+            type="button"
+            aria-label={words.moveToTop}
+            title={words.moveToTop}
+            onclick={() => void moveTo(item, 0)}
+          >
+            <Icon name="top" size={18} />
+          </button>
+        {/if}
+        <button
+          class="icon-button corner"
+          type="button"
+          aria-label={words.remove}
+          title={words.remove}
+          onclick={() => void ask({ do: "remove", item: item.id })}
+        >
+          <Icon name="x" size={18} />
+        </button>
+      {/if}
+    </span>
+    <span class="row__time">{clock(item.track.duration_ms)}</span>
+    {#if adder !== null}
+      <span class="row__adder" title={words.addedBy(adder.name)}>
+        <Avatar name={adder.name} hue={adder.hue} size={18} />
+        <span class="sr">{words.addedBy(adder.name)}</span>
+      </span>
+    {/if}
+    {#if isCurrent}
+      <span class="row__mark"><Icon name="bars" size={18} /></span>
+    {:else if allowed}
+      <button
+        class="row__grip"
+        type="button"
+        tabindex="-1"
+        aria-label={words.reorderHint}
+        title={words.reorderHint}
+        onpointerdown={(event) => grab(event, item, index)}
+        onpointermove={dragged}
+        onpointerup={dropped}
+        onpointercancel={() => (drag = null)}
+      >
+        <Icon name="grip" size={18} />
+      </button>
+    {:else}
+      <span class="row__mark"></span>
+    {/if}
+  </li>
+  {#if attaching?.id === item.id}
+    <li class="attach">
+      <form
+        class="attach__form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void attach(item);
+        }}
+      >
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="field corner attach__field"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          autofocus
+          aria-label={words.linkField(myService)}
+          placeholder={words.linkField(myService)}
+          bind:value={attaching.text}
+        />
+        <button class="button button--line corner" type="submit">{words.useLink}</button>
+        <button
+          class="icon-button corner"
+          type="button"
+          aria-label={words.cancel}
+          title={words.cancel}
+          onclick={() => (attaching = null)}
+        >
+          <Icon name="x" size={18} />
+        </button>
+      </form>
+      {#if attaching.notice !== null}
+        <p class="note attach__notice" role="status">{attaching.notice}</p>
+      {/if}
+    </li>
+  {/if}
+{/snippet}
+
+<section class="queue" aria-labelledby="queue-title">
+  <header class="queue__head">
+    <h2 id="queue-title" class="queue__title">{words.queue}</h2>
+    <button
+      class="icon-button corner"
+      type="button"
+      aria-label={words.addTracks}
+      aria-disabled={!allowed}
+      title={allowed ? words.addTracks : words.queueLocked}
+      onclick={() => {
+        if (allowed) onadd();
+      }}
+    >
+      <Icon name="plus" />
+    </button>
+  </header>
+
+  {#if current === null && upcoming.length === 0}
+    <div class="queue__empty">
+      <p>{words.queueEmpty}</p>
+      {#if allowed}
+        <button class="button button--line corner" type="button" onclick={onadd}>
+          {words.addTracks}
+        </button>
+      {/if}
+    </div>
+  {:else}
+    <ol class="queue__rows" class:queue__rows--dragging={drag !== null} bind:this={list}>
+      {#if current !== null}
+        {@render row(current, -1)}
+      {/if}
+      {#each upcoming as item, index (item.id)}
+        {@render row(item, index)}
+      {/each}
+      {#if gapAtEnd}
+        <li class="queue__end" aria-hidden="true"></li>
+      {/if}
+    </ol>
+  {/if}
+
+  <footer class="queue__foot">
+    {#if clearing}
+      <span class="queue__sum">{words.clearQuestion}</span>
+      <span class="queue__tools">
+        <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
+          {words.clearQueue}
+        </button>
+        <button
+          class="button button--quiet corner queue__word"
+          type="button"
+          onclick={() => (clearing = false)}
+        >
+          {words.cancel}
+        </button>
+      </span>
+    {:else}
+      <span class="queue__sum">
+        {#if upcoming.length > 0}
+          {words.summary(upcoming.length, minutes(view.queue.upcoming_ms))}
+        {/if}
+      </span>
+      {#if allowed}
+        <span class="queue__tools">
+          {#if upcoming.length > 0}
+            <button
+              class="button button--quiet corner queue__word"
+              type="button"
+              onclick={() => (clearing = true)}
+            >
+              {words.clearQueue}
+            </button>
+          {/if}
+          <button
+            class="icon-button corner"
+            type="button"
+            aria-label={words.shuffle}
+            aria-disabled={upcoming.length < 2}
+            title={words.shuffle}
+            onclick={() => {
+              if (upcoming.length >= 2) void ask({ do: "shuffle" });
+            }}
+          >
+            <Icon name="shuffle" size={18} />
+          </button>
+          <button
+            class="icon-button corner queue__repeat"
+            type="button"
+            aria-label={words.repeats[view.queue.repeat]}
+            aria-pressed={view.queue.repeat !== "off"}
+            title={words.repeats[view.queue.repeat]}
+            onclick={() => void ask({ do: "repeat", mode: nextRepeat[view.queue.repeat] })}
+          >
+            <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
+          </button>
+        </span>
+      {/if}
+    {/if}
+  </footer>
+  <p id="queue-keys" class="sr">{words.rowKeys}</p>
+  <p class="sr" aria-live="polite">{said}</p>
+</section>
+
+<style>
+  .queue {
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .queue__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 40px;
+    padding: 0 var(--s1) 0 var(--s2);
+  }
+
+  .queue__title {
+    font: var(--text-heading);
+  }
+
+  .queue__rows {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+    padding-bottom: var(--s2);
+  }
+
+  .queue__rows--dragging {
+    cursor: grabbing;
+  }
+
+  .queue__empty {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: var(--s4);
+    color: var(--fg-soft);
+  }
+
+  .row {
+    --r: var(--r-row);
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    height: 56px;
+    padding: 0 var(--s2);
+  }
+
+  .row:hover,
+  .row:focus-within {
+    background: var(--wash);
+  }
+
+  /* The track that plays: one faint tint, and a mark where the others have their handle. */
+  .row--current,
+  .row--current:hover {
+    background: var(--wash-strong);
+  }
+
+  .row--dragged {
+    opacity: 0.4;
+  }
+
+  /* Where a dragged row would land: a line in the gap above this row, or under the last. */
+  .row--gap::before,
+  .queue__end::before {
+    content: "";
+    position: absolute;
+    inset: -1px var(--s2) auto;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--fg);
+  }
+
+  .queue__end {
+    position: relative;
+    height: 0;
+  }
+
+  .row__main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+
+  .row__main:focus-visible {
+    outline-offset: -2px;
+    border-radius: var(--r-row);
+  }
+
+  .row__text {
+    min-width: 0;
+    display: grid;
+  }
+
+  .row__title,
+  .row__by {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .row__title {
+    font: var(--text-strong);
+    font-weight: 500;
+  }
+
+  .row__by {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .row--troubled .row__title {
+    color: var(--fg-soft);
+  }
+
+  /* What can be done with a row shows while it is pointed at or holds the focus. The space
+     is there all along, so nothing in the row moves. */
+  .row__actions {
+    display: flex;
+    align-items: center;
+    opacity: 0;
+  }
+
+  .row:hover .row__actions,
+  .row:focus-within .row__actions {
+    opacity: 1;
+  }
+
+  .row__word {
+    height: 28px;
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .row__time {
+    width: 40px;
+    font: var(--text-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-soft);
+    text-align: right;
+  }
+
+  .row__adder {
+    display: grid;
+    width: 18px;
+  }
+
+  .row__grip,
+  .row__mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-soft);
+  }
+
+  .row__grip {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .row__grip:hover {
+    color: var(--fg);
+  }
+
+  .row--current .row__mark {
+    color: var(--fg);
+  }
+
+  .attach {
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s1) var(--s2) var(--s2) calc(40px + var(--s2) + var(--s3));
+  }
+
+  .attach__form {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .attach__field {
+    height: 36px;
+  }
+
+  .attach__notice {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .queue__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    padding: 0 var(--s1) 0 var(--s2);
+  }
+
+  .queue__sum {
+    font: var(--text-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-soft);
+  }
+
+  .queue__tools {
+    display: flex;
+    align-items: center;
+  }
+
+  .queue__word {
+    font: var(--text-meta);
+  }
+
+  /* Repeat is on: the icon takes the full text color and a dot under it. */
+  .queue__repeat[aria-pressed="true"] {
+    position: relative;
+    color: var(--fg);
+  }
+
+  .queue__repeat[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  @media (forced-colors: active) {
+    .row--current {
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
+</style>
