@@ -118,7 +118,7 @@ controller decide whether to correct.
 | Queue: edits, ordering, conflicts, replay | `docs/architecture/queue.md` |
 | Contracts between the crates | `docs/architecture/engine.md` |
 | Synchronization: the timeline, the guest's clock, starts, corrections, what a simulation and two live Pods showed | `docs/architecture/synchronization.md` |
-| Threat model | not written yet (issue #16) |
+| Threat model: what is worth protecting, who could attack, the measured network surface, every destination, what is left open | `docs/architecture/threat-model.md` |
 
 ## Repository layout
 
