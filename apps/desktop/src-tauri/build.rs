@@ -1,0 +1,16 @@
+// <wtl> project: orca | file: apps/desktop/src-tauri/build.rs | author: watchthelight </wtl>
+//! Build script of the desktop shell.
+//!
+//! Naming the commands here turns each of them into a permission. Without this list every window
+//! could call every command. With it a window can call only what its file in `capabilities/`
+//! grants, and `tests/shell_config.rs` pins those grants.
+
+/// Every command in `src/lib.rs`. A command missing here cannot be called by any window.
+const COMMANDS: &[&str] =
+    &["startup_state", "splash_painted", "interface_ready", "quit_app", "app_info"];
+
+fn main() {
+    let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
+    let attributes = tauri_build::Attributes::new().app_manifest(manifest);
+    tauri_build::try_build(attributes).expect("the Tauri build step failed");
+}

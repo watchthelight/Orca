@@ -1,0 +1,11 @@
+{
+  "identifier": "main",
+  "description": "The main window: hear startup progress, report that the interface is ready, read build facts.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-interface-ready",
+    "allow-app-info"
+  ]
+}
