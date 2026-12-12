@@ -82,9 +82,10 @@ Only `draft` may write to the repository, and it runs nothing but GitHub's own a
 `gh` command. No job is given a secret.
 
 What it does not try: a Pod, a music player, a start on a machine without the WebView2 runtime,
-Windows 10, and an install over an older version. It cannot read the window of a release build,
-so whether the link reached the code field is seen only in the picture of the screen.
-`scripts/probes/open-link.mjs` reads the field in a debug build
+Windows 10, and an install over an older version. It cannot read the window of a release build.
+The picture of the screen shows only where a link led, and on a machine where Orca has never run
+that is the screen that asks for a name (docs/evidence/release/README.md).
+`scripts/probes/open-link.mjs` reads the code field in a debug build
 (docs/evidence/links/open-link.txt). The network records of docs/evidence/network/README.md are
 taken by hand before a release.
 
