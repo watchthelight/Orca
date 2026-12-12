@@ -212,7 +212,7 @@ fn a_lasting_error_is_corrected_once_and_then_left_to_cool_down() {
         advice = controller.observe(now, read(-180));
         now += 500_000;
     }
-    assert_eq!(advice, Advice::Seek { lead_ms: 80 });
+    assert_eq!(advice, Advice::Seek { lead_ms: 30 });
     controller.corrected(now);
     assert_eq!((controller.lock(), controller.corrections()), (LockState::Correcting, 1));
 

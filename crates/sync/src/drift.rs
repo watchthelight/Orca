@@ -26,8 +26,10 @@ const LEAST_SPREAD_MS: i64 = 300;
 /// The most the cooldown is multiplied by while corrections keep being needed.
 const MOST_BACKOFF: u32 = 4;
 /// Where a seek is aimed ahead of the expected position before anything was learned, and the
-/// bounds of what can be learned, in milliseconds. A seek took 30 to 129 ms to show in G0.
-const LEAD_START_MS: i32 = 80;
+/// bounds of what can be learned, in milliseconds. A correction is a seek in a playing player,
+/// and that took 21 ms (TIDAL) and 30 ms (Spotify) to show in G0. The 129 ms that Spotify took
+/// was for a paused player, which a correction never is.
+const LEAD_START_MS: i32 = 30;
 const LEAD_LEAST_MS: i32 = -300;
 const LEAD_MOST_MS: i32 = 1500;
 
