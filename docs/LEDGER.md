@@ -843,3 +843,40 @@ with the pages inside, which the script cannot drive. The second ran against the
 server, which was still listening on port 1420 after its task had been stopped, so the page
 server could not start and the policy step had nothing to read. The development server's
 process was then ended by its process id.
+
+## 2026-12-12: sign-in in Settings
+
+The owner reported that the Spotify developer app exists and that the TIDAL app has its
+redirect address (#2, #3). The sign-in code in `crates/catalog` (authorization code with PKCE,
+a loopback listener for one answer, the refresh token in the Windows Credential Manager) had
+no screen. It has one now: Settings lists Spotify and TIDAL with Sign in, Cancel while the
+browser is out, and Sign out. The shell's `accounts` module holds one token source per service
+and opens the service's page through Windows. A Pod takes the listener's own catalog from it
+and falls back to development credentials. The client ids come from the environment at start
+or from the build. A build without one shows that service's button disabled with the reason.
+The release workflow passes both from repository variables.
+
+Checked:
+
+- `scripts/probes/client-id-known.sh`: Spotify's token endpoint answers `invalid_grant` for
+  Orca's client id and `invalid_client` for a made-up one, so the id read from the owner's
+  screenshot is one Spotify knows.
+- The authorize addresses tell nothing without a person: Spotify sends any id to its login
+  page, and TIDAL's answers a request that is not a browser with status 403. TIDAL's token
+  endpoint gives the same refusal for a right and a wrong id. Neither was pressed further.
+- One real debug window with both ids: `accounts` listed both services as available and not
+  signed in. A Spotify sign-in was started through the debugging port. While it waited the
+  list said so, a TIDAL sign-in was refused as busy, a cancel ended the first one as
+  cancelled, and nothing listened on port 43117 afterwards. Windows reported the address as
+  opened. Nobody looked at the browser.
+- Tests: two in the shell, four on the page side, and the flow's own in the crate.
+  The settings screen was looked at in a laboratory window.
+
+Not tested: a sign-in that comes back, whether each redirect address is registered, the
+Spotify app's user list, a search on a sign-in token, TIDAL's token trade without a client
+secret, and the release build with the ids.
+
+State left behind on the development machine: one tab opened in the owner's browser on
+Spotify's sign-in page, one test window started and ended by its process id, the development
+server started and ended by its process id. Nothing was written to the Windows Credential
+Manager.

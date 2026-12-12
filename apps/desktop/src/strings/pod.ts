@@ -219,7 +219,8 @@ export const pod = {
   searching: "Searching\u2026",
   noResults: "No tracks found",
   searchOn: (service: string): string => `Search uses the ${service} catalog.`,
-  noCatalog: "This build has no catalog to search. A track can be added by its link only.",
+  noCatalog:
+    "Orca has no catalog to search. Sign in to your music service in Settings before the next Pod.",
   searchFailed: (reason: string): string => `The search failed (${reason}).`,
   added: "Added",
   close: "Close",
@@ -400,7 +401,7 @@ export const pod = {
       case "no_pod":
         return "The Pod has ended.";
       case "no_catalog":
-        return "This build has no catalog to search.";
+        return "Orca has no catalog to search. Sign in to your music service in Settings.";
       case "not_a_link":
         return "That is not a Spotify or TIDAL track link.";
       case "no_such_track":

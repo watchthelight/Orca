@@ -100,8 +100,9 @@ keeps no state of its own about the Pod.
 ## What is missing
 
 Two windows on one computer have been through a whole Pod with the real players, Spotify on one
-side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers,
-and signing in to your own service from the app. Invitation links open Orca, but so far only
+side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers.
+Settings has a sign-in to your own service, and nobody has been through it yet. Invitation
+links open Orca, but so far only
 a test has opened one, never a click in a browser or a chat.
 PROJECT_STATE.md has the list.
 

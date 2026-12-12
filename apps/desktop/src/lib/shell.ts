@@ -4,6 +4,7 @@
 // together.
 import { invoke } from "@tauri-apps/api/core";
 import { settings as words } from "../strings/settings";
+import { parseAccounts, type Account } from "./accounts";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
 import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
@@ -113,6 +114,29 @@ export function takeInvitation(): Promise<string | null> {
  */
 export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
+}
+
+/** How the sign-in to each music service stands. */
+export async function accounts(): Promise<Account[]> {
+  const list = parseAccounts(await invoke<unknown>("accounts"));
+  if (list === null) throw new Error(words.badFacts);
+  return list;
+}
+
+/**
+ * Opens the service's sign-in page in the browser and resolves when the browser has come
+ * back. Rejects with what `signInFailure` reads.
+ */
+export function accountSignIn(player: Player): Promise<void> {
+  return invoke("account_sign_in", { player });
+}
+
+export function accountCancel(): Promise<void> {
+  return invoke("account_cancel");
+}
+
+export function accountSignOut(player: Player): Promise<void> {
+  return invoke("account_sign_out", { player });
 }
 
 export function syncPresets(): Promise<Presets> {

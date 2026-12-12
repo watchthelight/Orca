@@ -1,0 +1,224 @@
+// <wtl> project: orca | file: apps/desktop/src-tauri/src/accounts.rs | author: watchthelight </wtl>
+//! Signing a listener in to their own music service, so that Orca can search it and find the
+//! tracks the other person adds.
+//!
+//! The sign-in happens in the listener's browser, with the authorization-code flow and PKCE
+//! (`orca_catalog::AuthCodeSource`). Orca never sees a password and holds no client secret. What
+//! it keeps is the refresh token, in the Windows Credential Manager under the Windows user.
+//!
+//! A service can be signed in to only when this build knows the client id of Orca's app at that
+//! service. The id is not a secret. It is read from the environment when Orca starts
+//! (`ORCA_SPOTIFY_CLIENT_ID`, `ORCA_TIDAL_CLIENT_ID`), or else it is the value those variables
+//! had when the program was built.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use orca_catalog::{
+    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, SpotifyCatalog, TidalCatalog,
+    TokenSource, TokenStore, WindowsCredentialStore,
+};
+use orca_protocol::ProviderKind;
+use serde::Serialize;
+use tokio::sync::Notify;
+use windows::Foundation::Uri;
+use windows::System::Launcher;
+use windows::core::HSTRING;
+
+use crate::players::Player;
+
+/// How one service stands for the settings screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Account {
+    pub player: Player,
+    /// Whether this build can sign in to the service at all.
+    pub available: bool,
+    pub signed_in: bool,
+    /// A sign-in was started and the browser has not come back yet.
+    pub waiting: bool,
+}
+
+/// Why a sign-in did not happen. The page has words for the first three and shows the detail
+/// of the last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SignInFailure {
+    /// This build has no client id for the service.
+    Unavailable,
+    /// Another sign-in waits for its browser.
+    Busy,
+    /// The listener gave up.
+    Cancelled,
+    Failed {
+        detail: String,
+    },
+}
+
+/// The sign-in of each service, shared by the settings commands and the start of a Pod.
+#[derive(Debug, Default)]
+pub struct Accounts {
+    spotify: Option<AuthCodeSource>,
+    tidal: Option<AuthCodeSource>,
+    /// The sign-in that waits for its browser, and what ends the wait early.
+    waiting: Mutex<Option<(Player, Arc<Notify>)>>,
+}
+
+impl Accounts {
+    /// Reads the client ids and whatever was kept from an earlier sign-in. `quiet` leaves
+    /// every service unavailable: a run with the stand-in players does not touch the
+    /// credential store.
+    pub fn open(quiet: bool) -> Self {
+        if quiet {
+            return Self::default();
+        }
+        let source = |config: AuthConfig| {
+            let store: Arc<dyn TokenStore> = Arc::new(WindowsCredentialStore::new(config.provider));
+            match AuthCodeSource::new(config, store) {
+                Ok(source) => Some(source),
+                Err(error) => {
+                    eprintln!("orca: sign-in is not available: {error}");
+                    None
+                }
+            }
+        };
+        Self {
+            spotify: client_id("ORCA_SPOTIFY_CLIENT_ID", option_env!("ORCA_SPOTIFY_CLIENT_ID"))
+                .map(AuthConfig::spotify)
+                .and_then(source),
+            tidal: client_id("ORCA_TIDAL_CLIENT_ID", option_env!("ORCA_TIDAL_CLIENT_ID"))
+                .map(AuthConfig::tidal)
+                .and_then(source),
+            waiting: Mutex::new(None),
+        }
+    }
+
+    fn source(&self, player: Player) -> Option<&AuthCodeSource> {
+        match player {
+            Player::Spotify => self.spotify.as_ref(),
+            Player::Tidal => self.tidal.as_ref(),
+        }
+    }
+
+    fn waiting(&self) -> Option<(Player, Arc<Notify>)> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn list(&self) -> Vec<Account> {
+        let waiting = self.waiting().map(|(player, _)| player);
+        Player::ALL
+            .into_iter()
+            .map(|player| {
+                let source = self.source(player);
+                Account {
+                    player,
+                    available: source.is_some(),
+                    signed_in: source.is_some_and(AuthCodeSource::is_signed_in),
+                    waiting: waiting == Some(player),
+                }
+            })
+            .collect()
+    }
+
+    /// Opens the service's sign-in page in the listener's browser and waits for the browser to
+    /// come back, for three minutes at most.
+    pub async fn sign_in(&self, player: Player) -> Result<(), SignInFailure> {
+        let source = self.source(player).ok_or(SignInFailure::Unavailable)?;
+        let stop = Arc::new(Notify::new());
+        {
+            let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            if waiting.is_some() {
+                return Err(SignInFailure::Busy);
+            }
+            *waiting = Some((player, Arc::clone(&stop)));
+        }
+        let outcome = async {
+            let failed = |detail: String| SignInFailure::Failed { detail };
+            let started =
+                source.begin_sign_in().await.map_err(|error| failed(error.to_string()))?;
+            open_in_browser(started.authorize_url()).map_err(failed)?;
+            tokio::select! {
+                done = started.finish(DEFAULT_SIGN_IN_WAIT) => {
+                    done.map_err(|error| failed(error.to_string()))
+                }
+                () = stop.notified() => Err(SignInFailure::Cancelled),
+            }
+        }
+        .await;
+        *self.waiting.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        outcome
+    }
+
+    /// Ends the wait of a sign-in that was started. Its listener closes with it.
+    pub fn cancel(&self) {
+        if let Some((_, stop)) = self.waiting() {
+            stop.notify_one();
+        }
+    }
+
+    /// Forgets the listener at one service: the kept refresh token goes.
+    pub async fn sign_out(&self, player: Player) -> Result<(), String> {
+        match self.source(player) {
+            Some(source) => source.sign_out().await.map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    /// The catalog of `provider` on the listener's own sign-in, when there is one.
+    pub fn catalog(&self, provider: ProviderKind) -> Option<Arc<dyn Catalog>> {
+        let (player, source) = match provider {
+            ProviderKind::Spotify => (Player::Spotify, self.spotify.as_ref()?),
+            ProviderKind::Tidal => (Player::Tidal, self.tidal.as_ref()?),
+            _ => return None,
+        };
+        if !source.is_signed_in() {
+            return None;
+        }
+        let tokens: Arc<dyn TokenSource> = Arc::new(source.clone());
+        let catalog: Arc<dyn Catalog> = match player {
+            Player::Spotify => Arc::new(SpotifyCatalog::new(tokens).ok()?),
+            Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
+        };
+        Some(catalog)
+    }
+}
+
+/// The client id from the environment of this run, or else the one the build was given.
+fn client_id(variable: &str, built_in: Option<&'static str>) -> Option<String> {
+    std::env::var(variable)
+        .ok()
+        .or_else(|| built_in.map(str::to_owned))
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+}
+
+/// Hands an address to Windows, which opens it in the listener's browser. The address is one
+/// this program built for a service's sign-in page, never one that came from outside.
+fn open_in_browser(address: &str) -> Result<(), String> {
+    let launched = Uri::CreateUri(&HSTRING::from(address))
+        .and_then(|link| Launcher::LaunchUriAsync(&link))
+        .and_then(|launch| launch.join())
+        .map_err(|error| error.to_string())?;
+    if launched { Ok(()) } else { Err("Windows did not open the browser".into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blank_client_id_counts_as_none() {
+        assert_eq!(client_id("ORCA_TEST_NO_SUCH_VARIABLE", None), None);
+        assert_eq!(client_id("ORCA_TEST_NO_SUCH_VARIABLE", Some("  ")), None);
+        assert_eq!(client_id("ORCA_TEST_NO_SUCH_VARIABLE", Some(" abc ")), Some("abc".into()));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_start_offers_no_sign_in_and_no_catalog() {
+        let accounts = Accounts::open(true);
+        let list = accounts.list();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|account| !account.available && !account.signed_in));
+        assert_eq!(accounts.sign_in(Player::Spotify).await, Err(SignInFailure::Unavailable));
+        assert!(accounts.catalog(ProviderKind::Tidal).is_none());
+        assert_eq!(accounts.sign_out(Player::Tidal).await, Ok(()));
+    }
+}

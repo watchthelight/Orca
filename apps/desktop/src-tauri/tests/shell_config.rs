@@ -46,6 +46,10 @@ const MAIN_COMMANDS: &[&str] = &[
     "take_invitation",
     "compact_player",
     "clear_matches",
+    "accounts",
+    "account_sign_in",
+    "account_cancel",
+    "account_sign_out",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

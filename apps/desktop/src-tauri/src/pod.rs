@@ -37,6 +37,8 @@ use orca_sync::{LIMITS, Limits, Tuning};
 use orca_transport::{Config, GuestEndpoint, PodListener};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+
+use crate::accounts::Accounts;
 use tokio::{
     sync::{Mutex, watch},
     task::JoinHandle,
@@ -280,7 +282,7 @@ impl Pods {
         Profile { name: name.clone(), avatar, provider, caps: Vec::new() }
             .validate()
             .map_err(|_| StartFailure::Name)?;
-        let shelf = Shelf::of(provider, folder.as_deref());
+        let shelf = Shelf::of(provider, folder.as_deref(), &app.state::<Accounts>());
         let tuning = Tuning::default();
         let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
         let network = |error: orca_transport::TransportError| StartFailure::Network {
@@ -452,17 +454,22 @@ struct Shelf {
 }
 
 impl Shelf {
-    fn of(provider: ProviderKind, cache: Option<&Path>) -> Self {
+    /// A catalog on the listener's own sign-in comes before one on development credentials.
+    fn of(provider: ProviderKind, cache: Option<&Path>, accounts: &Accounts) -> Self {
         if provider == ProviderKind::Simulated {
             let catalog: Arc<dyn Catalog> = Arc::new(sim_catalog());
             let resolver = Arc::new(Resolver::new(Arc::clone(&catalog)));
             return Self { resolver, search: Some(catalog), others: Vec::new() };
         }
         let mut reachable: Vec<Arc<dyn Catalog>> = Vec::new();
-        if let Some(tidal) = TidalCatalog::from_env() {
+        if let Some(tidal) = accounts.catalog(ProviderKind::Tidal) {
+            reachable.push(tidal);
+        } else if let Some(tidal) = TidalCatalog::from_env() {
             reachable.push(Arc::new(tidal));
         }
-        if let Some(spotify) = SpotifyCatalog::from_env() {
+        if let Some(spotify) = accounts.catalog(ProviderKind::Spotify) {
+            reachable.push(spotify);
+        } else if let Some(spotify) = SpotifyCatalog::from_env() {
             reachable.push(Arc::new(spotify));
         }
         let own = reachable.iter().find(|catalog| catalog.provider() == provider).cloned();
@@ -543,12 +550,12 @@ fn sim_delay(player: &Arc<dyn MediaPlayer>) -> Option<i32> {
 /// ones, to look at the Pod screens without a sound. Debug builds only: a release build never
 /// reads it. The interface names the player as what it is.
 #[cfg(debug_assertions)]
-fn dev_sim() -> bool {
+pub fn dev_sim() -> bool {
     std::env::var("ORCA_DEV_PLAYER").is_ok_and(|value| value == "sim")
 }
 
 #[cfg(not(debug_assertions))]
-fn dev_sim() -> bool {
+pub fn dev_sim() -> bool {
     false
 }
 

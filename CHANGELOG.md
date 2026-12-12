@@ -21,6 +21,11 @@ Protocol-breaking changes are called out under their own heading.
   end-to-end script takes one step in the compact player.
 - The first time a window is closed during a Pod, Orca says that the Pod goes on and that it
   stays in the tray, and closes the window on the answer. It is said once.
+- Settings has a sign-in for Spotify and for TIDAL. It happens in the browser, with PKCE and
+  without a client secret, and the refresh token is kept in the Windows Credential Manager. A
+  Pod searches the listener's own catalog once they are signed in. A build that was not given a
+  service's client id shows the sign-in disabled and says why. No sign-in has been finished
+  yet.
 - Settings can clear the track matches Orca keeps on the computer.
 - The design documents under `docs/design`: the visual direction, the two environments and the
   rule between them, the corners, and an audit of the interface from captures of a real window.

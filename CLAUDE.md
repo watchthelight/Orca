@@ -100,6 +100,12 @@ internet, changing DNS, spending money, using credentials that were not provided
   window messages to the process it is given and to nothing else.
 - `scripts/probes/window-state.ps1` reads how the window of one Orca process stands: size,
   scale, kept above others, edge to pull. It reads only, and only that process.
+- Sign-in in Settings needs the client ids of Orca's apps: `ORCA_SPOTIFY_CLIENT_ID` and
+  `ORCA_TIDAL_CLIENT_ID`, read when Orca starts, or else as they were when the shell was built.
+  They are public values and still stay out of the repository: the vault has them, and the
+  release workflow reads them from repository variables. A run with `ORCA_DEV_PLAYER=sim` has
+  no sign-in and does not touch the Windows Credential Manager. Starting a sign-in opens a tab
+  in the browser of whoever sits at the machine.
 - The design laboratory (development pages only) shows the compact player in any Pod state:
   `ORCA_DEV_LAB="playing&compact=1"` with `ORCA_DEV_SIZE=360x160`. `ORCA_DEV_AT` is in the units
   of the display it lands on: on the display at 150 percent that begins at -2560, the pixel

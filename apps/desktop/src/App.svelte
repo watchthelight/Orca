@@ -379,6 +379,12 @@
       onname={named}
       onselect={select}
       onopen={open}
+      desk={{
+        list: shell.accounts,
+        signIn: shell.accountSignIn,
+        cancel: shell.accountCancel,
+        signOut: shell.accountSignOut,
+      }}
       onclear={shell.clearMatches}
       onback={() => (screen = "home")}
     />

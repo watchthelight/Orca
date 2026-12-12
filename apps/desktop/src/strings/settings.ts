@@ -12,6 +12,26 @@ export const settings = {
   runtimeUnknown: "Version not readable",
   protocol: "Protocol",
   protocolOf: (name: string, minor: number): string => `${name}, minor version ${minor}`,
+  accounts: "Sign-in",
+  accountsLine:
+    "Sign in to your music service so Orca can search it and find the tracks your friend adds. " +
+    "The sign-in happens in your browser. Orca does not see your password.",
+  signIn: "Sign in",
+  signOut: "Sign out",
+  cancelSignIn: "Cancel",
+  signedIn: "Signed in",
+  notSignedIn: "Not signed in",
+  waitingForBrowser: "Waiting for the browser",
+  noSignIn: "Not in this build",
+  noSignInWhy: (service: string): string =>
+    `This build has no sign-in for ${service}. It was built without the service's client id.`,
+  signInBusy: "Another sign-in is waiting for the browser. Finish it or cancel it first.",
+  signInFailed: (service: string, detail: string): string =>
+    `Sign-in to ${service} failed (${detail}). Try again.`,
+  signOutFailed: (service: string, detail: string): string =>
+    `Sign-out from ${service} failed (${detail}). Try again.`,
+  accountsUnreadable: (reason: string): string =>
+    `The sign-in state could not be read (${reason}).`,
   matches: "Track matches",
   matchesLine:
     "Orca keeps which track on Spotify is which track on TIDAL, so each is looked up once. " +
