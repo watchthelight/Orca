@@ -101,8 +101,9 @@ keeps no state of its own about the Pod.
 
 Two windows on one computer have been through a whole Pod with the real players, Spotify on one
 side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers,
-signing in to your own service from the app, links that open Orca from a browser or a chat, and
-the small always-on-top player. PROJECT_STATE.md has the list.
+signing in to your own service from the app, and the small always-on-top player. Invitation
+links open Orca, but so far only a test has opened one, never a click in a browser or a chat.
+PROJECT_STATE.md has the list.
 
 ## Questions people ask
 
@@ -120,6 +121,21 @@ lookup service, and the catalog and picture servers of the music services. The w
 by Microsoft's WebView2, and that makes one connection of its own to a Microsoft server which
 Orca could not turn off. All of this was measured. docs/architecture/threat-model.md has the
 list, the records and what is still open.
+
+### What happens when I click an invitation link?
+
+The installer tells Windows that addresses starting with `orca://` belong to Orca, so Windows
+starts Orca with the address. If Orca already runs, the new copy hands the address to the running
+one and ends at once, because only one copy runs at a time. The shell checks the address with the
+same rules the code field uses (`opened_link` in `apps/desktop/src-tauri/src/lib.rs`) and puts it
+into that field. Nobody is contacted until you press Join. If you are in a Pod, Orca asks whether
+to leave it first.
+
+### What does Orca do while it sits in the tray?
+
+The Pod keeps running, because it lives in the shell and not in the window. The window's page is
+told that nobody can see it (`page_seen` in the same file), so it stops drawing and stops looking
+for the music players until the window is back.
 
 ### Why not send the audio?
 

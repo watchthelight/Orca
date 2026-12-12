@@ -32,6 +32,18 @@ Protocol-breaking changes are called out under their own heading.
 - The threat model (`docs/architecture/threat-model.md`), the measurements of what Orca and the
   browser under it connect to (`docs/evidence/network/`), and the probes that made them
   (`scripts/probes/`).
+- Invitation links that open Orca. An `orca://` link opened outside the app starts Orca, or
+  brings the copy that runs back, with the link in the code field. In a Pod the window asks
+  before that Pod is left or ended.
+- One copy of Orca at a time. A second start brings the window back, from the tray too.
+- An installer for one account that asks for no administrator rights and downloads nothing, and
+  the program by itself as a portable file. Version 0.1.0.
+- A release workflow: GitHub Actions builds both from a version tag with SHA-256 sums, tries the
+  installed program on a second machine and leaves a release draft (docs/RELEASING.md).
+- The license notices of everything built into the program, written at release time and put
+  next to the installed program.
+- CI runs the Rust suites on Windows, the interface's checks and tests, and the protocol
+  fixtures against a second implementation, on every push and pull request.
 
 ### Fixed
 
@@ -44,6 +56,10 @@ Protocol-breaking changes are called out under their own heading.
   The next start of Orca takes that mute off.
 - A queue row stayed dimmed when its drag lost the pointer, as it does when another window comes
   to the front. The drag now ends and nothing is moved.
+- In the tray or minimized, the window's page went on drawing and looked for the music players
+  every 2.5 s. The page is now told when its window is out of sight.
+- "Open Orca" on the tray icon could show the main window before its first screen was ready.
+  Until then the loading window comes to the front.
 
 ### Security
 
@@ -58,6 +74,13 @@ Protocol-breaking changes are called out under their own heading.
 - The transport library's check for a login page in the way, a request to a relay over plain
   http, is off.
 - The diagnostics export no longer holds the length of the playing track.
+- The crates and the npm packages are checked against the advisory databases on every push and
+  every Monday. The rules also keep out a second TLS stack and the crates that would ask a
+  router for a forwarding rule (`deny.toml`).
+- A link that is opened outside Orca is only put into the code field, after the same grammar
+  the field itself uses. Nothing else Orca is started with means anything to it.
+- The installer leaves out the step that would download and run the setup program of the
+  WebView2 runtime.
 
 ### Provider compatibility
 

@@ -17,6 +17,13 @@
 The hooks run `scripts/precommit.py` before every commit and `scripts/slop_lint.py --commit-msg` on
 the message. Both are plain Python with no dependencies.
 
+CI runs the same checks again on every push and pull request (`.github/workflows/ci.yml`): the
+lint gate, the protocol fixtures against a second implementation in Python, formatting, clippy
+and the workspace's tests on Windows, and the interface's checks, tests and build.
+`.github/workflows/audit.yml` checks the crates and the npm packages against the advisory
+databases, by the rules in `deny.toml`. Every action in a workflow is named by the commit of a
+release. docs/RELEASING.md says how to move one on and how a release is made.
+
 ## Style
 
 - Plain ASCII in every file. Straight quotes, `->` for arrows, no em or en dashes, no emoji.

@@ -25,6 +25,11 @@ What that does not cover: no Pod has run between two machines, the two same-serv
 untested, no Pod has been driven in the release program itself, and a build without development
 credentials in its environment cannot look a track up, so it cannot add one (see Blockers).
 
+One copy of Orca runs at a time, and an `orca://` link that is opened outside it lands in the
+code field of the copy that runs (docs/evidence/links/README.md). GitHub Actions builds the
+program and a per-user installer, tries the installed program on a second machine and would
+leave a release draft for a tag (docs/RELEASING.md). No tag exists yet.
+
 What the program connects to was measured from outside the code (docs/evidence/network). At the
 home screen Orca's own process holds no socket. In a Pod it listens on no TCP port and connects
 out on port 443 to the iroh project's lookup service and relays, and to nothing else. The
@@ -50,6 +55,8 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 12 | Say when a prerelease may be published. Builds stay release drafts until then. | |
 | 13 | Rely on the iroh project's public relays and lookup service, or run our own. Every Pod between two networks goes through them, and Orca has no agreement with the project. | #22 |
 | 14 | Say whether the Tauri project and Microsoft should be told about two behaviors of the WebView that the measurements found: a page's request reaches the network while its window closes, and a refused navigation sends its request first. Orca works around both. Nobody has been told. | docs/architecture/threat-model.md |
+| 15 | Turn on Dependabot version updates, or keep moving the dependencies and the action pins on by hand. The audit only says when something is known to be wrong. | docs/RELEASING.md |
+| 16 | Make the CI jobs required checks on `main`. Today a push to `main` is checked after it has landed. | |
 
 ## Completed work
 
@@ -96,7 +103,8 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tray icon with Open and Quit. Closing the window during a Pod hides it, and quitting in a Pod asks first | done | apps/desktop/src-tauri/src/lib.rs |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Compact player, always on top, the Pod entries of the tray menu, a notice when the window hides | not built | |
-| Opening an `orca://` link from outside the app | not built. A code or link is pasted into the join field | |
+| Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
+| The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
 | Text at 150 percent (#17), corner primitive (#18), second layout (#19) | not done | |
 | The design correction's audit, its second composition and the documents under docs/design | not done | |
 
@@ -128,13 +136,12 @@ and comes back, the question before quitting, and the window hiding to the tray.
 
 1. The design correction on the real window: captures of the remaining states and sizes, the
    written audit, a second composition for the Pod screen, and the documents it asks for.
-2. `orca://` links from outside the app with a single running copy, the compact player, always on
-   top, and the rest of the tray menu.
+2. The compact player, always on top, the rest of the tray menu, and a notice when the window
+   hides.
 3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
-4. Release workflow: installer and portable exe built by GitHub Actions from a tag, with
-   checksums, as a release draft that the owner publishes. Rust and interface suites in CI, and
-   an audit of the dependencies (#23).
+4. The tag `v0.1.0`, so that the release workflow leaves its first draft. The network records
+   are taken again before that (docs/evidence/network/README.md).
 5. A Pod between two machines on two networks, and the two same-service pairings.
 6. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
    way to clear the match files, and a notice when a relay named in an invitation was ignored.
@@ -232,7 +239,15 @@ docs/architecture/synchronization.md.
   Pod of their own. Only comparing the match number shows it (decision 0006).
 - The match files in Orca's data folder keep a simplified title and the artists of every track
   that was matched, and nothing in the app clears them.
-- No audit of the dependencies runs (#23).
+- chrono is no longer maintained and stays in the tree through iroh. The audit sets that one
+  advisory aside by its id (`deny.toml`).
+- The builds are not signed (#7), and Orca has no updater.
+- The portable program registers nothing, so an `orca://` link opens only an installed Orca. It
+  shares the data folder with an installed one, and only one of the two runs at a time.
+- An `orca://` link was tried by starting Orca with the address, never by a click in a browser
+  or a chat program. Whether the window comes to the front was not measured.
+- Any program of the same account can put a link into the code field or bring the window up, by
+  starting Orca again or by sending the message a second start sends.
 - Nothing was tested between two machines: Windows Firewall, real routers, a network that blocks
   UDP.
 - NotchPixel could only be observed from outside. No tokens, motion timings or geometry from it.
@@ -266,14 +281,27 @@ docs/architecture/synchronization.md.
 | `9b22b9d`, `87ff156`, `6a13b57` | the cache test's name, the export without the track length, `--linger` in the end-to-end script |
 | `9b56224` to `7a77dd0` | the network probes and their records |
 | `3aa5a12` to `02312e6` | the threat model and the documents corrected with it |
+| `c0c1eaf` to `94f6646` | version 0.1.0, the Rust, interface and protocol jobs in CI, the audit and its rules |
+| `23f9775`, `19ce417`, `0a81e1d` | the license notices, the per-user installer, the release workflow |
+| `08dd146`, `a4e9646` | one running copy and `orca://` links, with the probe and its record |
+| `b641f5c`, `d12a00e`, `94f5e8e` | the checks of the installed program, a run for every commit on `main`, the release documents |
+| `001e49e` | the page is told when its window is out of sight |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
 
 ## Latest release
 
-None. No installer has been built yet. `tauri build --no-bundle` makes a release program on the
-development machine. Started on 2026-12-12, it showed the loading window and then the home
+None. No tag has been pushed, so no release draft exists either.
+
+The release workflow was tried twice by hand (docs/evidence/release/README.md). The second
+trial, run 49005464727 at `94f5e8e`, built the installer and the portable program on GitHub's
+machines. A second machine installed the build for one account, started it, handed it two
+invitation links and uninstalled it. GitHub keeps that run's files for 30 days. They are not a
+release. The job that attests the files and makes the draft has never run.
+
+`tauri build --no-bundle` makes a release program on the development machine. Started there on
+2026-12-12, before the link work, it showed the loading window and then the home
 screen, with the page coming out of the program itself (docs/evidence/startup/README.md, "The
 release program of 2026-12-12"), and its sockets were recorded at the home screen for 92 s
 (docs/evidence/network/home-release.json). No Pod has been driven in it: it has no debugging
@@ -282,14 +310,19 @@ debug program instead (docs/evidence/e2e/README.md, "The built pages under the r
 
 ## Current test results
 
-Run on 2026-12-12 at commit `9b22b9d`.
+The first four rows are from the pre-commit run of `001e49e` on 2026-12-12. Each other row
+names its own record.
 
 | Suite | Result |
 | --- | --- |
-| `cargo test --workspace --all-targets` | 417 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
-| by crate | catalog 122, desktop shell 42, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
+| `cargo test --workspace --all-targets` | 419 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
+| by crate | catalog 122, desktop shell 44, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
 | `pnpm -C apps/desktop test` | 38 passed in 4 files |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| `node scripts/probes/open-link.mjs`, an embedded debug build with the simulated player | Passed simulation, all 8 lines held (docs/evidence/links/open-link.txt) |
+| the release workflow, tried by hand at `94f5e8e` | `build` and `verify` passed, run 49005464727 (docs/evidence/release/trial-49005464727.txt) |
+| CI at `0a81e1d`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49002568834 |
+| the audit at `0a81e1d`: `cargo deny check`, `pnpm audit` | pass, run 49002569213 |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
@@ -299,19 +332,18 @@ Run on 2026-12-12 at commit `9b22b9d`.
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
 | `scripts/probes/ipc-at-close.mjs`, a page's requests while the main window closes | no address found and no socket opened (docs/evidence/network/ipc-at-close.txt) |
 | `scripts/probes/leave-page.mjs`, a page that tries four ways of leaving | the window stayed on its page and 0 bytes went out (docs/evidence/network/leave-page.txt) |
-| CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48999580564 |
 
 The first three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits
 after it, and the two on the built pages at `74250ed`. One earlier run on the built pages failed
 at the drag of step 14 and the cause was not found (docs/evidence/e2e/README.md). The network
 records were taken from the working tree that became `9f36871` and `9bb0ab2`, and the ones named
-"before", "http", "no-guard" or "guard-only" from builds without the change they measure. CI runs
-the lint gate only. The Rust and interface suites run in the pre-commit hook on the development
-machine.
+"before", "http", "no-guard" or "guard-only" from builds without the change they measure. None of
+the end-to-end runs or network records was taken again after the link work. The Rust and
+interface suites run in the pre-commit hook on the development machine and again in CI.
 
 ## Next concrete actions
 
-1. Add the release workflow, with the Rust and interface suites and a dependency audit in CI,
-   and make the first build a release draft.
-2. Register `orca://` and keep to one running copy.
-3. Capture the states the design correction lists and write its audit.
+1. Take the network records again and tag `v0.1.0`, so that the workflow leaves a release
+   draft for the owner to read and publish.
+2. Capture the states the design correction lists and write its audit.
+3. The compact player, always on top and the rest of the tray menu.

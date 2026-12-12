@@ -52,9 +52,15 @@ its license text and is listed in THIRD-PARTY-NOTICES.md.
 
 ## Dependencies
 
-Rust crates and npm packages keep their own licenses. Once the workspace exists:
+Rust crates and npm packages keep their own licenses.
 
-- `cargo deny` checks every crate against an allow list of licenses and against the advisory
-  database, in CI.
-- THIRD-PARTY-NOTICES.md is generated from the lock files for every release and ships inside the
-  installer.
+- `cargo deny` checks every crate that is built for Windows against a list of allowed licenses
+  and against the advisory database, on every push and every Monday
+  (`.github/workflows/audit.yml`). The list is in `deny.toml`: MIT, Apache-2.0, the two BSD
+  licenses, ISC, Unicode-3.0 and Zlib. Five crates under the Mozilla Public License 2.0 and one
+  under CDLA-Permissive-2.0 are allowed by name, so that another crate under either license
+  stops the check and gets read.
+- `THIRD-PARTY-NOTICES.txt` is written at release time from what is installed for the build
+  (`scripts/notices/build.mjs`, with cargo-about for the crates). The installer puts it next to
+  the program, and it is one of the files of a release. It is not kept in the repository. The
+  window has no view of it yet.

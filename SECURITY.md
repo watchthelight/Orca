@@ -57,16 +57,26 @@ made by itself were measured and turned off. The threat model has the records.
   socket at all.
 - Orca never changes router or firewall settings. The transport library's port mapper is compiled
   out.
-- `orca://` links from outside the app are not handled yet, because the scheme is not registered.
-  Inside the app the join field takes a code or a link by a fixed grammar and contacts nobody
-  until Join is pressed.
+- The join field takes a code or a link by a fixed grammar and contacts nobody until Join is
+  pressed. An `orca://` link that is opened outside Orca goes through the same grammar and is
+  only put into that field. In a Pod, Orca asks before the Pod is left. Nothing else Orca is
+  started with means anything to it.
+- One copy of Orca runs at a time. A second start hands its arguments to the first through a
+  window message and ends. Any program of the same account can send that message, and it gets
+  nothing from it that starting Orca with arguments would not give.
 
 ## Builds
 
-No build has been released. Release builds will come from GitHub Actions, from a tag, with SHA-256
-sums published next to the installer. They will be unsigned until a code-signing certificate
-exists, and the release notes will say so: Windows SmartScreen warns on first run. No token or
-repository credential is compiled into the app.
+No build has been released yet. GitHub Actions builds a release from a version tag
+(docs/RELEASING.md): an installer for one account that downloads nothing, the program by itself,
+the license notices and their SHA-256 sums. A second machine installs the build, starts it and
+uninstalls it before a release draft is made, and only the owner publishes a draft. The builds
+are unsigned until a code-signing certificate exists (#7), and the release notes say so: Windows
+SmartScreen warns on first run. No token or repository credential is compiled into the app, and
+it has no updater.
+
+The crates and the npm packages are checked against the advisory databases on every push and
+every Monday (`.github/workflows/audit.yml`, `deny.toml`).
 
 ## Threat model
 
