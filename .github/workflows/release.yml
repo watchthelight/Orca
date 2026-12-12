@@ -1,0 +1,362 @@
+# <wtl> project: orca | file: .github/workflows/release.yml | author: watchthelight </wtl>
+#
+# Builds the installer and the portable program for Windows, tries them on a second machine and,
+# for a version tag, makes a release draft with them. A draft is published by hand. The steps for
+# a person are in docs/RELEASING.md.
+#
+# Started by a tag like v0.1.0, or by hand:
+#
+#   by hand, no tag named   a trial. Everything is built and tried, nothing is released.
+#   by hand, a tag named    builds that tag with this file as it is on the branch the run was
+#                           started from. The way out when a tag's own run failed over this file.
+#
+#   build    the program, the installer and the license notices, from the lock files, without a
+#            cache; SHA-256 sums
+#   verify   on a machine that built nothing: sums, signature status, a silent install, a start,
+#            a silent uninstall
+#   draft    tags only: a provenance attestation for each file, then the release draft
+#
+# Only the draft job can write, and it runs nothing but GitHub's own actions and the gh command.
+# The builds are not signed, and the draft says so.
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing tag to build and draft a release for. Empty for a trial build."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "24.24.0"
+  ABOUT_VERSION: "0.9.3"
+  ABOUT_SHA256: "9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      files: ${{ steps.pack.outputs.files }}
+    steps:
+      - name: what is built, and whether a release follows
+        id: plan
+        env:
+          ASKED_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$ASKED_TAG" ]; then
+            tag="$ASKED_TAG"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=""
+          fi
+          if [ -n "$tag" ] && ! printf '%s\n' "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "not a version tag: $tag" >&2
+            exit 1
+          fi
+          if [ -n "$tag" ]; then
+            echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.plan.outputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: the version, and that the tag says the same
+        id: version
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          crates="$(sed -n '/^\[workspace\.package\]/,/^\[workspace\.dependencies\]/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          pages="$(node -p "require('./apps/desktop/package.json').version")"
+          if [ -z "$crates" ] || [ "$crates" != "$pages" ]; then
+            echo "Cargo.toml says '$crates' and apps/desktop/package.json says '$pages'" >&2
+            exit 1
+          fi
+          if [ -n "$TAG" ] && [ "$TAG" != "v$crates" ]; then
+            echo "the tag is $TAG and the manifests say $crates" >&2
+            exit 1
+          fi
+          if [ -n "$TAG" ] && [ ! -f "docs/releases/$TAG.md" ]; then
+            echo "docs/releases/$TAG.md is missing, and a release needs its notes" >&2
+            exit 1
+          fi
+          echo "version=$crates" >> "$GITHUB_OUTPUT"
+
+      - name: the compiler that rust-toolchain.toml names
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: pnpm, checked against its hash
+        run: bash scripts/ci/install-pnpm.sh
+
+      - name: packages and crates as the lock files name them
+        run: |
+          pnpm install --frozen-lockfile
+          cargo fetch --locked
+
+      - name: cargo-about, checked against its hash
+        run: |
+          name="cargo-about-$ABOUT_VERSION-x86_64-pc-windows-msvc"
+          # Relative paths from here on: tar reads a name with a drive letter as a host.
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/tools"
+          cd "$(cygpath -u "$RUNNER_TEMP")/tools"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT_VERSION/$name.tar.gz"
+          echo "$ABOUT_SHA256  $name.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$name.tar.gz"
+          cygpath -w "$PWD/$name" >> "$GITHUB_PATH"
+
+      - name: license notices
+        run: node scripts/notices/build.mjs
+
+      - name: program and installer
+        run: pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
+
+      - name: the installer fetches and starts no other installer
+        run: |
+          # With both of these empty, the part of the script that downloads the WebView2 setup
+          # program or calls the Edge updater is not compiled in (webview2.nsh).
+          grep -n '^!define INSTALLWEBVIEW2MODE ""' target/release/nsis/x64/installer.nsi
+          grep -n '^!define MINIMUMWEBVIEW2VERSION ""' target/release/nsis/x64/installer.nsi
+
+      - name: the files of a release, under their names
+        id: pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          setup="Orca-v$VERSION-windows-x64-setup.exe"
+          portable="Orca-v$VERSION-windows-x64-portable.exe"
+          notices="Orca-v$VERSION-THIRD-PARTY-NOTICES.txt"
+          mkdir out
+          cp "target/release/bundle/nsis/Orca_${VERSION}_x64-setup.exe" "out/$setup"
+          cp target/release/orca.exe "out/$portable"
+          cp target/notices/THIRD-PARTY-NOTICES.txt "out/$notices"
+          cd out
+          for name in "$setup" "$portable" "$notices"; do
+            printf '%s  %s\n' "$(sha256sum "$name" | cut -c1-64)" "$name"
+          done > "Orca-v$VERSION-SHA256SUMS.txt"
+          cat "Orca-v$VERSION-SHA256SUMS.txt"
+          echo "files=orca-v$VERSION-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.pack.outputs.files }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.files }}
+          path: out
+
+      - name: the sums hold
+        working-directory: out
+        run: sha256sum --check --strict "Orca-v$VERSION-SHA256SUMS.txt"
+
+      - name: signature status and version of both programs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($kind in 'setup', 'portable') {
+            $file = Get-Item "out/Orca-v$env:VERSION-windows-x64-$kind.exe"
+            $status = (Get-AuthenticodeSignature -LiteralPath $file.FullName).Status
+            $info = $file.VersionInfo
+            $line = "$($file.Name): signature status $status, product $($info.ProductName) $($info.ProductVersion), $($file.Length) bytes"
+            $line
+            "- $line" >> $env:GITHUB_STEP_SUMMARY
+            # The builds are not signed (docs/RELEASING.md). Anything but that plain state is a fault.
+            if ($status -ne 'NotSigned') { throw "expected an unsigned file, found $status" }
+            if ($info.ProductName -ne 'Orca') { throw "product name is $($info.ProductName)" }
+            if ($info.ProductVersion -ne $env:VERSION) { throw "product version is $($info.ProductVersion)" }
+          }
+
+      - name: silent install
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtime = 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          "WebView2 runtime on this machine: $((Get-ItemProperty "HKLM:\$runtime" -ErrorAction SilentlyContinue).pv)"
+          $setup = (Get-Item "out/Orca-v$env:VERSION-windows-x64-setup.exe").FullName
+          $run = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "the installer ended with code $($run.ExitCode)" }
+
+          $dir = Join-Path $env:LOCALAPPDATA 'Orca'
+          foreach ($name in 'orca.exe', 'uninstall.exe', 'THIRD-PARTY-NOTICES.txt') {
+            if (-not (Test-Path (Join-Path $dir $name))) { throw "$name is missing in $dir" }
+          }
+          $installed = (Get-FileHash (Join-Path $dir 'orca.exe') -Algorithm SHA256).Hash
+          $portable = (Get-FileHash "out/Orca-v$env:VERSION-windows-x64-portable.exe" -Algorithm SHA256).Hash
+          if ($installed -ne $portable) { throw 'the installed program is not the portable one' }
+
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "listed version is $($entry.DisplayVersion)" }
+          if ($entry.Publisher -ne 'watchthelight') { throw "listed publisher is $($entry.Publisher)" }
+          if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca') {
+            throw 'the installer wrote to the machine-wide list of programs'
+          }
+          "installed for this account only, in $dir, the same file as the portable program"
+
+      - name: the installed program starts and stays up
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:LOCALAPPDATA 'Orca\orca.exe'
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "orca.exe ended by itself, code $($app.ExitCode)" }
+          $title = (Get-Process -Id $app.Id).MainWindowTitle
+          "window title after 25 s: '$title'"
+          if ($title -ne 'Orca') { throw 'no window with the title Orca' }
+          $listening = @(Get-NetTCPConnection -State Listen -OwningProcess $app.Id -ErrorAction SilentlyContinue)
+          "listening TCP ports of orca.exe: $($listening.Count)"
+          if ($listening.Count -ne 0) { throw 'orca.exe listens on a TCP port with no Pod open' }
+
+      - name: picture of the screen
+        shell: powershell
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          $pen = [System.Drawing.Graphics]::FromImage($picture)
+          $pen.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          New-Item -ItemType Directory -Force screen | Out-Null
+          $picture.Save("$PWD\screen\installed-orca.png", [System.Drawing.Imaging.ImageFormat]::Png)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: screen-${{ needs.build.outputs.files }}
+          path: screen/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: silent uninstall
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Process orca -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $dir = Join-Path $env:LOCALAPPDATA 'Orca'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
+          Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
+          # The uninstaller hands the work to a copy of itself, so wait for the result.
+          $until = (Get-Date).AddSeconds(90)
+          while ((Test-Path $dir) -or (Test-Path $key)) {
+            if ((Get-Date) -gt $until) {
+              Get-ChildItem $dir -Force -ErrorAction SilentlyContinue | ForEach-Object { "left behind: $($_.Name)" }
+              throw 'still installed 90 s after the uninstaller was started'
+            }
+            Start-Sleep -Seconds 1
+          }
+          $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
+          "program folder and list entry are gone; data folder kept: $(Test-Path $data)"
+
+  draft:
+    needs: [build, verify]
+    if: needs.build.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.build.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.files }}
+          path: out
+
+      - name: the sums hold, and no release has this tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum --check --strict "Orca-$TAG-SHA256SUMS.txt")
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "a release for $TAG exists already. Delete the draft first, or use a new version." >&2
+            exit 1
+          fi
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: out/Orca-${{ needs.build.outputs.tag }}-SHA256SUMS.txt
+
+      - name: release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          sed '1{/<wtl>/d}' "docs/releases/$TAG.md" > "$notes"
+          {
+            echo
+            echo "## Checksums"
+            echo
+            echo "SHA-256, as in \`Orca-$TAG-SHA256SUMS.txt\`:"
+            echo
+            echo '```'
+            cat "out/Orca-$TAG-SHA256SUMS.txt"
+            echo '```'
+            echo
+            echo "Built by the release workflow from commit $(git rev-parse HEAD). This checks that a"
+            echo "download is a file that workflow built:"
+            echo
+            echo '```'
+            echo "gh attestation verify <file> --repo $GH_REPO"
+            echo '```'
+          } >> "$notes"
+          # Every 0.x version is a prerelease.
+          kind=""
+          case "$TAG" in v0.*) kind="--prerelease" ;; esac
+          gh release create "$TAG" --draft $kind --verify-tag --title "Orca $TAG" --notes-file "$notes" out/*
