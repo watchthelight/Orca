@@ -72,7 +72,9 @@ def lint_text(rel: str, text: str, prose: bool, ascii_rule: bool):
     hard, soft = [], []
     in_fence = False
     is_md = rel.endswith(".md")
-    for n, line in enumerate(text.splitlines(), 1):
+    # Split at line feeds only. str.splitlines also splits at U+0085, U+2028 and U+2029 and throws
+    # the separator away, so those three characters would never reach the ASCII rule.
+    for n, line in enumerate(text.split("\n"), 1):
         if is_md and FENCE.match(line):
             in_fence = not in_fence
             continue
@@ -100,7 +102,7 @@ def tricolons(rel: str, text: str):
     blocks = re.split(r"\n\s*\n", text)
     line_no = 1
     for block in blocks:
-        lines = block.splitlines()
+        lines = block.split("\n")
         body = " ".join(l.strip() for l in lines if l.strip() and not l.lstrip().startswith(("#", "|", "-", "*", ">", "`", "<")))
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body) if s.strip()]
         if len(sentences) >= 3 and all(len(s.split()) <= 4 for s in sentences[-3:]):
