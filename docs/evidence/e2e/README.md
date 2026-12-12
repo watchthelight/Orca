@@ -22,11 +22,13 @@ real link. The script clicks and types in Orca's own windows only. It never driv
 | Simulated players on both sides | Passed simulation | `sim.json` |
 | Simulated players, built pages under the release policy | Passed simulation | `bundle-sim.json` |
 | Spotify hosts, TIDAL joins, built pages under the release policy | Passed live | `bundle-live.json` |
+| Simulated players, built pages under the release policy, after the link work | Passed simulation | `bundle-sim-4ae3ef8.json` |
 
 A live pass here was made with the real Spotify and TIDAL programs on one machine, within the
 limits listed under "Reading these numbers" at the end. The two same-service pairings need a
 second machine or a second account and were not run. The last two rows are the same Pod on the
-built pages and have their own section below.
+built pages and have their own section below. The row after them is that Pod once more, at the
+source that the first tag is meant for ("After the link work").
 
 ## Machine and programs
 
@@ -69,10 +71,12 @@ node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal -
 | `live-tidal-host.json` | TIDAL as the host's player, Spotify as the guest's, started 12:43:35 |
 | `bundle-sim.json` | simulated players on the built pages under the release policy, started 14:12:45 |
 | `bundle-live.json` | Spotify as the host's player, TIDAL as the guest's, on the built pages under the release policy, started 14:13:42 |
+| `bundle-sim-4ae3ef8.json` | simulated players on the built pages under the release policy, after the link work, started 18:34:30 |
+| `silent-window.json` | a run that was made to fail: the guest's browser was suspended on purpose, started 18:29:27 |
 | `seek-lag-spotify.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App Spotify`, 12 seeks |
 | `seek-lag-tidal.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App TIDAL -Seeks 8 -LowMs 3000 -HighMs 12000` |
 
-The five `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
+The seven `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
 first line is this repository's file header, added afterwards, and the line ends were changed to
 line feeds. Nothing else in them was touched.
 
@@ -249,6 +253,130 @@ seek, next to 6000 ms for the host. It had read the guest's view before the host
 reached it. The pictures taken after the next step showed 0:15 in both windows. The step now
 waits until both sides show one place (commit `5cfedc6`).
 
+## After the link work
+
+The work on invitation links and on the page of a hidden window (commits `08dd146` to `001e49e`)
+came after every run above. Later on 2026-12-12 the simulated Pod was run again on the built
+pages under the release policy, with the debug program and the pages at the source of commit
+`4ae3ef8` and the socket probe around it (`../network/pod-sim.json`):
+
+```
+node scripts/e2e/two-instances.mjs --linger 20
+  --policy-reports target/e2e/csp-reports.jsonl --out target/e2e/retake-sim
+```
+
+| Measured | `bundle-sim-4ae3ef8.json` |
+| --- | --- |
+| Steps that held | 21 of 21, in 68 s, 20 of them the wait that `--linger` adds at the end |
+| Blocked by the policy during the Pod | 0 |
+| Blocks made on purpose that were reported | `style-src-attr`, `img-src` |
+| While following, host's player | -25 (-26 to -25) |
+| While following, guest's player | -26 (-26 to -25) |
+| After the host's seek, host's player | 4 (4 to 4) |
+| After the host's seek, guest's player | 4 (4 to 4) |
+| After the guest's seek, host's player | 3 (3 to 4) |
+| After the guest's seek, guest's player | 3 (2 to 3) |
+| Sync state of both sides in all three parts | locked |
+| Corrections made, host and guest | 0 and 0 |
+| Both sides in sync again after the host's seek | 3631 ms |
+| Both sides in sync again after the guest's seek | 3618 ms |
+| Both timelines when paused | 14861 ms and 14861 ms |
+| Path between the windows | direct |
+
+Four runs were made for it. Times are UTC.
+
+| Started | Outcome | File |
+| --- | --- | --- |
+| 18:02 | failed at step 3 after 723 s, because the guest's window had stopped answering | not kept |
+| 18:18 | passed, 21 steps | not kept |
+| 18:29 | failed at step 7 after 48 s, as intended: the guest's browser was stopped on purpose | `silent-window.json` |
+| 18:34 | passed, 21 steps | `bundle-sim-4ae3ef8.json` |
+
+The runs of 18:02, 18:18 and 18:34 wrote to one folder, so the files of the last one replaced
+the others. Read from the file of the 18:18 run before that: while following, the host's player
+was 30.5 ms behind and the guest's 45.5 ms, and the path was local.
+
+### A window that stopped answering
+
+The run of 18:02:42 held step 1 in 473 ms. In step 2 the host created its Pod and the script
+asked both windows for a picture. The guest's window did not answer. The script had no time
+limit on a window's answers then, and it waited 709.5 s. When the picture came the invitation
+code had run out, the host's page said "The code has expired." and offered "New code", and step
+3 failed on the missing "Copy code" button.
+
+Read while the script waited:
+
+- Both main windows were visible, not minimized and where the script had put them.
+- The host's debugging port answered, and its page called itself visible. The guest's port took
+  a connection and gave no answer within 8 s.
+- Over 5 s none of six processes used any processor time: both copies of `orca.exe`, both
+  browser processes and both GPU processes.
+- Windows counted the guest's `orca.exe` as responding. A capture of its window showed the home
+  screen, fully drawn.
+- Of the windows inside the guest's main window, the one the GPU process presents into (class
+  "Intermediate D3D Window") was 1536 by 1080 pixels. The host's was 1100 by 740, the size of
+  the page, and in a later ordinary start both were. The guest's GPU process had used 2.6 s of
+  processor time and the host's 0.4 s.
+
+At 18:14:33 the guest's browser went on by itself and gave the picture it had been asked for.
+Read afterwards:
+
+- System Informer's list of the browser process's threads, taken 18 s later, had none
+  suspended. Two threads had been started during the wait, at 18:12:42 and 18:13:43. A burst of
+  new ones began at 18:14:33.111, six of them in `oneauth.dll`, the sign-in library in the
+  runtime's folder.
+- In the guest's profile folder several databases that a browser opens shortly after its start
+  carry the time 18:14:33. One file that the host's profile wrote at 18:07:42, five minutes
+  after the start, was written in the guest's at 18:14:33.
+- Windows' System log has no entry between 18:00 and 18:16, so no reset of the display driver.
+  The Application log has no hang report, and the profile's folder for crash reports is empty.
+- Windows' log of its Microsoft account service has a token request to Microsoft's account
+  server at 18:02:45, three seconds after the two windows started, with the answer at 18:02:46.
+  The service stopped itself at 18:05:46, three minutes after that answer, and started again at
+  18:14:33 with the next request.
+
+So the guest's browser stood still from a few seconds after its start, and it moved again in
+the second in which the account service next started. The runtime asks that service for a token
+when it starts (`../network/README.md`, "What the runtime does by itself"), and here two
+browsers started in the same second. That the guest's browser was waiting for an answer on that
+path fits the times. It was not seen: nobody read what the browser's main thread was waiting
+for, and which program made the request of 18:14:33 is not known. A `tasklist`, a PowerShell
+read of the screens and of the browser's version, and the thread list were all started by the
+session in that second, and none of them is known to reach that service. The owner was not at
+the machine.
+
+Nothing in Orca's own code explains it: in an ordinary start the shell tells the webview
+nothing about visibility (those calls run on a change only), the guest's `orca.exe` went on
+answering, and the socket probe does not open or stop the processes it watches. That is
+reading, not measurement.
+
+It did not happen again in eleven further starts of the pair: two whole runs, the run that was
+stopped on purpose, six starts of 28 s each, and two starts for measurements of the windows. Two
+of them, by their times, needed a token request of their own, as the stalled one did.
+
+### What the script does about it
+
+`send` in `scripts/e2e/two-instances.mjs` now gives a window 30 s for an answer. After that the
+step fails with the side and the request in its message. The script then prints one line for
+each process of that window, with its kind, its processor time and the states of its threads
+(`scripts/probes/process-threads.ps1`), puts the lines into `result.json` under `silent`, and
+ends everything the windows started.
+
+The run of 18:29 tried that. In the middle of step 7 the guest's browser process was suspended
+from outside, with `NtSuspendProcess` from a script that is not kept. The run failed about 30 s
+later with "guest: the window did not answer Runtime.evaluate within 30 s" and listed the
+browser with "64 Suspended" threads, next to six processes whose threads waited as usual
+(`silent-window.json`).
+
+A suspended browser also looked different from the stalled one. A capture of its window came
+back blank in one try, with 2 colors in a sample, and did not come back within two minutes in
+another, where the stalled window's capture showed the page. So the stall was probably not a
+process stopped from outside. That rests on one try each.
+
+If a window stops answering again, the thread states are in the script's output. The next thing
+to read is what the browser's main thread waits for, before anything else is started on the
+machine.
+
 ## Runs whose files were not kept
 
 Each run writes over the result of the one before. Four earlier live runs of the same day, all
@@ -285,8 +413,9 @@ The two live runs recorded above came after that change.
 - After a seek the Spotify side was between 49 ms behind and 47 ms ahead. Spotify takes 114 to
   240 ms to act on a seek and Orca aims 180 ms ahead, so one seek can land about 65 ms to either
   side.
-- The simulated player sat 26 ms behind while following in `sim.json` and 43 to 44 ms behind
-  in `bundle-sim.json`. The cause has not been looked into.
+- The simulated player sat 26 ms behind while following in `sim.json`, 43 to 44 ms behind in
+  `bundle-sim.json` and 25 to 26 ms behind in `bundle-sim-4ae3ef8.json`. The cause has not been
+  looked into.
 - The transport's round trip for the path is about ten times the round trip of the clock
   exchange on the same link. The two are measured by different parts of the program, and the gap
   between them has not been looked into either.
