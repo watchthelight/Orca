@@ -1,0 +1,97 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/pod/Artwork.svelte | author: watchthelight </wtl> -->
+<!-- The cover of the track that plays, filling whatever holds it. The holder is positioned
+     and clips. A new cover fades in over the one before, so a change of track never passes
+     through an empty frame, and where a track has no cover nothing is drawn at all. -->
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { prepare, type ArtSource } from "../lib/art";
+  import type { PodView } from "../lib/pod";
+
+  let { view, art }: { view: PodView; art: ArtSource } = $props();
+
+  /** How long the cover of the track before may stay while the next one is fetched. */
+  const LINGER_MS = 600;
+
+  interface Picture {
+    key: string;
+    url: string;
+  }
+
+  let picture = $state<Picture | null>(null);
+  /** The cover before, kept under the new one for the length of the fade. */
+  let under = $state<Picture | null>(null);
+
+  const id = $derived(view.queue.current?.id ?? null);
+
+  $effect(() => {
+    const key = id;
+    const source = art;
+    const current = untrack(() => view.queue.current);
+    if (key === null || current === null) {
+      picture = null;
+      under = null;
+      return;
+    }
+    let stale = false;
+    const linger = setTimeout(() => {
+      if (!stale && untrack(() => picture)?.key !== key) picture = null;
+    }, LINGER_MS);
+    void source.current(current).then(async (url) => {
+      if (stale) return;
+      const ready = url === null ? null : await prepare(url);
+      if (stale) return;
+      if (url === null || ready === null) {
+        picture = null;
+        under = null;
+        return;
+      }
+      under = untrack(() => picture);
+      picture = { key, url };
+    });
+    return () => {
+      stale = true;
+      clearTimeout(linger);
+    };
+  });
+</script>
+
+{#if under !== null}
+  <img class="artwork" src={under.url} alt="" draggable="false" />
+{/if}
+{#if picture !== null}
+  {#key picture.key}
+    <img
+      class="artwork artwork--in"
+      src={picture.url}
+      alt=""
+      draggable="false"
+      onanimationend={() => (under = null)}
+    />
+  {/key}
+{/if}
+
+<style>
+  .artwork {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .artwork--in {
+    animation: artwork-in var(--t-art) linear;
+  }
+
+  @keyframes artwork-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .artwork--in {
+      animation: none;
+    }
+  }
+</style>
