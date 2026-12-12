@@ -7,9 +7,11 @@ Reads   docs/design/identity/orca-corrected.png  360 by 360 pixels: dark parts, 
                                                  nothing where the ground shows
 Writes  apps/desktop/src/assets/mark.svg         the outline, drawn by the interface in one color
         apps/desktop/src-tauri/icons/icon.ico    the orca on the Sunrise light, 16 to 256 pixels
+        docs/media/icon.png                      the icon at 256 pixels, for the README
+        docs/media/icon-sizes.png                every size on a light and on a dark ground
 
-With a preview folder it also writes every icon size as a picture, one sheet that shows them on
-a light and on a dark ground, and a picture of which parts were read as white.
+With a preview folder it also writes every icon size as a picture, the icon at 1024 pixels, and a
+picture of which parts were read as white.
 
 The owner supplied the orca as a black shape (orca-supplied.webp, kept beside the picture read
 here). Its white parts were then drawn in by hand on his side, the recesses in the outline
@@ -19,7 +21,7 @@ The picture is small, so its outline is traced at eight times its size and curve
 through the result. The icon is drawn from those curves at each size on its own, not scaled down
 from one picture, so the small sizes can give the orca more of the tile.
 
-Needs numpy, opencv-python and Pillow. Nothing in the build runs this: its two outputs are
+Needs numpy, opencv-python and Pillow. Nothing in the build runs this: its outputs are
 committed, and the script is here so that they can be made again.
 """
 
@@ -39,6 +41,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs/design/identity/orca-corrected.png"
 MARK = ROOT / "apps/desktop/src/assets/mark.svg"
 ICON = ROOT / "apps/desktop/src-tauri/icons/icon.ico"
+MEDIA = ROOT / "docs/media"
 
 # The outline is traced at this many times the picture's size.
 UP = 8
@@ -375,7 +378,7 @@ def write_icon(pictures: list[Image.Image]) -> None:
     ICON.write_bytes(directory + b"".join(data for _, data in layers))
 
 
-def sheet(pictures: list[Image.Image], folder: Path) -> None:
+def sheet(pictures: list[Image.Image], target: Path) -> None:
     """Every size on a light and on a dark ground, each at its own size."""
     gap = 24
     width = sum(picture.width for picture in pictures) + gap * (len(pictures) + 1)
@@ -387,7 +390,7 @@ def sheet(pictures: list[Image.Image], folder: Path) -> None:
         for picture in pictures:
             page.paste(picture, (x, base + 256 - picture.height), picture)
             x += picture.width + gap
-    page.save(folder / "icon-sheet.png")
+    page.save(target, optimize=True)
 
 
 def main() -> None:
@@ -407,6 +410,9 @@ def main() -> None:
 
     pictures = [icon(size, body, patches, weight) for size in SIZES]
     write_icon(pictures)
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    pictures[-1].save(MEDIA / "icon.png", optimize=True)
+    sheet(pictures, MEDIA / "icon-sizes.png")
     print(f"mark {width} by {height}, {sum(len(pieces) for _, pieces in body)} curves in {len(body)} outlines")
     print(f"white parts: {len(patches)} outlines")
     print(f"icon sizes {SIZES}, {ICON.stat().st_size} bytes")
@@ -416,7 +422,6 @@ def main() -> None:
         folder.mkdir(parents=True, exist_ok=True)
         for picture in pictures:
             picture.save(folder / f"icon-{picture.width}.png")
-        sheet(pictures, folder)
         icon(1024, body, patches, weight).save(folder / "icon-1024.png")
         check = np.full((*body_mask.shape, 3), 255, np.uint8)
         check[patch_mask] = (255, 120, 90)
