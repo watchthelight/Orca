@@ -1,0 +1,36 @@
+# <wtl> project: orca | file: .github/workflows/ci.yml | author: watchthelight </wtl>
+# The lint gate on every push and pull request: file headers, prose and plain-ASCII rules, secret
+# scan. Rust and frontend jobs are added in the commits that create the workspace and the app, so
+# this file never claims a check that does not run.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: headers, prose lint, secret scan
+        run: |
+          python -I scripts/check_headers.py
+          python -I scripts/slop_lint.py
+          python -I scripts/scan.py
+      - name: scripts compile
+        run: python -m compileall -q scripts
