@@ -1,0 +1,681 @@
+// <wtl> project: orca | file: crates/session/src/guest.rs | author: watchthelight </wtl>
+//! The guest's side of a Pod: a copy of the host's state, kept current from the host's events.
+//!
+//! Like the host's side it does no input or output. The engine hands it what arrived and what
+//! time it is, and gets back what to send. The guest decides nothing about the Pod. It asks, with
+//! intents, and shows what the host answered.
+//!
+//! Times passed in are the guest's own monotonic clock in microseconds. Host time appears only
+//! inside the copied state, and [`GuestSession::host_time`] converts.
+
+use std::collections::VecDeque;
+
+use orca_protocol::{
+    Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
+    Intent, MINOR, OpId, Outcome, Participant, ParticipantId, PeerStatus, PerPeer, Permissions,
+    PodId, Presence, Profile, Proof, Readiness, Ready, RefuseReason, RejectReason, RepeatMode,
+    Snapshot, Timeline, Validate,
+    clock::{ClockPacket, PING_LEN},
+    close,
+};
+use orca_queue::Queue;
+use orca_sync::{Clock, ClockConfig, ClockEstimate, ClockStats};
+
+/// How long the host may take to answer `hello`, in milliseconds.
+pub const HELLO_MS: u32 = 10_000;
+
+/// Added to the time the host said it would take to decide, in milliseconds.
+pub const PENDING_SLACK_MS: u32 = 5_000;
+
+/// Intents that may wait for their answer at once. One more is answered here, without the host.
+pub const MAX_PENDING: usize = 64;
+
+/// What a guest joins with.
+#[derive(Clone, Debug)]
+pub struct GuestConfig {
+    /// Name and version of this build, for the host's inspector.
+    pub app: String,
+    /// The guest's own profile.
+    pub profile: Profile,
+    /// How the clock estimator is run.
+    pub clock: ClockConfig,
+}
+
+/// How the Pod ended for this guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// The host did not let the guest in.
+    Refused(RefuseReason),
+    /// The host ended the Pod, or took the guest out of it.
+    Ended(EndReason),
+    /// The guest left.
+    Left,
+    /// The link dropped and the host did not come back in time.
+    HostLost,
+    /// The host did not answer in time.
+    Unanswered,
+    /// The host sent something that breaks the protocol.
+    Violation,
+}
+
+/// Something the engine has to do for the session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GuestOutput {
+    /// Send this to the host.
+    Send(GuestMessage),
+    /// Send this clock packet as a datagram.
+    Datagram([u8; PING_LEN]),
+    /// Close the connection with this code, after what was sent before it.
+    Close(u32),
+    /// The link is gone. Connect to the host again, then call [`GuestSession::connected`].
+    Redial,
+    /// An intent got its answer.
+    Answered {
+        /// The intent.
+        op: OpId,
+        /// What became of it.
+        outcome: Outcome,
+        /// Why it was rejected.
+        reason: Option<RejectReason>,
+    },
+    /// The Pod is over for this guest. Nothing more will come.
+    Over(Finish),
+}
+
+/// Where the guest stands with the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// No connection was made yet.
+    New,
+    /// `hello` is sent and not answered.
+    Greeting,
+    /// The host is being asked whether to let the guest in.
+    Waiting,
+    /// In the Pod.
+    Joined,
+    /// The link dropped. The seat is kept for a while.
+    Away,
+    /// Over.
+    Over(Finish),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    New,
+    Greeting {
+        until: u64,
+    },
+    Waiting {
+        until: u64,
+    },
+    /// `welcome` came, the snapshot has not.
+    Syncing {
+        until: u64,
+    },
+    Joined,
+    Away,
+    Over(Finish),
+}
+
+/// What `welcome` said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    /// The Pod's id.
+    pub pod: PodId,
+    /// The minor protocol version both sides speak.
+    pub minor: u16,
+    /// The host's wall clock at host time zero, in milliseconds since 1970.
+    pub created_unix_ms: u64,
+    /// How long the host keeps the seat of a dropped guest, in milliseconds.
+    pub grace_ms: u32,
+}
+
+/// The guest's copy of the Pod.
+#[derive(Clone, Debug)]
+struct Replica {
+    seq: u64,
+    queue: Queue,
+    timeline: Timeline,
+    readiness: PerPeer<Readiness>,
+    host: Participant,
+    me: Participant,
+    permissions: Permissions,
+}
+
+/// The guest's session.
+#[derive(Clone, Debug)]
+pub struct GuestSession {
+    app: String,
+    profile: Profile,
+    phase: Phase,
+    seat: Option<Seat>,
+    replica: Option<Replica>,
+    /// A snapshot was asked for. Events are not applied until it is here.
+    resyncing: bool,
+    /// The connection in use came after a drop: when its snapshot is here, intents without an
+    /// answer go out again.
+    returning: bool,
+    /// When the host gives up the seat of this guest.
+    away_until: Option<u64>,
+    pending: VecDeque<Intent>,
+    last_ready: Option<Ready>,
+    clock: Clock,
+    next_ping: u64,
+    host_status: Option<PeerStatus>,
+    resyncs: u64,
+    unknown: u64,
+}
+
+impl GuestSession {
+    /// A guest that has not connected yet.
+    pub fn new(config: GuestConfig) -> Self {
+        Self {
+            app: config.app,
+            profile: config.profile,
+            phase: Phase::New,
+            seat: None,
+            replica: None,
+            resyncing: false,
+            returning: false,
+            away_until: None,
+            pending: VecDeque::new(),
+            last_ready: None,
+            clock: Clock::new(config.clock),
+            next_ping: 0,
+            host_status: None,
+            resyncs: 0,
+            unknown: 0,
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the interface and the engine read
+    // -----------------------------------------------------------------------------------------
+
+    /// Where the guest stands.
+    pub const fn stage(&self) -> Stage {
+        match self.phase {
+            Phase::New => Stage::New,
+            Phase::Greeting { .. } | Phase::Syncing { .. } => Stage::Greeting,
+            Phase::Waiting { .. } => Stage::Waiting,
+            Phase::Joined => Stage::Joined,
+            Phase::Away => Stage::Away,
+            Phase::Over(finish) => Stage::Over(finish),
+        }
+    }
+
+    /// How the Pod ended, once it has.
+    pub const fn over(&self) -> Option<Finish> {
+        match self.phase {
+            Phase::Over(finish) => Some(finish),
+            _ => None,
+        }
+    }
+
+    /// What `welcome` said, once it came.
+    pub const fn seat(&self) -> Option<&Seat> {
+        self.seat.as_ref()
+    }
+
+    /// The queue as the host last described it.
+    pub fn queue(&self) -> Option<&Queue> {
+        self.replica.as_ref().map(|replica| &replica.queue)
+    }
+
+    /// The queue as it will be if the host accepts every intent that is still waiting. This is
+    /// what the interface shows, so that a row stays where it was dropped.
+    pub fn view(&self, now: u64) -> Option<Queue> {
+        let replica = self.replica.as_ref()?;
+        let mut queue = replica.queue.clone();
+        let added = self.seat.as_ref().map_or(0, |seat| seat.created_unix_ms)
+            + self.host_time(now).unwrap_or(0) / 1000;
+        for intent in &self.pending {
+            // A step that does not fit is left out. The host's answer will say what happened.
+            let _ = match &intent.action {
+                Action::Add { items, place } => {
+                    queue.add(items.clone(), place, ParticipantId::Guest, added)
+                }
+                Action::Move { item, place } => queue.move_item(*item, place),
+                Action::Remove { item } => queue.remove(*item),
+                Action::Clear => queue.clear(intent.base_rev),
+                Action::Repeat { mode } => queue.set_repeat(*mode),
+                _ => continue,
+            };
+        }
+        Some(queue)
+    }
+
+    /// The timeline as the host last described it.
+    pub fn timeline(&self) -> Option<Timeline> {
+        self.replica.as_ref().map(|replica| replica.timeline)
+    }
+
+    /// Who holds the current item.
+    pub fn readiness(&self) -> Option<PerPeer<Readiness>> {
+        self.replica.as_ref().map(|replica| replica.readiness)
+    }
+
+    /// The host's seat.
+    pub fn host(&self) -> Option<&Participant> {
+        self.replica.as_ref().map(|replica| &replica.host)
+    }
+
+    /// This guest's seat as the host describes it.
+    pub fn me(&self) -> Option<&Participant> {
+        self.replica.as_ref().map(|replica| &replica.me)
+    }
+
+    /// What the guest may do.
+    pub fn permissions(&self) -> Option<Permissions> {
+        self.replica.as_ref().map(|replica| replica.permissions)
+    }
+
+    /// The repeat mode.
+    pub fn repeat(&self) -> RepeatMode {
+        self.queue().map_or(RepeatMode::Off, Queue::repeat)
+    }
+
+    /// The number of the last event that was applied.
+    pub fn seq(&self) -> u64 {
+        self.replica.as_ref().map_or(0, |replica| replica.seq)
+    }
+
+    /// The host's last report about its own side.
+    pub const fn host_status(&self) -> Option<&PeerStatus> {
+        self.host_status.as_ref()
+    }
+
+    /// Intents that have no answer yet.
+    pub fn waiting_intents(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// How often the copy had to be fetched again because it no longer matched.
+    pub const fn resyncs(&self) -> u64 {
+        self.resyncs
+    }
+
+    /// Messages of a kind this build does not know, counted for the inspector.
+    pub const fn unknown_messages(&self) -> u64 {
+        self.unknown
+    }
+
+    /// When the host gives up this guest's seat, while the link is down.
+    pub const fn away_until(&self) -> Option<u64> {
+        self.away_until
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The clock
+    // -----------------------------------------------------------------------------------------
+
+    /// The estimate of the host's clock.
+    pub fn clock_estimate(&self, now: u64) -> Option<ClockEstimate> {
+        self.clock.estimate(now)
+    }
+
+    /// Counters of the clock exchange.
+    pub fn clock_stats(&self) -> ClockStats {
+        self.clock.stats()
+    }
+
+    /// The host time that belongs to a time on the guest's clock.
+    pub fn host_time(&self, local: u64) -> Option<HostMicros> {
+        self.clock.host_time(local)
+    }
+
+    /// Host time minus guest time, and whether the estimate can be relied on.
+    pub fn clock_offset(&self, now: u64) -> Option<(i64, bool)> {
+        self.clock.estimate(now).map(|estimate| (estimate.offset_us, !estimate.stale))
+    }
+
+    /// Change how the clock estimator is run.
+    pub fn set_clock_config(&mut self, config: ClockConfig) {
+        self.clock.set_config(config);
+    }
+
+    /// Forget what was measured about the host's clock and measure again.
+    pub fn reset_clock(&mut self, now: u64) {
+        self.clock.reset();
+        self.next_ping = now;
+    }
+
+    /// A datagram from the host.
+    pub fn datagram(&mut self, now: u64, bytes: &[u8]) {
+        match ClockPacket::decode(bytes) {
+            Ok(ClockPacket::Pong(pong)) => {
+                // A rejected answer is counted by the estimator.
+                let _ = self.clock.pong(&pong, now);
+            }
+            Ok(ClockPacket::Ping(_)) | Err(_) => self.unknown += 1,
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The link
+    // -----------------------------------------------------------------------------------------
+
+    /// A connection to the host is open. `proof` is what the transport made from the
+    /// invitation. Without one the guest asks for the seat it had.
+    pub fn connected(&mut self, now: u64, proof: Option<Proof>) -> Vec<GuestOutput> {
+        if matches!(self.phase, Phase::Over(_)) {
+            return Vec::new();
+        }
+        let admit = match proof {
+            Some(proof) if self.seat.is_none() => Admit::Invitation { proof },
+            _ => Admit::Seat,
+        };
+        self.returning = self.seat.is_some();
+        self.resyncing = false;
+        self.phase = Phase::Greeting { until: now.saturating_add(micros(HELLO_MS)) };
+        vec![GuestOutput::Send(GuestMessage::Hello(Hello {
+            minor: MINOR,
+            app: self.app.clone(),
+            profile: self.profile.clone(),
+            admit,
+        }))]
+    }
+
+    /// The connection dropped.
+    pub fn link_lost(&mut self, now: u64) -> Vec<GuestOutput> {
+        match self.phase {
+            Phase::Over(_) | Phase::New | Phase::Away => Vec::new(),
+            _ => match &self.seat {
+                None => self.finish(Finish::HostLost),
+                Some(seat) => {
+                    let until = now.saturating_add(micros(seat.grace_ms));
+                    self.away_until.get_or_insert(until);
+                    self.phase = Phase::Away;
+                    if let Some(replica) = &mut self.replica {
+                        replica.me.presence = Presence::Reconnecting;
+                    }
+                    vec![GuestOutput::Redial]
+                }
+            },
+        }
+    }
+
+    /// A message from the host, already decoded and validated.
+    pub fn receive(&mut self, now: u64, message: HostMessage) -> Vec<GuestOutput> {
+        match (self.phase, message) {
+            (Phase::Over(_) | Phase::New | Phase::Away, _) => Vec::new(),
+            (_, HostMessage::Unknown) => {
+                self.unknown += 1;
+                Vec::new()
+            }
+            (_, HostMessage::Ended(ended)) => self.finish(Finish::Ended(ended.reason)),
+            (Phase::Greeting { .. } | Phase::Waiting { .. }, HostMessage::Refused(refused)) => {
+                self.finish(Finish::Refused(refused.reason))
+            }
+            (Phase::Greeting { .. }, HostMessage::Pending(pending)) => {
+                let wait = micros(pending.wait_ms.saturating_add(PENDING_SLACK_MS));
+                self.phase = Phase::Waiting { until: now.saturating_add(wait) };
+                Vec::new()
+            }
+            (Phase::Greeting { .. } | Phase::Waiting { .. }, HostMessage::Welcome(welcome)) => {
+                if welcome.you != ParticipantId::Guest || welcome.minor > MINOR {
+                    return self.violation();
+                }
+                if self.seat.as_ref().is_some_and(|seat| seat.pod != welcome.pod) {
+                    return self.violation();
+                }
+                self.seat = Some(Seat {
+                    pod: welcome.pod,
+                    minor: welcome.minor,
+                    created_unix_ms: welcome.created_unix_ms,
+                    grace_ms: welcome.grace_ms,
+                });
+                self.phase = Phase::Syncing { until: now.saturating_add(micros(HELLO_MS)) };
+                Vec::new()
+            }
+            (Phase::Syncing { .. } | Phase::Joined, HostMessage::Snapshot(snapshot)) => {
+                self.snapshot(now, &snapshot)
+            }
+            (Phase::Joined, HostMessage::Event(envelope)) => self.event(&envelope),
+            (Phase::Joined, HostMessage::Ack(ack)) => {
+                let Some(at) = self.pending.iter().position(|intent| intent.op == ack.op) else {
+                    return Vec::new();
+                };
+                self.pending.remove(at);
+                vec![GuestOutput::Answered { op: ack.op, outcome: ack.outcome, reason: ack.reason }]
+            }
+            (Phase::Joined, HostMessage::Status(status)) => {
+                self.host_status = Some(status);
+                Vec::new()
+            }
+            // Anything else is out of order: an answer to `hello` that was not asked for, or
+            // Pod state ahead of `welcome`.
+            _ => self.violation(),
+        }
+    }
+
+    fn snapshot(&mut self, now: u64, snapshot: &Snapshot) -> Vec<GuestOutput> {
+        let Some(queue) = Queue::from_snapshot(&snapshot.queue) else {
+            return self.violation();
+        };
+        let find = |id| snapshot.participants.iter().find(|participant| participant.id == id);
+        let (Some(host), Some(me)) = (find(ParticipantId::Host), find(ParticipantId::Guest)) else {
+            return self.violation();
+        };
+        self.replica = Some(Replica {
+            seq: snapshot.seq,
+            queue,
+            timeline: snapshot.timeline,
+            readiness: snapshot.readiness,
+            host: host.clone(),
+            me: me.clone(),
+            permissions: snapshot.permissions,
+        });
+        self.resyncing = false;
+        self.away_until = None;
+        if self.phase != Phase::Joined {
+            self.phase = Phase::Joined;
+            self.next_ping = now;
+        }
+        let mut out = Vec::new();
+        if std::mem::take(&mut self.returning) {
+            // The host forgot nothing it answered, so an intent it already has changes nothing
+            // the second time.
+            out.extend(
+                self.pending.iter().cloned().map(GuestMessage::Intent).map(GuestOutput::Send),
+            );
+            let generation = snapshot.timeline.generation;
+            if let Some(ready) = self.last_ready.filter(|ready| ready.generation == generation) {
+                out.push(GuestOutput::Send(GuestMessage::Ready(ready)));
+            }
+        }
+        out
+    }
+
+    fn event(&mut self, envelope: &EventEnvelope) -> Vec<GuestOutput> {
+        let Some(replica) = &mut self.replica else {
+            return Vec::new();
+        };
+        if self.resyncing || envelope.seq <= replica.seq {
+            return Vec::new();
+        }
+        let fits = envelope.seq == replica.seq + 1
+            && replica.queue.apply(&envelope.ev).is_ok()
+            && replica.queue.rev() == envelope.rev
+            && replica.queue.check() == envelope.check;
+        if !fits {
+            return self.resync();
+        }
+        replica.seq = envelope.seq;
+        match &envelope.ev {
+            Event::Transition { timeline, .. } => {
+                replica.timeline = *timeline;
+                replica.readiness = PerPeer::both(Readiness::Waiting);
+            }
+            Event::Timeline { timeline, .. } => {
+                let same = timeline.generation == replica.timeline.generation
+                    && timeline.item == replica.timeline.item;
+                if !same {
+                    return self.resync();
+                }
+                replica.timeline = *timeline;
+            }
+            Event::Readiness { generation, who, state, .. } => {
+                if *generation == replica.timeline.generation {
+                    *replica.readiness.get_mut(*who) = *state;
+                }
+            }
+            Event::Participant { participant, .. } => match participant.id {
+                ParticipantId::Host => replica.host = participant.clone(),
+                ParticipantId::Guest => replica.me = participant.clone(),
+            },
+            Event::Permissions { permissions } => replica.permissions = *permissions,
+            // The queue took these in `apply`, or this build does not know them.
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Ask the host for the whole state again.
+    pub fn resync(&mut self) -> Vec<GuestOutput> {
+        if self.phase != Phase::Joined || self.resyncing {
+            return Vec::new();
+        }
+        self.resyncing = true;
+        self.resyncs += 1;
+        vec![GuestOutput::Send(GuestMessage::Resync)]
+    }
+
+    fn violation(&mut self) -> Vec<GuestOutput> {
+        let mut out = vec![GuestOutput::Close(close::VIOLATION)];
+        out.extend(self.finish(Finish::Violation));
+        out
+    }
+
+    fn finish(&mut self, finish: Finish) -> Vec<GuestOutput> {
+        self.phase = Phase::Over(finish);
+        self.away_until = None;
+        let unanswered = self.pending.drain(..).map(|intent| GuestOutput::Answered {
+            op: intent.op,
+            outcome: Outcome::Rejected,
+            reason: Some(RejectReason::Other),
+        });
+        let mut out: Vec<GuestOutput> = unanswered.collect();
+        out.push(GuestOutput::Over(finish));
+        out
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What this side does
+    // -----------------------------------------------------------------------------------------
+
+    /// Ask the host for something. `op` is a new id the caller made. The answer comes back as
+    /// [`GuestOutput::Answered`] with the same id.
+    pub fn intend(&mut self, op: OpId, action: Action) -> Vec<GuestOutput> {
+        let rejected = |reason| {
+            vec![GuestOutput::Answered { op, outcome: Outcome::Rejected, reason: Some(reason) }]
+        };
+        let (Phase::Joined, Some(replica)) = (self.phase, &self.replica) else {
+            return rejected(RejectReason::Other);
+        };
+        if action.validate().is_err() || matches!(action, Action::Unknown) {
+            return rejected(RejectReason::Invalid);
+        }
+        if self.pending.len() >= MAX_PENDING {
+            return rejected(RejectReason::TooFast);
+        }
+        let intent = Intent {
+            op,
+            base_rev: replica.queue.rev(),
+            generation: replica.timeline.generation,
+            action,
+        };
+        self.pending.push_back(intent.clone());
+        vec![GuestOutput::Send(GuestMessage::Intent(intent))]
+    }
+
+    /// The guest's player holds the item of a generation, or could not load it.
+    pub fn ready(&mut self, ready: Ready) -> Vec<GuestOutput> {
+        self.last_ready = Some(ready);
+        if self.phase == Phase::Joined {
+            vec![GuestOutput::Send(GuestMessage::Ready(ready))]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The guest's report about its own side, for the host's inspector.
+    pub fn report(&self, status: PeerStatus) -> Vec<GuestOutput> {
+        if self.phase == Phase::Joined {
+            vec![GuestOutput::Send(GuestMessage::Status(status))]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Leave the Pod.
+    pub fn leave(&mut self) -> Vec<GuestOutput> {
+        let mut out = Vec::new();
+        match self.phase {
+            Phase::Over(_) => return out,
+            Phase::Joined | Phase::Syncing { .. } => {
+                out.push(GuestOutput::Send(GuestMessage::Leave));
+                out.push(GuestOutput::Close(close::NORMAL));
+            }
+            Phase::Greeting { .. } | Phase::Waiting { .. } => {
+                out.push(GuestOutput::Close(close::NORMAL));
+            }
+            Phase::New | Phase::Away => {}
+        }
+        out.extend(self.finish(Finish::Left));
+        out
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Time
+    // -----------------------------------------------------------------------------------------
+
+    /// The next time on the guest's clock at which [`GuestSession::tick`] has something to do.
+    pub fn deadline(&self) -> Option<u64> {
+        let phase = match self.phase {
+            Phase::Greeting { until } | Phase::Waiting { until } | Phase::Syncing { until } => {
+                Some(until)
+            }
+            Phase::Joined => Some(self.next_ping),
+            Phase::New | Phase::Away | Phase::Over(_) => None,
+        };
+        [phase, self.away_until].into_iter().flatten().min()
+    }
+
+    /// Time has passed.
+    pub fn tick(&mut self, now: u64) -> Vec<GuestOutput> {
+        if self.away_until.is_some_and(|until| now >= until) {
+            let mut out = Vec::new();
+            if !matches!(self.phase, Phase::Away) {
+                out.push(GuestOutput::Close(close::NORMAL));
+            }
+            out.extend(self.finish(Finish::HostLost));
+            return out;
+        }
+        match self.phase {
+            Phase::Greeting { until } | Phase::Waiting { until } | Phase::Syncing { until }
+                if now >= until =>
+            {
+                let mut out = vec![GuestOutput::Close(close::NORMAL)];
+                if self.away_until.is_some() {
+                    // A way back that got no answer. The seat is still kept: try again.
+                    self.phase = Phase::Away;
+                    out.push(GuestOutput::Redial);
+                } else {
+                    out.extend(self.finish(Finish::Unanswered));
+                }
+                out
+            }
+            Phase::Joined if now >= self.next_ping => {
+                let ping = self.clock.ping(now);
+                self.next_ping = now.saturating_add(micros(self.clock.pace_ms()));
+                vec![GuestOutput::Datagram(ping.encode())]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn micros(ms: u32) -> u64 {
+    u64::from(ms) * 1000
+}
