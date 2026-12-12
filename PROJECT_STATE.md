@@ -115,8 +115,10 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | A notice when the window hides to the tray | not built | |
 | Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
 | The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
-| Text at 150 percent (#17), corner primitive (#18), second layout (#19) | not done | |
-| The design correction's audit, its second composition and the documents under docs/design | not done | |
+| Corner primitive (#18) | in use for every rounded part. The runtime was asked and draws superellipse corners. The comparison against a reference drawing and the click test are not done | docs/design/geometry.md |
+| Text at 150 percent against Chrome (#17) | not done. The interface was looked at on a display at 150 percent, with the fonts Windows ships | docs/design/visual-audit.md |
+| The design correction's audit and the documents under docs/design | done for 33 states at 1100 by 740, five at the least size, one wide window and a display at 150 percent. Six problems written down, two fixed: pale text over the light parts of a cover (measured before and after), and the cover's shapes showing in a large window. Not looked at: 125 and 200 percent, a window maximized by Windows, buffering, quick skipping, two people changing the queue at once | docs/design/visual-audit.md, docs/design/captures, scripts/probes/backdrop-contrast.py |
+| A second composition for the Pod screen (#19) | not built. The owner named his preferred layout after asking for the comparison, and the Pod screen follows it | docs/design/visual-audit.md ("A second composition") |
 
 ### G3 and G4, engine and app (in part)
 
@@ -155,8 +157,9 @@ and comes back, and the question before quitting.
 
 ## Pending work
 
-1. The design correction on the real window: captures of the remaining states and sizes, the
-   written audit, a second composition for the Pod screen, and the documents it asks for.
+1. The design correction on the real window: the audit's open problems, the states it did not
+   reach, and the comparison of two compositions if the owner still wants it
+   (docs/design/visual-audit.md).
 2. A notice when the window hides to the tray.
 3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
@@ -425,5 +428,7 @@ and interface suites run in the pre-commit hook on the development machine and a
 
 ## Next concrete actions
 
-1. Capture the states the design correction lists and write its audit.
-2. A notice when the window hides to the tray.
+1. A notice when the window hides to the tray.
+2. The audit's open problems: the gray room a pale cover gives, the small cover at the least
+   size, the title bar and the content in a wide window (docs/design/visual-audit.md).
+3. The states the audit did not reach, and the owner's mockups into `docs/design/mockups`.

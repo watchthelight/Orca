@@ -19,6 +19,19 @@ Protocol-breaking changes are called out under their own heading.
   its place and size.
 - `scripts/probes/window-state.ps1` reads how Orca's window stands as Windows holds it, and the
   end-to-end script takes one step in the compact player.
+- The design documents under `docs/design`: the visual direction, the two environments and the
+  rule between them, the corners, and an audit of the interface from captures of a real window.
+- `scripts/probes/backdrop-contrast.py` measures the contrast of the pale text against the
+  cover behind the queue.
+
+### Changed
+
+- The cover behind the Pod screen is darkened by its lightest parts and no longer by its mean,
+  so the text stays readable where a cover has a sun or lamps in it. Measured on six drawn
+  covers, the main text went from as low as 2.7 to 1 to at least 5.4 to 1
+  (docs/design/visual-audit.md).
+- The blur of that cover grows with the window, so a cover's shapes do not show behind the
+  queue in a large window.
 
 ## 0.1.0
 
