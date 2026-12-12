@@ -1,0 +1,250 @@
+{
+  "status": "passed",
+  "players": "live",
+  "host": "spotify",
+  "guest": "tidal",
+  "started": "2026-12-12T14:13:42.957Z",
+  "steps": [
+    {
+      "step": "both windows open on the start screen",
+      "ms": 500
+    },
+    {
+      "step": "host creates a Pod",
+      "ms": 6635,
+      "role": "host",
+      "player": "spotify",
+      "has_link": true
+    },
+    {
+      "step": "copy code answers on the page",
+      "ms": 155,
+      "said": "copied"
+    },
+    {
+      "step": "guest asks to join with the code",
+      "ms": 1056,
+      "same_number": true
+    },
+    {
+      "step": "host lets the guest in",
+      "ms": 369,
+      "host_player": "spotify",
+      "guest_player": "tidal"
+    },
+    {
+      "step": "host adds two tracks and the first one plays on both sides",
+      "ms": 4779,
+      "title": "Subwoofer Lullaby",
+      "host_showing": "Subwoofer Lullaby",
+      "guest_showing": "Subwoofer Lullaby"
+    },
+    {
+      "step": "both players stay on the Pod's position for 10 s",
+      "ms": 16565,
+      "worst_median_ms": 19.5,
+      "path": "local",
+      "clock_offset_ms": 0.167
+    },
+    {
+      "step": "guest pauses and both players stop",
+      "ms": 573,
+      "host_position_ms": 17433,
+      "guest_position_ms": 17433
+    },
+    {
+      "step": "guest plays and both players go on",
+      "ms": 320
+    },
+    {
+      "step": "guest adds a track to play next and the host sees who added it",
+      "ms": 1051,
+      "upcoming": [
+        "Living Mice",
+        "Mice on Venus"
+      ]
+    },
+    {
+      "step": "host skips and both players change to the next track",
+      "ms": 3174,
+      "host_showing": "Living Mice",
+      "guest_showing": "Living Mice"
+    },
+    {
+      "step": "host seeks and both players follow",
+      "ms": 7793,
+      "host_position_ms": 13000,
+      "guest_position_ms": 13000,
+      "held_again_after_ms": 3672,
+      "host_median_ms": -22,
+      "guest_median_ms": 3
+    },
+    {
+      "step": "guest seeks and both players follow",
+      "ms": 7452,
+      "host_position_ms": 6132,
+      "guest_position_ms": 6000,
+      "held_again_after_ms": 3146,
+      "host_median_ms": -32,
+      "guest_median_ms": 2
+    },
+    {
+      "step": "host adds a third track and the guest drags it to the top",
+      "ms": 1911,
+      "upcoming": [
+        "Haggstrom",
+        "Mice on Venus"
+      ]
+    },
+    {
+      "step": "host moves a track to the top with its button",
+      "ms": 26,
+      "upcoming": [
+        "Mice on Venus",
+        "Haggstrom"
+      ]
+    },
+    {
+      "step": "guest removes a track and it leaves both queues",
+      "ms": 33,
+      "upcoming": [
+        "Mice on Venus"
+      ]
+    },
+    {
+      "step": "host locks the queue and the guest's add control says why",
+      "ms": 472,
+      "disabled": true
+    },
+    {
+      "step": "guest leaves and the host keeps the Pod",
+      "ms": 407,
+      "host_timeline": "playing"
+    },
+    {
+      "step": "guest comes back with the link and is let in without a question",
+      "ms": 674,
+      "scheme": "orca",
+      "guest_parked": false
+    },
+    {
+      "step": "host ends the Pod and the guest is told",
+      "ms": 1426,
+      "over": {
+        "kind": "ended",
+        "reason": "host_ended"
+      }
+    },
+    {
+      "step": "the pages' policy blocked nothing, and a block made on purpose is reported",
+      "ms": 659,
+      "blocked_during_pod": 0,
+      "blocked_on_purpose": [
+        "style-src-attr",
+        "img-src"
+      ]
+    }
+  ],
+  "measured": {
+    "following": {
+      "seconds": 10,
+      "host_player_minus_timeline": {
+        "samples": 20,
+        "min_ms": -21,
+        "median_ms": -19.5,
+        "max_ms": -19
+      },
+      "guest_player_minus_timeline": {
+        "samples": 20,
+        "min_ms": 8,
+        "median_ms": 8,
+        "max_ms": 9
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5691
+      },
+      "guest_clock": {
+        "offset_us": 167,
+        "uncertainty_us": 259,
+        "rtt_us": 439,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 1,
+      "threshold_ms": 120
+    },
+    "after_seek": {
+      "settled": {
+        "locked": true,
+        "after_ms": 3672
+      },
+      "seconds": 4,
+      "host_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": -22,
+        "median_ms": -22,
+        "max_ms": -21
+      },
+      "guest_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": 2,
+        "median_ms": 3,
+        "max_ms": 3
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5650
+      },
+      "guest_clock": {
+        "offset_us": 193,
+        "uncertainty_us": 200,
+        "rtt_us": 457,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 1,
+      "threshold_ms": 120
+    },
+    "after_guest_seek": {
+      "settled": {
+        "locked": true,
+        "after_ms": 3146
+      },
+      "seconds": 4,
+      "host_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": -32,
+        "median_ms": -32,
+        "max_ms": -32
+      },
+      "guest_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": 2,
+        "median_ms": 2,
+        "max_ms": 2
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5994
+      },
+      "guest_clock": {
+        "offset_us": 239,
+        "uncertainty_us": 248,
+        "rtt_us": 457,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 1,
+      "threshold_ms": 120
+    }
+  },
+  "finished": "2026-12-12T14:14:46.205Z",
+  "seconds": 63
+}

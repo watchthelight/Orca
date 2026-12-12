@@ -69,3 +69,31 @@ existed (`hold-closed.json`).
   once. Private memory does not.
 - Six of the seven processes are the WebView2 runtime's own. The screen behind the loading window
   held three short lists and nothing else when this was measured.
+
+## The release program of 2026-12-12
+
+One start of the release program that holds the whole app, taken with
+`scripts/probes/window-capture.ps1 -Exe target/release/orca.exe -DurationMs 3500 -Inspect` while
+other programs were in use. The program is `target/release/orca.exe`, 15,621,120 bytes, from
+`pnpm -C apps/desktop tauri build --no-bundle`. The record is `release-pod-build.json`. Its
+pictures are not kept. The last of them showed the home screen that `docs/media/home.png` shows.
+
+| Measured, one start | Milliseconds |
+| --- | --- |
+| Loading window on screen | 319.9 |
+| Loading window shows content | 890.9 |
+| Main window on screen | 1489.6 |
+| Main window shows content | 1529.9 |
+| Program's own clock: shell started | 415 |
+| Program's own clock: loading window drawn | 567 |
+| Program's own clock: interface ready | 701 |
+| Program's own clock: main window shown | 1179 |
+
+The accessibility tree of the main window names the document `http://tauri.localhost/`, so the
+page came out of the program and not from a development server. It lists the controls of the
+home screen: the music player, Create a Pod, Join a Pod and Settings. The program ended with
+exit code 0 when its window was closed.
+
+This start was slower than the ten starts of the first shell build above, where the main window
+showed content after 991 to 1023 ms. It is one start, on a machine in use, of a program three
+times the size. The two were not measured under the same conditions.
