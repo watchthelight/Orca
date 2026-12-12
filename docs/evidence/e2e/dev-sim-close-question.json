@@ -1,0 +1,281 @@
+{
+  "status": "passed",
+  "players": "sim",
+  "host": "simulated",
+  "guest": "simulated",
+  "started": "2026-12-12T21:11:04.755Z",
+  "steps": [
+    {
+      "step": "both windows open on the start screen",
+      "ms": 514
+    },
+    {
+      "step": "host creates a Pod",
+      "ms": 6778,
+      "role": "host",
+      "player": "simulated",
+      "has_link": true
+    },
+    {
+      "step": "copy code answers on the page",
+      "ms": 173,
+      "said": "copied"
+    },
+    {
+      "step": "guest asks to join with the code",
+      "ms": 1129,
+      "same_number": true
+    },
+    {
+      "step": "host lets the guest in",
+      "ms": 270,
+      "host_player": "simulated",
+      "guest_player": "simulated"
+    },
+    {
+      "step": "host adds two tracks and the first one plays on both sides",
+      "ms": 1571,
+      "title": "A distant horizon",
+      "host_showing": "A distant horizon",
+      "guest_showing": "A distant horizon"
+    },
+    {
+      "step": "both players stay on the Pod's position for 12 s",
+      "ms": 14527,
+      "worst_median_ms": 43,
+      "path": "local",
+      "clock_offset_ms": 0.14
+    },
+    {
+      "step": "guest pauses and both players stop",
+      "ms": 311,
+      "host_position_ms": 14773,
+      "guest_position_ms": 14773
+    },
+    {
+      "step": "guest plays and both players go on",
+      "ms": 477
+    },
+    {
+      "step": "both tray icons say what their window measured",
+      "ms": 4553,
+      "host": "In sync",
+      "guest": "In sync"
+    },
+    {
+      "step": "host's window goes to the tray, and Pause on its icon stops both players",
+      "ms": 2303
+    },
+    {
+      "step": "guest plays on the tray icon and both players go on",
+      "ms": 713
+    },
+    {
+      "step": "guest resyncs on the tray icon and both players are held again",
+      "ms": 3723,
+      "held_again_after_ms": 3136
+    },
+    {
+      "step": "host chooses End Pod on the tray icon, is asked first and says no",
+      "ms": 740
+    },
+    {
+      "step": "host's window becomes the compact player, steers both players and comes back",
+      "ms": 2979,
+      "compact": {
+        "width": 360,
+        "height": 160
+      },
+      "scale": 1,
+      "full": {
+        "width": 1100,
+        "height": 740
+      }
+    },
+    {
+      "step": "guest adds a track to play next and the host sees who added it",
+      "ms": 592,
+      "upcoming": [
+        "Weightless",
+        "Blue hour"
+      ]
+    },
+    {
+      "step": "host skips and both players change to the next track",
+      "ms": 1074,
+      "host_showing": "Weightless",
+      "guest_showing": "Weightless"
+    },
+    {
+      "step": "host seeks and both players follow",
+      "ms": 8132,
+      "host_position_ms": 123000,
+      "guest_position_ms": 123001,
+      "held_again_after_ms": 3985,
+      "host_median_ms": 14,
+      "guest_median_ms": -0.5
+    },
+    {
+      "step": "guest seeks and both players follow",
+      "ms": 7984,
+      "host_position_ms": 61000,
+      "guest_position_ms": 61000,
+      "held_again_after_ms": 3686,
+      "host_median_ms": 4.5,
+      "guest_median_ms": 4
+    },
+    {
+      "step": "host adds a third track and the guest drags it to the top",
+      "ms": 1345,
+      "upcoming": [
+        "Night drive",
+        "Blue hour"
+      ]
+    },
+    {
+      "step": "host moves a track to the top with its button",
+      "ms": 33,
+      "upcoming": [
+        "Blue hour",
+        "Night drive"
+      ]
+    },
+    {
+      "step": "guest removes a track and it leaves both queues",
+      "ms": 32,
+      "upcoming": [
+        "Blue hour"
+      ]
+    },
+    {
+      "step": "host locks the queue and the guest's add control says why",
+      "ms": 232,
+      "disabled": true
+    },
+    {
+      "step": "guest leaves and the host keeps the Pod",
+      "ms": 343,
+      "host_timeline": "playing"
+    },
+    {
+      "step": "guest comes back with the link and is let in without a question",
+      "ms": 1652,
+      "scheme": "orca",
+      "guest_parked": false
+    },
+    {
+      "step": "host ends the Pod and the guest is told",
+      "ms": 584,
+      "over": {
+        "kind": "ended",
+        "reason": "host_ended"
+      }
+    },
+    {
+      "step": "a host who is alone ends a Pod on the tray icon and is not asked",
+      "ms": 6255
+    }
+  ],
+  "measured": {
+    "following": {
+      "seconds": 12,
+      "host_player_minus_timeline": {
+        "samples": 24,
+        "min_ms": -43,
+        "median_ms": -43,
+        "max_ms": -42
+      },
+      "guest_player_minus_timeline": {
+        "samples": 24,
+        "min_ms": -43,
+        "median_ms": -42,
+        "max_ms": -42
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5782
+      },
+      "guest_clock": {
+        "offset_us": 140,
+        "uncertainty_us": 229,
+        "rtt_us": 559,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 0,
+      "threshold_ms": 120
+    },
+    "after_seek": {
+      "settled": {
+        "locked": true,
+        "after_ms": 3985
+      },
+      "seconds": 4,
+      "host_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": 14,
+        "median_ms": 14,
+        "max_ms": 15
+      },
+      "guest_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": -1,
+        "median_ms": -0.5,
+        "max_ms": 0
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5827
+      },
+      "guest_clock": {
+        "offset_us": 239,
+        "uncertainty_us": 312,
+        "rtt_us": 560,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 0,
+      "threshold_ms": 120
+    },
+    "after_guest_seek": {
+      "settled": {
+        "locked": true,
+        "after_ms": 3686
+      },
+      "seconds": 4,
+      "host_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": 4,
+        "median_ms": 4.5,
+        "max_ms": 5
+      },
+      "guest_player_minus_timeline": {
+        "samples": 8,
+        "min_ms": 4,
+        "median_ms": 4,
+        "max_ms": 5
+      },
+      "path": {
+        "kind": "local",
+        "rtt_us": 5894
+      },
+      "guest_clock": {
+        "offset_us": 182,
+        "uncertainty_us": 282,
+        "rtt_us": 503,
+        "stale": false
+      },
+      "host_lock": "locked",
+      "guest_lock": "locked",
+      "host_corrections": 0,
+      "guest_corrections": 0,
+      "threshold_ms": 120
+    }
+  },
+  "finished": "2026-12-12T21:12:14.661Z",
+  "seconds": 70
+}

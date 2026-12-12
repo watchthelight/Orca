@@ -1106,8 +1106,10 @@ async function scenario() {
   await step("host's window goes to the tray, and Pause on its icon stops both players", async () => {
     const host = windows.host;
     const seen = () => host.run(() => document.visibilityState);
-    // What the title bar's close button asks for. In a Pod the window goes to the tray.
+    // What the title bar's close button asks for. In a Pod the window goes to the tray, and
+    // the first time the page says so and waits for an answer.
     await host.run(() => window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: "main" }));
+    await host.click({ kind: "button", name: words.closeConfirm });
     await until("the host's page is out of sight", async () => (await seen()) === "hidden");
     tray("host", words.pause);
     await both("both players are paused", paused, 20_000);

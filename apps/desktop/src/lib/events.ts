@@ -33,6 +33,14 @@ export function onQuitAsked(report: () => void): Promise<() => void> {
   return hear<null>("quit-asked", report);
 }
 
+/**
+ * The window was asked to close during a Pod, for the first time in this run. The shell left
+ * it open. Closing it again sends it to the tray.
+ */
+export function onCloseAsked(report: () => void): Promise<() => void> {
+  return hear<null>("close-asked", report);
+}
+
 /** Somebody chose Leave Pod or End Pod on the tray icon. */
 export function onLeaveAsked(report: () => void): Promise<() => void> {
   return hear<null>("leave-asked", report);

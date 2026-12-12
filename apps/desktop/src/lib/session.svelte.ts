@@ -2,7 +2,7 @@
 // The Pod this window is in, as the page holds it: the last view and the last numbers the shell
 // sent, and the requests the page makes. Nothing about a Pod is decided here. The engine in
 // the shell decides, and this keeps what it reported.
-import { onPodRefused, onPodView, onQuitAsked, onTelemetry } from "./events";
+import { onCloseAsked, onPodRefused, onPodView, onQuitAsked, onTelemetry } from "./events";
 import {
   hasKind,
   type Command,
@@ -48,6 +48,8 @@ export class Session implements PodLink {
   presets = $state.raw<Presets | null>(null);
   /** Somebody chose Quit on the tray icon while the Pod runs, and has not answered yet. */
   quitAsked = $state(false);
+  /** The window was asked to close during the Pod and the shell left it open for the page. */
+  closeAsked = $state(false);
 
   #stops: (() => void)[] = [];
   /** False between leaving one Pod and starting the next, when a late report must not land. */
@@ -63,6 +65,9 @@ export class Session implements PodLink {
       }),
       onQuitAsked(() => {
         this.quitAsked = true;
+      }),
+      onCloseAsked(() => {
+        this.closeAsked = true;
       }),
       onPodRefused((refusal) => {
         if (!this.#open) return;
@@ -156,6 +161,7 @@ export class Session implements PodLink {
     this.telemetry = null;
     this.reach = null;
     this.quitAsked = false;
+    this.closeAsked = false;
     try {
       await shell.podClose();
     } catch (error) {

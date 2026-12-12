@@ -8,7 +8,7 @@
      art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, queue=N for
      how many tracks come next, and compact=1 for the compact player, in a window that was
      started at its size (ORCA_DEV_SIZE=360x160). quit=1 puts the question about quitting over
-     the screen. -->
+     the screen, close=1 the one about closing the window. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
@@ -60,6 +60,7 @@
   let panel = $state<"queue" | "add" | "sync">(pod?.panel ?? "queue");
   let joinText = $state(untrack(() => (name === "join" ? "" : "K7VX4P")));
   let quitAsked = $state(wishes.get("quit") !== null);
+  let closeAsked = $state(wishes.get("close") !== null);
 
   function nothing(): void {}
 
@@ -181,6 +182,15 @@
       cancel={words.cancel}
       onconfirm={() => (quitAsked = false)}
       oncancel={() => (quitAsked = false)}
+    />
+  {:else if closeAsked}
+    <Question
+      title={words.closeTitle}
+      line={words.closeLine}
+      confirm={words.closeConfirm}
+      cancel={words.cancel}
+      onconfirm={() => (closeAsked = false)}
+      oncancel={() => (closeAsked = false)}
     />
   {/if}
 </Frame>

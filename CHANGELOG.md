@@ -19,6 +19,8 @@ Protocol-breaking changes are called out under their own heading.
   its place and size.
 - `scripts/probes/window-state.ps1` reads how Orca's window stands as Windows holds it, and the
   end-to-end script takes one step in the compact player.
+- The first time a window is closed during a Pod, Orca says that the Pod goes on and that it
+  stays in the tray, and closes the window on the answer. It is said once.
 - The design documents under `docs/design`: the visual direction, the two environments and the
   rule between them, the corners, and an audit of the interface from captures of a real window.
 - `scripts/probes/backdrop-contrast.py` measures the contrast of the pale text against the

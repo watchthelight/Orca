@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Frame from "./chrome/Frame.svelte";
+  import * as frame from "./chrome/window";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
   import { CompactPlayer } from "./lib/compact.svelte";
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
@@ -18,6 +19,8 @@
     storedPlayer,
     storeName,
     storePlayer,
+    storeTrayTold,
+    trayTold,
   } from "./lib/profile";
   import { Session } from "./lib/session.svelte";
   import * as shell from "./lib/shell";
@@ -116,11 +119,33 @@
     if (view === null || view.stage === "over") leaveAsked = false;
   });
 
+  // The window was asked to close during a Pod and the shell left it open, once per run.
+  // Somebody who has read where Orca goes is not asked again: the window closes, which this
+  // time sends it to the tray. Without a Pod there is nothing to say.
+  let told = $state(trayTold());
+  const closeAsked = $derived(
+    session.closeAsked && !told && view !== null && view.stage !== "over",
+  );
+  $effect(() => {
+    if (!session.closeAsked || closeAsked) return;
+    session.closeAsked = false;
+    if (view !== null && view.stage !== "over") void frame.close();
+  });
+
+  /** The answer to the question about closing the window. It is not asked a second time. */
+  function closeAnswered(close: boolean): void {
+    session.closeAsked = false;
+    storeTrayTold();
+    told = true;
+    if (close) void frame.close();
+  }
+
   // The compact player is a face of a Pod. Without a Pod, and for a question that has to be
   // read and answered, the window is the full one again. The shell brings the window up for
   // each of those questions, so the change is seen.
   const question = $derived(
     session.quitAsked ||
+      closeAsked ||
       (view !== null &&
         view.stage !== "over" &&
         ((opened !== null && starting === null) || leaveAsked)),
@@ -415,6 +440,15 @@
       cancel={podWords.cancel}
       onconfirm={() => void leave("home")}
       oncancel={() => (leaveAsked = false)}
+    />
+  {:else if closeAsked}
+    <Question
+      title={podWords.closeTitle}
+      line={podWords.closeLine}
+      confirm={podWords.closeConfirm}
+      cancel={podWords.cancel}
+      onconfirm={() => closeAnswered(true)}
+      oncancel={() => closeAnswered(false)}
     />
   {/if}
 </Frame>
