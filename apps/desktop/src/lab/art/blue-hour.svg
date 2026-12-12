@@ -1,0 +1,18 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/lab/art/blue-hour.svg | author: watchthelight </wtl> -->
+<!-- A test cover drawn for the design laboratory. It belongs to no record. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<rect width="600" height="600" fill="#0c1322"/>
+  <rect y="330" width="600" height="270" fill="#101a2e"/>
+  <circle cx="452" cy="138" r="34" fill="#c9d4e8"/>
+  <circle cx="466" cy="128" r="30" fill="#0c1322"/>
+  <g fill="#8fa3c8">
+    <circle cx="96" cy="88" r="3"/><circle cx="212" cy="150" r="2"/><circle cx="318" cy="72" r="3"/>
+    <circle cx="540" cy="250" r="2"/><circle cx="150" cy="236" r="2"/><circle cx="388" cy="218" r="3"/>
+  </g>
+  <path d="M0 420h70v-80h60v50h50v-110h80v90h40v-60h70v100h50v-140h70v120h60v-70h50v420H0z" fill="#17233d"/>
+  <g fill="#e8c77a">
+    <rect x="196" y="300" width="14" height="18"/><rect x="232" y="330" width="14" height="18"/>
+    <rect x="436" y="270" width="14" height="18"/><rect x="92" y="362" width="14" height="18"/>
+    <rect x="466" y="320" width="14" height="18"/>
+  </g>
+</svg>

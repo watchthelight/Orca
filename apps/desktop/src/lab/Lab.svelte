@@ -1,24 +1,73 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/lab/Lab.svelte | author: watchthelight </wtl> -->
-<!-- The design laboratory: one screen in one state, filled with made-up data, so that its look
-     can be judged on the real window before the engine behind it exists. Nothing here is
-     measured and nothing here is in a built page. -->
+<!-- The design laboratory: one screen in one state, so that its look can be judged on the real
+     window without two people and two players. The Pod states are views a real engine made
+     (fixtures/pod/). Everything else is made up, nothing here is measured, and nothing here is
+     in a built page.
+
+     The address picks the state: ?lab=playing. A Pod state takes two more wishes:
+     art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, and queue=N
+     for how many tracks come next. quit=1 puts the question about quitting over the screen. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
+  import type { ArtSource } from "../lib/art";
   import type { Player, PlayerStatus } from "../lib/players";
+  import { friend } from "../lib/pod";
   import * as shell from "../lib/shell";
+  import { Surroundings } from "../lib/surroundings.svelte";
+  import Backdrop from "../pod/Backdrop.svelte";
+  import Faces from "../pod/Faces.svelte";
   import Home from "../screens/Home.svelte";
+  import Join from "../screens/Join.svelte";
+  import Name from "../screens/Name.svelte";
+  import Pod from "../screens/Pod.svelte";
   import Settings from "../screens/Settings.svelte";
+  import Standby from "../screens/Standby.svelte";
+  import { players as playerWords } from "../strings/players";
+  import { pod as words } from "../strings/pod";
+  import Question from "../ui/Question.svelte";
+  import { labArt } from "./art";
   import { build, connected } from "./fixtures";
+  import { isPodState, LabPod } from "./pod.svelte";
   import Support from "./Support.svelte";
 
   let { state: name }: { state: string } = $props();
 
+  const wishes = new URLSearchParams(location.search);
+  const count = Number.parseInt(wishes.get("queue") ?? "", 10);
+  const pod = untrack(() =>
+    isPodState(name)
+      ? new LabPod(name, { art: wishes.get("art"), queue: Number.isNaN(count) ? null : count })
+      : null,
+  );
+  // A track nobody has a cover of: the stage keeps its quiet tile and the window stays as it is.
+  const art: ArtSource =
+    wishes.get("art") === "none" ? { ...labArt, current: () => Promise.resolve(null) } : labArt;
+  const surroundings = new Surroundings();
+
   let statuses = $state<PlayerStatus[]>(connected);
   let selected = $state<Player>("spotify");
   let screen = $state(untrack(() => name));
+  let face = $state<"invite" | "player">(pod?.face ?? "player");
+  let panel = $state<"queue" | "add" | "sync">(pod?.panel ?? "queue");
+  let joinText = $state(untrack(() => (name === "join" ? "" : "K7VX4P")));
+  let quitAsked = $state(wishes.get("quit") !== null);
 
   function nothing(): void {}
+
+  // The environment follows the Pod as it does in the app. A Pod that is shown paused has
+  // played before, so its artwork is on from the first look.
+  let first = true;
+  $effect(() => {
+    if (pod === null) return;
+    const view = pod.view;
+    if (first) {
+      first = false;
+      const item = view.stage === "over" ? null : view.queue.current;
+      if (item !== null && view.playback.timeline.state === "paused") surroundings.began(item, art);
+    }
+    surroundings.follow(view, art);
+  });
 
   onMount(() => {
     if (name === "home-tidal") selected = "tidal";
@@ -32,34 +81,91 @@
     if (name === "home-menu") document.getElementById("player-menu")?.showPopover();
     // The shell shows the window once the interface reports in. A browser has no shell.
     if ("__TAURI_INTERNALS__" in window) void shell.interfaceReady();
+    return () => surroundings.stop();
   });
 </script>
 
-<Frame>
-  {#if screen === "support"}
+{#snippet backdrop()}
+  <Backdrop environment={surroundings.now} />
+{/snippet}
+
+{#snippet actions()}
+  {#if pod !== null}
+    <Faces view={pod.view} bind:face />
+  {/if}
+{/snippet}
+
+<Frame tone={surroundings.luminous ? "luminous" : "sunrise"} {actions} {backdrop}>
+  {#if pod !== null}
+    <Pod
+      view={pod.view}
+      viewAt={pod.viewAt}
+      telemetry={pod.telemetry}
+      reach={pod.reach}
+      presets={pod.presets}
+      {art}
+      link={pod}
+      bind:face
+      bind:panel
+      onleave={nothing}
+      onjoin={nothing}
+    />
+  {:else if screen === "support"}
     <Support />
   {:else if screen === "settings"}
     <Settings
       info={build}
       infoNotice={null}
+      name="Bash"
       {statuses}
       {selected}
       notice={null}
+      onname={nothing}
       onselect={(player) => (selected = player)}
       onopen={nothing}
       onback={() => (screen = "home")}
     />
+  {:else if screen === "name"}
+    <Name name="" ondone={nothing} onback={() => (screen = "home")} />
+  {:else if screen === "join" || screen === "join-busy" || screen === "join-failed"}
+    <Join
+      bind:text={joinText}
+      notice={screen === "join-failed"
+        ? words.startFailure({ kind: "invitation" }, playerWords.names[selected])
+        : null}
+      busy={screen === "join-busy"}
+      onjoin={nothing}
+      onback={() => (screen = "home")}
+    />
+  {:else if screen === "starting"}
+    <Standby view={null} />
   {:else}
     <Home
       version={build.version}
       {statuses}
       {selected}
       notice={null}
+      failure={screen === "home-failed"
+        ? words.startFailure({ kind: "player", detail: "no media session" }, playerWords.names[selected])
+        : null}
       onselect={(player) => (selected = player)}
       onopen={nothing}
       onsettings={() => (screen = "settings")}
-      oncreate={nothing}
-      onjoin={nothing}
+      oncreate={() => (screen = "name")}
+      onjoin={() => (screen = "join")}
+    />
+  {/if}
+
+  {#if quitAsked}
+    {@const role = pod?.view.role ?? "host"}
+    {@const other = pod === null ? null : friend(pod.view)}
+    <Question
+      title={words.quitTitle(role)}
+      line={role === "host" ? words.quitHost(other?.name ?? null) : words.quitGuest}
+      confirm={words.quitConfirm(role)}
+      cancel={words.cancel}
+      onconfirm={() => (quitAsked = false)}
+      oncancel={() => (quitAsked = false)}
     />
   {/if}
 </Frame>

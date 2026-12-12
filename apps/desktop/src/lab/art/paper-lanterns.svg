@@ -1,0 +1,19 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/lab/art/paper-lanterns.svg | author: watchthelight </wtl> -->
+<!-- A test cover drawn for the design laboratory. It belongs to no record. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<rect width="600" height="600" fill="#7f2a1d"/>
+  <rect y="400" width="600" height="200" fill="#5f1d14"/>
+  <path d="M0 110q300 90 600 0M0 250q300 90 600 0" fill="none" stroke="#3b120c" stroke-width="5"/>
+  <g fill="#f3b94c">
+    <ellipse cx="110" cy="182" rx="38" ry="46"/><ellipse cx="300" cy="206" rx="38" ry="46"/>
+    <ellipse cx="490" cy="182" rx="38" ry="46"/>
+  </g>
+  <g fill="#f6d58a">
+    <ellipse cx="200" cy="334" rx="34" ry="42"/><ellipse cx="400" cy="334" rx="34" ry="42"/>
+  </g>
+  <g fill="#3b120c">
+    <rect x="96" y="130" width="28" height="8"/><rect x="286" y="154" width="28" height="8"/>
+    <rect x="476" y="130" width="28" height="8"/><rect x="188" y="286" width="24" height="8"/>
+    <rect x="388" y="286" width="24" height="8"/>
+  </g>
+</svg>

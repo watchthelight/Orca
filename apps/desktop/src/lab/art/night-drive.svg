@@ -1,0 +1,16 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/lab/art/night-drive.svg | author: watchthelight </wtl> -->
+<!-- A test cover drawn for the design laboratory. It belongs to no record. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<rect width="600" height="600" fill="#5b0db0"/>
+  <rect y="0" width="600" height="360" fill="#e31b8d"/>
+  <circle cx="300" cy="300" r="150" fill="#ff8a1c"/>
+  <g fill="#e31b8d">
+    <rect x="130" y="250" width="340" height="12"/><rect x="130" y="284" width="340" height="16"/>
+    <rect x="130" y="322" width="340" height="20"/>
+  </g>
+  <rect y="360" width="600" height="240" fill="#2a0a78"/>
+  <path d="M250 360h100l170 240H80z" fill="#16054a"/>
+  <g fill="#ffe14d">
+    <path d="M296 380h8l4 40h-16z"/><path d="M290 450h20l6 60h-32z"/><path d="M280 540h40l6 60h-52z"/>
+  </g>
+</svg>

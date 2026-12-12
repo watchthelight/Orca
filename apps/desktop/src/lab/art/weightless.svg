@@ -1,0 +1,11 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/lab/art/weightless.svg | author: watchthelight </wtl> -->
+<!-- A test cover drawn for the design laboratory. It belongs to no record. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<rect width="600" height="600" fill="#f5f1e8"/>
+  <circle cx="190" cy="210" r="130" fill="#f8cdb9"/>
+  <circle cx="410" cy="330" r="150" fill="#cfe4ee"/>
+  <circle cx="300" cy="150" r="60" fill="#fbe8a6"/>
+  <circle cx="210" cy="430" r="78" fill="#e3ecc9"/>
+  <circle cx="470" cy="130" r="26" fill="#f2b8a2"/>
+  <circle cx="110" cy="500" r="18" fill="#bcd6e4"/>
+</svg>
