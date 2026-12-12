@@ -89,6 +89,9 @@
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   }
 
+  // What was asked for on the tray icon and refused is said here too.
+  $effect(() => link.refusals?.(refused));
+
   function toggleQueue(): void {
     if (beside) {
       queueShown = false;

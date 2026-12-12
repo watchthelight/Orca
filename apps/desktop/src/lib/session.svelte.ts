@@ -2,7 +2,7 @@
 // The Pod this window is in, as the page holds it: the last view and the last numbers the shell
 // sent, and the requests the page makes. Nothing about a Pod is decided here. The engine in
 // the shell decides, and this keeps what it reported.
-import { onPodView, onQuitAsked, onTelemetry } from "./events";
+import { onPodRefused, onPodView, onQuitAsked, onTelemetry } from "./events";
 import {
   hasKind,
   type Command,
@@ -26,6 +26,11 @@ export interface PodLink {
   search(query: string): Promise<Hit[]>;
   /** What a pasted track link names. Rejects with a `FindFailure`. */
   link(text: string): Promise<Linked>;
+  /**
+   * Hears what the Pod refused when it was not asked through `send`: play, pause and resync
+   * on the tray icon. Returns how to stop hearing. Missing where there is no tray icon.
+   */
+  refusals?(report: (refusal: Refusal) => void): () => void;
 }
 
 /** A failure the shell sent, or one made from whatever else went wrong. */
@@ -47,6 +52,7 @@ export class Session implements PodLink {
   #stops: (() => void)[] = [];
   /** False between leaving one Pod and starting the next, when a late report must not land. */
   #open = false;
+  #refusals = new Set<(refusal: Refusal) => void>();
 
   /** Starts listening to the shell, and picks up a Pod that is already running. */
   async attach(): Promise<void> {
@@ -57,6 +63,10 @@ export class Session implements PodLink {
       }),
       onQuitAsked(() => {
         this.quitAsked = true;
+      }),
+      onPodRefused((refusal) => {
+        if (!this.#open) return;
+        for (const report of this.#refusals) report(refusal);
       }),
     ]);
     this.#stops.push(...stops);
@@ -122,6 +132,13 @@ export class Session implements PodLink {
       if (hasKind<Refusal>(error)) return error;
       return { kind: "invalid", what: shell.reason(error) };
     }
+  }
+
+  refusals(report: (refusal: Refusal) => void): () => void {
+    this.#refusals.add(report);
+    return () => {
+      this.#refusals.delete(report);
+    };
   }
 
   search(query: string): Promise<Hit[]> {
