@@ -9,6 +9,10 @@
 //! A Pod belongs to the shell, not to the page ([`pod`]). While the window is in one, closing
 //! the window hides it and the Pod goes on. The tray icon brings the window back, and quitting
 //! from there is asked about first.
+//!
+//! One copy of Orca runs at a time. A second start hands over what it was started with and
+//! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
+//! in a browser or a chat reaches the window ([`opened_link`]).
 
 pub mod cover;
 pub mod players;
@@ -27,6 +31,7 @@ use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
+use orca_protocol::invite::{Invitation, MAX_LINK_CHARS};
 use pod::Pods;
 use startup::{FailedStep, Next, Snapshot, Stage, Tracker};
 
@@ -37,6 +42,10 @@ const PROGRESS: &str = "startup-progress";
 /// Event that tells the page somebody chose Quit while the window is in a Pod. The page asks
 /// before anything ends.
 const QUIT_ASKED: &str = "quit-asked";
+
+/// Event that tells the page an invitation link was opened outside Orca. It carries nothing:
+/// the page asks for the link with `take_invitation`.
+const INVITATION_OPENED: &str = "invitation-opened";
 
 /// The words of the tray icon. They are the only text the shell itself puts on screen. The
 /// page's words are in `apps/desktop/src/strings/`.
@@ -69,6 +78,56 @@ impl Shell {
         self.changed.notify_all();
         news
     }
+}
+
+/// The invitation link somebody opened outside Orca, kept until the page takes it. A later
+/// link replaces one that was not taken.
+#[derive(Debug, Default)]
+struct Opened(Mutex<Option<String>>);
+
+impl Opened {
+    fn put(&self, link: String) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(link);
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// The invitation link among the arguments Orca was started with, the program's own name left
+/// out, if there is one.
+///
+/// When somebody opens an `orca://` address, Windows starts Orca with that address as an
+/// argument. Whoever wrote the address chose every byte of it, and any program on the computer
+/// can start Orca with any arguments. So an argument counts only when the invitation grammar
+/// accepts the whole of it as an `orca:` link, and no other argument means anything to Orca.
+/// Nothing is looked up or contacted here. The link goes into the join field, and joining
+/// waits for the button.
+fn opened_link(arguments: impl IntoIterator<Item = String>) -> Option<String> {
+    arguments.into_iter().find_map(|argument| {
+        let text = argument.trim();
+        let is_link = text.len() <= MAX_LINK_CHARS
+            && text.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("orca:"))
+            && Invitation::parse(text).is_ok();
+        is_link.then(|| text.to_owned())
+    })
+}
+
+/// A second start of Orca: a link was opened outside it, or it was started again while it sat
+/// in the tray. That start ends without making a window, and what it was started with arrives
+/// here as a window message. Any program of the same person can send such a message, so the
+/// arguments are trusted no more than those of a first start.
+fn second_start(app: &AppHandle, arguments: Vec<String>) {
+    // The first argument is the program's own path.
+    if let Some(link) = opened_link(arguments.into_iter().skip(1)) {
+        app.state::<Opened>().put(link);
+        // The link holds the invitation's secret, so it is not written to the log.
+        if let Err(error) = app.emit(INVITATION_OPENED, ()) {
+            eprintln!("orca: could not tell the page about an opened link: {error}");
+        }
+    }
+    show_main(app);
 }
 
 /// What the interface shows about this build. Every value is read at run time.
@@ -237,12 +296,22 @@ async fn quit_orca(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
     Ok(())
 }
 
-/// Brings the main window back from the tray or from behind other windows.
+/// The invitation link that was opened outside Orca, handed out once. The page asks when it
+/// starts and whenever [`INVITATION_OPENED`] reaches it.
+#[tauri::command]
+fn take_invitation(opened: State<'_, Opened>) -> Option<String> {
+    opened.take()
+}
+
+/// Brings the main window back from the tray or from behind other windows. While Orca is still
+/// starting, the main window has not been shown yet and is not shown early: the loading window
+/// comes to the front in its place.
 fn show_main(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window(MAIN) {
-        let _ = main.unminimize();
-        let _ = main.show();
-        let _ = main.set_focus();
+    let revealed = app.state::<Arc<Shell>>().tracker().is_revealed();
+    if let Some(window) = app.get_webview_window(if revealed { MAIN } else { SPLASH }) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
     }
 }
 
@@ -312,6 +381,19 @@ fn dev_fault(name: &str) -> bool {
 
 #[cfg(not(debug_assertions))]
 fn dev_fault(_name: &str) -> bool {
+    false
+}
+
+/// `ORCA_DEV_MANY`: this copy runs next to others. Without it a second start hands over its
+/// arguments and ends, as in every release build. The end-to-end script runs two copies on one
+/// computer and sets it. Debug builds only: a release build never reads it.
+#[cfg(debug_assertions)]
+fn dev_many() -> bool {
+    std::env::var_os("ORCA_DEV_MANY").is_some()
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_many() -> bool {
     false
 }
 
@@ -579,9 +661,25 @@ pub fn run(launched: Instant) -> ExitCode {
         Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
     let mut context = tauri::generate_context!();
     browser_arguments(context.config_mut());
-    let built = tauri::Builder::default()
+    let opened = Opened::default();
+    // An argument that is not valid Unicode is no link, and `std::env::args` would end the
+    // program over one.
+    let arguments = std::env::args_os().skip(1).filter_map(|argument| argument.into_string().ok());
+    if let Some(link) = opened_link(arguments) {
+        opened.put(link);
+    }
+    let mut builder = tauri::Builder::default();
+    if !dev_many() {
+        // First among the plugins: a second start ends inside this one. Tauri sets its plugins
+        // up before it makes any window, so that start shows nothing and opens no browser.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _folder| {
+            second_start(app, arguments);
+        }));
+    }
+    let built = builder
         .manage(Arc::clone(&shell))
         .manage(Pods::default())
+        .manage(opened)
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -603,7 +701,8 @@ pub fn run(launched: Instant) -> ExitCode {
             cover,
             player_cover,
             quit_orca,
-            sync_presets
+            sync_presets,
+            take_invitation
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
@@ -663,7 +762,38 @@ pub fn run(launched: Instant) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::own_page;
+    use super::{opened_link, own_page};
+
+    fn link_in(arguments: &[&str]) -> Option<String> {
+        opened_link(arguments.iter().map(|argument| (*argument).to_owned()))
+    }
+
+    #[test]
+    fn only_a_whole_invitation_link_counts_among_the_arguments() {
+        assert_eq!(link_in(&["orca://join/K7VX4P"]).as_deref(), Some("orca://join/K7VX4P"));
+        assert_eq!(link_in(&["ORCA://join/k7vx4p/"]).as_deref(), Some("ORCA://join/k7vx4p/"));
+        assert_eq!(
+            link_in(&["--flag", " orca://join/K7VX4P ", "orca://join/AAAAAA"]).as_deref(),
+            Some("orca://join/K7VX4P")
+        );
+        let long = format!("orca://join/{}", "A".repeat(400));
+        for not_a_link in [
+            "",
+            "K7VX4P",
+            "https://example.org/join#K7VX4P",
+            "orca://open/K7VX4P",
+            "orca://join/K7VX4P?x=1",
+            "orca://join/K7VX4P\" --flag",
+            "orca://join/K7VX4P|--flag",
+            "orca://join/../../Windows",
+            "orca:K7VX4P",
+            "orc",
+            long.as_str(),
+        ] {
+            assert_eq!(link_in(&[not_a_link]), None, "{not_a_link}");
+        }
+        assert_eq!(link_in(&[]), None);
+    }
 
     fn page(address: &str, from_page_server: bool) -> bool {
         own_page(&address.parse().expect("an address"), from_page_server)

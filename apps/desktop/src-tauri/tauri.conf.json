@@ -68,6 +68,13 @@
       }
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["orca"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [

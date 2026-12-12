@@ -23,6 +23,11 @@ export function onTelemetry(report: (telemetry: Telemetry) => void): Promise<() 
   return hear("pod-telemetry", report);
 }
 
+/** An invitation link was opened outside Orca while it runs. `takeInvitation` has it. */
+export function onInvitationOpened(report: () => void): Promise<() => void> {
+  return hear<null>("invitation-opened", report);
+}
+
 /** Somebody chose Quit on the tray icon while this window is in a Pod. */
 export function onQuitAsked(report: () => void): Promise<() => void> {
   return hear<null>("quit-asked", report);

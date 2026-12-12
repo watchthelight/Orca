@@ -117,6 +117,9 @@ async function main() {
     ORCA_DEV_DEBUG_PORT: String(chosen.port),
     ORCA_DEV_NET_LOG: chosen.netLog,
     ORCA_DEV_PLAYER: "sim",
+    // Its own copy, also while another Orca runs. Without the switch a second start hands its
+    // arguments to the first copy and ends.
+    ORCA_DEV_MANY: "1",
   };
   delete env.ORCA_DEV_LAB;
   if (chosen.profile !== null) {

@@ -30,6 +30,9 @@ serde.workspace = true
 serde_json.workspace = true
 # The tray icon keeps a Pod within reach while the window is closed.
 tauri = { workspace = true, features = ["tray-icon"] }
+# A second start of Orca hands its arguments to the copy that runs and ends. An invitation link
+# opened outside the app arrives that way.
+tauri-plugin-single-instance.workspace = true
 tokio.workspace = true
 # Storage_Streams reads the cover a player hands to the system media controls.
 windows = { workspace = true, features = ["Storage_Streams"] }
