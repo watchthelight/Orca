@@ -25,5 +25,5 @@ pub use types::{
 #[cfg(windows)]
 pub use win::{
     AudioState, LaunchError, Presence, PresenceState, StartError, WinConfig, WinMediaPlayer,
-    WinStats, discover, foreground_window, launch,
+    WinStats, discover, foreground_window, launch, undo_leftover_mutes,
 };

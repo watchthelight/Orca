@@ -193,6 +193,17 @@ pub fn restore_mute(program: &str, previous: &HashMap<String, bool>) -> windows:
     first_error.map_or(Ok(()), Err)
 }
 
+/// Takes the mute off every session of the program. Returns how many sessions it reached.
+pub fn unmute(program: &str) -> windows::core::Result<usize> {
+    let _com = ComScope::enter();
+    let sessions = sessions_of(program)?;
+    for session in &sessions {
+        // SAFETY: the interface is live; a null context means no event context.
+        unsafe { session.volume.SetMute(false, std::ptr::null())? };
+    }
+    Ok(sessions.len())
+}
+
 /// The window that has the keyboard focus, as a number. Zero when there is none.
 pub fn foreground_window() -> isize {
     // SAFETY: takes no arguments and returns a handle value.
