@@ -1,40 +1,112 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/App.svelte | author: watchthelight </wtl> -->
-<!-- The main window as it really is: the screens, filled with what the shell reports. -->
+<!-- The main window as it really is: the screens, filled with what the shell reports. Outside
+     a Pod that is the start, the settings and the two short steps before a Pod. In one, the
+     Pod is the screen, and the cover of what plays is the light behind it. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import Frame from "./chrome/Frame.svelte";
+  import { noArt, shellArt, type ArtSource } from "./lib/art";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
+  import { friend } from "./lib/pod";
+  import {
+    nameFits,
+    storedHue,
+    storedName,
+    storedPlayer,
+    storeName,
+    storePlayer,
+  } from "./lib/profile";
+  import { Session } from "./lib/session.svelte";
   import * as shell from "./lib/shell";
+  import { Surroundings } from "./lib/surroundings.svelte";
+  import Backdrop from "./pod/Backdrop.svelte";
+  import Faces from "./pod/Faces.svelte";
   import Home from "./screens/Home.svelte";
+  import Join from "./screens/Join.svelte";
+  import Name from "./screens/Name.svelte";
+  import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Standby from "./screens/Standby.svelte";
   import { players as playerWords } from "./strings/players";
+  import { pod as podWords } from "./strings/pod";
   import { settings as settingsWords } from "./strings/settings";
+  import Question from "./ui/Question.svelte";
 
   /** How often the players are looked for while the window is on screen. */
   const LOOK_EVERY_MS = 2500;
   /** The longest the window is held back for its first facts. */
   const FIRST_FACTS_MS = 600;
-  /** Where the chosen player is kept until the session engine owns the settings. */
-  const PICKED_KEY = "orca.player";
 
-  let screen = $state<"home" | "settings">("home");
+  const session = new Session();
+  const surroundings = new Surroundings();
+
+  let screen = $state<"home" | "settings" | "name" | "join">("home");
+  /** What the name was asked for, and so what follows it. */
+  let after = $state<"create" | "join">("create");
   let info = $state<AppInfo | null>(null);
   let infoNotice = $state<string | null>(null);
   let statuses = $state<PlayerStatus[] | null>(null);
   let notice = $state<string | null>(null);
-  let picked = $state<Player | null>(stored());
+  let picked = $state<Player | null>(storedPlayer());
+  let name = $state(storedName());
+  /** A Pod is being created or joined, and the shell has not answered yet. */
+  let starting = $state<"create" | "join" | null>(null);
+  /** The last Pod is still saying goodbye. */
+  let closing = $state(false);
+  let createNotice = $state<string | null>(null);
+  let joinNotice = $state<string | null>(null);
+  let joinText = $state("");
+  let face = $state<"invite" | "player">("invite");
+  let art = $state.raw<ArtSource>(noArt);
 
   const selected = $derived(choose(statuses, picked));
+  const view = $derived(session.view);
+  const provider = $derived(view?.player.provider ?? null);
+  const podPlayer = $derived(isPlayer(provider) ? provider : null);
 
-  function stored(): Player | null {
-    const value = localStorage.getItem(PICKED_KEY);
-    return isPlayer(value) ? value : null;
-  }
+  // Covers come from wherever the Pod's player gets them, and are let go with the Pod.
+  $effect(() => {
+    const of = provider;
+    let gone = false;
+    let mine: ArtSource = noArt;
+    if (isPlayer(of)) {
+      mine = shellArt(of);
+    } else if (of === "simulated" && import.meta.env.DEV) {
+      // The simulated player has no covers. On the development server it borrows the
+      // laboratory's drawings, so the artwork environment can be seen without a real player.
+      void import("./lab/art").then(({ labArt }) => {
+        if (!gone) art = labArt;
+      });
+    }
+    art = mine;
+    return () => {
+      gone = true;
+      mine.release();
+    };
+  });
+
+  // A Pod that is new to this window opens on the face that fits it.
+  let inPod = false;
+  $effect(() => {
+    const now = view;
+    if (now !== null && !inPod) {
+      face = now.role === "host" && now.guest === null ? "invite" : "player";
+    }
+    inPod = now !== null;
+  });
+
+  // The environment follows the Pod: the artwork of what plays, or Sunrise.
+  $effect(() => surroundings.follow(view, art));
+
+  // What was typed into the code field has done its work once the Pod is open.
+  $effect(() => {
+    if (view?.stage === "open") joinText = "";
+  });
 
   function select(player: Player): void {
     picked = player;
-    localStorage.setItem(PICKED_KEY, player);
+    storePlayer(player);
   }
 
   async function look(): Promise<void> {
@@ -64,11 +136,69 @@
     }
   }
 
+  function wantCreate(): void {
+    createNotice = null;
+    if (nameFits(name)) {
+      void start(null);
+    } else {
+      after = "create";
+      screen = "name";
+    }
+  }
+
+  function wantJoin(): void {
+    joinNotice = null;
+    if (nameFits(name)) {
+      screen = "join";
+    } else {
+      after = "join";
+      screen = "name";
+    }
+  }
+
+  function named(value: string): void {
+    name = value;
+    storeName(value);
+    if (screen !== "name") return;
+    if (after === "create") {
+      screen = "home";
+      void start(null);
+    } else {
+      screen = "join";
+    }
+  }
+
+  /** Creates a Pod, or joins the one `invitation` names. */
+  async function start(invitation: string | null): Promise<void> {
+    if (starting !== null || closing) return;
+    const player = selected;
+    starting = invitation === null ? "create" : "join";
+    const failure = await session.start({ player, name, hue: storedHue() }, invitation);
+    starting = null;
+    if (failure === null) return;
+    const why = podWords.startFailure(failure, playerWords.names[player]);
+    if (invitation === null) {
+      createNotice = why;
+      screen = "home";
+    } else {
+      joinNotice = why;
+      screen = "join";
+    }
+  }
+
+  /** Leaves or ends the Pod and shows `next`. */
+  async function leave(next: "home" | "join"): Promise<void> {
+    screen = next;
+    closing = true;
+    await session.close();
+    closing = false;
+  }
+
   onMount(() => {
     // The window is shown once this screen has its first facts, so it does not open half
     // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
     // on answers, never on a frame: a hidden window is not given one.
-    const first = Promise.allSettled([about(), look()]);
+    const first = Promise.allSettled([about(), look(), session.attach()]);
     const patience = new Promise((resolve) => setTimeout(resolve, FIRST_FACTS_MS));
     void Promise.race([first, patience]).then(() =>
       shell.interfaceReady().catch((error: unknown) => {
@@ -90,31 +220,88 @@
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", watch);
+      session.detach();
+      surroundings.stop();
     };
   });
 </script>
 
-<Frame>
-  {#if screen === "home"}
-      <Home
-        version={info?.version ?? null}
-        {statuses}
-        {selected}
-        {notice}
-        onselect={select}
-        onopen={open}
-        onsettings={() => (screen = "settings")}
-      />
-    {:else}
-      <Settings
-        {info}
-        {infoNotice}
-        {statuses}
-        {selected}
-        {notice}
-        onselect={select}
-        onopen={open}
-        onback={() => (screen = "home")}
-      />
+{#snippet backdrop()}
+  <Backdrop environment={surroundings.now} />
+{/snippet}
+
+{#snippet actions()}
+  {#if view !== null}
+    <Faces {view} bind:face />
+  {/if}
+{/snippet}
+
+<Frame tone={surroundings.luminous ? "luminous" : "sunrise"} {actions} {backdrop}>
+  {#if view !== null}
+    <Pod
+      {view}
+      viewAt={session.viewAt}
+      telemetry={session.telemetry}
+      reach={session.reach}
+      presets={session.presets}
+      {art}
+      link={session}
+      bind:face
+      onleave={() => void leave("home")}
+      onjoin={() => void leave("join")}
+      onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
+    />
+  {:else if starting === "create"}
+    <Standby view={null} />
+  {:else if screen === "settings"}
+    <Settings
+      {info}
+      {infoNotice}
+      {name}
+      {statuses}
+      {selected}
+      {notice}
+      onname={named}
+      onselect={select}
+      onopen={open}
+      onback={() => (screen = "home")}
+    />
+  {:else if screen === "name"}
+    <Name {name} ondone={named} onback={() => (screen = "home")} />
+  {:else if screen === "join"}
+    <Join
+      bind:text={joinText}
+      notice={joinNotice}
+      busy={starting !== null || closing}
+      onjoin={(invitation) => void start(invitation)}
+      onback={() => (screen = "home")}
+    />
+  {:else}
+    <Home
+      version={info?.version ?? null}
+      {statuses}
+      {selected}
+      {notice}
+      busy={closing}
+      failure={createNotice}
+      onselect={select}
+      onopen={open}
+      onsettings={() => (screen = "settings")}
+      oncreate={wantCreate}
+      onjoin={wantJoin}
+    />
+  {/if}
+
+  {#if session.quitAsked}
+    {@const role = view?.role ?? "host"}
+    {@const other = view === null ? null : friend(view)}
+    <Question
+      title={podWords.quitTitle(role)}
+      line={role === "host" ? podWords.quitHost(other?.name ?? null) : podWords.quitGuest}
+      confirm={podWords.quitConfirm(role)}
+      cancel={podWords.cancel}
+      onconfirm={() => void shell.quitOrca()}
+      oncancel={() => (session.quitAsked = false)}
+    />
   {/if}
 </Frame>

@@ -1,0 +1,352 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/screens/Invite.svelte | author: watchthelight </wtl> -->
+<!-- Hosting, before the friend is there: who is in the Pod, the code to read out, and the two
+     things to copy. When somebody asks to come in, the code makes room for the question. -->
+<script lang="ts">
+  import { matchDigits, type PodView, type Refusal } from "../lib/pod";
+  import type { PodLink } from "../lib/session.svelte";
+  import { pod as words } from "../strings/pod";
+  import Avatar from "../ui/Avatar.svelte";
+
+  let {
+    view,
+    link,
+    onleave,
+    onrefused,
+  }: {
+    view: PodView;
+    link: PodLink;
+    /** Ends the Pod. */
+    onleave: () => void;
+    onrefused: (refusal: Refusal) => void;
+  } = $props();
+
+  /** What the last copy did, in words, until the next one. */
+  let said = $state<string | null>(null);
+  let saidTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const host = $derived(view.host);
+  const guest = $derived(view.guest);
+  const asking = $derived(view.asking);
+  const invitation = $derived(view.invitation);
+  const notice = $derived(
+    invitation?.notice === null || invitation?.notice === undefined
+      ? null
+      : words.inviteNotices[invitation.notice],
+  );
+
+  async function ask(command: Parameters<PodLink["send"]>[0]): Promise<void> {
+    const refusal = await link.send(command);
+    if (refusal !== null) onrefused(refusal);
+  }
+
+  async function copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      say(words.copied);
+    } catch (error) {
+      say(words.notCopied(error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  function say(text: string): void {
+    said = text;
+    clearTimeout(saidTimer);
+    saidTimer = setTimeout(() => (said = null), 2400);
+  }
+
+  $effect(() => () => clearTimeout(saidTimer));
+</script>
+
+<div class="middle">
+  <div class="invite">
+    <div class="invite__people">
+      {#if host !== null}
+        <div class="invite__person">
+          <Avatar name={host.name} hue={host.avatar.hue} size={56} />
+          <span class="invite__name">{host.name}</span>
+          <span class="invite__line">{words.roleLine(words.services[host.provider], "host")}</span>
+        </div>
+      {/if}
+      <span class="invite__between" aria-hidden="true"></span>
+      <div class="invite__person">
+        {#if guest !== null}
+          <Avatar name={guest.name} hue={guest.avatar.hue} size={56} />
+          <span class="invite__name">{guest.name}</span>
+          <span class="invite__line">{words.services[guest.provider]}</span>
+        {:else if asking !== null}
+          <Avatar name={asking.name} hue={asking.avatar.hue} size={56} away />
+          <span class="invite__name">{asking.name}</span>
+          <span class="invite__line">{words.services[asking.provider]}</span>
+        {:else}
+          <Avatar size={56} />
+          <span class="invite__line invite__line--alone">{words.waiting}</span>
+        {/if}
+      </div>
+    </div>
+
+    {#if asking !== null}
+      <div class="invite__block" role="group" aria-labelledby="invite-asks">
+        <p id="invite-asks" class="invite__label">{words.wantsToJoin(asking.name)}</p>
+        <p class="code">{matchDigits(asking.match_number)}</p>
+        <p class="note invite__under">{words.sameNumberAtFriend}</p>
+        <div class="invite__pair">
+          <button
+            class="button button--solid corner invite__action"
+            type="button"
+            onclick={() => void ask({ do: "answer", admit: true })}
+          >
+            {words.admit}
+          </button>
+          <button
+            class="button button--line corner invite__action"
+            type="button"
+            onclick={() => void ask({ do: "answer", admit: false })}
+          >
+            {words.decline}
+          </button>
+        </div>
+      </div>
+    {:else if guest !== null}
+      <p class="invite__label">{words.podIsFull}</p>
+    {:else if invitation !== null}
+      <div class="invite__block">
+        {#if invitation.code !== null}
+          <p class="invite__label">{words.podCode}</p>
+          <p class="code">{invitation.code}</p>
+        {:else}
+          <p class="invite__label">{notice ?? words.podCode}</p>
+        {/if}
+        <div class="invite__pair">
+          {#if invitation.link !== null}
+            {@const address = invitation.link}
+            <button
+              class="button button--solid corner invite__action"
+              type="button"
+              onclick={() => void copy(address)}
+            >
+              {words.copyLink}
+            </button>
+          {:else}
+            <button
+              class="button button--solid corner invite__action"
+              type="button"
+              onclick={() => void ask({ do: "new_link" })}
+            >
+              {words.newLink}
+            </button>
+          {/if}
+          {#if invitation.code !== null}
+            {@const code = invitation.code}
+            <button
+              class="button button--line corner invite__action"
+              type="button"
+              onclick={() => void copy(code)}
+            >
+              {words.copyCode}
+            </button>
+          {:else}
+            <button
+              class="button button--line corner invite__action"
+              type="button"
+              onclick={() => void ask({ do: "new_code" })}
+            >
+              {words.newCode}
+            </button>
+          {/if}
+        </div>
+        <p class="note invite__under" role="status">
+          {said ?? (invitation.code !== null ? notice : null) ?? ""}
+        </p>
+        <button
+          class="invite__switch"
+          type="button"
+          role="switch"
+          aria-checked={view.confirm_everyone}
+          title={words.askFirstTip}
+          onclick={() => void ask({ do: "confirm_everyone", on: !view.confirm_everyone })}
+        >
+          <span class="invite__track" aria-hidden="true"></span>
+          {words.askFirst}
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  <footer class="invite__foot">
+    <button class="button button--quiet corner" type="button" onclick={onleave}>
+      {words.endPod}
+    </button>
+    {#if guest === null}
+      <span class="invite__state">
+        <span class="invite__dot" aria-hidden="true"></span>
+        {words.waitingForFriend}
+      </span>
+    {/if}
+  </footer>
+</div>
+
+<style>
+  .invite {
+    width: 320px;
+    display: grid;
+    justify-items: center;
+    gap: var(--s10);
+  }
+
+  /* The two seats of a Pod, side by side. The short dotted line between them does not move:
+     it only says that the second seat belongs to the first. */
+  .invite__people {
+    display: grid;
+    grid-template-columns: 1fr 44px 1fr;
+    width: 100%;
+  }
+
+  .invite__person {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    min-width: 0;
+  }
+
+  .invite__between {
+    height: 0;
+    margin-top: 28px;
+    border-top: 2px dotted var(--rule);
+  }
+
+  .invite__name {
+    max-width: 100%;
+    margin-top: var(--s3);
+    font: var(--text-strong);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .invite__line {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .invite__line--alone {
+    margin-top: var(--s3);
+    font: var(--text-body);
+  }
+
+  .invite__block {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+  }
+
+  .invite__label {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+    text-align: center;
+  }
+
+  .invite__block .code {
+    margin-top: var(--s1);
+  }
+
+  .invite__pair {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s3);
+    margin-top: var(--s6);
+  }
+
+  .invite__action {
+    --r: 12px;
+    height: 48px;
+    font: var(--text-action);
+  }
+
+  .invite__under {
+    min-height: 16px;
+    margin-top: var(--s3);
+    text-align: center;
+  }
+
+  .invite__block .code + .invite__under {
+    margin-top: 0;
+  }
+
+  .invite__switch {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin-top: var(--s4);
+    padding: var(--s1) var(--s2);
+    border: 0;
+    background: none;
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .invite__switch:hover {
+    color: var(--fg);
+  }
+
+  .invite__track {
+    position: relative;
+    width: 28px;
+    height: 16px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    transition: background-color var(--t-press) var(--ease);
+  }
+
+  .invite__track::after {
+    content: "";
+    position: absolute;
+    inset: 2px auto 2px 2px;
+    width: 10px;
+    border-radius: 50%;
+    background: var(--fg-soft);
+    transition: translate var(--t-press) var(--ease);
+  }
+
+  .invite__switch[aria-checked="true"] .invite__track {
+    border-color: var(--solid);
+    background: var(--solid);
+  }
+
+  .invite__switch[aria-checked="true"] .invite__track::after {
+    background: var(--on-solid);
+    translate: 12px 0;
+  }
+
+  .invite__foot {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 var(--s5) var(--s3) var(--s3);
+  }
+
+  .invite__state {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .invite__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--presence);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .invite__track,
+    .invite__track::after {
+      transition: none;
+    }
+  }
+</style>

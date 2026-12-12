@@ -1,11 +1,14 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Settings.svelte | author: watchthelight </wtl> -->
-<!-- Settings. It holds what this build can really change, which is the music player, and what
-     it can report about itself. A setting appears here when it works. -->
+<!-- Settings. It holds what this build can really change, which is the name the other person
+     sees and the music player, and what it can report about itself. A setting appears here
+     when it works. -->
 <script lang="ts">
   import type { BuildFacts } from "../lib/info";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
+  import { MAX_NAME, nameFits } from "../lib/profile";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
+  import { pod as podWords } from "../strings/pod";
   import { settings as words } from "../strings/settings";
   import Icon from "../ui/Icon.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
@@ -13,9 +16,11 @@
   let {
     info,
     infoNotice,
+    name,
     statuses,
     selected,
     notice,
+    onname,
     onselect,
     onopen,
     onback,
@@ -23,13 +28,25 @@
     info: BuildFacts | null;
     /** Why the build details are missing, in words, or null. */
     infoNotice: string | null;
+    /** The name the other person sees, or an empty text when none was given yet. */
+    name: string;
     statuses: readonly PlayerStatus[] | null;
     selected: Player;
     notice: string | null;
+    /** Called with a name that can be used as it is. */
+    onname: (name: string) => void;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
     onback: () => void;
   } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let typed = $state(name);
+  const tooLong = $derived(Array.from(typed.trim()).length > MAX_NAME);
+
+  function named(): void {
+    if (nameFits(typed)) onname(typed.trim());
+  }
 
   function stateOf(player: Player): string {
     const presence = presenceOf(statuses, player);
@@ -45,6 +62,23 @@
       </button>
       <h1 class="settings__title">{words.title}</h1>
     </header>
+
+    <section class="settings__group" aria-labelledby="settings-name">
+      <h2 id="settings-name" class="settings__label">{podWords.nameTitle}</h2>
+      <input
+        class="field corner settings__name"
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        aria-labelledby="settings-name"
+        aria-describedby="settings-name-hint"
+        bind:value={typed}
+        oninput={named}
+      />
+      <p id="settings-name-hint" class="settings__notice">
+        {tooLong ? podWords.nameTooLong : podWords.nameHint}
+      </p>
+    </section>
 
     <section class="settings__group" aria-labelledby="settings-player">
       <h2 id="settings-player" class="settings__label">{playerWords.label}</h2>
@@ -137,6 +171,10 @@
     font: var(--text-meta);
     font-weight: 600;
     color: var(--fg-soft);
+  }
+
+  .settings__name {
+    max-width: 320px;
   }
 
   .settings__rows {

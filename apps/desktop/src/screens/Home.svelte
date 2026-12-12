@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Home.svelte | author: watchthelight </wtl> -->
 <!-- Home: which music player is in use, and the two ways into a Pod. Nothing else is needed to
-     begin, so nothing else is here. An action this build cannot carry out is disabled, and the
-     line under the two says so. -->
+     begin, so nothing else is here. When a Pod could not be created, the line under the two
+     actions says why. -->
 <script lang="ts">
   import type { Player, PlayerStatus } from "../lib/players";
   import { home as words } from "../strings/home";
@@ -18,6 +18,8 @@
     onsettings,
     oncreate,
     onjoin,
+    busy = false,
+    failure = null,
   }: {
     version: string | null;
     statuses: readonly PlayerStatus[] | null;
@@ -26,13 +28,13 @@
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
     onsettings: () => void;
-    /** Missing while nothing behind the button can create a Pod. */
-    oncreate?: () => void;
-    /** Missing while nothing behind the button can join one. */
-    onjoin?: () => void;
+    oncreate: () => void;
+    onjoin: () => void;
+    /** The last Pod is still being closed, so the next cannot begin yet. */
+    busy?: boolean;
+    /** Why the last try to create a Pod did not work, in words, or null. */
+    failure?: string | null;
   } = $props();
-
-  const limited = $derived(oncreate === undefined || onjoin === undefined);
 </script>
 
 <div class="home">
@@ -42,8 +44,8 @@
       <button
         class="button button--solid corner home__action"
         type="button"
-        disabled={oncreate === undefined}
-        aria-describedby={limited ? "home-limit" : undefined}
+        disabled={busy}
+        aria-describedby={failure !== null ? "home-failure" : undefined}
         onclick={oncreate}
       >
         <span class="home__glyph"><Icon name="plus" /></span>
@@ -52,16 +54,15 @@
       <button
         class="button button--line corner home__action"
         type="button"
-        disabled={onjoin === undefined}
-        aria-describedby={limited ? "home-limit" : undefined}
+        disabled={busy}
         onclick={onjoin}
       >
         <span class="home__glyph"><Icon name="arrow-right" /></span>
         {words.join}
       </button>
     </div>
-    {#if limited}
-      <p id="home-limit" class="home__limit">{words.unavailable}</p>
+    {#if failure !== null}
+      <p id="home-failure" class="home__failure" role="status">{failure}</p>
     {/if}
   </div>
 
@@ -87,7 +88,7 @@
     padding-bottom: var(--bar-height);
   }
 
-  /* The limit line hangs under the stack without moving it off center. */
+  /* The line about a failure hangs under the stack without moving it off center. */
   .home__stack {
     position: relative;
     width: 320px;
@@ -113,13 +114,14 @@
     display: grid;
   }
 
-  .home__limit {
+  .home__failure {
     position: absolute;
     top: calc(100% + var(--s4));
     width: 100%;
     font: var(--text-meta);
-    color: var(--fg-soft);
     text-align: center;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   .home__foot {

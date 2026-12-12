@@ -1,0 +1,210 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/screens/Pod.svelte | author: watchthelight </wtl> -->
+<!-- A Pod, from the first moment to the last. Which face shows follows the Pod itself: the
+     invitation while the host waits, a line and a way out while a guest is on the way in or
+     after the Pod is over, and otherwise the player: the two people, the track that plays
+     with its cover, the queue beside it, and playback along the lower edge. -->
+<script lang="ts">
+  import { untrack } from "svelte";
+  import type { ArtSource } from "../lib/art";
+  import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
+  import { queueHidden, storeQueueHidden } from "../lib/profile";
+  import type { PodLink } from "../lib/session.svelte";
+  import AddTracks from "../pod/AddTracks.svelte";
+  import Controls from "../pod/Controls.svelte";
+  import People from "../pod/People.svelte";
+  import Queue from "../pod/Queue.svelte";
+  import Stage from "../pod/Stage.svelte";
+  import SyncPanel from "../pod/SyncPanel.svelte";
+  import { pod as words } from "../strings/pod";
+  import Invite from "./Invite.svelte";
+  import Standby from "./Standby.svelte";
+
+  let {
+    view,
+    viewAt,
+    telemetry,
+    reach,
+    presets,
+    art,
+    link,
+    face = $bindable(),
+    panel = $bindable("queue"),
+    onleave,
+    onjoin,
+    onopenplayer,
+  }: {
+    view: PodView;
+    /** The page's clock when `view` arrived. */
+    viewAt: number;
+    telemetry: Telemetry | null;
+    reach: Reach | null;
+    presets: Presets | null;
+    art: ArtSource;
+    link: PodLink;
+    /** What the host looks at: the invitation, or the player. */
+    face: "invite" | "player";
+    /** What stands beside the track: the queue, the search for tracks, or the sync panel. */
+    panel?: "queue" | "add" | "sync";
+    /** Leaves or ends the Pod and goes back to the start. */
+    onleave: () => void;
+    /** Goes back to the code field after a try to join that failed. */
+    onjoin: () => void;
+    /** Starts the music player. Missing where that cannot be done. */
+    onopenplayer?: (() => void) | undefined;
+  } = $props();
+
+  /** How long a line about something that did not work stays. */
+  const NOTICE_MS = 6000;
+
+  let queueShown = $state(!queueHidden());
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const hosting = $derived(view.role === "host");
+  const beside = $derived(queueShown || panel !== "queue");
+
+  // The host's face follows what happens: somebody asks to come in, and the question is
+  // shown. The friend is in, and the player is.
+  let hadGuest = untrack(() => view.guest !== null);
+  let wasAsked = untrack(() => view.asking !== null);
+  $effect(() => {
+    const has = view.guest !== null;
+    const asked = view.asking !== null;
+    if (view.role === "host") {
+      if (has && !hadGuest) face = "player";
+      if (asked && !wasAsked) face = "invite";
+    }
+    hadGuest = has;
+    wasAsked = asked;
+  });
+
+  // Somebody who may no longer change the queue has no search to look at.
+  $effect(() => {
+    if (panel === "add" && view.role === "guest" && !view.permissions.queue) panel = "queue";
+  });
+
+  function refused(refusal: Refusal): void {
+    notice = words.refusal(refusal);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+  }
+
+  function toggleQueue(): void {
+    if (beside) {
+      queueShown = false;
+      panel = "queue";
+    } else {
+      queueShown = true;
+    }
+    storeQueueHidden(!queueShown);
+  }
+
+  $effect(() => () => clearTimeout(noticeTimer));
+</script>
+
+{#if view.stage === "over"}
+  <Standby {view} onhome={onleave} {onjoin} />
+{:else if !hosting && (view.stage === "connecting" || view.stage === "waiting")}
+  <Standby {view} onhome={onleave} />
+{:else if hosting && face === "invite"}
+  <Invite {view} {link} {onleave} onrefused={refused} />
+  {#if notice !== null}
+    <p class="note pod__said" role="status">{notice}</p>
+  {/if}
+{:else}
+  <div class="pod">
+    <People
+      {view}
+      {notice}
+      {link}
+      oninvite={hosting ? () => (face = "invite") : undefined}
+      {onleave}
+      onrefused={refused}
+    />
+
+    <div class="pod__main">
+      <div class="pod__split" class:pod__split--alone={!beside}>
+        <Stage {view} {art} {link} {onopenplayer} onrefused={refused} />
+        {#if beside}
+          <div class="pod__beside">
+            {#if panel === "add"}
+              <AddTracks {reach} {art} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+            {:else if panel === "sync"}
+              <SyncPanel
+                {view}
+                {telemetry}
+                {presets}
+                {link}
+                onclose={() => (panel = "queue")}
+                onrefused={refused}
+              />
+            {:else}
+              <Queue {view} {art} {link} onadd={() => (panel = "add")} onrefused={refused} />
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    <Controls
+      {view}
+      {viewAt}
+      {telemetry}
+      {link}
+      queueShown={beside}
+      syncOpen={panel === "sync"}
+      ontogglequeue={toggleQueue}
+      onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
+      onrefused={refused}
+    />
+  </div>
+{/if}
+
+<style>
+  /* In a wide window the player keeps to a width a row of the queue can still be read across,
+     and stands in the middle of it. */
+  .pod {
+    width: min(100%, 1280px);
+    height: 100%;
+    margin: 0 auto;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  /* The cover is as large as the height allows, and the queue takes the rest of the width.
+     The sizes are taken from this box, so the cover and the column it stands in agree. */
+  .pod__main {
+    container-type: size;
+    min-height: 0;
+    padding: var(--s2) var(--s6) var(--s5);
+  }
+
+  /* 118 pixels is what the stage keeps under the cover for the title and the artist. */
+  .pod__split {
+    height: 100%;
+    display: grid;
+    grid-template-columns: min(46cqw, max(160px, 100cqh - 118px)) minmax(0, 1fr);
+    column-gap: var(--s8);
+  }
+
+  .pod__split--alone {
+    grid-template-columns: min(70cqw, max(160px, 100cqh - 118px));
+    justify-content: center;
+  }
+
+  .pod__beside {
+    min-width: 0;
+    min-height: 0;
+    padding-left: var(--s5);
+    border-left: 1px solid var(--rule-soft);
+  }
+
+  .pod__said {
+    position: absolute;
+    inset: auto 0 var(--s12);
+    color: var(--fg);
+    text-align: center;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+</style>
