@@ -30,6 +30,9 @@ tauri-build = { version = "2", features = [] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+# The same release Tauri builds against. Only Windows Runtime types are used, which need no
+# unsafe code: media sessions, the process list and the link launcher.
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Control", "System", "System_Diagnostics"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,7 +1,7 @@
 # <wtl> project: orca | file: apps/desktop/src-tauri/Cargo.toml | author: watchthelight </wtl>
 [package]
 name = "orca-desktop"
-description = "The ORCA desktop shell: windows, startup and the commands the interface may call"
+description = "The Orca desktop shell: windows, startup and the commands the interface may call"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,7 @@ orca-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
+windows.workspace = true
 
 [lints]
 workspace = true
