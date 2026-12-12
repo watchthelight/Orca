@@ -2,7 +2,7 @@
 // What the shell tells the main window without being asked. Outside the shell (the pages opened
 // in a browser while developing) nothing is ever told.
 import { listen } from "@tauri-apps/api/event";
-import type { PodView, Telemetry } from "./pod";
+import type { PodView, Refusal, Telemetry } from "./pod";
 
 function inShell(): boolean {
   return "__TAURI_INTERNALS__" in window;
@@ -31,4 +31,14 @@ export function onInvitationOpened(report: () => void): Promise<() => void> {
 /** Somebody chose Quit on the tray icon while this window is in a Pod. */
 export function onQuitAsked(report: () => void): Promise<() => void> {
   return hear<null>("quit-asked", report);
+}
+
+/** Somebody chose Leave Pod or End Pod on the tray icon. */
+export function onLeaveAsked(report: () => void): Promise<() => void> {
+  return hear<null>("leave-asked", report);
+}
+
+/** The Pod refused what was asked for on the tray icon. */
+export function onPodRefused(report: (refusal: Refusal) => void): Promise<() => void> {
+  return hear("pod-refused", report);
 }

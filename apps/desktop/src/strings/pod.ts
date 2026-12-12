@@ -308,14 +308,17 @@ export const pod = {
   quitGuest: "Quitting leaves the Pod.",
   quitConfirm: (role: Role): string => (role === "host" ? "End Pod and quit" : "Leave Pod and quit"),
 
-  // An invitation link was opened outside Orca while this window is in a Pod.
-  linkTitle: (role: Role): string => (role === "host" ? "End Pod?" : "Leave Pod?"),
+  // Leaving or ending the Pod for something that was chosen outside the Pod screen: an
+  // invitation link that was opened outside Orca, or End Pod on the tray icon.
+  leaveTitle: (role: Role): string => (role === "host" ? "End Pod?" : "Leave Pod?"),
+  leaveConfirm: (role: Role): string => (role === "host" ? "End Pod" : "Leave Pod"),
+  trayHost: (name: string | null): string =>
+    name === null ? "This ends the Pod." : `This ends the Pod for ${name} too.`,
   linkHost: (name: string | null): string =>
     name === null
       ? "An invitation link was opened. To join that Pod, end this one first."
       : `An invitation link was opened. To join that Pod, end this one first. That ends it for ${name} too.`,
   linkGuest: "An invitation link was opened. To join that Pod, leave this one first.",
-  linkConfirm: (role: Role): string => (role === "host" ? "End Pod" : "Leave Pod"),
 
   // Why a Pod is over.
   home: "Home",

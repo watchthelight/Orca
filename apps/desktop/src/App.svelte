@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import Frame from "./chrome/Frame.svelte";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
-  import { onInvitationOpened } from "./lib/events";
+  import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
   import { friend } from "./lib/pod";
@@ -60,6 +60,8 @@
   let joinText = $state("");
   /** An invitation link that was opened outside Orca and is not in the code field yet. */
   let opened = $state<string | null>(null);
+  /** End Pod was chosen on the tray icon with somebody else in the Pod, and is not answered. */
+  let leaveAsked = $state(false);
   let face = $state<"invite" | "player">("invite");
   let art = $state.raw<ArtSource>(noArt);
 
@@ -105,6 +107,11 @@
   // What was typed into the code field has done its work once the Pod is open.
   $effect(() => {
     if (view?.stage === "open") joinText = "";
+  });
+
+  // A question about ending a Pod goes with that Pod, however the Pod came to its end.
+  $effect(() => {
+    if (view === null || view.stage === "over") leaveAsked = false;
   });
 
   // A link that was opened outside Orca goes into the code field and no further: whoever wrote
@@ -218,10 +225,22 @@
 
   /** Leaves or ends the Pod and shows `next`. */
   async function leave(next: "home" | "join"): Promise<void> {
+    leaveAsked = false;
     screen = next;
     closing = true;
     await session.close();
     closing = false;
+  }
+
+  /**
+   * Leave Pod or End Pod was chosen on the tray icon. A host who is not alone is asked first,
+   * as on the Pod screen. The shell has brought the window up, so what follows can be seen.
+   */
+  function wantLeave(): void {
+    if (view === null || view.stage === "over" || closing) return;
+    session.quitAsked = false;
+    if (view.role === "host" && friend(view) !== null) leaveAsked = true;
+    else void leave("home");
   }
 
   onMount(() => {
@@ -248,16 +267,19 @@
     document.addEventListener("visibilitychange", watch);
     watch();
 
-    // A link that is opened while Orca runs is announced, and then asked for.
-    let unhear: (() => void) | undefined;
+    // What the shell announces: a link that was opened while Orca runs, which is then asked
+    // for, and a wish to leave the Pod that was made on the tray icon.
+    let unhear: (() => void)[] = [];
     let gone = false;
-    void onInvitationOpened(() => void collect()).then((stop) => {
-      if (gone) stop();
-      else unhear = stop;
-    });
+    void Promise.all([onInvitationOpened(() => void collect()), onLeaveAsked(wantLeave)]).then(
+      (stops) => {
+        if (gone) for (const stop of stops) stop();
+        else unhear = stops;
+      },
+    );
     return () => {
       gone = true;
-      unhear?.();
+      for (const stop of unhear) stop();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", watch);
       session.detach();
@@ -341,18 +363,30 @@
       confirm={podWords.quitConfirm(role)}
       cancel={podWords.cancel}
       onconfirm={() => void shell.quitOrca()}
-      oncancel={() => (session.quitAsked = false)}
+      oncancel={() => {
+        session.quitAsked = false;
+        leaveAsked = false;
+      }}
     />
   {:else if opened !== null && view !== null && view.stage !== "over" && starting === null}
     {@const link = opened}
     {@const other = friend(view)}
     <Question
-      title={podWords.linkTitle(view.role)}
+      title={podWords.leaveTitle(view.role)}
       line={view.role === "host" ? podWords.linkHost(other?.name ?? null) : podWords.linkGuest}
-      confirm={podWords.linkConfirm(view.role)}
+      confirm={podWords.leaveConfirm(view.role)}
       cancel={podWords.cancel}
       onconfirm={() => follow(link)}
       oncancel={() => (opened = null)}
+    />
+  {:else if leaveAsked && view !== null && view.stage !== "over"}
+    <Question
+      title={podWords.leaveTitle(view.role)}
+      line={podWords.trayHost(friend(view)?.name ?? null)}
+      confirm={podWords.leaveConfirm(view.role)}
+      cancel={podWords.cancel}
+      onconfirm={() => void leave("home")}
+      oncancel={() => (leaveAsked = false)}
     />
   {/if}
 </Frame>
