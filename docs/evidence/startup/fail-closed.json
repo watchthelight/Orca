@@ -1,0 +1,79 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  9854464,
+    "taken":  "2026-12-12T02:44:16Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  2500,
+    "interval_ms":  10,
+    "pictures":  false,
+    "environment":  [
+                        "ORCA_DEV_FAIL_MAIN=1"
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  27,
+                                                              "median":  27,
+                                                              "max":  27
+                                                          },
+                                        "first_content_ms":  null
+                                    }
+                                ],
+                    "reported":  {
+
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  2509,
+                     "exit_code":  1,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  35,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  27,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2493.5,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  27
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: could not start: open_main (a development switch asked for this failure)"
+                                ],
+                     "reported":  null,
+                     "accessible":  null,
+                     "idle":  null
+                 }
+             ]
+}

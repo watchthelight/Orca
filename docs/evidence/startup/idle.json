@@ -1,0 +1,466 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  4903424,
+    "taken":  "2026-12-12T02:40:46Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  2500,
+    "interval_ms":  10,
+    "pictures":  false,
+    "environment":  [
+
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  3,
+                                                              "min":  29,
+                                                              "median":  30.4,
+                                                              "max":  35.6
+                                                          },
+                                        "first_content_ms":  null
+                                    },
+                                    {
+                                        "order":  2,
+                                        "width":  1102,
+                                        "height":  772,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  3,
+                                                              "min":  976.1,
+                                                              "median":  980.2,
+                                                              "max":  982.7
+                                                          },
+                                        "first_content_ms":  null
+                                    }
+                                ],
+                    "reported":  {
+                                     "shell":  {
+                                                   "runs":  3,
+                                                   "min":  247,
+                                                   "median":  253,
+                                                   "max":  253
+                                               },
+                                     "request":  {
+                                                     "runs":  3,
+                                                     "min":  406,
+                                                     "median":  422,
+                                                     "max":  448
+                                                 },
+                                     "page":  {
+                                                  "runs":  3,
+                                                  "min":  418,
+                                                  "median":  437,
+                                                  "max":  463
+                                              },
+                                     "interface":  {
+                                                       "runs":  3,
+                                                       "min":  420,
+                                                       "median":  439,
+                                                       "max":  465
+                                                   },
+                                     "splash_painted":  {
+                                                            "runs":  3,
+                                                            "min":  343,
+                                                            "median":  346,
+                                                            "max":  351
+                                                        },
+                                     "revealed":  {
+                                                      "runs":  3,
+                                                      "min":  948,
+                                                      "median":  956,
+                                                      "max":  958
+                                                  }
+                                 },
+                    "idle":  {
+                                 "seconds_each":  30,
+                                 "processes":  {
+                                                   "runs":  3,
+                                                   "min":  7,
+                                                   "median":  7,
+                                                   "max":  7
+                                               },
+                                 "private_mb":  {
+                                                    "runs":  3,
+                                                    "min":  186,
+                                                    "median":  189.4,
+                                                    "max":  191.2
+                                                },
+                                 "working_set_mb":  {
+                                                        "runs":  3,
+                                                        "min":  363.2,
+                                                        "median":  363.5,
+                                                        "max":  363.8
+                                                    },
+                                 "cpu_percent_of_one_core":  {
+                                                                 "runs":  3,
+                                                                 "min":  0.1,
+                                                                 "median":  0.2,
+                                                                 "max":  0.31
+                                                             }
+                             }
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  2503,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  37,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  35.6,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  959.3,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  976.1,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2488.8,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  35.6
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":253},{\"id\":\"request\",\"done_ms\":448},{\"id\":\"page\",\"done_ms\":463},{\"id\":\"interface\",\"done_ms\":465}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":346,\"revealed_ms\":948}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  253
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  448
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  463
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  465
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  346,
+                                      "revealed_ms":  948
+                                  },
+                     "accessible":  null,
+                     "idle":  {
+                                  "seconds":  30.1,
+                                  "processes":  [
+                                                    {
+                                                        "name":  "orca.exe",
+                                                        "working_set_mb":  26.8,
+                                                        "private_mb":  5.7
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  127.7,
+                                                        "private_mb":  38.4
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  19.2,
+                                                        "private_mb":  3.5
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  71.2,
+                                                        "private_mb":  103.3
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  38.2,
+                                                        "private_mb":  11
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  20.9,
+                                                        "private_mb":  7.2
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  59.3,
+                                                        "private_mb":  22.1
+                                                    }
+                                                ],
+                                  "working_set_mb":  363.2,
+                                  "private_mb":  191.2,
+                                  "cpu_percent_of_one_core":  0.21
+                              }
+                 },
+                 {
+                     "run":  2,
+                     "watched_ms":  2509,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  33,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  964.4,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  980.2,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2494.2,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  29
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":247},{\"id\":\"request\",\"done_ms\":406},{\"id\":\"page\",\"done_ms\":418},{\"id\":\"interface\",\"done_ms\":420}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":343,\"revealed_ms\":956}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  247
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  406
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  418
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  420
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  343,
+                                      "revealed_ms":  956
+                                  },
+                     "accessible":  null,
+                     "idle":  {
+                                  "seconds":  30.14,
+                                  "processes":  [
+                                                    {
+                                                        "name":  "orca.exe",
+                                                        "working_set_mb":  26.8,
+                                                        "private_mb":  5.8
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  128.2,
+                                                        "private_mb":  36.7
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  19.2,
+                                                        "private_mb":  3.5
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  71.3,
+                                                        "private_mb":  99.8
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  38.3,
+                                                        "private_mb":  11.2
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  21.1,
+                                                        "private_mb":  8.2
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  58.9,
+                                                        "private_mb":  20.8
+                                                    }
+                                                ],
+                                  "working_set_mb":  363.8,
+                                  "private_mb":  186,
+                                  "cpu_percent_of_one_core":  0.31
+                              }
+                 },
+                 {
+                     "run":  3,
+                     "watched_ms":  2514,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  34,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  30.4,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  968.3,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  982.7,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2499.6,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  30.4
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":253},{\"id\":\"request\",\"done_ms\":422},{\"id\":\"page\",\"done_ms\":437},{\"id\":\"interface\",\"done_ms\":439}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":351,\"revealed_ms\":958}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  253
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  422
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  437
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  439
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  351,
+                                      "revealed_ms":  958
+                                  },
+                     "accessible":  null,
+                     "idle":  {
+                                  "seconds":  30.11,
+                                  "processes":  [
+                                                    {
+                                                        "name":  "orca.exe",
+                                                        "working_set_mb":  26.8,
+                                                        "private_mb":  5.8
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  128.1,
+                                                        "private_mb":  36.4
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  19.2,
+                                                        "private_mb":  3.5
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  71.2,
+                                                        "private_mb":  103.3
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  38.2,
+                                                        "private_mb":  11.2
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  21,
+                                                        "private_mb":  7.2
+                                                    },
+                                                    {
+                                                        "name":  "msedgewebview2.exe",
+                                                        "working_set_mb":  58.9,
+                                                        "private_mb":  21.9
+                                                    }
+                                                ],
+                                  "working_set_mb":  363.5,
+                                  "private_mb":  189.4,
+                                  "cpu_percent_of_one_core":  0.1
+                              }
+                 }
+             ]
+}

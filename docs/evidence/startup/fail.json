@@ -1,0 +1,179 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  9854464,
+    "taken":  "2026-12-12T02:44:12Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  2500,
+    "interval_ms":  10,
+    "pictures":  true,
+    "environment":  [
+                        "ORCA_DEV_FAIL_MAIN=1"
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  46.9,
+                                                              "median":  46.9,
+                                                              "max":  46.9
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  382.5,
+                                                                 "median":  382.5,
+                                                                 "max":  382.5
+                                                             }
+                                    }
+                                ],
+                    "reported":  {
+
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  2505,
+                     "exit_code":  1,
+                     "had_to_be_killed":  false,
+                     "pressed":  true,
+                     "close_took_ms":  84,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  46.9,
+                                         "first_content_ms":  382.5,
+                                         "last_seen_ms":  2474.9,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  6
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  46.9
+                                            }
+                                        ],
+                     "frames":  [
+                                    {
+                                        "ms":  78.6,
+                                        "file":  "00079ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  false
+                                    },
+                                    {
+                                        "ms":  382.5,
+                                        "file":  "00382ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  419.5,
+                                        "file":  "00420ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  443.6,
+                                        "file":  "00444ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  473.2,
+                                        "file":  "00473ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  510.2,
+                                        "file":  "00510ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    }
+                                ],
+                     "stderr":  [
+                                    "orca: could not start: open_main (a development switch asked for this failure)"
+                                ],
+                     "reported":  null,
+                     "accessible":  [
+                                        {
+                                            "title":  "ORCA",
+                                            "class":  "Tauri Window",
+                                            "elements":  [
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA - Web content"
+                                                             },
+                                                             {
+                                                                 "kind":  "Document",
+                                                                 "name":  "ORCA",
+                                                                 "text":  "http://tauri.localhost/splash.html"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Loading stopped"
+                                                             },
+                                                             {
+                                                                 "kind":  "ProgressBar",
+                                                                 "name":  "Loading stopped",
+                                                                 "value":  25,
+                                                                 "minimum":  0,
+                                                                 "maximum":  100,
+                                                                 "text":  "1 of 4 startup steps done"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "ORCA could not start: the main window could not be opened (a development switch asked for this failure)."
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Close ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Copyright \u00a9 watchthelight 2026"
+                                                             }
+                                                         ]
+                                        }
+                                    ],
+                     "idle":  null
+                 }
+             ]
+}

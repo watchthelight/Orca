@@ -1,0 +1,227 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  9854464,
+    "taken":  "2026-12-12T02:44:08Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  12000,
+    "interval_ms":  10,
+    "pictures":  true,
+    "environment":  [
+                        "ORCA_DEV_HOLD_INTERFACE=1"
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  29.4,
+                                                              "median":  29.4,
+                                                              "max":  29.4
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  387.8,
+                                                                 "median":  387.8,
+                                                                 "max":  387.8
+                                                             }
+                                    }
+                                ],
+                    "reported":  {
+
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  12009,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  true,
+                     "close_took_ms":  82,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29.4,
+                                         "first_content_ms":  387.8,
+                                         "last_seen_ms":  11978.5,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  12
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  29.4
+                                            }
+                                        ],
+                     "frames":  [
+                                    {
+                                        "ms":  60.4,
+                                        "file":  "00060ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  false
+                                    },
+                                    {
+                                        "ms":  387.8,
+                                        "file":  "00388ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  418.2,
+                                        "file":  "00418ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  442.2,
+                                        "file":  "00442ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  471.9,
+                                        "file":  "00472ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  502,
+                                        "file":  "00502ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  520.2,
+                                        "file":  "00520ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  551,
+                                        "file":  "00551ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  588.7,
+                                        "file":  "00589ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  619.5,
+                                        "file":  "00620ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  648.3,
+                                        "file":  "00648ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  10041.1,
+                                        "file":  "10041ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    }
+                                ],
+                     "stderr":  [
+
+                                ],
+                     "reported":  null,
+                     "accessible":  [
+                                        {
+                                            "title":  "ORCA",
+                                            "class":  "Tauri Window",
+                                            "elements":  [
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA - Web content"
+                                                             },
+                                                             {
+                                                                 "kind":  "Document",
+                                                                 "name":  "ORCA",
+                                                                 "text":  "http://tauri.localhost/splash.html"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Still loading"
+                                                             },
+                                                             {
+                                                                 "kind":  "ProgressBar",
+                                                                 "name":  "Still loading",
+                                                                 "value":  75,
+                                                                 "minimum":  0,
+                                                                 "maximum":  100,
+                                                                 "text":  "3 of 4 startup steps done"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "ORCA has been starting for 10 seconds and is waiting for the interface to draw itself."
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Close ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Copyright \u00a9 watchthelight 2026"
+                                                             }
+                                                         ]
+                                        }
+                                    ],
+                     "idle":  null
+                 }
+             ]
+}

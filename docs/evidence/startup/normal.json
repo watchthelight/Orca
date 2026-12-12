@@ -1,0 +1,433 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  4903424,
+    "taken":  "2026-12-12T02:43:54Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  2500,
+    "interval_ms":  10,
+    "pictures":  true,
+    "environment":  [
+
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  35.7,
+                                                              "median":  35.7,
+                                                              "max":  35.7
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  468.2,
+                                                                 "median":  468.2,
+                                                                 "max":  468.2
+                                                             }
+                                    },
+                                    {
+                                        "order":  2,
+                                        "width":  1102,
+                                        "height":  772,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  1082.6,
+                                                              "median":  1082.6,
+                                                              "max":  1082.6
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  1110.9,
+                                                                 "median":  1110.9,
+                                                                 "max":  1110.9
+                                                             }
+                                    }
+                                ],
+                    "reported":  {
+                                     "shell":  {
+                                                   "runs":  1,
+                                                   "min":  307,
+                                                   "median":  307,
+                                                   "max":  307
+                                               },
+                                     "request":  {
+                                                     "runs":  1,
+                                                     "min":  536,
+                                                     "median":  536,
+                                                     "max":  536
+                                                 },
+                                     "page":  {
+                                                  "runs":  1,
+                                                  "min":  549,
+                                                  "median":  549,
+                                                  "max":  549
+                                              },
+                                     "interface":  {
+                                                       "runs":  1,
+                                                       "min":  551,
+                                                       "median":  551,
+                                                       "max":  551
+                                                   },
+                                     "splash_painted":  {
+                                                            "runs":  1,
+                                                            "min":  443,
+                                                            "median":  443,
+                                                            "max":  443
+                                                        },
+                                     "revealed":  {
+                                                      "runs":  1,
+                                                      "min":  1054,
+                                                      "median":  1054,
+                                                      "max":  1054
+                                                  }
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  2517,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  36,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  35.7,
+                                         "first_content_ms":  468.2,
+                                         "last_seen_ms":  1051.9,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  12
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  1082.6,
+                                         "first_content_ms":  1110.9,
+                                         "last_seen_ms":  2486.9,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  2
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  35.7
+                                            }
+                                        ],
+                     "frames":  [
+                                    {
+                                        "ms":  89.2,
+                                        "file":  "00089ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  false
+                                    },
+                                    {
+                                        "ms":  468.2,
+                                        "file":  "00468ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  498.4,
+                                        "file":  "00498ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  529.1,
+                                        "file":  "00529ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  558.4,
+                                        "file":  "00558ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  588.4,
+                                        "file":  "00588ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  624.6,
+                                        "file":  "00625ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  654.7,
+                                        "file":  "00655ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  693,
+                                        "file":  "00693ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  716.3,
+                                        "file":  "00716ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  746.6,
+                                        "file":  "00747ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  782.5,
+                                        "file":  "00782ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1110.9,
+                                        "file":  "01111ms-1102x772.png",
+                                        "width":  1102,
+                                        "height":  772,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1155.9,
+                                        "file":  "01156ms-1102x772.png",
+                                        "width":  1102,
+                                        "height":  772,
+                                        "dpi":  96,
+                                        "content":  true
+                                    }
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":307},{\"id\":\"request\",\"done_ms\":536},{\"id\":\"page\",\"done_ms\":549},{\"id\":\"interface\",\"done_ms\":551}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":443,\"revealed_ms\":1054}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  307
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  536
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  549
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  551
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  443,
+                                      "revealed_ms":  1054
+                                  },
+                     "accessible":  [
+                                        {
+                                            "title":  "ORCA",
+                                            "class":  "Tauri Window",
+                                            "elements":  [
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "ORCA - Web content"
+                                                             },
+                                                             {
+                                                                 "kind":  "Document",
+                                                                 "name":  "ORCA",
+                                                                 "text":  "http://tauri.localhost/"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "ORCA"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Version 0.0.0. Nothing has been released yet."
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "What this build does"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "It starts, shows the loading window and then this screen. Pods cannot be created or joined yet: the session engine is not part of this build."
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Measured at this start"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Milliseconds since the program\u0027s first line ran, timed by the application itself, in the order things happened."
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Shell started"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Shell started"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "307 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Loading window drawn"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Loading window drawn"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "443 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Interface requested"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Interface requested"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "536 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Interface loaded"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Interface loaded"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "549 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Interface ready"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Interface ready"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "551 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Main window shown"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Main window shown"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "1054 ms"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "This build"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Interface runtime"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Interface runtime"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "WebView2 159.0.4402.55"
+                                                             },
+                                                             {
+                                                                 "kind":  "ListItem",
+                                                                 "name":  "Session protocol"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Session protocol"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "orca/pod/1, minor version 0"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Copyright \u00a9 watchthelight 2026"
+                                                             }
+                                                         ]
+                                        }
+                                    ],
+                     "idle":  null
+                 }
+             ]
+}

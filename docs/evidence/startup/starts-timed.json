@@ -1,0 +1,839 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  4903424,
+    "taken":  "2026-12-12T02:45:04Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  2200,
+    "interval_ms":  10,
+    "pictures":  false,
+    "environment":  [
+
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  10,
+                                                              "min":  27.8,
+                                                              "median":  29.8,
+                                                              "max":  60
+                                                          },
+                                        "first_content_ms":  null
+                                    },
+                                    {
+                                        "order":  2,
+                                        "width":  1102,
+                                        "height":  772,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  10,
+                                                              "min":  954,
+                                                              "median":  981.4,
+                                                              "max":  1013.9
+                                                          },
+                                        "first_content_ms":  null
+                                    }
+                                ],
+                    "reported":  {
+                                     "shell":  {
+                                                   "runs":  10,
+                                                   "min":  235,
+                                                   "median":  241,
+                                                   "max":  263
+                                               },
+                                     "request":  {
+                                                     "runs":  10,
+                                                     "min":  395,
+                                                     "median":  414.5,
+                                                     "max":  452
+                                                 },
+                                     "page":  {
+                                                  "runs":  10,
+                                                  "min":  409,
+                                                  "median":  428,
+                                                  "max":  465
+                                              },
+                                     "interface":  {
+                                                       "runs":  10,
+                                                       "min":  410,
+                                                       "median":  429,
+                                                       "max":  467
+                                                   },
+                                     "splash_painted":  {
+                                                            "runs":  10,
+                                                            "min":  328,
+                                                            "median":  350,
+                                                            "max":  382
+                                                        },
+                                     "revealed":  {
+                                                      "runs":  10,
+                                                      "min":  930,
+                                                      "median":  956,
+                                                      "max":  990
+                                                  }
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  2200,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  35,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  60,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  983.3,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  1000.7,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2185.1,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  27.3
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":263},{\"id\":\"request\",\"done_ms\":427},{\"id\":\"page\",\"done_ms\":441},{\"id\":\"interface\",\"done_ms\":442}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":361,\"revealed_ms\":969}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  263
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  427
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  441
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  442
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  361,
+                                      "revealed_ms":  969
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  2,
+                     "watched_ms":  2214,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  30,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29.3,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  949.4,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  966.6,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2198.4,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  13.6
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":235},{\"id\":\"request\",\"done_ms\":399},{\"id\":\"page\",\"done_ms\":413},{\"id\":\"interface\",\"done_ms\":415}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":329,\"revealed_ms\":941}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  235
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  399
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  413
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  415
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  329,
+                                      "revealed_ms":  941
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  3,
+                     "watched_ms":  2200,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  29,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29.5,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  981.7,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  997.7,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2184.3,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  29.5
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":261},{\"id\":\"request\",\"done_ms\":429},{\"id\":\"page\",\"done_ms\":443},{\"id\":\"interface\",\"done_ms\":445}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":361,\"revealed_ms\":973}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  261
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  429
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  443
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  445
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  361,
+                                      "revealed_ms":  973
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  4,
+                     "watched_ms":  2207,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  31,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29.4,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  938.2,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  954,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2192.3,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  29.4
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":240},{\"id\":\"request\",\"done_ms\":395},{\"id\":\"page\",\"done_ms\":409},{\"id\":\"interface\",\"done_ms\":410}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":328,\"revealed_ms\":930}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  240
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  395
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  409
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  410
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  328,
+                                      "revealed_ms":  930
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  5,
+                     "watched_ms":  2212,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  32,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  30.1,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  996,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  1011.9,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2197.5,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  30.1
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":237},{\"id\":\"request\",\"done_ms\":441},{\"id\":\"page\",\"done_ms\":455},{\"id\":\"interface\",\"done_ms\":458}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":374,\"revealed_ms\":988}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  237
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  441
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  455
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  458
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  374,
+                                      "revealed_ms":  988
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  6,
+                     "watched_ms":  2206,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  32,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  30.3,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  950.4,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  966.3,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2191.1,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  13.6
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":237},{\"id\":\"request\",\"done_ms\":399},{\"id\":\"page\",\"done_ms\":413},{\"id\":\"interface\",\"done_ms\":415}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":335,\"revealed_ms\":942}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  237
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  399
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  413
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  415
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  335,
+                                      "revealed_ms":  942
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  7,
+                     "watched_ms":  2205,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  29,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  29.5,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  952.5,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  968.7,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2190.9,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  29.5
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":242},{\"id\":\"request\",\"done_ms\":397},{\"id\":\"page\",\"done_ms\":411},{\"id\":\"interface\",\"done_ms\":412}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":328,\"revealed_ms\":943}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  242
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  397
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  411
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  412
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  328,
+                                      "revealed_ms":  943
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  8,
+                     "watched_ms":  2212,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  29,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  27.8,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  977.4,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  994,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2196.4,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  27.8
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":263},{\"id\":\"request\",\"done_ms\":428},{\"id\":\"page\",\"done_ms\":441},{\"id\":\"interface\",\"done_ms\":442}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":360,\"revealed_ms\":969}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  263
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  428
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  441
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  442
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  360,
+                                      "revealed_ms":  969
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  9,
+                     "watched_ms":  2211,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  30,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  30.4,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  999.1,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  1013.9,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2195.8,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  14.9
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":263},{\"id\":\"request\",\"done_ms\":452},{\"id\":\"page\",\"done_ms\":465},{\"id\":\"interface\",\"done_ms\":467}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":382,\"revealed_ms\":990}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  263
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  452
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  465
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  467
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  382,
+                                      "revealed_ms":  990
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 },
+                 {
+                     "run":  10,
+                     "watched_ms":  2215,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  33,
+                     "windows":  [
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  30.3,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  950.3,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     },
+                                     {
+                                         "title":  "ORCA",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  967,
+                                         "first_content_ms":  null,
+                                         "last_seen_ms":  2199.9,
+                                         "width":  1102,
+                                         "height":  772,
+                                         "dpi":  96,
+                                         "pictures":  0
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  14.7
+                                            }
+                                        ],
+                     "frames":  [
+
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":235},{\"id\":\"request\",\"done_ms\":402},{\"id\":\"page\",\"done_ms\":415},{\"id\":\"interface\",\"done_ms\":416}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":340,\"revealed_ms\":942}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  235
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  402
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  415
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  416
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  340,
+                                      "revealed_ms":  942
+                                  },
+                     "accessible":  null,
+                     "idle":  null
+                 }
+             ]
+}
