@@ -1,5 +1,5 @@
 <wtl> project: orca | file: docs/evidence/network/firewall.txt | author: watchthelight </wtl>
-taken: 2026-12-12T16:23:49Z
+taken: 2026-12-12T18:44:32Z
 made by: scripts/probes/firewall-rules.ps1 -Name orca
 rules in force whose program path holds 'orca': 0
 rules in force whose display name holds 'orca': 0
