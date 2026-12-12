@@ -11,10 +11,14 @@
 //! the Pod stands ([`tray`]), and quitting from there is asked about first. A page hears nothing
 //! about its window going out of sight, so the shell tells it ([`page_seen`]).
 //!
+//! In a Pod the main window can be the compact player: the same window and page, made small
+//! and kept above other windows when asked ([`compact`]).
+//!
 //! One copy of Orca runs at a time. A second start hands over what it was started with and
 //! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
 //! in a browser or a chat reaches the window ([`opened_link`]).
 
+mod compact;
 pub mod cover;
 pub mod players;
 pub mod pod;
@@ -32,6 +36,7 @@ use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
+use compact::Compact;
 use orca_protocol::invite::{Invitation, MAX_LINK_CHARS};
 use pod::Pods;
 use startup::{FailedStep, Next, Snapshot, Stage, Tracker};
@@ -299,6 +304,19 @@ fn take_invitation(opened: State<'_, Opened>) -> Option<String> {
     opened.take()
 }
 
+/// The main window as the compact player, and as the full window again ([`compact`]). `on_top`
+/// keeps the compact player above other windows.
+#[tauri::command]
+fn compact_player(
+    app: AppHandle,
+    compact: State<'_, Compact>,
+    on: bool,
+    on_top: bool,
+) -> Result<(), String> {
+    let window = app.get_webview_window(MAIN).ok_or("Orca has no main window")?;
+    compact.set(&window, on, on_top).map_err(|error| error.to_string())
+}
+
 /// What the page of the main window was last told about being seen. It starts as seen, which
 /// is what a page takes for granted.
 #[derive(Debug)]
@@ -400,7 +418,8 @@ fn dev_many() -> bool {
 ///
 /// - `ORCA_DEV_LAB=<state>`: open the design laboratory at that state. The laboratory is part
 ///   of the development server's pages only, so this does nothing with the built pages.
-/// - `ORCA_DEV_SIZE=<width>x<height>`: the window's size in logical pixels.
+/// - `ORCA_DEV_SIZE=<width>x<height>`: the window's size in logical pixels. A size below the
+///   least the window allows lowers that least, so the compact player's size can be asked for.
 /// - `ORCA_DEV_AT=<x>,<y>`: where the window's corner goes, to pick a display.
 #[cfg(debug_assertions)]
 fn dev_window(config: &mut WindowConfig) {
@@ -418,6 +437,8 @@ fn dev_window(config: &mut WindowConfig) {
     if let Some((width, height)) = pair("ORCA_DEV_SIZE", 'x') {
         config.width = width;
         config.height = height;
+        config.min_width = config.min_width.map(|least| least.min(width));
+        config.min_height = config.min_height.map(|least| least.min(height));
     }
     if let Some((x, y)) = pair("ORCA_DEV_AT", ',') {
         config.x = Some(x);
@@ -617,6 +638,7 @@ fn try_open_main(app: &AppHandle) -> Result<(), String> {
     let described = app.config().app.windows.iter().find(|window| window.label == MAIN);
     let mut config = described.ok_or("this build describes no main window")?.clone();
     dev_window(&mut config);
+    app.state::<Compact>().created_with(config.min_width.zip(config.min_height));
     WebviewWindowBuilder::from_config(app, &config)
         .and_then(WebviewWindowBuilder::build)
         .map(drop)
@@ -680,6 +702,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(Pods::default())
         .manage(opened)
         .manage(Seen::default())
+        .manage(Compact::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -702,7 +725,8 @@ pub fn run(launched: Instant) -> ExitCode {
             player_cover,
             quit_orca,
             sync_presets,
-            take_invitation
+            take_invitation,
+            compact_player
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
