@@ -70,10 +70,11 @@ made by itself were measured and turned off. The threat model has the records.
 No build has been released yet. GitHub Actions builds a release from a version tag
 (docs/RELEASING.md): an installer for one account that downloads nothing, the program by itself,
 the license notices and their SHA-256 sums. A second machine installs the build, starts it and
-uninstalls it before a release draft is made, and only the owner publishes a draft. The builds
-are unsigned until a code-signing certificate exists (#7), and the release notes say so: Windows
-SmartScreen warns on first run. No token or repository credential is compiled into the app, and
-it has no updater.
+uninstalls it before a release draft is made, and only the owner publishes a draft. The workflow
+can sign the programs through Azure Artifact Signing once the owner switches that on
+(docs/RELEASING.md, #7). No signed build exists yet. An unsigned build says so in its release
+notes: Windows SmartScreen warns on first run. No token or repository credential is compiled
+into the app, and it has no updater.
 
 The crates and the npm packages are checked against the advisory databases on every push and
 every Monday (`.github/workflows/audit.yml`, `deny.toml`).
