@@ -26,6 +26,8 @@ Protocol-breaking changes are called out under their own heading.
   Pod searches the listener's own catalog once they are signed in. A build that was not given a
   service's client id shows the sign-in disabled and says why. No sign-in has been finished
   yet.
+- The sync panel says when an invitation named a relay server that Orca does not use and the
+  connection was made without it.
 - Settings can clear the track matches Orca keeps on the computer.
 - The design documents under `docs/design`: the visual direction, the two environments and the
   rule between them, the corners, and an audit of the interface from captures of a real window.

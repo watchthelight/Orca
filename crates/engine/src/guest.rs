@@ -62,6 +62,8 @@ struct Guest {
     /// Where the host was reached, for the way back.
     host: Option<HostAddress>,
     match_number: Option<u16>,
+    /// A dial that got through had to leave out a relay it was told to use.
+    relay_ignored: bool,
     /// The dial under way.
     dialing: Option<JoinHandle<()>>,
     /// The host is not dialed again before this time.
@@ -96,6 +98,7 @@ pub(crate) async fn run(
         line: None,
         host: None,
         match_number: None,
+        relay_ignored: false,
         dialing: None,
         next_dial: 0,
         backoff: BACKOFF_FIRST_US,
@@ -189,6 +192,7 @@ impl Guest {
                 }
                 self.host = Some(dialed.host);
                 self.match_number = Some(dialed.match_number);
+                self.relay_ignored |= dialed.relay_ignored;
                 self.backoff = BACKOFF_FIRST_US;
                 self.next_dial = now;
                 self.core.note(Happening::LinkUp);
@@ -453,6 +457,7 @@ impl Guest {
             theirs: session.host_status().copied(),
             unknown_messages: session.unknown_messages(),
             refetches: session.resyncs(),
+            relay_ignored: self.relay_ignored,
         };
         let playing =
             session.timeline().is_some_and(|timeline| timeline.state == PlayState::Playing);

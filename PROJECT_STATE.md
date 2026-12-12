@@ -169,9 +169,10 @@ and comes back, and the question before quitting.
 3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
 4. A Pod between two machines on two networks, and the two same-service pairings.
-5. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24)
-   and a notice when a relay named in an invitation was ignored. Also a check in the shell for
-   a page that has stopped answering (#25).
+5. What the threat model leaves open in the code: a page that opens a WebRTC connection
+   (#24), and a check in the shell for a page that has stopped answering (#25). The sync panel
+   says when a relay named in an invitation was left out. No run has shown that line: the
+   transport's test covers the flag, nothing drives it through a window.
 6. G5 to G8 as the directive lists them.
 
 ## Blockers
@@ -412,6 +413,7 @@ Each other row names its own record.
 | the same on the built pages at `f4290e9`, simulated players, with six steps on the tray icons | Passed simulation, 27 steps, 67 s, nothing blocked (docs/evidence/e2e/bundle-sim-f4290e9.json) |
 | the same on the built pages at `fa6b27f`, simulated players, with one more step in the compact player | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-fa6b27f.json) |
 | the same on the development pages, simulated players, with the question about closing the window answered in step 11 | Passed simulation, 27 steps, 70 s (docs/evidence/e2e/dev-sim-close-question.json) |
+| the same after sign-in and the ignored-relay note went in | Passed simulation, 27 steps, 69 s (docs/evidence/e2e/dev-sim-sign-in.json). A stand-in run has no sign-in. |
 | the same on the built pages at `21c64aa`, simulated players, with the question about closing the window | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-21c64aa.json) |
 | the same with the guest's browser suspended on purpose | Failed as intended after 30 s without an answer, with the state of the window's processes in the record (docs/evidence/e2e/silent-window.json) |
 | `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |

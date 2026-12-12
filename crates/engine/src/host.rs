@@ -358,6 +358,7 @@ impl Host {
             theirs: session.guest_status().copied(),
             unknown_messages: session.unknown_messages(),
             refetches: 0,
+            relay_ignored: false,
         };
         let playing = session.timeline().state == PlayState::Playing;
         self.core.measure(numbers);
