@@ -14,6 +14,11 @@
 //   4. a link while this window hosts a Pod and is closed to the tray: the window is back
 //      with a question, and Cancel keeps the Pod
 //   5. the same, answered with End Pod: the Pod is over and the link is in the code field
+//   6. the window minimized and brought back by Windows: what its page says about being seen
+//   7. a second start without a link while the window is minimized: the window is back
+//
+// In steps 4, 6 and 7 it also asks the page whether it calls itself visible. A page hears
+// nothing about its window by itself, so the shell has to tell it.
 //
 // Whether Windows lets the window come to the front is not looked at. A second start may pass
 // that right on only when it has it, and a probe that runs in the background has not.
@@ -111,17 +116,47 @@ async function pod() {
 }
 
 /**
- * Whether Windows shows the main window of the program: the title of what it takes for the
- * main window of the process is Orca's. A page cannot tell. It goes on calling itself visible
- * while its window is hidden.
+ * Asks Windows about the program's window with the title Orca: "shown", "minimized" or
+ * "hidden". With restore set, a minimized window is put back first, as a click on its taskbar
+ * button would. The program holds a second window without a size, through which a second
+ * start hands over its arguments, so the windows are gone through one by one.
  */
-function onScreen(pid) {
-  const asked = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).MainWindowTitle`],
-    { encoding: "utf8" },
-  );
-  return asked.stdout.trim() === "Orca";
+function orcaWindow(pid, restore = false) {
+  const script = [
+    "Add-Type -Namespace Probe -Name Win -MemberDefinition @'",
+    "public delegate bool Each(System.IntPtr window, System.IntPtr extra);",
+    '[DllImport("user32.dll")] public static extern bool EnumWindows(Each each, System.IntPtr extra);',
+    '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);',
+    '[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);',
+    '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int how);',
+    '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);',
+    '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);',
+    "'@",
+    "$found = @{ window = [System.IntPtr]::Zero }",
+    "$each = [Probe.Win+Each] {",
+    "  param($window, $extra)",
+    "  $owner = 0",
+    "  [void][Probe.Win]::GetWindowThreadProcessId($window, [ref]$owner)",
+    `  if ($owner -eq ${pid}) {`,
+    "    $text = New-Object System.Text.StringBuilder 64",
+    "    [void][Probe.Win]::GetWindowText($window, $text, $text.Capacity)",
+    "    if ($text.ToString() -eq 'Orca') { $found.window = $window }",
+    "  }",
+    "  $true",
+    "}",
+    "[void][Probe.Win]::EnumWindows($each, [System.IntPtr]::Zero)",
+    "$window = $found.window",
+    // 9 is SW_RESTORE.
+    restore ? "if ([Probe.Win]::IsIconic($window)) { [void][Probe.Win]::ShowWindowAsync($window, 9); Start-Sleep -Milliseconds 800 }" : "",
+    "if (-not [Probe.Win]::IsWindowVisible($window)) { 'hidden' }",
+    "elseif ([Probe.Win]::IsIconic($window)) { 'minimized' }",
+    "else { 'shown' }",
+  ].join("\n");
+  const packed = Buffer.from(script, "utf16le").toString("base64");
+  const asked = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", packed], {
+    encoding: "utf8",
+  });
+  return asked.stdout.trim();
 }
 
 /** How many copies of the program run. */
@@ -224,21 +259,24 @@ async function main() {
     let away = false;
     for (let waited = 0; !away && waited < 8000; waited += 500) {
       await sleep(500);
-      away = !onScreen(child.pid);
+      away = orcaWindow(child.pid) === "hidden";
     }
-    const pageSays = (await see()).visible ? "visible" : "hidden";
+    const says = (screen) => (screen.visible ? "visible" : "hidden");
+    const inTray = says(await until((screen) => !screen.visible, 3000));
     second = again([LINKS[2]]);
-    now = await until((screen) => screen.question !== null, 8000);
-    const back = onScreen(child.pid);
+    now = await until((screen) => screen.question !== null && screen.visible, 8000);
+    const back = orcaWindow(child.pid) === "shown";
     record(
       `hosting a Pod (${hosting?.stage ?? "none"}) with the window ${away ? "closed to the tray" : "still shown"} ` +
-        `(its page calls itself ${pageSays}), a second start with ${LINKS[2]} ended with code ${second.code}: ` +
-        `the window is ${back ? "shown again" : "still hidden"} and asks "${now.question?.title}" with the line ` +
-        `"${now.question?.line}"`,
+        `(its page calls itself ${inTray}), a second start with ${LINKS[2]} ended with code ${second.code}: ` +
+        `the window is ${back ? "shown again" : "still hidden"}, its page calls itself ${says(now)}, and it asks ` +
+        `"${now.question?.title}" with the line "${now.question?.line}"`,
       hosting !== null &&
         away &&
+        inTray === "hidden" &&
         second.code === 0 &&
         back &&
+        now.visible &&
         now.question?.title === words.linkTitle("host"),
     );
     await inPage(page.socket, press, words.cancel);
@@ -260,6 +298,33 @@ async function main() {
       `the same link again, answered with "${words.linkConfirm("host")}": the screen is "${now.heading}", ` +
         `its field holds "${now.field}", and the shell reports ${after === null ? "no Pod" : "a Pod"}`,
       now.heading === words.joinTitle && now.field === LINKS[2] && after === null,
+    );
+
+    // 6. Minimized, then put back by Windows.
+    await inPage(page.socket, press, chrome.minimize);
+    let down = says(await until((screen) => !screen.visible, 5000));
+    let state = orcaWindow(child.pid);
+    const restored = orcaWindow(child.pid, true);
+    now = await until((screen) => screen.visible, 5000);
+    record(
+      `the window ${state}: its page calls itself ${down}. Put back by Windows, the window is ${restored} ` +
+        `and its page calls itself ${says(now)}`,
+      state === "minimized" && down === "hidden" && restored === "shown" && now.visible,
+    );
+
+    // 7. Minimized again, then a second start without a link.
+    await inPage(page.socket, press, chrome.minimize);
+    down = says(await until((screen) => !screen.visible, 5000));
+    state = orcaWindow(child.pid);
+    second = again([]);
+    now = await until((screen) => screen.visible, 5000);
+    const up = orcaWindow(child.pid);
+    record(
+      `the window ${state} again (its page calls itself ${down}), a second start without a link ended with ` +
+        `code ${second.code}: the window is ${up}, its page calls itself ${says(now)}, and the field still ` +
+        `holds "${now.field}"`,
+      state === "minimized" && down === "hidden" && second.code === 0 && up === "shown" && now.visible &&
+        now.field === LINKS[2],
     );
   } finally {
     child.kill();

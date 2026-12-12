@@ -8,7 +8,8 @@
 //!
 //! A Pod belongs to the shell, not to the page ([`pod`]). While the window is in one, closing
 //! the window hides it and the Pod goes on. The tray icon brings the window back, and quitting
-//! from there is asked about first.
+//! from there is asked about first. A page hears nothing about its window going out of sight,
+//! so the shell tells it ([`page_seen`]).
 //!
 //! One copy of Orca runs at a time. A second start hands over what it was started with and
 //! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
@@ -20,6 +21,7 @@ pub mod pod;
 pub mod startup;
 
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -303,11 +305,45 @@ fn take_invitation(opened: State<'_, Opened>) -> Option<String> {
     opened.take()
 }
 
+/// What the page of the main window was last told about being seen. It starts as seen, which
+/// is what a page takes for granted.
+#[derive(Debug)]
+struct Seen(AtomicBool);
+
+impl Default for Seen {
+    fn default() -> Self {
+        Self(AtomicBool::new(true))
+    }
+}
+
+/// Tells the page of the main window whether anybody can see it.
+///
+/// The browser under the page hears nothing about the window around it. In a window that sits
+/// in the tray or is minimized, the page would go on calling itself visible, draw frames for
+/// nobody and keep its timers at full pace. Told that it is out of sight, the browser stops
+/// drawing and slows the timers, and the page stops looking for the music players. The Pod
+/// itself runs in the shell and is not touched by this. The page is told only when the answer
+/// changes, because resize events come by the dozen.
+fn page_seen(app: &AppHandle, seen: bool) {
+    if app.state::<Seen>().0.swap(seen, Ordering::SeqCst) == seen {
+        return;
+    }
+    let Some(main) = app.get_webview_window(MAIN) else { return };
+    let page: &tauri::Webview = main.as_ref();
+    let told = if seen { page.show() } else { page.hide() };
+    if let Err(error) = told {
+        eprintln!("orca: could not tell the page whether it is seen: {error}");
+    }
+}
+
 /// Brings the main window back from the tray or from behind other windows. While Orca is still
 /// starting, the main window has not been shown yet and is not shown early: the loading window
 /// comes to the front in its place.
 fn show_main(app: &AppHandle) {
     let revealed = app.state::<Arc<Shell>>().tracker().is_revealed();
+    if revealed {
+        page_seen(app, true);
+    }
     if let Some(window) = app.get_webview_window(if revealed { MAIN } else { SPLASH }) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -680,6 +716,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(Arc::clone(&shell))
         .manage(Pods::default())
         .manage(opened)
+        .manage(Seen::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -725,7 +762,18 @@ pub fn run(launched: Instant) -> ExitCode {
                 if window.app_handle().state::<Pods>().live() =>
             {
                 api.prevent_close();
+                page_seen(window.app_handle(), false);
                 let _ = window.hide();
+            }
+            // Minimizing a window and bringing it back both arrive as a resize. The size that
+            // comes with it is the page's and does not change, so the window is asked. A
+            // window that is hidden reports sizes too, and stays out of sight.
+            (MAIN, WindowEvent::Resized(_)) => {
+                if window.is_minimized().unwrap_or(false) {
+                    page_seen(window.app_handle(), false);
+                } else if window.is_visible().unwrap_or(false) {
+                    page_seen(window.app_handle(), true);
+                }
             }
             _ => {}
         })
