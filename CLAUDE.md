@@ -72,5 +72,7 @@ internet, changing DNS, spending money, using credentials that were not provided
   program's icon from the program file and keeps the picture by path, so a rebuilt program
   keeps its old picture there until NotchPixel is restarted. A stale icon in that taskbar is
   not a fault in Orca.
-- `scripts/e2e/two-instances.mjs` needs the debug build and the vite server on port 1420. With
-  `--players live` it makes Spotify and TIDAL play: the volume rule above applies.
+- `scripts/e2e/two-instances.mjs` needs the debug build and a page server on port 1420: the vite
+  server, or `scripts/e2e/serve-bundle.mjs` for the built pages under the release policy (then
+  pass `--policy-reports target/e2e/csp-reports.jsonl`). With `--players live` it makes Spotify
+  and TIDAL play: the volume rule above applies.

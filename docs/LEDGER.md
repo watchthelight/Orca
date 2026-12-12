@@ -217,3 +217,35 @@ Nothing in Orca carried the old picture. His taskbar is drawn by NotchPixel, whi
 program's icon from the program file and keeps it by path, in memory and in its own folder. The
 same build copied to a new path showed the orca at once. A change that set the window's large icon
 was written, shown to make no difference there, and taken out again.
+
+## 2026-12-12: the built pages under the release policy
+
+- The Pod script had only run against the development server. `scripts/e2e/serve-bundle.mjs` now
+  serves the built bundle with the policy of `tauri.conf.json` as a header and writes down what
+  the WebView reports as blocked. With `--policy-reports` the script fails a run in which the
+  policy blocked anything. The release program itself cannot be driven: it has no debugging port.
+- Seven runs (docs/evidence/e2e/README.md). Three simulated ones came first: passed, failed at
+  the drag of step 14, passed. The failure was not explained. 43 repeats of that drag in one Pod
+  all moved the row. The owner was working on the machine, and real pointer input in a test
+  window ends a drag the script is making. That is the likely cause and no more than that.
+- Reading the drag code for it found a fault of its own: a row whose drag lost the pointer stayed
+  dimmed until the next release on a handle. Fixed in `566a635`.
+- Two live runs with Spotify hosting TIDAL passed. In the first the script recorded 20303 ms for
+  the guest's position after the guest's seek and 6000 ms for the host's, while both windows
+  showed 0:15 in the pictures taken a moment later. The script had read the guest's view before
+  the host's answer reached it. Its check now waits for both sides to show one place (`5cfedc6`).
+- The last two runs, one simulated and one live, have the policy step and are the ones on record
+  (`bundle-sim.json`, `bundle-live.json`). Nothing was blocked, and both blocks made on purpose
+  were reported.
+- In the live runs each window showed its player's cover and the backdrop drawn from it. A
+  simulated Pod shows no covers on the built pages, because the drawn covers belong to the
+  development pages.
+- During the first live run a watcher outside the repository saw each player's mute note appear
+  at a load and go again: two loads on Spotify, three on TIDAL, each note gone within 2.6 s. Its
+  output was not kept.
+- The release program was started once and its home screen captured
+  (docs/evidence/startup/release-pod-build.json).
+- The owner allowed live runs to interrupt his music that day (docs/prompts/owner-messages.md).
+  Both players went to 1 percent for each run and got their volumes back. Spotify was left
+  paused on a track of the test: the recording he had been playing could not be found by link,
+  and the link loads had replaced his queue in any case. TIDAL was left paused.

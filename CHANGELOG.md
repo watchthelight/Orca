@@ -26,6 +26,9 @@ Protocol-breaking changes are called out under their own heading.
   sync panel, the tray icon, and the question before quitting an active Pod.
 - A script that drives two Orca windows through a whole Pod, with simulated or real players
   (`scripts/e2e/two-instances.mjs`), and the record of its runs under `docs/evidence/e2e/`.
+- A page server for that script that puts the built interface under the release program's
+  content security policy (`scripts/e2e/serve-bundle.mjs`). The script then fails a run in which
+  the policy blocked anything.
 
 ### Fixed
 
@@ -36,6 +39,8 @@ Protocol-breaking changes are called out under their own heading.
   with the old length for a moment. The load now waits a second and a half before it decides.
 - A player stayed muted in the Windows volume mixer when Orca was ended while a track loaded.
   The next start of Orca takes that mute off.
+- A queue row stayed dimmed when its drag lost the pointer, as it does when another window comes
+  to the front. The drag now ends and nothing is moved.
 
 ### Provider compatibility
 

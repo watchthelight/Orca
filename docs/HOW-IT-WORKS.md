@@ -85,7 +85,7 @@ events on it (`crates/session/src/guest.rs`).
 | `crates/engine` | one side of a running Pod: everything above joined, and the views the screens are drawn from | `src/pod.rs`, `src/host.rs`, `src/guest.rs`, `src/view.rs` |
 | `apps/desktop/src-tauri` | the window, startup, the tray icon, the commands a screen can send | `src/lib.rs`, `src/pod.rs`, `src/startup.rs` |
 | `apps/desktop/src` | what you see | `App.svelte`, `screens/`, `pod/` for the parts of the Pod screen, and `strings/` for every word on screen |
-| `scripts/e2e` | a script that drives two Orca windows through a whole Pod | `two-instances.mjs` |
+| `scripts/e2e` | a script that drives two Orca windows through a whole Pod, and a page server that puts the built pages under the release program's content security policy for it | `two-instances.mjs`, `serve-bundle.mjs` |
 
 ## From a button to the player
 

@@ -16,11 +16,14 @@ What runs today: two copies of the app on one machine go through a whole Pod. On
 and shows its code and link, the other joins with either, and from then on both share one queue
 and each keeps its own player on the Pod's position. A script drove two real windows through that
 from the first screen to the end of the Pod: with simulated players, with Spotify hosting and
-TIDAL joining, and with TIDAL hosting and Spotify joining (docs/evidence/e2e/README.md).
+TIDAL joining, and with TIDAL hosting and Spotify joining (docs/evidence/e2e/README.md). The
+same script went through the Pod on the built pages under the release program's content
+security policy, with simulated players and with Spotify hosting TIDAL, and the policy blocked
+nothing.
 
 What that does not cover: no Pod has run between two machines, the two same-service pairings are
-untested, and a build without development credentials in its environment cannot look a track up,
-so it cannot add one (see Blockers).
+untested, no Pod has been driven in the release program itself, and a build without development
+credentials in its environment cannot look a track up, so it cannot add one (see Blockers).
 
 ## Waiting on the owner
 
@@ -80,7 +83,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tauri shell with a loading window (#20) | done, captured and timed | docs/evidence/startup/README.md |
 | Sunrise screens: home, name, join, waiting for a friend, settings. Custom title bar. One catalog of interface strings | done | apps/desktop/src/screens, apps/desktop/src/strings |
 | The Pod screen: cover and title, playback controls, the queue beside them, the two listeners, the instrument strip and the sync panel behind it | done | apps/desktop/src/pod |
-| The environment drawn from the playing cover, with Sunrise as the state before the first track | done. Looked at on a real window with the drawn covers of the simulated catalog and with one real album | apps/desktop/src/pod/Backdrop.svelte, apps/desktop/src/lib/environment.ts |
+| The environment drawn from the playing cover, with Sunrise as the state before the first track | done. Looked at on a real window with the drawn covers of the simulated catalog and with one real album, the latter also on the built pages under the release policy | apps/desktop/src/pod/Backdrop.svelte, apps/desktop/src/lib/environment.ts |
 | Player presence on the home screen | done through the Windows media controls | apps/desktop/src-tauri/src/players.rs |
 | Tray icon with Open and Quit. Closing the window during a Pod hides it, and quitting in a Pod asks first | done | apps/desktop/src-tauri/src/lib.rs |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
@@ -100,7 +103,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 21 tests Passed simulation |
 | `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 44 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
 | `crates/engine` | one side of a Pod as a running task: session, transport, player and catalog joined, with the views the screens are drawn from | 7 tests Passed simulation, among them a Pod from its code to its end over the link in memory |
-| the app | the shell's Pod commands and events, and the screens | two windows through 20 steps of a Pod: Passed simulation, and Passed live with Spotify hosting TIDAL and with TIDAL hosting Spotify (`scripts/e2e/two-instances.mjs`, docs/evidence/e2e) |
+| the app | the shell's Pod commands and events, and the screens | two windows through 20 steps of a Pod: Passed simulation, and Passed live with Spotify hosting TIDAL and with TIDAL hosting Spotify (`scripts/e2e/two-instances.mjs`, docs/evidence/e2e). The same on the built pages under the release policy, with a 21st step that reads the policy's reports: Passed simulation, and Passed live with Spotify hosting TIDAL (`scripts/e2e/serve-bundle.mjs`) |
 
 What the 20 steps are: both windows start, the host creates a Pod, the code is copied, the guest
 asks to join with it and is let in, tracks are added and play on both sides, the players stay on
@@ -236,6 +239,7 @@ docs/architecture/synchronization.md.
 | `1376d6e`, `1fa6457`, `01f6136`, `1e5c4f8` | what the live runs changed: the seek lead, Spotify's starting value, patience with a half-changed track, seeks from both sides |
 | `4577a5d`, `692c8ac` | the end-to-end record and the documents that rest on it |
 | `a7546c9`, `8720d04` | the mute a killed load left behind, and the line for a player that does not answer |
+| `566a635`, `5cfedc6`, `74250ed` | a drag that lost the pointer, the script's check after a seek, and the built pages under the release policy |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
@@ -243,7 +247,11 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 ## Latest release
 
 None. No installer has been built yet. `tauri build --no-bundle` makes a release program on the
-development machine. It has not been looked at running.
+development machine. It was started once on 2026-12-12 and showed the loading window and then
+the home screen, with the page coming out of the program itself (docs/evidence/startup/README.md,
+"The release program of 2026-12-12"). No Pod has been driven in it: it has no debugging port for
+the script to click through. The built pages and the release policy were driven in the debug
+program instead (docs/evidence/e2e/README.md, "The built pages under the release policy").
 
 ## Current test results
 
@@ -258,16 +266,19 @@ Run on 2026-12-12 at commit `8720d04`.
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
+| the same on the built pages under the release policy, simulated players | Passed simulation, 21 steps, 48 s, nothing blocked (docs/evidence/e2e/bundle-sim.json) |
+| the same on the built pages, Spotify hosts and TIDAL joins | Passed live, 21 steps, 63 s, nothing blocked (docs/evidence/e2e/bundle-live.json) |
 | CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48978682552 |
 
-The three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits after
-it. CI runs the lint gate only. The Rust and interface suites run in the pre-commit hook on the
+The first three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits
+after it, and the two on the built pages at `74250ed`. One earlier run on the built pages failed
+at the drag of step 14 and the cause was not found (docs/evidence/e2e/README.md). CI runs the
+lint gate only. The Rust and interface suites run in the pre-commit hook on the
 development machine.
 
 ## Next concrete actions
 
 1. Write the threat model.
-2. Look at the release program once, then capture the states the design correction lists and
-   write its audit.
+2. Capture the states the design correction lists and write its audit.
 3. Add the release workflow and make the first build a release draft.
 4. Register `orca://` and keep to one running copy.
