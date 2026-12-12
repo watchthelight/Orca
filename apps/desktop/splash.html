@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- <wtl> project: orca | file: apps/desktop/splash.html | author: watchthelight </wtl> -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>ORCA</title>
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/splash/splash.css" />
+  </head>
+  <body>
+    <!-- The window has no title bar, so the whole of it is the handle to move it by. -->
+    <main id="splash" class="splash" data-state="loading" data-tauri-drag-region="deep">
+      <header class="splash__brand">
+        <svg class="splash__mark" viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
+          <circle cx="18.5" cy="24" r="11.5" fill="none" stroke="#f2f5fa" stroke-width="4" />
+          <circle cx="29.5" cy="24" r="11.5" fill="none" stroke="#8fd3ff" stroke-width="4" />
+        </svg>
+        <div>
+          <h1 class="splash__name">ORCA</h1>
+          <p class="splash__tagline">Different platforms. Same moment.</p>
+        </div>
+      </header>
+
+      <section class="splash__status" aria-live="polite">
+        <p id="label" class="splash__label">Loading</p>
+        <div
+          id="bar"
+          class="splash__bar"
+          role="progressbar"
+          aria-labelledby="label"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          aria-valuetext="Starting"
+        >
+          <div class="splash__fill"></div>
+        </div>
+        <p id="detail" class="splash__detail" hidden></p>
+        <button id="quit" class="splash__quit" type="button" hidden>Close ORCA</button>
+      </section>
+
+      <footer class="splash__copyright">Copyright &copy; watchthelight 2026</footer>
+    </main>
+    <script type="module" src="/src/splash/splash.ts"></script>
+  </body>
+</html>

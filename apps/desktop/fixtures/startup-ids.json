@@ -1,0 +1,4 @@
+{
+  "stages": ["shell", "request", "page", "interface"],
+  "failed_steps": ["open_main", "show_main"]
+}

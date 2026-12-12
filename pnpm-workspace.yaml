@@ -1,0 +1,4 @@
+# <wtl> project: orca | file: pnpm-workspace.yaml | author: watchthelight </wtl>
+packages:
+  - "apps/*"
+  - "packages/*"

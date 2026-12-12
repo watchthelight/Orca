@@ -1,0 +1,11 @@
+{
+  "name": "orca",
+  "private": true,
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "desktop": "pnpm -C apps/desktop"
+  }
+}

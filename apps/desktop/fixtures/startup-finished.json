@@ -1,0 +1,15 @@
+{
+  "revision": 6,
+  "completed": 4,
+  "total": 4,
+  "stages": [
+    { "id": "shell", "done_ms": 40 },
+    { "id": "request", "done_ms": 220 },
+    { "id": "page", "done_ms": 400 },
+    { "id": "interface", "done_ms": 430 }
+  ],
+  "stalled": null,
+  "failed": null,
+  "splash_painted_ms": 180,
+  "revealed_ms": 781
+}
