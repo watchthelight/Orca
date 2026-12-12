@@ -1,0 +1,73 @@
+# <wtl> project: orca | file: .github/workflows/audit.yml | author: watchthelight </wtl>
+#
+# Checks the dependencies: on every push to main, on every pull request, and every Monday, so that
+# a new advisory shows up without a push.
+#
+#   cargo deny check   known flaws, crates that were given up or pulled, licenses, the crates that
+#                      decisions rule out, and that every crate comes from crates.io (deny.toml)
+#   pnpm audit         known flaws in the npm packages, the build tools included
+#
+# cargo-deny is a release binary from its project's page on GitHub, checked against the SHA-256
+# written here before it runs. To move it on, take the hash from the .sha256 file of the release
+# and compare it with the download.
+name: audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "24.24.0"
+  DENY_VERSION: "0.22.3"
+  DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the cargo that rust-toolchain.toml names
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: cargo-deny, checked against its hash
+        run: |
+          name="cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/$name.tar.gz"
+          echo "$DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - name: crates
+        run: cargo deny check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: always()
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: pnpm, checked against its hash
+        if: always()
+        run: bash scripts/ci/install-pnpm.sh
+      - name: npm packages
+        if: always()
+        run: pnpm audit
