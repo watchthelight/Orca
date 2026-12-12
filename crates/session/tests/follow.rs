@@ -342,6 +342,33 @@ fn a_player_that_falls_behind_is_moved_once() {
 }
 
 #[test]
+fn a_seek_by_the_pod_that_the_player_acts_on_late_is_learned_from() {
+    // As Spotify did in the live run of 2026-12-12: after a seek in a playing player its
+    // position says that the seek took about 220 ms.
+    let slow = Manners { seek_playing_us: 220_000, ..Manners::LIKE_SPOTIFY };
+    let (mut rig, _) = started(slow);
+    rig.run(4_000);
+    rig.forget();
+    let first = playing(1, A, 60_000, rig.host());
+    rig.set(first, LENGTH, Playable::Yes);
+    rig.run(8_000);
+    // The move misses, and the correction right after it is aimed with what the move showed.
+    assert_eq!(seeks(&rig), 2, "{:?}", rig.commands());
+    let error = rig.error_ms(&first);
+    assert!(error.abs() <= 40, "{error}");
+
+    // The next move lands in place by itself.
+    rig.forget();
+    let second = playing(1, A, 120_000, rig.host());
+    rig.set(second, LENGTH, Playable::Yes);
+    rig.run(8_000);
+    assert_eq!(seeks(&rig), 1, "{:?}", rig.commands());
+    let error = rig.error_ms(&second);
+    assert!(error.abs() <= 40, "{error}");
+    assert!(rig.intents().is_empty());
+}
+
+#[test]
 fn resync_moves_a_running_player_into_place_whatever_it_reports() {
     for manners in BOTH {
         let (mut rig, timeline) = started(manners);

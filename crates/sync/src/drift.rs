@@ -26,9 +26,11 @@ const LEAST_SPREAD_MS: i64 = 300;
 /// The most the cooldown is multiplied by while corrections keep being needed.
 const MOST_BACKOFF: u32 = 4;
 /// Where a seek is aimed ahead of the expected position before anything was learned, and the
-/// bounds of what can be learned, in milliseconds. A correction is a seek in a playing player,
-/// and that took 21 ms (TIDAL) and 30 ms (Spotify) to show in G0. The 129 ms that Spotify took
-/// was for a paused player, which a correction never is.
+/// bounds of what can be learned, in milliseconds. A correction is a seek in a playing player.
+/// TIDAL's reports say that one takes 19 to 43 ms, 30 in the middle. Spotify reports the new
+/// position at once and then, 114 to 240 ms after the seek, says again where it is: by that
+/// second report a seek took about 180 ms (scripts/probes/seek-lag-probe.ps1, 2026-12-12).
+/// The start here fits TIDAL, and the shell passes a guess for Spotify.
 const LEAD_START_MS: i32 = 30;
 const LEAD_LEAST_MS: i32 = -300;
 const LEAD_MOST_MS: i32 = 1500;
@@ -70,6 +72,8 @@ pub struct Controller {
     learning: bool,
     limited: bool,
     lead: Latency,
+    /// What the last aimed seek showed the player to take, in milliseconds.
+    last_took_ms: Option<i32>,
     corrected_at: VecDeque<u64>,
     corrections: u32,
 }
@@ -89,6 +93,7 @@ impl Controller {
             learning: false,
             limited: false,
             lead: Latency::new(LEAD_START_MS, LEAD_LEAST_MS, LEAD_MOST_MS),
+            last_took_ms: None,
             corrected_at: VecDeque::new(),
             corrections: 0,
         }
@@ -103,6 +108,13 @@ impl Controller {
     /// The values in use.
     pub const fn tuning(&self) -> &Tuning {
         &self.tuning
+    }
+
+    /// How long this player is expected to take to act on a seek while it plays, in
+    /// milliseconds, for as long as no seek was judged. Players differ by far more than the
+    /// threshold here, so the first seek of a Pod misses without it.
+    pub fn set_lead_guess(&mut self, ms: i32) {
+        self.lead.guess(ms);
     }
 
     /// The timeline is not playing. There is nothing to hold the player to.
@@ -124,6 +136,14 @@ impl Controller {
         self.learning = false;
         self.settle_until_us = now_us.saturating_add(SETTLE_US);
         self.cooldown_until_us = 0;
+    }
+
+    /// The running player was moved with a seek aimed with [`Controller::lead_ms`], because the
+    /// timeline jumped under it or the listener asked for it. The same as a restart, and the
+    /// first settled error afterwards is taken for what that seek missed by.
+    pub fn aligned(&mut self, now_us: u64) {
+        self.restart(now_us);
+        self.learning = true;
     }
 
     /// Take one comparison and say what to do.
@@ -174,11 +194,26 @@ impl Controller {
         let size = error.unsigned_abs();
 
         if self.learning {
-            // The first settled error after a correction is what the correction missed by.
+            // The first settled error after an aimed seek is what the seek missed by, and the
+            // lead it was aimed with less that error is what the player took to act.
             self.learning = false;
+            let missed = i32::try_from(error).unwrap_or(0);
+            let took = self.lead.ms().saturating_sub(missed);
             if size > u64::from(self.tuning.deadband_ms) {
-                self.lead.adjust(i32::try_from(-error).unwrap_or(0));
+                match self.last_took_ms {
+                    // Two in a row that took the same time are believed.
+                    Some(last) if last.abs_diff(took) <= self.tuning.deadband_ms => {
+                        self.lead.replace(i32::midpoint(last, took));
+                    }
+                    // The first seek of all, and far off: the starting value does not fit this
+                    // player, and what the seek showed is a better start.
+                    None if size > u64::from(self.tuning.threshold_ms) => self.lead.replace(took),
+                    // Seeks differ from one to the next (Spotify's by 60 ms either way), so
+                    // one miss moves the lead a part of the way.
+                    _ => self.lead.adjust(-missed),
+                }
             }
+            self.last_took_ms = Some(took);
         }
 
         let limit = if self.wanted { self.tuning.deadband_ms } else { self.tuning.threshold_ms };

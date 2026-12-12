@@ -44,6 +44,19 @@ impl Latency {
         self.measured = self.measured.saturating_add(1);
     }
 
+    /// Take a value outright, for when it is known better than by one measurement among many.
+    pub fn replace(&mut self, value_ms: i32) {
+        self.value_ms = (value_ms as f32).clamp(self.least_ms, self.most_ms);
+        self.measured = self.measured.saturating_add(1);
+    }
+
+    /// Start from another guess. It is ignored once anything was measured.
+    pub fn guess(&mut self, start_ms: i32) {
+        if self.measured == 0 {
+            self.value_ms = (start_ms as f32).clamp(self.least_ms, self.most_ms);
+        }
+    }
+
     /// The estimate, rounded to a millisecond.
     pub fn ms(&self) -> i32 {
         self.value_ms.round() as i32
@@ -80,5 +93,15 @@ mod tests {
             latency.adjust(500);
         }
         assert_eq!(latency.ms(), 200);
+    }
+
+    #[test]
+    fn a_guess_counts_only_until_something_was_measured() {
+        let mut latency = Latency::new(30, -300, 1500);
+        latency.guess(220);
+        assert_eq!((latency.ms(), latency.measured()), (220, 0));
+        latency.replace(260);
+        latency.guess(30);
+        assert_eq!((latency.ms(), latency.measured()), (260, 1));
     }
 }
