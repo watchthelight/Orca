@@ -4,7 +4,8 @@
 //!
 //! Every decision about a Pod is the engine's (`orca-engine`). This module puts one side
 //! together from the player the person chose, the catalog this build can reach and a
-//! connection, keeps the handle, and sends the page each new view.
+//! connection, keeps the handle, and sends the page each new view. The tray menu is kept in
+//! step with the Pod from here too ([`crate::tray`]).
 //!
 //! Which catalog there is: `orca-catalog` reads development credentials from the environment
 //! (`ORCA_TIDAL_CLIENT_ID` and so on). Without them a side has no catalog. It can still play a
@@ -36,9 +37,13 @@ use orca_sync::{LIMITS, Limits, Tuning};
 use orca_transport::{Config, GuestEndpoint, PodListener};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::{sync::Mutex, task::JoinHandle, time::timeout};
+use tokio::{
+    sync::{Mutex, watch},
+    task::JoinHandle,
+    time::timeout,
+};
 
-use crate::players::Player;
+use crate::{players::Player, tray};
 
 /// Event that carries a [`PodView`] to the page whenever the Pod changes.
 pub const VIEW: &str = "pod-view";
@@ -187,7 +192,27 @@ struct Running {
     resolver: Arc<Resolver>,
     search: Option<Arc<dyn Catalog>>,
     others: Vec<Arc<dyn Catalog>>,
-    pumps: [JoinHandle<()>; 2],
+    pumps: [JoinHandle<()>; 3],
+    /// Dropped after the pumps have been told to stop, so its word is the last one.
+    _menu: TrayPod,
+}
+
+/// Takes a Pod off the tray menu when the Pod is forgotten.
+struct TrayPod {
+    app: AppHandle,
+    number: u64,
+}
+
+impl std::fmt::Debug for TrayPod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrayPod").field("number", &self.number).finish_non_exhaustive()
+    }
+}
+
+impl Drop for TrayPod {
+    fn drop(&mut self) {
+        tray::end(&self.app, self.number);
+    }
 }
 
 impl Running {
@@ -306,9 +331,11 @@ impl Pods {
             }
         })?;
         self.live.store(true, Ordering::Relaxed);
+        let number = tray::begin(app);
         let pumps = [
             tokio::spawn(pump_view(app.clone(), pod.view(), Arc::clone(&self.live))),
             tokio::spawn(pump_telemetry(app.clone(), pod.telemetry())),
+            tokio::spawn(pump_tray(app.clone(), number, pod.view(), pod.telemetry())),
         ];
         *slot = Some(Running {
             pod,
@@ -317,6 +344,7 @@ impl Pods {
             search: shelf.search,
             others: shelf.others,
             pumps,
+            _menu: TrayPod { app: app.clone(), number },
         });
         Ok(())
     }
@@ -517,17 +545,13 @@ fn sim_catalog() -> SimCatalog {
         .build()
 }
 
-fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+pub(crate) fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
     if let Err(error) = app.emit(event, payload) {
         eprintln!("orca: could not send {event}: {error}");
     }
 }
 
-async fn pump_view(
-    app: AppHandle,
-    mut view: tokio::sync::watch::Receiver<PodView>,
-    live: Arc<AtomicBool>,
-) {
+async fn pump_view(app: AppHandle, mut view: watch::Receiver<PodView>, live: Arc<AtomicBool>) {
     loop {
         let now = view.borrow_and_update().clone();
         if now.state.over.is_some() {
@@ -544,7 +568,7 @@ async fn pump_view(
     tell(&app, VIEW, last);
 }
 
-async fn pump_telemetry(app: AppHandle, mut telemetry: tokio::sync::watch::Receiver<Telemetry>) {
+async fn pump_telemetry(app: AppHandle, mut telemetry: watch::Receiver<Telemetry>) {
     loop {
         let now = telemetry.borrow_and_update().clone();
         tell(&app, TELEMETRY, now);
@@ -552,4 +576,32 @@ async fn pump_telemetry(app: AppHandle, mut telemetry: tokio::sync::watch::Recei
             break;
         }
     }
+}
+
+/// Keeps the tray menu in step with Pod `number`. The numbers arrive about once a second and
+/// the lines seldom change, so the menu is touched only when one did.
+async fn pump_tray(
+    app: AppHandle,
+    number: u64,
+    mut view: watch::Receiver<PodView>,
+    mut telemetry: watch::Receiver<Telemetry>,
+) {
+    let mut sent = None;
+    loop {
+        let lock = telemetry.borrow_and_update().mine.lock;
+        let lines = tray::lines(&tray::Facts::of(&view.borrow_and_update().state, lock));
+        if sent.as_ref() != Some(&lines) {
+            tray::show(&app, number, lines.clone());
+            sent = Some(lines);
+        }
+        let more = tokio::select! {
+            changed = view.changed() => changed.is_ok(),
+            changed = telemetry.changed() => changed.is_ok(),
+        };
+        if !more {
+            break;
+        }
+    }
+    // The engine has ended.
+    tray::end(&app, number);
 }

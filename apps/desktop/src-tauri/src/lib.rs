@@ -7,9 +7,9 @@
 //! and `build.rs` makes that binding.
 //!
 //! A Pod belongs to the shell, not to the page ([`pod`]). While the window is in one, closing
-//! the window hides it and the Pod goes on. The tray icon brings the window back, and quitting
-//! from there is asked about first. A page hears nothing about its window going out of sight,
-//! so the shell tells it ([`page_seen`]).
+//! the window hides it and the Pod goes on. The tray icon brings the window back and says how
+//! the Pod stands ([`tray`]), and quitting from there is asked about first. A page hears nothing
+//! about its window going out of sight, so the shell tells it ([`page_seen`]).
 //!
 //! One copy of Orca runs at a time. A second start hands over what it was started with and
 //! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
@@ -19,6 +19,7 @@ pub mod cover;
 pub mod players;
 pub mod pod;
 pub mod startup;
+mod tray;
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,8 +28,6 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
@@ -48,11 +47,6 @@ const QUIT_ASKED: &str = "quit-asked";
 /// Event that tells the page an invitation link was opened outside Orca. It carries nothing:
 /// the page asks for the link with `take_invitation`.
 const INVITATION_OPENED: &str = "invitation-opened";
-
-/// The words of the tray icon. They are the only text the shell itself puts on screen. The
-/// page's words are in `apps/desktop/src/strings/`.
-const TRAY_OPEN: &str = "Open Orca";
-const TRAY_QUIT: &str = "Quit";
 
 /// Shared by the commands, the window hooks and the supervisor thread, and read once more by
 /// [`run`] when the last window is gone.
@@ -372,37 +366,6 @@ fn undo_leftover_mutes(app: &AppHandle) {
     for player in orca_players::undo_leftover_mutes(&folder) {
         eprintln!("orca: took off the mute an earlier run left on {player:?}");
     }
-}
-
-/// The tray icon: a click opens the window, the menu opens it or quits.
-fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", TRAY_OPEN).build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", TRAY_QUIT).build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&open, &quit]).build()?;
-    let mut icon = TrayIconBuilder::with_id("orca")
-        .tooltip("Orca")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "quit" => quit_from_tray(app),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main(tray.app_handle());
-            }
-        });
-    if let Some(picture) = app.default_window_icon() {
-        icon = icon.icon(picture.clone());
-    }
-    icon.build(app)?;
-    Ok(())
 }
 
 /// Fault switches, for looking at the stall and failure notices on a real window. They exist in
@@ -778,7 +741,7 @@ pub fn run(launched: Instant) -> ExitCode {
             _ => {}
         })
         .setup(|app| {
-            if let Err(error) = tray(app) {
+            if let Err(error) = tray::build(app) {
                 // Without the icon a hidden window could not be reached again, and the close
                 // handler above would strand a Pod. Better not to start.
                 return Err(format!("the tray icon could not be made: {error}").into());
