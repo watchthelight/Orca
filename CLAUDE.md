@@ -1,0 +1,67 @@
+<!-- <wtl> project: orca | file: CLAUDE.md | author: watchthelight </wtl> -->
+
+# ORCA repo rules for Claude Code sessions
+
+Read PROJECT_STATE.md first: it says which gate is open, what is done and what comes next. The
+directive at docs/prompts/orca-directive.md is the source of every requirement. Read the section that
+covers the work at hand before changing anything, and quote it when a requirement is in doubt.
+
+## Identity and commits
+
+- Author is `watchthelight <admin@watchthelight.org>`, set locally in this clone. Check
+  `git config user.email` before the first commit of a session.
+- Subjects are lowercase `area: what changed`, under 72 characters, no trailing period. Small
+  commits, pushed after every green pre-commit run. Never force-push, never `--no-verify`, never
+  amend a pushed commit.
+- No trailers: no co-author lines, no lines saying a tool wrote the code, no AI attribution in
+  commits, PR bodies, issues or files.
+- Commit prompts, probes and design notes too. Nothing about how the project is built is hidden.
+
+## Text
+
+- Plain ASCII everywhere. No em or en dashes, no unicode arrows, no curly quotes, no emoji.
+- Every text file carries `<wtl> project: orca | file: <its path> | author: watchthelight </wtl>` in a
+  comment near the top. `scripts/check_headers.py` enforces it.
+- Prose must pass `scripts/slop_lint.py`. The phrases listed in that script are banned.
+- A session is a Pod. Never a jam, party, room or lobby, in code, strings or docs.
+
+## Honesty rules from the directive
+
+- Never record a result that was not measured. Every number in the docs names the script or test
+  that produced it.
+- A simulated provider is never reported as a live integration. Status words are fixed: Passed live,
+  Passed simulation, Partially supported, Not tested, Failed, Unsupported through permitted
+  interfaces.
+- Telemetry shown in the interface comes from instrumentation. No invented or animated numbers.
+- A control that cannot work is disabled and says why. No control fails silently.
+
+## Providers
+
+- Spotify and TIDAL are driven only through published interfaces: the Windows media controls, the
+  players' registered link schemes, the Core Audio session API and the providers' official web APIs.
+  No script injection, no remote debugging of the clients, no private endpoints, no scraping
+  (docs/decisions/0002-published-interfaces-only.md).
+- No audio is captured, sent or stored, ever.
+- Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
+  secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.
+- Live tests that make a player audible: set both players to 1 percent volume first with
+  `scripts/probes/app-audio.ps1`, keep the test short, put the volume, track and position back, and
+  minimize the player window again.
+
+## Limits on what a session may do
+
+Allowed without asking: anything reversible inside this repo, pushes to the private repository,
+private prereleases. Stop and ask before: making the repository public, deploying anything reachable
+from the internet, changing DNS, spending money, using credentials that were not provided for ORCA.
+
+## Build notes
+
+- On the development machine the user env var `CC` points at cl.exe, which breaks cc-rs. Run cargo
+  with `env -u CC cargo ...` in Git Bash or `$env:CC = $null` in PowerShell. `scripts/precommit.py`
+  drops it for its own child processes.
+- GSMTC and Core Audio probes need Windows PowerShell 5.1 (`powershell.exe`), not PowerShell 7.
+- `.research/` holds third-party clones for study. It is ignored by git. Nothing is copied out of
+  it: Attune has no license, Liquify is AGPL-3.0 (docs/LICENSING.md).
+- Window captures: a shell started by a session is not DPI aware and the display runs at 150
+  percent. Size the bitmap by `GetDpiForWindow`, and pass 2 (render full content) to `PrintWindow`
+  so WebView2 content is included.
