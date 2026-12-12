@@ -117,7 +117,8 @@ controller decide whether to correct.
 | Wire format: messages, framing, versioning, size limits | `docs/architecture/protocol.md` |
 | Queue: edits, ordering, conflicts, replay | `docs/architecture/queue.md` |
 | Contracts between the crates | `docs/architecture/engine.md` |
-| Synchronization and the threat model | not written yet (issues #15 and #16) |
+| Synchronization: the timeline, the guest's clock, starts, corrections, what a simulation showed | `docs/architecture/synchronization.md` |
+| Threat model | not written yet (issue #16) |
 
 ## Repository layout
 

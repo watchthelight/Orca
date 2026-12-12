@@ -17,6 +17,11 @@ Protocol-breaking changes are called out under their own heading.
 - Probe scripts for the real players: TIDAL catalog API, system media controls, link-scheme loading,
   per-application volume.
 - Decision records 0001 to 0004, the architecture baseline, the security policy, licensing notes.
+- Decision records 0005 and 0006 and the design pages for transport, invitations, protocol,
+  queue, engine contracts and synchronization under `docs/architecture/`.
+- The engine crates: protocol, queue, sync, transport, players, catalog and session. The app
+  does not run them yet.
+- The app shell: loading window, home and settings screens, player presence.
 
 ### Provider compatibility
 

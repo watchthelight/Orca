@@ -58,6 +58,19 @@ starts on time. From then on each side compares where its player says it is with
 be. If the gap stays above a threshold, Orca seeks. It waits between corrections, because a jump
 is audible (`crates/sync/src/drift.rs`).
 
+The part that does this for one player is the follower (`crates/session/src/follow.rs`). It also
+watches for what you do in the player itself. Press pause in Spotify and the Pod pauses, for both
+of you. The hard part is telling your pause from the pause Orca just sent, so for a moment after
+each of its own commands the follower does not read the player's changes as yours. The reasoning
+and the numbers are in docs/architecture/synchronization.md.
+
+### Who decides
+
+The host's copy of the Pod is the only one that counts (`crates/session/src/host.rs`). Everything
+either person does, in Orca or in a player, goes to it as a request. It answers every request,
+and what it sends out is what both sides then do. The guest keeps a copy and replays the host's
+events on it (`crates/session/src/guest.rs`).
+
 ## Where to look
 
 | Folder | What it is | Start reading at |
@@ -66,6 +79,7 @@ is audible (`crates/sync/src/drift.rs`).
 | `crates/transport` | the connection, codes, links | `src/listener.rs`, `src/guest.rs`, `src/doorbell.rs` |
 | `crates/queue` | the shared queue | `src/edit.rs` for the host, `src/apply.rs` for the guest |
 | `crates/sync` | clocks and drift | `src/clock.rs`, `src/drift.rs`, `src/tuning.rs` |
+| `crates/session` | the rules of a Pod, and keeping one player on time | `src/host.rs`, `src/guest.rs`, `src/follow.rs`, and `tests/together.rs` for a whole Pod in a test |
 | `crates/players` | steering Spotify and TIDAL | `src/win/player.rs`, and `src/sim.rs` for the fake one |
 | `crates/catalog` | looking tracks up | `src/tidal.rs`, `src/spotify.rs`, `src/matching.rs` |
 | `apps/desktop/src-tauri` | the window, startup | `src/startup.rs`, `src/players.rs` |
@@ -73,9 +87,9 @@ is audible (`crates/sync/src/drift.rs`).
 
 ## What is missing
 
-Two pieces: `crates/session`, which holds the rules of a Pod (who may join, what each command
-does), and the engine that connects all of the above to the buttons. Until they exist the app
-opens, shows your player, and stops there.
+One piece: the engine that connects all of the above to the buttons. Until it exists the app
+opens, shows your player, and stops there. The rules themselves run already, but only in tests,
+against stand-ins for the two players.
 
 ## Questions people ask
 
