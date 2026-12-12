@@ -118,9 +118,9 @@
         parked: view.player.parked,
       },
       other_side: other === null ? null : { provider: other.provider, presence: other.presence },
+      // No length of the track: to the millisecond it would all but name the recording.
       playback: {
         state: view.playback.timeline.state,
-        duration_ms: view.playback.duration_ms,
         readiness: view.playback.readiness,
         failure: view.playback.failure,
       },
