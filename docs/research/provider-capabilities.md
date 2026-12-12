@@ -1,0 +1,223 @@
+<!-- <wtl> project: orca | file: docs/research/provider-capabilities.md | author: watchthelight </wtl> -->
+# Provider capability matrix
+
+What ORCA can observe and control on Spotify and TIDAL through interfaces the providers or Windows
+publish, measured on the development machine on 2026-12-11. The scripts that produced every number
+are in `scripts/probes/`. The terms side of the question is in
+[provider-interfaces.md](provider-interfaces.md).
+
+Status words used here, as the directive defines them: Passed live, Passed simulation, Partially
+supported, Not tested, Failed, Unsupported through permitted interfaces.
+
+## Findings in short
+
+- Both desktop players can be observed and driven through the Windows system media controls (GSMTC,
+  `Windows.Media.Control`): track, artwork, position, play, pause, seek, next, previous. Passed live
+  on both.
+- Spotify loads and starts an exact track when its registered link `spotify:track:<id>` is opened.
+  Passed live.
+- TIDAL has no link form that starts an exact track. `tidal://track/<id>?play=true` starts the album
+  that holds the track from its first item. Walking forward with `next` reaches the exact track. That
+  two-step load passed live (1.25 s for the third track of an album) and has two weaknesses: shuffle
+  breaks it, and it was only tried on an account in preview mode.
+- The TIDAL catalog API works with the registered third-party app: search, lookup by ISRC, cover
+  art. Passed live.
+- The Spotify Web API has not been tried, because no Spotify developer app exists yet.
+- Everything measured here is the position the players report. No audible alignment has been
+  measured yet.
+
+## Test setup
+
+| Item | Value |
+| --- | --- |
+| OS | Windows 11 Pro 10.0.26200 |
+| Spotify | desktop 1.3.13, win32 installer build, GSMTC id `Spotify.exe` |
+| TIDAL | desktop 2.48.0, Squirrel install, GSMTC id `com.squirrel.TIDAL.TIDAL` |
+| TIDAL account state | preview mode: the client shows a Preview badge and plays 30 s or 60 s excerpts |
+| Spotify account state | plays full tracks; plan not confirmed |
+| Shell | Windows PowerShell 5.1 for GSMTC and Core Audio, PowerShell 7 for the web API |
+
+TIDAL reported a 59977 ms timeline for a track whose catalog duration is 3 min 29 s, and 29976 ms for
+its album neighbours. Every TIDAL playback result below therefore describes preview playback. Full
+track playback on TIDAL is Not tested until the account has a subscription.
+
+## Matrix
+
+Mechanisms: GSMTC is the Windows system media controls. Link is the player's registered URI scheme.
+Web API is the provider's official HTTP API.
+
+| Capability | Spotify | TIDAL |
+| --- | --- | --- |
+| Track observation | Passed live (GSMTC: title, artist, duration; no track id) | Passed live (GSMTC: title, artist, duration; no track id; title and artist go blank for a moment on a track change) |
+| Artwork | Passed live (GSMTC thumbnail) | Passed live (GSMTC thumbnail; catalog API cover art from 80 px to 1280 px) |
+| Position | Passed live (GSMTC timeline, sparse, must be extrapolated) | Passed live (GSMTC timeline, one publication per state change, must be extrapolated) |
+| Play | Passed live (GSMTC) | Passed live (GSMTC) |
+| Pause | Passed live (GSMTC) | Passed live (GSMTC) |
+| Seek | Passed live (GSMTC) | Passed live (GSMTC; a seek to exactly 0 ms is ignored, 1 ms works) |
+| Next | Passed live (GSMTC) | Passed live (GSMTC) |
+| Previous | Passed live (GSMTC) | Passed live (GSMTC) |
+| Track loading | Passed live (link `spotify:track:<id>`, starts playing, takes window focus). Web API start with position: Not tested | Partially supported (link starts the track's album at item 1, then `next` presses; passed live in preview mode; no exact-track link found) |
+| Search | Not tested (Web API; needs a developer app) | Passed live (catalog API with the developer app's client credentials). User sign-in flow: Not tested |
+| Lookup by ISRC | Not tested (Web API search `isrc:`) | Passed live (catalog API, single and batched up to 20) |
+| Queue observation | Not tested (Web API). GSMTC: Unsupported through permitted interfaces | Unsupported through permitted interfaces (play queue endpoints are internal tier) |
+| Queue modification | Not tested (Web API can append only) | Unsupported through permitted interfaces |
+| Playback event subscription | Not tested as events; the same data was read by 10 ms polling, Passed live | Not tested as events; the same data was read by 10 ms polling, Passed live |
+| Local volume | Passed live (Core Audio session volume set and read back) | Passed live (Core Audio session volume set and read back) |
+| Shuffle and repeat state | Readable (GSMTC flags present) | Unsupported through permitted interfaces (no flags published) |
+
+ORCA does not need the players' own queues. The Pod queue belongs to the Pod host, and each app loads
+one track at a time into its local player.
+
+### Pairings
+
+| Host | Guest | Status |
+| --- | --- | --- |
+| Spotify | TIDAL | Not tested |
+| TIDAL | Spotify | Not tested |
+| Spotify | Spotify | Not tested |
+| TIDAL | TIDAL | Not tested |
+
+Pairings can only be tested once the session engine exists (G3) and the live adapters exist (G4).
+
+## Spotify measurements
+
+GSMTC, track paused at 25.8 s at the start and put back there afterwards.
+
+| Action | Accepted | Time until the reported state changed | Notes |
+| --- | --- | --- | --- |
+| Seek while paused (+5 s) | yes | 129 ms | reported position exact |
+| Play | yes | 38 ms | a second publication 230 ms later with the same position suggests audio began about 230 ms after the status changed (inferred, not measured) |
+| Seek while playing (+10 s) | yes | 30 ms | reported position 18 ms past the target |
+| Next | yes | 76 ms | new title |
+| Previous | yes | 79 ms | original title |
+| Pause | yes | 266 ms | |
+
+Timeline publications during 5 s of steady playback: 4, with gaps of 8 ms, 230 ms and 3259 ms
+(minimum, median, maximum). A reader has to compute the position as
+`Position + (now - LastUpdatedTime)` while the status is Playing.
+
+Link `spotify:track:<id>`, opened with the shell (two runs):
+
+| Step | Run 1 | Run 2 |
+| --- | --- | --- |
+| Status Playing | 666 ms | 696 ms |
+| Timeline shows the new track's duration | 666 ms | 696 ms |
+| Title shows the new track | 1022 ms | 619 ms |
+
+- The track starts from 0 without any further command.
+- For up to 360 ms the title can still be the old track while the duration is already the new one.
+  An observer must not treat the two as one atomic update.
+- The Spotify window comes to the foreground.
+- The play context the listener had (album, playlist, own queue) is replaced by the single track.
+
+## TIDAL measurements
+
+GSMTC, preview-mode account.
+
+| Action | Accepted | Time until the reported state changed | Notes |
+| --- | --- | --- | --- |
+| Seek while paused (+5 s) | yes | 33 ms | reported position 15 ms past the target |
+| Seek while paused to 0 ms | yes | never | accepted and ignored; a seek to 1 ms works and reports 11 ms |
+| Play | yes | 305 ms | |
+| Seek while playing (+10 s) | yes | 21 ms | reported position 8 ms past the target |
+| Next | yes | 62 ms | first publication has an empty title and artist |
+| Previous | yes | 122 ms | original title |
+| Pause | yes | 30 ms | |
+
+Timeline publications during 5 s of steady playback: 1. TIDAL publishes on state changes only.
+
+Link forms, opened with the shell:
+
+| Link | Result |
+| --- | --- |
+| `tidal://track/<id>` | window comes to the foreground and shows the track's album page; nothing loads or plays |
+| `tidal://track/<id>?play=true` | the album that holds the track starts from item 1; Playing after 849 ms to 1039 ms over six runs |
+| `tidal://album/<id>?play=true` | the album starts from item 1; Playing after 601 ms |
+| `tidal://album/<albumId>/track/<id>?play=true` | no effect |
+| `tidal://track/<id>/play` | no effect |
+| `tidal://play/track/<id>` | no effect |
+
+Exact-track load (`scripts/probes/tidal-load-probe.ps1`), target is item 3 of its album:
+
+| Step | Run 1 | Run 2 |
+| --- | --- | --- |
+| Link until Playing | 874 ms | 870 ms |
+| First `next` until new title | 180 ms | 149 ms |
+| Second `next` until new title | 124 ms | 149 ms |
+| On the target track, total | 1261 ms | 1251 ms |
+| Seek to 12 s right after | lost (reported 11 ms) | 171 ms with read-back and retry, reported 12009 ms |
+
+What follows from this for the TIDAL adapter:
+
+- The album position of a track comes from the catalog API (`/albums/{id}/relationships/items`
+  carries `trackNumber` and `volumeNumber`).
+- One ISRC often maps to several TIDAL ids (album, single, deluxe edition). Picking the id with the
+  lowest album position cuts the number of `next` presses. A single needs none.
+- A seek sent right after a track change is accepted and lost. The adapter has to read the position
+  back and retry.
+- The adapter has to check the title after each `next`. If the order differs from the album order
+  (shuffle is on), it must stop, report it and ask the listener to turn shuffle off. TIDAL publishes
+  no shuffle flag, so this check is the only signal.
+- The audio of the tracks walked over is audible unless the player's audio session is muted for the
+  duration of the load. Muting through the Core Audio session is available (see below) and has not
+  been exercised yet.
+- Whether a subscribed account behaves the same way is Not tested.
+
+A second route, also Not tested: keep one private playlist in the listener's TIDAL account through
+the official API (the registered app has the `playlists.write` scope), put the one wanted track in
+it, and open `tidal://playlist/<uuid>?play=true`. It would not depend on album order or shuffle. It
+needs the listener to sign in to TIDAL through ORCA, and it depends on how fast the desktop client
+picks up a changed playlist.
+
+## TIDAL catalog API measurements
+
+Base URL `https://openapi.tidal.com/v2`, media type `application/vnd.api+json`, token from
+`https://auth.tidal.com/v1/oauth2/token` with the client-credentials grant
+(`scripts/probes/tidal-api-probe.ps1`).
+
+| Call | Status | Time | Notes |
+| --- | --- | --- | --- |
+| Token | 200 | 320 ms to 420 ms | bearer, `expires_in` 14400 s |
+| `GET /searchResults?filter[query]=...&include=tracks` | 200 | 320 ms to 390 ms | 20 track hits; relevance order is in `data[0].relationships.tracks.data`, not in `included` |
+| `GET /tracks?filter[id]=...&include=artists,albums` | 200 | 110 ms to 135 ms | |
+| `GET /tracks?filter[isrc]=<one>` | 200 | | can return several ids for one ISRC |
+| `GET /tracks?filter[isrc]=<3 and 5 codes>` | 200 | | at least one track per ISRC |
+| `GET /albums/{id}?include=coverArt` | 200 | | images at 1280, 1080, 750, 640, 320, 160 and 80 px on `resources.tidal.com` |
+| `GET /albums/{id}/relationships/items` | 200 | | item ids with `volumeNumber` and `trackNumber` |
+
+- Path forms `/searchResults/{query}` and `/searchResults/{query}/relationships/tracks` returned 400
+  `INVALID_RESOURCE_ID`. The filter form above is the one that works.
+- `filter[id]` and `filter[isrc]` take at most 20 values (from the published OpenAPI document,
+  version 2026.12.10.1).
+- No rate-limit headers came back on successful calls.
+- Track attributes include `isrc`, `duration` (ISO 8601), `explicit`, `version`, `mediaTags`,
+  `popularity`.
+- The client-credentials grant needs the app's client secret. That secret must never ship inside
+  ORCA, so the released app has to use the authorization-code flow with PKCE, where each listener
+  signs in. That flow is Not tested: the TIDAL app has no redirect URI registered yet.
+
+Reference pair used for cross-service checks:
+
+| Track | TIDAL id | Spotify id | ISRC | Duration |
+| --- | --- | --- | --- | --- |
+| C418, Subwoofer Lullaby | 488529245 | 2hLRXbh7TwezpksciMibG1 | TCAAW1157071 | 3:29 (TIDAL), 208562 ms (Spotify) |
+| Kurt Vile, Wakin on a Pretty Day | 19754278 | 4cCoZML1dPIQxNjOwDmJGf | USMTD1303437 | 9:31 (TIDAL), 570733 ms (Spotify) |
+
+## Local volume and mute
+
+GSMTC has no volume control. The per-application volume and mute of the Windows mixer are reachable
+through the Core Audio session API (`scripts/probes/app-audio.ps1`). Both players had one session on
+the default playback device. Volume was set to 0.01 and back and read back correctly each time. The
+audible level was not measured, and the mute call was not exercised. A player running in WASAPI
+exclusive mode has no session volume.
+
+## What is still unknown
+
+| Question | How it gets answered |
+| --- | --- |
+| Does the TIDAL load path behave the same with a subscription? | rerun `tidal-load-probe.ps1` on a subscribed account |
+| Does the playlist route work on TIDAL? | needs a redirect URI on the TIDAL app and one sign-in |
+| Spotify Web API search, ISRC lookup, start at a position | needs a Spotify developer app |
+| GSMTC change events from a long-running process | the Rust adapter in G4 |
+| Audible alignment between two players | compare the two audio sessions' peak meters (levels only, no audio is captured) in G4 and G6 |
+| How far the reported position is from the audible position on each player | same measurement |
