@@ -210,8 +210,10 @@ The pages can do only what the shell lets them.
   (docs/evidence/e2e, the runs with a 21st step).
 - Each window is granted its own commands and nothing else. The main window: the Pod commands,
   player presence, search, covers, quit, taking the invitation link that was opened outside
-  Orca, and becoming the compact player and the full window again. The loading window: three
-  commands of its own. No file access, no shell, no free network request. The pages have none
+  Orca, becoming the compact player and the full window again, and clearing the match files.
+  That last command removes two files with fixed names in Orca's own folder and takes no
+  argument, so it cannot be pointed at another file. The loading window: three commands of
+  its own. No file access, no shell, no free network request. The pages have none
   of Tauri's own grants for a window's size, place or standing above others: the one command
   for the compact player makes the main window 360 by 160, keeps it above other windows or not,
   and puts it back. Pinned by
@@ -432,7 +434,8 @@ making it easier, and about other users of a shared machine.
    update can undo the others without notice. Microsoft also documents crash dumps and
    "required data" that these runs did not see (#21).
 10. A page that opens a WebRTC connection was not tried (#24).
-11. The match files keep what was queued, and nothing in the app clears them.
+11. The match files keep what was queued until the listener clears them in the settings.
+    Nothing clears them by itself.
 12. What a guest does with a rule-breaking frame from the host is read, not tested.
 13. An `orca://` link was tried by starting Orca with the address. No link was clicked in a
     browser or a chat program, and the registration the installer writes was tried on a build

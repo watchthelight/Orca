@@ -474,16 +474,35 @@ impl Shelf {
         };
         let resolver = match (cache, provider) {
             (Some(folder), ProviderKind::Spotify) => {
-                resolver.with_cache_file(folder.join("matches-spotify.json"))
+                resolver.with_cache_file(folder.join(MATCHES_SPOTIFY))
             }
             (Some(folder), ProviderKind::Tidal) => {
-                resolver.with_cache_file(folder.join("matches-tidal.json"))
+                resolver.with_cache_file(folder.join(MATCHES_TIDAL))
             }
             _ => resolver,
         };
         let search = own.or_else(|| others.first().cloned());
         Self { resolver: Arc::new(resolver), search, others }
     }
+}
+
+/// The files that keep, for each service, which of its tracks was matched to a track of the
+/// other one.
+const MATCHES_SPOTIFY: &str = "matches-spotify.json";
+const MATCHES_TIDAL: &str = "matches-tidal.json";
+
+/// Removes the match files in `folder` and says how many there were. A file that is not there
+/// is not a failure.
+pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
+    let mut removed = 0;
+    for name in [MATCHES_SPOTIFY, MATCHES_TIDAL] {
+        match std::fs::remove_file(folder.join(name)) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(removed)
 }
 
 /// Where verified matches and the notes about a muted player are kept between runs. `None`
@@ -604,4 +623,27 @@ async fn pump_tray(
     }
     // The engine has ended.
     tray::end(&app, number);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};
+
+    #[test]
+    fn forgetting_removes_the_match_files_and_nothing_else() {
+        let folder = std::env::temp_dir().join(format!("orca-forget-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let other = folder.join("mute-notes.json");
+        for name in [MATCHES_SPOTIFY, MATCHES_TIDAL] {
+            std::fs::write(folder.join(name), "{}").expect("a match file");
+        }
+        std::fs::write(&other, "{}").expect("another file");
+
+        assert_eq!(forget_matches(&folder).expect("the files go"), 2);
+        assert!(other.exists());
+        assert_eq!(forget_matches(&folder).expect("nothing left is no failure"), 0);
+
+        std::fs::remove_file(&other).expect("the other file goes");
+        std::fs::remove_dir(&folder).expect("the folder goes");
+    }
 }

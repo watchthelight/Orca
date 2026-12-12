@@ -112,6 +112,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tray icon. A click opens the window. The menu says host or guest and how the Pod stands, and offers play or pause, resync, leaving or ending the Pod, and quitting. Closing the window during a Pod hides it. Quitting in a Pod asks first, and so does ending a Pod with somebody else in it | done. The menus were read as Windows holds them and used in a simulated Pod. Not used with the real players | apps/desktop/src-tauri/src/tray.rs, docs/evidence/e2e/README.md ("The tray icons") |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Compact player: the Pod in a window of 360 by 160, with the cover, title and artists, previous, play or pause and next, the other person and one line on how the Pod stands. Optional always on top. A join request is answered there | done. Looked at on a real window at 100 and 150 percent with the laboratory's drawn covers, and used in a simulated Pod. Not used with the real players | apps/desktop/src/pod/Compact.svelte, apps/desktop/src-tauri/src/compact.rs, docs/evidence/e2e/README.md ("The compact player") |
+| Clearing the track matches Orca keeps | done, in the settings. The file removal has a test, and a real window's shell answered the command once with nothing to remove. Not run with match files of a real Pod in place | `forget_matches` in `apps/desktop/src-tauri/src/pod.rs` |
 | A notice when the window hides to the tray | done as a question, asked once. The first close of a window during a Pod leaves the window open and says that the Pod goes on and Orca stays in the tray. A listener who has answered is not asked again. Passed simulation as step 11 of the end-to-end script. The later run, where the window closes without the question, was not run | docs/evidence/e2e/dev-sim-close-question.json |
 | Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
 | The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
@@ -165,9 +166,9 @@ and comes back, and the question before quitting.
 3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
 4. A Pod between two machines on two networks, and the two same-service pairings.
-5. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
-   way to clear the match files, and a notice when a relay named in an invitation was ignored.
-   Also a check in the shell for a page that has stopped answering (#25).
+5. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24)
+   and a notice when a relay named in an invitation was ignored. Also a check in the shell for
+   a page that has stopped answering (#25).
 6. G5 to G8 as the directive lists them.
 
 ## Blockers
@@ -281,7 +282,8 @@ docs/architecture/synchronization.md.
 - Whoever knows a Pod code can answer the door in the host's place and hand a guest a ticket to a
   Pod of their own. Only comparing the match number shows it (decision 0006).
 - The match files in Orca's data folder keep a simplified title and the artists of every track
-  that was matched, and nothing in the app clears them.
+  that was matched until the listener clears them in the settings. Nothing clears them by
+  itself.
 - chrono is no longer maintained and stays in the tree through iroh. The audit sets that one
   advisory aside by its id (`deny.toml`).
 - The builds are not signed (#7), and Orca has no updater.

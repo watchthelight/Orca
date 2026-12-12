@@ -29,6 +29,7 @@ const COMMANDS: &[&str] = &[
     "sync_presets",
     "take_invitation",
     "compact_player",
+    "clear_matches",
 ];
 
 fn main() {

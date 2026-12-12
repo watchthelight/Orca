@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The main window: hear startup progress and what its Pod shows, report that the interface is ready, read build facts and which music players are open, open a player, create, join, steer and leave a Pod, look tracks up, read covers, take an invitation link that was opened outside Orca, become the compact player and the full window again, and work its own title bar.",
+  "description": "The main window: hear startup progress and what its Pod shows, report that the interface is ready, read build facts and which music players are open, open a player, create, join, steer and leave a Pod, look tracks up, read covers, take an invitation link that was opened outside Orca, become the compact player and the full window again, clear the track matches Orca keeps, and work its own title bar.",
   "windows": [
     "main"
   ],
@@ -31,6 +31,7 @@
     "allow-quit-orca",
     "allow-sync-presets",
     "allow-take-invitation",
-    "allow-compact-player"
+    "allow-compact-player",
+    "allow-clear-matches"
   ]
 }

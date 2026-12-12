@@ -379,6 +379,7 @@
       onname={named}
       onselect={select}
       onopen={open}
+      onclear={shell.clearMatches}
       onback={() => (screen = "home")}
     />
   {:else if screen === "name"}

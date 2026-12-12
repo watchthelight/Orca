@@ -813,3 +813,21 @@ player was touched.
 - The small cover at the least size was looked at again and left. The capture reads as a
   balanced window, and the rows that take the height are the people, the timeline and the
   controls, which keep their sizes.
+
+## 2026-12-12: clearing the track matches
+
+The threat model listed the match files as kept for good (item 11 of its open list). Settings
+now has "Clear matches". The shell's `clear_matches` removes `matches-spotify.json` and
+`matches-tidal.json` from Orca's data folder and says how many there were. It takes no
+argument. During a Pod it refuses, because the Pod's resolver holds the matches in memory and
+would write them out again, and the page says to leave the Pod first. The settings screen is
+only reached outside a Pod, so that answer is a backstop.
+
+Checked: one test of the removal in a temporary folder (two files go, a third stays, a second
+call removes nothing). On a real window at the home screen the command answered "removed 0",
+read through the debugging port: the data folder held no match files, because the last runs
+used the stand-in players. Not run: clearing files that a real Pod wrote. The screen was
+looked at in a laboratory window.
+
+State left behind on the development machine: two test windows started and ended, the second
+by its process id. Nothing was removed from Orca's data folder.
