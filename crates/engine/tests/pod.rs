@@ -1,0 +1,337 @@
+// <wtl> project: orca | file: crates/engine/tests/pod.rs | author: watchthelight </wtl>
+//! Two engines in one process: a host and a guest with simulated players and catalogs, joined
+//! by a link in memory, on tokio's paused clock.
+//!
+//! Nothing here touches a real player, a real catalog or a real network. What these tests show
+//! is "Passed simulation" and nothing more.
+
+use std::{sync::Arc, time::Duration};
+
+use orca_catalog::{Catalog, Resolver, SimCatalog};
+use orca_engine::{
+    CODE_LIFETIME, Command, GuestSetup, HostSetup, Lookup, MemoryNet, Over, Pod, PodView, Refusal,
+    Stage,
+};
+use orca_players::{SimConfig, SimPlayer};
+use orca_protocol::{
+    AvailabilityState, Avatar, EndReason, ParticipantId, Permissions, Place, PlayState, Presence,
+    ProviderKind, ProviderRef, RejectReason, Track,
+    invite::{Code, Invitation},
+};
+use orca_sync::Tuning;
+use orca_transport::{Conditions, Direction};
+use tokio::{
+    sync::watch,
+    time::{sleep, timeout},
+};
+
+const GUEST_KEY: [u8; 32] = [0x47; 32];
+
+fn catalog() -> Arc<SimCatalog> {
+    Arc::new(
+        SimCatalog::builder(ProviderKind::Simulated)
+            .entry("blue-hour", "Blue hour", &["Stillwater"], 222_000, Some("USAAA2600001"))
+            .entry("weightless", "Weightless", &["Halcyon"], 246_000, Some("USAAA2600002"))
+            .entry("night-drive", "Night drive", &["Afterglow"], 318_000, Some("USAAA2600003"))
+            .build(),
+    )
+}
+
+async fn track(catalog: &SimCatalog, id: &str) -> Track {
+    catalog.by_id(id).await.expect("the catalog answers").expect("the catalog has the track").track
+}
+
+fn net() -> MemoryNet {
+    let way = Direction { delay: Duration::from_millis(20), ..Direction::default() };
+    MemoryNet::new(Conditions { host_to_guest: way, guest_to_host: way, ..Conditions::default() })
+}
+
+/// The time from play to sound that a setup expects of its player until it has measured it.
+fn guess(player: &SimPlayer) -> Option<i32> {
+    i32::try_from(player.config().start_latency.as_millis()).ok()
+}
+
+fn host_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> HostSetup {
+    HostSetup {
+        name: "Bash".into(),
+        avatar: Avatar { hue: 24 },
+        player: Arc::new(player.clone()),
+        resolver: Arc::new(resolver),
+        entrance: Arc::new(net.entrance()),
+        tuning: Tuning::default(),
+        start_delay_guess_ms: guess(player),
+        seed: 7,
+        code_lifetime: CODE_LIFETIME,
+        confirm_everyone: false,
+        permissions: Permissions::default(),
+    }
+}
+
+fn guest_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> GuestSetup {
+    GuestSetup {
+        name: "Sam".into(),
+        avatar: Avatar { hue: 200 },
+        app: "orca-engine tests".into(),
+        player: Arc::new(player.clone()),
+        resolver: Arc::new(resolver),
+        dialer: Arc::new(net.dialer(GUEST_KEY)),
+        tuning: Tuning::default(),
+        start_delay_guess_ms: guess(player),
+    }
+}
+
+/// Waits until the view passes `test`. Time is paused, so this costs no real time.
+async fn see(
+    view: &mut watch::Receiver<PodView>,
+    what: &str,
+    test: impl Fn(&PodView) -> bool,
+) -> PodView {
+    let found = timeout(Duration::from_secs(120), view.wait_for(|seen| test(seen)))
+        .await
+        .map(|seen| seen.map(|seen| seen.clone()));
+    match found {
+        Ok(Ok(seen)) => seen,
+        Ok(Err(_)) => panic!("the engine ended before: {what}"),
+        Err(_) => panic!("never saw: {what}\nlast view: {:#?}", *view.borrow()),
+    }
+}
+
+fn playing(view: &PodView, title: &str) -> bool {
+    view.state.playback.timeline.state == PlayState::Playing
+        && view.state.queue.current.as_ref().is_some_and(|item| item.track.title == title)
+}
+
+/// How far apart the two players sound, in milliseconds.
+fn apart(one: &SimPlayer, other: &SimPlayer) -> f64 {
+    let (a, b) = (one.audible_position_ms(), other.audible_position_ms());
+    (a.expect("the first player holds a track") - b.expect("the second player holds a track")).abs()
+}
+
+async fn open_pod(
+    net: &MemoryNet,
+    host_player: &SimPlayer,
+    guest_player: &SimPlayer,
+    guest_resolver: Resolver,
+) -> (Pod, Pod) {
+    let host = Pod::host(host_setup(net, host_player, Resolver::new(catalog()))).expect("host");
+    let mut host_view = host.view();
+    let invited = see(&mut host_view, "a link", |view| {
+        view.state.invitation.as_ref().is_some_and(|invitation| invitation.link.is_some())
+    })
+    .await;
+    let link = invited.state.invitation.and_then(|invitation| invitation.link).expect("a link");
+    let invitation = Invitation::parse(&link).expect("the link reads as an invitation");
+    let guest =
+        Pod::join(guest_setup(net, guest_player, guest_resolver), invitation).expect("guest");
+    see(&mut guest.view(), "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
+    see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    (host, guest)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pod_from_its_code_to_its_end() {
+    let net = net();
+    let tracks = catalog();
+    // Two players that differ the way the two services' players do: one starts to sound soon
+    // after play and loads fast, the other takes longer for both and reports with some noise.
+    let host_player = SimPlayer::new(SimConfig::default());
+    let guest_player = SimPlayer::new(SimConfig {
+        start_latency: Duration::from_millis(300),
+        load_time: Duration::from_millis(900),
+        position_noise_ms: 15,
+        seed: 2,
+        ..SimConfig::default()
+    });
+
+    // Create a Pod. A link and a code are open without asking.
+    let host = Pod::host(host_setup(&net, &host_player, Resolver::new(catalog()))).expect("host");
+    let mut host_view = host.view();
+    let invited = see(&mut host_view, "a code", |view| {
+        view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
+    })
+    .await;
+    let code = invited.state.invitation.and_then(|invitation| invitation.code).expect("a code");
+
+    // Join by code: the host has to say yes, and both sides show the same four digits.
+    let invitation = Invitation::Code(Code::parse(&code).expect("the code reads"));
+    let guest = Pod::join(guest_setup(&net, &guest_player, Resolver::new(catalog())), invitation)
+        .expect("guest");
+    let mut guest_view = guest.view();
+    let asked =
+        see(&mut host_view, "somebody at the door", |view| view.state.asking.is_some()).await;
+    let waiting =
+        see(&mut guest_view, "the guest waiting", |view| view.state.stage == Stage::Waiting).await;
+    let asking = asked.state.asking.expect("somebody asks");
+    assert_eq!(asking.name, "Sam");
+    assert_eq!(Some(asking.match_number), waiting.state.match_number);
+    let early = guest.command(Command::Play).await;
+    assert_eq!(early, Err(Refusal::Rejected { reason: RejectReason::Other }));
+    host.command(Command::Answer { admit: true }).await.expect("the host says yes");
+    see(&mut guest_view, "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
+    let seated =
+        see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    assert_eq!(seated.state.invitation.expect("the host's invitations").code, None);
+    assert_eq!(host.command(Command::Answer { admit: true }).await, Err(Refusal::NobodyAsking));
+
+    // The guest adds two tracks. The first one starts on both players.
+    let two = vec![track(&tracks, "blue-hour").await, track(&tracks, "weightless").await];
+    guest.command(Command::Add { tracks: two, place: Place::End }).await.expect("tracks added");
+    see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
+    let shown = see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
+    assert_eq!(shown.state.queue.upcoming.len(), 1);
+    assert_eq!(shown.state.queue.current.expect("a current item").mine.lookup, Lookup::Ready);
+    sleep(Duration::from_secs(10)).await;
+    assert!(host_player.is_sounding() && guest_player.is_sounding());
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+
+    // Pause in the guest's own player: the Pod pauses, and so does the host's player.
+    guest_player.user_pause();
+    see(&mut host_view, "the Pod paused", |view| {
+        view.state.playback.timeline.state == PlayState::Paused
+    })
+    .await;
+    sleep(Duration::from_secs(2)).await;
+    assert!(!host_player.is_sounding() && !guest_player.is_sounding());
+    host.command(Command::Play).await.expect("play");
+    see(&mut guest_view, "the Pod playing again", |view| playing(view, "Blue hour")).await;
+
+    // Next, asked by the host.
+    host.command(Command::Next).await.expect("next");
+    see(&mut host_view, "the host on the second track", |view| playing(view, "Weightless")).await;
+    see(&mut guest_view, "the guest on the second track", |view| playing(view, "Weightless")).await;
+    sleep(Duration::from_secs(8)).await;
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+
+    // The link is lost. The guest finds its way back to its seat and the music goes on.
+    net.last_link().expect("a link was made").lose();
+    see(&mut guest_view, "the guest away", |view| view.state.stage == Stage::Away).await;
+    see(&mut guest_view, "the guest back", |view| view.state.stage == Stage::Open).await;
+    see(&mut host_view, "the guest back at the host", |view| {
+        view.state.guest.as_ref().is_some_and(|guest| guest.presence == Presence::Here)
+    })
+    .await;
+    assert_eq!(net.links_made(), 2);
+    sleep(Duration::from_secs(8)).await;
+    assert!(host_player.is_sounding() && guest_player.is_sounding());
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+
+    // The guest leaves. The seat is free again and a new code is open.
+    guest.command(Command::Leave).await.expect("leave");
+    guest.ended().await;
+    assert_eq!(guest_view.borrow().state.over, Some(Over::Left));
+    see(&mut host_view, "the seat free and a new code", |view| {
+        view.state.guest.is_none()
+            && view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
+    })
+    .await;
+
+    // End Pod.
+    host.command(Command::Leave).await.expect("end");
+    host.ended().await;
+    let ended = host_view.borrow().clone();
+    assert_eq!(ended.state.stage, Stage::Over);
+    assert_eq!(ended.state.over, Some(Over::Ended { reason: EndReason::HostEnded }));
+    assert_eq!(host.command(Command::Play).await, Err(Refusal::Over));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let mut guest_view = guest.view();
+
+    // What only the host may do is refused on the guest's side, with the reason.
+    assert_eq!(guest.command(Command::RemoveGuest).await, Err(Refusal::HostOnly));
+    assert_eq!(host.command(Command::ResetClock).await, Err(Refusal::GuestOnly));
+    assert_eq!(host.command(Command::Next).await, Err(Refusal::NothingCurrent));
+
+    // The host takes the guest's rights to the queue away. The guest's request is rejected.
+    let listen_only = Permissions { queue: false, playback: true };
+    host.command(Command::Permissions { permissions: listen_only }).await.expect("permissions");
+    see(&mut guest_view, "the new permissions", |view| view.state.permissions == listen_only).await;
+    let refused = guest.command(Command::Clear).await;
+    assert!(matches!(refused, Err(Refusal::Rejected { .. })), "{refused:?}");
+
+    // Dropping every handle of the host ends the Pod for the guest too.
+    drop(host);
+    let over = see(&mut guest_view, "the end at the guest", |view| view.state.over.is_some()).await;
+    assert_eq!(over.state.over, Some(Over::Ended { reason: EndReason::HostQuit }));
+    guest.ended().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_nobody_gave_out_reaches_no_pod() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let host = Pod::host(host_setup(&net, &host_player, Resolver::new(catalog()))).expect("host");
+    see(&mut host.view(), "a code", |view| {
+        view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
+    })
+    .await;
+
+    let wrong = Invitation::Code(Code::parse("222222").expect("a code"));
+    let guest = Pod::join(guest_setup(&net, &guest_player, Resolver::new(catalog())), wrong)
+        .expect("guest");
+    guest.ended().await;
+    let view = guest.view().borrow().clone();
+    assert_eq!(view.state.stage, Stage::Over);
+    assert!(matches!(view.state.over, Some(Over::Unreachable { .. })), "{:?}", view.state.over);
+    assert!(host.view().borrow().state.guest.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_side_without_a_catalog_names_its_track_by_hand() {
+    let net = net();
+    let tracks = catalog();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    // The guest's service has no catalog to ask, and the track the host adds carries only an
+    // id of another service.
+    let offline = Resolver::offline(ProviderKind::Simulated);
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, offline).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+
+    let mut wanted = track(&tracks, "night-drive").await;
+    wanted.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: "4711".into() }];
+    host.command(Command::Add { tracks: vec![wanted], place: Place::End }).await.expect("added");
+
+    // The guest finds nothing, says so, and the host sees it.
+    let missing = see(&mut guest_view, "nothing found", |view| {
+        view.state
+            .queue
+            .current
+            .as_ref()
+            .is_some_and(|item| item.mine.lookup == Lookup::Unavailable)
+    })
+    .await;
+    let item = missing.state.queue.current.expect("a current item").id;
+    see(&mut host_view, "the host told", |view| {
+        view.state.queue.current.as_ref().is_some_and(|item| {
+            item.availability.get(ParticipantId::Guest).state == AvailabilityState::Unavailable
+        })
+    })
+    .await;
+
+    // A link of the wrong service is refused. The right one makes the track playable.
+    let foreign =
+        ProviderRef { provider: ProviderKind::Spotify, id: "4uLU6hMCjMI75M1A2tKUQC".into() };
+    let refused = guest.command(Command::Attach { item, link: foreign }).await;
+    assert_eq!(refused, Err(Refusal::WrongService));
+    let own = ProviderRef { provider: ProviderKind::Simulated, id: "night-drive-here".into() };
+    guest.command(Command::Attach { item, link: own }).await.expect("attached");
+    let named = see(&mut guest_view, "the track named by hand", |view| {
+        view.state.queue.current.as_ref().is_some_and(|item| item.mine.lookup == Lookup::Ready)
+    })
+    .await;
+    assert!(named.state.queue.current.expect("a current item").mine.by_hand);
+    see(&mut host_view, "the host told again", |view| {
+        view.state.queue.current.as_ref().is_some_and(|item| {
+            item.availability.get(ParticipantId::Guest).state == AvailabilityState::Alternative
+        })
+    })
+    .await;
+    see(&mut guest_view, "the Pod playing", |view| playing(view, "Night drive")).await;
+    sleep(Duration::from_secs(10)).await;
+    assert!(host_player.is_sounding() && guest_player.is_sounding());
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+}

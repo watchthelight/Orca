@@ -1,0 +1,418 @@
+// <wtl> project: orca | file: crates/engine/src/core.rs | author: watchthelight </wtl>
+//! What the host's loop and the guest's loop have in common: the clock, the player, the catalog
+//! and what is published for the interface.
+
+use std::{collections::VecDeque, sync::Arc, time::Duration};
+
+use orca_players::{Observation, Player};
+use orca_protocol::{
+    Capability, FollowMode, ItemId, LoadFailure, Participant, PeerStatus, PerPeer, Permissions,
+    PlayerState, PodId, Profile, Readiness, Timeline,
+};
+use orca_queue::Queue;
+use orca_session::{Answer, Command as PlayerCommand, FollowStatus, Order};
+use orca_sync::Tuning;
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+    time::{Instant, sleep_until, timeout},
+};
+
+use crate::{
+    clock::Clock,
+    command::{Command, Refusal},
+    deck::{Deck, Work},
+    event::{Local, Reply, Request, Sink},
+    library::Library,
+    view::{
+        AskingView, ClockView, FollowView, Happening, HistoryEntry, InvitationView, ItemView, Over,
+        PathView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView, Role, Showing,
+        Stage, Telemetry,
+    },
+    wire::Farewell,
+};
+
+/// Lines of the inspector's history that are kept.
+const HISTORY: usize = 64;
+/// How long the last frames of closed links get to arrive when the Pod ends.
+const FAREWELL: Duration = Duration::from_millis(2500);
+
+/// What reaches a loop from this machine and from the interface.
+#[derive(Debug)]
+pub(crate) struct Inbox {
+    pub(crate) requests: mpsc::UnboundedReceiver<Request>,
+    pub(crate) local: mpsc::UnboundedReceiver<Local>,
+}
+
+/// What a loop knows about the Pod when it publishes.
+pub(crate) struct Facts<'a> {
+    pub(crate) stage: Stage,
+    pub(crate) over: Option<Over>,
+    pub(crate) pod: Option<PodId>,
+    pub(crate) host: Option<Participant>,
+    pub(crate) guest: Option<Participant>,
+    pub(crate) invitation: Option<InvitationView>,
+    pub(crate) asking: Option<AskingView>,
+    pub(crate) match_number: Option<u16>,
+    pub(crate) away_until_ms: Option<u64>,
+    pub(crate) permissions: Permissions,
+    pub(crate) confirm_everyone: bool,
+    pub(crate) queue: Option<&'a Queue>,
+    pub(crate) timeline: Timeline,
+    pub(crate) position_ms: u32,
+    pub(crate) readiness: PerPeer<Readiness>,
+    pub(crate) failure: Option<LoadFailure>,
+    pub(crate) status: FollowStatus,
+}
+
+/// What a loop reads for the inspector.
+pub(crate) struct Numbers {
+    pub(crate) expected_ms: u32,
+    pub(crate) protocol_minor: Option<u16>,
+    pub(crate) path: Option<PathView>,
+    pub(crate) clock: Option<ClockView>,
+    pub(crate) pings: Option<PingView>,
+    pub(crate) status: FollowStatus,
+    pub(crate) theirs: Option<PeerStatus>,
+    pub(crate) unknown_messages: u64,
+    pub(crate) refetches: u64,
+}
+
+/// The part of an engine that is the same on both sides.
+pub(crate) struct Core {
+    pub(crate) clock: Clock,
+    pub(crate) role: Role,
+    pub(crate) profile: Profile,
+    pub(crate) library: Library,
+    pub(crate) tuning: Tuning,
+    /// What the Pod was last told that this side's player can do.
+    pub(crate) told_caps: Vec<Capability>,
+    player: Arc<dyn Player>,
+    deck: Deck,
+    sink: Sink,
+    view: watch::Sender<PodView>,
+    telemetry: watch::Sender<Telemetry>,
+    history: VecDeque<HistoryEntry>,
+    observation: Observation,
+    volume: Option<f32>,
+    farewells: Vec<JoinHandle<()>>,
+    /// The last time a loop saw. Time never goes back for the session.
+    last: u64,
+    lines: u64,
+}
+
+/// The two channels of one engine and what the tasks send into.
+pub(crate) fn channels() -> (Sink, mpsc::UnboundedSender<Request>, Inbox) {
+    let (local_tx, local) = mpsc::unbounded_channel();
+    let (requests_tx, requests) = mpsc::unbounded_channel();
+    let sink: Sink = Arc::new(move |event| {
+        // Nobody listens once the loop has ended.
+        let _ = local_tx.send(event);
+    });
+    (sink, requests_tx, Inbox { requests, local })
+}
+
+impl Core {
+    /// Starts the tasks around the player. `profile.caps` is what the player can do right now.
+    pub(crate) fn start(
+        role: Role,
+        profile: Profile,
+        player: Arc<dyn Player>,
+        library: Library,
+        tuning: Tuning,
+        sink: Sink,
+    ) -> (Self, watch::Receiver<PodView>, watch::Receiver<Telemetry>) {
+        let clock = Clock::start();
+        let deck = Deck::start(Arc::clone(&player), clock, Arc::clone(&sink));
+        let (view, view_rx) = watch::channel(PodView::empty(role, profile.provider));
+        let status = FollowStatus {
+            follow: FollowMode::Following,
+            player: PlayerState::Absent,
+            generation: 0,
+            position: None,
+            error_ms: None,
+            lock: orca_protocol::LockState::Idle,
+            corrections: 0,
+            last_correction: None,
+            limited: false,
+            preview: false,
+            parked: false,
+            play_latency_ms: 0,
+            seek_lead_ms: 0,
+            load_ms: None,
+        };
+        let (telemetry, telemetry_rx) = watch::channel(Telemetry {
+            now_ms: 0,
+            expected_ms: 0,
+            role,
+            protocol_major: orca_protocol::MAJOR,
+            protocol_minor: None,
+            path: None,
+            clock: None,
+            pings: None,
+            mine: FollowView::of(&status, 0),
+            theirs: None,
+            tuning,
+            unknown_messages: 0,
+            refetches: 0,
+            history: Vec::new(),
+        });
+        let core = Self {
+            clock,
+            role,
+            library,
+            tuning,
+            // The profile went to the Pod as it is: in the host's configuration or in `hello`.
+            told_caps: profile.caps.clone(),
+            profile,
+            observation: player.observe(),
+            player,
+            deck,
+            sink,
+            view,
+            telemetry,
+            history: VecDeque::new(),
+            volume: None,
+            farewells: Vec::new(),
+            last: 0,
+            lines: 0,
+        };
+        core.read_volume();
+        (core, view_rx, telemetry_rx)
+    }
+
+    /// The time now. It never goes back.
+    pub(crate) fn now(&mut self) -> u64 {
+        self.last = self.clock.micros().max(self.last);
+        self.last
+    }
+
+    /// A time a task read on the same clock a moment ago, moved up to the last time the session
+    /// has seen when it lies before that.
+    pub(crate) fn not_before(&mut self, at: u64) -> u64 {
+        self.last = at.max(self.last);
+        self.last
+    }
+
+    /// A number for the next link.
+    pub(crate) fn line_id(&mut self) -> u64 {
+        self.lines += 1;
+        self.lines
+    }
+
+    /// Writes a line into the inspector's history.
+    pub(crate) fn note(&mut self, what: Happening) {
+        if self.history.len() == HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(HistoryEntry { at_ms: self.last / 1000, what });
+    }
+
+    /// Carries out what the follower wants of the player.
+    pub(crate) fn order(&mut self, order: Order) {
+        match order {
+            Order::Do { id, command } => match command {
+                PlayerCommand::Load { item, start_ms } => {
+                    match self.library.request(item, start_ms) {
+                        Some(request) => self.deck.give(id, Work::Load(request)),
+                        // Nothing is known that the player could load. The answer goes the way
+                        // every answer goes, so the session sees it after this call returns.
+                        None => (self.sink)(Local::Done {
+                            id,
+                            answer: Answer::LoadFailed(LoadFailure::Unavailable),
+                        }),
+                    }
+                }
+                PlayerCommand::Play => self.deck.give(id, Work::Play),
+                PlayerCommand::Pause => self.deck.give(id, Work::Pause),
+                PlayerCommand::Seek { position_ms } => self.deck.give(id, Work::Seek(position_ms)),
+            },
+            Order::Abandon { id } => {
+                self.deck.abandon(id);
+                self.note(Happening::Abandoned);
+            }
+        }
+    }
+
+    /// The player published.
+    pub(crate) fn saw(&mut self, observation: Observation) {
+        let appeared = self.observation.state == PlayerState::Absent
+            && observation.state != PlayerState::Absent;
+        self.observation = observation;
+        if appeared {
+            self.read_volume();
+        }
+        self.profile.caps = self.player.capabilities();
+    }
+
+    /// The profile to tell the Pod, when the player can do something else than the Pod was last
+    /// told. Each state of the player is told once: a Pod that says no is not asked again.
+    pub(crate) fn untold_caps(&mut self) -> Option<Profile> {
+        if self.told_caps == self.profile.caps {
+            return None;
+        }
+        self.told_caps.clone_from(&self.profile.caps);
+        Some(self.profile.clone())
+    }
+
+    /// The player's volume was read.
+    pub(crate) fn heard(&mut self, volume: Option<f32>) {
+        self.volume = volume;
+    }
+
+    fn read_volume(&self) {
+        let (player, sink) = (Arc::clone(&self.player), Arc::clone(&self.sink));
+        tokio::spawn(async move {
+            sink(Local::Volume(player.volume().await));
+        });
+    }
+
+    /// The requests both sides carry out the same way. Gives back what is left to the role.
+    pub(crate) fn shared(&mut self, command: Command, reply: Reply) -> Option<(Command, Reply)> {
+        match command {
+            Command::Volume { level } => {
+                let (player, sink) = (Arc::clone(&self.player), Arc::clone(&self.sink));
+                tokio::spawn(async move {
+                    let result = player.set_volume(level).await;
+                    let _ = reply
+                        .send(result.map_err(|error| Refusal::Player { what: error.to_string() }));
+                    sink(Local::Volume(player.volume().await));
+                });
+                None
+            }
+            Command::AcceptAlternative { item } => {
+                let _ = reply.send(self.library.accept(item));
+                None
+            }
+            Command::Attach { item, link } => {
+                self.library.attach(item, link, reply);
+                None
+            }
+            other => Some((other, reply)),
+        }
+    }
+
+    /// A link was closed. Its last frames get time to arrive before the endpoint goes.
+    pub(crate) fn farewell(&mut self, farewell: Farewell) {
+        self.farewells.retain(|task| !task.is_finished());
+        self.farewells.push(tokio::spawn(farewell.delivered()));
+    }
+
+    /// Waits for the last frames of every closed link, for a limited time.
+    pub(crate) async fn farewells(&mut self) {
+        let tasks = std::mem::take(&mut self.farewells);
+        let all = async {
+            for task in tasks {
+                let _ = task.await;
+            }
+        };
+        let _ = timeout(FAREWELL, all).await;
+    }
+
+    /// Ends the tasks around the player.
+    pub(crate) async fn shutdown(self) {
+        self.deck.shutdown().await;
+    }
+
+    fn item(&self, item: &orca_protocol::QueueItem) -> ItemView {
+        ItemView {
+            id: item.id,
+            added_by: item.added_by,
+            track: item.track.clone(),
+            availability: item.availability,
+            mine: self.library.mine(item.id),
+        }
+    }
+
+    fn queue(&self, queue: &Queue) -> QueueView {
+        QueueView {
+            rev: queue.rev(),
+            repeat: queue.repeat(),
+            history: queue.history().map(|item| self.item(item)).collect(),
+            current: queue.current().map(|item| self.item(item)),
+            upcoming: queue.upcoming().map(|item| self.item(item)).collect(),
+            upcoming_ms: queue.upcoming_ms(),
+        }
+    }
+
+    /// Publishes the Pod for the interface when something about it changed, or when `again`
+    /// asks for the position to be published anew.
+    pub(crate) fn publish(&mut self, facts: Facts<'_>, again: bool) {
+        let current = facts.queue.and_then(Queue::current);
+        let state = PodState {
+            role: self.role,
+            stage: facts.stage,
+            over: facts.over,
+            pod: facts.pod,
+            host: facts.host,
+            guest: facts.guest,
+            invitation: facts.invitation,
+            asking: facts.asking,
+            match_number: facts.match_number,
+            away_until_ms: facts.away_until_ms,
+            permissions: facts.permissions,
+            confirm_everyone: facts.confirm_everyone,
+            queue: facts.queue.map(|queue| self.queue(queue)).unwrap_or_default(),
+            playback: PlaybackView {
+                timeline: facts.timeline,
+                duration_ms: current.map_or(0, |item| item.track.duration_ms),
+                readiness: facts.readiness,
+                failure: facts.failure,
+            },
+            player: PlayerView {
+                provider: self.profile.provider,
+                state: facts.status.player,
+                caps: self.profile.caps.clone(),
+                follow: facts.status.follow,
+                preview: facts.status.preview,
+                parked: facts.status.parked,
+                volume: self.volume,
+                showing: self.observation.track.as_ref().map(|track| Showing {
+                    title: track.title.clone(),
+                    artists: track.artists.clone(),
+                }),
+            },
+        };
+        let (now_ms, position_ms) = (self.last / 1000, facts.position_ms);
+        self.view.send_if_modified(|view| {
+            if !again && view.state == state {
+                return false;
+            }
+            *view = PodView { now_ms, position_ms, state };
+            true
+        });
+    }
+
+    /// Publishes the inspector's numbers.
+    pub(crate) fn measure(&mut self, numbers: Numbers) {
+        self.telemetry.send_replace(Telemetry {
+            now_ms: self.last / 1000,
+            expected_ms: numbers.expected_ms,
+            role: self.role,
+            protocol_major: orca_protocol::MAJOR,
+            protocol_minor: numbers.protocol_minor,
+            path: numbers.path,
+            clock: numbers.clock,
+            pings: numbers.pings,
+            mine: FollowView::of(&numbers.status, self.last),
+            theirs: numbers.theirs,
+            tuning: self.tuning,
+            unknown_messages: numbers.unknown_messages,
+            refetches: numbers.refetches,
+            history: self.history.iter().copied().collect(),
+        });
+    }
+}
+
+/// Sleeps until `wake`, and for good without one.
+pub(crate) async fn until(wake: Option<Instant>) {
+    match wake {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The id of the item at the mark, for requests that are about it.
+pub(crate) fn current(queue: Option<&Queue>) -> Result<ItemId, Refusal> {
+    queue.and_then(Queue::current).map(|item| item.id).ok_or(Refusal::NothingCurrent)
+}

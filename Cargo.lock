@@ -3637,6 +3637,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-engine"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orca-catalog",
+ "orca-players",
+ "orca-protocol",
+ "orca-queue",
+ "orca-session",
+ "orca-sync",
+ "orca-transport",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "orca-players"
 version = "0.0.0"
 dependencies = [

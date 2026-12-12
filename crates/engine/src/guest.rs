@@ -1,0 +1,576 @@
+// <wtl> project: orca | file: crates/engine/src/guest.rs | author: watchthelight </wtl>
+//! The guest's side of a Pod as a running task.
+//!
+//! One loop owns the guest's session, the way the host's loop owns the host's. The difference
+//! is the link: the guest makes it, and makes it again when it drops, for as long as the session
+//! says the host keeps the seat.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
+
+use orca_protocol::{
+    Action, Capability, HostMessage, ItemId, NewItem, OpId, Outcome, ParticipantId, PlayState,
+    ReadyOutcome, RejectReason, Timeline, Validate, close,
+    frame::{self, MAX_FRAME_GUEST},
+    invite::Invitation,
+};
+use orca_session::{GuestEffect, GuestOutput, GuestSide, Stage as Standing};
+use orca_transport::{Closed, DialError, Dialed, HostAddress};
+use tokio::{
+    sync::mpsc,
+    task::JoinHandle,
+    time::{MissedTickBehavior, interval, timeout},
+};
+
+use crate::{
+    command::{Command, Refusal},
+    core::{Core, Facts, Inbox, Numbers, current, until},
+    event::{Local, Reply, Request},
+    library::Step,
+    net::Dialer,
+    view::{Happening, Over, Stage},
+    wire::{Line, Wire},
+};
+
+/// Messages from the host that may wait for the loop.
+const WIRE_QUEUE: usize = 64;
+/// How often the catalog's findings are handed to the session in one go.
+const SETTLE_ROUNDS: usize = 3;
+/// The wait before the second attempt to reach the host again. The first is made at once.
+const BACKOFF_FIRST_US: u64 = 250_000;
+/// The longest wait between two attempts.
+const BACKOFF_MOST_US: u64 = 5_000_000;
+/// How long closing the endpoint may take when the Pod ends.
+const DIALER_CLOSE: Duration = Duration::from_secs(3);
+
+/// A dial came to its end.
+struct DialDone {
+    result: Result<Dialed, DialError>,
+    first: bool,
+}
+
+struct Guest {
+    core: Core,
+    side: GuestSide,
+    dialer: Arc<dyn Dialer>,
+    wire_tx: mpsc::Sender<Wire<HostMessage>>,
+    dial_tx: mpsc::Sender<DialDone>,
+    line: Option<Line>,
+    /// Where the host was reached, for the way back.
+    host: Option<HostAddress>,
+    match_number: Option<u16>,
+    /// The dial under way.
+    dialing: Option<JoinHandle<()>>,
+    /// The host is not dialed again before this time.
+    next_dial: u64,
+    backoff: u64,
+    /// The first connection did not come about. The session has no word for that.
+    unreachable: Option<Over>,
+    /// Requests that wait for the host's answer.
+    waiting: HashMap<OpId, Reply>,
+    /// What `hello` says this side's player can do.
+    hello_caps: Vec<Capability>,
+    joined: bool,
+}
+
+/// Runs the guest's side until the Pod is over for it.
+pub(crate) async fn run(
+    core: Core,
+    side: GuestSide,
+    dialer: Arc<dyn Dialer>,
+    invitation: Invitation,
+    mut inbox: Inbox,
+) {
+    let (wire_tx, mut wire) = mpsc::channel(WIRE_QUEUE);
+    let (dial_tx, mut dials) = mpsc::channel(2);
+    let hello_caps = core.profile.caps.clone();
+    let mut guest = Guest {
+        core,
+        side,
+        dialer,
+        wire_tx,
+        dial_tx,
+        line: None,
+        host: None,
+        match_number: None,
+        dialing: None,
+        next_dial: 0,
+        backoff: BACKOFF_FIRST_US,
+        unreachable: None,
+        waiting: HashMap::new(),
+        hello_caps,
+        joined: false,
+    };
+    guest.dial(Some(invitation));
+    let mut second = interval(Duration::from_secs(1));
+    second.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        let now = guest.core.now();
+        guest.settle(now);
+        if guest.over().is_some() {
+            break;
+        }
+        let wake = [guest.side.deadline(), guest.core.library.wake(now), guest.redial_at()]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|at| guest.core.clock.instant(at));
+        tokio::select! {
+            request = inbox.requests.recv() => match request {
+                Some(request) => guest.request(request),
+                // Every handle is gone: nobody listens any more.
+                None => guest.leave(),
+            },
+            Some(event) = inbox.local.recv() => guest.local(event),
+            Some(event) = wire.recv() => guest.wire(event),
+            Some(done) = dials.recv() => guest.dialed(done),
+            () = until(wake) => guest.tick(),
+            _ = second.tick() => guest.second(),
+        }
+    }
+    guest.close().await;
+}
+
+impl Guest {
+    /// How the Pod ended for this side, once it has.
+    fn over(&self) -> Option<Over> {
+        self.unreachable.or_else(|| self.side.session().over().map(Over::from))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The link
+    // -----------------------------------------------------------------------------------------
+
+    /// Dials the host in a task: with the invitation the first time, by its address after that.
+    fn dial(&mut self, invitation: Option<Invitation>) {
+        let (dialer, done) = (Arc::clone(&self.dialer), self.dial_tx.clone());
+        let host = self.host.clone();
+        self.dialing = Some(tokio::spawn(async move {
+            let (result, first) = match (invitation, host) {
+                (Some(invitation), _) => (dialer.dial(&invitation).await, true),
+                (None, Some(host)) => (dialer.redial(&host).await, false),
+                (None, None) => return,
+            };
+            let _ = done.send(DialDone { result, first }).await;
+        }));
+    }
+
+    /// When the host is to be dialed again, while that is what the guest waits for.
+    fn redial_at(&self) -> Option<u64> {
+        let away = self.side.session().stage() == Standing::Away;
+        (away && self.line.is_none() && self.dialing.is_none() && self.host.is_some())
+            .then_some(self.next_dial)
+    }
+
+    fn redial(&mut self, now: u64) {
+        if self.redial_at().is_some_and(|at| now >= at) {
+            self.dial(None);
+        }
+    }
+
+    fn dialed(&mut self, DialDone { result, first }: DialDone) {
+        let now = self.core.now();
+        self.dialing = None;
+        match result {
+            Ok(dialed) => {
+                if self.over().is_some() {
+                    dialed.link.close(close::NORMAL);
+                    return;
+                }
+                let id = self.core.line_id();
+                let mut line = Line::open(id, dialed.link);
+                line.read::<HostMessage>(self.wire_tx.clone());
+                line.read_datagrams(self.core.clock, self.wire_tx.clone());
+                if let Some(stale) = self.line.replace(line) {
+                    self.core.farewell(stale.close(close::NORMAL));
+                }
+                self.host = Some(dialed.host);
+                self.match_number = Some(dialed.match_number);
+                self.backoff = BACKOFF_FIRST_US;
+                self.next_dial = now;
+                self.core.note(Happening::LinkUp);
+                let effects = self.side.connected(now, dialed.proof);
+                self.carry(now, effects);
+            }
+            Err(error) => {
+                self.core.note(Happening::DialFailed);
+                if first {
+                    self.unreachable = Some(Over::Unreachable { reason: (&error).into() });
+                } else {
+                    // The session ends the waiting when the host no longer keeps the seat.
+                    self.next_dial = now.saturating_add(self.backoff);
+                    self.backoff = self.backoff.saturating_mul(2).min(BACKOFF_MOST_US);
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the session answers
+    // -----------------------------------------------------------------------------------------
+
+    fn carry(&mut self, now: u64, effects: Vec<GuestEffect>) {
+        let mut todo: VecDeque<GuestEffect> = effects.into();
+        while let Some(effect) = todo.pop_front() {
+            match effect {
+                GuestEffect::Session(GuestOutput::Send(message)) => {
+                    let Some(line) = &self.line else { continue };
+                    match frame::encode(&message, MAX_FRAME_GUEST).map(|bytes| line.send(bytes)) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            // The host has stopped reading, or the link is over.
+                            if let Some(line) = self.line.take() {
+                                self.core.farewell(line.close(close::NORMAL));
+                            }
+                            self.core.note(Happening::Clogged);
+                            todo.extend(self.side.link_lost(now));
+                        }
+                        Err(_) => self.core.note(Happening::Unsendable),
+                    }
+                }
+                GuestEffect::Session(GuestOutput::Datagram(bytes)) => {
+                    if let Some(line) = &self.line {
+                        // A ping that does not go out counts as lost, like one that got lost.
+                        let _ = line.link().send_datagram(&bytes);
+                    }
+                }
+                GuestEffect::Session(GuestOutput::Close(code)) => {
+                    if let Some(line) = self.line.take() {
+                        self.core.farewell(line.close(code));
+                    }
+                }
+                GuestEffect::Session(GuestOutput::Redial) => {
+                    self.core.note(Happening::Redial);
+                    self.backoff = BACKOFF_FIRST_US;
+                    self.next_dial = now;
+                }
+                GuestEffect::Session(GuestOutput::Answered { op, outcome, reason }) => {
+                    if self.core.library.answered(op) {
+                        continue;
+                    }
+                    if let Some(reply) = self.waiting.remove(&op) {
+                        let _ = reply.send(match outcome {
+                            Outcome::Applied | Outcome::Noop => Ok(()),
+                            Outcome::Rejected => {
+                                Err(Refusal::rejected(reason.unwrap_or(RejectReason::Other)))
+                            }
+                        });
+                    }
+                }
+                // The loop reads it from the session.
+                GuestEffect::Session(GuestOutput::Over(_)) => {}
+                GuestEffect::Player(order) => self.core.order(order),
+            }
+        }
+    }
+
+    /// Hands the catalog's findings to the session, dials when it is time and publishes the Pod.
+    fn settle(&mut self, now: u64) {
+        let joined = self.side.session().stage() == Standing::Joined;
+        if joined && !self.joined {
+            // The host knows what `hello` said, and nothing this side told it before the link
+            // dropped is certain to have arrived.
+            self.core.told_caps.clone_from(&self.hello_caps);
+            self.core.library.rejoined();
+        }
+        self.joined = joined;
+        if joined && let Some(profile) = self.core.untold_caps() {
+            let effects = self.side.intend(now, OpId::random(), Action::Profile { profile });
+            self.carry(now, effects);
+        }
+        for _ in 0..SETTLE_ROUNDS {
+            let session = self.side.session();
+            let Some(queue) = session.queue() else { break };
+            let reporting = session.stage() == Standing::Joined;
+            let steps = self.core.library.steps(now, queue, ParticipantId::Guest, reporting);
+            if steps.is_empty() {
+                break;
+            }
+            for step in steps {
+                match step {
+                    Step::Playable { item, playable } => {
+                        let effects = self.side.set_playable(now, item, playable);
+                        self.carry(now, effects);
+                    }
+                    Step::Report { item, availability } => {
+                        let op = OpId::random();
+                        self.core.library.sent(item, op);
+                        let action = Action::Availability { item, availability };
+                        let effects = self.side.intend(now, op, action);
+                        self.carry(now, effects);
+                    }
+                }
+            }
+        }
+        self.redial(now);
+        self.publish(now, false);
+    }
+
+    /// Where the Pod's timeline is now, in milliseconds into the current item.
+    fn position(&self, now: u64) -> u32 {
+        let session = self.side.session();
+        let Some(timeline) = session.timeline() else { return 0 };
+        let duration = session
+            .queue()
+            .and_then(|queue| queue.current())
+            .map_or(u32::MAX, |item| item.track.duration_ms);
+        match session.host_time(now) {
+            Some(host_now) => timeline.position_at(host_now, duration),
+            // The host's clock is not known yet: the position is where the host anchored it.
+            None => timeline.position_ms.min(duration),
+        }
+    }
+
+    fn publish(&mut self, now: u64, again: bool) {
+        let over = self.over();
+        let session = self.side.session();
+        let timeline = session.timeline().unwrap_or(Timeline::idle(0, 0));
+        let stage = match session.stage() {
+            _ if over.is_some() => Stage::Over,
+            Standing::Joined => Stage::Open,
+            Standing::Waiting => Stage::Waiting,
+            Standing::Away => Stage::Away,
+            // On the way back the seat is still held: that is not a first connection.
+            Standing::New | Standing::Greeting if session.away_until().is_some() => Stage::Away,
+            Standing::New | Standing::Greeting => Stage::Connecting,
+            Standing::Over(_) => Stage::Over,
+        };
+        let failure = session
+            .last_ready()
+            .filter(|ready| {
+                ready.generation == timeline.generation && ready.outcome == ReadyOutcome::Failed
+            })
+            .and_then(|ready| ready.reason);
+        // The queue with this side's unanswered requests applied: what the listener asked for
+        // shows at once, and falls back to the host's order if the host says no.
+        let queue = session.view(now);
+        let facts = Facts {
+            stage,
+            over,
+            pod: session.seat().map(|seat| seat.pod),
+            host: session.host().cloned(),
+            guest: session.me().cloned(),
+            invitation: None,
+            asking: None,
+            match_number: matches!(stage, Stage::Connecting | Stage::Waiting)
+                .then_some(self.match_number)
+                .flatten(),
+            away_until_ms: session.away_until().map(|until| until / 1000),
+            permissions: session.permissions().unwrap_or_default(),
+            confirm_everyone: false,
+            queue: queue.as_ref(),
+            timeline,
+            position_ms: self.position(now),
+            readiness: session.readiness().unwrap_or_default(),
+            failure,
+            status: self.side.status(now),
+        };
+        self.core.publish(facts, again);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Events
+    // -----------------------------------------------------------------------------------------
+
+    fn local(&mut self, event: Local) {
+        let now = self.core.now();
+        match event {
+            Local::Saw { observation, seen } => {
+                self.core.saw(observation);
+                let effects = self.side.saw(now, seen);
+                self.carry(now, effects);
+            }
+            Local::Done { id, answer } => {
+                let effects = self.side.done(now, id, answer);
+                self.carry(now, effects);
+            }
+            Local::Resolved { item, stamp, report } => {
+                self.core.library.resolved(item, stamp, report);
+            }
+            Local::Attached { item, stamp, link, looked } => {
+                self.core.library.attached(item, stamp, link, looked);
+            }
+            Local::Volume(volume) => self.core.heard(volume),
+        }
+    }
+
+    fn wire(&mut self, event: Wire<HostMessage>) {
+        let current = self.line.as_ref().map(Line::id);
+        match event {
+            Wire::Message { line, message } if Some(line) == current => {
+                let now = self.core.now();
+                let effects = self.side.receive(now, message);
+                self.carry(now, effects);
+            }
+            Wire::Garbage { line } if Some(line) == current => {
+                let now = self.core.now();
+                self.core.note(Happening::Violation);
+                let effects = self.side.violation(now);
+                self.carry(now, effects);
+            }
+            Wire::Datagram { line, bytes, at } if Some(line) == current => {
+                // The answer to a clock ping counts from when it arrived, not from when the
+                // loop got to it.
+                let at = self.core.not_before(at);
+                let effects = self.side.datagram(at, &bytes);
+                self.carry(at, effects);
+            }
+            Wire::Closed { line, how } if Some(line) == current => {
+                let now = self.core.now();
+                self.line = None;
+                self.core.note(match how {
+                    Closed::Lost => Happening::LinkDown,
+                    Closed::Peer(_) | Closed::Local(_) => Happening::LinkClosed,
+                });
+                let effects = self.side.link_lost(now);
+                self.carry(now, effects);
+            }
+            // From a link that was replaced since.
+            _ => {}
+        }
+    }
+
+    fn tick(&mut self) {
+        let now = self.core.now();
+        let effects = self.side.tick(now);
+        self.carry(now, effects);
+    }
+
+    /// Once a second: the inspector's numbers, and the position while the Pod plays.
+    fn second(&mut self) {
+        let now = self.core.now();
+        let session = self.side.session();
+        let numbers = Numbers {
+            expected_ms: self.position(now),
+            protocol_minor: session.seat().map(|seat| seat.minor),
+            path: self.line.as_ref().map(|line| line.link().path().into()),
+            clock: session.clock_estimate(now).map(Into::into),
+            pings: Some(session.clock_stats().into()),
+            status: self.side.status(now),
+            theirs: session.host_status().copied(),
+            unknown_messages: session.unknown_messages(),
+            refetches: session.resyncs(),
+        };
+        let playing =
+            session.timeline().is_some_and(|timeline| timeline.state == PlayState::Playing);
+        self.core.measure(numbers);
+        if playing {
+            self.publish(now, true);
+        }
+    }
+
+    fn leave(&mut self) {
+        let now = self.core.now();
+        let effects = self.side.leave(now);
+        self.carry(now, effects);
+    }
+
+    async fn close(mut self) {
+        if let Some(dialing) = self.dialing.take() {
+            dialing.abort();
+        }
+        if let Some(line) = self.line.take() {
+            self.core.farewell(line.close(close::NORMAL));
+        }
+        // Whoever still waits for the host's answer gets none.
+        for (_, reply) in self.waiting.drain() {
+            let _ = reply.send(Err(Refusal::Over));
+        }
+        // A last `leave` has to be out before the endpoint goes.
+        self.core.farewells().await;
+        let _ = timeout(DIALER_CLOSE, self.dialer.close()).await;
+        self.core.shutdown().await;
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Requests
+    // -----------------------------------------------------------------------------------------
+
+    /// Asks the host. The answer to the request comes with the host's answer.
+    fn intend(&mut self, now: u64, action: Action, reply: Reply) {
+        if let Err(invalid) = action.validate() {
+            let _ = reply.send(Err(Refusal::Invalid { what: invalid.to_string() }));
+            return;
+        }
+        let op = OpId::random();
+        self.waiting.insert(op, reply);
+        let effects = self.side.intend(now, op, action);
+        self.carry(now, effects);
+    }
+
+    fn request(&mut self, Request { command, reply }: Request) {
+        let now = self.core.now();
+        let Some((command, reply)) = self.core.shared(command, reply) else { return };
+        let action = match command {
+            Command::Add { tracks, place } => {
+                let items = tracks
+                    .into_iter()
+                    .map(|track| NewItem { id: ItemId::random(), track })
+                    .collect();
+                Action::Add { items, place }
+            }
+            Command::Move { item, place } => Action::Move { item, place },
+            Command::Remove { item } => Action::Remove { item },
+            Command::Clear => Action::Clear,
+            Command::Shuffle => Action::Shuffle,
+            Command::Repeat { mode } => Action::Repeat { mode },
+            Command::Play => Action::Play,
+            Command::Pause => Action::Pause,
+            Command::Seek { position_ms } => Action::Seek { position_ms },
+            Command::Jump { item } => Action::Jump { item },
+            Command::Next | Command::Previous => {
+                // The item this side shows at the mark, so that asking twice in a row moves on
+                // twice.
+                let shown = self.side.session().view(now);
+                match current(shown.as_ref()) {
+                    Ok(item) if command == Command::Next => Action::Skip { item },
+                    Ok(item) => Action::Previous { item },
+                    Err(refusal) => {
+                        let _ = reply.send(Err(refusal));
+                        return;
+                    }
+                }
+            }
+            other => {
+                let _ = reply.send(self.local_request(now, other));
+                return;
+            }
+        };
+        self.intend(now, action, reply);
+    }
+
+    /// The requests that the host has no say in.
+    fn local_request(&mut self, now: u64, command: Command) -> Result<(), Refusal> {
+        let effects = match command {
+            Command::Resync => {
+                self.core.library.retry();
+                let mut effects = self.side.refetch(now);
+                effects.extend(self.side.resync(now));
+                effects
+            }
+            Command::ResetClock => self.side.reset_clock(now),
+            Command::Tuning { tuning } => {
+                let tuning = tuning.clamped();
+                self.side.set_tuning(tuning);
+                self.core.tuning = tuning;
+                Vec::new()
+            }
+            Command::Follow { on } => self.side.set_following(now, on),
+            Command::Leave => self.side.leave(now),
+            Command::Answer { .. }
+            | Command::Permissions { .. }
+            | Command::ConfirmEveryone { .. }
+            | Command::RemoveGuest
+            | Command::NewLink
+            | Command::NewCode
+            | Command::CancelInvitations => return Err(Refusal::HostOnly),
+            // Asked of the host in `request`, or taken by `Core::shared`.
+            _ => return Ok(()),
+        };
+        self.carry(now, effects);
+        Ok(())
+    }
+}

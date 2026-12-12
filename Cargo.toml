@@ -15,6 +15,7 @@ publish = false
 
 [workspace.dependencies]
 orca-catalog = { path = "crates/catalog" }
+orca-engine = { path = "crates/engine" }
 orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }
 orca-queue = { path = "crates/queue" }
