@@ -21,7 +21,8 @@ same script went through the Pod on the built pages under the release program's 
 security policy, with simulated players and with Spotify hosting TIDAL, and the policy blocked
 nothing. The simulated Pod on the built pages was run once more at the source that the first
 tag is meant for. After the tag the tray menu got its Pod entries, and the script read and used
-them on both windows in a simulated Pod.
+them on both windows in a simulated Pod. The compact player came next, and the script takes the
+host's window through it.
 
 What that does not cover: no Pod has run between two machines, the two same-service pairings are
 untested, no Pod has been driven in the release program itself, and a build without development
@@ -110,7 +111,8 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Player presence on the home screen | done through the Windows media controls | apps/desktop/src-tauri/src/players.rs |
 | Tray icon. A click opens the window. The menu says host or guest and how the Pod stands, and offers play or pause, resync, leaving or ending the Pod, and quitting. Closing the window during a Pod hides it. Quitting in a Pod asks first, and so does ending a Pod with somebody else in it | done. The menus were read as Windows holds them and used in a simulated Pod. Not used with the real players | apps/desktop/src-tauri/src/tray.rs, docs/evidence/e2e/README.md ("The tray icons") |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
-| Compact player, always on top, a notice when the window hides | not built | |
+| Compact player: the Pod in a window of 360 by 160, with the cover, title and artists, previous, play or pause and next, the other person and one line on how the Pod stands. Optional always on top. A join request is answered there | done. Looked at on a real window at 100 and 150 percent with the laboratory's drawn covers, and used in a simulated Pod. Not used with the real players | apps/desktop/src/pod/Compact.svelte, apps/desktop/src-tauri/src/compact.rs, docs/evidence/e2e/README.md ("The compact player") |
+| A notice when the window hides to the tray | not built | |
 | Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
 | The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
 | Text at 150 percent (#17), corner primitive (#18), second layout (#19) | not done | |
@@ -127,7 +129,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 21 tests Passed simulation |
 | `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 44 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
 | `crates/engine` | one side of a Pod as a running task: session, transport, player and catalog joined, with the views the screens are drawn from | 7 tests Passed simulation, among them a Pod from its code to its end over the link in memory |
-| the app | the shell's Pod commands and events, and the screens | two windows through 20 steps of a Pod: Passed simulation, and Passed live with Spotify hosting TIDAL and with TIDAL hosting Spotify (`scripts/e2e/two-instances.mjs`, docs/evidence/e2e). The same on the built pages under the release policy, with a 21st step that reads the policy's reports: Passed simulation, and Passed live with Spotify hosting TIDAL (`scripts/e2e/serve-bundle.mjs`). After the tag, with six more steps on the tray icons: Passed simulation, 27 steps |
+| the app | the shell's Pod commands and events, and the screens | two windows through 20 steps of a Pod: Passed simulation, and Passed live with Spotify hosting TIDAL and with TIDAL hosting Spotify (`scripts/e2e/two-instances.mjs`, docs/evidence/e2e). The same on the built pages under the release policy, with a 21st step that reads the policy's reports: Passed simulation, and Passed live with Spotify hosting TIDAL (`scripts/e2e/serve-bundle.mjs`). After the tag, with six more steps on the tray icons: Passed simulation, 27 steps. With one more in the compact player: Passed simulation, 28 steps |
 
 What the 20 steps are: both windows start, the host creates a Pod, the code is copied, the guest
 asks to join with it and is let in, tracks are added and play on both sides, the players stay on
@@ -142,6 +144,11 @@ plays and then resyncs on its icon, the host chooses End Pod there, is asked and
 the end a host who is alone ends a second Pod on the icon without a question
 (docs/evidence/e2e/README.md, "The tray icons").
 
+The step in the compact player: the host presses the control on the Pod screen and the window
+is 360 by 160 with no edge to pull, Pause and Play there stop and start both players, always on
+top is switched on and off again and read from the window each time, and Full window puts the
+window back where it was, at its size (docs/evidence/e2e/README.md, "The compact player").
+
 Built and not yet driven through a real window by that script: shuffle, repeat, clearing the
 queue, the sync panel's settings, the path for a track one side does not have, a link that drops
 and comes back, and the question before quitting.
@@ -150,7 +157,7 @@ and comes back, and the question before quitting.
 
 1. The design correction on the real window: captures of the remaining states and sizes, the
    written audit, a second composition for the Pod screen, and the documents it asks for.
-2. The compact player, always on top, and a notice when the window hides.
+2. A notice when the window hides to the tray.
 3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
 4. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
@@ -259,6 +266,13 @@ docs/architecture/synchronization.md.
 - The tray menu was read and used by a script that starts where Windows hands the program a
   click on the icon. Nobody has yet clicked the icon by hand in a Pod, and the menu was not used
   with Spotify or TIDAL.
+- The compact player was used by the same script, on one display at 100 percent, with simulated
+  players. Its controls were pressed through the debugging port and never by hand, and it was
+  not dragged. The buttons the Pod screen has for a track one side cannot play (open the
+  player, follow the Pod again, resync) are not in it: its line names the trouble, and the full
+  window or the tray has the button.
+- The compact player has one size. Text that does not fit is cut with three dots, and the
+  whole of it is in the tooltip.
 - Three of the four browser arguments that keep the WebView off the network are not on Microsoft's
   list of supported flags. A runtime update can drop one without notice, so the network records
   are taken again before a release (docs/evidence/network/README.md).
@@ -320,6 +334,8 @@ docs/architecture/synchronization.md.
 | `3396c3d` | the record of the tag, its run and the draft |
 | `845bc07`, `4e7f232` | the Pod entries of the tray menu: the page's part and the shell's |
 | `a6c610e`, `f4290e9` | the probe that reads the tray menu, and the tray steps of the end-to-end script |
+| `65c5893`, `bcb5ade`, `eeffa32` | the compact player: the shell's command for the window, the wording rules the screens share with it, and the page's part |
+| `fa6b27f` | the probe that reads how the window stands, and the compact player's step of the end-to-end script |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
@@ -344,8 +360,8 @@ Downloaded from the draft, the files matched these sums, and `gh attestation ver
 each of them as built by the release workflow at that tag. The files are not signed. They were
 not installed or started on the development machine.
 
-What came after the tag is not in these files: the Pod entries of the tray menu (CHANGELOG.md,
-"Unreleased"). The draft's tray menu has Open and Quit.
+What came after the tag is not in these files: the Pod entries of the tray menu and the compact
+player (CHANGELOG.md, "Unreleased"). The draft's tray menu has Open and Quit.
 
 Before the tag the workflow was tried three times by hand. GitHub keeps the files of those
 runs for 30 days. They are not a release.
@@ -362,15 +378,15 @@ pages under the release policy" and "After the link work").
 
 ## Current test results
 
-The first four rows were taken at `f4290e9` on 2026-12-12: the Rust rows with the commands they
-name, the interface row and clippy in the pre-commit run of `4e7f232`. Each other row names its
-own record.
+The first four rows are from the pre-commit runs of 2026-12-12 on the development machine: the
+Rust rows and clippy from the run for `65c5893`, the interface row from the run for `eeffa32`.
+Each other row names its own record.
 
 | Suite | Result |
 | --- | --- |
-| `cargo test --workspace --all-targets` | 425 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
-| by crate | catalog 122, desktop shell 50, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
-| `pnpm -C apps/desktop test` | 38 passed in 4 files |
+| `cargo test --workspace --all-targets` | 426 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
+| by crate | catalog 122, desktop shell 51, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
+| `pnpm -C apps/desktop test` | 42 passed in 5 files |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `node scripts/probes/open-link.mjs`, an embedded debug build with the simulated player | Passed simulation, all 8 lines held (docs/evidence/links/open-link.txt) |
 | the release workflow, tried by hand at `94f5e8e` | `build` and `verify` passed, run 49005464727 (docs/evidence/release/trial-49005464727.txt) |
@@ -379,6 +395,7 @@ own record.
 | the draft's files, downloaded: `sha256sum --check`, `gh attestation verify` | the three sums held and the three files were accepted (the same record, second part) |
 | CI at `b0a2650`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49013203747 |
 | CI and the audit at `3396c3d` | pass, runs 49016112023 and 49016111981 |
+| CI and the audit at `3d81644` | pass, runs 49019681391 and 49019681168 |
 | the audit at `b0a2650`: `cargo deny check`, `pnpm audit` | pass, run 49013203866 |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
@@ -387,6 +404,7 @@ own record.
 | the same on the built pages, Spotify hosts and TIDAL joins | Passed live, 21 steps, 63 s, nothing blocked (docs/evidence/e2e/bundle-live.json) |
 | the same on the built pages at `4ae3ef8`, simulated players | Passed simulation, 21 steps, 68 s of which 20 s are the wait of `--linger`, nothing blocked (docs/evidence/e2e/bundle-sim-4ae3ef8.json) |
 | the same on the built pages at `f4290e9`, simulated players, with six steps on the tray icons | Passed simulation, 27 steps, 67 s, nothing blocked (docs/evidence/e2e/bundle-sim-f4290e9.json) |
+| the same on the built pages at `fa6b27f`, simulated players, with one more step in the compact player | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-fa6b27f.json) |
 | the same with the guest's browser suspended on purpose | Failed as intended after 30 s without an answer, with the state of the window's processes in the record (docs/evidence/e2e/silent-window.json) |
 | `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
@@ -408,5 +426,4 @@ and interface suites run in the pre-commit hook on the development machine and a
 ## Next concrete actions
 
 1. Capture the states the design correction lists and write its audit.
-2. The compact player and always on top.
-3. A notice when the window hides to the tray.
+2. A notice when the window hides to the tray.

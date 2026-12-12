@@ -13,6 +13,12 @@ Protocol-breaking changes are called out under their own heading.
   Pod is asked before the Pod ends. Outside a Pod the menu says so.
 - `scripts/probes/tray-menu.ps1` reads the tray menu as Windows holds it, and the end-to-end
   script takes six of its steps on the tray icons.
+- A compact player: the Pod in a window of 360 by 160 with the cover, the title and artists,
+  previous, play or pause and next, the other person and one line on how the Pod stands. It can
+  be kept above other windows. A join request is answered there. The full window comes back at
+  its place and size.
+- `scripts/probes/window-state.ps1` reads how Orca's window stands as Windows holds it, and the
+  end-to-end script takes one step in the compact player.
 
 ## 0.1.0
 

@@ -58,7 +58,9 @@ crate offers the others is fixed in docs/architecture/engine.md.
 One Orca process runs per person and computer. A second start hands its arguments to the first
 and ends. The Pod lives in the shell, so it goes on while the window is minimized or in the tray,
 and the window's page is told when nobody can see it. The tray menu is drawn from the same view
-as the screens and sends play, pause and resync to the engine without the page. An `orca://`
+as the screens and sends play, pause and resync to the engine without the page. The compact
+player is the same window and page at 360 by 160: the shell changes the window on one command
+and puts it back as it was. An `orca://`
 link from outside arrives as an argument, passes the invitation grammar of `crates/protocol` or
 is dropped, and fills the code field. It starts nothing by itself.
 
