@@ -1,6 +1,6 @@
 <!-- <wtl> project: orca | file: CLAUDE.md | author: watchthelight </wtl> -->
 
-# ORCA repo rules for Claude Code sessions
+# Orca repo rules for Claude Code sessions
 
 Read PROJECT_STATE.md first: it says which gate is open, what is done and what comes next. The
 directive at docs/prompts/orca-directive.md is the source of every requirement. Read the section that
@@ -50,9 +50,12 @@ covers the work at hand before changing anything, and quote it when a requiremen
 
 ## Limits on what a session may do
 
-Allowed without asking: anything reversible inside this repo, pushes to the private repository,
-private prereleases. Stop and ask before: making the repository public, deploying anything reachable
-from the internet, changing DNS, spending money, using credentials that were not provided for ORCA.
+The repository is public since 2026-12-12, on the owner's instruction. Every push is a publication.
+Look at a picture or a capture before committing it, and never work around the pre-commit gate.
+
+Allowed without asking: anything reversible inside this repo, pushes, release drafts. Stop and ask
+before: publishing a release, rewriting pushed history, deploying anything reachable from the
+internet, changing DNS, spending money, using credentials that were not provided for Orca.
 
 ## Build notes
 

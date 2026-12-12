@@ -32,7 +32,7 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
 | 10 | Say whether the icon built from the hand-corrected orca picture is right. | docs/design/identity/ |
 | 11 | A second Windows machine on another network, for the link test between two homes. | |
-| 12 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown, before anything is public. | docs/LICENSING.md |
+| 12 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public now, so this comes first. | docs/LICENSING.md |
 
 ## Completed work
 
@@ -40,7 +40,7 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 
 | Directive item | Result | Evidence |
 | --- | --- | --- |
-| Create private GitHub repository | done: `watchthelight/Orca`, private, `main` protected against force pushes and deletion | docs/LEDGER.md |
+| Create private GitHub repository | done: `watchthelight/Orca`, `main` protected against force pushes and deletion. Made public on 2026-12-12 on the owner's instruction, after a scan of the whole history. | docs/LEDGER.md |
 | Clone and inspect Attune | done: commit `021aa7c0`, built, 207 Rust and 262 Node tests pass against mocked players; live path not run | docs/research/attune.md |
 | Locate PixelDock | the app is NotchPixel; only the installed Store package was found, no source; limitation recorded | docs/research/notchpixel.md |
 | Research Luminous and Liquify | done | docs/research/visual-references.md |
@@ -100,7 +100,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 5. docs/architecture/synchronization.md (#15), docs/architecture/threat-model.md (#16), the design
    documents.
 6. Release workflow: installer and portable exe built by GitHub Actions from a tag, with checksums,
-   as a private prerelease.
+   as a release draft that the owner publishes.
 7. G5 to G8 as the directive lists them.
 
 ## Blockers
@@ -125,8 +125,8 @@ Nothing blocks the items above. For the end of G4:
 | 0005 | The peer link is QUIC through iroh, relay first and then a direct path. iroh's port mapper is compiled out, so no router is ever reconfigured. |
 | 0006 | A six-character code works without a server of our own: a doorbell endpoint derived from the code gives out a one-time pass. Links carry a token. |
 
-Fixed rules and the component map are in ARCHITECTURE.md, which still shows the crate map of G0.
-The current split is in docs/architecture/engine.md.
+Fixed rules and the component map are in ARCHITECTURE.md. What each crate offers the others is in
+docs/architecture/engine.md, and docs/HOW-IT-WORKS.md walks through the code in plain words.
 
 ## Provider capabilities
 

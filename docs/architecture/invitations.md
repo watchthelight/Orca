@@ -14,7 +14,7 @@ come from [spikes/link](../../spikes/link/README.md).
 | Invitation link | `orca://join/AQ3k...` (about 114 characters) | 128-bit secret. No prompt unless the host asks to confirm everyone. |
 | HTTPS link | `https://<invite host>/join#AQ3k...` | Same ticket. Only offered when an invite host is configured. Not deployed (issue #6). |
 
-The join field in ORCA accepts any of the four, pasted or typed, and a bare ticket as well. The
+The join field in Orca accepts any of the four, pasted or typed, and a bare ticket as well. The
 parsers are in `crates/protocol/src/invite.rs`. They look nothing up and contact nobody.
 
 ## Code
@@ -26,7 +26,8 @@ parsers are in `crates/protocol/src/invite.rs`. They look nothing up and contact
 - Normalization of typed input: upper-case, then drop spaces and hyphens. If anything else remains
   outside the alphabet, the input is refused and the message says that codes never contain 0, 1,
   I, L or O.
-- Shown grouped as `K7V X4P` in the interface. The copied text has no space.
+- Shown as `K7VX4P` with wide letter spacing in the interface, as in the owner's hosting mockup.
+  The copied text has no space.
 - A code is never written to a log. Its debug form prints as `Code(..)`.
 
 ## Ticket
@@ -45,17 +46,17 @@ The longest ticket is 170 bytes, which is 227 characters. A parser refuses:
 
 - text longer than 256 characters, before decoding
 - anything that is not base64url without padding
-- a first byte of 2 to 15, with the message that the invitation was made by a newer ORCA
+- a first byte of 2 to 15, with the message that the invitation was made by a newer Orca
 - any other first byte except 1, as text that never was an invitation
 - missing bytes, and bytes left over after the relay URL
 - a relay URL that is not exactly `https://`, a host name of letters, digits, dots and hyphens
   that starts with a letter or digit, an optional `:port` from 1 to 65535, and an optional final
   slash. No user name, no path, no query, no fragment.
 
-A ticket names the relay the host was last reachable through, as a hint. ORCA only ever dials
+A ticket names the relay the host was last reachable through, as a hint. Orca only ever dials
 relays from its own configured list ([transport.md](transport.md)). A relay in a ticket that is
 not on that list is ignored, the host is looked up by its key instead, and the inspector says so.
-An invitation therefore cannot make ORCA connect to a server of the inviter's choosing.
+An invitation therefore cannot make Orca connect to a server of the inviter's choosing.
 
 ## Link grammar
 
@@ -73,8 +74,8 @@ orca://join/<code-or-ticket>
   because nothing is fetched from it: only the ticket in the fragment is used.
 - Text without a scheme is a code when it has at most 8 characters besides spaces and hyphens,
   and a ticket otherwise.
-- A link never acts by itself. It brings ORCA to the front on the join screen with the invitation
-  filled in, and the person confirms with one click. If ORCA is already in a Pod, it says so and
+- A link never acts by itself. It brings Orca to the front on the join screen with the invitation
+  filled in, and the person confirms with one click. If Orca is already in a Pod, it says so and
   changes nothing.
 - A link that fails the grammar produces one visible message, and nothing else happens.
 
@@ -195,8 +196,8 @@ attempts. That code is no longer valid.") and offers a new code. Nothing is retr
 A single static file with no script from elsewhere, no analytics and no server logic:
 
 1. Read the ticket from `location.hash`. Check its characters and length.
-2. Offer "Open in ORCA", which navigates to `orca://join/<ticket>`.
-3. Below it, say how to get ORCA if nothing happened.
+2. Offer "Open in Orca", which navigates to `orca://join/<ticket>`.
+3. Below it, say how to get Orca if nothing happened.
 
 Its content security policy allows only its own script and style. Because the ticket is in the
 fragment, it is not part of the request and does not reach the server or its logs. The page lives

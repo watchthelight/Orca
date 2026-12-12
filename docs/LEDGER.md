@@ -136,3 +136,29 @@ PROJECT_STATE.md, the CI workflow for the lint gate, issue templates, milestones
   workspace and both package files, docs/LICENSING.md updated. The origin of the orca picture is
   still to be written down there.
 - Repository description and topics set on GitHub. The repository stays private.
+
+## 2026-12-12: the repository is public
+
+The owner asked for it ("Now make it public obviously"). Before the switch:
+
+- Every version of every file in the history (505 blobs), all 72 commit messages, all 20 issues,
+  the milestones and the repository description went through the rules of `scripts/scan.py`, plus
+  a list of personal markers and the two values of the TIDAL development credentials, which were
+  read from the protected local file and never printed. 0 findings. A planted e-mail address, home
+  path and network address were all flagged, so the scan does find such things.
+- All commits carry one author and committer, `watchthelight <admin@watchthelight.org>`. The
+  remote has one branch and no tags.
+- The 13 picture versions in the history carry no personal metadata.
+- The repository has no Actions secrets or variables, no deploy keys, no webhooks, and no
+  collaborator besides the owner. The workflow runs on `pull_request` with read-only permissions.
+
+Then `gh repo edit --visibility public`. Checked without signing in: the page, the README and the
+icon answer 200. GitHub reads the license as MIT. Turned on afterwards: secret scanning with push
+protection, and dependency alerts. `main` is still protected against force pushes and deletion.
+
+Written for the public state: docs/HOW-IT-WORKS.md, a current ARCHITECTURE.md, the app's name
+spelled Orca outside the historical records (this ledger, the evidence files and the owner's
+prompts keep what was written at the time).
+
+Open and now more pressing: where the orca picture comes from (docs/LICENSING.md), and the
+providers' rules for showing their marks.
