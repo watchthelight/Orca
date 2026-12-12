@@ -1,0 +1,4 @@
+# <wtl> project: orca | file: .scanignore | author: watchthelight </wtl>
+# Globs (fnmatch, relative to the repo root) that scripts/scan.py skips. Only generated files that
+# carry third-party text belong here.
+pnpm-lock.yaml

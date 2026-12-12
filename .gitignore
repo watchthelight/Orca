@@ -1,0 +1,31 @@
+# <wtl> project: orca | file: .gitignore | author: watchthelight </wtl>
+target/
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+*.log
+.env
+.env.*
+*.pem
+*.pfx
+*.p12
+*.key
+*.bak
+*.bak-*
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+
+# Third-party clones kept for study only. Nothing in there is ours to redistribute; the findings
+# are written up under docs/research.
+.research/
+
+# Snapshots left behind by local browser automation.
+.playwright-mcp/
