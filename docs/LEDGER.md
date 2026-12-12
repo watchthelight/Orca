@@ -304,3 +304,123 @@ example domain, from this machine. A TLS listener of the probe sat on loopback p
 about ten seconds in two runs. Nothing was installed, and no firewall or system setting was
 changed. The net logs and the files that map "other 1" to an address were kept outside the
 repository.
+
+## 2026-12-12: CI, the audit, the installer, the release workflow and invitation links
+
+### CI and the audit
+
+- Version 0.1.0 went into the workspace, the package files and `tauri.conf.json` (`de3eeb7`).
+- `.github/workflows/ci.yml` got three jobs beside the lint gate (`c81e17b`): the protocol
+  fixtures against the Python implementation, the Rust job on Windows (`cargo fmt`, clippy with
+  warnings as errors, the workspace's tests), and the interface job (`svelte-check`, the tests,
+  the build). Run 49002568834 on `0a81e1d` passed all four. The Rust job took 15 min 40 s.
+- Every action in a workflow is named by the commit of a release. cargo-deny, cargo-about and
+  pnpm are fetched as release files and held to a SHA-256 that is written in the workflow.
+- `.github/workflows/audit.yml` with `deny.toml` (`6162fb6`, #23) runs `cargo deny check` over
+  what is built for Windows, and `pnpm audit`, on every push and every Monday. Run 49002569213
+  on `0a81e1d` printed "advisories ok, bans ok, licenses ok, sources ok" and "No known
+  vulnerabilities found". The run before it, 49002205497, passed too.
+- One advisory is set aside by its id, `RUSTSEC-2026-0543`: chrono is given up by its authors, it
+  comes in through iroh's netwatch and through wmi, and it has no successor version. Nothing in
+  Orca's own code uses it.
+- The rules also keep out OpenSSL, native-tls and aws-lc, so that ring stays the one set of
+  cryptographic primitives, and the two port mapping crates of decision 0005. Crates come from
+  crates.io only. Five crates under the Mozilla Public License 2.0 and one under
+  CDLA-Permissive-2.0 are allowed by name.
+- `svelte` moved to the production dependencies (`10e59ec`). Its code ends up in the pages, so
+  the audit and the notices have to see it as shipped. `pnpm audit` runs over all packages.
+- No ESLint was added. The interface is linted by `svelte-check` with warnings as errors and by
+  strict TypeScript.
+- A push to `main` cancelled the CI run of the commit before it (run 49002205524 on `6162fb6`).
+  The runs of one pull request still replace each other, and every commit on `main` now keeps
+  its own run (`d12a00e`).
+
+### The installer and the notices
+
+- NSIS only, for one account, without administrator rights and without updater files
+  (`19ce417`). The step for the WebView2 runtime is set to `skip`: Tauri's default puts a step
+  into the installer that downloads Microsoft's setup program and runs it, and an installer of
+  Orca should fetch nothing. Windows 11 comes with the runtime. A machine without it was not
+  tried.
+- The portable file is the release `orca.exe` as the build left it. It keeps its data in the same
+  folder as an installed Orca and registers nothing.
+- `scripts/notices/build.mjs` writes the license notices at release time from what is installed
+  for the build, with cargo-about for the crates (`23f9775`). The installer puts the file next to
+  the program. It is not kept in the repository.
+- The notices name the same 383 crates on the development machine and on GitHub's, from the
+  same lock file, but hold 207 license texts here and 212 there. The five more are Rust source
+  files of the ring crate. cargo-about takes a source file for a license text when its header
+  carries the ISC text, and it took 19 such files there and 14 here. Why the two machines pick
+  differently was not found. No crate is missing from either file.
+
+### The release workflow and its two trials
+
+- `.github/workflows/release.yml` (`0a81e1d`, `b641f5c`) has three jobs. `build` makes the
+  installer, the portable program, the notices and their SHA-256 sums, with no cache. `verify`
+  runs on a second machine that built nothing. `draft` runs for a tag only, attests the files
+  and makes a release draft from `docs/releases/<tag>.md`. Only the owner publishes a draft.
+- Trial 49002580397 on `0a81e1d` failed in `verify`, at a check of the workflow's own that was
+  wrong. It asked for the installed program to be the portable one, byte for byte. The two
+  differ in three bytes: Tauri's bundler writes the kind of package into the copy inside an
+  installer (`__TAURI_BUNDLE_TYPE_VAR_NSS`, where the plain program has `..._UNK`). Measured
+  here on a local build: both files 15,629,824 bytes, the mark once in each, and the plain one
+  with `NSS` written in has the SHA-256 of the installer's copy. The check now does that.
+- Trial 49005464727 on `94f5e8e` passed `build` and `verify`
+  (docs/evidence/release/README.md). On a machine that had never run Orca the build installed
+  for one account, registered the link scheme, started, showed its window, listened on no TCP
+  port, took two invitation links with one copy running, and uninstalled with the scheme gone.
+  The picture of that machine's screen shows the screen that asks for a name, which is where a
+  link leads there.
+- The trial ran from a branch, `trial/links`, so that `main` gets the work and its records in
+  one push. The branch was deleted afterwards.
+- `draft` and the attestation have not run. No tag exists.
+
+### Invitation links and one running copy (`08dd146`, `a4e9646`)
+
+- The Tauri project's single-instance plugin is the one plugin in the shell. A second start
+  hands its arguments to the first through a window message and ends with code 0. Any program of
+  the same account can send that message, which gives it nothing that starting Orca with
+  arguments would not. The plugin still takes an older form of the message in which `|` splits
+  the arguments.
+- The deep-link plugin is not compiled in. The installer registers the `orca` scheme for the
+  account from the `plugins.deep-link` entry in `tauri.conf.json`, which the bundler reads
+  without the plugin, and Windows then starts Orca with the address as an argument.
+- Each argument is checked alone by the invitation grammar of `crates/protocol`. One that passes
+  is put into the code field. Nothing is dialed before Join is pressed. In a Pod the window asks
+  first ("End Pod?" or "Leave Pod?"), and Cancel keeps the Pod. No other argument means anything
+  to a release build.
+- `ORCA_DEV_MANY` lets a debug build run next to others, for the end-to-end script and the page
+  probes. A release build has no such switch.
+- `scripts/probes/open-link.mjs` drives an embedded debug build through all of it and reads the
+  page. Its record holds on all eight lines (docs/evidence/links/open-link.txt).
+- Not tried: a link clicked in a browser or a chat program, and whether Windows lets the window
+  come to the front for a link.
+
+### The page of a window nobody sees (`001e49e`)
+
+- The first run of the link probe showed that the page of a window in the tray went on calling
+  itself visible. WebView2 hears nothing about the window around it, and neither Tauri's runtime
+  nor wry tells it. The page drew frames for nobody, and its timer that looks for the music
+  players ran every 2.5 s.
+- The shell now hides the webview when the main window goes to the tray or is minimized, and
+  shows it when the window is back. The page's own rule about looking only while seen then
+  works. The Pod runs in the shell and is not touched.
+- A minimize arrives as a resize event, and Tauri's runtime puts the page's size into that event
+  in place of the window's, so a size of zero never shows. The window is asked whether it is
+  minimized.
+- The probe reads the page in the tray, minimized, and after the window is back through Windows
+  and through a second start (lines 4, 7 and 8 of the record).
+- The window was captured once before a minimize and 120 ms, 0.6 s and 1.9 s after it was put
+  back. A sample of each capture held the same 258 colors, and the one at 120 ms was looked at
+  and shows the home screen. The captures were not kept. A window coming back from the tray was
+  not captured.
+- What the change saves in processor time was not measured.
+
+### State left behind
+
+On the development machine the link probe starts Orca about ten times in a run and ran several
+times, and each start took the foreground. Every run created and ended one simulated Pod, which
+reached the iroh project's lookup service and relays. Nothing was installed here and nothing was
+written to the registry: the installer ran on GitHub's machines only, and one file was taken out
+of it with 7-Zip for the comparison of the mark. On GitHub the two trials left their files as run
+artifacts for 30 days.

@@ -55,6 +55,12 @@ clocks of their own: they take events and a timestamp and return new state and a
 what lets them be tested with simulated time, simulated networks and simulated players. What each
 crate offers the others is fixed in docs/architecture/engine.md.
 
+One Orca process runs per person and computer. A second start hands its arguments to the first
+and ends. The Pod lives in the shell, so it goes on while the window is minimized or in the tray,
+and the window's page is told when nobody can see it. An `orca://` link from outside arrives as
+an argument, passes the invitation grammar of `crates/protocol` or is dropped, and fills the code
+field. It starts nothing by itself.
+
 | Directive component | Where it lives |
 | --- | --- |
 | Native desktop shell | `apps/desktop/src-tauri` |

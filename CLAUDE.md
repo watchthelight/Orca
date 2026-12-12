@@ -79,6 +79,13 @@ internet, changing DNS, spending money, using credentials that were not provided
   `scripts/probes/leave-page.mjs` want the second kind.
 - `scripts/e2e/serve-bundle.mjs` reads the content security policy when it starts. Restart it
   after a change to `tauri.conf.json`.
+- One copy of Orca runs at a time, whatever the build: debug, release and installed programs
+  share one name. A start while another copy runs hands its arguments over and ends with code 0,
+  with no window. `ORCA_DEV_MANY=1` lets a debug build run next to others, and the end-to-end
+  script and the page probes set it. `scripts/probes/open-link.mjs` takes it away, because the
+  hand-over is what it measures. It wants the second kind of build and no other Orca running.
+- A window that is minimized or in the tray has a page that calls itself hidden, and its timers
+  slow down. A probe that reads such a page waits longer, or brings the window back first.
 - What the program connects to is on record in docs/evidence/network, and the README there says
   how to take the records again. Do that after a change to `BROWSER_ARGUMENTS` in the shell, to
   the page addresses or to the transport's network settings, and before a release. A net log

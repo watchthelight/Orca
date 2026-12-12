@@ -201,12 +201,14 @@ The pages can do only what the shell lets them.
   under that policy and nothing was blocked, while a block made on purpose was reported
   (docs/evidence/e2e, the runs with a 21st step).
 - Each window is granted its own commands and nothing else. The main window: the Pod commands,
-  player presence, search, covers, quit. The loading window: three commands of its own. No file
+  player presence, search, covers, quit, and taking the invitation link that was opened outside
+  Orca. The loading window: three commands of its own. No file
   access, no shell, no free network request. Pinned by
   `each_window_is_granted_exactly_its_own_commands`,
   `every_command_is_registered_permitted_and_granted_once` and
   `each_page_calls_what_it_is_granted_and_nothing_else`.
-- No third-party Tauri plugin is installed. `withGlobalTauri` is off.
+- One Tauri plugin is installed, the Tauri project's own for a single running copy. It gives
+  the pages no command. `withGlobalTauri` is off.
 - Text from a peer or a music service is drawn as text. The pages contain no `{@html}`, no
   `innerHTML` and no `eval`, and no network call of their own: no `fetch`, no WebSocket, no
   WebRTC (searched, not tested).
@@ -363,6 +365,7 @@ making it easier, and about other users of a shared machine.
 | Connecting to Orca locally | It listens on no TCP port | Measured (`home-release.json`, `pod-sim.json`) | |
 | Listening where the pages' requests fall | The https addresses, and the name rule under which such a request finds no address | Measured (`ipc-at-close.txt`, `ipc-at-close-listener.txt`), `every_window_uses_the_https_addresses`, `the_browser_looks_up_no_name_and_the_windows_stay_on_their_pages` | The name rule is a browser argument that Microsoft does not list. |
 | Driving the window through a debugging port | No shipped build opens one | `no_shipped_window_opens_a_debugging_port_or_writes_a_net_log` | |
+| Starting Orca with arguments, or handing them to the copy that runs | An argument counts only when the invitation grammar accepts the whole of it as an `orca:` link, and then it is put into the code field and nothing more. No other argument means anything: a release build reads no switch. The hand-over is a window message that any program of the same account can send, and what arrives goes through the same filter. | `only_a_whole_invitation_link_counts_among_the_arguments`, measured (docs/evidence/links/open-link.txt, steps 2 and 3) | The plugin still takes an older form of the message, in which `\|` separates the arguments, so an argument with that character arrives in pieces. The pieces go through the filter one by one. Another program can also put a link in the field again and again, or bring the window to the front. |
 | Reading an invitation off the clipboard | Not prevented. Copying puts the code or link where every program can read it, and clipboard history keeps it. | | A code still needs the host's yes. A link is spent once its guest is in. |
 | Reading Orca's files | Orca's folder under `%LOCALAPPDATA%` holds three things. The WebView's profile, with the display name, a color, the chosen player and whether the queue is hidden. One match file per service: for each track that was found in that service, its recording code, its title and artists in a simplified spelling with its length, and the service's id for it, at most 20,000 entries. And a one-word note while a load holds a player muted. No secret is stored today. An entry of a match file with an id of the wrong form is dropped when the file is read. | `the_cache_file_holds_keys_and_ids_and_survives_a_restart`, `a_damaged_cache_file_is_ignored`. The rest is read. | The match files say what was queued here, and nothing in the app clears them. Orca sets no access rights, so the folder has what `%LOCALAPPDATA%` hands down. Read on the development machine with `icacls`: the listener's account, the system, administrators, and one local group with read access that is no part of Windows' defaults and came down from a folder above. |
 | Reading secrets from output | Codes and secrets print as `Code(..)`. Orca writes no log file. | `no_error_or_debug_output_carries_a_secret` | |
@@ -373,17 +376,17 @@ making it easier, and about other users of a shared machine.
 | Threat | What answers it | Held by | Left open |
 | --- | --- | --- | --- |
 | A code or link built to do something | The join field parses with a fixed grammar, at most 300 characters, and contacts nobody until the listener presses Join | `the_join_field_takes_every_form`, `the_join_field_refuses_everything_else`, `tickets_refuse_damaged_bytes`, `tickets_refuse_bad_text` | |
-| An `orca://` link clicked somewhere | The scheme is not registered, so nothing outside can hand Orca a link | | When it is built: the grammar above, and a link only fills the join field. |
+| An `orca://` link clicked somewhere, on a web page or in a chat | The installer registers the scheme for the account. Windows starts Orca with the address as one quoted argument, and the address goes through the grammar above, 300 characters at most. A link that passes is put into the code field and nobody is contacted until Join is pressed. In a Pod the window asks first, and Cancel keeps the Pod. The address is not written to any log. | `only_a_whole_invitation_link_counts_among_the_arguments`, `the_installer_registers_the_orca_scheme_and_no_other`, measured in a debug build (docs/evidence/links) | A page can make the window come up and fill the field with a link of its choosing, as often as the browser lets it. A link leads to whoever made it, so pressing Join on a stranger's link joins the stranger's Pod, and that host then learns what any host learns: the name, the service and the address (see "The other member of the Pod"). No link was clicked in a real browser or chat program. |
 | A link or a file dropped on a window | The guard: the window stays on its page | `a_window_stays_on_the_pages_that_came_with_its_build`, and the four ways measured above | A drop itself was not tried. |
 
 ### The supply chain
 
 | Threat | Today | Left open |
 | --- | --- | --- |
-| A dependency with a known flaw | Both lock files are committed. GitHub's dependency alerts are on. | No audit runs in CI (#23). |
-| More of a library than needed | iroh without default features and without its port mapper. No third-party Tauri plugins. `unsafe` is forbidden in every crate but the players crate, which allows it in the one module that calls Windows. | The reading of the crates that agents wrote is not finished. |
+| A dependency with a known flaw | Both lock files are committed. `cargo deny check` and `pnpm audit` run on every push and every Monday (`.github/workflows/audit.yml`), and GitHub's dependency alerts are on. `deny.toml` also rules out OpenSSL, native-tls and a second set of cryptographic primitives, the two port mapping crates, and any crate that does not come from crates.io. | One advisory is set aside by its id: chrono is no longer maintained and comes in through iroh (`RUSTSEC-2026-0543`). Only what is built for Windows is audited. |
+| More of a library than needed | iroh without default features and without its port mapper. One Tauri plugin, the project's own for a single running copy, read in its source. `unsafe` is forbidden in every crate but the players crate, which allows it in the one module that calls Windows. | The reading of the crates that agents wrote is not finished. |
 | A runtime update that changes behavior | The WebView2 runtime updates itself. The browser arguments and the page addresses were measured on one version. | Measure again with the probes before a release (#21). |
-| A build that was tampered with | No release exists. | The pipeline that builds from a tag with checksums is not written. Builds will be unsigned until a certificate exists (#7). |
+| A build that was tampered with | Releases are built by GitHub Actions from a tag, with no cache, from the two lock files. The actions are named by commit. What the build fetches is held to a hash, or to a version for the compiler and Node (docs/RELEASING.md). The files come with SHA-256 sums, and a second machine installs and starts the build before a draft exists. The installer downloads nothing. | No release exists yet. The builds are unsigned until a certificate exists (#7), so the sums and the attestation are all a listener can check. The step that attests the files has not run. The action pins are moved on by hand. |
 | A secret in the repository | The pre-commit gate and GitHub's push protection scan for them | |
 | No way to push a fix | Orca has no updater, so nothing can be pushed to it, by an attacker or by its author | A listener has to fetch a fixed version by hand. |
 
@@ -392,10 +395,8 @@ making it easier, and about other users of a shared machine.
 - Sign-in to a music service. The token store exists and uses the Windows Credential Manager,
   and the sign-in code has a listener on the loopback address that takes one answer and closes.
   No screen starts a sign-in, so that listener never opens and no token is ever stored.
-- `orca://` links from outside the app, and one running copy at a time.
 - The https invitation page (#6).
 - A setting for relays, for relay-only links, and a notice when a relay was ignored.
-- An installer and a release pipeline.
 
 ## Open, in order of weight
 
@@ -411,10 +412,14 @@ making it easier, and about other users of a shared machine.
 6. Each member learns the other's address.
 7. Nothing was tested between two machines: the firewall, real routers, a network that blocks
    UDP.
-8. No dependency audit (#23), no signed build (#7), no updater.
+8. No signed build (#7) and no updater. One unmaintained crate, chrono, stays in the tree
+   through iroh.
 9. Orca passes the browser four arguments of its own and Microsoft lists one of them. A runtime
    update can undo the others without notice. Microsoft also documents crash dumps and
    "required data" that these runs did not see (#21).
 10. A page that opens a WebRTC connection was not tried (#24).
 11. The match files keep what was queued, and nothing in the app clears them.
 12. What a guest does with a rule-breaking frame from the host is read, not tested.
+13. An `orca://` link was tried by starting Orca with the address. No link was clicked in a
+    browser or a chat program, and the registration the installer writes was tried on a build
+    machine of the release workflow only.
