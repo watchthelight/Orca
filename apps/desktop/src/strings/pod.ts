@@ -408,6 +408,11 @@ export const pod = {
         return "That is not a Spotify or TIDAL track link.";
       case "no_such_track":
         return "The service has no track for that link.";
+      case "refused":
+        return (
+          "The music service refused the request. Sign out and sign in again in Settings. " +
+          "On Spotify the account also has to be on the user list of Orca's app."
+        );
       case "failed":
         return `The catalog did not answer (${failure.detail}).`;
     }
