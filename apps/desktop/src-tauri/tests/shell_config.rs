@@ -44,6 +44,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "quit_orca",
     "sync_presets",
     "take_invitation",
+    "compact_player",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

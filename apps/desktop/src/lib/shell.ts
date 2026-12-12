@@ -110,3 +110,11 @@ export function takeInvitation(): Promise<string | null> {
 export function syncPresets(): Promise<Presets> {
   return invoke<Presets>("sync_presets");
 }
+
+/**
+ * Makes the window the compact player, or the full window again. `onTop` keeps the compact
+ * player above other windows. The full window never is.
+ */
+export function compactPlayer(on: boolean, onTop: boolean): Promise<void> {
+  return invoke("compact_player", { on, onTop });
+}
