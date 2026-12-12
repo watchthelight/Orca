@@ -13,7 +13,13 @@ repository = "https://github.com/watchthelight/Orca"
 publish = false
 
 [workspace.dependencies]
+orca-catalog = { path = "crates/catalog" }
+orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }
+orca-queue = { path = "crates/queue" }
+orca-session = { path = "crates/session" }
+orca-sync = { path = "crates/sync" }
+orca-transport = { path = "crates/transport" }
 
 argon2 = "0.5"
 blake3 = "1"

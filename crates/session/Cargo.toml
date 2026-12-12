@@ -1,0 +1,19 @@
+# <wtl> project: orca | file: crates/session/Cargo.toml | author: watchthelight </wtl>
+[package]
+name = "orca-session"
+description = "Host and guest sides of a Pod as state machines that do no input or output themselves"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+orca-protocol.workspace = true
+orca-queue.workspace = true
+orca-sync.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
