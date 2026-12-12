@@ -1,17 +1,7 @@
 <!-- <wtl> project: orca | file: README.md | author: watchthelight </wtl> -->
 <img align="right" width="112" src="docs/media/icon.png" alt="The Orca icon">
 
-
-
-
-
-<br/>
 # Orca<br/><br/><br/>
-
-
-
-
-
 
 Orca is a Windows app for two people who want to hear the same song at the same moment when one is
 on Spotify and the other on TIDAL. One of you creates a Pod, the other joins with a code or a link,
