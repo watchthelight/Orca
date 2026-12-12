@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", "target", "vendor"}
-SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2", ".lock", ".pdf"}
+SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2", ".lock", ".pdf"}
 ALLOWED_EMAILS = {"admin@watchthelight.org", "owner@example.org", "you@example.com", "git@github.com"}
 IGNORE_FILE = ROOT / ".scanignore"
 
