@@ -112,7 +112,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tray icon. A click opens the window. The menu says host or guest and how the Pod stands, and offers play or pause, resync, leaving or ending the Pod, and quitting. Closing the window during a Pod hides it. Quitting in a Pod asks first, and so does ending a Pod with somebody else in it | done. The menus were read as Windows holds them and used in a simulated Pod. Not used with the real players | apps/desktop/src-tauri/src/tray.rs, docs/evidence/e2e/README.md ("The tray icons") |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Compact player: the Pod in a window of 360 by 160, with the cover, title and artists, previous, play or pause and next, the other person and one line on how the Pod stands. Optional always on top. A join request is answered there | done. Looked at on a real window at 100 and 150 percent with the laboratory's drawn covers, and used in a simulated Pod. Not used with the real players | apps/desktop/src/pod/Compact.svelte, apps/desktop/src-tauri/src/compact.rs, docs/evidence/e2e/README.md ("The compact player") |
-| Sign-in to Spotify and TIDAL in Settings | built. Passed simulation: the flow's tests in `crates/catalog`. On a real window a Spotify sign-in was started, waited, refused a second one and was cancelled, and its port closed. A finished sign-in: Not tested |
+| Sign-in to Spotify and TIDAL in Settings | built. Passed simulation: the flow's tests in `crates/catalog`. On a real window a Spotify sign-in was started, waited, refused a second one and was cancelled, and its port closed. A finished sign-in: the owner signed in to both services on 2026-12-12 in a local copy of the release program, and Windows keeps an entry for each (read by name with `cmdkey /list`). Orca writes that entry only after the service has traded the code for a sign-in, so TIDAL's trade without a client secret worked. A search on either sign-in: Not tested |
 | The license texts in the app | done. Settings, About, "Show licenses" shows the file the installer puts beside the program. A copy without the file says so. Read once on a debug window from the locally built file (431,226 characters). The installed program: Not tested |
 | Clearing the track matches Orca keeps | done, in the settings. The file removal has a test, and a real window's shell answered the command once with nothing to remove. Not run with match files of a real Pod in place | `forget_matches` in `apps/desktop/src-tauri/src/pod.rs` |
 | A notice when the window hides to the tray | done as a question, asked once. The first close of a window during a Pod leaves the window open and says that the Pod goes on and Orca stays in the tray. A listener who has answered is not asked again. Passed simulation as step 11 of the end-to-end script. The later run, where the window closes without the question, was not run | docs/evidence/e2e/dev-sim-close-question.json |
@@ -129,7 +129,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | --- | --- | --- |
 | `crates/transport` | the encrypted link, the invitations, the doorbell, and a link in memory for tests | 43 tests Passed simulation; 18 tests over real iroh on loopback Passed live; `live_relay` Passed live once (one machine, public relay and lookup, path Direct). A relayed path and two networks: Not tested |
 | `crates/players` | the real players through media controls, links and the audio session, and a simulated player | 38 tests Passed simulation; load, play, pause, seek and volume Passed live on both players; return of window focus Partially supported |
-| `crates/catalog` | TIDAL and Spotify catalog clients, track matching, sign-in with PKCE | 122 tests Passed simulation; TIDAL token, search, ISRC lookup and matching Passed live with client credentials; every Spotify call Not tested; sign-in against the real services Not tested, and no screen offers it |
+| `crates/catalog` | TIDAL and Spotify catalog clients, track matching, sign-in with PKCE | 122 tests Passed simulation; TIDAL token, search, ISRC lookup and matching Passed live with client credentials; every Spotify call Not tested; sign-in against the real services done once by the owner (see the sign-in row); a call on a sign-in Not tested (`live_search_on_the_kept_sign_in` in the shell's `accounts.rs` is the check, to run while no Orca runs) |
 | `crates/queue` | the Pod queue | 14 tests Passed simulation |
 | `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 21 tests Passed simulation |
 | `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 44 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
@@ -163,10 +163,11 @@ and comes back, and the question before quitting.
 1. The design correction on the real window: the audit's open problems, the states it did not
    reach, and the comparison of two compositions if the owner still wants it
    (docs/design/visual-audit.md).
-2. Sign-in to the listener's own service is in Settings since 2026-12-12. Nobody has signed in
-   yet: that takes the owner at his browser (items 2 and 3 of his list). After the first
-   sign-in: a search on the sign-in token, and the release build given the two client ids
-   (repository variables `ORCA_SPOTIFY_CLIENT_ID` and `ORCA_TIDAL_CLIENT_ID`).
+2. Sign-in to the listener's own service is in Settings since 2026-12-12. The owner signed
+   in to both services on 2026-12-12. Next: a search on each sign-in
+   (`cargo test -p orca-desktop --lib live_search -- --ignored --nocapture`, with both client
+   ids set and no Orca running), then a Pod without development credentials. The release
+   workflow has not built with the two client ids yet; a local build has.
 3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
 4. A Pod between two machines on two networks, and the two same-service pairings.
@@ -180,9 +181,10 @@ and comes back, and the question before quitting.
 
 Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 
-- No listener has signed in yet (#2, #3). Until one has, a Spotify listener searches the TIDAL
-  catalog on development credentials and pastes a Spotify link for every track by hand, as the
-  end-to-end runs did, and a build without development credentials has no catalog at all.
+- No Pod has run on the listeners' own sign-ins yet (#2, #3), and no call to Spotify's catalog
+  has been made at all. The end-to-end runs searched TIDAL on development credentials and
+  pasted a Spotify link for every track by hand. A Spotify account that is not on the user
+  list of Orca's app (1 of 5 used, the owner's) is expected to be refused.
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
 - A Pod between two homes needs a second machine (item 10 above).
@@ -218,7 +220,7 @@ seek time and pairing rows come from the files in docs/evidence/e2e.
 | Seek, read back | Passed live: exact. A seek sent less than 1 s after another was lost in 3 of about 20 tries. | Passed live: lands 8 to 24 ms past the target. A seek to 0 is sent as 1 ms. |
 | Time a seek takes while playing | 113 to 240 ms over 24 seeks, by the second of the two reports Spotify makes (`scripts/probes/seek-lag-probe.ps1`) | 19 to 43 ms over 8 seeks |
 | Window focus back after a link is opened | Passed live from a command line (more than 20 loads) | Partially supported: failed about 1 time in 4 from a command line. From inside the app: Not tested |
-| Catalog search and ISRC lookup | Not tested (the app's client id is known to Spotify, `scripts/probes/client-id-known.sh`; nobody has signed in) | Passed live with client credentials (`cargo test -p orca-catalog -- --ignored`); sign-in flow Not tested |
+| Catalog search and ISRC lookup | Not tested (the app's client id is known to Spotify, `scripts/probes/client-id-known.sh`; the owner has signed in, no search was made on it) | Passed live with client credentials (`cargo test -p orca-catalog -- --ignored`); the owner has signed in, a search on the sign-in Not tested |
 | Player's own queue | Not tested | Unsupported through permitted interfaces |
 | Local volume | Passed live | Passed live |
 | A whole Pod as host, the other service as guest | Passed live (one machine, TIDAL in preview mode) | Passed live (one machine, TIDAL in preview mode) |
