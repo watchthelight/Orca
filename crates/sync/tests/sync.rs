@@ -229,6 +229,48 @@ fn a_lasting_error_is_corrected_once_and_then_left_to_cool_down() {
     assert_eq!(controller.lock(), LockState::Correcting);
 }
 
+/// Three readings of one error, a half second apart, from `now` on. Returns the last advice.
+fn thrice(controller: &mut Controller, now: &mut u64, error_ms: i64) -> Advice {
+    let mut advice = Advice::Keep;
+    for _ in 0..3 {
+        advice = controller.observe(*now, read(error_ms));
+        *now += 500_000;
+    }
+    advice
+}
+
+#[test]
+fn the_lead_is_learned_from_a_move_that_missed() {
+    // A player that takes 220 ms to act on a seek, as Spotify did in the live run of
+    // 2026-12-12, moved with the 30 ms the controller starts from.
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.aligned(0);
+    let mut now = 2_000_000;
+    // The first seek of all missed by far, so what it showed is taken for the lead. A move
+    // leaves no cooldown behind, and the correction can follow at once.
+    assert_eq!(thrice(&mut controller, &mut now, 30 - 220), Advice::Seek { lead_ms: 220 });
+    controller.corrected(now);
+    now += 1_500_000;
+    assert_eq!(thrice(&mut controller, &mut now, 4), Advice::Keep);
+    assert_eq!((controller.lock(), controller.lead_ms()), (LockState::Locked, 220));
+
+    // One slow seek moves the lead a part of the way. A second one like it is believed.
+    controller.aligned(now);
+    now += 1_500_000;
+    assert_eq!(thrice(&mut controller, &mut now, 220 - 400), Advice::Seek { lead_ms: 274 });
+    controller.corrected(now);
+    now += 1_500_000;
+    thrice(&mut controller, &mut now, 274 - 400);
+    assert_eq!(controller.lead_ms(), 400);
+
+    // A starting value from outside counts only until a seek was judged.
+    let mut fresh = Controller::new(Tuning::BALANCED);
+    fresh.set_lead_guess(220);
+    assert_eq!(fresh.lead_ms(), 220);
+    controller.set_lead_guess(30);
+    assert_eq!(controller.lead_ms(), 400);
+}
+
 #[test]
 fn a_correction_stays_wanted_until_the_error_is_back_inside_the_deadband() {
     let mut controller = Controller::new(Tuning::BALANCED);

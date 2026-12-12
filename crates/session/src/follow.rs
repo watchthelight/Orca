@@ -421,6 +421,12 @@ impl Follower {
         self.play_latency.guess_ms = ms.clamp(StartDelay::LEAST_MS, StartDelay::MOST_MS);
     }
 
+    /// How long this player is expected to take to act on a seek while it plays, in
+    /// milliseconds, for as long as no seek was judged.
+    pub fn set_seek_lead_guess(&mut self, ms: i32) {
+        self.controller.set_lead_guess(ms);
+    }
+
     /// Host time minus local time and whether the estimate can be relied on. The host passes
     /// zero and true once.
     pub fn set_clock(&mut self, now: u64, clock: Option<(i64, bool)>) -> Vec<FollowOutput> {
@@ -579,7 +585,8 @@ impl Follower {
                     }
                     match busy.purpose {
                         Purpose::Correct => self.controller.corrected(now),
-                        Purpose::Align | Purpose::Place => self.controller.restart(now),
+                        Purpose::Align => self.controller.aligned(now),
+                        Purpose::Place => self.controller.restart(now),
                     }
                     self.started = None;
                 } else {

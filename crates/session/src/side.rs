@@ -433,6 +433,12 @@ impl HostSide {
         self.local.follower.set_start_delay_guess(ms);
     }
 
+    /// How long the host's player is expected to take to act on a seek while it plays, in
+    /// milliseconds, for as long as this side has not judged a seek itself.
+    pub fn set_seek_lead_guess(&mut self, ms: i32) {
+        self.local.follower.set_seek_lead_guess(ms);
+    }
+
     /// Line the host's player up with the Pod now, and try again what failed.
     pub fn resync(&mut self, now: HostMicros) -> Vec<HostEffect> {
         let first = self.local.follower.resync(now);
@@ -704,6 +710,12 @@ impl GuestSide {
     /// runs, in milliseconds, for as long as this side has not measured a start itself.
     pub fn set_start_delay_guess(&mut self, ms: i32) {
         self.local.follower.set_start_delay_guess(ms);
+    }
+
+    /// How long the guest's player is expected to take to act on a seek while it plays, in
+    /// milliseconds, for as long as this side has not judged a seek itself.
+    pub fn set_seek_lead_guess(&mut self, ms: i32) {
+        self.local.follower.set_seek_lead_guess(ms);
     }
 
     /// Line the guest's player up with the Pod now, and try again what failed.
