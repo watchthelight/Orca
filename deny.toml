@@ -1,7 +1,7 @@
 # <wtl> project: orca | file: deny.toml | author: watchthelight </wtl>
 #
-# What cargo-deny checks in the Rust dependencies. The `audit` job in .github/workflows/ci.yml
-# runs `cargo deny check` on every push and once a week.
+# What cargo-deny checks in the Rust dependencies. .github/workflows/audit.yml runs
+# `cargo deny check` on every push and once a week.
 #
 # Only crates that are built for 64-bit Windows are checked. Orca is built for nothing else, so
 # what the same libraries pull in for Linux or macOS never reaches a build.
