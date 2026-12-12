@@ -259,6 +259,16 @@ fn quit_from_tray(app: &AppHandle) {
     }
 }
 
+/// A run of Orca that was ended while a track loaded left the player muted in the Windows
+/// volume mixer. This start takes that off. Off the main thread, because it talks to the
+/// audio session API.
+fn undo_leftover_mutes(app: &AppHandle) {
+    let Some(folder) = pod::cache_folder(app) else { return };
+    for player in orca_players::undo_leftover_mutes(&folder) {
+        eprintln!("orca: took off the mute an earlier run left on {player:?}");
+    }
+}
+
 /// The tray icon: a click opens the window, the menu opens it or quits.
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", TRAY_OPEN).build(app)?;
@@ -546,6 +556,10 @@ pub fn run(launched: Instant) -> ExitCode {
             std::thread::Builder::new()
                 .name("orca-startup".into())
                 .spawn(move || supervise(&handle))?;
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("orca-leftover-mute".into())
+                .spawn(move || undo_leftover_mutes(&handle))?;
             advance(app.handle(), Stage::Shell);
             Ok(())
         })

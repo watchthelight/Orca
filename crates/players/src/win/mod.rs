@@ -3,6 +3,7 @@
 //! the Core Audio session API.
 
 mod discover;
+mod held;
 mod player;
 // The Core Audio session API and the foreground window calls are COM and Win32 and need `unsafe`.
 // This is the one module that has it: the crate denies unsafe code everywhere else.
@@ -11,6 +12,7 @@ mod raw;
 mod watch;
 
 pub use discover::{LaunchError, Presence, PresenceState, discover, launch};
+pub use held::undo_leftover_mutes;
 pub use player::{AudioState, StartError, WinConfig, WinMediaPlayer, WinStats};
 
 /// The window that has the keyboard focus now, as a number. Zero when there is none.

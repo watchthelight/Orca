@@ -2,6 +2,7 @@
 //! The Spotify and TIDAL desktop players, observed and steered through the system media controls.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,7 +17,7 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Sessio
 
 use super::discover::open_link;
 use super::watch::{Shared, Wake, run};
-use super::{program, raw};
+use super::{held, program, raw};
 use crate::matching::{Verdict, valid_track_id, verify};
 use crate::types::{
     CommandError, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player,
@@ -48,6 +49,9 @@ pub struct WinConfig {
     pub duration_tolerance_ms: u32,
     /// Mute the player's audio session while a track loads.
     pub mute_during_load: bool,
+    /// A folder for the note that says a load holds the player muted. With it, a mute that
+    /// outlives the process is taken off by `undo_leftover_mutes` or by the next load.
+    pub mute_notes: Option<PathBuf>,
     /// Give the focus back to the window that had it before a load.
     pub restore_focus: bool,
 }
@@ -66,6 +70,7 @@ impl Default for WinConfig {
             seek_attempts: 5,
             duration_tolerance_ms: 2_000,
             mute_during_load: true,
+            mute_notes: None,
             restore_focus: true,
         }
     }
@@ -124,17 +129,21 @@ fn failed(error: windows::core::Error) -> CommandError {
 }
 
 /// Mutes the player's audio sessions and puts the old state back, on every path out: `release`
-/// when the load is over, and the drop when it is cut short.
+/// when the load is over, and the drop when it is cut short. A process that is ended runs
+/// neither, and for that case the guard keeps a note on disk while it holds the mute.
 struct MuteGuard {
     program: &'static str,
     previous: HashMap<String, bool>,
     engaged: bool,
     last: Option<Instant>,
+    notes: Option<PathBuf>,
+    /// How many sessions the note on disk speaks for.
+    noted: usize,
 }
 
 impl MuteGuard {
-    fn new(program: &'static str) -> Self {
-        Self { program, previous: HashMap::new(), engaged: false, last: None }
+    fn new(program: &'static str, notes: Option<PathBuf>) -> Self {
+        Self { program, previous: HashMap::new(), engaged: false, last: None, notes, noted: 0 }
     }
 
     /// Mutes every session of the player, including ones that appeared since the last call.
@@ -147,12 +156,24 @@ impl MuteGuard {
         self.last = Some(now);
         self.engaged = true;
         let _ = raw::mute(self.program, &mut self.previous);
+        if let Some(folder) = &self.notes
+            && self.previous.len() != self.noted
+        {
+            self.noted = self.previous.len();
+            held::write(folder, self.program, self.previous.values().any(|muted| !muted));
+        }
     }
 
     fn release(&mut self) {
         if self.engaged {
             self.engaged = false;
-            let _ = raw::restore_mute(self.program, &self.previous);
+            let restored = raw::restore_mute(self.program, &self.previous);
+            // A mute that could not be taken off keeps its note, for the next start.
+            if let Some(folder) = &self.notes
+                && restored.is_ok()
+            {
+                held::clear(folder, self.program);
+            }
         }
     }
 }
@@ -556,7 +577,12 @@ impl Player for WinMediaPlayer {
             .filter(|w| w.minimized)
             .map(|w| w.hwnd)
             .collect();
-        let mut guard = MuteGuard::new(self.program());
+        // A mute that an earlier run left behind comes off first, so that the guard does not
+        // take it for the state to put back.
+        if let Some(folder) = &config.mute_notes {
+            held::undo(folder, self.program());
+        }
+        let mut guard = MuteGuard::new(self.program(), config.mute_notes.clone());
         let total = config.link_timeout
             + Duration::from_secs(10)
             + config.step_timeout.saturating_mul(request.steps);

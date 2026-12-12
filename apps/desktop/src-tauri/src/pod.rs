@@ -28,7 +28,7 @@ use orca_catalog::{
 use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
 };
-use orca_players::{Player as MediaPlayer, SimConfig, SimPlayer, WinMediaPlayer};
+use orca_players::{Player as MediaPlayer, SimConfig, SimPlayer, WinConfig, WinMediaPlayer};
 use orca_protocol::{
     Avatar, Permissions, Profile, ProviderKind, ProviderRef, Track, Validate, invite::Invitation,
 };
@@ -67,7 +67,7 @@ const fn start_delay_guess(provider: ProviderKind) -> Option<i32> {
 
 /// The time each kind of player takes to act on a seek while it plays, in milliseconds, until a
 /// Pod has judged one. `None` leaves the controller's own starting value, which fits TIDAL
-/// (19 to 43 ms). Spotify's reports settle 114 to 240 ms after a seek, about 180 in the middle
+/// (19 to 43 ms). Spotify's reports settle 113 to 240 ms after a seek, about 180 in the middle
 /// of 24 seeks (scripts/probes/seek-lag-probe.ps1 on 2026-12-12, docs/evidence/e2e/README.md).
 const fn seek_lead_guess(provider: ProviderKind) -> Option<i32> {
     match provider {
@@ -249,12 +249,13 @@ impl Pods {
         };
         let name = name.trim().to_owned();
         let avatar = Avatar { hue: hue % 360 };
-        let player = media_player(player).await?;
+        let folder = cache_folder(app);
+        let player = media_player(player, folder.clone()).await?;
         let provider = player.provider();
         Profile { name: name.clone(), avatar, provider, caps: Vec::new() }
             .validate()
             .map_err(|_| StartFailure::Name)?;
-        let shelf = Shelf::of(provider, cache_folder(app).as_deref());
+        let shelf = Shelf::of(provider, folder.as_deref());
         let tuning = Tuning::default();
         let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
         let network = |error: orca_transport::TransportError| StartFailure::Network {
@@ -457,14 +458,19 @@ impl Shelf {
     }
 }
 
-/// Where verified matches are kept between runs. `None` when the folder cannot be had.
-fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
+/// Where verified matches and the notes about a muted player are kept between runs. `None`
+/// when the folder cannot be had.
+pub fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
     let folder = app.path().app_local_data_dir().ok()?;
     std::fs::create_dir_all(&folder).ok()?;
     Some(folder)
 }
 
-async fn media_player(player: Player) -> Result<Arc<dyn MediaPlayer>, StartFailure> {
+/// The player a Pod steers. `notes` is where a load keeps its note about the mute it holds.
+async fn media_player(
+    player: Player,
+    notes: Option<PathBuf>,
+) -> Result<Arc<dyn MediaPlayer>, StartFailure> {
     if dev_sim() {
         return Ok(Arc::new(SimPlayer::new(SimConfig::default())));
     }
@@ -472,7 +478,8 @@ async fn media_player(player: Player) -> Result<Arc<dyn MediaPlayer>, StartFailu
         Player::Spotify => ProviderKind::Spotify,
         Player::Tidal => ProviderKind::Tidal,
     };
-    match WinMediaPlayer::start(provider).await {
+    let config = WinConfig { mute_notes: notes, ..WinConfig::default() };
+    match WinMediaPlayer::start_with(provider, config).await {
         Ok(player) => Ok(Arc::new(player)),
         Err(error) => Err(StartFailure::Player { detail: error.to_string() }),
     }
