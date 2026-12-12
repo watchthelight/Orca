@@ -69,9 +69,23 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "watchthelight",
+    "copyright": "Copyright (c) 2026 watchthelight",
+    "homepage": "https://github.com/watchthelight/Orca",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "skip"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }
