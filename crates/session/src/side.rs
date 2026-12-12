@@ -584,13 +584,26 @@ pub struct GuestSide {
 }
 
 impl GuestSide {
-    /// A guest that has not connected yet.
+    /// A guest that has not connected yet. The clock is run at the pace the tuning names.
     pub fn new(config: GuestConfig, tuning: Tuning) -> Self {
-        Self {
+        let mut side = Self {
             session: GuestSession::new(config),
             local: Local::new(tuning),
             from_player: HashSet::new(),
-        }
+        };
+        side.pace_clock(tuning.clamped());
+        side
+    }
+
+    /// The tuning's two values about the clock go to the estimator. The rest of how it is run
+    /// stays as it was.
+    fn pace_clock(&mut self, tuning: Tuning) {
+        let config = ClockConfig {
+            interval_ms: tuning.clock_interval_ms,
+            window: tuning.clock_window as usize,
+            ..self.session.clock_config()
+        };
+        self.session.set_clock_config(config);
     }
 
     /// The session, to read.
@@ -674,9 +687,11 @@ impl GuestSide {
         self.session.set_clock_config(config);
     }
 
-    /// Change the values the follower works with.
+    /// Change the values the follower works with, and the pace of the clock exchange.
     pub fn set_tuning(&mut self, tuning: Tuning) {
-        self.local.follower.set_tuning(tuning.clamped());
+        let tuning = tuning.clamped();
+        self.local.follower.set_tuning(tuning);
+        self.pace_clock(tuning);
     }
 
     /// How long the guest's player is expected to take from play being pressed until it

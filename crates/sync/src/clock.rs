@@ -167,6 +167,11 @@ impl Clock {
         }
     }
 
+    /// How the estimator is run.
+    pub const fn config(&self) -> ClockConfig {
+        self.config
+    }
+
     /// Change how the estimator is run. Samples are kept.
     pub fn set_config(&mut self, config: ClockConfig) {
         self.config = ClockConfig { window: config.window.clamp(4, 64), ..config };

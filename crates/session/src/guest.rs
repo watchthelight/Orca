@@ -329,6 +329,11 @@ impl GuestSession {
         self.clock.estimate(now).map(|estimate| (estimate.offset_us, !estimate.stale))
     }
 
+    /// How the clock estimator is run.
+    pub const fn clock_config(&self) -> ClockConfig {
+        self.clock.config()
+    }
+
     /// Change how the clock estimator is run.
     pub fn set_clock_config(&mut self, config: ClockConfig) {
         self.clock.set_config(config);
