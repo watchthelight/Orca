@@ -1,11 +1,11 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/pod/Controls.svelte | author: watchthelight </wtl> -->
 <!-- The lower edge of the Pod: where the track is, the three playback controls, this
-     computer's volume, and the line of measurements. Playback belongs to the Pod, so a control
-     here asks the host. The volume is this player's own and goes nowhere. -->
+     computer's volume, the line of measurements, and the ways to a smaller view: without the
+     queue, or as the compact player. Playback belongs to the Pod, so a control here asks the
+     host. The volume is this player's own and goes nowhere. -->
 <script lang="ts">
   import {
     clock,
-    mayPlay,
     positionAfter,
     type LockState,
     type PodView,
@@ -13,6 +13,7 @@
     type Telemetry,
   } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
+  import { steerOff } from "../lib/standing";
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
   import Slider from "../ui/Slider.svelte";
@@ -26,6 +27,7 @@
     syncOpen,
     ontogglequeue,
     onsync,
+    oncompact,
     onrefused,
   }: {
     view: PodView;
@@ -37,6 +39,8 @@
     syncOpen: boolean;
     ontogglequeue: () => void;
     onsync: () => void;
+    /** Makes the window the compact player. */
+    oncompact: () => void;
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
@@ -66,12 +70,7 @@
   });
 
   /** Why playback cannot be steered from here right now, or null when it can. */
-  const off = $derived.by(() => {
-    if (view.stage === "away") return words.reconnecting;
-    if (!mayPlay(view)) return words.playbackLocked;
-    return null;
-  });
-  const idle = $derived(current === null ? words.nothingPlaying : null);
+  const off = $derived(steerOff(view));
 
   $effect(() => {
     if (!running) return;
@@ -165,7 +164,7 @@
       step={1000}
       label={words.position}
       valuetext={clock(scrub ?? position)}
-      off={idle ?? off}
+      off={off}
       oninput={(value) => (scrub = value)}
       onchange={seek}
     />
@@ -195,9 +194,9 @@
         class="icon-button corner controls__step"
         type="button"
         aria-label={words.previous}
-        aria-disabled={(idle ?? off) !== null}
-        title={idle ?? off ?? words.previous}
-        onclick={() => act({ do: "previous" }, idle ?? off)}
+        aria-disabled={off !== null}
+        title={off ?? words.previous}
+        onclick={() => act({ do: "previous" }, off)}
       >
         <Icon name="previous" size={22} />
       </button>
@@ -205,10 +204,10 @@
         class="controls__play"
         type="button"
         aria-label={going ? words.pause : words.play}
-        aria-disabled={(idle ?? off) !== null}
-        title={idle ?? off ?? (going ? words.pause : words.play)}
+        aria-disabled={off !== null}
+        title={off ?? (going ? words.pause : words.play)}
         onclick={() =>
-          act({ do: going ? "pause" : "play" }, idle ?? off)}
+          act({ do: going ? "pause" : "play" }, off)}
       >
         <Icon name={going ? "pause" : "play"} size={22} />
       </button>
@@ -216,9 +215,9 @@
         class="icon-button corner controls__step"
         type="button"
         aria-label={words.next}
-        aria-disabled={(idle ?? off) !== null}
-        title={idle ?? off ?? words.next}
-        onclick={() => act({ do: "next" }, idle ?? off)}
+        aria-disabled={off !== null}
+        title={off ?? words.next}
+        onclick={() => act({ do: "next" }, off)}
       >
         <Icon name="next" size={22} />
       </button>
@@ -248,6 +247,15 @@
         onclick={ontogglequeue}
       >
         <Icon name="queue" />
+      </button>
+      <button
+        class="icon-button corner"
+        type="button"
+        aria-label={words.compactPlayer}
+        title={words.compactPlayer}
+        onclick={oncompact}
+      >
+        <Icon name="compact" />
       </button>
     </div>
   </div>

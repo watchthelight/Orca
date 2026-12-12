@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
   import Frame from "./chrome/Frame.svelte";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
+  import { CompactPlayer } from "./lib/compact.svelte";
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
@@ -41,6 +42,7 @@
 
   const session = new Session();
   const surroundings = new Surroundings();
+  const compact = new CompactPlayer();
 
   let screen = $state<"home" | "settings" | "name" | "join">("home");
   /** What the name was asked for, and so what follows it. */
@@ -112,6 +114,19 @@
   // A question about ending a Pod goes with that Pod, however the Pod came to its end.
   $effect(() => {
     if (view === null || view.stage === "over") leaveAsked = false;
+  });
+
+  // The compact player is a face of a Pod. Without a Pod, and for a question that has to be
+  // read and answered, the window is the full one again. The shell brings the window up for
+  // each of those questions, so the change is seen.
+  const question = $derived(
+    session.quitAsked ||
+      (view !== null &&
+        view.stage !== "over" &&
+        ((opened !== null && starting === null) || leaveAsked)),
+  );
+  $effect(() => {
+    if (compact.on && (view === null || question)) void compact.show(false);
   });
 
   // A link that was opened outside Orca goes into the code field and no further: whoever wrote
@@ -247,7 +262,13 @@
     // The window is shown once this screen has its first facts, so it does not open half
     // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
     // on answers, never on a frame: a hidden window is not given one.
-    const first = Promise.allSettled([about(), look(), session.attach(), collect()]);
+    const first = Promise.allSettled([
+      about(),
+      look(),
+      session.attach(),
+      collect(),
+      compact.settle(),
+    ]);
     const patience = new Promise((resolve) => setTimeout(resolve, FIRST_FACTS_MS));
     void Promise.race([first, patience]).then(() =>
       shell.interfaceReady().catch((error: unknown) => {
@@ -298,7 +319,13 @@
   {/if}
 {/snippet}
 
-<Frame tone={surroundings.luminous ? "luminous" : "sunrise"} {actions} {backdrop}>
+<Frame
+  tone={surroundings.luminous ? "luminous" : "sunrise"}
+  bare={compact.on}
+  veiled={compact.switching}
+  {actions}
+  {backdrop}
+>
   {#if view !== null}
     <Pod
       {view}
@@ -308,6 +335,7 @@
       presets={session.presets}
       {art}
       link={session}
+      {compact}
       bind:face
       onleave={() => void leave("home")}
       onjoin={() => void leave("join")}

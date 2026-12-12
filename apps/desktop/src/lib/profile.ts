@@ -1,13 +1,15 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/profile.ts | author: watchthelight </wtl>
 // What the listener chose and Orca remembers between runs: the music player, the name the
-// other side sees, and the color of their avatar. It is kept in the window's own storage on
-// this computer and goes nowhere except, name and color, to the other side of a Pod.
+// other side sees, the color of their avatar, and how they like the window. It is kept in the
+// window's own storage on this computer and goes nowhere except, name and color, to the other
+// side of a Pod.
 import { isPlayer, type Player } from "./players";
 
 const PLAYER = "orca.player";
 const NAME = "orca.name";
 const HUE = "orca.hue";
 const QUEUE_HIDDEN = "orca.queue-hidden";
+const COMPACT_ON_TOP = "orca.compact-on-top";
 
 /** The longest name the protocol carries, in characters. */
 export const MAX_NAME = 40;
@@ -50,4 +52,13 @@ export function queueHidden(): boolean {
 
 export function storeQueueHidden(hidden: boolean): void {
   localStorage.setItem(QUEUE_HIDDEN, hidden ? "1" : "0");
+}
+
+/** Whether the compact player is kept above other windows. Off until it is asked for. */
+export function compactOnTop(): boolean {
+  return localStorage.getItem(COMPACT_ON_TOP) === "1";
+}
+
+export function storeCompactOnTop(onTop: boolean): void {
+  localStorage.setItem(COMPACT_ON_TOP, onTop ? "1" : "0");
 }
