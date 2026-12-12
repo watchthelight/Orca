@@ -317,6 +317,11 @@ export const pod = {
   quitGuest: "Quitting leaves the Pod.",
   quitConfirm: (role: Role): string => (role === "host" ? "End Pod and quit" : "Leave Pod and quit"),
 
+  // Closing the window during a Pod. Said once, the first time.
+  closeTitle: "Close the window?",
+  closeLine: "The Pod goes on. Orca stays in the tray, and its icon opens the window again.",
+  closeConfirm: "Close window",
+
   // Leaving or ending the Pod for something that was chosen outside the Pod screen: an
   // invitation link that was opened outside Orca, or End Pod on the tray icon.
   leaveTitle: (role: Role): string => (role === "host" ? "End Pod?" : "Leave Pod?"),

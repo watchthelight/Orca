@@ -48,6 +48,10 @@ const PROGRESS: &str = "startup-progress";
 /// Event that tells the page somebody chose Quit while the window is in a Pod. The page asks
 /// before anything ends.
 const QUIT_ASKED: &str = "quit-asked";
+/// Event that tells the page its window was asked to close during a Pod, for the first time
+/// in this run. The window stays where it is, so the page can say once that Orca goes on in
+/// the tray. The page answers with an ordinary close, and that one hides the window.
+const CLOSE_ASKED: &str = "close-asked";
 
 /// Event that tells the page an invitation link was opened outside Orca. It carries nothing:
 /// the page asks for the link with `take_invitation`.
@@ -316,6 +320,12 @@ fn compact_player(
     let window = app.get_webview_window(MAIN).ok_or("Orca has no main window")?;
     compact.set(&window, on, on_top).map_err(|error| error.to_string())
 }
+
+/// Whether the page was asked about closing its window during a Pod in this run
+/// ([`CLOSE_ASKED`]). It is asked once, so a page that does not answer cannot keep the window
+/// open: the next close hides it.
+#[derive(Debug, Default)]
+struct CloseAsked(AtomicBool);
 
 /// What the page of the main window was last told about being seen. It starts as seen, which
 /// is what a page takes for granted.
@@ -702,6 +712,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(Pods::default())
         .manage(opened)
         .manage(Seen::default())
+        .manage(CloseAsked::default())
         .manage(Compact::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
@@ -744,13 +755,18 @@ pub fn run(launched: Instant) -> ExitCode {
                     .update(|tracker, _| tracker.splash_closed());
             }
             // Closing the window does not end a Pod. The window goes out of sight and the
-            // tray icon brings it back.
+            // tray icon brings it back. The first close of a run goes to the page, which
+            // says so once to somebody who has not read it yet and then closes again.
             (MAIN, WindowEvent::CloseRequested { api, .. })
                 if window.app_handle().state::<Pods>().live() =>
             {
                 api.prevent_close();
-                page_seen(window.app_handle(), false);
-                let _ = window.hide();
+                let app = window.app_handle();
+                let first = !app.state::<CloseAsked>().0.swap(true, Ordering::SeqCst);
+                if !(first && app.emit(CLOSE_ASKED, ()).is_ok()) {
+                    page_seen(app, false);
+                    let _ = window.hide();
+                }
             }
             // Minimizing a window and bringing it back both arrive as a resize. The size that
             // comes with it is the page's and does not change, so the window is asked. A

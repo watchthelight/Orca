@@ -101,8 +101,8 @@ keeps no state of its own about the Pod.
 
 Two windows on one computer have been through a whole Pod with the real players, Spotify on one
 side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers,
-signing in to your own service from the app, and a notice when the window hides. Invitation
-links open Orca, but so far only a test has opened one, never a click in a browser or a chat.
+and signing in to your own service from the app. Invitation links open Orca, but so far only
+a test has opened one, never a click in a browser or a chat.
 PROJECT_STATE.md has the list.
 
 ## Questions people ask
@@ -136,6 +136,10 @@ to leave it first.
 The Pod keeps running, because it lives in the shell and not in the window. The window's page is
 told that nobody can see it (`page_seen` in the same file), so it stops drawing and stops looking
 for the music players until the window is back.
+
+The first time a window is closed during a Pod, the shell leaves it open and tells the page
+(`close-asked` in `src/lib.rs`). The page says where Orca goes and closes the window on the
+answer, and remembers that it was said. From then on a close goes straight to the tray.
 
 The tray icon's menu follows the Pod meanwhile (`apps/desktop/src-tauri/src/tray.rs`). It says
 whether you host or are a guest and how the Pod stands, and you can play, pause, resync and leave

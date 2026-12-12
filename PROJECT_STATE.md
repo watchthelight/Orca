@@ -112,7 +112,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tray icon. A click opens the window. The menu says host or guest and how the Pod stands, and offers play or pause, resync, leaving or ending the Pod, and quitting. Closing the window during a Pod hides it. Quitting in a Pod asks first, and so does ending a Pod with somebody else in it | done. The menus were read as Windows holds them and used in a simulated Pod. Not used with the real players | apps/desktop/src-tauri/src/tray.rs, docs/evidence/e2e/README.md ("The tray icons") |
 | Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Compact player: the Pod in a window of 360 by 160, with the cover, title and artists, previous, play or pause and next, the other person and one line on how the Pod stands. Optional always on top. A join request is answered there | done. Looked at on a real window at 100 and 150 percent with the laboratory's drawn covers, and used in a simulated Pod. Not used with the real players | apps/desktop/src/pod/Compact.svelte, apps/desktop/src-tauri/src/compact.rs, docs/evidence/e2e/README.md ("The compact player") |
-| A notice when the window hides to the tray | not built | |
+| A notice when the window hides to the tray | done as a question, asked once. The first close of a window during a Pod leaves the window open and says that the Pod goes on and Orca stays in the tray. A listener who has answered is not asked again. Passed simulation as step 11 of the end-to-end script. The later run, where the window closes without the question, was not run | docs/evidence/e2e/dev-sim-close-question.json |
 | Opening an `orca://` link from outside the app, and one running copy | done. The link is put into the code field and nobody is contacted before Join. In a Pod the window asks first. Passed simulation in a debug build. Not tested from a browser or a chat program | docs/evidence/links/README.md |
 | The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
 | Corner primitive (#18) | in use for every rounded part. The runtime was asked and draws superellipse corners. The comparison against a reference drawing and the click test are not done | docs/design/geometry.md |
@@ -160,16 +160,15 @@ and comes back, and the question before quitting.
 1. The design correction on the real window: the audit's open problems, the states it did not
    reach, and the comparison of two compositions if the owner still wants it
    (docs/design/visual-audit.md).
-2. A notice when the window hides to the tray.
-3. Sign-in to the listener's own service in the app, so that a build without development
+2. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
-4. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
+3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
-5. A Pod between two machines on two networks, and the two same-service pairings.
-6. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
+4. A Pod between two machines on two networks, and the two same-service pairings.
+5. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
    way to clear the match files, and a notice when a relay named in an invitation was ignored.
    Also a check in the shell for a page that has stopped answering (#25).
-7. G5 to G8 as the directive lists them.
+6. G5 to G8 as the directive lists them.
 
 ## Blockers
 
@@ -408,6 +407,7 @@ Each other row names its own record.
 | the same on the built pages at `4ae3ef8`, simulated players | Passed simulation, 21 steps, 68 s of which 20 s are the wait of `--linger`, nothing blocked (docs/evidence/e2e/bundle-sim-4ae3ef8.json) |
 | the same on the built pages at `f4290e9`, simulated players, with six steps on the tray icons | Passed simulation, 27 steps, 67 s, nothing blocked (docs/evidence/e2e/bundle-sim-f4290e9.json) |
 | the same on the built pages at `fa6b27f`, simulated players, with one more step in the compact player | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-fa6b27f.json) |
+| the same on the development pages, simulated players, with the question about closing the window answered in step 11 | Passed simulation, 27 steps, 70 s (docs/evidence/e2e/dev-sim-close-question.json) |
 | the same with the guest's browser suspended on purpose | Failed as intended after 30 s without an answer, with the state of the window's processes in the record (docs/evidence/e2e/silent-window.json) |
 | `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
@@ -428,7 +428,6 @@ and interface suites run in the pre-commit hook on the development machine and a
 
 ## Next concrete actions
 
-1. A notice when the window hides to the tray.
-2. The audit's open problems: the gray room a pale cover gives, the small cover at the least
+1. The audit's open problems: the gray room a pale cover gives, the small cover at the least
    size, the title bar and the content in a wide window (docs/design/visual-audit.md).
-3. The states the audit did not reach, and the owner's mockups into `docs/design/mockups`.
+2. The states the audit did not reach, and the owner's mockups into `docs/design/mockups`.

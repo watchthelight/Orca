@@ -10,6 +10,7 @@ const NAME = "orca.name";
 const HUE = "orca.hue";
 const QUEUE_HIDDEN = "orca.queue-hidden";
 const COMPACT_ON_TOP = "orca.compact-on-top";
+const TRAY_TOLD = "orca.tray-told";
 
 /** The longest name the protocol carries, in characters. */
 export const MAX_NAME = 40;
@@ -61,4 +62,13 @@ export function compactOnTop(): boolean {
 
 export function storeCompactOnTop(onTop: boolean): void {
   localStorage.setItem(COMPACT_ON_TOP, onTop ? "1" : "0");
+}
+
+/** Whether this listener has read that closing the window during a Pod sends Orca to the tray. */
+export function trayTold(): boolean {
+  return localStorage.getItem(TRAY_TOLD) === "1";
+}
+
+export function storeTrayTold(): void {
+  localStorage.setItem(TRAY_TOLD, "1");
 }

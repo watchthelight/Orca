@@ -760,3 +760,44 @@ On the development machine: about 60 debug copies of Orca were started for one p
 and ended, on the third display, with two on the display at 150 percent. One was ended by
 program name and not by process id, at a time when no other copy ran. No player was touched,
 nothing was installed. On GitHub: the commits, and nothing else.
+
+## 2026-12-12: closing the window during a Pod
+
+### What was built
+
+The first close of the window during a Pod no longer hides it at once. The shell leaves the
+window open and sends the page `close-asked`. The page asks "Close the window?" and says that
+the Pod goes on and that Orca stays in the tray. On the answer the page closes its window
+again, and that close hides it. The answer is kept with the listener's other choices, so the
+question comes once. A listener who has answered before gets no question: the page closes the
+window as soon as the event arrives.
+
+### Decisions
+
+- A question in the window and not a Windows notification. A notification needs a plugin and
+  a permission the main window does not have now, and Windows may hold it back in a quiet
+  mode. The question is the same part the other questions use.
+- The shell asks the page once per run and no more. A page that does not answer cannot keep
+  its window open: the next close hides it.
+- No new command. The page closes its own window with the permission the title bar already
+  uses.
+- In the compact player the window becomes the full one for the question, as it does for the
+  other questions.
+
+### Measured
+
+`scripts/e2e/two-instances.mjs` on the development pages with the stand-in players: 27 of 27
+steps in 70 s, with the question answered in step 11
+(docs/evidence/e2e/dev-sim-close-question.json). The question was looked at in a laboratory
+window (`ORCA_DEV_LAB="playing&close=1"`).
+
+### Not done
+
+- The run after the answer, where the window closes without a question, was not run.
+- The built pages and the live players were not run again.
+
+### State left behind
+
+On the development machine: one laboratory window and one pair of test windows were started
+and ended. The pair opened the tray menus at the pointer, as every run of the script does. No
+player was touched.
