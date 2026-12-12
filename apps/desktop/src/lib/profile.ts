@@ -1,0 +1,53 @@
+// <wtl> project: orca | file: apps/desktop/src/lib/profile.ts | author: watchthelight </wtl>
+// What the listener chose and Orca remembers between runs: the music player, the name the
+// other side sees, and the color of their avatar. It is kept in the window's own storage on
+// this computer and goes nowhere except, name and color, to the other side of a Pod.
+import { isPlayer, type Player } from "./players";
+
+const PLAYER = "orca.player";
+const NAME = "orca.name";
+const HUE = "orca.hue";
+const QUEUE_HIDDEN = "orca.queue-hidden";
+
+/** The longest name the protocol carries, in characters. */
+export const MAX_NAME = 40;
+
+export function storedPlayer(): Player | null {
+  const value = localStorage.getItem(PLAYER);
+  return isPlayer(value) ? value : null;
+}
+
+export function storePlayer(player: Player): void {
+  localStorage.setItem(PLAYER, player);
+}
+
+export function storedName(): string {
+  return (localStorage.getItem(NAME) ?? "").trim();
+}
+
+export function storeName(name: string): void {
+  localStorage.setItem(NAME, name.trim());
+}
+
+/** Whether `name` can be sent as it is. */
+export function nameFits(name: string): boolean {
+  const length = Array.from(name.trim()).length;
+  return length >= 1 && length <= MAX_NAME;
+}
+
+/** The avatar's hue, 0 to 359. Drawn once and kept. */
+export function storedHue(): number {
+  const kept = Number.parseInt(localStorage.getItem(HUE) ?? "", 10);
+  if (Number.isSafeInteger(kept) && kept >= 0 && kept < 360) return kept;
+  const drawn = Math.floor(Math.random() * 360);
+  localStorage.setItem(HUE, String(drawn));
+  return drawn;
+}
+
+export function queueHidden(): boolean {
+  return localStorage.getItem(QUEUE_HIDDEN) === "1";
+}
+
+export function storeQueueHidden(hidden: boolean): void {
+  localStorage.setItem(QUEUE_HIDDEN, hidden ? "1" : "0");
+}

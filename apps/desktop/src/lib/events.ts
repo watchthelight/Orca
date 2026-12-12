@@ -1,0 +1,29 @@
+// <wtl> project: orca | file: apps/desktop/src/lib/events.ts | author: watchthelight </wtl>
+// What the shell tells the main window without being asked. Outside the shell (the pages opened
+// in a browser while developing) nothing is ever told.
+import { listen } from "@tauri-apps/api/event";
+import type { PodView, Telemetry } from "./pod";
+
+function inShell(): boolean {
+  return "__TAURI_INTERNALS__" in window;
+}
+
+async function hear<T>(event: string, report: (payload: T) => void): Promise<() => void> {
+  if (!inShell()) return () => {};
+  return listen<T>(event, (heard) => report(heard.payload));
+}
+
+/** Every change of the Pod this window is in. */
+export function onPodView(report: (view: PodView) => void): Promise<() => void> {
+  return hear("pod-view", report);
+}
+
+/** The inspector's numbers, about once a second. */
+export function onTelemetry(report: (telemetry: Telemetry) => void): Promise<() => void> {
+  return hear("pod-telemetry", report);
+}
+
+/** Somebody chose Quit on the tray icon while this window is in a Pod. */
+export function onQuitAsked(report: () => void): Promise<() => void> {
+  return hear<null>("quit-asked", report);
+}

@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { settings as words } from "../strings/settings";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
+import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
 
 /** What went wrong, as one line. The shell's commands fail with a plain string. */
 export function reason(error: unknown): string {
@@ -31,4 +32,73 @@ export async function playerStatus(): Promise<PlayerStatus[]> {
 
 export function openPlayer(player: Player): Promise<void> {
   return invoke("open_player", { player });
+}
+
+/** Who the listener is in a Pod: the player they use, and how the other side sees them. */
+export interface Identity {
+  player: Player;
+  name: string;
+  hue: number;
+}
+
+/** Creates a Pod with this window as its host. Fails with a `StartFailure`. */
+export function podCreate(who: Identity): Promise<void> {
+  return invoke("pod_create", { ...who });
+}
+
+/** Joins the Pod a code or an invitation link names. Fails with a `StartFailure`. */
+export function podJoin(who: Identity, invitation: string): Promise<void> {
+  return invoke("pod_join", { ...who, invitation });
+}
+
+/** Asks the Pod for something. Fails with a `Refusal` that says why not. */
+export function podCommand(command: Command): Promise<void> {
+  return invoke("pod_command", { command });
+}
+
+/** The Pod as it stands, or null when this window is in none. Changes arrive as events. */
+export function podView(): Promise<PodView | null> {
+  return invoke<PodView | null>("pod_view");
+}
+
+export function podTelemetry(): Promise<Telemetry | null> {
+  return invoke<Telemetry | null>("pod_telemetry");
+}
+
+export function podReach(): Promise<Reach | null> {
+  return invoke<Reach | null>("pod_reach");
+}
+
+/** Leaves or ends the Pod and frees the window for another. */
+export function podClose(): Promise<void> {
+  return invoke("pod_close");
+}
+
+/** Tracks for a search text. Fails with a `FindFailure`. */
+export function trackSearch(query: string): Promise<Hit[]> {
+  return invoke<Hit[]>("track_search", { query });
+}
+
+/** What a pasted track link names. Fails with a `FindFailure`. */
+export function trackLink(text: string): Promise<Linked> {
+  return invoke<Linked>("track_link", { text });
+}
+
+/** The bytes of a cover from a music service's image host. */
+export function cover(address: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("cover", { address });
+}
+
+/** The bytes of the cover the player shows with `title`. Empty when it shows none. */
+export function playerCover(player: Player, title: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("player_cover", { player, title });
+}
+
+/** Leaves or ends the Pod, then quits Orca. */
+export function quitOrca(): Promise<void> {
+  return invoke("quit_orca");
+}
+
+export function syncPresets(): Promise<Presets> {
+  return invoke<Presets>("sync_presets");
 }

@@ -1,0 +1,490 @@
+// <wtl> project: orca | file: apps/desktop/src/lib/pod.ts | author: watchthelight </wtl>
+// A Pod as the shell reports it. The shapes are the engine's (`crates/engine/src/view.rs` and
+// `command.rs`), written out as it serializes them. The files in fixtures/pod/ are views a real
+// engine produced, and the design laboratory draws from them.
+
+export type Provider = "spotify" | "tidal" | "simulated" | "none" | "other";
+/** 0 is the host, 1 the guest. */
+export type ParticipantId = 0 | 1;
+export type Role = "host" | "guest";
+export type Stage = "connecting" | "waiting" | "open" | "away" | "over";
+export type Presence = "here" | "reconnecting" | "gone";
+export type PlayState = "idle" | "preparing" | "playing" | "paused";
+export type PlayerState = "absent" | "idle" | "loading" | "playing" | "paused" | "error" | "other";
+export type RepeatMode = "off" | "track" | "queue";
+export type Readiness = "waiting" | "ready" | "failed";
+export type LoadFailure = "unavailable" | "player" | "timeout" | "mismatch" | "independent" | "other";
+export type FollowMode = "following" | "independent" | "other";
+export type LockState =
+  | "idle"
+  | "acquiring"
+  | "locked"
+  | "correcting"
+  | "cooldown"
+  | "stabilizing"
+  | "holding"
+  | "other";
+export type Lookup = "looking" | "ready" | "offered" | "unavailable";
+export type AvailabilityState = "pending" | "matched" | "alternative" | "unavailable" | "other";
+export type EndReason = "host_ended" | "host_quit" | "removed" | "other";
+export type RefuseReason =
+  | "full"
+  | "busy"
+  | "invitation"
+  | "declined"
+  | "no_answer"
+  | "version"
+  | "closed"
+  | "expired"
+  | "other";
+export type DialFailure = "unreachable" | "timeout" | "code_rejected" | "refused" | "local";
+export type RejectReason =
+  | "not_allowed"
+  | "gone"
+  | "anchor_gone"
+  | "full"
+  | "stale"
+  | "invalid"
+  | "too_fast"
+  | "other";
+export type InviteNotice =
+  | "code_expired"
+  | "code_burned"
+  | "revoked"
+  | "link_expired"
+  | "busy"
+  | "failed";
+
+export interface Avatar {
+  hue: number;
+}
+
+export interface Participant {
+  id: ParticipantId;
+  name: string;
+  avatar: Avatar;
+  provider: Provider;
+  caps: string[];
+  presence: Presence;
+}
+
+export interface ProviderRef {
+  provider: Provider;
+  id: string;
+}
+
+export interface Track {
+  isrc: string | null;
+  title: string;
+  artists: string[];
+  album: string | null;
+  version: string | null;
+  duration_ms: number;
+  explicit: boolean | null;
+  year: number | null;
+  refs: ProviderRef[];
+}
+
+export interface PerPeer<T> {
+  host: T;
+  guest: T;
+}
+
+export interface Availability {
+  state: AvailabilityState;
+  confidence: number | null;
+}
+
+export interface OtherRecording {
+  title: string;
+  artists: string[];
+  version: string | null;
+  duration_ms: number;
+}
+
+/** What this side alone knows about a queue item. */
+export interface Mine {
+  lookup: Lookup;
+  by_hand: boolean;
+  other: OtherRecording | null;
+  /** Address of the cover on the service's image host. */
+  artwork: string | null;
+}
+
+export interface Item {
+  id: string;
+  added_by: ParticipantId;
+  track: Track;
+  availability: PerPeer<Availability>;
+  mine: Mine;
+}
+
+export interface Queue {
+  rev: number;
+  repeat: RepeatMode;
+  history: Item[];
+  current: Item | null;
+  upcoming: Item[];
+  upcoming_ms: number;
+}
+
+export interface Timeline {
+  generation: number;
+  item: string | null;
+  state: PlayState;
+  position_ms: number;
+  at: number;
+}
+
+export interface Playback {
+  timeline: Timeline;
+  duration_ms: number;
+  readiness: PerPeer<Readiness>;
+  /** Why this side's player does not hold the current item. */
+  failure: LoadFailure | null;
+}
+
+export interface Showing {
+  title: string;
+  artists: string[];
+}
+
+export interface PlayerView {
+  provider: Provider;
+  state: PlayerState;
+  caps: string[];
+  follow: FollowMode;
+  preview: boolean;
+  parked: boolean;
+  volume: number | null;
+  showing: Showing | null;
+}
+
+export interface Invitation {
+  link: string | null;
+  code: string | null;
+  code_until_ms: number | null;
+  notice: InviteNotice | null;
+}
+
+export interface Asking {
+  name: string;
+  avatar: Avatar;
+  provider: Provider;
+  match_number: number;
+  until_ms: number;
+}
+
+export type Over =
+  | { kind: "ended"; reason: EndReason }
+  | { kind: "refused"; reason: RefuseReason }
+  | { kind: "left" }
+  | { kind: "host_lost" }
+  | { kind: "unanswered" }
+  | { kind: "violation" }
+  | { kind: "unreachable"; reason: DialFailure };
+
+export interface Permissions {
+  queue: boolean;
+  playback: boolean;
+}
+
+export interface PodView {
+  /** The engine's clock when this was made, in milliseconds. */
+  now_ms: number;
+  /** Where the Pod was in the current item at `now_ms`. */
+  position_ms: number;
+  role: Role;
+  stage: Stage;
+  over: Over | null;
+  pod: string | null;
+  host: Participant | null;
+  guest: Participant | null;
+  invitation: Invitation | null;
+  asking: Asking | null;
+  match_number: number | null;
+  away_until_ms: number | null;
+  permissions: Permissions;
+  confirm_everyone: boolean;
+  queue: Queue;
+  playback: Playback;
+  player: PlayerView;
+}
+
+export interface Tuning {
+  clock_interval_ms: number;
+  clock_window: number;
+  observe_interval_ms: number;
+  deadband_ms: number;
+  threshold_ms: number;
+  cooldown_ms: number;
+  start_lead_ms: number;
+  corrections_per_minute: number;
+  offset_ms: number;
+}
+
+export interface Limit {
+  least: number;
+  most: number;
+  step: number;
+}
+
+export interface Presets {
+  balanced: Tuning;
+  precision: Tuning;
+  smooth: Tuning;
+  limits: Record<keyof Tuning, Limit>;
+}
+
+export type PresetName = "balanced" | "precision" | "smooth" | "custom";
+
+export type PathKind = "direct" | "local" | "relayed" | "unavailable";
+
+export interface FollowView {
+  follow: FollowMode;
+  player: PlayerState;
+  generation: number;
+  position_ms: number | null;
+  position_age_ms: number | null;
+  /** The player's reported position minus the timeline's, in milliseconds. */
+  error_ms: number | null;
+  lock: LockState;
+  corrections: number;
+  last_correction_ago_ms: number | null;
+  limited: boolean;
+  play_latency_ms: number;
+  seek_lead_ms: number;
+  load_ms: number | null;
+}
+
+export interface PeerStatus {
+  follow: FollowMode;
+  player: PlayerState;
+  position_ms: number | null;
+  error_ms: number | null;
+  lock: LockState;
+  corrections: number;
+  offset_us: number | null;
+  uncertainty_us: number | null;
+  rtt_us: number | null;
+  drift_ppb: number | null;
+}
+
+export interface Telemetry {
+  now_ms: number;
+  expected_ms: number;
+  role: Role;
+  protocol_major: number;
+  protocol_minor: number | null;
+  path: { kind: PathKind; rtt_us: number | null } | null;
+  /** Guest only: the host is the clock everything is measured against. */
+  clock: {
+    offset_us: number;
+    uncertainty_us: number;
+    rtt_us: number;
+    drift_ppb: number | null;
+    age_us: number;
+    stale: boolean;
+  } | null;
+  pings: {
+    sent: number;
+    accepted: number;
+    lost: number;
+    rejected: number;
+    resets: number;
+    rtt_min_us: number | null;
+    rtt_median_us: number | null;
+    rtt_max_us: number | null;
+    rtt_last_us: number | null;
+    jitter_us: number | null;
+  } | null;
+  mine: FollowView;
+  theirs: PeerStatus | null;
+  tuning: Tuning;
+  unknown_messages: number;
+  refetches: number;
+  history: { at_ms: number; what: string }[];
+}
+
+export type Place =
+  | { at: "next" }
+  | { at: "end" }
+  | { at: "after"; item: string }
+  | { at: "before"; item: string }
+  | { at: "between"; after: string; before: string };
+
+export type Command =
+  | { do: "add"; tracks: Track[]; place: Place }
+  | { do: "move"; item: string; place: Place }
+  | { do: "remove"; item: string }
+  | { do: "clear" }
+  | { do: "shuffle" }
+  | { do: "repeat"; mode: RepeatMode }
+  | { do: "play" }
+  | { do: "pause" }
+  | { do: "seek"; position_ms: number }
+  | { do: "next" }
+  | { do: "previous" }
+  | { do: "jump"; item: string }
+  | { do: "resync" }
+  | { do: "reset_clock" }
+  | { do: "tuning"; tuning: Tuning }
+  | { do: "follow"; on: boolean }
+  | { do: "answer"; admit: boolean }
+  | { do: "permissions"; permissions: Permissions }
+  | { do: "confirm_everyone"; on: boolean }
+  | { do: "remove_guest" }
+  | { do: "new_link" }
+  | { do: "new_code" }
+  | { do: "cancel_invitations" }
+  | { do: "leave" }
+  | { do: "volume"; level: number }
+  | { do: "accept_alternative"; item: string }
+  | { do: "attach"; item: string; link: ProviderRef };
+
+/** Why the engine did not carry a command out. */
+export type Refusal =
+  | { kind: "rejected"; reason: RejectReason }
+  | { kind: "host_only" }
+  | { kind: "guest_only" }
+  | { kind: "over" }
+  | { kind: "invalid"; what: string }
+  | { kind: "no_item" }
+  | { kind: "wrong_service" }
+  | { kind: "no_alternative" }
+  | { kind: "nobody_asking" }
+  | { kind: "invitation"; what: string }
+  | { kind: "nothing_current" }
+  | { kind: "no_such_track" }
+  | { kind: "busy" }
+  | { kind: "player"; what: string };
+
+/** Why a Pod could not be created or joined. */
+export type StartFailure =
+  | { kind: "busy" }
+  | { kind: "invitation" }
+  | { kind: "name" }
+  | { kind: "player"; detail: string }
+  | { kind: "network"; detail: string };
+
+/** Why a search or a pasted link gave nothing. */
+export type FindFailure =
+  | { kind: "no_pod" }
+  | { kind: "no_catalog" }
+  | { kind: "not_a_link" }
+  | { kind: "no_such_track" }
+  | { kind: "failed"; detail: string };
+
+export interface Hit {
+  track: Track;
+  artwork: string | null;
+}
+
+export interface Linked {
+  link: ProviderRef;
+  found: Hit | null;
+}
+
+/** What this side can look things up in. */
+export interface Reach {
+  provider: Provider;
+  /** The service whose catalog a search asks, or null when there is none. */
+  search: Provider | null;
+  /** Whether tracks the other side adds are looked up for this side's player. */
+  lookup: boolean;
+}
+
+/** Whether a failure the shell sent carries one of the given kinds. */
+export function hasKind<T extends { kind: string }>(value: unknown): value is T {
+  return typeof value === "object" && value !== null && typeof (value as T).kind === "string";
+}
+
+export function mine<T>(view: Pick<PodView, "role">, both: PerPeer<T>): T {
+  return view.role === "host" ? both.host : both.guest;
+}
+
+export function theirs<T>(view: Pick<PodView, "role">, both: PerPeer<T>): T {
+  return view.role === "host" ? both.guest : both.host;
+}
+
+export function me(view: PodView): Participant | null {
+  return view.role === "host" ? view.host : view.guest;
+}
+
+export function friend(view: PodView): Participant | null {
+  return view.role === "host" ? view.guest : view.host;
+}
+
+/** May this side change the queue? The host always may. */
+export function mayQueue(view: PodView): boolean {
+  return view.role === "host" || view.permissions.queue;
+}
+
+/** May this side steer playback? The host always may. */
+export function mayPlay(view: PodView): boolean {
+  return view.role === "host" || view.permissions.playback;
+}
+
+/**
+ * Where the Pod is in its current item `elapsed_ms` after the view arrived. The engine sends a
+ * position with every view and a new view at least once a second while it plays, so the page
+ * only carries the position forward in between.
+ */
+export function positionAfter(view: PodView, elapsed_ms: number): number {
+  const length = view.playback.duration_ms;
+  if (view.queue.current === null) return 0;
+  const running = view.playback.timeline.state === "playing";
+  const at = view.position_ms + (running ? Math.max(0, elapsed_ms) : 0);
+  return length > 0 ? Math.min(at, length) : at;
+}
+
+/** 102000 as "1:42", and an hour or more as "1:02:03". */
+export function clock(ms: number): string {
+  const whole = Math.max(0, Math.floor(ms / 1000));
+  const seconds = String(whole % 60).padStart(2, "0");
+  const minutes = Math.floor(whole / 60) % 60;
+  const hours = Math.floor(whole / 3600);
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
+
+/** Whole minutes, rounded, at least one for anything that plays at all. */
+export function minutes(ms: number): number {
+  return ms <= 0 ? 0 : Math.max(1, Math.round(ms / 60000));
+}
+
+/** The letter an avatar shows. */
+export function initial(name: string): string {
+  const first = Array.from(name.trim())[0];
+  return first === undefined ? "" : first.toLocaleUpperCase();
+}
+
+/** The four digits both sides compare, with their leading zeros. */
+export function matchDigits(number: number): string {
+  return String(number).padStart(4, "0");
+}
+
+/** Which named set these values are. The hand-set shift belongs to no preset. */
+export function presetOf(tuning: Tuning, presets: Presets): PresetName {
+  const names = ["balanced", "precision", "smooth"] as const;
+  for (const name of names) {
+    const preset = presets[name];
+    const same = (Object.keys(preset) as (keyof Tuning)[]).every(
+      (key) => key === "offset_ms" || preset[key] === tuning[key],
+    );
+    if (same) return name;
+  }
+  return "custom";
+}
+
+/** The item with this id, wherever it is in the queue. */
+export function itemOf(queue: Queue, id: string): Item | null {
+  if (queue.current?.id === id) return queue.current;
+  return queue.upcoming.find((item) => item.id === id) ?? null;
+}
+
+/** A stable name for a recording, for telling one artwork request from the next. */
+export function recordingKey(item: Item): string {
+  return `${item.id}`;
+}
