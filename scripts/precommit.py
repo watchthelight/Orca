@@ -9,7 +9,7 @@
 Steps: git identity must be watchthelight <admin@watchthelight.org>; staged paths are checked against a
 denylist (nothing from .claude/, no transcripts, keys, env files, backups or credentials); the secret scan,
 header check and slop lint run on the staged files; then the test suites the staged files touch: cargo fmt,
-clippy and cargo test for Rust, the desktop app's own test script for apps/, compileall for Python, and the
+clippy and cargo test for Rust, the desktop app's type check and tests for apps/, compileall for Python, and the
 protocol fixture check when the protocol crate or the check scripts are staged.
 """
 import os
@@ -145,6 +145,9 @@ def main():
             return 1
         if not (ROOT / "apps" / "desktop" / "node_modules").is_dir():
             print("apps/desktop/node_modules missing; run pnpm install first")
+            return 1
+        # Types first: a page that does not type-check has no business running its tests.
+        if run([pnpm, "-C", "apps/desktop", "check"]) != 0:
             return 1
         if run([pnpm, "-C", "apps/desktop", "test"]) != 0:
             return 1
