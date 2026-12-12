@@ -40,6 +40,10 @@
 // scripts/probes/net-surface.ps1, which can then see what each program still holds once the
 // Pod is over.
 //
+// A window gets 30 s to answer a request. After that the run fails, says which window it was
+// and what each of its processes is doing (scripts/probes/process-threads.ps1), and ends
+// everything the windows started.
+//
 // Pictures of both windows and result.json go to --out (default target/e2e/<players>).
 // The exit code is 0 when every step held.
 
@@ -58,6 +62,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const PAGE = "http://localhost:1420";
 /** The names the two players run under. */
 const PROCESSES = ["Spotify", "TIDAL"];
+/** How long a window may take over one request before the run gives up on it. */
+const ANSWER_MS = 30_000;
 
 function options(argv) {
   const set = {
@@ -138,7 +144,9 @@ class Window {
     let seen = "nothing answered";
     while (Date.now() < until) {
       try {
-        const answer = await fetch(`http://127.0.0.1:${port}/json/list`);
+        const answer = await fetch(`http://127.0.0.1:${port}/json/list`, {
+          signal: AbortSignal.timeout(3000),
+        });
         const targets = await answer.json();
         const main = targets.find(
           (target) =>
@@ -166,11 +174,33 @@ class Window {
     throw new Error(`${side}: no main window on port ${port} (${seen})`);
   }
 
+  /**
+   * Sends one request to the window's page. A window that does not answer in time fails the
+   * run. The one browser that stopped answering took almost twelve minutes to go on, and by
+   * then the Pod's code had run out (docs/evidence/e2e/README.md).
+   */
   send(method, params = {}) {
     const id = this.#next;
     this.#next += 1;
     return new Promise((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject });
+      const late = setTimeout(() => {
+        this.#waiting.delete(id);
+        const error = new Error(
+          `${this.side}: the window did not answer ${method} within ${ANSWER_MS / 1000} s`,
+        );
+        error.silent = this.side;
+        reject(error);
+      }, ANSWER_MS);
+      this.#waiting.set(id, {
+        resolve: (value) => {
+          clearTimeout(late);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(late);
+          reject(error);
+        },
+      });
       this.#socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -464,10 +494,38 @@ function pause(processName) {
   spawnSync("powershell.exe", [...args, "-App", processName, "-Do", "pause"], { encoding: "utf8" });
 }
 
-/** Ends both windows and puts the players' volumes back. Calling it twice does no harm. */
+/**
+ * What the threads of a window's processes are doing, one line for each process, for a window
+ * that has stopped answering.
+ */
+function threadsOf(side) {
+  const child = children.find((one) => one.side === side)?.child;
+  if (child?.pid === undefined) return [];
+  const script = path.join(root, "scripts", "probes", "process-threads.ps1");
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+  const done = spawnSync("powershell.exe", [...args, "-Root", String(child.pid)], {
+    encoding: "utf8",
+  });
+  return (done.stdout ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+/**
+ * Ends both windows and puts the players' volumes back. Calling it twice does no harm. The
+ * browser under a window ends by itself when its window does. One that has stopped answering
+ * may not, and would then hold the profile folder against the next run, so after such a
+ * failure everything the windows started is ended with them.
+ */
 function release() {
   for (const window of Object.values(windows)) window.close();
-  for (const { child } of children) child.kill();
+  for (const { child } of children) {
+    if (record.silent !== undefined && child.pid !== undefined && child.exitCode === null) {
+      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    }
+    child.kill();
+  }
   for (const [name, was] of Object.entries(before)) {
     delete before[name];
     try {
@@ -579,7 +637,8 @@ async function shots(name) {
   pictures += 1;
   const number = String(pictures).padStart(2, "0");
   for (const side of ["host", "guest"]) {
-    if (windows[side] === undefined) continue;
+    // A window that has stopped answering has no picture to give either.
+    if (windows[side] === undefined || record.silent?.side === side) continue;
     await windows[side].picture(path.join(set.out, `${number}-${name}-${side}.png`));
   }
 }
@@ -1127,6 +1186,10 @@ async function main() {
     record.status = "failed";
     record.error = String(error?.message ?? error);
     process.stdout.write(`FAILED\n${record.error}\n`);
+    if (error?.silent !== undefined) {
+      record.silent = { side: error.silent, processes: threadsOf(error.silent) };
+      process.stdout.write(`${record.silent.processes.join("\n")}\n`);
+    }
     try {
       await shots("failed");
     } catch {
