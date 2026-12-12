@@ -410,6 +410,7 @@ Each other row names its own record.
 | the same on the built pages at `f4290e9`, simulated players, with six steps on the tray icons | Passed simulation, 27 steps, 67 s, nothing blocked (docs/evidence/e2e/bundle-sim-f4290e9.json) |
 | the same on the built pages at `fa6b27f`, simulated players, with one more step in the compact player | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-fa6b27f.json) |
 | the same on the development pages, simulated players, with the question about closing the window answered in step 11 | Passed simulation, 27 steps, 70 s (docs/evidence/e2e/dev-sim-close-question.json) |
+| the same on the built pages at `21c64aa`, simulated players, with the question about closing the window | Passed simulation, 28 steps, 68 s, nothing blocked (docs/evidence/e2e/bundle-sim-21c64aa.json) |
 | the same with the guest's browser suspended on purpose | Failed as intended after 30 s without an answer, with the state of the window's processes in the record (docs/evidence/e2e/silent-window.json) |
 | `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
