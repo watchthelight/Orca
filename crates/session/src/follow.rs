@@ -332,6 +332,8 @@ pub struct Follower {
     started: Option<u64>,
     /// How long after the right moment play was pressed, in milliseconds.
     pressed_late_ms: i64,
+    /// The listener asked for the player to be put in place, whatever it reports.
+    realign: bool,
     next_reading: u64,
 
     reported: Option<(u64, ReadyOutcome, Option<LoadFailure>)>,
@@ -381,6 +383,7 @@ impl Follower {
             jumped: false,
             started: None,
             pressed_late_ms: 0,
+            realign: false,
             next_reading: 0,
             reported: None,
             failed: None,
@@ -434,6 +437,7 @@ impl Follower {
             self.asked_until = None;
             self.tries = 0;
             self.finished = false;
+            self.realign = false;
             let moved_on =
                 before.map(|t| (t.generation, t.item)) != after.map(|t| (t.generation, t.item));
             if moved_on {
@@ -615,11 +619,15 @@ impl Follower {
         self.run(now)
     }
 
-    /// Line the player up with the Pod now, and try again what failed.
+    /// Line the player up with the Pod now, and try again what failed. A player that runs is
+    /// moved to where the timeline is even when its reports say that it is there already:
+    /// the listener asks for this when what they hear disagrees with the reports.
     pub fn resync(&mut self, now: u64) -> Vec<FollowOutput> {
         self.again();
         self.reported = None;
         self.asked_until = None;
+        self.realign =
+            self.target.is_some_and(|target| target.timeline.state == PlayState::Playing);
         self.run(now)
     }
 
@@ -1049,6 +1057,8 @@ impl Follower {
         let clamp = |ms: i64| u32::try_from(ms.clamp(0, most)).unwrap_or(0);
 
         if !running {
+            // The start puts it in place.
+            self.realign = false;
             self.controller.stop();
             let held = self.held.unwrap_or(timeline.position_ms);
             // How long until play has to be pressed, so that the player runs by the time the
@@ -1104,9 +1114,9 @@ impl Follower {
             return;
         }
         let error_ms = position_ms - expected_ms;
-        if std::mem::take(&mut self.force)
-            && error_ms.unsigned_abs() > u64::from(self.tuning.threshold_ms)
-        {
+        let moved = std::mem::take(&mut self.force);
+        let asked = std::mem::take(&mut self.realign);
+        if asked || (moved && error_ms.unsigned_abs() > u64::from(self.tuning.threshold_ms)) {
             let aim = expected_ms + i64::from(self.controller.lead_ms());
             let command = Command::Seek { position_ms: clamp(aim) };
             self.issue(now, command, Purpose::Align, generation, out);

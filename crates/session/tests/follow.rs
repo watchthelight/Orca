@@ -342,6 +342,22 @@ fn a_player_that_falls_behind_is_moved_once() {
 }
 
 #[test]
+fn resync_moves_a_running_player_into_place_whatever_it_reports() {
+    for manners in BOTH {
+        let (mut rig, timeline) = started(manners);
+        rig.run(10_000);
+        rig.forget();
+        rig.resync();
+        rig.run(4_000);
+        assert_eq!(seeks(&rig), 1, "{:?}", rig.commands());
+        assert_eq!(rig.commands().len(), 1);
+        let error = rig.error_ms(&timeline);
+        assert!(error.abs() <= 40, "{error}");
+        assert!(rig.intents().is_empty());
+    }
+}
+
+#[test]
 fn a_track_this_side_does_not_have_is_reported_and_left_alone() {
     let mut rig = Rig::new(Manners::LIKE_TIDAL);
     let timeline = preparing(1, A, rig.host());
