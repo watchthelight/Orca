@@ -1,0 +1,12 @@
+# <wtl> project: orca | file: docs/evidence/e2e/seek-lag-tidal.txt | author: watchthelight </wtl>
+seek 1 forward to 12000 ms, answered within 2 ms: [U-t0=58 P-X=16 took=43 seen@66]
+seek 2 back to 3200 ms, answered within 14 ms: [U-t0=37 P-X=6 took=31 seen@45]
+seek 3 forward to 12400 ms, answered within 15 ms: [U-t0=25 P-X=15 took=10 seen@46] [U-t0=36 P-X=7 took=29 seen@62]
+seek 4 back to 3600 ms, answered within 15 ms: [U-t0=38 P-X=19 took=19 seen@62] [U-t0=58 P-X=21 took=38 seen@77]
+seek 5 forward to 12800 ms, answered within 16 ms: [U-t0=35 P-X=6 took=29 seen@46]
+seek 6 back to 4000 ms, answered within 15 ms: [U-t0=37 P-X=32 took=5 seen@64] [U-t0=64 P-X=45 took=19 seen@94]
+seek 7 forward to 13200 ms, answered within 15 ms: [U-t0=22 P-X=14 took=8 seen@46] [U-t0=38 P-X=9 took=29 seen@78]
+seek 8 back to 4400 ms, answered within 15 ms: [U-t0=26 P-X=16 took=10 seen@47] [U-t0=44 P-X=13 took=31 seen@63]
+took, by the first report after each seek: n=8 min=5 median=14 max=43 ms
+took, by the last report within 1500 ms: n=8 min=19 median=30 max=43 ms
+left Paused at 1472 ms (was at 1456 ms)

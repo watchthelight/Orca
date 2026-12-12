@@ -1,0 +1,16 @@
+# <wtl> project: orca | file: docs/evidence/e2e/seek-lag-spotify.txt | author: watchthelight </wtl>
+seek 1 forward to 60000 ms, answered within 1 ms: [U-t0=21 P-X=0 took=21 seen@32] [U-t0=126 P-X=2 took=124 seen@119] [U-t0=776 P-X=652 took=124 seen@776]
+seek 2 back to 20200 ms, answered within 14 ms: [U-t0=8 P-X=0 took=8 seen@14] [U-t0=224 P-X=3 took=221 seen@232]
+seek 3 forward to 60400 ms, answered within 14 ms: [U-t0=9 P-X=0 took=9 seen@14] [U-t0=246 P-X=6 took=240 seen@265]
+seek 4 back to 20600 ms, answered within 31 ms: [U-t0=9 P-X=0 took=9 seen@31] [U-t0=198 P-X=4 took=194 seen@205]
+seek 5 forward to 60800 ms, answered within 15 ms: [U-t0=7 P-X=0 took=7 seen@15] [U-t0=176 P-X=2 took=174 seen@184]
+seek 6 back to 21000 ms, answered within 15 ms: [U-t0=8 P-X=0 took=8 seen@15] [U-t0=161 P-X=3 took=158 seen@172] [U-t0=624 P-X=464 took=160 seen@638]
+seek 7 forward to 61200 ms, answered within 15 ms: [U-t0=8 P-X=0 took=8 seen@15] [U-t0=131 P-X=2 took=129 seen@141]
+seek 8 back to 21400 ms, answered within 15 ms: [U-t0=9 P-X=0 took=9 seen@15] [U-t0=195 P-X=4 took=191 seen@219] [U-t0=1,485 P-X=1,293 took=192 seen@1499]
+seek 9 forward to 61600 ms, answered within 15 ms: [U-t0=8 P-X=0 took=8 seen@15] [U-t0=179 P-X=3 took=176 seen@186]
+seek 10 back to 21800 ms, answered within 15 ms: [U-t0=7 P-X=0 took=7 seen@15] [U-t0=148 P-X=2 took=146 seen@156]
+seek 11 forward to 62000 ms, answered within 15 ms: [U-t0=5 P-X=0 took=5 seen@15] [U-t0=208 P-X=3 took=205 seen@218] [U-t0=503 P-X=297 took=206 seen@518]
+seek 12 back to 22200 ms, answered within 16 ms: [U-t0=7 P-X=0 took=7 seen@16] [U-t0=117 P-X=3 took=114 seen@126]
+took, by the first report after each seek: n=12 min=5 median=8 max=21 ms
+took, by the last report within 1500 ms: n=12 min=114 median=175 max=240 ms
+left Paused at 18973 ms (was at 18973 ms)
