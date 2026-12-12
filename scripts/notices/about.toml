@@ -1,0 +1,27 @@
+# <wtl> project: orca | file: scripts/notices/about.toml | author: watchthelight </wtl>
+#
+# What cargo-about collects for the notices file of a release (scripts/notices/build.mjs): the
+# crates that end up inside orca.exe. What only a build script or a test uses runs on the build
+# machine and is not given out, so it is left out. Procedural macros stay in the list, because the
+# code they write ends up in the program.
+
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# In order of preference where a crate offers a choice. The same list as in deny.toml, which is
+# what stops a build over a license that is not on it.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+
+# Orca's own crates are not on crates.io. Their license is the one at the top of the file.
+private = { ignore = true }
