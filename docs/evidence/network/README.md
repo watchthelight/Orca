@@ -8,6 +8,10 @@ What Orca and the WebView2 runtime under it connect to, measured on the developm
 One machine, one network, one runtime version, and mostly one run per state. Nothing here was
 watched from a second machine.
 
+Five of the records were taken a second time later the same day, after the work on invitation
+links and on the page of a hidden window, at the source of commit `4ae3ef8`. "Taken again", near
+the end, lists them.
+
 ## The probes
 
 All are in `scripts/probes`.
@@ -89,6 +93,32 @@ the browser's net log, so a browser process makes it without the browser's netwo
 none of Orca's arguments for that stack reach it. What it carries is not known. The socket probe
 has the name from the system's name cache.
 
+A reading of Windows' own log of its Microsoft account service
+(`Microsoft-Windows-LiveId/Operational`), made later the same day, has that service asking
+Microsoft's account server for a token about 3 s after a start, with the answer within a second.
+Times are UTC:
+
+| Start with a used profile | Request in the service's log | The connection in the socket record |
+| --- | --- | --- |
+| two debug copies at 18:02:42 (the run that stalled, see `../e2e/README.md`) | 18:02:45 | not watched to its end |
+| the release program at 18:37:56 | 18:37:59 | first seen 7649 ms into a watch that began at 18:37:52 (`home-release.json`) |
+| the embedded debug build at 18:44:08 (`ipc-at-close.txt`) | 18:44:11 | not watched |
+
+Starts that came within about five minutes of such a request have no entry of their own, the
+Pod of `pod-sim.json` among them. The log does not say which program asked, and it has entries
+that fit no start of Orca: something starts the service about every half hour, and requests
+stand at 18:14:33 and at 18:19:40 with no start near them. The times are what ties the requests
+in the table to the runtime, and in the run that stalled the browser process started threads in
+`oneauth.dll`, a library of the runtime, in the second of the next request. The entries were
+read for their times and kinds only.
+
+So the runtime seems to ask Windows for a token of a Microsoft account at its start, and the
+connection follows. Microsoft's reference for
+[the environment options](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environmentoptions)
+gives `AllowSingleSignOnUsingOSPrimaryAccount`, which lets pages sign in with the Windows
+account, as off by default, and the library that makes Orca's window creates its options with
+the defaults (`wry` 0.58.2, `src/webview2/mod.rs`). The request is made all the same.
+
 Microsoft's page on [WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)
 lists `no-proxy-server` and not the other three arguments Orca adds
 (`disable-background-networking`, `disable-component-update`, `host-resolver-rules`), and says of
@@ -145,36 +175,39 @@ included.
 
 | Record | State | What `orca.exe` held |
 | --- | --- | --- |
-| `home-release.json` | Release program at the home screen, 92 s | No socket of any kind. The WebView2 processes: no listening port, and the one connection to `substrate.office.com`. |
-| `home-embedded.json` | Embedded debug build at the home screen, 50 s | The same |
+| `home-release.json` | The release program at the home screen, started 4 s into a watch of 92 s. It is the portable file that GitHub's machines built from `4ae3ef8` in release trial 49007316810, SHA-256 `5eca6d0767f74e90c031346faa6dca00b5b5326077b28148cbb45b82129790d5`. | No socket of any kind. The WebView2 processes: no listening port, and the one connection to `substrate.office.com`. |
+| `home-embedded.json` | Embedded debug build at the home screen, 50 s, before the link work | The same |
 | `pod-sim-portal-check.json` | A whole Pod, before the change to `crates/transport/src/net.rs` | As below, and attempts at port 80 of three relays, from both copies, none of which the probe saw connected: the transport library's check for a login page in the way, over plain http |
-| `pod-sim.json` | A whole Pod between two copies of the dev build with simulated players, driven by `scripts/e2e/two-instances.mjs --linger 20`, 100 s | See below |
+| `pod-sim.json` | A whole Pod between two copies of the dev build with simulated players, on the built pages, driven by `scripts/e2e/two-instances.mjs --linger 20`, 100 s | See below |
 
 In `pod-sim.json`, with times in milliseconds from the start of the watch:
 
 - Neither copy of `orca.exe` listened on a TCP port or accepted a connection.
 - TCP out, port 443 only, to `dns.iroh.link` and to `use1-1`, `usw1-1`, `euc1-1` and `aps1-1`
-  under `relay.n0.iroh.link`: the host's from 7361 to 55993, the guest's from 14171 to 54453.
+  under `relay.n0.iroh.link`: the host's from 8132 to 56228, the guest's from 14979 to 54694.
   Nothing on port 80 and nothing to any other host.
 - The host's Pod endpoint, one UDP socket for IPv4 and one for IPv6 on ports the system picked,
-  from 7315 to 55961.
-- The host's doorbell for the first code, the same kind of pair, from 10587 to 15027, which is
-  4.4 s. The run's own log has the host letting the guest in at about the time it closed. The two
+  from 7992 to 56195.
+- The host's doorbell for the first code, the same kind of pair, from 11221 to 15837, which is
+  4.6 s. The run's own log has the host letting the guest in at about the time it closed. The two
   clocks can be matched to the second only.
-- The guest's endpoint from 14031 to 51871, when the guest left.
-- A new doorbell on the host from 51948, drawn when the guest left, until 55961.
-- The guest's second endpoint, for coming back with the link, from 52246 to 54422.
-- Short UDP sockets, each gone within a quarter of a second: 32 on the host (longest 62 ms), 55
-  on the guest (longest 220 ms). The probe cannot see where they sent. The pattern fits the
+- The guest's endpoint from 14839 to 52157, when the guest left.
+- A new doorbell on the host from 52218, drawn when the guest left, until 56195.
+- The guest's second endpoint, for coming back with the link, from 52500 to 54662.
+- Short UDP sockets, each gone within a quarter of a second: 31 on the host (longest 47 ms), 54
+  on the guest (longest 217 ms). The probe cannot see where they sent. The pattern fits the
   transport library's name lookups, one socket per question.
-- After 55993 neither copy held any socket, and both stayed open until 74503.
-- Both WebViews held the connection to `substrate.office.com` from 8695 until they closed.
+- After 56228 neither copy held any socket, and both stayed open until 74762.
+- The WebViews held the connection to `substrate.office.com` from 9424 and from 9457 until they
+  closed.
 
-All 21 steps of that run passed, the last being that the pages' policy blocked nothing.
+All 21 steps of that run passed, the last being that the pages' policy blocked nothing
+(`../e2e/bundle-sim-4ae3ef8.json`).
 
 ## The firewall
 
-`firewall.txt`, taken after all the runs above: no rule in force names Orca, by program path or
+`firewall.txt`, taken after all the runs above and after the second round: no rule in force
+names Orca, by program path or
 by display name, and the Domain, Private and Public profiles are all on, with inbound traffic
 blocked and outbound traffic allowed where no rule says otherwise. Orca's code adds no rule.
 
@@ -214,11 +247,38 @@ node scripts/e2e/two-instances.mjs --linger 20
 For the Pod record the socket probe needs the names of the five iroh hosts in `-Names`, because
 Orca's own networking resolves names itself and leaves nothing in the system's name cache.
 
+### Taken again
+
+On 2026-12-12, on runtime 159.0.4402.55 still, with every program at the source of commit
+`4ae3ef8`. Times are UTC.
+
+| Record | Taken | Program |
+| --- | --- | --- |
+| `pod-sim.json` | 18:34:24 | the dev build, with the pages built from the same source |
+| `home-release.json` | 18:37:52 | the portable program of release trial 49007316810 |
+| `ipc-at-close.txt` | 18:44:08 | the embedded debug build |
+| `leave-page.txt` | 18:44:14 | the same, with a browser profile of its own |
+| `firewall.txt` | 18:44:32 | |
+
+Each says what the record before it said, with other times and port numbers. The earlier five
+are in this repository's history at commit `f6e48fc`. The home record was started by hand
+before, from a program built on the development machine. This time the program came from
+GitHub's machines and was started 4 s into the watch, without being installed.
+
+Not taken again: the rows under "What the runtime does by itself", `home-embedded.json`,
+`leave-page-address.txt`, `net-logs.txt`, and the records that measure a build without one of
+the changes ("before", "http", "https", "listener", "no-guard", "guard-only", "portal-check").
+
+A first try at the Pod record, at 18:02 UTC, ended in a run that stalled: the browser under one
+of the two windows stopped answering for almost twelve minutes. That run and what was read
+about it are in `../e2e/README.md`.
+
 ## Not measured
 
 - Anything from a second machine: a stranger's packet at the firewall, a path through two real
   routers, a network that blocks UDP.
-- What the `substrate.office.com` connection carries.
+- What the `substrate.office.com` connection carries, which program asks Windows' account
+  service for the token, and what is done with it.
 - A page that opens a WebRTC connection (issue #24). WebRTC does not go through the browser's
   name lookups for a bare address, so the name rule may not cover it. Orca's pages contain no
   such code.

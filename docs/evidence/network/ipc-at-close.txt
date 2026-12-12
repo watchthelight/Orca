@@ -1,16 +1,16 @@
 <wtl> project: orca | file: docs/evidence/network/ipc-at-close.txt | author: watchthelight </wtl>
-taken: 2026-12-12T15:58:38Z
+taken: 2026-12-12T18:44:08Z
 program: target/debug/orca.exe
 page address: https://tauri.localhost
 the page asked app_info every 5 ms for 1500 ms and went on asking while the main window closed
-when it asked for the close it had asked 300 times: 300 answered, 0 refused
+when it asked for the close it had asked 301 times: 301 answered, 0 refused
 the program ended by itself with exit code 0
 no server of this probe on port 443
 what the browser's net log holds (scripts/probes/net-log-read.py):
-events: 1975 | span: 4.0 s
+events: 1997 | span: 3.9 s
 requests (first at s, count, of them sent, method, address without query, errors)
-      3.9  x1   sent 0   POST  https://ipc.localhost/plugin%3Awindow%7Cclose  [ERR_NAME_NOT_RESOLVED x2]
-      3.9  x3   sent 0   POST  https://ipc.localhost/app_info  [ERR_NAME_NOT_RESOLVED x6]
+      3.8  x1   sent 0   POST  https://ipc.localhost/plugin%3Awindow%7Cclose  [ERR_NAME_NOT_RESOLVED x2]
+      3.8  x3   sent 0   POST  https://ipc.localhost/app_info  [ERR_NAME_NOT_RESOLVED x6]
 names resolved (first at s)
       0.1  https://~notfound
 sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)

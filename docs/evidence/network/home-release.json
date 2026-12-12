@@ -1,10 +1,10 @@
 {
-    "taken":  "2026-12-12T16:00:15Z",
+    "taken":  "2026-12-12T18:37:52Z",
     "root":  "orca.exe",
     "watched_s":  92,
     "interval_ms":  20,
     "readings":  2898,
-    "readings_with_root":  2517,
+    "readings_with_root":  2764,
     "names":  [
                   {
                       "name":  "use1-1.relay.n0.iroh.link",
@@ -49,9 +49,9 @@
                      "port":  443,
                      "family":  "v4",
                      "established":  true,
-                     "first_ms":  6451,
-                     "last_ms":  83875,
-                     "readings":  4886
+                     "first_ms":  7649,
+                     "last_ms":  91997,
+                     "readings":  5324
                  }
              ],
     "udp":  [
