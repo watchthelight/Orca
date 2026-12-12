@@ -82,18 +82,19 @@ in the ticket.
 | Relay | Both endpoint keys of a connection, both public IP addresses, packet sizes and timing | Any message content, who the people are, what is playing |
 | Lookup service | An endpoint key and the relay it uses; the IP address of whoever publishes or asks | Direct addresses (Orca publishes the relay only), any message content |
 
-Both are run by the iroh project and are free. Orca uses them as defaults and lets the relay and
-the lookup service be replaced in the settings file. A relay or a lookup server of the owner's
-would be the open-source `iroh-relay` and `iroh-dns-server`, and needs approval before it is
-deployed (issue #6).
+Both are run by the iroh project and are free. The transport crate can be given a list of other
+relays in their place (`Relays::List` in `crates/transport/src/config.rs`). The app has no
+setting for that yet and always uses the public ones, and the lookup service cannot be replaced
+at all so far. A relay or a lookup server of the owner's would be the open-source `iroh-relay`
+and `iroh-dns-server`, and needs approval before it is deployed (issue #6).
 
 ## Which servers Orca contacts
 
 Orca dials only the relays on its configured list and the configured lookup service. A relay
 address that arrives from outside, in a ticket or in a lookup answer, is used only when it is on
-that list. Otherwise it is dropped, and the inspector records that it was. Host and guest run the
-same build with the same list, so nothing is lost, and an invitation cannot point Orca at a
-server of the inviter's choosing.
+that list. Otherwise it is dropped, and the transport crate tells its caller so. The app does not
+show that anywhere yet. Host and guest run the same build with the same list, so nothing is
+lost, and an invitation cannot point Orca at a server of the inviter's choosing.
 
 Direct paths are different by nature. Finding one means sending UDP packets to the addresses the
 other peer reports for itself, and there is no list those could be checked against. The
