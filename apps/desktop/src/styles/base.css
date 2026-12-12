@@ -1,19 +1,5 @@
 /* <wtl> project: orca | file: apps/desktop/src/styles/base.css | author: watchthelight </wtl> */
-/* Shared by both windows. These values are provisional: the design laboratory (gate G2) picks
-   the real palette and type, and the windows are restyled then. */
-:root {
-  color-scheme: dark;
-  --surface: #0b0e14;
-  --surface-raised: #121722;
-  --line: rgb(255 255 255 / 0.1);
-  --ink: #f2f5fa;
-  --ink-muted: #8d97ab;
-  --accent: #8fd3ff;
-  --warn: #ffcf8a;
-  --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-}
-
+/* Shared by both windows: the page itself, text defaults and the focus mark. */
 *,
 *::before,
 *::after {
@@ -21,26 +7,64 @@
 }
 
 html,
-body {
+body,
+#app {
   height: 100%;
   margin: 0;
 }
 
+/* The Sunrise light is the page's own background, so it is there from the first paint and it is
+   what shows whenever no artwork covers it. */
 body {
-  background: var(--surface);
-  color: var(--ink);
-  font: 400 14px/1.45 var(--font-text);
+  background: var(--sunrise) var(--sun-ivory);
+  color: var(--fg);
+  font: var(--text-body);
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
 }
 
+h1,
+h2,
+p,
+dl,
+dd,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
 [hidden] {
   display: none !important;
 }
 
+:focus {
+  outline: none;
+}
+
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* Text for screen readers only. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

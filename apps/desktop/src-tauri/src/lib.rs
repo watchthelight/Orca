@@ -1,11 +1,12 @@
 // <wtl> project: orca | file: apps/desktop/src-tauri/src/lib.rs | author: watchthelight </wtl>
-//! The ORCA desktop shell: two windows and the five commands their pages may call.
+//! The Orca desktop shell: two windows and the commands their pages may call.
 //!
 //! The small `splash` window is on screen first and shows how far startup has come. Once it has
 //! drawn itself the `main` window is created hidden, and it is shown when every stage in
 //! [`startup`] has completed. Which window may call which command is set in `capabilities/`,
 //! and `build.rs` makes that binding.
 
+pub mod players;
 pub mod startup;
 
 use std::process::ExitCode;
@@ -13,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
@@ -51,7 +53,7 @@ impl Shell {
     }
 }
 
-/// What the development screen shows about this build. Every value is read at run time.
+/// What the interface shows about this build. Every value is read at run time.
 #[derive(Debug, Serialize)]
 struct AppInfo {
     name: &'static str,
@@ -99,7 +101,7 @@ fn quit_app(app: AppHandle) {
 #[tauri::command]
 fn app_info(shell: State<'_, Arc<Shell>>) -> AppInfo {
     AppInfo {
-        name: "ORCA",
+        name: "Orca",
         version: env!("CARGO_PKG_VERSION"),
         debug_build: cfg!(debug_assertions),
         protocol: String::from_utf8_lossy(orca_protocol::ALPN_POD).into_owned(),
@@ -107,6 +109,19 @@ fn app_info(shell: State<'_, Arc<Shell>>) -> AppInfo {
         webview: tauri::webview_version().ok(),
         startup: shell.tracker().snapshot(),
     }
+}
+
+/// Which players are open, for the music player choice. Reading the two lists blocks for a few
+/// milliseconds, so this runs off the main thread.
+#[tauri::command(async)]
+fn player_status() -> Result<Vec<players::PlayerStatus>, String> {
+    players::status()
+}
+
+/// The "Open Spotify" and "Open TIDAL" buttons.
+#[tauri::command(async)]
+fn open_player(player: players::Player) -> Result<(), String> {
+    players::open(player)
 }
 
 /// Fault switches, for looking at the stall and failure notices on a real window. They exist in
@@ -123,6 +138,39 @@ fn dev_fault(name: &str) -> bool {
 fn dev_fault(_name: &str) -> bool {
     false
 }
+
+/// Switches for looking at one screen at one size on a real window. Debug builds only.
+///
+/// - `ORCA_DEV_LAB=<state>`: open the design laboratory at that state. The laboratory is part
+///   of the development server's pages only, so this does nothing with the built pages.
+/// - `ORCA_DEV_SIZE=<width>x<height>`: the window's size in logical pixels.
+/// - `ORCA_DEV_AT=<x>,<y>`: where the window's corner goes, to pick a display.
+#[cfg(debug_assertions)]
+fn dev_window(config: &mut WindowConfig) {
+    fn pair(name: &str, separator: char) -> Option<(f64, f64)> {
+        let value = std::env::var(name).ok()?;
+        let (first, second) = value.split_once(separator)?;
+        Some((first.trim().parse().ok()?, second.trim().parse().ok()?))
+    }
+    if let Ok(state) = std::env::var("ORCA_DEV_LAB")
+        && !state.is_empty()
+        && state.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_=&.,".contains(&byte))
+    {
+        config.url = tauri::WebviewUrl::App(format!("index.html?lab={state}").into());
+    }
+    if let Some((width, height)) = pair("ORCA_DEV_SIZE", 'x') {
+        config.width = width;
+        config.height = height;
+    }
+    if let Some((x, y)) = pair("ORCA_DEV_AT", ',') {
+        config.x = Some(x);
+        config.y = Some(y);
+        config.center = false;
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_window(_config: &mut WindowConfig) {}
 
 fn advance(app: &AppHandle, stage: Stage) {
     let news = app.state::<Arc<Shell>>().update(|tracker, now| {
@@ -203,8 +251,9 @@ fn try_open_main(app: &AppHandle) -> Result<(), String> {
         return Err("a development switch asked for this failure".into());
     }
     let described = app.config().app.windows.iter().find(|window| window.label == MAIN);
-    let config = described.ok_or("this build describes no main window")?;
-    WebviewWindowBuilder::from_config(app, config)
+    let mut config = described.ok_or("this build describes no main window")?.clone();
+    dev_window(&mut config);
+    WebviewWindowBuilder::from_config(app, &config)
         .and_then(WebviewWindowBuilder::build)
         .map(drop)
         .map_err(|error| error.to_string())
@@ -252,7 +301,9 @@ pub fn run(launched: Instant) -> ExitCode {
             splash_painted,
             interface_ready,
             quit_app,
-            app_info
+            app_info,
+            player_status,
+            open_player
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();

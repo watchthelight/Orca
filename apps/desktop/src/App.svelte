@@ -1,110 +1,120 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/App.svelte | author: watchthelight </wtl> -->
-<!-- The development screen. It says what this build can do and shows what was measured at this
-     start. Every number on it comes from the shell, and every sentence from strings/. -->
+<!-- The main window as it really is: the screens, filled with what the shell reports. -->
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import { parseAppInfo, type AppInfo } from "./lib/info";
-  import { newer, parseSnapshot, timeline, type Moment, type Snapshot } from "./lib/startup";
-  import { brand } from "./strings/brand";
-  import { dev } from "./strings/dev";
-  import { stageWords } from "./strings/startup";
+  import Frame from "./chrome/Frame.svelte";
+  import type { AppInfo } from "./lib/info";
+  import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
+  import * as shell from "./lib/shell";
+  import Home from "./screens/Home.svelte";
+  import Settings from "./screens/Settings.svelte";
+  import { players as playerWords } from "./strings/players";
+  import { settings as settingsWords } from "./strings/settings";
 
+  /** How often the players are looked for while the window is on screen. */
+  const LOOK_EVERY_MS = 2500;
+  /** The longest the window is held back for its first facts. */
+  const FIRST_FACTS_MS = 600;
+  /** Where the chosen player is kept until the session engine owns the settings. */
+  const PICKED_KEY = "orca.player";
+
+  let screen = $state<"home" | "settings">("home");
   let info = $state<AppInfo | null>(null);
-  let startup = $state<Snapshot | null>(null);
-  let failure = $state<string | null>(null);
+  let infoNotice = $state<string | null>(null);
+  let statuses = $state<PlayerStatus[] | null>(null);
+  let notice = $state<string | null>(null);
+  let picked = $state<Player | null>(stored());
 
-  function key(moment: Moment): string {
-    return typeof moment.what === "string" ? moment.what : `stage:${moment.what.stage}`;
+  const selected = $derived(choose(statuses, picked));
+
+  function stored(): Player | null {
+    const value = localStorage.getItem(PICKED_KEY);
+    return isPlayer(value) ? value : null;
   }
 
-  function label(moment: Moment): string {
-    if (moment.what === "splash_painted") return dev.splashDrawn;
-    if (moment.what === "revealed") return dev.mainShown;
-    return stageWords(moment.what.stage).done;
+  function select(player: Player): void {
+    picked = player;
+    localStorage.setItem(PICKED_KEY, player);
   }
 
-  function time(moment: Moment): string {
-    if (moment.at_ms !== null) return dev.milliseconds(moment.at_ms);
-    return moment.what === "splash_painted" ? dev.splashSilent : dev.notYet;
+  async function look(): Promise<void> {
+    try {
+      statuses = await shell.playerStatus();
+      notice = null;
+    } catch (error) {
+      statuses = null;
+      notice = playerWords.unreadable(shell.reason(error));
+    }
+  }
+
+  async function open(player: Player): Promise<void> {
+    try {
+      await shell.openPlayer(player);
+      await look();
+    } catch (error) {
+      notice = playerWords.notOpened(playerWords.names[player], shell.reason(error));
+    }
+  }
+
+  async function about(): Promise<void> {
+    try {
+      info = await shell.appInfo();
+    } catch (error) {
+      infoNotice = settingsWords.unreadable(shell.reason(error));
+    }
   }
 
   onMount(() => {
-    let stop: (() => void) | undefined;
-    let gone = false;
+    // The window is shown once this screen has its first facts, so it does not open half
+    // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
+    // on answers, never on a frame: a hidden window is not given one.
+    const first = Promise.allSettled([about(), look()]);
+    const patience = new Promise((resolve) => setTimeout(resolve, FIRST_FACTS_MS));
+    void Promise.race([first, patience]).then(() =>
+      shell.interfaceReady().catch((error: unknown) => {
+        console.error("could not tell the shell that the interface is ready", error);
+      }),
+    );
 
-    async function load(): Promise<void> {
-      const unlisten = await listen<unknown>("startup-progress", (event) => {
-        const next = parseSnapshot(event.payload);
-        if (next !== null) startup = newer(startup, next);
-      });
-      if (gone) {
-        unlisten();
-        return;
-      }
-      stop = unlisten;
-      const answer = parseAppInfo(await invoke<unknown>("app_info"));
-      if (answer === null) throw new Error(dev.badFacts);
-      info = answer;
-      startup = newer(startup, answer.startup);
+    // The players are looked for only while the window can be seen.
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function watch(): void {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "visible") return;
+      void look();
+      timer = setInterval(() => void look(), LOOK_EVERY_MS);
     }
-
-    load().catch((error: unknown) => {
-      failure = error instanceof Error ? error.message : String(error);
-    });
-
+    document.addEventListener("visibilitychange", watch);
+    watch();
     return () => {
-      gone = true;
-      stop?.();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", watch);
     };
   });
 </script>
 
-<main class="dev">
-  <header>
-    <h1>{brand.name}</h1>
-    <p class="dev__build">
-      {info ? dev.version(info.version, info.debug_build) : dev.versionUnknown}
-    </p>
-  </header>
-
-  <section class="dev__card">
-    <h2>{dev.whatTitle}</h2>
-    <p>{dev.what}</p>
-  </section>
-
-  {#if failure}
-    <section class="dev__card dev__card--error" role="alert">
-      <h2>{dev.errorTitle}</h2>
-      <p>{failure}</p>
-    </section>
+<Frame>
+  {#if screen === "home"}
+      <Home
+        version={info?.version ?? null}
+        {statuses}
+        {selected}
+        {notice}
+        onselect={select}
+        onopen={open}
+        onsettings={() => (screen = "settings")}
+      />
+    {:else}
+      <Settings
+        {info}
+        {infoNotice}
+        {statuses}
+        {selected}
+        {notice}
+        onselect={select}
+        onopen={open}
+        onback={() => (screen = "home")}
+      />
   {/if}
-
-  {#if startup}
-    <section class="dev__card">
-      <h2>{dev.measuredTitle}</h2>
-      <p class="dev__hint">{dev.measuredHint}</p>
-      <dl>
-        {#each timeline(startup) as moment (key(moment))}
-          <dt>{label(moment)}</dt>
-          <dd data-open={moment.at_ms === null ? "" : undefined}>{time(moment)}</dd>
-        {/each}
-      </dl>
-    </section>
-  {/if}
-
-  {#if info}
-    <section class="dev__card">
-      <h2>{dev.buildTitle}</h2>
-      <dl>
-        <dt>{dev.runtime}</dt>
-        <dd>{dev.runtimeVersion(info.webview)}</dd>
-        <dt>{dev.protocol}</dt>
-        <dd>{dev.protocolVersion(info.protocol, info.protocol_minor)}</dd>
-      </dl>
-    </section>
-  {/if}
-
-  <footer class="dev__foot">{brand.copyright}</footer>
-</main>
+</Frame>

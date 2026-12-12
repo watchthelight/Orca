@@ -1,11 +1,21 @@
 {
   "identifier": "main",
-  "description": "The main window: hear startup progress, report that the interface is ready, read build facts.",
-  "windows": ["main"],
+  "description": "The main window: hear startup progress, report that the interface is ready, read build facts and which music players are open, open a player, and work its own title bar.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-close",
     "allow-interface-ready",
-    "allow-app-info"
+    "allow-app-info",
+    "allow-player-status",
+    "allow-open-player"
   ]
 }

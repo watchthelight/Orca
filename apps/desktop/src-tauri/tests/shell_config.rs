@@ -7,6 +7,7 @@
 //! the intended state, and a change to it has to be made here as well.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -16,19 +17,30 @@ const MAIN_GRANTS: &str = include_str!("../capabilities/main.json");
 const BUILD_SCRIPT: &str = include_str!("../build.rs");
 const SHELL: &str = include_str!("../src/lib.rs");
 const SPLASH_HTML: &str = include_str!("../../splash.html");
-const SPLASH_PAGE: &[&str] = &[include_str!("../../src/splash/splash.ts")];
-const MAIN_PAGE: &[&str] =
-    &[include_str!("../../src/main.ts"), include_str!("../../src/App.svelte")];
+const TITLE_BAR: &str = include_str!("../../src/chrome/TitleBar.svelte");
+
+/// The one file of each page that asks the shell for anything.
+const SPLASH_PAGE: &str = "splash/splash.ts";
+const MAIN_PAGE: &str = "lib/shell.ts";
 
 /// The commands each window may call. No command is granted to both.
 const SPLASH_COMMANDS: &[&str] = &["startup_state", "splash_painted", "quit_app"];
-const MAIN_COMMANDS: &[&str] = &["interface_ready", "app_info"];
+const MAIN_COMMANDS: &[&str] = &["interface_ready", "app_info", "player_status", "open_player"];
 
-/// What each window may ask of Tauri itself. Both hear events from the shell. Only the main
-/// window ever stops listening, and only the loading window, which has no title bar, is moved
-/// by its page.
+/// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so
+/// each is moved by its own page. The main window also draws the three window controls, and it
+/// listens for its own changes of size to know which of maximize and restore to show.
 const SPLASH_CORE: &[&str] = &["core:event:allow-listen", "core:window:allow-start-dragging"];
-const MAIN_CORE: &[&str] = &["core:event:allow-listen", "core:event:allow-unlisten"];
+const MAIN_CORE: &[&str] = &[
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-close",
+];
 
 fn parse(text: &str) -> Value {
     serde_json::from_str(text).expect("the file is JSON")
@@ -59,24 +71,44 @@ fn list_after<'a>(source: &'a str, marker: &str) -> &'a str {
     list
 }
 
-/// Every command name a page passes to `invoke`.
-fn invoked(sources: &[&str]) -> BTreeSet<String> {
+/// Every command name a file passes to `invoke`.
+fn invoked(source: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for source in sources {
-        for (at, word) in source.match_indices("invoke") {
-            // `invoke("name")` or `invoke<Type>("name")`. Anything else is the import line.
-            let rest = &source[at + word.len()..];
-            let rest = match rest.strip_prefix('<') {
-                Some(typed) => typed.split_once('>').map_or("", |(_, after)| after),
-                None => rest,
-            };
-            if let Some(call) = rest.strip_prefix("(\"") {
-                let (name, _) = call.split_once('"').expect("the name is closed");
-                names.insert(name.to_owned());
-            }
+    for (at, word) in source.match_indices("invoke") {
+        // `invoke("name")` or `invoke<Type>("name")`. Anything else is the import line.
+        let rest = &source[at + word.len()..];
+        let rest = match rest.strip_prefix('<') {
+            Some(typed) => typed.split_once('>').map_or("", |(_, after)| after),
+            None => rest,
+        };
+        if let Some(call) = rest.strip_prefix("(\"") {
+            let (name, _) = call.split_once('"').expect("the name is closed");
+            names.insert(name.to_owned());
         }
     }
     names
+}
+
+/// Every script and component of the interface, by its path under `src/`.
+fn interface_sources() -> Vec<(String, String)> {
+    fn walk(folder: &Path, root: &Path, found: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(folder).expect("the folder can be listed") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk(&path, root, found);
+                continue;
+            }
+            let name = path.strip_prefix(root).expect("under src").to_string_lossy();
+            let name = name.replace('\\', "/");
+            if name.ends_with(".ts") || name.ends_with(".svelte") {
+                found.push((name, std::fs::read_to_string(&path).expect("the file is text")));
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+    let mut found = Vec::new();
+    walk(&root, &root, &mut found);
+    found
 }
 
 #[test]
@@ -149,15 +181,17 @@ fn each_window_is_granted_exactly_its_own_commands() {
     }
 }
 
-/// The loading window has no title bar. Its page offers itself as the handle, and that only
-/// works with the grant.
+/// Neither window has a title bar from Windows. Each page offers a part of itself as the handle,
+/// and that only works with the grant.
 #[test]
-fn the_loading_window_can_be_moved() {
+fn both_windows_can_be_moved() {
     let config = parse(CONFIG);
-    assert_eq!(config["app"]["windows"][0]["decorations"], json!(false));
-    assert!(SPLASH_HTML.contains("data-tauri-drag-region=\"deep\""));
-    let granted = strings(&parse(SPLASH_GRANTS)["permissions"]);
-    assert!(granted.contains("core:window:allow-start-dragging"));
+    for (index, page, file) in [(0, SPLASH_HTML, SPLASH_GRANTS), (1, TITLE_BAR, MAIN_GRANTS)] {
+        assert_eq!(config["app"]["windows"][index]["decorations"], json!(false));
+        assert!(page.contains("data-tauri-drag-region=\"deep\""));
+        let granted = strings(&parse(file)["permissions"]);
+        assert!(granted.contains("core:window:allow-start-dragging"));
+    }
 }
 
 #[test]
@@ -179,6 +213,18 @@ fn every_command_is_registered_permitted_and_granted_once() {
 
 #[test]
 fn each_page_calls_what_it_is_granted_and_nothing_else() {
-    assert_eq!(invoked(SPLASH_PAGE), set(SPLASH_COMMANDS.iter().copied()));
-    assert_eq!(invoked(MAIN_PAGE), set(MAIN_COMMANDS.iter().copied()));
+    let mut callers = BTreeSet::new();
+    for (name, source) in interface_sources() {
+        if name.ends_with(".test.ts") || !source.contains("@tauri-apps/api/core") {
+            continue;
+        }
+        let commands = match name.as_str() {
+            SPLASH_PAGE => SPLASH_COMMANDS,
+            MAIN_PAGE => MAIN_COMMANDS,
+            other => panic!("{other} calls the shell, which only two files may do"),
+        };
+        assert_eq!(invoked(&source), set(commands.iter().copied()), "{name}");
+        callers.insert(name);
+    }
+    assert_eq!(callers, set([SPLASH_PAGE, MAIN_PAGE]));
 }

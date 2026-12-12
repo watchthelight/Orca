@@ -43,7 +43,7 @@ describe("splashView", () => {
     expect(splashView(must(stalled))).toEqual({
       state: "stalled",
       label: "Still loading",
-      detail: "ORCA has been starting for 10 seconds and is waiting for the interface to draw itself.",
+      detail: "Startup has taken 10 seconds. It is waiting for the interface to draw itself.",
       canQuit: true,
       fraction: 0.75,
       percent: 75,
@@ -55,7 +55,7 @@ describe("splashView", () => {
     expect(splashView(must(failed))).toEqual({
       state: "failed",
       label: "Loading stopped",
-      detail: "ORCA could not start: the main window could not be opened (test input).",
+      detail: "Orca could not start: the main window could not be opened (test input).",
       canQuit: true,
       fraction: 0.25,
       percent: 25,
@@ -68,14 +68,14 @@ describe("splashView", () => {
     expect(splashView(both)).toMatchObject({
       state: "failed",
       label: "Loading stopped",
-      detail: "ORCA could not start: the main window could not be shown (test input).",
+      detail: "Orca could not start: the main window could not be shown (test input).",
     });
   });
 
   it("counts one second as one", () => {
     const one = { ...must(stalled), stalled: { stage: "page", after_ms: 1000 } };
     expect(splashView(one).detail).toBe(
-      "ORCA has been starting for 1 second and is waiting for the interface to load.",
+      "Startup has taken 1 second. It is waiting for the interface to load.",
     );
   });
 
@@ -84,11 +84,11 @@ describe("splashView", () => {
   it("names a stage or a failed step it has no wording for by its id", () => {
     const stall = { ...must(stalled), stalled: { stage: "audio", after_ms: 12000 } };
     expect(splashView(stall).detail).toBe(
-      'ORCA has been starting for 12 seconds and is waiting for the startup step "audio".',
+      'Startup has taken 12 seconds. It is waiting for the startup step "audio".',
     );
     const failure = { ...must(failed), failed: { step: "open_tray", detail: "test input" } };
     expect(splashView(failure).detail).toBe(
-      'ORCA could not start: the startup step "open_tray" failed (test input).',
+      'Orca could not start: the startup step "open_tray" failed (test input).',
     );
   });
 });

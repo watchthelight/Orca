@@ -2,7 +2,7 @@
 // Everything the loading window can say. The shell reports stages and failures by id, and the
 // wording for each id is here.
 
-/** How a startup stage is worded. `waitingFor` finishes "ORCA is waiting for ...". */
+/** How a startup stage is worded. `waitingFor` finishes "It is waiting for ...". */
 export interface StageWords {
   done: string;
   waitingFor: string;
@@ -15,7 +15,7 @@ const stages: Record<string, StageWords> = {
   interface: { done: "Interface ready", waitingFor: "the interface to draw itself" },
 };
 
-/** Finishes "ORCA could not start: ...". */
+/** Finishes "Orca could not start: ...". */
 const failures: Record<string, string> = {
   open_main: "the main window could not be opened",
   show_main: "the main window could not be shown",
@@ -38,18 +38,18 @@ export const startup = {
   loading: "Loading",
   stalled: "Still loading",
   stopped: "Loading stopped",
-  close: "Close ORCA",
+  close: "Close Orca",
   /** What a screen reader says for the bar before the first report. */
   starting: "Starting",
   stepsDone: (done: number, total: number): string => `${done} of ${total} startup steps done`,
   seconds: (count: number): string => (count === 1 ? "1 second" : `${count} seconds`),
   stalledFor: (time: string, waitingFor: string): string =>
-    `ORCA has been starting for ${time} and is waiting for ${waitingFor}.`,
-  failed: (what: string, detail: string): string => `ORCA could not start: ${what} (${detail}).`,
+    `Startup has taken ${time}. It is waiting for ${waitingFor}.`,
+  failed: (what: string, detail: string): string => `Orca could not start: ${what} (${detail}).`,
   /** The loading window itself is in trouble. `reason` is one of the two below. */
   lostTrack: (reason: string): string => `This window lost track of startup: ${reason}.`,
   badReport: "the application sent a progress report it does not understand",
   unreachable: (reason: string): string => `it could not reach the application (${reason})`,
   cannotClose: (reason: string): string =>
-    `ORCA could not be closed from here (${reason}). Press Alt+F4 to close this window.`,
+    `Orca could not be closed from here (${reason}). Press Alt+F4.`,
 } as const;

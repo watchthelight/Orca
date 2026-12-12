@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ORCA",
+  "productName": "Orca",
   "identifier": "org.watchthelight.orca",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -14,7 +14,7 @@
       {
         "label": "splash",
         "url": "splash.html",
-        "title": "ORCA",
+        "title": "Orca",
         "width": 420,
         "height": 240,
         "center": true,
@@ -23,20 +23,22 @@
         "minimizable": false,
         "decorations": false,
         "shadow": true,
-        "backgroundColor": "#0b0e14"
+        "backgroundColor": "#fff5da"
       },
       {
         "label": "main",
         "create": false,
         "url": "index.html",
-        "title": "ORCA",
+        "title": "Orca",
         "width": 1100,
         "height": 740,
         "minWidth": 880,
         "minHeight": 600,
         "center": true,
         "visible": false,
-        "backgroundColor": "#0b0e14"
+        "decorations": false,
+        "shadow": true,
+        "backgroundColor": "#fff5da"
       }
     ],
     "security": {
@@ -66,6 +68,8 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.ico"]
+    "icon": [
+      "icons/icon.ico"
+    ]
   }
 }

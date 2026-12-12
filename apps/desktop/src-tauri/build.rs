@@ -6,8 +6,15 @@
 //! grants, and `tests/shell_config.rs` pins those grants.
 
 /// Every command in `src/lib.rs`. A command missing here cannot be called by any window.
-const COMMANDS: &[&str] =
-    &["startup_state", "splash_painted", "interface_ready", "quit_app", "app_info"];
+const COMMANDS: &[&str] = &[
+    "startup_state",
+    "splash_painted",
+    "interface_ready",
+    "quit_app",
+    "app_info",
+    "player_status",
+    "open_player",
+];
 
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);

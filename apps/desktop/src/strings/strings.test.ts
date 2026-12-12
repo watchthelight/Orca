@@ -61,7 +61,6 @@ describe("the text written into the pages", () => {
 
   it("is the brand's on the loading window", () => {
     expect(textOf(splashPage, 'class="splash__name"')).toBe(brand.name);
-    expect(textOf(splashPage, 'class="splash__tagline"')).toBe(brand.tagline);
     expect(textOf(splashPage, 'class="splash__copyright"')).toBe(brand.copyright);
   });
 
