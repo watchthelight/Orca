@@ -28,8 +28,10 @@ credentials in its environment cannot look a track up, so it cannot add one (see
 
 One copy of Orca runs at a time, and an `orca://` link that is opened outside it lands in the
 code field of the copy that runs (docs/evidence/links/README.md). GitHub Actions builds the
-program and a per-user installer, tries the installed program on a second machine and would
-leave a release draft for a tag (docs/RELEASING.md). No tag exists yet.
+program and a per-user installer, tries the installed program on a second machine and leaves
+a release draft for a tag (docs/RELEASING.md). The tag `v0.1.0` was pushed on 2026-12-12. Its
+run left a draft prerelease with the attested files, and the draft waits for the owner. Nothing
+is published.
 
 What the program connects to was measured from outside the code (docs/evidence/network). At the
 home screen Orca's own process holds no socket. In a Pod it listens on no TCP port and connects
@@ -57,7 +59,7 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
 | 10 | A second Windows machine on another network, for a Pod between two homes. | |
 | 11 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public, so this comes first. | docs/LICENSING.md |
-| 12 | Say when a prerelease may be published. Builds stay release drafts until then. | |
+| 12 | Read the release draft of `v0.1.0` and publish it, or say what has to change first. Only the owner publishes. | docs/RELEASING.md, step 6 |
 | 13 | Rely on the iroh project's public relays and lookup service, or run our own. Every Pod between two networks goes through them, and Orca has no agreement with the project. | #22 |
 | 14 | Say whether the Tauri project and Microsoft should be told about what the measurements found in the WebView: a page's request reaches the network while its window closes, a refused navigation sends its request first, and once the browser stood still for twelve minutes after a start (#25). Orca works around the first two. Nobody has been told. | docs/architecture/threat-model.md |
 | 15 | Turn on Dependabot version updates, or keep moving the dependencies and the action pins on by hand. The audit only says when something is known to be wrong. | docs/RELEASING.md |
@@ -145,8 +147,8 @@ and comes back, the question before quitting, and the window hiding to the tray.
    hides.
 3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
-4. The tag `v0.1.0`, so that the release workflow leaves its first draft. The network records
-   were taken again for it (docs/evidence/network/README.md, "Taken again").
+4. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
+   out as a later version: a pushed tag is never moved.
 5. A Pod between two machines on two networks, and the two same-service pairings.
 6. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
    way to clear the match files, and a notice when a relay named in an invitation was ignored.
@@ -302,20 +304,33 @@ docs/architecture/synchronization.md.
 | `f35b7b0`, `4ae3ef8`, `7d7670e` | the records of the three release trials, and the documents for links and the release workflow |
 | `1dccc7a` | the end-to-end script gives up on a window that stops answering |
 | `3dc7dd4`, `c613a47` | the network records and the simulated Pod taken again, and the record of the window that stood still |
+| `b0a2650` | the changelog and the documents for 0.1.0. The tag `v0.1.0` points here |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
 
 ## Latest release
 
-None. No tag has been pushed, so no release draft exists either.
+None is published. `v0.1.0` exists as a draft prerelease that only the owner can see and
+publish.
 
-The release workflow was tried three times by hand (docs/evidence/release/README.md). The
-second trial, run 49005464727 at `94f5e8e`, built the installer and the portable program on
-GitHub's machines. A second machine installed the build for one account, started it, handed it
-two invitation links and uninstalled it. The third, run 49007316810, did the same on `main` at
-`4ae3ef8`. GitHub keeps those runs' files for 30 days. They are not a release. The job that
-attests the files and makes the draft has never run.
+The tag `v0.1.0` was pushed on 2026-12-12 at `b0a2650`. Run 49014450873 built the installer and
+the portable program on GitHub's machines, a second machine installed the build for one
+account, started it, handed it two invitation links and uninstalled it, and the third job
+attested the files and left the draft (docs/evidence/release/README.md, "The tag `v0.1.0`").
+
+| File | SHA-256 |
+| --- | --- |
+| `Orca-v0.1.0-windows-x64-setup.exe` | `48ae01719635bdaf3df5037cc8840840c6db5b6b6cba9d96cba2131a6a89e9b9` |
+| `Orca-v0.1.0-windows-x64-portable.exe` | `76450e1691136f6b10d97aee0c0bbb6c07fa0725c3ad7ac8ecfa3dcc313749e2` |
+| `Orca-v0.1.0-THIRD-PARTY-NOTICES.txt` | `5193dc86eca0bac5326b5976f98ff1f29cdbd76880617939a55c0254c94b41b6` |
+
+Downloaded from the draft, the files matched these sums, and `gh attestation verify` accepted
+each of them as built by the release workflow at that tag. The files are not signed. They were
+not installed or started on the development machine.
+
+Before the tag the workflow was tried three times by hand. GitHub keeps the files of those
+runs for 30 days. They are not a release.
 
 `tauri build --no-bundle` makes a release program on the development machine. Started there on
 2026-12-12, before the link work, it showed the loading window and then the home
@@ -341,8 +356,10 @@ names its own record.
 | `node scripts/probes/open-link.mjs`, an embedded debug build with the simulated player | Passed simulation, all 8 lines held (docs/evidence/links/open-link.txt) |
 | the release workflow, tried by hand at `94f5e8e` | `build` and `verify` passed, run 49005464727 (docs/evidence/release/trial-49005464727.txt) |
 | the same on `main` at `4ae3ef8` | `build` and `verify` passed, run 49007316810 (docs/evidence/release/trial-49007316810.txt) |
-| CI at `4ae3ef8`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49007278265 |
-| the audit at `4ae3ef8`: `cargo deny check`, `pnpm audit` | pass, run 49007278284 |
+| the release workflow for the tag `v0.1.0` at `b0a2650` | `build`, `verify` and `draft` passed, run 49014450873 (docs/evidence/release/tag-49014450873.txt) |
+| the draft's files, downloaded: `sha256sum --check`, `gh attestation verify` | the three sums held and the three files were accepted (the same record, second part) |
+| CI at `b0a2650`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49013203747 |
+| the audit at `b0a2650`: `cargo deny check`, `pnpm audit` | pass, run 49013203866 |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
@@ -369,7 +386,7 @@ and interface suites run in the pre-commit hook on the development machine and a
 
 ## Next concrete actions
 
-1. Tag `v0.1.0`, so that the workflow leaves a release draft for the owner to read and
-   publish.
+1. The rest of the tray menu: the Pod's state, play or pause, resync, and leaving or ending
+   the Pod.
 2. Capture the states the design correction lists and write its audit.
-3. The compact player, always on top and the rest of the tray menu.
+3. The compact player and always on top.
