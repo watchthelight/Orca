@@ -17,7 +17,7 @@
 }
 
 /* The Orca mark, drawn in the text color of wherever it sits. Its outline comes from the
-   picture the owner supplied (scripts/design/mark.py); the eye, throat and flank stay open. */
+   picture the owner supplied (scripts/design/mark.py); its white parts stay open. */
 .mark {
   display: inline-block;
   flex: none;

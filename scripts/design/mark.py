@@ -1,14 +1,19 @@
 # <wtl> project: orca | file: scripts/design/mark.py | author: watchthelight </wtl>
-"""Make the Orca mark and the program's icon from the picture the owner supplied.
+"""Make the Orca mark and the program's icon from the owner's picture of an orca.
 
     python scripts/design/mark.py [preview-folder]
 
-Reads   docs/design/identity/orca-supplied.webp  360 by 360 pixels, the shape is its alpha channel
+Reads   docs/design/identity/orca-corrected.png  360 by 360 pixels: dark parts, white parts, and
+                                                 nothing where the ground shows
 Writes  apps/desktop/src/assets/mark.svg         the outline, drawn by the interface in one color
         apps/desktop/src-tauri/icons/icon.ico    the orca on the Sunrise light, 16 to 256 pixels
 
 With a preview folder it also writes every icon size as a picture, one sheet that shows them on
-a light and on a dark ground, and a picture of which parts were taken for white.
+a light and on a dark ground, and a picture of which parts were read as white.
+
+The owner supplied the orca as a black shape (orca-supplied.webp, kept beside the picture read
+here). Its white parts were then drawn in by hand on his side, the recesses in the outline
+among them, and that corrected picture is the one this script follows.
 
 The picture is small, so its outline is traced at eight times its size and curves are fitted
 through the result. The icon is drawn from those curves at each size on its own, not scaled down
@@ -20,7 +25,6 @@ committed, and the script is here so that they can be made again.
 
 from __future__ import annotations
 
-import heapq
 import io
 import math
 import struct
@@ -32,24 +36,16 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "docs/design/identity/orca-supplied.webp"
+SOURCE = ROOT / "docs/design/identity/orca-corrected.png"
 MARK = ROOT / "apps/desktop/src/assets/mark.svg"
 ICON = ROOT / "apps/desktop/src-tauri/icons/icon.ico"
 
 # The outline is traced at this many times the picture's size.
 UP = 8
 
-# The widest opening, in the picture's pixels, that still counts as closed when the white parts
-# are told from the ground around the orca. It is also the width of the disc that finds the
-# recesses in the outline.
-GAP = 5.0
-
-# The least size of a white part, in square pixels: of its middle, where it is wider than GAP,
-# or of the part of a recess that the disc cannot enter. A smaller such place is a corner.
-LEAST = 4.0
-
-# How far along each side of a recess its end is looked for, in the picture's pixels.
-REACH = 20.0
+# The least size of a white part, in square pixels of the picture. Smaller ones are single stray
+# pixels on an edge.
+LEAST = 2.0
 
 # The icon's ground: the five Sunrise colors of docs/prompts/design-intervention.md in their
 # order, from pale sunlight to muted blush-peach, at the angle the window uses and blended in
@@ -97,131 +93,30 @@ def disc(radius: int) -> np.ndarray:
 def parts() -> tuple[np.ndarray, np.ndarray]:
     """The orca's dark parts and its white parts, as true/false pictures at UP times the size.
 
-    The picture holds only the dark parts. The eye is closed off inside them. The throat and
-    the flank are not: each runs out into the ground around the orca through a gap a few pixels
-    wide. So the ground is split in two steps. Where it is wider than a gap, it is the outside
-    if the picture's corner can reach it, and a white part if not. The narrow places that are
-    left are then flooded from both at once, widest first, so the two meet at the narrowest
-    point of every passage. A white part therefore ends on the dark edge itself or across the
-    neck of a gap, and nowhere short of either.
-
-    The outline also has three recesses: behind the dorsal fin, in the back and above the tail.
-    None is wider than a gap where it is deepest, and none has a neck, so the flood leaves them
-    to the outside. The owner wants them white like the markings, each one whole, with the dark
-    edges as they are. A disc GAP wide, rolled around the orca, cannot enter the deep end of a
-    recess, and that is how each is found. `recess` then draws all of it.
+    The picture holds both and nothing else: a pixel is covered or not, and a covered pixel is
+    dark or light. The white parts are the eye, the throat, the flank, and the three recesses
+    in the outline (behind the dorsal fin, in the back, above the tail). All of them were drawn
+    by hand, so nothing about them is worked out here.
     """
-    alpha = np.asarray(Image.open(SOURCE).convert("RGBA").getchannel("A"), dtype=np.float32) / 255.0
-    big = cv2.resize(alpha, None, fx=UP, fy=UP, interpolation=cv2.INTER_CUBIC)
-    body = big >= 0.5
-    ground = ~body
-    depth = cv2.distanceTransform(ground.astype(np.uint8), cv2.DIST_L2, 5)
-    height, width = body.shape
+    picture = np.asarray(Image.open(SOURCE).convert("RGBA"), dtype=np.float32) / 255.0
+    cover = picture[..., 3]
+    dark = cover * (1.0 - picture[..., :3].mean(axis=2))
 
-    outside, white = 1, 2
-    wide = (depth > GAP * UP / 2).astype(np.uint8)
-    cv2.floodFill(wide, np.zeros((height + 2, width + 2), np.uint8), (0, 0), 2)
-    label = np.where(wide == 2, outside, 0).astype(np.uint8)
-    count, pieces, sizes, _ = cv2.connectedComponentsWithStats((wide == 1).astype(np.uint8), connectivity=8)
+    def grown(field: np.ndarray) -> np.ndarray:
+        return cv2.resize(field, None, fx=UP, fy=UP, interpolation=cv2.INTER_CUBIC) >= 0.5
+
+    body = grown(dark)
+    light = grown(cover) & ~body
+    count, pieces, sizes, _ = cv2.connectedComponentsWithStats(light.astype(np.uint8), connectivity=8)
+    patches = np.zeros_like(body)
     for piece in range(1, count):
         if sizes[piece][cv2.CC_STAT_AREA] >= LEAST * UP * UP:
-            label[pieces == piece] = white
-
-    free = ground & (label == 0)
-    cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-    shore = (label > 0) & (cv2.dilate(free.astype(np.uint8), cross) > 0)
-    # Plain lists: the flood below touches single cells a few hundred thousand times.
-    labels, frees, depths = label.tolist(), free.tolist(), depth.tolist()
-    queue = [(-depths[y][x], y, x) for y, x in zip(*(axis.tolist() for axis in np.nonzero(shore)))]
-    heapq.heapify(queue)
-    while queue:
-        _, y, x = heapq.heappop(queue)
-        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-            if 0 <= ny < height and 0 <= nx < width and frees[ny][nx]:
-                frees[ny][nx] = False
-                labels[ny][nx] = labels[y][x]
-                heapq.heappush(queue, (-depths[ny][nx], ny, nx))
-    label = np.array(labels, np.uint8)
-    # A pocket that neither side reached lies inside the orca.
-    patches = ground & (label != outside)
-
-    # The recesses. `wide == 2` holds every place the middle of the disc can be, coming from
-    # outside, so `shut` is the ground it cannot cover.
-    away = cv2.distanceTransform((wide != 2).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    shut = ground & ~patches & (away > GAP * UP / 2)
-    beside = cv2.dilate(patches.astype(np.uint8), cross) > 0
-    count, pieces, sizes, _ = cv2.connectedComponentsWithStats(shut.astype(np.uint8), connectivity=8)
-    whole = np.zeros_like(body)
-    for piece in range(1, count):
-        deep = pieces == piece
-        # Next to a white part it is the far side of that part's neck, which stays as it is.
-        if sizes[piece][cv2.CC_STAT_AREA] >= LEAST * UP * UP and not (deep & beside).any():
-            whole |= recess(body, deep)
-    patches |= whole
+            patches |= pieces == piece
 
     # The icon paints the white parts first and the dark parts over them, so let the white reach
     # a little way under the dark: then no line of the ground can show between the two.
     under = cv2.dilate(patches.astype(np.uint8), disc(6)).astype(bool) & (patches | body)
     return body, under
-
-
-def recess(body: np.ndarray, deep: np.ndarray) -> np.ndarray:
-    """The whole of a recess in the outline, given the deep end of it.
-
-    A recess lies between two sides of the outline, and one of them ends first: at the point
-    of a barb, or over the crest of a bump. From a place on a side, look straight across to
-    the nearest place on the other side. Further out than the end, that line would have to
-    pass through the side it starts on. The end is the last place where it does not, and the
-    recess is closed along the line from there: level with the side that ends, square on the
-    side that goes on. Everything between the two sides up to that line is the recess.
-    """
-    found, _ = cv2.findContours(body.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    points = max(found, key=len)[:, 0, :]
-    count = len(points)
-    line = smooth(points.astype(np.float64))
-
-    # The stretch of the outline that runs around the deep end, as steps `first` to `last`.
-    near = cv2.dilate(deep.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    touched = np.nonzero(near[points[:, 1], points[:, 0]])[0]
-    widest = int(np.argmax(np.diff(np.append(touched, touched[0] + count))))
-    first, last = int(touched[(widest + 1) % len(touched)]), int(touched[widest])
-    if last < first:
-        last += count
-    middle = (first + last) // 2
-    quarter = (last - first) // 4
-    reach = int(REACH * UP)
-
-    def across(here: int, outward: int, far: np.ndarray) -> tuple[float, int, float]:
-        """From one step of a side: which way the line to the other side leaves it, where on
-        the other side it lands, and how long it is."""
-        point = line[here % count]
-        back = line[(here - 3 * outward) % count] - line[(here + 3 * outward) % count]
-        other = line[far % count] - point
-        nearest = int(np.argmin((other**2).sum(axis=1)))
-        turn = back[0] * other[nearest][1] - back[1] * other[nearest][0]
-        return turn, int(far[nearest]), math.hypot(other[nearest][0], other[nearest][1])
-
-    ends = []
-    for outward, start, far in (
-        (1, last, np.arange(first - reach, middle + 1)),
-        (-1, first, np.arange(middle, last + reach + 1)),
-    ):
-        inside = across(start - outward * quarter, outward, far)[0] > 0
-        for step in range(reach):
-            turn, landing, length = across(start + outward * (step + 1), outward, far)
-            if (turn > 0) != inside:
-                _, landing, length = across(start + outward * step, outward, far)
-                ends.append((length, start + outward * step, landing))
-                break
-    if ends:
-        _, end, landing = min(ends)
-        steps = np.arange(min(end, landing), max(end, landing) + 1)
-    else:
-        steps = np.arange(first, last + 1)
-
-    picture = np.zeros(body.shape, np.uint8)
-    cv2.fillPoly(picture, [points[steps % count].astype(np.int32)], 1)
-    return picture.astype(bool) & ~body
 
 
 # ---------------------------------------------------------------------------------------------
