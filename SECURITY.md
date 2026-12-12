@@ -6,7 +6,7 @@
 Write to admin@watchthelight.org. Say what was observed, on which build, and how to reproduce it.
 Do not open a public issue for anything that could be used against a user.
 
-## What ORCA handles
+## What Orca handles
 
 | Data | Where it lives | Leaves the machine? |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Do not open a public issue for anything that could be used against a user.
 | Artwork | fetched by each instance from its own provider, held in memory | never sent to the other participant |
 | Diagnostics | bounded in memory; exported only when the user asks, with identifiers redacted | only if the user shares the export |
 
-ORCA has no accounts, no analytics and no advertising. It collects no provider passwords and reads
+Orca has no accounts, no analytics and no advertising. It collects no provider passwords and reads
 no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 
 ## Rules the code follows
@@ -37,7 +37,7 @@ no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 - The interface runs under a restrictive content security policy, and each window gets only the
   Tauri capabilities that its own features need.
 - No listening socket is opened to the public network for control. The embedded host accepts
-  connections from authenticated ORCA peers and from nobody else.
+  connections from authenticated Orca peers and from nobody else.
 - Router and firewall settings are never changed unless the user has said yes to a prompt that
   explains the change in plain language.
 

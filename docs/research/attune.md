@@ -1,8 +1,8 @@
 <!-- <wtl> project: orca | file: docs/research/attune.md | author: watchthelight </wtl> -->
 
-# Attune: what it is and what ORCA learns from it
+# Attune: what it is and what Orca learns from it
 
-Attune v0.1.15 is an open Windows desktop project that lets people on different music services listen together. It supports four providers: TIDAL, Spotify, YouTube Music and Apple Music. The last two are web players run in a Chromium or Edge window. It is not peer to peer and not host-authoritative: a relay server owns the session state, the sequence numbers and the clock, and the "host" only gates who may change playback. The relay is in-memory and speaks plain WebSocket JSON. It controls Spotify and TIDAL by force-restarting them and injecting script over the Chrome DevTools Protocol, which ORCA does not do. The value for ORCA is in the failure modes, constants and protocol decisions that Attune's history documents.
+Attune v0.1.15 is an open Windows desktop project that lets people on different music services listen together. It supports four providers: TIDAL, Spotify, YouTube Music and Apple Music. The last two are web players run in a Chromium or Edge window. It is not peer to peer and not host-authoritative: a relay server owns the session state, the sequence numbers and the clock, and the "host" only gates who may change playback. The relay is in-memory and speaks plain WebSocket JSON. It controls Spotify and TIDAL by force-restarting them and injecting script over the Chrome DevTools Protocol, which Orca does not do. The value for Orca is in the failure modes, constants and protocol decisions that Attune's history documents.
 
 ## Source
 
@@ -14,7 +14,7 @@ Attune v0.1.15 is an open Windows desktop project that lets people on different 
 
 ## License
 
-The repository has no LICENSE file, so all rights are reserved by its author. ORCA reuses no Attune code, text or assets. ORCA is an independent implementation informed only by the architectural findings in this note.
+The repository has no LICENSE file, so all rights are reserved by its author. Orca reuses no Attune code, text or assets. Orca is an independent implementation informed only by the architectural findings in this note.
 
 ## Build and test results on the development machine
 
@@ -22,7 +22,7 @@ The repository has no LICENSE file, so all rights are reserved by its author. OR
 - `node --test` over the five JavaScript suites: 262 tests, 262 passed, 0 failed, about 97.6 s.
 - `npm run check:bridges` exited 0.
 - All of these run against mocked players.
-- Attune's live injection path was not run. It force-restarts Spotify and TIDAL and injects script into both clients over the Chrome DevTools Protocol, which is outside the interfaces ORCA allows itself. Running it needs the owner's explicit go-ahead.
+- Attune's live injection path was not run. It force-restarts Spotify and TIDAL and injects script into both clients over the Chrome DevTools Protocol, which is outside the interfaces Orca allows itself. Running it needs the owner's explicit go-ahead.
 
 | Claim | Status |
 |---|---|
@@ -674,11 +674,11 @@ Rejoin and session semantics:
 
 TODO markers: a search for TODO or FIXME in `core`, `protocol`, `server`, `src-tauri` and `src` found none. The limitations are in prose comments and the docs instead.
 
-## Lessons ORCA takes
+## Lessons Orca takes
 
 The lessons below are judged from Attune's code comments and from `git log --format='%h %cs %s'`.
 
-1. **CDP attach is brittle, so build the fallbacks in from day one.** (ORCA does not use CDP; the lesson applies to any attach path.)
+1. **CDP attach is brittle, so build the fallbacks in from day one.** (Orca does not use CDP; the lesson applies to any attach path.)
    - Reload fallbacks: ignored `Page.reload` (fix: `location.reload()` inside the page after 2 s), worker auto-attach freezing the renderer, and a retry-once on the Ready timeout.
    - The "Leave site?" dialog.
    - Do not restart an app whose debug port is open but whose page is mid-reload.
@@ -698,7 +698,7 @@ The lessons below are judged from Attune's code comments and from `git log --for
    - Even so, the docs still list the window as a known hole. Commits: `30b699d`, `5b94830`, `cc91bee`.
 6. **Position is stamped with a capture time and extrapolated, never "current position".**
    - Apply a remote change with delivery time (accept time vs now, capped at 10 s) plus adapter elapsed time.
-   - `setPlaying` carries no position, so re-align after pauses (0.1 to 0.3 s drift per pause cycle, `17f8b1f`). A play or pause command in ORCA's own protocol needs to carry a position.
+   - `setPlaying` carries no position, so re-align after pauses (0.1 to 0.3 s drift per pause cycle, `17f8b1f`). A play or pause command in Orca's own protocol needs to carry a position.
    - Drift detection needs readings in a row and a catch-up budget, otherwise a buffering client is seeked repeatedly (`ffe4122`).
    - Spotify's whole load-at-position-paused is one internal call. TIDAL needs a verify-and-hold loop.
    - Spotify resumes 0.3 to 0.9 s ahead, so a resume needs a position correction.
@@ -715,7 +715,7 @@ The lessons below are judged from Attune's code comments and from `git log --for
    - What worked: share each service's found ID back to the session (`tracks.found`).
    - Fixes along the way: length as a hard gate (a music-video intro made a track 263 s vs 202 s), version words, remaster tags, band credits and cross-script names.
    - Spotify cannot expose ISRC from the player, so ISRC lookup helps in one direction only.
-   - The thresholds (length gate 4000 ms, accept score 60, confident score 85, and the scoring table above) are worth testing as a starting point for ORCA's own matcher, against ORCA's own corpus.
+   - The thresholds (length gate 4000 ms, accept score 60, confident score 85, and the scoring table above) are worth testing as a starting point for Orca's own matcher, against Orca's own corpus.
 10. **Per-track failure must not fail the queue.**
     - "Skip tracks a provider cannot find" came very early (`07dca35`).
     - The server-side "skip what nobody can play" came right after (`4c498ad`), followed by "move past songs nobody playing can end" (`d84af46`).
@@ -734,14 +734,14 @@ The lessons below are judged from Attune's code comments and from `git log --for
     - Windows Text-size scaling broke the fixed window size (`132e920`).
     - `TCP_NODELAY` matters: Nagle added 25 to 55 ms.
     - Spotify ignores `--remote-debugging-port <n>` written with a space; the `=` form is required.
-14. **What Attune skipped that ORCA's design can do better.**
+14. **What Attune skipped that Orca's design can do better.**
     - No P2P and no scheduled-start sync.
     - No auth and no short-lived invites. An 18-bit code with per-IP failed-join throttling is the only guard.
     - Sessions are RAM-only.
     - The relay is a trusted party that sees listening data.
     - Whether the "listening offset" setting is applied is unclear (see the clock and sync section).
 
-## Where ORCA differs
+## Where Orca differs
 
 - (a) Host-authoritative peer to peer: the Pod creator's app owns session state, queue, timeline and clock, and no central server does.
 - (b) Exactly two participants. Attune allows up to 16 per session.

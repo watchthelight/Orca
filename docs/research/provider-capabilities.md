@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/research/provider-capabilities.md | author: watchthelight </wtl> -->
 # Provider capability matrix
 
-What ORCA can observe and control on Spotify and TIDAL through interfaces the providers or Windows
+What Orca can observe and control on Spotify and TIDAL through interfaces the providers or Windows
 publish, measured on the development machine on 2026-12-11. The scripts that produced every number
 are in `scripts/probes/`. The terms side of the question is in
 [provider-interfaces.md](provider-interfaces.md).
@@ -65,7 +65,7 @@ Web API is the provider's official HTTP API.
 | Local volume | Passed live (Core Audio session volume set and read back) | Passed live (Core Audio session volume set and read back) |
 | Shuffle and repeat state | Readable (GSMTC flags present) | Unsupported through permitted interfaces (no flags published) |
 
-ORCA does not need the players' own queues. The Pod queue belongs to the Pod host, and each app loads
+Orca does not need the players' own queues. The Pod queue belongs to the Pod host, and each app loads
 one track at a time into its local player.
 
 ### Pairings
@@ -166,7 +166,7 @@ What follows from this for the TIDAL adapter:
 A second route, also Not tested: keep one private playlist in the listener's TIDAL account through
 the official API (the registered app has the `playlists.write` scope), put the one wanted track in
 it, and open `tidal://playlist/<uuid>?play=true`. It would not depend on album order or shuffle. It
-needs the listener to sign in to TIDAL through ORCA, and it depends on how fast the desktop client
+needs the listener to sign in to TIDAL through Orca, and it depends on how fast the desktop client
 picks up a changed playlist.
 
 ## TIDAL catalog API measurements
@@ -193,7 +193,7 @@ Base URL `https://openapi.tidal.com/v2`, media type `application/vnd.api+json`, 
 - Track attributes include `isrc`, `duration` (ISO 8601), `explicit`, `version`, `mediaTags`,
   `popularity`.
 - The client-credentials grant needs the app's client secret. That secret must never ship inside
-  ORCA, so the released app has to use the authorization-code flow with PKCE, where each listener
+  Orca, so the released app has to use the authorization-code flow with PKCE, where each listener
   signs in. That flow is Not tested: the TIDAL app has no redirect URI registered yet.
 
 Reference pair used for cross-service checks:

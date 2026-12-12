@@ -19,7 +19,7 @@ pub const MIN_VISIBLE: Duration = Duration::from_millis(600);
 pub const SPLASH_GRACE: Duration = Duration::from_millis(1000);
 
 /// When startup has run this long, the loading window names the stage it is waiting for and
-/// offers to close ORCA.
+/// offers to close Orca.
 pub const STALL_NOTICE: Duration = Duration::from_secs(10);
 
 /// One thing that must complete before the main window is shown.

@@ -11,7 +11,7 @@ Protocol-breaking changes are called out under their own heading.
 - MIT license.
 - Repository scaffolding: lint gate (secret scan, header check, prose and ASCII lint), git hooks,
   CI for the gate.
-- The directive ORCA is built from, verbatim, under `docs/prompts/`.
+- The directive Orca is built from, verbatim, under `docs/prompts/`.
 - Research notes: Attune, provider interfaces and terms, the provider capability matrix from live
   probes, the visual references, continuous corners, NotchPixel.
 - Probe scripts for the real players: TIDAL catalog API, system media controls, link-scheme loading,

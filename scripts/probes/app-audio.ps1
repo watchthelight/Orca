@@ -2,7 +2,7 @@
 <#
 Read or set the per-application volume and mute of a running player through the Windows Core Audio
 session API (the same sliders the volume mixer shows). GSMTC has no volume control, so this is how
-ORCA can offer a local volume and silence a player while it cues a track.
+Orca can offer a local volume and silence a player while it cues a track.
 
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/probes/app-audio.ps1 -ProcessName TIDAL
   ... -ProcessName TIDAL -Mute on

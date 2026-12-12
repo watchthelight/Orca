@@ -1,11 +1,11 @@
 // <wtl> project: orca | file: spikes/link/src/main.rs | author: watchthelight </wtl>
 //! Transport and short-code spike for gate G1.
 //!
-//! Question one: can two ORCA instances get an encrypted, mutually authenticated link with no
-//! server of ORCA's own, see whether the link is direct or relayed, and exchange both reliable
+//! Question one: can two Orca instances get an encrypted, mutually authenticated link with no
+//! server of Orca's own, see whether the link is direct or relayed, and exchange both reliable
 //! frames and unreliable timing packets over it?
 //!
-//! Question two: can a six-character code lead a guest to the host without a server of ORCA's own?
+//! Question two: can a six-character code lead a guest to the host without a server of Orca's own?
 //! The code is stretched into a key pair. The host answers under that key pair for as long as the
 //! invitation is open (the "doorbell"), the guest derives the same key pair and dials it by id.
 //! The Pod endpoint itself keeps an independent random key.

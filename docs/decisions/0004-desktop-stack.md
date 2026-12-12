@@ -24,7 +24,7 @@ Two facts from the development machine bear on this:
 
 ## Decision
 
-ORCA is built on Tauri 2 with a Rust workspace behind it, Svelte 5 with TypeScript for the interface
+Orca is built on Tauri 2 with a Rust workspace behind it, Svelte 5 with TypeScript for the interface
 and Vite as the build tool. Svelte is chosen over React because the interface is mostly fine-grained
 animated state (positions, telemetry, queue motion), which Svelte updates without a virtual DOM pass,
 and because its runtime is small.

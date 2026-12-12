@@ -263,7 +263,7 @@ pub struct Refused {
 pub enum EndReason {
     /// The host chose End Pod.
     HostEnded,
-    /// The host quit ORCA.
+    /// The host quit Orca.
     HostQuit,
     /// The host removed the guest.
     Removed,
@@ -825,9 +825,9 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FollowMode {
-    /// ORCA steers the player.
+    /// Orca steers the player.
     Following,
-    /// The participant listens on their own for now. ORCA leaves the player alone.
+    /// The participant listens on their own for now. Orca leaves the player alone.
     Independent,
     /// A mode this build does not know.
     #[serde(other)]

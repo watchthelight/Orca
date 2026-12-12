@@ -4,7 +4,7 @@
 
 Research gate G0, dated 2026-12-11. Scope: which official interfaces Spotify and TIDAL offer to third parties, and what their developer terms say.
 
-Headline finding 1: Spotify's Web API can observe and control playback for a two-person private app (play, pause, seek, next, previous, load by URI, queue read and add, ISRC), at the cost of a Premium app owner and a 5-user cap. TIDAL has an official playback-control API (`userPlaybackStates`, `playQueues`, `installations`), but every one of those endpoints is tier `INTERNAL` and cannot be called by a third-party app. TIDAL's only open playback route is previews. Connect is limited to device partners. Live tests on 2026-12-11 then showed that the TIDAL desktop app can be driven from outside through the Windows media controls and its registered link scheme, which is the route ORCA uses (see [provider-capabilities.md](provider-capabilities.md)).
+Headline finding 1: Spotify's Web API can observe and control playback for a two-person private app (play, pause, seek, next, previous, load by URI, queue read and add, ISRC), at the cost of a Premium app owner and a 5-user cap. TIDAL has an official playback-control API (`userPlaybackStates`, `playQueues`, `installations`), but every one of those endpoints is tier `INTERNAL` and cannot be called by a third-party app. TIDAL's only open playback route is previews. Connect is limited to device partners. Live tests on 2026-12-11 then showed that the TIDAL desktop app can be driven from outside through the Windows media controls and its registered link scheme, which is the route Orca uses (see [provider-capabilities.md](provider-capabilities.md)).
 
 Headline finding 2: both providers' developer terms contain clauses that a Spotify plus TIDAL bridge may conflict with. TIDAL's are the stricter: they prohibit integrating TIDAL content with another service, transferring data to another service, and analyzing TIDAL content. Spotify's III.5 and III.9 are close equivalents, with a Grey status for metadata-only use. The project owner has to decide on these (see "Open decisions for the project owner").
 
@@ -35,7 +35,7 @@ The Player reference lists 15 endpoints: Get Playback State, Transfer Playback, 
 - Rename (2026-12-08): "Apps previously in Development Mode are now in the Personal Tier." "Extended Quota Access is now Business Tier." Source: https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers
 - User cap: "The app owner and up to five other Spotify users you add in User Management." Source: https://developer.spotify.com/documentation/web-api/concepts/access-tiers
 - Premium: "The app owner needs Spotify Premium." The February post says Premium is required for Development Mode. Source: https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security
-- Test users: a Spotify moderator says only the owner needs Premium, but this came from a forum summary, not a primary page (UNVERIFIED). The Spotify-side user would be the app owner, so the point does not affect ORCA.
+- Test users: a Spotify moderator says only the owner needs Premium, but this came from a forum summary, not a primary page (UNVERIFIED). The Spotify-side user would be the app owner, so the point does not affect Orca.
 - An individual can still create an app, for personal, non-commercial use. The cap was one Client ID per developer from February 2026, raised to 25 in July 2026. Source: https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates
 - Business tier: the 250K monthly-active-user requirement is gone. "any registered business can apply, subject to Know Your Business (KYB) verification." Source: https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers
 - Endpoint restrictions on the Personal tier: the February 2026 post said new Client IDs get "a smaller set of supported endpoints". Spotify postponed endpoint changes for existing apps and has not published the new date. Removed in February 2026: batch GETs (`/tracks`, `/albums` and similar), artist top tracks, new releases, browse categories, and `GET /users/{id}`. Some playlist and library endpoints were renamed. Source: https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security
@@ -111,7 +111,7 @@ Base URL `openapi.tidal.com/v2`, media type JSON:API. Everything in this subsect
 
 - The SDK overview says "The Player module in the SDK constitutes the only allowed way for third-party applications to incorporate playback of TIDAL content." Third-party apps "can include playback of TIDAL previews". Source: https://developer.tidal.com/documentation/api-sdk/api-sdk-overview
 - The Developer Terms say full-length playback is only through TIDAL Embeds: "Full-length Playbacks are only available through the TIDAL Embed Player, and only TIDAL subscribers may access such full-length Playbacks. Non-TIDAL subscribers may access only up to 30-second Playbacks." The Terms also say Playbacks go through "an official, unmodified version of the TIDAL Player module". Source: https://developer.tidal.com/documentation/guidelines/guidelines-developer-terms
-- The Embed Player plays inside a web page, not in the installed desktop app. It is a different thing from what ORCA does with the desktop client.
+- The Embed Player plays inside a web page, not in the installed desktop app. It is a different thing from what Orca does with the desktop client.
 - DRM and WebView2 behaviour: UNVERIFIED.
 
 ### Limits
@@ -192,11 +192,11 @@ As the desk research left it, with the live result of 2026-12-11 added to each p
 - Seeking on TIDAL. There is no position attribute in the playback-state schema. Live result: GSMTC seek works on the TIDAL desktop app. Passed live.
 - Queue read or write on TIDAL. `playQueues` is INTERNAL. Still unsupported.
 - Event subscription on TIDAL. `changeEventStream` is INTERNAL, so only GSMTC remains. Live result: GSMTC publishes TIDAL's state changes.
-- Full TIDAL playback in ORCA's own window. The Player SDK is previews-only for third parties. Still unsupported, and ORCA does not need it: the TIDAL desktop app does the playing.
+- Full TIDAL playback in Orca's own window. The Player SDK is previews-only for third parties. Still unsupported, and Orca does not need it: the TIDAL desktop app does the playing.
 
-The desk research named CDP injection against TIDAL, which is what Attune does, as the fallback if no permitted route existed. The live tests found a permitted route, and ORCA does not inject into either client (decision record 0002).
+The desk research named CDP injection against TIDAL, which is what Attune does, as the fallback if no permitted route existed. The live tests found a permitted route, and Orca does not inject into either client (decision record 0002).
 
-## Terms that bear on ORCA
+## Terms that bear on Orca
 
 ### Spotify
 
@@ -230,7 +230,7 @@ Enforcement history:
 - No documented Spicetify-specific ban and no official statement on cosmetic-only mods were found.
 - Nothing was found on CDP attachment specifically.
 
-What this could mean for ORCA: III.5 and III.9 are the clauses a Spotify-plus-TIDAL bridge touches most directly, and the source rates metadata-only use as Grey. The client-modification clauses apply only if ORCA attaches to or alters the desktop client (for example by CDP).
+What this could mean for ORCA: III.5 and III.9 are the clauses a Spotify-plus-TIDAL bridge touches most directly, and the source rates metadata-only use as Grey. The client-modification clauses apply only if Orca attaches to or alters the desktop client (for example by CDP).
 
 ### TIDAL
 
@@ -264,24 +264,24 @@ What this could mean for ORCA: the integration and data-transfer clauses apply t
 
 Exposure is as the source assesses it (Perm, Grey, Not perm, Unk).
 
-| Clause | Provider | What ORCA does that touches it | Exposure |
+| Clause | Provider | What Orca does that touches it | Exposure |
 |---|---|---|---|
 | III.4 non-interactive webcasting | Spotify | Two listeners each stream from their own account | Not obviously webcasting (source's reading, not Spotify's) |
 | III.5 integration with streams or content from another service | Spotify | Spotify-plus-TIDAL sync | Grey for metadata-only sync; most relevant clause |
 | III.9 transfer of data to another service | Spotify | Sending track identity to the other person's player | Grey; own-playlist-metadata carve-out exists |
 | II.5, IV.3.2, IV.3.1.a metadata caching | Spotify | Holding track metadata and cover art locally | Allowed only as strictly necessary for performance and in connection with the content |
 | IV.2.a.2, II.4.1, II.4.2 artwork and attribution | Spotify | Resizing, blurring, cropping or extracting colors from artwork | Resize permitted; blur, color extraction and cropping Grey; link-back and attribution required |
-| VI.4 visual distinction | Spotify | ORCA user interface | ORCA must be visually distinguishable from the Spotify Service |
+| VI.4 visual distinction | Spotify | Orca user interface | Orca must be visually distinguishable from the Spotify Service |
 | III.1.a, IV.1, IV.2 scope | Spotify | Two-person private use | Perm for private personal use; commercial streaming SDAs barred |
 | II.2, III.14 automation and scraping | Spotify | Polling the Web API; any scripted client control | Perm for the official API; scripted or automated client control not assessed beyond the clause text |
 | User Guidelines and IV.2.a.2 client modification | Spotify | CDP attachment to the desktop client (fallback only) | Not perm / Grey; no provider ruling on CDP found |
-| Guidelines III webcasting and distribution | TIDAL | Playing from one source to a second listener | Prohibited without written approval; Grey for ORCA's two-account model |
+| Guidelines III webcasting and distribution | TIDAL | Playing from one source to a second listener | Prohibited without written approval; Grey for Orca's two-account model |
 | Guidelines: integrating TIDAL content with another service | TIDAL | Spotify-plus-TIDAL bridge | Not perm without express written approval; source says the bridge sits squarely on it |
 | Guidelines: transfer of data to another service | TIDAL | Sending TIDAL track data to the Spotify side | Not perm without express written approval |
 | Guidelines: analyzing TIDAL content | TIDAL | ISRC matching, search | Grey at best |
 | Caching and compilations | TIDAL | Storing TIDAL metadata and artwork | Temporary caching of metadata and cover art only |
 | Alteration of TIDAL Content | TIDAL | Blur, cropping, color extraction | Not perm, or at best Grey |
-| Attribution and link-back | TIDAL | ORCA user interface | TIDAL branding and a link back required |
+| Attribution and link-back | TIDAL | Orca user interface | TIDAL branding and a link back required |
 | Commercial use | TIDAL | Private, non-commercial use | Perm for non-commercial applications |
 | AI and machine intelligence | TIDAL | Any such use of TIDAL content | Prohibited |
 | Scraping and bots | TIDAL | Any automated driving of the TIDAL client | Not perm / Grey; no provider ruling on CDP found |

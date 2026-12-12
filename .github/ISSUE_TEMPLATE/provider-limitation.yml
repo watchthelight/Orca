@@ -36,5 +36,5 @@ body:
   - type: textarea
     id: effect
     attributes:
-      label: Effect on ORCA
+      label: Effect on Orca
       description: Which capability flag or screen this changes, and what the user is told

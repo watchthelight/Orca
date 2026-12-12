@@ -4,15 +4,15 @@
 
 Date: 2026-12-11. Research gate G0.
 
-This note analyses two Spicetify themes, Luminous and Liquify, as visual references for ORCA's artwork-driven interface: blurred artwork backgrounds, an adaptive palette and glass surfaces. Luminous is the restrained, more carefully engineered theme. Liquify is the expressive "liquid glass" theme with a WebGL background pipeline. Both were read from local clones, and key screenshots from both were reviewed. The note records how each builds its background, crossfades between tracks, extracts a palette, builds glass surfaces and moves. It lists the pitfalls both show, the techniques and starting values ORCA's design lab should try, and the limits that follow from the licenses.
+This note analyses two Spicetify themes, Luminous and Liquify, as visual references for Orca's artwork-driven interface: blurred artwork backgrounds, an adaptive palette and glass surfaces. Luminous is the restrained, more carefully engineered theme. Liquify is the expressive "liquid glass" theme with a WebGL background pipeline. Both were read from local clones, and key screenshots from both were reviewed. The note records how each builds its background, crossfades between tracks, extracts a palette, builds glass surfaces and moves. It lists the pitfalls both show, the techniques and starting values Orca's design lab should try, and the limits that follow from the licenses.
 
 ## Sources and licenses
 
 Both repositories were examined on 2026-12-11 from local clones under `.research/` (gitignored, study only).
 
-| Repo | Commit | Tag | License | What ORCA may do |
+| Repo | Commit | Tag | License | What Orca may do |
 |---|---|---|---|---|
-| Luminous, https://github.com/streetraceing/luminous (clone `luminous/`, copyright 2026 streetraceing, `luminous/LICENSE:1`) | `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e` | 2.4.8 | MIT | Reuse ideas. Reuse code with attribution, though ORCA writes its own. |
+| Luminous, https://github.com/streetraceing/luminous (clone `luminous/`, copyright 2026 streetraceing, `luminous/LICENSE:1`) | `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e` | 2.4.8 | MIT | Reuse ideas. Reuse code with attribution, though Orca writes its own. |
 | Liquify, https://github.com/NMWplays/Liquify (clone `liquify/`, `liquify/LICENSE.txt:1-2`) | `c103c1473ad14b0b5646663d0d1f6a850584667b` | none recorded | AGPL-3.0 (GNU Affero General Public License, Version 3, 19 November 2007) | Techniques only. No code. |
 
 Path prefixes used in this note:
@@ -409,7 +409,7 @@ The other five Liquify screenshots and `preview-compressed.gif` in the Liquify r
 - At 4K, large backdrop-filter areas (any full panel) are costly. Both themes mostly avoid them, which is the right call.
 - The overshoot spring with scale 1.05 or more on many elements may feel heavy for a music app. Scale 1.03 and 280ms is the safer end.
 
-## What ORCA takes
+## What Orca takes
 
 Each item names the theme it came from. These are starting points for the design lab, not final values.
 
@@ -464,13 +464,13 @@ Specific recommendations from the source:
 - Hover scale 1.03 at 280ms is the safer end of Liquify's range.
 - A per-cover luminance clamp is needed for white-heavy covers. Luminous's brightness .75 does not rescue them.
 
-## What ORCA must not do
+## What Orca must not do
 
 License limits:
 
-- Do not copy any Liquify code. Liquify is AGPL-3.0 and ORCA must not copy AGPL code. This covers the Kawarp shader code, the SVG lens filter, the CSS and the TypeScript. Only techniques and numbers described here may inform ORCA's own implementation.
+- Do not copy any Liquify code. Liquify is AGPL-3.0 and Orca must not copy AGPL code. This covers the Kawarp shader code, the SVG lens filter, the CSS and the TypeScript. Only techniques and numbers described here may inform Orca's own implementation.
 - Liquify's glass is itself a port of reactbits.dev/components/glass-surface, so the lens glass has a second upstream origin.
-- Luminous is MIT. Ideas may be reused, and code may be reused with attribution. ORCA writes its own implementation anyway.
+- Luminous is MIT. Ideas may be reused, and code may be reused with attribution. Orca writes its own implementation anyway.
 - The clones under `.research/` are for study only and are gitignored. They must stay out of the repository.
 
 Design and engineering limits drawn from the pitfalls:
@@ -481,7 +481,7 @@ Design and engineering limits drawn from the pitfalls:
 - Do not animate blur or filter values, and do not interpolate colours per frame. Animate a wrapper or fade opacity.
 - Do not ship a blurred gradient without dither or grain. Banding appears without it.
 - Do not read pixels from cross-origin images without a CORS-safe path and a fallback. A tainted canvas breaks palette sampling and WebGL.
-- Do not force white text over every cover, and do not boost the accent without a contrast clamp. Neither theme clamps contrast for bright covers, and ORCA needs a per-cover luminance clamp.
+- Do not force white text over every cover, and do not boost the accent without a contrast clamp. Neither theme clamps contrast for bright covers, and Orca needs a per-cover luminance clamp.
 - Do not rely on a plain mean colour for the palette. It turns muddy on multi-hue covers.
 - Do not run a static background layer without oversize, since blur with transparent edges darkens the screen borders.
 - Do not apply chromatic displacement to a surface that sits over text. It smears the text.

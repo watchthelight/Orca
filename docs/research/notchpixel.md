@@ -43,17 +43,17 @@ Measurements of motion (durations, easing) were not possible from still captures
 Geist, Geist Mono, Geist Pixel (Square), Inter, Manrope and several others, each with the SIL Open
 Font License text beside it. The font names are the only thing taken from the package contents.
 
-## What ORCA takes from it
+## What Orca takes from it
 
 - The discipline: one accent, used once per view, against a near-black field.
 - Monospace uppercase micro-labels for instrumentation (the telemetry strip, the sync inspector).
 - 1 px borders and hairlines as the main structural device, with fills kept for state.
 - Geist and Geist Mono join Inter and JetBrains Mono as candidates in the type evaluation of the
   design lab (G2). All four are under the SIL Open Font License.
-- Concept B of the design lab is built from these observations. It is ORCA's own reading of the
+- Concept B of the design lab is built from these observations. It is Orca's own reading of the
   style, not a copy of NotchPixel's layout or assets.
 
-## What ORCA does not do
+## What Orca does not do
 
 - No decompiling, unpacking for study or reverse engineering of the package.
 - No NotchPixel assets, icons or screenshots in the repository or the product.
@@ -62,5 +62,5 @@ Font License text beside it. The font names are the only thing taken from the pa
 ## Open point for the owner
 
 If the source of NotchPixel (or of a project called PixelDock) exists somewhere this machine cannot
-see, pointing ORCA at it would let the missing parts of the list be filled in: tokens, motion timing
+see, pointing Orca at it would let the missing parts of the list be filled in: tokens, motion timing
 and exact geometry.

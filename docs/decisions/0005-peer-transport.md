@@ -8,10 +8,10 @@
 
 ## Context
 
-The host's ORCA instance is the server of its Pod. The guest has to reach it from another home,
+The host's Orca instance is the server of its Pod. The guest has to reach it from another home,
 usually through two consumer routers, with nobody forwarding a port. The directive asks for a
 direct connection where one is possible, an encrypted relay where it is not, a visible difference
-between the two, and no ORCA service that could become the authority over a session. It also says:
+between the two, and no Orca service that could become the authority over a session. It also says:
 "Do not automatically modify router or firewall configuration without understandable consent."
 
 What the link has to carry is small: a few hundred bytes a second of session messages that must
@@ -22,7 +22,7 @@ Options looked at:
 | Option | What it would take | Why not, or why |
 | --- | --- | --- |
 | WebSocket to a central relay | A server that every message passes through | That server becomes the session's single point of failure and needs hosting approval before anything works |
-| WebRTC data channels | A signaling service, STUN and TURN servers, a large native stack | Needs ORCA-run signaling before two peers can talk at all; nothing in it finds a peer by key |
+| WebRTC data channels | A signaling service, STUN and TURN servers, a large native stack | Needs Orca-run signaling before two peers can talk at all; nothing in it finds a peer by key |
 | Plain QUIC with hand-written hole punching | Own rendezvous, own NAT probing, own relay protocol | Rebuilds what exists, with the usual years of edge cases |
 | libp2p | Its relay and hole punching protocols plus a peer routing layer | Much larger surface than two peers need; public relays are not a given |
 | iroh | One crate | Chosen, see below |
@@ -45,7 +45,7 @@ answered, path type readable from the connection at any moment.
 2. Every Pod gets a fresh random endpoint key. The key is the Pod's network identity and is never
    reused, so nothing links one Pod to the next.
 3. iroh is built with `default-features = false`. Its default feature set includes a port mapper
-   that asks the router for a forwarding rule over UPnP, NAT-PMP or PCP. ORCA does not ship that
+   that asks the router for a forwarding rule over UPnP, NAT-PMP or PCP. Orca does not ship that
    code. If it is ever wanted, it becomes a setting that is off until the user turns it on, behind
    a prompt that says what it does to the router.
 4. The relay and the lookup service are settings, with the iroh project's public ones as defaults.
@@ -55,13 +55,13 @@ answered, path type readable from the connection at any moment.
    (the selected path's remote address is private or link-local) or `unavailable`.
 6. Session messages go over one reliable stream. Timing packets go as QUIC datagrams, with a
    second stream as the fallback when a path offers no datagrams.
-7. Nothing in the engine crates depends on iroh types. `crates/transport` wraps it behind ORCA's
+7. Nothing in the engine crates depends on iroh types. `crates/transport` wraps it behind Orca's
    own link interface, and an in-memory link with scripted delay, jitter and loss implements the
    same interface for tests.
 
 ## Consequences
 
-- ORCA depends on two public services it does not control, for reaching a peer: the relays and
+- Orca depends on two public services it does not control, for reaching a peer: the relays and
   the lookup service. They carry no session state and see no plaintext, but if both are down, two
   homes cannot connect. That is recorded as a known limitation and is the reason both are
   configurable.

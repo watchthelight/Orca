@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/architecture/transport.md | author: watchthelight </wtl> -->
 # Peer transport
 
-How two ORCA instances reach each other and what the link gives the layers above it. The choice
+How two Orca instances reach each other and what the link gives the layers above it. The choice
 and its alternatives are in [decision 0005](../decisions/0005-peer-transport.md). Measurements are
 in [spikes/link](../../spikes/link/README.md).
 
@@ -20,7 +20,7 @@ in [spikes/link](../../spikes/link/README.md).
 ## Establishing a connection
 
 1. The host binds its Pod endpoint before any invitation exists, and waits until the endpoint has
-   chosen a home relay. On a cold start this took 3.1 s in the spike, so ORCA binds the endpoint
+   chosen a home relay. On a cold start this took 3.1 s in the spike, so Orca binds the endpoint
    for the next Pod while it idles on the home screen. `Create a Pod` then has an address at once.
 2. The guest binds its own endpoint with a fresh key.
 3. The guest dials the host's key. With an invitation link the relay is named in the ticket. With
@@ -80,26 +80,26 @@ in the ticket.
 | Service | Sees | Does not see |
 | --- | --- | --- |
 | Relay | Both endpoint keys of a connection, both public IP addresses, packet sizes and timing | Any message content, who the people are, what is playing |
-| Lookup service | An endpoint key and the relay it uses; the IP address of whoever publishes or asks | Direct addresses (ORCA publishes the relay only), any message content |
+| Lookup service | An endpoint key and the relay it uses; the IP address of whoever publishes or asks | Direct addresses (Orca publishes the relay only), any message content |
 
-Both are run by the iroh project and are free. ORCA uses them as defaults and lets the relay and
+Both are run by the iroh project and are free. Orca uses them as defaults and lets the relay and
 the lookup service be replaced in the settings file. A relay or a lookup server of the owner's
 would be the open-source `iroh-relay` and `iroh-dns-server`, and needs approval before it is
 deployed (issue #6).
 
-## Which servers ORCA contacts
+## Which servers Orca contacts
 
-ORCA dials only the relays on its configured list and the configured lookup service. A relay
+Orca dials only the relays on its configured list and the configured lookup service. A relay
 address that arrives from outside, in a ticket or in a lookup answer, is used only when it is on
 that list. Otherwise it is dropped, and the inspector records that it was. Host and guest run the
-same build with the same list, so nothing is lost, and an invitation cannot point ORCA at a
+same build with the same list, so nothing is lost, and an invitation cannot point Orca at a
 server of the inviter's choosing.
 
 Direct paths are different by nature. Finding one means sending UDP packets to the addresses the
 other peer reports for itself, and there is no list those could be checked against. The
 [threat model](threat-model.md) covers what that exposes.
 
-## Interface to the rest of ORCA
+## Interface to the rest of Orca
 
 `crates/transport` exposes a small interface and hides iroh behind it:
 

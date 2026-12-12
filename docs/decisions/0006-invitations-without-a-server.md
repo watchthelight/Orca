@@ -15,7 +15,7 @@ identifiers, not substitutes for strong authentication." It also forbids deployi
 infrastructure or changing DNS without approval, and no approval exists yet (issue #6).
 
 A code has to turn into the host's network address somehow. The usual answer is a small server
-that stores "code, address" pairs. ORCA has no server.
+that stores "code, address" pairs. Orca has no server.
 
 A six-character code from 31 symbols has 887,503,681 values, 29.7 bits. That is enough to make a
 lucky guess unlikely, and nowhere near enough to be a key.
@@ -33,7 +33,7 @@ lucky guess unlikely, and nowhere near enough to be a key.
 The HTTPS form is the invitation link behind a static page:
 `https://<invite host>/join#<ticket>`. The ticket sits after the `#`, which browsers do not send
 to the server, so the page's host never sees it. The page hands the ticket to the installed app
-or explains how to get ORCA. It is built so that only the host name has to be configured, and it
+or explains how to get Orca. It is built so that only the host name has to be configured, and it
 is not deployed until the owner approves a host name.
 
 ### The alphabet
@@ -91,7 +91,7 @@ code to ticket in about half a second.
 - Joining by code depends on the public lookup service being reachable. Joining by link does not:
   the ticket names the relay.
 - Custom link schemes are not clickable in most chat apps. Until the HTTPS page exists, a link is
-  pasted into ORCA's join field, which accepts every form.
+  pasted into Orca's join field, which accepts every form.
 - Guests who join by code wait for the host's click. The waiting screen shows a four-digit match
   number that both screens derive from the TLS session, for hosts who want to check that the
   request is from the person they are talking to.

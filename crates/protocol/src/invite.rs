@@ -167,7 +167,7 @@ pub enum TicketError {
     Encoding,
     /// A version this build does not know. Only the next few version numbers count as that.
     /// Any other first byte is taken for text that never was a ticket.
-    #[error("this invitation was made by a newer ORCA")]
+    #[error("this invitation was made by a newer Orca")]
     Version,
     /// Too short, or bytes left over.
     #[error("the invitation is damaged")]
@@ -278,7 +278,7 @@ pub fn random_secret() -> Result<[u8; SECRET_LEN], RandomError> {
 // Links
 // ---------------------------------------------------------------------------------------------
 
-/// What every ORCA link starts with.
+/// What every Orca link starts with.
 pub const LINK_PREFIX: &str = "orca://join/";
 /// Longest input the join field or the link handler looks at.
 pub const MAX_LINK_CHARS: usize = 300;
@@ -302,7 +302,7 @@ pub enum InviteError {
     #[error("nothing to join")]
     Empty,
     /// A link that does not follow `orca://join/<invitation>`.
-    #[error("not an ORCA invitation link")]
+    #[error("not an Orca invitation link")]
     Link,
     /// Six characters that are not a code.
     #[error(transparent)]

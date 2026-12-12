@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: crates/protocol/src/lib.rs | author: watchthelight </wtl>
 //! What host and guest say to each other.
 //!
-//! This crate is the single definition of ORCA's wire format, version 1. The prose specification
+//! This crate is the single definition of Orca's wire format, version 1. The prose specification
 //! is `docs/architecture/protocol.md` and `docs/architecture/invitations.md`. The files under
 //! `fixtures/v1/` are the reference encoding, and `tests/fixtures.rs` holds this code to them.
 //!

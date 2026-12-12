@@ -11,11 +11,11 @@ In a Pod one person may be on Spotify and the other on TIDAL. Something has to t
 recording the host is playing. The providers' developer terms restrict moving their content and data
 into another service, altering artwork, and caching
 ([provider-interfaces.md](../research/provider-interfaces.md)). The directive also says that no audio
-passes through ORCA and that remote metadata and artwork URLs are untrusted input.
+passes through Orca and that remote metadata and artwork URLs are untrusted input.
 
 ## Decision
 
-What one ORCA instance sends to the other about a track is limited to:
+What one Orca instance sends to the other about a track is limited to:
 
 - the ISRC, which is an industry identifier assigned by the rights holder and not owned by either
   provider;
@@ -36,7 +36,7 @@ never sent between peers. Audio is never touched.
 - The background environment (blur, palette) is computed locally from the local provider's artwork.
   Whether TIDAL's terms allow that processing is listed for the owner's decision.
 - A guest whose catalog lacks the recording gets an explicit unavailable state for that queue item.
-  ORCA never substitutes a different recording silently.
+  Orca never substitutes a different recording silently.
 - No image proxying, no shared artwork cache, no metadata database.
 - Peer messages carry short bounded strings only, which keeps the untrusted-input surface small.
 - The terms exposure is reduced, not removed: an ISRC read from one provider's API is still used to

@@ -1,6 +1,6 @@
 # <wtl> project: orca | file: .github/ISSUE_TEMPLATE/defect.yml | author: watchthelight </wtl>
 name: Defect
-description: Something ORCA does wrong
+description: Something Orca does wrong
 labels: [bug]
 body:
   - type: input

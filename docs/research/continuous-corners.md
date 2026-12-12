@@ -2,7 +2,7 @@
 
 # Continuous corners: definitions and how to build them in WebView2
 
-Research gate G0, 2026-12-11. ORCA uses continuous-curvature ("squircle") corners, built as one central primitive. The development machine runs WebView2 runtime version 159 (Chromium). CSS `corner-shape` shipped in Chrome 139, so it is expected in that runtime, but this is not confirmed from WebView2 documentation. The native route, `border-radius` plus `corner-shape: superellipse(K)`, is the only option where border, shadow, outline, overflow clip, backdrop-filter and hit testing all follow the shape. Fitted values for K and the radius multiplier are DERIVED and must be checked in the real runtime. Anything marked UNVERIFIED was not confirmed at the time of writing.
+Research gate G0, 2026-12-11. Orca uses continuous-curvature ("squircle") corners, built as one central primitive. The development machine runs WebView2 runtime version 159 (Chromium). CSS `corner-shape` shipped in Chrome 139, so it is expected in that runtime, but this is not confirmed from WebView2 documentation. The native route, `border-radius` plus `corner-shape: superellipse(K)`, is the only option where border, shadow, outline, overflow clip, backdrop-filter and hit testing all follow the shape. Fitted values for K and the radius multiplier are DERIVED and must be checked in the real runtime. Anything marked UNVERIFIED was not confirmed at the time of writing.
 
 ## What "continuous" means
 
@@ -250,7 +250,7 @@ Limits of the fit: the error is largest near the straight-edge tangent, where a 
 - The mismatch was not measured (UNVERIFIED).
 - Token rule (DERIVED): define `radius-inner = max(0, radius-outer - gap)`, with the same K on both. Define the base radius on the outer element and derive nested ones. Keep the gap small relative to radius, and review any nested pair at large gaps by eye.
 
-## What ORCA does
+## What Orca does
 
 Primitive: native `border-radius` plus `corner-shape: superellipse(K)`, defined once centrally. For Chromium 155+ this is the recommended route because border, shadow, outline, overflow clip, backdrop-filter and hit testing all follow the shape. A `@supports not (corner-shape: squircle)` fallback with a plain radius stays in place for safety (WebView2 is evergreen).
 

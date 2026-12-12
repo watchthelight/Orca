@@ -6,10 +6,10 @@ It stays in the repository as evidence. The product code is written separately.
 
 ## Questions
 
-1. Can two ORCA instances get an encrypted, mutually authenticated link with no server of ORCA's
+1. Can two Orca instances get an encrypted, mutually authenticated link with no server of Orca's
    own, tell a direct link from a relayed one, and carry both reliable frames and unreliable timing
    packets?
-2. Can a six-character code lead a guest to the host with no server of ORCA's own?
+2. Can a six-character code lead a guest to the host with no server of Orca's own?
 
 ## What it does
 
@@ -85,7 +85,7 @@ Stretching cost for other parameter sets (median of 5, one core):
 
 ## What this shows
 
-- The link works with no ORCA server: identity, encryption, relay fallback and the upgrade to a
+- The link works with no Orca server: identity, encryption, relay fallback and the upgrade to a
   direct path all come from the library and the public relay.
 - The path type is observable, so the interface can say direct, relayed or local network from
   real state.
@@ -93,7 +93,7 @@ Stretching cost for other parameter sets (median of 5, one core):
   lost, it is never delivered late.
 - Picking the sample with the lowest round trip gives a far better clock offset than any single
   sample: 0.45 ms against 9.3 ms over the relay.
-- A code can be resolved with no ORCA server in about half a second.
+- A code can be resolved with no Orca server in about half a second.
 
 ## What this does not show
 
