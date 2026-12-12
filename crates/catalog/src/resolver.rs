@@ -167,6 +167,20 @@ impl Resolver {
         self
     }
 
+    /// The provider whose catalog this resolver asks.
+    pub const fn provider(&self) -> ProviderKind {
+        self.provider
+    }
+
+    /// The catalog's entry for one of this provider's ids. `Ok(None)` when the catalog does not
+    /// know the id, `Err(CatalogError::NotReady)` when there is no catalog to ask.
+    pub async fn entry(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError> {
+        let Some(catalog) = self.catalog.as_ref().filter(|catalog| catalog.ready()) else {
+            return Err(CatalogError::NotReady);
+        };
+        catalog.by_id(id).await
+    }
+
     /// Finds the best entry for `wanted`.
     pub async fn resolve(&self, wanted: &Track) -> Resolution {
         self.resolve_detailed(wanted).await.resolution
