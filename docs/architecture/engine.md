@@ -27,8 +27,138 @@ what the session says. A rule about the Pod that is found in `orca-engine` is in
   (`orca_protocol::HostMicros`). The session crates take it as a number. Only `orca-engine` reads a
   clock.
 - The guest turns its own monotonic clock into host time with the offset from `orca-sync`.
-- Tests of everything above the transport run on `tokio::time` with the clock paused, so a test
-  that covers ten minutes of a Pod takes milliseconds.
+- `orca-session` is told the time with every call and never waits, so its tests need no runtime:
+  they move a number forward. Tests of the tasks in `orca-engine` run on `tokio::time` with the
+  clock paused. Either way a test that covers ten minutes of a Pod takes milliseconds.
+
+## Session contract
+
+One object per role. Each holds the session state machine and the follower for that side's own
+player, and passes what one of them decides to the other before it returns. The engine calls a
+method when something happened and carries out the effects it gets back, in the order given.
+
+```rust
+pub enum HostEffect  { Session(HostOutput),  Player(Order) }
+pub enum GuestEffect { Session(GuestOutput), Player(Order) }
+
+pub enum HostOutput {
+    Send(HostMessage),        // to the guest
+    Close(u32),               // the guest's connection, after what was sent before it
+    SeatFree,                 // PodListener::release_seat
+    Refuse(RefuseReason),     // the join that was waiting for the host's answer
+    Over(EndReason),          // the Pod is over, nothing more will come
+}
+pub enum GuestOutput {
+    Send(GuestMessage),
+    Datagram([u8; PING_LEN]), // a clock ping
+    Close(u32),
+    Redial,                   // connect again, then call `connected`
+    Answered { op, outcome, reason },    // an intent got its answer: for the interface
+    Over(Finish),
+}
+
+pub enum Order {
+    Do { id: u64, command: Command },    // Load { item, start_ms }, Play, Pause, Seek { position_ms }
+    Abandon { id: u64 },                 // took too long and counts as failed: stop waiting
+}
+pub enum Answer {
+    Loaded { took_ms, position_ms, duration_ms, preview, track },
+    LoadFailed(LoadFailure),
+    Ok,
+    Failed,
+}
+pub struct Observed {
+    pub state: PlayerState,
+    pub track: Option<u64>,              // equal for two reports exactly when they show one track
+    pub position: Option<(u32, u64)>,    // milliseconds, and when on this side's clock
+}
+```
+
+There is never more than one `Order::Do` under way. The engine runs it against the `Player`,
+answers with `done(now, id, answer)`, and gets the next one from that call. A load has 30 seconds
+and any other command 6 before `Abandon` comes, so the adapter's own time limits have to be
+shorter. `Observed.track` and `Answer::Loaded.track` are a fingerprint the engine makes from what
+the player reports about the track (title, artists, length). The session never sees a title.
+
+The host's time is the Pod's time. The guest's methods take the guest's own monotonic clock, and
+`GuestSide` converts with the clock estimate it keeps.
+
+```rust
+impl HostSide {
+    pub fn new(config: HostConfig, tuning: Tuning, now: HostMicros) -> Self;
+
+    // Somebody wants in. `Door` says what to do with that connection.
+    pub fn knock(&mut self, now, key: Key, hello: &Hello) -> (Door, Vec<HostEffect>);
+    pub fn proof(&mut self, now, key: Key, hello: &Hello, proven: Proven) -> (Door, Vec<HostEffect>);
+    pub fn answer(&mut self, now, admit: bool) -> (Option<Door>, Vec<HostEffect>);
+    pub fn knock_gone(&mut self);
+
+    // The guest's link. Messages arrive decoded and validated.
+    pub fn receive(&mut self, now, message: GuestMessage) -> Vec<HostEffect>;
+    pub fn link_lost(&mut self, now) -> Vec<HostEffect>;
+    pub fn violation(&mut self, now) -> Vec<HostEffect>;
+
+    // What the host does in Orca.
+    pub fn act(&mut self, now, action: Action) -> (Result<Outcome, RejectReason>, Vec<HostEffect>);
+    pub fn set_permissions(&mut self, now, permissions: Permissions) -> Vec<HostEffect>;
+    pub fn set_confirm_everyone(&mut self, on: bool);
+    pub fn remove_guest(&mut self, now) -> Vec<HostEffect>;
+    pub fn end(&mut self, now, reason: EndReason) -> Vec<HostEffect>;
+
+    // The host's own player.
+    pub fn saw(&mut self, now, observed: Observed) -> Vec<HostEffect>;
+    pub fn done(&mut self, now, id: u64, answer: Answer) -> Vec<HostEffect>;
+    pub fn set_playable(&mut self, now, item: ItemId, playable: Playable) -> Vec<HostEffect>;
+    pub fn set_following(&mut self, now, following: bool) -> Vec<HostEffect>;
+    pub fn resync(&mut self, now) -> Vec<HostEffect>;
+    pub fn set_tuning(&mut self, tuning: Tuning);
+    pub fn set_start_delay_guess(&mut self, ms: i32);
+
+    // Time.
+    pub fn deadline(&self) -> Option<HostMicros>;
+    pub fn tick(&mut self, now) -> Vec<HostEffect>;
+
+    // For the interface.
+    pub fn session(&self) -> &HostSession;       // queue, timeline, participants, permissions
+    pub fn status(&self, now) -> FollowStatus;   // lock state, error, corrections, learned times
+    pub fn playable(&self, item: ItemId) -> Playable;
+}
+
+pub enum Door {
+    Refuse(RefuseReason),     // send `refused` on that connection and close it with code 2
+    Open,                     // the connection is the guest's: PodListener::admitted(key)
+    Proof,                    // Incoming::check_admission, then `proof`
+    Ask { wait_ms: u32 },     // send `pending`, ask the host, then `answer`
+}
+
+impl GuestSide {
+    pub fn new(config: GuestConfig, tuning: Tuning) -> Self;
+
+    // The link to the host.
+    pub fn connected(&mut self, now, proof: Option<Proof>) -> Vec<GuestEffect>;
+    pub fn link_lost(&mut self, now) -> Vec<GuestEffect>;
+    pub fn receive(&mut self, now, message: HostMessage) -> Vec<GuestEffect>;
+    pub fn datagram(&mut self, now, bytes: &[u8]) -> Vec<GuestEffect>;
+
+    // What the guest does in Orca.
+    pub fn intend(&mut self, now, op: OpId, action: Action) -> Vec<GuestEffect>;
+    pub fn leave(&mut self, now) -> Vec<GuestEffect>;
+    pub fn refetch(&mut self, now) -> Vec<GuestEffect>;
+    pub fn reset_clock(&mut self, now) -> Vec<GuestEffect>;
+    pub fn set_clock_config(&mut self, config: ClockConfig);
+
+    // The guest's own player, time and the interface: as on the host.
+}
+```
+
+When a guest is let in, the effects that come with `Door::Open` hold the participant event,
+`welcome` and the snapshot in the order they have to be sent. The engine sleeps until
+`deadline()`, calls `tick(now)`, and asks for the deadline again after every call, because any
+call can move it.
+
+The engine answers the guest's clock pings itself with `Ping::answer(received, sent)`: the host
+time the datagram arrived and the host time the answer leaves. Nothing the session knows goes
+into that answer, so `HostSide` has no method for it.
 
 ## Transport contract
 
