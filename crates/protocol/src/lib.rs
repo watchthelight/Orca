@@ -33,6 +33,8 @@ pub use validate::{Invalid, Validate};
 pub const ALPN_POD: &[u8] = b"orca/pod/1";
 /// ALPN of the doorbell endpoint that answers under a code-derived key.
 pub const ALPN_DOORBELL: &[u8] = b"orca/doorbell/1";
+/// The major protocol version: the number at the end of the two ALPNs.
+pub const MAJOR: u8 = 1;
 /// Highest minor version this build speaks within major version 1.
 pub const MINOR: u16 = 0;
 
