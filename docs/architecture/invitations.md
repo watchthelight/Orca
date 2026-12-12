@@ -55,7 +55,8 @@ The longest ticket is 170 bytes, which is 227 characters. A parser refuses:
 
 A ticket names the relay the host was last reachable through, as a hint. Orca only ever dials
 relays from its own configured list ([transport.md](transport.md)). A relay in a ticket that is
-not on that list is ignored, the host is looked up by its key instead, and the inspector says so.
+not on that list is ignored and the host is looked up by its key instead. The transport crate
+reports that to its caller. The app does not show it anywhere yet.
 An invitation therefore cannot make Orca connect to a server of the inviter's choosing.
 
 ## Link grammar
@@ -221,7 +222,7 @@ for the owner's approval of a host name.
 
 | Item | Status |
 | --- | --- |
-| Code to doorbell to ticket to admitted link, one machine | Passed live: over iroh on loopback (`cargo test -p orca-transport --test iroh_loopback`), once over the public relay and lookup (`live_relay`, run by hand), and between two app windows (docs/evidence/e2e) |
+| Code to doorbell to ticket to admitted link, one machine | Passed live: over iroh on loopback (`cargo test -p orca-transport --test iroh_loopback`), once over the public relay and lookup (`crates/transport/tests/live_relay.rs`, run by hand), and between two app windows (docs/evidence/e2e) |
 | Invitation link to admitted link without a question, one machine | Passed live: the same loopback tests, and step 19 of the end-to-end runs |
 | Code, ticket and link parsing; key derivation, proofs and match number | Passed simulation (`cargo test -p orca-protocol`, vectors cross-checked in Python) |
 | Expiry, a newer code replacing an older one, burn after three wrong proofs, revocation after five failed admissions, the connection limits | Passed live over iroh on loopback (same test file); the rules alone Passed simulation (`crates/transport/src/invites.rs`) |

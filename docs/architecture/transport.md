@@ -19,9 +19,13 @@ in [spikes/link](../../spikes/link/README.md).
 
 ## Establishing a connection
 
-1. The host binds its Pod endpoint before any invitation exists, and waits until the endpoint has
-   chosen a home relay. On a cold start this took 3.1 s in the spike, so Orca binds the endpoint
-   for the next Pod while it idles on the home screen. `Create a Pod` then has an address at once.
+1. The host binds its Pod endpoint when the listener presses `Create a Pod`, before any
+   invitation exists, and waits up to 4 s until the endpoint has chosen a home relay. On a cold
+   start that took 3.1 s in the spike. Nothing is bound earlier: at the home screen the program
+   holds no socket at all, and the endpoint is closed again when the Pod ends (measured,
+   [docs/evidence/network](../evidence/network/README.md)). From the press to the code on the
+   screen took 6.7 to 7.3 s in the end-to-end runs (step 2 in
+   [docs/evidence/e2e](../evidence/e2e/README.md)), which includes the doorbell coming online.
 2. The guest binds its own endpoint with a fresh key.
 3. The guest dials the host's key. With an invitation link the relay is named in the ticket. With
    only a key, the lookup service supplies it.
@@ -86,7 +90,7 @@ Both are run by the iroh project and are free. The transport crate can be given 
 relays in their place (`Relays::List` in `crates/transport/src/config.rs`). The app has no
 setting for that yet and always uses the public ones, and the lookup service cannot be replaced
 at all so far. A relay or a lookup server of the owner's would be the open-source `iroh-relay`
-and `iroh-dns-server`, and needs approval before it is deployed (issue #6).
+and `iroh-dns-server`, and needs approval before it is deployed (issue #22).
 
 ## Which servers Orca contacts
 
@@ -95,6 +99,13 @@ address that arrives from outside, in a ticket or in a lookup answer, is used on
 that list. Otherwise it is dropped, and the transport crate tells its caller so. The app does not
 show that anywhere yet. Host and guest run the same build with the same list, so nothing is
 lost, and an invitation cannot point Orca at a server of the inviter's choosing.
+
+The transport library would also send one thing in clear text, and Orca turns that off. To find
+out whether the login page of a hotel or a cafe sits in the way, the library asks a relay over
+plain http. Before the change the socket probe saw both copies of a Pod try port 80 of three
+relays. Orca's endpoints are now built without that check (`report_config` in
+`crates/transport/src/net.rs`), and the record of a whole Pod shows port 443 and UDP only
+([docs/evidence/network](../evidence/network/README.md)).
 
 Direct paths are different by nature. Finding one means sending UDP packets to the addresses the
 other peer reports for itself, and there is no list those could be checked against. The

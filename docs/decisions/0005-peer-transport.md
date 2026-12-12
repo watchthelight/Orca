@@ -78,3 +78,14 @@ answered, path type readable from the connection at any moment.
   --prefix none --edges normal,build`, unique lines), and the lock file holds 366 for all
   platforms. The lock file pins every one of them. A `cargo deny` job that checks their licenses
   and advisories is part of the CI work of this gate, and until it runs that check is Not tested.
+
+## Later notes
+
+- 2026-12-12: the endpoint is not bound ahead of time after all. The app binds it when the
+  listener presses Create or Join and holds no socket at the home screen, which was measured
+  ([docs/evidence/network](../evidence/network/README.md)). From the press to the code on the
+  screen took 6.7 to 7.3 s in the end-to-end runs.
+- 2026-12-12: of the two services only the relays can be replaced in the transport crate, and
+  the app has no setting for either. Whether to keep relying on the iroh project's servers is
+  issue #22.
+- 2026-12-12: the `cargo deny` job does not exist yet. It is issue #23.
