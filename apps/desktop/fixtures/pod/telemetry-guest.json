@@ -1,0 +1,80 @@
+{
+  "now_ms": 105000,
+  "expected_ms": 100405,
+  "role": "guest",
+  "protocol_major": 1,
+  "protocol_minor": 0,
+  "path": {
+    "kind": "direct",
+    "rtt_us": 38000
+  },
+  "clock": {
+    "offset_us": 0,
+    "uncertainty_us": 19020,
+    "rtt_us": 38000,
+    "drift_ppb": 0,
+    "age_us": 204000,
+    "stale": false
+  },
+  "pings": {
+    "sent": 111,
+    "accepted": 111,
+    "lost": 0,
+    "rejected": 0,
+    "resets": 0,
+    "rtt_min_us": 38000,
+    "rtt_median_us": 38000,
+    "rtt_max_us": 38000,
+    "rtt_last_us": 38000,
+    "jitter_us": 0
+  },
+  "mine": {
+    "follow": "following",
+    "player": "playing",
+    "generation": 1,
+    "position_ms": 99899,
+    "position_age_ms": 500,
+    "error_ms": -6,
+    "lock": "locked",
+    "corrections": 0,
+    "last_correction_ago_ms": null,
+    "limited": false,
+    "play_latency_ms": 312,
+    "seek_lead_ms": 30,
+    "load_ms": 900
+  },
+  "theirs": {
+    "seq": 18,
+    "generation": 1,
+    "follow": "following",
+    "player": "playing",
+    "position_ms": 98890,
+    "position_at": 103500000,
+    "error_ms": -15,
+    "lock": "locked",
+    "corrections": 0,
+    "offset_us": null,
+    "uncertainty_us": null,
+    "rtt_us": null,
+    "drift_ppb": null
+  },
+  "tuning": {
+    "clock_interval_ms": 1000,
+    "clock_window": 16,
+    "observe_interval_ms": 500,
+    "deadband_ms": 40,
+    "threshold_ms": 120,
+    "cooldown_ms": 8000,
+    "start_lead_ms": 600,
+    "corrections_per_minute": 4,
+    "offset_ms": 0
+  },
+  "unknown_messages": 0,
+  "refetches": 0,
+  "history": [
+    {
+      "at_ms": 0,
+      "what": "link_up"
+    }
+  ]
+}

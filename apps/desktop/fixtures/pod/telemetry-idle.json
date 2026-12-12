@@ -1,0 +1,62 @@
+{
+  "now_ms": 3000,
+  "expected_ms": 0,
+  "role": "host",
+  "protocol_major": 1,
+  "protocol_minor": 0,
+  "path": {
+    "kind": "direct",
+    "rtt_us": 38000
+  },
+  "clock": null,
+  "pings": null,
+  "mine": {
+    "follow": "following",
+    "player": "idle",
+    "generation": 0,
+    "position_ms": null,
+    "position_age_ms": null,
+    "error_ms": null,
+    "lock": "idle",
+    "corrections": 0,
+    "last_correction_ago_ms": null,
+    "limited": false,
+    "play_latency_ms": 80,
+    "seek_lead_ms": 30,
+    "load_ms": null
+  },
+  "theirs": {
+    "seq": 1,
+    "generation": 0,
+    "follow": "following",
+    "player": "idle",
+    "position_ms": null,
+    "position_at": null,
+    "error_ms": null,
+    "lock": "idle",
+    "corrections": 0,
+    "offset_us": 0,
+    "uncertainty_us": 19026,
+    "rtt_us": 38000,
+    "drift_ppb": null
+  },
+  "tuning": {
+    "clock_interval_ms": 1000,
+    "clock_window": 16,
+    "observe_interval_ms": 500,
+    "deadband_ms": 40,
+    "threshold_ms": 120,
+    "cooldown_ms": 8000,
+    "start_lead_ms": 600,
+    "corrections_per_minute": 4,
+    "offset_ms": 0
+  },
+  "unknown_messages": 0,
+  "refetches": 0,
+  "history": [
+    {
+      "at_ms": 38,
+      "what": "link_up"
+    }
+  ]
+}

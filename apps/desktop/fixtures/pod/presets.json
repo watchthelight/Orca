@@ -1,0 +1,82 @@
+{
+  "balanced": {
+    "clock_interval_ms": 1000,
+    "clock_window": 16,
+    "cooldown_ms": 8000,
+    "corrections_per_minute": 4,
+    "deadband_ms": 40,
+    "observe_interval_ms": 500,
+    "offset_ms": 0,
+    "start_lead_ms": 600,
+    "threshold_ms": 120
+  },
+  "limits": {
+    "clock_interval_ms": {
+      "least": 250,
+      "most": 5000,
+      "step": 250
+    },
+    "clock_window": {
+      "least": 4,
+      "most": 64,
+      "step": 1
+    },
+    "cooldown_ms": {
+      "least": 1000,
+      "most": 60000,
+      "step": 500
+    },
+    "corrections_per_minute": {
+      "least": 1,
+      "most": 20,
+      "step": 1
+    },
+    "deadband_ms": {
+      "least": 10,
+      "most": 200,
+      "step": 5
+    },
+    "observe_interval_ms": {
+      "least": 100,
+      "most": 2000,
+      "step": 50
+    },
+    "offset_ms": {
+      "least": -1000,
+      "most": 1000,
+      "step": 5
+    },
+    "start_lead_ms": {
+      "least": 200,
+      "most": 3000,
+      "step": 50
+    },
+    "threshold_ms": {
+      "least": 40,
+      "most": 1000,
+      "step": 10
+    }
+  },
+  "precision": {
+    "clock_interval_ms": 1000,
+    "clock_window": 16,
+    "cooldown_ms": 4000,
+    "corrections_per_minute": 8,
+    "deadband_ms": 25,
+    "observe_interval_ms": 250,
+    "offset_ms": 0,
+    "start_lead_ms": 800,
+    "threshold_ms": 70
+  },
+  "smooth": {
+    "clock_interval_ms": 1000,
+    "clock_window": 16,
+    "cooldown_ms": 15000,
+    "corrections_per_minute": 2,
+    "deadband_ms": 80,
+    "observe_interval_ms": 1000,
+    "offset_ms": 0,
+    "start_lead_ms": 600,
+    "threshold_ms": 250
+  }
+}

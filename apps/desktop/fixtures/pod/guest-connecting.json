@@ -1,0 +1,52 @@
+{
+  "now_ms": 0,
+  "position_ms": 0,
+  "role": "guest",
+  "stage": "connecting",
+  "over": null,
+  "pod": null,
+  "host": null,
+  "guest": null,
+  "invitation": null,
+  "asking": null,
+  "match_number": null,
+  "away_until_ms": null,
+  "permissions": {
+    "queue": true,
+    "playback": true
+  },
+  "confirm_everyone": false,
+  "queue": {
+    "rev": 0,
+    "repeat": "off",
+    "history": [],
+    "current": null,
+    "upcoming": [],
+    "upcoming_ms": 0
+  },
+  "playback": {
+    "timeline": {
+      "generation": 0,
+      "item": null,
+      "state": "idle",
+      "position_ms": 0,
+      "at": 0
+    },
+    "duration_ms": 0,
+    "readiness": {
+      "host": "waiting",
+      "guest": "waiting"
+    },
+    "failure": null
+  },
+  "player": {
+    "provider": "simulated",
+    "state": "absent",
+    "caps": [],
+    "follow": "following",
+    "preview": false,
+    "parked": false,
+    "volume": null,
+    "showing": null
+  }
+}

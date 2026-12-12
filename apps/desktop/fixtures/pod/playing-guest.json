@@ -1,0 +1,286 @@
+{
+  "now_ms": 105000,
+  "position_ms": 100405,
+  "role": "guest",
+  "stage": "open",
+  "over": null,
+  "pod": "986db976-02c1-4a06-ba01-03aa52160e20",
+  "host": {
+    "id": 0,
+    "name": "Bash",
+    "avatar": {
+      "hue": 96
+    },
+    "provider": "simulated",
+    "caps": [
+      "observe_track",
+      "position",
+      "play",
+      "pause",
+      "seek",
+      "load_track"
+    ],
+    "presence": "here"
+  },
+  "guest": {
+    "id": 1,
+    "name": "Friend",
+    "avatar": {
+      "hue": 214
+    },
+    "provider": "simulated",
+    "caps": [
+      "observe_track",
+      "position",
+      "play",
+      "pause",
+      "seek",
+      "load_track"
+    ],
+    "presence": "here"
+  },
+  "invitation": null,
+  "asking": null,
+  "match_number": null,
+  "away_until_ms": null,
+  "permissions": {
+    "queue": true,
+    "playback": true
+  },
+  "confirm_everyone": false,
+  "queue": {
+    "rev": 3,
+    "repeat": "off",
+    "history": [],
+    "current": {
+      "id": "5265078f-ffa3-4f43-b24f-3ae0da613bb0",
+      "added_by": 0,
+      "track": {
+        "isrc": null,
+        "title": "A distant horizon",
+        "artists": [
+          "Northern Lights"
+        ],
+        "album": null,
+        "version": null,
+        "duration_ms": 258000,
+        "explicit": null,
+        "year": null,
+        "refs": [
+          {
+            "provider": "simulated",
+            "id": "sim-1"
+          }
+        ]
+      },
+      "availability": {
+        "host": {
+          "state": "matched",
+          "confidence": 100
+        },
+        "guest": {
+          "state": "matched",
+          "confidence": 100
+        }
+      },
+      "mine": {
+        "lookup": "ready",
+        "by_hand": false,
+        "other": null,
+        "artwork": null
+      }
+    },
+    "upcoming": [
+      {
+        "id": "5200dd94-9da3-4c1b-b059-e577b0dcd54f",
+        "added_by": 1,
+        "track": {
+          "isrc": null,
+          "title": "Blue hour",
+          "artists": [
+            "Stillwater"
+          ],
+          "album": null,
+          "version": null,
+          "duration_ms": 222000,
+          "explicit": null,
+          "year": null,
+          "refs": [
+            {
+              "provider": "simulated",
+              "id": "sim-2"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "matched",
+            "confidence": 100
+          },
+          "guest": {
+            "state": "matched",
+            "confidence": 100
+          }
+        },
+        "mine": {
+          "lookup": "ready",
+          "by_hand": false,
+          "other": null,
+          "artwork": null
+        }
+      },
+      {
+        "id": "7b2aaedf-9ba5-4118-91e9-4ce9aecf5407",
+        "added_by": 1,
+        "track": {
+          "isrc": null,
+          "title": "Weightless",
+          "artists": [
+            "Halcyon"
+          ],
+          "album": null,
+          "version": null,
+          "duration_ms": 246000,
+          "explicit": null,
+          "year": null,
+          "refs": [
+            {
+              "provider": "simulated",
+              "id": "sim-3"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "matched",
+            "confidence": 100
+          },
+          "guest": {
+            "state": "matched",
+            "confidence": 100
+          }
+        },
+        "mine": {
+          "lookup": "ready",
+          "by_hand": false,
+          "other": null,
+          "artwork": null
+        }
+      },
+      {
+        "id": "033341ed-eeb1-4a6b-8a6b-94cf589f7cec",
+        "added_by": 1,
+        "track": {
+          "isrc": null,
+          "title": "Night drive",
+          "artists": [
+            "Afterglow"
+          ],
+          "album": null,
+          "version": null,
+          "duration_ms": 318000,
+          "explicit": null,
+          "year": null,
+          "refs": [
+            {
+              "provider": "simulated",
+              "id": "sim-4"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "matched",
+            "confidence": 100
+          },
+          "guest": {
+            "state": "matched",
+            "confidence": 100
+          }
+        },
+        "mine": {
+          "lookup": "ready",
+          "by_hand": false,
+          "other": null,
+          "artwork": null
+        }
+      },
+      {
+        "id": "bb9819db-8e77-49fc-b7c4-c11d62deb1e9",
+        "added_by": 0,
+        "track": {
+          "isrc": null,
+          "title": "Harbour lights",
+          "artists": [
+            "Afterglow"
+          ],
+          "album": null,
+          "version": null,
+          "duration_ms": 201000,
+          "explicit": null,
+          "year": null,
+          "refs": [
+            {
+              "provider": "tidal",
+              "id": "1"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "unavailable",
+            "confidence": null
+          },
+          "guest": {
+            "state": "unavailable",
+            "confidence": null
+          }
+        },
+        "mine": {
+          "lookup": "unavailable",
+          "by_hand": false,
+          "other": null,
+          "artwork": null
+        }
+      }
+    ],
+    "upcoming_ms": 987000
+  },
+  "playback": {
+    "timeline": {
+      "generation": 1,
+      "item": "5265078f-ffa3-4f43-b24f-3ae0da613bb0",
+      "state": "playing",
+      "position_ms": 0,
+      "at": 4595000
+    },
+    "duration_ms": 258000,
+    "readiness": {
+      "host": "ready",
+      "guest": "ready"
+    },
+    "failure": null
+  },
+  "player": {
+    "provider": "simulated",
+    "state": "playing",
+    "caps": [
+      "observe_track",
+      "position",
+      "play",
+      "pause",
+      "seek",
+      "load_track"
+    ],
+    "follow": "following",
+    "preview": false,
+    "parked": false,
+    "volume": 1.0,
+    "showing": {
+      "title": "A distant horizon",
+      "artists": [
+        "Northern Lights"
+      ]
+    }
+  }
+}
