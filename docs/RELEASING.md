@@ -53,14 +53,41 @@ how it was packaged: `NSS` inside this installer, `UNK` in the plain file. Tauri
 that mark, and Orca has no updater. The `verify` job puts `NSS` into a copy of the portable
 program and requires the result to have the SHA-256 of the installed one.
 
-## Not signed
+## Signing
 
-The programs carry no Authenticode signature, because no certificate exists (#7). Windows
-SmartScreen warns when one of them is started for the first time. The release notes say so at the
-top, and the workflow fails if the signature status is ever anything but `NotSigned`, so that a
-change in that state cannot go by unseen.
+The workflow signs when the repository variable `ORCA_SIGNING_CLIENT_ID` is set, and builds
+unsigned programs when it is not. No signed build has been made yet (#7).
 
-Without a signature, a download is checked in two ways:
+A signed build carries an Authenticode signature with a timestamp on the installer, on the
+uninstaller, on the installed program and on the portable program. Azure Artifact Signing makes
+the signatures, with the certificate profile `orca-public-trust` of the account
+`orca-app-signing`. Microsoft checked the owner's identity for that profile, so the certificate
+names him as the publisher and Windows shows that name. Microsoft issues certificates that last
+three days, and the timestamp keeps a signature valid after that.
+
+The `build` job signs in to Azure with no stored secret. GitHub issues the job a token that says
+which repository and which environment it runs in. Azure takes that token for one identity,
+`orca-github-signing`, and only from the `signing` environment of this repository. The identity
+has one role, the one that signs with the account's certificate profiles. Two repository
+variables name it, `ORCA_SIGNING_CLIENT_ID` and `ORCA_SIGNING_TENANT_ID`, and both are public
+values. Set them under Settings, Secrets and variables, Actions, Variables, or with
+`gh variable set`. Deleting `ORCA_SIGNING_CLIENT_ID` switches signing off again.
+
+What this costs: the job that runs the build's own code is the job that may ask for signatures.
+A separate job would not change that, because the program is signed before the installer is
+packed around it. Whoever can start a workflow of this repository in the `signing` environment
+can have a file signed. GitHub makes the environment at its first run, without rules, and its
+settings can limit it to chosen branches and tags.
+
+An unsigned build carries no signature, and Windows SmartScreen warns when one of its programs
+is started for the first time. The draft of a release says which of the two a build is. The
+`verify` job fails when a file is not in the state the build was made in, when a signature has
+no timestamp, or when two files of one build have different signers.
+
+Not tried: the signed path as a whole, and whether Smart App Control on another PC lets a signed
+build run.
+
+Signed or not, a download is checked in two ways:
 
 ```sh
 sha256sum --check Orca-v0.1.0-SHA256SUMS.txt
@@ -74,12 +101,13 @@ workflow of this repository built it.
 
 | Job | Machine | What it does |
 | --- | --- | --- |
-| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, and writes the sums. |
-| `verify` | a second Windows machine that built nothing | Checks the sums, the signature status and the version written into both programs. Installs with `/S` and checks that the installed program is the portable one apart from the package mark, that the list entry and the link scheme are the account's own and that nothing went into the machine-wide lists. Starts the installed program and checks after 25 s that it still runs, has a window named Orca and listens on no TCP port. Starts it a second time with a link, once directly and once through Windows, and checks that the second start ends by itself and one copy is left. Takes a picture of the screen. Uninstalls with `/S` and waits until the program folder, the list entry and the link scheme are gone. |
-| `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` with the sums under it. A version below 1.0 is marked as a prerelease. |
+| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, signs them when signing is switched on, and writes the sums. |
+| `verify` | a second Windows machine that built nothing | Checks the sums, the signature status and the version written into both programs. Installs with `/S` and checks the signature status of the installed program and the uninstaller, that the installed program is the portable one apart from the package mark and what signing adds, that the list entry and the link scheme are the account's own and that nothing went into the machine-wide lists. Starts the installed program and checks after 25 s that it still runs, has a window named Orca and listens on no TCP port. Starts it a second time with a link, once directly and once through Windows, and checks that the second start ends by itself and one copy is left. Takes a picture of the screen. Uninstalls with `/S` and waits until the program folder, the list entry and the link scheme are gone. |
+| `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` with a line on signing and the sums under it. Fails when the notes say "the files are not signed" and the build is signed. A version below 1.0 is marked as a prerelease. |
 
 Only `draft` may write to the repository, and it runs nothing but GitHub's own actions and the
-`gh` command. No job is given a secret.
+`gh` command. No job is given a secret. With signing switched on, `build` also runs Microsoft's
+`azure/login` action and may ask Azure for signatures (see "Signing").
 
 What it does not try: a Pod, a music player, a start on a machine without the WebView2 runtime,
 Windows 10, and an install over an older version. It cannot read the window of a release build.
@@ -101,6 +129,10 @@ taken by hand before a release.
 | crates | crates.io | `Cargo.lock`, which holds a hash for each |
 | cargo-about, for the notices | its project's releases on github.com | a SHA-256 in the workflow |
 | NSIS and Tauri's plug-in for it | github.com, by the Tauri bundler | hashes that are compiled into the bundler |
+| Microsoft's client for Azure Artifact Signing, only when signing is switched on | nuget.org | a SHA-256 in the workflow |
+
+`signtool.exe` is not fetched. It comes with the Windows SDK on GitHub's machine. The license of
+Microsoft's client says that using it accepts Microsoft's terms for it.
 
 `.github/workflows/audit.yml` checks the crates and the npm packages against the advisory
 databases on every push and every Monday. `deny.toml` holds its rules for the crates.
@@ -116,7 +148,8 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
 1. Set the version in `Cargo.toml` (under `[workspace.package]`), in `apps/desktop/package.json`
    and in `apps/desktop/src/lab/fixtures.ts`. A build brings `Cargo.lock` along.
 2. Write `docs/releases/v<version>.md`: added, fixed, known limitations, provider compatibility,
-   protocol changes, synchronization. The first lines say that the build is unsigned. Move the
+   protocol changes, synchronization. For an unsigned build the first lines say "the files are not
+   signed". For a signed one they do not, or the draft job stops. Move the
    entries under "Unreleased" in CHANGELOG.md to the version.
 3. Take the network records again (docs/evidence/network/README.md).
 4. Run a trial: `gh workflow run release.yml`, or "Run workflow" on the Actions page with the tag

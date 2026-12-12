@@ -11,13 +11,19 @@
 #                           started from. The way out when a tag's own run failed over this file.
 #
 #   build    the program, the installer and the license notices, from the lock files, without a
-#            cache; SHA-256 sums
+#            cache; signatures when signing is switched on; SHA-256 sums
 #   verify   on a machine that built nothing: sums, signature status, a silent install, a start,
 #            a silent uninstall
 #   draft    tags only: a provenance attestation for each file, then the release draft
 #
-# Only the draft job can write, and it runs nothing but GitHub's own actions and the gh command.
-# The builds are not signed, and the draft says so.
+# Only the draft job can write to the repository, and it runs nothing but GitHub's own actions
+# and the gh command.
+#
+# Signing is switched on by the repository variable ORCA_SIGNING_CLIENT_ID (docs/RELEASING.md).
+# The build job then signs in to Azure as the identity that variable names, with a token GitHub
+# issues to a job in the "signing" environment of this repository and with no stored secret, and
+# Azure Artifact Signing signs the programs. Without the variable nothing is signed. The verify
+# job holds a build to the state it was built in, and the draft says which one that is.
 name: release
 
 on:
@@ -47,21 +53,46 @@ env:
   NODE_VERSION: "24.24.0"
   ABOUT_VERSION: "0.9.3"
   ABOUT_SHA256: "9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02"
+  # Azure Artifact Signing: the endpoint of the account's region, the account and its certificate
+  # profile. None of them is a secret. The client is Microsoft's package on nuget.org.
+  SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/"
+  SIGNING_ACCOUNT: "orca-app-signing"
+  SIGNING_PROFILE: "orca-public-trust"
+  SIGNING_CLIENT_VERSION: "1.0.151"
+  SIGNING_CLIENT_SHA256: "35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a"
 
 jobs:
   build:
     runs-on: windows-2025
     timeout-minutes: 90
+    # Azure takes GitHub's token only from a job in this environment. A build that signs nothing
+    # is in no environment.
+    environment: ${{ vars.ORCA_SIGNING_CLIENT_ID != '' && 'signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       files: ${{ steps.pack.outputs.files }}
+      signed: ${{ steps.plan.outputs.signed }}
     steps:
-      - name: what is built, and whether a release follows
+      - name: what is built, whether it is signed, and whether a release follows
         id: plan
         env:
           ASKED_TAG: ${{ inputs.tag }}
+          SIGNING_CLIENT: ${{ vars.ORCA_SIGNING_CLIENT_ID }}
+          SIGNING_TENANT: ${{ vars.ORCA_SIGNING_TENANT_ID }}
         run: |
+          if [ -n "$SIGNING_CLIENT" ] && [ -z "$SIGNING_TENANT" ]; then
+            echo "ORCA_SIGNING_CLIENT_ID is set and ORCA_SIGNING_TENANT_ID is not" >&2
+            exit 1
+          fi
+          if [ -n "$SIGNING_CLIENT" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ -n "$ASKED_TAG" ]; then
             tag="$ASKED_TAG"
           elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
@@ -141,13 +172,125 @@ jobs:
       - name: license notices
         run: node scripts/notices/build.mjs
 
+      # The three steps below run only when signing is switched on. signtool is on the machine,
+      # with the Windows SDK. Microsoft's client for Azure Artifact Signing comes from nuget.org
+      # and is held to a hash. Its license says that using it accepts Microsoft's terms for it.
+      - name: signing client, checked against its hash
+        if: steps.plan.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'signing'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $package = Join-Path $dir 'client.nupkg'
+          $name = 'microsoft.artifactsigning.client'
+          $from = "https://api.nuget.org/v3-flatcontainer/$name/$env:SIGNING_CLIENT_VERSION/$name.$env:SIGNING_CLIENT_VERSION.nupkg"
+          curl.exe --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output $package $from
+          if ($LASTEXITCODE -ne 0) { throw "the download ended with code $LASTEXITCODE" }
+          $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:SIGNING_CLIENT_SHA256) { throw "the signing client has the SHA-256 $hash" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($package, (Join-Path $dir 'client'))
+          $dlib = Join-Path $dir 'client\bin\x64\Azure.CodeSigning.Dlib.dll'
+          if (-not (Test-Path -LiteralPath $dlib)) { throw 'the signing client holds no x64 library' }
+
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.*\x64\signtool.exe' |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $signtool) { throw 'no signtool.exe in the Windows SDK of this machine' }
+          "signtool: $($signtool.FullName)"
+          # The client is a .NET library, and its own files name the runtime it needs.
+          $runtime = Get-Content -Raw -LiteralPath (Join-Path $dir 'client\bin\x64\Azure.CodeSigning.Dlib.runtimeconfig.json') | ConvertFrom-Json
+          "the client asks for $($runtime.runtimeOptions.framework.name) $($runtime.runtimeOptions.framework.version). On this machine:"
+          dotnet --list-runtimes | Select-String -SimpleMatch 'Microsoft.NETCore.App' | ForEach-Object { "  $_" }
+
+          # Of the ways the client could sign in, only the Azure command line's is left on.
+          $metadata = Join-Path $dir 'metadata.json'
+          [ordered]@{
+            Endpoint = $env:SIGNING_ENDPOINT
+            CodeSigningAccountName = $env:SIGNING_ACCOUNT
+            CertificateProfileName = $env:SIGNING_PROFILE
+            ExcludeCredentials = @(
+              'ManagedIdentityCredential', 'WorkloadIdentityCredential', 'SharedTokenCacheCredential',
+              'VisualStudioCredential', 'VisualStudioCodeCredential', 'AzurePowerShellCredential',
+              'AzureDeveloperCliCredential', 'InteractiveBrowserCredential'
+            )
+          } | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding utf8NoBOM
+
+          # Signs one file. What signtool prints stays out of this public log unless it fails. A
+          # certificate lasts three days, and the timestamp keeps the signature valid after that.
+          $script = Join-Path $dir 'sign.ps1'
+          @'
+          param([Parameter(Mandatory = $true)][string]$File)
+          $name = Split-Path -Leaf $File
+          for ($try = 1; $try -le 3; $try++) {
+            $said = & $env:ORCA_SIGNTOOL sign /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /dlib $env:ORCA_SIGNING_DLIB /dmdf $env:ORCA_SIGNING_METADATA $File 2>&1
+            if ($LASTEXITCODE -eq 0) { "signed $name"; exit 0 }
+            "signtool ended with code $LASTEXITCODE on $name, try $try of 3"
+            $said | ForEach-Object { "  $_" }
+            Start-Sleep -Seconds (15 * $try)
+          }
+          exit 1
+          '@ | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+
+          # Tauri's bundler runs this command on the program it packs, on the uninstaller and on
+          # the installer. Forward slashes: the command is also written into the installer script.
+          $script = $script -replace '\\', '/'
+          $config = Join-Path $dir 'sign.conf.json'
+          @{ bundle = @{ windows = @{ signCommand = @{
+            cmd = 'pwsh'
+            args = @('-NoProfile', '-NonInteractive', '-File', $script, '%1')
+          } } } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
+
+          "ORCA_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+          "ORCA_SIGNING_DLIB=$dlib" >> $env:GITHUB_ENV
+          "ORCA_SIGNING_METADATA=$metadata" >> $env:GITHUB_ENV
+          "ORCA_SIGNING_SCRIPT=$script" >> $env:GITHUB_ENV
+          "ORCA_SIGNING_CONFIG=$($config -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      # Sign-in to Azure with GitHub's token for this job. The two ids are public values, kept as
+      # repository variables.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        if: steps.plan.outputs.signed == 'true'
+        with:
+          client-id: ${{ vars.ORCA_SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.ORCA_SIGNING_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # GitHub's token is short-lived. The token for signing is fetched while it holds, and the
+      # Azure command line keeps it for the build that follows.
+      - name: a token for signing
+        if: steps.plan.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $until = az account get-access-token --scope https://codesigning.azure.net/.default --query expiresOn --output tsv
+          if ($LASTEXITCODE -ne 0) { throw 'Azure gave no token for signing' }
+          "a token for signing, good until $until"
+
       # The client ids of Orca's apps at Spotify and TIDAL are public values, kept as repository
       # variables. A build without them has no sign-in and says so in its settings.
       - name: program and installer
         env:
           ORCA_SPOTIFY_CLIENT_ID: ${{ vars.ORCA_SPOTIFY_CLIENT_ID }}
           ORCA_TIDAL_CLIENT_ID: ${{ vars.ORCA_TIDAL_CLIENT_ID }}
-        run: pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
+        run: |
+          if [ -n "$ORCA_SIGNING_CONFIG" ]; then
+            pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json --config "$ORCA_SIGNING_CONFIG" -- --locked
+          else
+            pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
+          fi
+
+      # The bundler signs the program it packs and then puts the file back as the compiler left
+      # it. That file is the portable program, so it is signed here.
+      - name: signature on the portable program
+        if: steps.plan.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $program = (Resolve-Path -LiteralPath 'target/release/orca.exe').Path
+          $before = (Get-AuthenticodeSignature -LiteralPath $program).Status
+          if ($before -ne 'NotSigned') { throw "expected the plain program without a signature, found $before" }
+          pwsh -NoProfile -NonInteractive -File $env:ORCA_SIGNING_SCRIPT $program
+          if ($LASTEXITCODE -ne 0) { throw 'the portable program was not signed' }
 
       - name: the installer fetches and starts no other installer
         run: |
@@ -188,6 +331,7 @@ jobs:
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      SIGNED: ${{ needs.build.outputs.signed }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -202,18 +346,28 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # A build with signing switched on carries a valid signature with a timestamp on every
+          # program, all by one signer. A build without it carries none (docs/RELEASING.md).
+          # Anything else is a fault. The signer's name is not written into this log.
+          $expected = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
+          $signers = @()
           foreach ($kind in 'setup', 'portable') {
             $file = Get-Item "out/Orca-v$env:VERSION-windows-x64-$kind.exe"
-            $status = (Get-AuthenticodeSignature -LiteralPath $file.FullName).Status
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            $status = $signature.Status
             $info = $file.VersionInfo
             $line = "$($file.Name): signature status $status, product $($info.ProductName) $($info.ProductVersion), $($file.Length) bytes"
             $line
             "- $line" >> $env:GITHUB_STEP_SUMMARY
-            # The builds are not signed (docs/RELEASING.md). Anything but that plain state is a fault.
-            if ($status -ne 'NotSigned') { throw "expected an unsigned file, found $status" }
+            if ($status -ne $expected) { throw "expected the signature status $expected, found $status" }
+            if ($expected -eq 'Valid') {
+              if (-not $signature.TimeStamperCertificate) { throw 'the signature has no timestamp' }
+              $signers += $signature.SignerCertificate.Subject
+            }
             if ($info.ProductName -ne 'Orca') { throw "product name is $($info.ProductName)" }
             if ($info.ProductVersion -ne $env:VERSION) { throw "product version is $($info.ProductVersion)" }
           }
+          if (@($signers | Select-Object -Unique).Count -gt 1) { throw 'the installer and the portable program have different signers' }
 
       - name: silent install
         shell: pwsh
@@ -230,12 +384,53 @@ jobs:
           foreach ($name in 'orca.exe', 'uninstall.exe', 'THIRD-PARTY-NOTICES.txt') {
             if (-not (Test-Path (Join-Path $dir $name))) { throw "$name is missing in $dir" }
           }
+          # The installed program and the uninstaller are in the state the build was made in,
+          # and a signed build has one signer throughout.
+          $state = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
+          $signer = (Get-AuthenticodeSignature -LiteralPath $setup).SignerCertificate
+          foreach ($name in 'orca.exe', 'uninstall.exe') {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
+            "$name as installed: signature status $($signature.Status)"
+            if ($signature.Status -ne $state) { throw "expected the signature status $state on $name, found $($signature.Status)" }
+            if ($state -eq 'Valid') {
+              if (-not $signature.TimeStamperCertificate) { throw "the signature on $name has no timestamp" }
+              if ($signature.SignerCertificate.Subject -ne $signer.Subject) { throw "$name and the installer have different signers" }
+            }
+          }
+
+          # The bytes of a program without what signing adds or changes: the checksum in the
+          # header, the header's entry for the place of the signature, and the signature itself,
+          # which is the end of the file.
+          function Get-PlainProgram([byte[]]$bytes) {
+            $pe = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            if ($bytes[$pe] -ne 0x50 -or $bytes[$pe + 1] -ne 0x45 -or $bytes[$pe + 2] -ne 0 -or $bytes[$pe + 3] -ne 0) {
+              throw 'not a Windows program file'
+            }
+            $header = $pe + 24
+            $kind = [System.BitConverter]::ToUInt16($bytes, $header)
+            if ($kind -eq 0x20B) { $entry = $header + 144 }
+            elseif ($kind -eq 0x10B) { $entry = $header + 128 }
+            else { throw "unknown kind of program header: $kind" }
+            $at = [System.BitConverter]::ToUInt32($bytes, $entry)
+            $size = [System.BitConverter]::ToUInt32($bytes, $entry + 4)
+            $end = $bytes.Length
+            if ($size -ne 0) {
+              if ($at + $size -ne $bytes.Length) { throw 'the signature is not the end of the file' }
+              $end = [int]$at
+            }
+            $plain = [byte[]]::new($end)
+            [System.Array]::Copy($bytes, $plain, $end)
+            [System.Array]::Clear($plain, $header + 64, 4)
+            [System.Array]::Clear($plain, $entry, 8)
+            return , $plain
+          }
+
           # Tauri's bundler writes into the program how it was packaged: three letters after a
           # fixed mark, NSS inside this installer and UNK in the plain program file. Orca reads
-          # them nowhere. Apart from those letters the installed program has to be the portable
-          # one, byte for byte.
+          # them nowhere. Apart from those letters, and from what signing adds, the installed
+          # program has to be the portable one, byte for byte.
           $latin = [System.Text.Encoding]::GetEncoding(28591)
-          $portable = [System.IO.File]::ReadAllBytes((Get-Item "out/Orca-v$env:VERSION-windows-x64-portable.exe").FullName)
+          $portable = Get-PlainProgram ([System.IO.File]::ReadAllBytes((Get-Item "out/Orca-v$env:VERSION-windows-x64-portable.exe").FullName))
           $text = $latin.GetString($portable)
           $mark = '__TAURI_BUNDLE_TYPE_VAR_UNK'
           $at = $text.IndexOf($mark, [System.StringComparison]::Ordinal)
@@ -245,7 +440,7 @@ jobs:
           $latin.GetBytes('NSS').CopyTo($portable, $at + $mark.Length - 3)
           $sha = [System.Security.Cryptography.SHA256]::Create()
           $expected = [System.Convert]::ToHexString($sha.ComputeHash($portable))
-          $installed = (Get-FileHash (Join-Path $dir 'orca.exe') -Algorithm SHA256).Hash
+          $installed = [System.Convert]::ToHexString($sha.ComputeHash((Get-PlainProgram ([System.IO.File]::ReadAllBytes((Join-Path $dir 'orca.exe'))))))
           if ($installed -ne $expected) { throw 'the installed program is not the portable one with the package mark of an installer' }
 
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
@@ -368,6 +563,7 @@ jobs:
       attestations: write
     env:
       TAG: ${{ needs.build.outputs.tag }}
+      SIGNED: ${{ needs.build.outputs.signed }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -400,7 +596,23 @@ jobs:
         run: |
           notes="$RUNNER_TEMP/notes.md"
           sed '1{/<wtl>/d}' "docs/releases/$TAG.md" > "$notes"
+          # The notes of a tag are written before its build. They cannot call a signed build
+          # unsigned.
+          if [ "$SIGNED" = "true" ] && grep -qi 'files are not signed' "$notes"; then
+            echo "docs/releases/$TAG.md says the files are not signed, and this build is signed" >&2
+            exit 1
+          fi
           {
+            echo
+            echo "## Signature"
+            echo
+            if [ "$SIGNED" = "true" ]; then
+              echo "The installer, the uninstaller and both programs carry an Authenticode signature with"
+              echo "a timestamp, made by the release workflow through Azure Artifact Signing. A second"
+              echo "machine found each of them valid before this draft was made."
+            else
+              echo "The files are not signed."
+            fi
             echo
             echo "## Checksums"
             echo
