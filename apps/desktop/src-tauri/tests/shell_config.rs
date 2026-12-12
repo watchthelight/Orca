@@ -160,7 +160,7 @@ fn the_shipped_content_policy_is_the_strict_one() {
         "style-src": "'self'",
         "img-src": "'self' data: blob:",
         "font-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "ipc: https://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'"
@@ -212,25 +212,70 @@ fn both_windows_can_be_moved() {
     }
 }
 
-/// A debugging port lets any program on the machine drive the window, so no shipped window may
-/// have one. The browser arguments are the only way to open it: the configuration names none,
-/// and the one place in the shell that sets them is compiled into debug builds alone.
+/// The pages, and the page's questions to the shell, have addresses under loopback names. With
+/// the http scheme a question that is under way while the window closes is sent as it is to
+/// whatever listens on port 80 of this computer (docs/evidence/network). With https the
+/// listener would need a certificate that Windows trusts to be sent anything.
 #[test]
-fn no_shipped_window_opens_a_debugging_port() {
+fn every_window_uses_the_https_addresses() {
+    let config = parse(CONFIG);
+    for window in config["app"]["windows"].as_array().expect("a list of windows") {
+        assert_eq!(window["useHttpsScheme"], json!(true), "{}", window["label"]);
+    }
+    for policy in ["csp", "devCsp"] {
+        let connect = config["app"]["security"][policy]["connect-src"].as_str().expect("a text");
+        assert!(!connect.contains("http://ipc.localhost"), "{policy} allows the http address");
+    }
+}
+
+/// A debugging port lets any program on the machine drive the window, and a net log names every
+/// address the browser asked for, so no shipped window may have either. The browser's arguments
+/// are the only way to get them. The configuration names none, and the one place in the shell
+/// that adds these two is compiled into debug builds alone.
+#[test]
+fn no_shipped_window_opens_a_debugging_port_or_writes_a_net_log() {
     let config = parse(CONFIG);
     for window in config["app"]["windows"].as_array().expect("a list of windows") {
         assert!(window.get("additionalBrowserArgs").is_none());
     }
     assert!(!CONFIG.contains("remote-debugging"));
+    assert!(!CONFIG.contains("log-net-log"));
 
-    let mut parts = SHELL.split("fn dev_debug_port(");
-    let before = parts.next().expect("the text before the switch").trim_end();
-    assert!(before.ends_with("#[cfg(debug_assertions)]"), "the switch is for debug builds");
-    let switch = parts.next().expect("the switch itself").trim_end();
-    assert!(switch.ends_with("#[cfg(not(debug_assertions))]"), "a release build has a stand-in");
-    assert_eq!(switch.matches("additional_browser_args").count(), 1);
-    assert_eq!(SHELL.matches("additional_browser_args").count(), 1, "set in the switch only");
-    assert_eq!(SHELL.matches("remote-debugging").count(), 1, "named in the switch only");
+    let mut parts = SHELL.split("fn dev_browser(");
+    let before = parts.next().expect("the text before the switches").trim_end();
+    assert!(before.ends_with("#[cfg(debug_assertions)]"), "the switches are for debug builds");
+    let switches = parts.next().expect("the switches themselves").trim_end();
+    assert!(switches.ends_with("#[cfg(not(debug_assertions))]"), "a release build has a stand-in");
+    let stand_in = parts.next().expect("the stand-in");
+    assert!(stand_in.starts_with("_arguments: &mut String) {}"), "the stand-in adds nothing");
+    for argument in ["--remote-debugging-port", "--log-net-log"] {
+        assert_eq!(switches.matches(argument).count(), 1, "{argument} is added by a switch");
+        assert_eq!(SHELL.matches(argument).count(), 1, "{argument} is named nowhere else");
+    }
+    assert_eq!(SHELL.matches("additional_browser_args").count(), 1, "set in one place");
+}
+
+/// The browser under the windows is told to look up no name, so that nothing a page asks for
+/// can leave through it. Only a build that loads its pages from the page server may look up
+/// that server's name, and every window is kept on Orca's own pages.
+#[test]
+fn the_browser_looks_up_no_name_and_the_windows_stay_on_their_pages() {
+    let rule = r#"" --host-resolver-rules=\"MAP * ~NOTFOUND\"";"#;
+    let with_page_server = r#"" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE localhost\"";"#;
+    assert_eq!(SHELL.matches(rule).count(), 1, "the rule for a shipped build");
+    assert_eq!(SHELL.matches(with_page_server).count(), 1, "the rule for a development build");
+    assert_eq!(SHELL.matches("EXCLUDE").count(), 1, "one exception, in one place");
+    assert_eq!(
+        SHELL.matches("if cfg!(dev) { NO_NAMES_BUT_THE_PAGE_SERVER } else { NO_NAMES }").count(),
+        1,
+        "the exception is for a build that uses the page server"
+    );
+    assert_eq!(SHELL.matches(".plugin(own_pages())").count(), 1, "the guard is installed");
+    assert_eq!(
+        SHELL.matches("own_page(url, cfg!(dev))").count(),
+        1,
+        "and asks about every address"
+    );
 }
 
 #[test]

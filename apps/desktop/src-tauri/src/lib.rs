@@ -348,29 +348,112 @@ fn dev_window(config: &mut WindowConfig) {
 #[cfg(not(debug_assertions))]
 fn dev_window(_config: &mut WindowConfig) {}
 
-/// `ORCA_DEV_DEBUG_PORT=<port>` opens the WebView's debugging port on the loopback address, so
-/// that a test can click and type in Orca's own windows (scripts/e2e). Debug builds only: a
-/// release build never reads it, and no build opens the port unless it is asked to.
+/// The arguments Orca gives the WebView's browser, in every build.
 ///
-/// Every window of one process shares a browser, and a browser takes one set of arguments,
-/// so the port is added to all of them. The other arguments are the ones the WebView library
-/// passes when none are given, so nothing else about the windows changes.
-#[cfg(debug_assertions)]
-fn dev_debug_port(config: &mut tauri::Config) {
-    let port = std::env::var("ORCA_DEV_DEBUG_PORT").ok().and_then(|text| text.parse::<u16>().ok());
-    let Some(port) = port.filter(|port| *port >= 1024) else { return };
-    let arguments = format!(
-        "--autoplay-policy=no-user-gesture-required \
-         --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-         --remote-debugging-port={port}"
-    );
+/// The first two are what the WebView library passes when it is given none, so nothing else
+/// about the windows changes. Compare them with the library's when it is updated.
+///
+/// The next two stop requests the browser makes by itself. Without them the WebView2 runtime
+/// under Orca fetched a configuration from Microsoft on its first start, and a minute after
+/// every start asked Microsoft's update service for browser components and downloaded them
+/// into Orca's profile (docs/evidence/network). Orca's pages come with the program and load
+/// nothing from the network, so none of that is of use to them.
+/// `--disable-background-networking` stopped the first and `--disable-component-update` the
+/// second, each measured alone.
+///
+/// `--no-proxy-server` is there for the same reason. A browser that may use a proxy looks for
+/// one at every start by asking the local network for a machine called `wpad`, and whoever
+/// answers to that name gets to hand it a script. The windows have nothing to fetch, so they
+/// need no proxy and do not ask.
+///
+/// Microsoft lists `no-proxy-server` among the WebView2 switches and documents neither of the
+/// other two, and says of all switches that they can change. If a later runtime stops
+/// honouring one, the requests it stopped come back and nothing else changes.
+/// `scripts/probes/net-surface.ps1` and the net log of a debug build show whether they still
+/// work.
+const BROWSER_ARGUMENTS: &str = "--autoplay-policy=no-user-gesture-required \
+     --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --disable-background-networking --disable-component-update --no-proxy-server";
+
+/// Whether an address is one of the pages that come with the program: the page server's for a
+/// build that loads its pages from there, the program's own otherwise.
+fn own_page(url: &tauri::Url, from_page_server: bool) -> bool {
+    let address = (url.scheme(), url.host_str(), url.port());
+    if from_page_server {
+        address == ("http", Some("localhost"), Some(1420))
+    } else {
+        address == ("https", Some("tauri.localhost"), None)
+    }
+}
+
+/// Keeps every window on Orca's own pages. The pages hold no link that leads away, so this
+/// only stops what was never meant: a link or a file dropped on a window, or a page that some
+/// fault made to change its address. A page from elsewhere would have no commands (they are
+/// granted to the program's own pages only), but it would sit in Orca's window and look like
+/// Orca. A request for a new window is refused already, which is Tauri's default.
+fn own_pages() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("own-pages")
+        .on_navigation(|_, url| own_page(url, cfg!(dev)))
+        .build()
+}
+
+/// One more argument, kept apart because it differs between builds: the browser may look up
+/// no name. Every address a page could ask for then leads nowhere, and the browser's own
+/// network stack sends nothing to another computer. Orca's windows never needed it to: the
+/// pages and their questions to the shell are answered inside the program, and a cover reaches
+/// a page as bytes from the shell.
+///
+/// Measured with `scripts/probes/leave-page.mjs`: a window that was asked to go to another
+/// site sent one request there before the guard above stopped it. With this argument the
+/// request finds no address, for a name and for a bare address alike, and no connection is
+/// made. The questions that fall out of a closing window end the same way
+/// (docs/architecture/threat-model.md).
+///
+/// This is Chromium's switch. Microsoft does not list it for WebView2, so the caution in the
+/// comment on `BROWSER_ARGUMENTS` goes for it too.
+const NO_NAMES: &str = " --host-resolver-rules=\"MAP * ~NOTFOUND\"";
+
+/// The same for a build that loads its pages from the page server on this computer.
+const NO_NAMES_BUT_THE_PAGE_SERVER: &str =
+    " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE localhost\"";
+
+/// Gives every window the browser's arguments. The windows of one process share a browser, and
+/// a browser takes one set of arguments.
+fn browser_arguments(config: &mut tauri::Config) {
+    let mut arguments = String::from(BROWSER_ARGUMENTS);
+    arguments.push_str(if cfg!(dev) { NO_NAMES_BUT_THE_PAGE_SERVER } else { NO_NAMES });
+    dev_browser(&mut arguments);
     for window in &mut config.app.windows {
         window.additional_browser_args = Some(arguments.clone());
     }
 }
 
+/// Switches that add arguments for the WebView's browser. Debug builds only: a release build
+/// never reads them.
+///
+/// - `ORCA_DEV_DEBUG_PORT=<port>` opens the WebView's debugging port on the loopback address,
+///   so that a test can click and type in Orca's own windows (scripts/e2e). No build opens the
+///   port unless it is asked to.
+/// - `ORCA_DEV_NET_LOG=<file>` has the browser write every request it makes to that file, its
+///   own requests as well as the pages', in Chromium's net log format. That format leaves
+///   cookies and credentials out unless it is asked for them, and nothing here asks.
+#[cfg(debug_assertions)]
+fn dev_browser(arguments: &mut String) {
+    let port = std::env::var("ORCA_DEV_DEBUG_PORT").ok().and_then(|text| text.parse::<u16>().ok());
+    if let Some(port) = port.filter(|port| *port >= 1024) {
+        arguments.push_str(&format!(" --remote-debugging-port={port}"));
+    }
+    // One argument, so no blank and no quote: the browser splits its command line on those.
+    if let Ok(file) = std::env::var("ORCA_DEV_NET_LOG")
+        && !file.is_empty()
+        && !file.contains(|c: char| c.is_whitespace() || c == '"')
+    {
+        arguments.push_str(&format!(" --log-net-log={file}"));
+    }
+}
+
 #[cfg(not(debug_assertions))]
-fn dev_debug_port(_config: &mut tauri::Config) {}
+fn dev_browser(_arguments: &mut String) {}
 
 fn advance(app: &AppHandle, stage: Stage) {
     let news = app.state::<Arc<Shell>>().update(|tracker, now| {
@@ -495,10 +578,11 @@ pub fn run(launched: Instant) -> ExitCode {
     let shell =
         Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
     let mut context = tauri::generate_context!();
-    dev_debug_port(context.config_mut());
+    browser_arguments(context.config_mut());
     let built = tauri::Builder::default()
         .manage(Arc::clone(&shell))
         .manage(Pods::default())
+        .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
             splash_painted,
@@ -575,4 +659,36 @@ pub fn run(launched: Instant) -> ExitCode {
     // Closing the last window ends the loop with a zero, also when that window was the loading
     // window saying that startup failed. A start that failed is reported as one.
     if code != 0 || shell.tracker().has_failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_page;
+
+    fn page(address: &str, from_page_server: bool) -> bool {
+        own_page(&address.parse().expect("an address"), from_page_server)
+    }
+
+    #[test]
+    fn a_window_stays_on_the_pages_that_came_with_its_build() {
+        assert!(page("https://tauri.localhost/index.html", false));
+        assert!(page("https://tauri.localhost/splash.html", false));
+        assert!(page("http://localhost:1420/", true));
+        for elsewhere in [
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost:8443/",
+            "https://tauri.localhost.example.org/",
+            "https://example.org/",
+            "http://localhost:1420/",
+            "file:///C:/page.html",
+            "data:text/html,page",
+            "about:blank",
+        ] {
+            assert!(!page(elsewhere, false), "{elsewhere}");
+        }
+        for elsewhere in ["https://tauri.localhost/", "http://localhost:1421/", "http://localhost/"]
+        {
+            assert!(!page(elsewhere, true), "{elsewhere}");
+        }
+    }
 }
