@@ -80,3 +80,48 @@ State left on the machine after the tests:
 Research notes (commits `08d3bb7` to `88695e8`), decision records 0001 to 0004, ARCHITECTURE.md
 baseline, SECURITY.md, CONTRIBUTING.md, CLAUDE.md, docs/LICENSING.md, CHANGELOG.md, README.md,
 PROJECT_STATE.md, the CI workflow for the lint gate, issue templates, milestones G0 to G8.
+
+## 2026-12-11 to 2026-12-12: protocol, shell and the engine crates
+
+### What was built
+
+- Transport spike over iroh (`spikes/link`, commits `dbf0f21` and `67c7fe7`), then decisions 0005
+  and 0006 and the transport, invitation and protocol documents.
+- `crates/protocol`: typed messages, framing, invitations and clock packets, checked against
+  reference fixtures and vectors (`8c39af7` to `9afcacb`).
+- The Tauri shell with its loading window (`e2d997f` to `929dae2`). Captures and timings are in
+  docs/evidence/startup/README.md.
+- The owner rejected the first look on 2026-12-11 and sent two corrections, kept word for word
+  under docs/prompts. The Sunrise shell with the home and settings screens followed (`15c433c` to
+  `21671a2`), and the icon and mark from his orca picture (`7330a24`, `0d0e150`, `a27c674`).
+- Contracts between the engine crates (docs/architecture/engine.md, `a1b67be`), then the crates:
+  queue (`f2d84be`), sync (`2ecd5c8`), transport (`674fd07`), players (`4cbae20`) and catalog
+  (`e4f5f0e`). Transport, players and catalog were each written by a separate agent session against
+  those contracts and checked before they were committed.
+
+### What ran
+
+- `cargo test --workspace --all-targets` at `e4f5f0e`: 357 passed, 9 ignored. Counts by crate are in
+  PROJECT_STATE.md.
+- `cargo test -p orca-transport --test live_relay -- --ignored --nocapture`, once, host and guest in
+  one process on the development machine: host online after 3.14 s, a code open after 3.19 s, typed
+  code to connected link in 0.629 s, path Direct on both ends, no relay address ignored. A relayed
+  path and two separate networks were not tried.
+- `cargo test -p orca-catalog -- --ignored`, once, with the TIDAL development credentials read from
+  the protected local file into environment variables: token 142 ms, search 575 ms, ISRC lookup
+  465 ms and 527 ms, lookup by id 714 ms, a match by title, artist and length with no ISRC 730 ms
+  at confidence 95. No Spotify call was made, because there is no Spotify developer app.
+- `crates/players/examples/live.rs`, by hand, with both players at 1 percent volume: the load,
+  seek, silence and focus figures in PROJECT_STATE.md. The raw output of these runs was not kept,
+  so those figures are what the session reported at the end of its runs.
+- `pnpm desktop tauri dev` on 2026-12-12: the window opened. The picture in the README
+  (docs/media/home.png) was taken from that build with `scripts/probes/window-capture.ps1`.
+
+### State left on the machine
+
+- Spotify: volume back at 0.63, paused, window minimized, on the test track at 10 s. Before the
+  runs it was on another track at 65 s. That track was not put back, because the media controls
+  give no id to reload it with. It gets put back by search after the last live test.
+- TIDAL: volume 1.00, paused, window minimized, on the test track near the start, where it was.
+- Leftover `spotify.exe --protocol-uri=...` helper processes from the link loads were closed.
+  Five were still running at the end.
