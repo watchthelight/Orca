@@ -45,6 +45,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "sync_presets",
     "take_invitation",
     "compact_player",
+    "clear_matches",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

@@ -255,6 +255,18 @@ async fn pod_reach(pods: State<'_, Pods>) -> Result<Option<pod::Reach>, ()> {
     Ok(pods.reach().await)
 }
 
+/// Removes what Orca keeps about which track on one service is which on the other, and says
+/// how many files that was. Refused during a Pod, whose resolver holds the matches in memory
+/// and would write them out again.
+#[tauri::command]
+fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
+    if pods.live() {
+        return Err("in_pod".to_owned());
+    }
+    let folder = pod::cache_folder(&app).ok_or("Orca's data folder cannot be opened")?;
+    pod::forget_matches(&folder).map_err(|error| error.to_string())
+}
+
 /// The named sets of sync values and their ranges.
 #[tauri::command]
 fn sync_presets() -> pod::Presets {
@@ -737,7 +749,8 @@ pub fn run(launched: Instant) -> ExitCode {
             quit_orca,
             sync_presets,
             take_invitation,
-            compact_player
+            compact_player,
+            clear_matches
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();

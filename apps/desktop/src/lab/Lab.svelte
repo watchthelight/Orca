@@ -139,6 +139,7 @@
       onname={nothing}
       onselect={(player) => (selected = player)}
       onopen={nothing}
+      onclear={() => Promise.resolve(2)}
       onback={() => (screen = "home")}
     />
   {:else if screen === "name"}

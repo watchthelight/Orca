@@ -23,6 +23,7 @@
     onname,
     onselect,
     onopen,
+    onclear,
     onback,
   }: {
     info: BuildFacts | null;
@@ -37,8 +38,26 @@
     onname: (name: string) => void;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
+    /** Removes the kept track matches. Resolves with how many files that was. */
+    onclear: () => Promise<number>;
     onback: () => void;
   } = $props();
+
+  let clearing = $state(false);
+  /** What the last clearing came to, in words. */
+  let cleared = $state<string | null>(null);
+
+  async function clear(): Promise<void> {
+    clearing = true;
+    try {
+      cleared = (await onclear()) > 0 ? words.matchesCleared : words.noMatches;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      cleared = reason === "in_pod" ? words.matchesInPod : words.matchesFailed(reason);
+    } finally {
+      clearing = false;
+    }
+  }
 
   // svelte-ignore state_referenced_locally
   let typed = $state(name);
@@ -108,6 +127,24 @@
       {#if notice !== null}
         <p class="settings__notice" role="status">{notice}</p>
       {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-matches">
+      <h2 id="settings-matches" class="settings__label">{words.matches}</h2>
+      <p class="settings__line">{words.matchesLine}</p>
+      <div class="settings__act">
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={clearing}
+          onclick={() => void clear()}
+        >
+          {words.clearMatches}
+        </button>
+        {#if cleared !== null}
+          <p class="settings__notice" role="status">{cleared}</p>
+        {/if}
+      </div>
     </section>
 
     <section class="settings__group" aria-labelledby="settings-about">
@@ -248,6 +285,18 @@
 
   .settings__facts dd {
     font-variant-numeric: tabular-nums;
+  }
+
+  .settings__line {
+    max-width: 52ch;
+    color: var(--fg-soft);
+  }
+
+  .settings__act {
+    margin-top: var(--s2);
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
   }
 
   .settings__notice,

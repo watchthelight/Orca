@@ -107,6 +107,14 @@ export function takeInvitation(): Promise<string | null> {
   return invoke<string | null>("take_invitation");
 }
 
+/**
+ * Removes the track matches Orca keeps on this computer. Resolves with how many files that
+ * was, and fails with `in_pod` during a Pod.
+ */
+export function clearMatches(): Promise<number> {
+  return invoke<number>("clear_matches");
+}
+
 export function syncPresets(): Promise<Presets> {
   return invoke<Presets>("sync_presets");
 }
