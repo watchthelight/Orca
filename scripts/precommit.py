@@ -9,7 +9,8 @@
 Steps: git identity must be watchthelight <admin@watchthelight.org>; staged paths are checked against a
 denylist (nothing from .claude/, no transcripts, keys, env files, backups or credentials); the secret scan,
 header check and slop lint run on the staged files; then the test suites the staged files touch: cargo fmt,
-clippy and cargo test for Rust, the desktop app's own test script for apps/, compileall for Python.
+clippy and cargo test for Rust, the desktop app's own test script for apps/, compileall for Python, and the
+protocol fixture check when the protocol crate or the check scripts are staged.
 """
 import os
 import shutil
@@ -112,6 +113,11 @@ def main():
     py = [p for p in staged if p.endswith(".py")]
     front = [p for p in staged if p.startswith(("apps/", "packages/"))]
     if py and run([PY, "-m", "compileall", "-q", *py]) != 0:
+        return 1
+    # The fixture files are the reference encoding of the protocol. A fixture edited by hand, or a
+    # source script changed without writing the files again, stops here.
+    protocol = [p for p in staged if p.startswith(("crates/protocol/", "scripts/checks/"))]
+    if protocol and run([PY, "-I", str(ROOT / "scripts" / "checks" / "protocol_fixtures.py")]) != 0:
         return 1
     if rust:
         cargo = find_cargo()
