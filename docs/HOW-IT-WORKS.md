@@ -82,14 +82,26 @@ events on it (`crates/session/src/guest.rs`).
 | `crates/session` | the rules of a Pod, and keeping one player on time | `src/host.rs`, `src/guest.rs`, `src/follow.rs`, and `tests/together.rs` for a whole Pod in a test |
 | `crates/players` | steering Spotify and TIDAL | `src/win/player.rs`, and `src/sim.rs` for the fake one |
 | `crates/catalog` | looking tracks up | `src/tidal.rs`, `src/spotify.rs`, `src/matching.rs` |
-| `apps/desktop/src-tauri` | the window, startup | `src/startup.rs`, `src/players.rs` |
-| `apps/desktop/src` | what you see | `App.svelte`, and `strings/` for every word on screen |
+| `crates/engine` | one side of a running Pod: everything above joined, and the views the screens are drawn from | `src/pod.rs`, `src/host.rs`, `src/guest.rs`, `src/view.rs` |
+| `apps/desktop/src-tauri` | the window, startup, the tray icon, the commands a screen can send | `src/lib.rs`, `src/pod.rs`, `src/startup.rs` |
+| `apps/desktop/src` | what you see | `App.svelte`, `screens/`, `pod/` for the parts of the Pod screen, and `strings/` for every word on screen |
+| `scripts/e2e` | a script that drives two Orca windows through a whole Pod | `two-instances.mjs` |
+
+## From a button to the player
+
+A click in the window becomes a command to the shell (`apps/desktop/src-tauri/src/pod.rs`), which
+hands it to the engine (`crates/engine`). The engine is one task per side. It owns the session,
+the connection, the player and the catalog, lets the session decide, carries out what the
+session asks for, and after every change sends the window a new view: who is there, what plays,
+the queue, and the measurements the strip at the bottom shows. The window draws that view and
+keeps no state of its own about the Pod.
 
 ## What is missing
 
-One piece: the engine that connects all of the above to the buttons. Until it exists the app
-opens, shows your player, and stops there. The rules themselves run already, but only in tests,
-against stand-ins for the two players.
+Two windows on one computer have been through a whole Pod with the real players, Spotify on one
+side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers,
+signing in to your own service from the app, links that open Orca from a browser or a chat, and
+the small always-on-top player. PROJECT_STATE.md has the list.
 
 ## Questions people ask
 
@@ -117,5 +129,6 @@ the album at its first track, and Orca presses next until it reaches the right o
 
 ### How close do the two players get?
 
-Unknown so far. The numbers that exist are positions the
-players report, which is not the same as what leaves the speakers.
+By what the players report: 69 and 87 ms apart while a track played, in the two Pods that were
+measured, and at most 51 ms apart after a seek (docs/evidence/e2e/README.md). That is not the
+same as what leaves the speakers, which nobody has measured yet.

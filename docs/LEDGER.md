@@ -183,3 +183,37 @@ providers' rules for showing their marks.
   `measured` in `crates/session/tests/together.rs`. Status: Passed simulation. Nothing about the
   real players is claimed beyond the command times of G0.
 - 397 tests pass in the workspace, 9 are ignored (`cargo test --workspace --all-targets`).
+
+## 2026-12-12: the engine, the Pod screens and two windows through a whole Pod
+
+- `crates/engine` joins session, transport, player and catalog into one running task per side
+  and gives the window a view to draw. The shell got the Pod commands, a tray icon and a reader
+  for covers, and the interface got the name, join, waiting and Pod screens.
+- `scripts/e2e/two-instances.mjs` starts two copies of the debug build, each with its own
+  WebView2 folder and debugging port, and drives them through 20 steps of a Pod by what is on the
+  page. With simulated players it passes (docs/evidence/e2e/sim.json).
+- With the real players it took six runs. Run 1 stopped at the first track: Spotify no longer
+  answered the Windows media controls, and a restart of Spotify cured it. Runs 2 and 3 passed.
+  Run 3 showed the host's Spotify 99 ms ahead after the guest's seek, which led to
+  `scripts/probes/seek-lag-probe.ps1`: Spotify reports a seek twice, and by the second report a
+  seek takes 113 to 240 ms, where TIDAL takes 19 to 43 ms. The drift controller now learns the
+  lead from every aimed seek and a Spotify side starts at 180 ms. Run 4 stopped at the skip,
+  because Spotify showed the new title with the old length and the load called that the wrong
+  track. The load now waits a second and a half for the two to agree. Runs 5 and 6 are the ones
+  on record: Spotify hosting TIDAL and TIDAL hosting Spotify, both passed.
+- The record is docs/evidence/e2e: the three result files, the two probe outputs that were kept,
+  and what the numbers do and do not show. By the players' reported positions the two sides were
+  69 and 87 ms apart while a track played. Nothing was measured between two machines or by ear.
+- During these runs test windows were closed while a track loaded, and that left TIDAL muted in
+  the Windows volume mixer once. A load now keeps a note on disk while it holds the mute, and the
+  next start of Orca takes a leftover mute off. Checked on TIDAL by hand: muted with a note,
+  Orca started, unmuted, note gone.
+- Both players were set to 1 percent for the live runs and put back afterwards.
+
+## 2026-12-12: the taskbar picture on the development machine
+
+The owner's taskbar still showed the first icon for the debug build after the icon had changed.
+Nothing in Orca carried the old picture. His taskbar is drawn by NotchPixel, which reads a
+program's icon from the program file and keeps it by path, in memory and in its own folder. The
+same build copied to a new path showed the orca at once. A change that set the window's large icon
+was written, shown to make no difference there, and taken out again.
