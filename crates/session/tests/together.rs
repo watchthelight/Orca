@@ -105,6 +105,10 @@ fn guest_intents(world: &World) -> Vec<Action> {
         .collect()
 }
 
+fn ms(value: Option<u64>) -> String {
+    value.map_or_else(|| "no".to_owned(), |ms| ms.to_string())
+}
+
 fn worst(apart: &[i64]) -> i64 {
     apart.iter().map(|ms| ms.abs()).max().unwrap_or(0)
 }
@@ -383,29 +387,63 @@ fn measured() {
         let resumed = world.apart_ms();
         let resumed_worst = worst(&world.watch(15_000, 100));
         println!(
-            "{pair}: a pause in the guest's player stops the host's after {pause_ms:?} ms; \
-             a play starts it after {play_ms:?} ms, {resumed:+} apart, worst {resumed_worst}"
+            "{pair}: a pause in the guest's player stops the host's after {} ms; \
+             a play starts it after {} ms, {resumed:+} apart, worst {resumed_worst}",
+            ms(pause_ms),
+            ms(play_ms)
         );
     }
 
-    // A player that falls behind without saying so, on a player that publishes its position
-    // every three seconds. A player that publishes on changes only cannot show this at all.
-    let mut world = playing(S, S);
-    world.run(10_000);
+    // A player that falls behind without saying so. How soon that is seen depends on how often
+    // the player publishes its position. A player that publishes on changes only cannot show
+    // it at all.
+    for (every_us, cadence) in [(3_000_000, "every 3 s"), (250_000, "every 250 ms")] {
+        let manners = Manners { publish_every_us: Some(every_us), ..S };
+        let mut world = pod(manners, manners);
+        world.add(&[(A, 20_000), (B, LONG)]);
+        world.run(22_000);
+        playing_for(&mut world, 9_000);
+        assert!(world.both_on(B));
+        let before = seeks(&world.guest_deck.given);
+        let at = world.now;
+        world.guest_deck.stall(world.guest_now(), 400);
+        let mut corrected_ms = None;
+        for _ in 0..20_000 {
+            world.run(1);
+            if seeks(&world.guest_deck.given) > before {
+                corrected_ms = Some((world.now - at) / 1000);
+                break;
+            }
+        }
+        world.run(2_000);
+        println!(
+            "a stall of 400 ms in a player that publishes its position {cadence} is corrected \
+             after {} ms, {:+} apart afterwards",
+            ms(corrected_ms),
+            world.apart_ms()
+        );
+    }
+
+    // The link goes away and the guest's transport has a new connection a second later.
+    let mut world = playing(S, T);
+    world.redial_ms = Some(1_000);
     let at = world.now;
-    world.guest_deck.stall(world.guest_now(), 400);
-    let mut corrected_ms = None;
-    for _ in 0..20_000 {
+    let apart_before = world.apart_ms();
+    world.cut();
+    let mut back_ms = None;
+    for _ in 0..10_000 {
         world.run(1);
-        if seeks(&world.guest_deck.given) > 0 {
-            corrected_ms = Some((world.now - at) / 1000);
+        if world.guest.session().stage() == Stage::Joined {
+            back_ms = Some((world.now - at) / 1000);
             break;
         }
     }
-    world.run(2_000);
+    world.run(5_000);
     println!(
-        "a stall of 400 ms in a player that publishes every 3 s is corrected after \
-         {corrected_ms:?} ms, {:+} apart afterwards",
+        "a link that is cut and dialled again after 1 s: back in the Pod {} ms after \
+         the cut, {} commands to the players, {apart_before:+} apart before and {:+} after",
+        ms(back_ms),
+        world.host_deck.given.len() + world.guest_deck.given.len(),
         world.apart_ms()
     );
 
@@ -419,9 +457,9 @@ fn measured() {
     playing_for(&mut world, 9_000);
     let status = world.guest.status(world.guest_now());
     println!(
-        "link 60 ms up and 10 ms down: apart {:+}, the guest reports an error of {:?} ms",
+        "link 60 ms up and 10 ms down: apart {:+}, the guest reports an error of {:+} ms",
         world.apart_ms(),
-        status.error_ms
+        status.error_ms.unwrap_or(0)
     );
 
     // A track that the guest's player has only an excerpt of.
