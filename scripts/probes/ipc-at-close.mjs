@@ -226,7 +226,8 @@ async function main() {
   const text = `${lines.join("\n")}\n`;
   if (chosen.out !== null) {
     mkdirSync(path.dirname(chosen.out), { recursive: true });
-    writeFileSync(chosen.out, text);
+    // The reader's lines arrive with the line ends of the system.
+    writeFileSync(chosen.out, text.replaceAll("\r\n", "\n"));
   }
   process.stdout.write(text);
 }
