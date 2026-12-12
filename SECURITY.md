@@ -10,45 +10,66 @@ Do not open a public issue for anything that could be used against a user.
 
 | Data | Where it lives | Leaves the machine? |
 | --- | --- | --- |
-| Display name, avatar choice | settings file under the user's profile | sent to the other participant of a Pod |
-| Pod state: track identity (ISRC, text), playhead, queue | memory of both instances | sent between the two participants, encrypted |
-| Invitation code and link token | memory of the host, the clipboard when the user copies it | shared by the host on a channel the host picks |
-| Provider sign-in tokens (when a web API is connected) | Windows Credential Manager | sent only to that provider's own API |
+| Display name, the color of the avatar, the chosen music player | the WebView's local storage, in Orca's folder under `%LOCALAPPDATA%` | the name, the color and the name of the service go to the other member of a Pod |
+| Pod state: track identity (ISRC, text, the services' track ids), playhead, queue | memory of both programs | sent between the two members, encrypted |
+| Invitation code and link | memory of the host, and the clipboard when the listener copies one | shared by the host on a channel the host picks |
+| Which track of one service matches which of the other. For each track that was found: its recording code, its title and artists in a simplified spelling, its length in seconds and the service's track id | one file per service in Orca's folder under `%LOCALAPPDATA%`, at most 20,000 entries each. Nothing in the app clears them yet. | never |
+| Sign-in tokens of a music service | nowhere yet, because no screen offers a sign-in. The store written for them uses the Windows Credential Manager. | they would go to that service's own API only |
 | Audio | never touched | never |
-| Artwork | fetched by each instance from its own provider, held in memory | never sent to the other participant |
-| Diagnostics | bounded in memory; exported only when the user asks, with identifiers redacted | only if the user shares the export |
+| Covers | fetched by each program from its own service's image host, held in memory | never sent to the other member |
+| Diagnostics | in memory, bounded. Copied to the clipboard only when the listener asks: numbers and states, with no name, title, id or address | only if the listener shares it |
 
 Orca has no accounts, no analytics and no advertising. It collects no provider passwords and reads
 no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 
+## What it connects to
+
+Orca's own process connects to the relays and the lookup service of the iroh project during a
+Pod, to the other member, and to the catalog and image hosts of TIDAL and Spotify. At the home
+screen it connects to nothing. Every host, its purpose and what it learns is listed in the
+[threat model](docs/architecture/threat-model.md#every-destination-orca-contacts).
+
+One connection is not Orca's and could not be stopped. The WebView2 runtime that draws the
+windows is Microsoft's and comes with Windows, and it connects to `substrate.office.com` a few
+seconds after a start. What it sends is not known (issue #21). The other requests that runtime
+made by itself were measured and turned off. The threat model has the records.
+
 ## Rules the code follows
 
-- No secret in git, in logs or in the shipped app. Client secrets are used only by development
-  probes and stay in the developer's vault. The shipped app signs in with PKCE, which needs none.
+- No secret in git, in logs or in the shipped app. A client secret is read from the environment
+  of a development run and from nowhere else. A sign-in in a released build would use PKCE, which
+  needs none. That sign-in is not connected to any screen yet.
 - Peers authenticate each other and all traffic between them is encrypted end to end, including when
   a relay carries it.
-- Invitation tokens come from the operating system's random generator. Codes expire, can be revoked,
-  and joining is rate limited. A short code finds the host; it is never the only proof of who joins.
+- Invitation secrets come from the operating system's random generator. A code expires after ten
+  minutes, is burned by three wrong tries and can be replaced, and joining is rate limited. A code
+  finds the host and puts a request in front of them, and the host says yes or no. A link lets
+  its first user in without a question unless the host has turned on confirming every guest.
 - Every message has a size limit and a schema. Anything else closes the connection.
-- Peer-supplied and provider-supplied text is rendered as text. It never reaches `innerHTML`, a URL
-  or a shell command.
-- `orca://` links are parsed with a strict grammar. A link can only open the join screen with the
-  code filled in. It cannot start an action.
-- The interface runs under a restrictive content security policy, and each window gets only the
-  Tauri capabilities that its own features need.
-- No listening socket is opened to the public network for control. The embedded host accepts
-  connections from authenticated Orca peers and from nobody else.
-- Router and firewall settings are never changed unless the user has said yes to a prompt that
-  explains the change in plain language.
+- Text from a peer or a music service is drawn as text. It never reaches `innerHTML`, a URL or a
+  shell command.
+- The interface runs under a restrictive content security policy, each window gets only the
+  commands its own screens need, and a window cannot be sent to another site. The browser under
+  the pages is started with a rule under which no name finds an address, so a request that got
+  past the policy would reach nobody.
+- Orca listens on no TCP port. During a Pod it holds UDP sockets for the encrypted link, and the
+  endpoint behind them admits the invited guest and nobody else. At the home screen it holds no
+  socket at all.
+- Orca never changes router or firewall settings. The transport library's port mapper is compiled
+  out.
+- `orca://` links from outside the app are not handled yet, because the scheme is not registered.
+  Inside the app the join field takes a code or a link by a fixed grammar and contacts nobody
+  until Join is pressed.
 
 ## Builds
 
-Release builds come from GitHub Actions, from a tag, with SHA-256 sums published next to the
-installer. Builds are unsigned until a code-signing certificate exists, and the release notes say so:
-Windows SmartScreen will warn on first run. No token or repository credential is compiled into the
-app.
+No build has been released. Release builds will come from GitHub Actions, from a tag, with SHA-256
+sums published next to the installer. They will be unsigned until a code-signing certificate
+exists, and the release notes will say so: Windows SmartScreen warns on first run. No token or
+repository credential is compiled into the app.
 
 ## Threat model
 
-The full model (assets, attackers, mitigations, what remains) is written in G1 and will live at
-docs/architecture/threat-model.md.
+[docs/architecture/threat-model.md](docs/architecture/threat-model.md) says what is worth
+protecting, who could attack, what was measured on the network, what answers each threat and what
+is left open.
