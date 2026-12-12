@@ -71,6 +71,8 @@ pub(crate) struct Response {
 pub(crate) struct Http {
     client: reqwest::Client,
     max_body: usize,
+    /// The hosts this client may call.
+    hosts: &'static [&'static str],
     /// Test builds can point the client at a mock server on loopback. The field and the code that
     /// reads it do not exist in any other build.
     #[cfg(test)]
@@ -92,16 +94,28 @@ fn install_crypto_provider() {
 
 impl Http {
     pub(crate) fn new() -> Result<Self, CatalogError> {
-        Self::build(MAX_BODY_BYTES, false)
+        Self::build(MAX_BODY_BYTES, &ALLOWED_HOSTS, false)
+    }
+
+    /// A client that may call only `hosts`, and reads answers up to `max_body` bytes.
+    pub(crate) fn for_hosts(
+        hosts: &'static [&'static str],
+        max_body: usize,
+    ) -> Result<Self, CatalogError> {
+        Self::build(max_body, hosts, false)
     }
 
     /// A client for tests: plain `http` to `127.0.0.1` is allowed, and only that.
     #[cfg(test)]
     pub(crate) fn for_tests(max_body: usize) -> Self {
-        Self::build(max_body, true).expect("the test client builds")
+        Self::build(max_body, &ALLOWED_HOSTS, true).expect("the test client builds")
     }
 
-    fn build(max_body: usize, loopback_http: bool) -> Result<Self, CatalogError> {
+    fn build(
+        max_body: usize,
+        hosts: &'static [&'static str],
+        loopback_http: bool,
+    ) -> Result<Self, CatalogError> {
         install_crypto_provider();
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
@@ -115,6 +129,7 @@ impl Http {
         Ok(Self {
             client,
             max_body,
+            hosts,
             #[cfg(test)]
             loopback_http,
         })
@@ -134,7 +149,7 @@ impl Http {
             return Err(CatalogError::Blocked("credentials or a port in the address".into()));
         }
         let host = url.host_str().unwrap_or_default();
-        if ALLOWED_HOSTS.iter().any(|allowed| host.eq_ignore_ascii_case(allowed)) {
+        if self.hosts.iter().any(|allowed| host.eq_ignore_ascii_case(allowed)) {
             Ok(())
         } else {
             Err(CatalogError::Blocked(format!("host {host} is not on the list")))

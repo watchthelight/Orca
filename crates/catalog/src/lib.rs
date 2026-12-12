@@ -14,6 +14,7 @@
 //! Everything a provider sends back is untrusted. Tracks leave this crate only after they pass the
 //! protocol's own validation, artwork only from the providers' image hosts.
 
+mod artwork;
 mod error;
 mod http;
 mod link;
@@ -37,6 +38,7 @@ mod testutil;
 use async_trait::async_trait;
 use orca_protocol::{ProviderKind, Track};
 
+pub use artwork::{ARTWORK_HOSTS, Artwork, MAX_ARTWORK_BYTES, looks_like_picture};
 pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;
 pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
