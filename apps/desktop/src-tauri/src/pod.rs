@@ -65,6 +65,17 @@ const fn start_delay_guess(provider: ProviderKind) -> Option<i32> {
     }
 }
 
+/// The time each kind of player takes to act on a seek while it plays, in milliseconds, until a
+/// Pod has judged one. `None` leaves the controller's own starting value, which fits TIDAL
+/// (19 to 43 ms). Spotify's reports settle 114 to 240 ms after a seek, about 180 in the middle
+/// of 24 seeks (scripts/probes/seek-lag-probe.ps1 on 2026-12-12, docs/evidence/e2e/README.md).
+const fn seek_lead_guess(provider: ProviderKind) -> Option<i32> {
+    match provider {
+        ProviderKind::Spotify => Some(180),
+        _ => None,
+    }
+}
+
 /// Why a Pod could not be created or joined.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -262,6 +273,7 @@ impl Pods {
                     entrance: Arc::new(listener),
                     tuning,
                     start_delay_guess_ms: guess,
+                    seek_lead_guess_ms: seek_lead_guess(provider),
                     seed: std::collections::hash_map::RandomState::new().build_hasher().finish(),
                     code_lifetime: CODE_LIFETIME,
                     confirm_everyone: false,
@@ -280,6 +292,7 @@ impl Pods {
                         dialer: Arc::new(endpoint),
                         tuning,
                         start_delay_guess_ms: guess,
+                        seek_lead_guess_ms: seek_lead_guess(provider),
                     },
                     invitation,
                 )

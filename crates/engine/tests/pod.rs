@@ -60,6 +60,7 @@ fn host_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> HostSe
         entrance: Arc::new(net.entrance()),
         tuning: Tuning::default(),
         start_delay_guess_ms: guess(player),
+        seek_lead_guess_ms: None,
         seed: 7,
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
@@ -77,6 +78,7 @@ fn guest_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> Guest
         dialer: Arc::new(net.dialer(GUEST_KEY)),
         tuning: Tuning::default(),
         start_delay_guess_ms: guess(player),
+        seek_lead_guess_ms: None,
     }
 }
 

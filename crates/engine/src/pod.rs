@@ -60,6 +60,9 @@ pub struct HostSetup {
     /// The time this player takes from play to sound, in milliseconds, until it has been
     /// measured in this Pod.
     pub start_delay_guess_ms: Option<i32>,
+    /// The time this player takes to act on a seek while it plays, in milliseconds, until a
+    /// seek has been judged in this Pod.
+    pub seek_lead_guess_ms: Option<i32>,
     /// Where the shuffle starts drawing.
     pub seed: u64,
     /// How long a Pod code works.
@@ -90,6 +93,9 @@ pub struct GuestSetup {
     /// The time this player takes from play to sound, in milliseconds, until it has been
     /// measured in this Pod.
     pub start_delay_guess_ms: Option<i32>,
+    /// The time this player takes to act on a seek while it plays, in milliseconds, until a
+    /// seek has been judged in this Pod.
+    pub seek_lead_guess_ms: Option<i32>,
 }
 
 /// One side of a Pod, running in its own task. Every clone is the same Pod. When the last one
@@ -132,6 +138,9 @@ impl Pod {
         if let Some(guess) = setup.start_delay_guess_ms {
             side.set_start_delay_guess(guess);
         }
+        if let Some(guess) = setup.seek_lead_guess_ms {
+            side.set_seek_lead_guess(guess);
+        }
         tokio::spawn(host::run(core, side, setup.entrance, setup.code_lifetime, inbox));
         Ok(Self { requests, view, telemetry })
     }
@@ -155,6 +164,9 @@ impl Pod {
         let mut side = GuestSide::new(config, tuning);
         if let Some(guess) = setup.start_delay_guess_ms {
             side.set_start_delay_guess(guess);
+        }
+        if let Some(guess) = setup.seek_lead_guess_ms {
+            side.set_seek_lead_guess(guess);
         }
         tokio::spawn(guest::run(core, side, setup.dialer, invitation, inbox));
         Ok(Self { requests, view, telemetry })
