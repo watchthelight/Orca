@@ -20,10 +20,13 @@ real link. The script clicks and types in Orca's own windows only. It never driv
 | Spotify with Spotify | Not tested | |
 | TIDAL with TIDAL | Not tested | |
 | Simulated players on both sides | Passed simulation | `sim.json` |
+| Simulated players, built pages under the release policy | Passed simulation | `bundle-sim.json` |
+| Spotify hosts, TIDAL joins, built pages under the release policy | Passed live | `bundle-live.json` |
 
 A live pass here was made with the real Spotify and TIDAL programs on one machine, within the
 limits listed under "Reading these numbers" at the end. The two same-service pairings need a
-second machine or a second account and were not run.
+second machine or a second account and were not run. The last two rows are the same Pod on the
+built pages and have their own section below.
 
 ## Machine and programs
 
@@ -32,6 +35,8 @@ second machine or a second account and were not run.
 - `target/debug/orca.exe` from `cargo build -p orca-desktop`, with its pages served by the vite
   development server. The source is that of commit `1e5c4f8`; the run in which Spotify hosts was
   made a few minutes before that source was committed. This is not the release build.
+- The two runs on the built pages used the same debug program at the source of commit
+  `74250ed`, with the pages from `pnpm -C apps/desktop build`.
 - The desktop programs: Spotify version 1.3.13.2972 and TIDAL version 2.48.0.0. The TIDAL account
   plays an excerpt of 30 or 60 seconds of each track, so the seeks went to 8 percent of the track
   (`--seek 0.08`).
@@ -62,10 +67,12 @@ node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal -
 | `sim.json` | the scenario with simulated players and a made-up catalog, started 12:47:41 |
 | `live-spotify-host.json` | Spotify as the host's player, TIDAL as the guest's, started 12:40:18 |
 | `live-tidal-host.json` | TIDAL as the host's player, Spotify as the guest's, started 12:43:35 |
+| `bundle-sim.json` | simulated players on the built pages under the release policy, started 14:12:45 |
+| `bundle-live.json` | Spotify as the host's player, TIDAL as the guest's, on the built pages under the release policy, started 14:13:42 |
 | `seek-lag-spotify.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App Spotify`, 12 seeks |
 | `seek-lag-tidal.txt` | output of `scripts/probes/seek-lag-probe.ps1 -App TIDAL -Seeks 8 -LowMs 3000 -HighMs 12000` |
 
-The three `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
+The five `.json` files are the script's `result.json`, unchanged. In the two `.txt` files the
 first line is this repository's file header, added afterwards, and the line ends were changed to
 line feeds. Nothing else in them was touched.
 
@@ -74,7 +81,7 @@ commercial album and are not kept here.
 
 ## What the files say
 
-All 20 steps held in each of the three runs. The time each step took, in milliseconds:
+All 20 steps held in each of the first three runs. The time each step took, in milliseconds:
 
 | | Step | `sim.json` | `live-spotify-host.json` | `live-tidal-host.json` |
 | --- | --- | --- | --- | --- |
@@ -153,6 +160,95 @@ An earlier run of the same probe against Spotify, also 12 seeks, ended with thes
 first report 7 ms (5 to 21), last report 189 ms (113 to 222). Its output was not saved to a file,
 so its single seeks are not on record.
 
+## The built pages under the release policy
+
+The three runs above loaded their pages from the vite development server: source files served
+one by one, without the release program's content security policy. The release program carries
+the bundle that `pnpm -C apps/desktop build` writes, under the policy in
+`apps/desktop/src-tauri/tauri.conf.json`. It has no debugging port, so the script cannot click
+in it.
+
+`scripts/e2e/serve-bundle.mjs` covers the pages and the policy, and not the program. It serves
+the built bundle on the port the debug program loads from and sends the policy from
+`tauri.conf.json` as a response header, with a report address added. The WebView reports every
+resource the policy blocks, and the server writes each report to a file. With `--policy-reports`
+the Pod script reads that file in a 21st step, and the run fails when anything was blocked
+during the Pod. The same step then makes the host's window break the policy twice on purpose,
+with a style attribute and with a picture from another site, and waits for both reports. An
+empty file could otherwise also mean that reports do not arrive.
+
+```
+pnpm -C apps/desktop build
+node scripts/e2e/serve-bundle.mjs
+node scripts/e2e/two-instances.mjs --policy-reports target/e2e/csp-reports.jsonl --out target/e2e/bundle
+```
+
+The live run had the options of the first live run above, with `--policy-reports` and
+`--out target/e2e/bundle-live` added.
+
+| Measured | `bundle-sim.json` | `bundle-live.json` |
+| --- | --- | --- |
+| Steps that held | 21 of 21, in 48 s | 21 of 21, in 63 s |
+| Blocked by the policy during the Pod | 0 | 0 |
+| Blocks made on purpose that were reported | `style-src-attr`, `img-src` | `style-src-attr`, `img-src` |
+| While following, host's player | -43 (-45 to -43) | -19.5 (-21 to -19) |
+| While following, guest's player | -44 (-45 to -43) | 8 (8 to 9) |
+| After the host's seek, host's player | 6.5 (6 to 7) | -22 (-22 to -21) |
+| After the host's seek, guest's player | 6 (6 to 7) | 3 (2 to 3) |
+| After the guest's seek, host's player | 6 (6 to 7) | -32 (-32 to -32) |
+| After the guest's seek, guest's player | 6 (5 to 7) | 2 (2 to 2) |
+| Sync state of both sides in all three parts | locked | locked |
+| Corrections made, host and guest | 0 and 0 | 0 and 1 |
+| Both sides in sync again after the host's seek | 3395 ms | 3672 ms |
+| Both sides in sync again after the guest's seek | 3667 ms | 3146 ms |
+| Both timelines when paused | 14818 ms and 14818 ms | 17433 ms and 17433 ms |
+| Path between the windows | local | local |
+
+The player rows are milliseconds from the Pod's position, median and range, as in the tables
+above.
+
+In the live run each window showed the cover its own player gave it and the backdrop drawn from
+that cover. The pictures were looked at and are not kept, for the reason given under "Files".
+A simulated Pod shows no covers on the built pages, because the drawn covers of the made-up
+catalog belong to the development pages. So the way a cover takes through the policy (fetched by
+the shell, handed to the page as a blob, read back from a canvas for the backdrop's brightness)
+is covered by the live run only.
+
+What this leaves out: the program was the debug build, and the policy came from a response
+header. In the release program Tauri applies the policy itself. That program was started and
+its home screen captured (`docs/evidence/startup/README.md`), and no Pod has been driven in it.
+
+Seven runs were made against the built pages on 2026-12-12. Times are UTC.
+
+| Started | Players | Outcome | File |
+| --- | --- | --- | --- |
+| 13:37 | simulated | passed, 20 steps | not kept |
+| 13:41 | simulated | failed at step 14 | not kept |
+| 13:57 | simulated | passed, 20 steps | not kept |
+| 14:02 | Spotify hosts, TIDAL joins | passed, 20 steps | not kept |
+| 14:08 | Spotify hosts, TIDAL joins | passed, 20 steps | not kept |
+| 14:12 | simulated | passed, 21 steps | `bundle-sim.json` |
+| 14:13 | Spotify hosts, TIDAL joins | passed, 21 steps | `bundle-live.json` |
+
+The first five had no policy step yet. After each of them the report file was read by hand and
+was empty. The run of 13:37 used an earlier copy of the server that was not kept.
+
+The run of 13:41 failed with "never happened: both queues have the new order": the guest's drag
+did not move the row. The pictures of both windows showed the queue as it was before the drag,
+with no row dimmed and no notice. The cause was not found. The same drag was then repeated 43
+times in one simulated Pod, with a copy of the script that does only that step and is not kept,
+and it moved the row every time. The owner was working on the machine during the run. Real
+pointer input in a test window ends a drag the script is making, which fits what the pictures
+showed and is still a guess.
+
+Reading the drag code for that failure turned up a fault of its own: a row whose drag lost the
+pointer stayed dimmed until the next release on a handle. That is fixed in commit `566a635`.
+
+In the run of 14:02 the script recorded 20303 ms as the guest's position after the guest's
+seek, next to 6000 ms for the host. It had read the guest's view before the host's answer
+reached it. The pictures taken after the next step showed 0:15 in both windows. The step now
+waits until both sides show one place (commit `5cfedc6`).
+
 ## Runs whose files were not kept
 
 Each run writes over the result of the one before. Four earlier live runs of the same day, all
@@ -184,12 +280,13 @@ The two live runs recorded above came after that change.
 - Orca corrects a player only when it is more than the threshold from the Pod's position, and the
   threshold was 120 ms. That is why a player 71 or 79 ms behind while following was left alone.
   In both recorded live runs that player was Spotify. Where it settles differs from run to run:
-  in the earlier runs it was 12 ms behind and 19 ms ahead.
+  in the earlier runs it was 12 ms behind and 19 ms ahead, and in the three live runs on the
+  built pages 13, 89 and 19.5 ms behind. Only the last of those three is in a kept file.
 - After a seek the Spotify side was between 49 ms behind and 47 ms ahead. Spotify takes 114 to
   240 ms to act on a seek and Orca aims 180 ms ahead, so one seek can land about 65 ms to either
   side.
-- The simulated player sat 26 ms behind while following in this run. The cause has not been
-  looked into.
+- The simulated player sat 26 ms behind while following in `sim.json` and 43 to 44 ms behind
+  in `bundle-sim.json`. The cause has not been looked into.
 - The transport's round trip for the path is about ten times the round trip of the clock
   exchange on the same link. The two are measured by different parts of the program, and the gap
   between them has not been looked into either.

@@ -1,0 +1,341 @@
+{
+    "exe":  "orca.exe",
+    "exe_bytes":  15621120,
+    "taken":  "2026-12-12T13:35:55Z",
+    "machine":  {
+                    "system":  "Microsoft Windows 11 Pro, build 26200",
+                    "processor":  "Intel(R) Core(TM) Ultra 9 275HX",
+                    "logical_processors":  24,
+                    "memory_gb":  31.4,
+                    "webview2_runtime":  "159.0.4402.55"
+                },
+    "duration_ms":  3500,
+    "interval_ms":  10,
+    "pictures":  true,
+    "environment":  [
+
+                    ],
+    "summary":  {
+                    "windows":  [
+                                    {
+                                        "order":  1,
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  319.9,
+                                                              "median":  319.9,
+                                                              "max":  319.9
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  890.9,
+                                                                 "median":  890.9,
+                                                                 "max":  890.9
+                                                             }
+                                    },
+                                    {
+                                        "order":  2,
+                                        "width":  1102,
+                                        "height":  742,
+                                        "dpi":  96,
+                                        "first_seen_ms":  {
+                                                              "runs":  1,
+                                                              "min":  1489.6,
+                                                              "median":  1489.6,
+                                                              "max":  1489.6
+                                                          },
+                                        "first_content_ms":  {
+                                                                 "runs":  1,
+                                                                 "min":  1529.9,
+                                                                 "median":  1529.9,
+                                                                 "max":  1529.9
+                                                             }
+                                    }
+                                ],
+                    "reported":  {
+                                     "shell":  {
+                                                   "runs":  1,
+                                                   "min":  415,
+                                                   "median":  415,
+                                                   "max":  415
+                                               },
+                                     "request":  {
+                                                     "runs":  1,
+                                                     "min":  646,
+                                                     "median":  646,
+                                                     "max":  646
+                                                 },
+                                     "page":  {
+                                                  "runs":  1,
+                                                  "min":  674,
+                                                  "median":  674,
+                                                  "max":  674
+                                              },
+                                     "interface":  {
+                                                       "runs":  1,
+                                                       "min":  701,
+                                                       "median":  701,
+                                                       "max":  701
+                                                   },
+                                     "splash_painted":  {
+                                                            "runs":  1,
+                                                            "min":  567,
+                                                            "median":  567,
+                                                            "max":  567
+                                                        },
+                                     "revealed":  {
+                                                      "runs":  1,
+                                                      "min":  1179,
+                                                      "median":  1179,
+                                                      "max":  1179
+                                                  }
+                                 },
+                    "idle":  null
+                },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "watched_ms":  3524,
+                     "exit_code":  0,
+                     "had_to_be_killed":  false,
+                     "pressed":  null,
+                     "close_took_ms":  43,
+                     "windows":  [
+                                     {
+                                         "title":  "Orca",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  319.9,
+                                         "first_content_ms":  890.9,
+                                         "last_seen_ms":  1457.6,
+                                         "width":  422,
+                                         "height":  242,
+                                         "dpi":  96,
+                                         "pictures":  11
+                                     },
+                                     {
+                                         "title":  "Orca",
+                                         "class":  "Tauri Window",
+                                         "first_seen_ms":  1489.6,
+                                         "first_content_ms":  1529.9,
+                                         "last_seen_ms":  3478,
+                                         "width":  1102,
+                                         "height":  742,
+                                         "dpi":  96,
+                                         "pictures":  1
+                                     }
+                                 ],
+                     "helper_windows":  [
+                                            {
+                                                "class":  "Tao Thread Event Target",
+                                                "width":  16,
+                                                "height":  16,
+                                                "first_seen_ms":  319.9
+                                            }
+                                        ],
+                     "frames":  [
+                                    {
+                                        "ms":  401.5,
+                                        "file":  "00402ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  false
+                                    },
+                                    {
+                                        "ms":  890.9,
+                                        "file":  "00891ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  928.7,
+                                        "file":  "00929ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  982.6,
+                                        "file":  "00983ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1012.1,
+                                        "file":  "01012ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1041.3,
+                                        "file":  "01041ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1078.6,
+                                        "file":  "01079ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1123.4,
+                                        "file":  "01123ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1157,
+                                        "file":  "01157ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1189.7,
+                                        "file":  "01190ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1219.4,
+                                        "file":  "01219ms-422x242.png",
+                                        "width":  422,
+                                        "height":  242,
+                                        "dpi":  96,
+                                        "content":  true
+                                    },
+                                    {
+                                        "ms":  1529.9,
+                                        "file":  "01530ms-1102x742.png",
+                                        "width":  1102,
+                                        "height":  742,
+                                        "dpi":  96,
+                                        "content":  true
+                                    }
+                                ],
+                     "stderr":  [
+                                    "orca: startup {\"revision\":6,\"completed\":4,\"total\":4,\"stages\":[{\"id\":\"shell\",\"done_ms\":415},{\"id\":\"request\",\"done_ms\":646},{\"id\":\"page\",\"done_ms\":674},{\"id\":\"interface\",\"done_ms\":701}],\"stalled\":null,\"failed\":null,\"splash_painted_ms\":567,\"revealed_ms\":1179}"
+                                ],
+                     "reported":  {
+                                      "revision":  6,
+                                      "completed":  4,
+                                      "total":  4,
+                                      "stages":  [
+                                                     {
+                                                         "id":  "shell",
+                                                         "done_ms":  415
+                                                     },
+                                                     {
+                                                         "id":  "request",
+                                                         "done_ms":  646
+                                                     },
+                                                     {
+                                                         "id":  "page",
+                                                         "done_ms":  674
+                                                     },
+                                                     {
+                                                         "id":  "interface",
+                                                         "done_ms":  701
+                                                     }
+                                                 ],
+                                      "stalled":  null,
+                                      "failed":  null,
+                                      "splash_painted_ms":  567,
+                                      "revealed_ms":  1179
+                                  },
+                     "accessible":  [
+                                        {
+                                            "title":  "Orca",
+                                            "class":  "Tauri Window",
+                                            "elements":  [
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "TAURI_DRAG_RESIZE_WINDOW"
+                                                             },
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "Orca"
+                                                             },
+                                                             {
+                                                                 "kind":  "Pane",
+                                                                 "name":  "Orca - Web content"
+                                                             },
+                                                             {
+                                                                 "kind":  "Document",
+                                                                 "name":  "Orca",
+                                                                 "text":  "http://tauri.localhost/"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Music player Spotify Connected"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Music player"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Spotify"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Connected"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Create a Pod"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Join a Pod"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Settings"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "0.0.0"
+                                                             },
+                                                             {
+                                                                 "kind":  "Text",
+                                                                 "name":  "Orca"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Minimize"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Maximize"
+                                                             },
+                                                             {
+                                                                 "kind":  "Button",
+                                                                 "name":  "Close"
+                                                             }
+                                                         ]
+                                        }
+                                    ],
+                     "idle":  null
+                 }
+             ]
+}
