@@ -1,0 +1,5 @@
+# <wtl> project: orca | file: rustfmt.toml | author: watchthelight </wtl>
+edition = "2024"
+max_width = 100
+use_small_heuristics = "Max"
+newline_style = "Unix"
