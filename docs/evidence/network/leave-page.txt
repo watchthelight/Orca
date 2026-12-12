@@ -1,0 +1,20 @@
+<wtl> project: orca | file: docs/evidence/network/leave-page.txt | author: watchthelight </wtl>
+taken: 2026-12-12T16:15:42Z
+program: target/debug/orca.exe
+page address: https://tauri.localhost
+browser profile: a new one for this run
+the main window's page was asked to leave for https://example.org/orca-probe
+  by setting its own address: asked; the browser then held 1 page(s), at https://tauri.localhost; the main page was at https://tauri.localhost and the shell answers it
+  by opening a new window: window.open gave nothing; the browser then held 1 page(s), at https://tauri.localhost; the main page was at https://tauri.localhost and the shell answers it
+  by following a link: clicked; the browser then held 1 page(s), at https://tauri.localhost; the main page was at https://tauri.localhost and the shell answers it
+  by following a link that asks for a new window: clicked; the browser then held 1 page(s), at https://tauri.localhost; the main page was at https://tauri.localhost and the shell answers it
+bytes the browser's network stack sent beyond this computer: 0
+what the browser's net log holds (scripts/probes/net-log-read.py):
+events: 434 | span: 8.5 s
+requests (first at s, count, of them sent, method, address without query, errors)
+      2.4  x2   sent 0   GET   https://example.org/orca-probe  [ERR_NAME_NOT_RESOLVED x4]
+names resolved (first at s)
+      0.0  https://~notfound
+sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
+      0.0  x3   other port 443 over UDP: 0 sent, 0 received  [ERR_ADDRESS_UNREACHABLE x3]
+sent to far ends other than this computer: 0 bytes

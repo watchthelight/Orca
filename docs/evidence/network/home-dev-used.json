@@ -1,0 +1,59 @@
+{
+    "taken":  "2026-12-12T15:00:49Z",
+    "root":  "orca.exe",
+    "watched_s":  92,
+    "interval_ms":  20,
+    "readings":  2914,
+    "readings_with_root":  2532,
+    "names":  [
+                  {
+                      "name":  "edge.microsoft.com",
+                      "addresses":  2
+                  },
+                  {
+                      "name":  "config.edge.skype.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "msedge.b.tlu.dl.delivery.mp.microsoft.com",
+                      "addresses":  9
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "accepted":  [
+
+                 ],
+    "made":  [
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "loopback",
+                     "named_by":  "",
+                     "port":  1420,
+                     "family":  "v6",
+                     "established":  true,
+                     "first_ms":  3874,
+                     "last_ms":  83597,
+                     "readings":  10094
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "substrate.office.com",
+                     "named_by":  "the name cache",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  6118,
+                     "last_ms":  83597,
+                     "readings":  4914
+                 }
+             ],
+    "udp":  [
+
+            ],
+    "udp_brief_under_ms":  1000,
+    "udp_brief":  [
+
+                  ]
+}

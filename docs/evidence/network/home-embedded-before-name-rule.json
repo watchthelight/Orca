@@ -1,0 +1,64 @@
+{
+    "taken":  "2026-12-12T15:34:59Z",
+    "root":  "orca.exe",
+    "watched_s":  50,
+    "interval_ms":  20,
+    "readings":  1584,
+    "readings_with_root":  1202,
+    "names":  [
+                  {
+                      "name":  "use1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "usw1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "euc1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "aps1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "dns.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "edge.microsoft.com",
+                      "addresses":  2
+                  },
+                  {
+                      "name":  "config.edge.skype.com",
+                      "addresses":  1
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "accepted":  [
+
+                 ],
+    "made":  [
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "substrate.office.com",
+                     "named_by":  "the name cache",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  6109,
+                     "last_ms":  41549,
+                     "readings":  2255
+                 }
+             ],
+    "udp":  [
+
+            ],
+    "udp_brief_under_ms":  1000,
+    "udp_brief":  [
+
+                  ]
+}

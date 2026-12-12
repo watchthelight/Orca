@@ -1,0 +1,102 @@
+{
+    "taken":  "2026-12-12T14:30:24Z",
+    "root":  "orca.exe",
+    "watched_s":  80,
+    "interval_ms":  20,
+    "readings":  2554,
+    "readings_with_root":  2172,
+    "names":  [
+                  {
+                      "name":  "use1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "usw1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "euc1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "aps1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "dns.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "openapi.tidal.com",
+                      "addresses":  4
+                  },
+                  {
+                      "name":  "auth.tidal.com",
+                      "addresses":  4
+                  },
+                  {
+                      "name":  "login.tidal.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "api.spotify.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "accounts.spotify.com",
+                      "addresses":  4
+                  },
+                  {
+                      "name":  "resources.tidal.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "i.scdn.co",
+                      "addresses":  5
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "udp":  [
+
+            ],
+    "connections":  [
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "loopback",
+                            "port":  1420,
+                            "family":  "v6",
+                            "first_ms":  4095,
+                            "last_ms":  5474,
+                            "readings":  52
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 1",
+                            "port":  443,
+                            "family":  "v4",
+                            "first_ms":  4095,
+                            "last_ms":  5507,
+                            "readings":  13
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 2",
+                            "port":  443,
+                            "family":  "v4",
+                            "first_ms":  64078,
+                            "last_ms":  71766,
+                            "readings":  247
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 3",
+                            "port":  80,
+                            "family":  "v4",
+                            "first_ms":  68674,
+                            "last_ms":  71766,
+                            "readings":  100
+                        }
+                    ]
+}

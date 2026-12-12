@@ -1,0 +1,20 @@
+<wtl> project: orca | file: docs/evidence/network/ipc-at-close-https-listener.txt | author: watchthelight </wtl>
+taken: 2026-12-12T15:34:52Z
+program: target/debug/orca.exe
+page address: https://tauri.localhost
+the page asked app_info every 5 ms for 1500 ms and went on asking while the main window closed
+when it asked for the close it had asked 301 times: 301 answered, 0 refused
+the program ended by itself with exit code 0
+TLS server on port 443 of the loopback addresses, with a certificate nothing trusts: 9 connections, 0 handshakes finished, 0 bytes received inside TLS; handshake errors: ERR_SSL_SSL/TLS_ALERT_CERTIFICATE_UNKNOWN x9
+what the browser's net log holds (scripts/probes/net-log-read.py):
+events: 2395 | span: 4.0 s
+requests (first at s, count, of them sent, method, address without query, errors)
+      3.9  x1   sent 0   POST  https://ipc.localhost/plugin%3Awindow%7Cclose  [ERR_CERT_AUTHORITY_INVALID x3]
+      3.9  x3   sent 0   POST  https://ipc.localhost/app_info
+names resolved (first at s)
+      0.1  https://tauri.localhost
+      3.9  https://ipc.localhost
+sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
+      0.1  x2   other port 443 over UDP: 0 sent, 0 received  [ERR_ADDRESS_UNREACHABLE x2]
+      0.1  x9   loopback port 443: 16371 sent, 0 inside TLS, 22284 received  [ERR_CERT_AUTHORITY_INVALID x18]
+sent to far ends other than this computer: 0 bytes
