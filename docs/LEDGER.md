@@ -704,3 +704,59 @@ simulated Pod, reached the iroh project's lookup service and relays, and opened 
 menus at the pointer as before. Two scratch runs that hung were ended by hand with everything
 they had started. Nothing was installed and no player was touched. On GitHub: the commits, and
 nothing else.
+
+## 2026-12-12: the design audit
+
+### What was done
+
+- The interface was captured on a real window in 33 states at 1100 by 740, five at the least
+  size, one at 1900 by 1000, two on the display at 150 percent, and the compact player, all
+  through the design laboratory with its drawn covers. Every capture was looked at, and laid
+  beside the owner's three mockups.
+- docs/design/visual-audit.md lists six problems with what is wrong, which principle it
+  breaks, what changed and why. Two are fixed, four are open.
+- The documents the correction asks for were written: visual-direction.md,
+  environment-state-machine.md, geometry.md. Two source files had pointed at them since the
+  correction without the files being there.
+
+### Decisions
+
+- The cover behind the Pod screen is darkened by its lightest 4 percent, to a relative
+  luminance of 0.08. The mean let a dark cover with a sun in it stay light where the sun is,
+  under the queue's text. The soft text color went from 72 to 82 percent. No panel was put
+  under the queue: the owner's layout has no card there.
+- The soft text is left at 4.3 to 1 in the lightest half percent of three covers. Reaching 4.5
+  there would make pale covers close to black.
+- The blur grows with the window, 2.6 percent of its longer side between 24 and 56 pixels.
+- No second composition was built. The correction asks for two to be compared, and the owner
+  then sent his own layout and named it the one he prefers. It is said so in the audit and in
+  the state file, and it is his to ask for again.
+- No file of anti-patterns. The visual direction has a section on what stays out, and the
+  correction says not to make files only to fill its list.
+- The type sizes stay at what Windows uses. The mockups show larger type against their window,
+  but their window size is not known.
+
+### Measured
+
+`scripts/probes/backdrop-contrast.py` on captures before and after, main text and soft text in
+the lightest half percent of the queue's column: muted 5.7 and 3.8 to 6.7 and 5.1, dark 11.4
+and 6.7 to 11.5 and 8.3, bright 3.6 and 2.7 to 5.4 and 4.3, one color 4.0 and 2.9 to 7.1 and
+5.4, saturated 3.2 and 2.4 to 5.6 and 4.4, warm 2.7 and 2.1 to 5.6 and 4.4.
+
+The runtime was asked through the debugging port of a laboratory window: it supports
+`corner-shape: superellipse(1.7)`, and a control with a design radius of 10 has a computed
+radius of 15 pixels.
+
+### Not done
+
+- Displays at 125 and 200 percent, a window maximized by Windows, buffering, quick skipping,
+  two people changing the queue at once, keyboard and pointer states.
+- The four open problems of the audit.
+- The rest of #18, and #17.
+
+### State left behind
+
+On the development machine: about 60 debug copies of Orca were started for one picture each
+and ended, on the third display, with two on the display at 150 percent. One was ended by
+program name and not by process id, at a time when no other copy ran. No player was touched,
+nothing was installed. On GitHub: the commits, and nothing else.

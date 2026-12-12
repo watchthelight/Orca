@@ -104,3 +104,7 @@ internet, changing DNS, spending money, using credentials that were not provided
   `ORCA_DEV_LAB="playing&compact=1"` with `ORCA_DEV_SIZE=360x160`. `ORCA_DEV_AT` is in the units
   of the display it lands on: on the display at 150 percent that begins at -2560, the pixel
   -2400,120 is asked for as -1600,80. A place on no display is dropped.
+- After a change to how the cover behind the Pod screen is darkened or blurred, capture
+  `ORCA_DEV_LAB="playing&art=<kind>"` at 1100 by 740 for the six kinds and run
+  `scripts/probes/backdrop-contrast.py` on the captures. docs/design/visual-audit.md has the
+  numbers to hold.
