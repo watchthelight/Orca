@@ -86,6 +86,7 @@ events on it (`crates/session/src/guest.rs`).
 | `apps/desktop/src-tauri` | the window, startup, the tray icon, the commands a screen can send | `src/lib.rs`, `src/pod.rs`, `src/startup.rs` |
 | `apps/desktop/src` | what you see | `App.svelte`, `screens/`, `pod/` for the parts of the Pod screen, and `strings/` for every word on screen |
 | `scripts/e2e` | a script that drives two Orca windows through a whole Pod, and a page server that puts the built pages under the release program's content security policy for it | `two-instances.mjs`, `serve-bundle.mjs` |
+| `scripts/probes` | measurements from outside the code: what the real players do, and what Orca and the browser under it connect to | `net-surface.ps1`, `leave-page.mjs`, and docs/evidence/network for what they found |
 
 ## From a button to the player
 
@@ -111,6 +112,14 @@ A Pod is two people, and one of them can be the server. There is nothing to run 
 nobody in the middle learns what you listen to. Orca does lean on two public services of the iroh
 project. The lookup knows which public key can be reached where, and the relay passes encrypted
 packets along. Neither can read a Pod.
+
+### What does it connect to?
+
+At the home screen, nothing. During a Pod: the other person, the iroh project's relays and
+lookup service, and the catalog and picture servers of the music services. The window is drawn
+by Microsoft's WebView2, and that makes one connection of its own to a Microsoft server which
+Orca could not turn off. All of this was measured. docs/architecture/threat-model.md has the
+list, the records and what is still open.
 
 ### Why not send the audio?
 
