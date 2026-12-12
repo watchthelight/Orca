@@ -3,6 +3,7 @@
      host has not answered yet, or the Pod is over. An ended Pod says why it ended. -->
 <script lang="ts">
   import { matchDigits, type PodView } from "../lib/pod";
+  import { overReason } from "../lib/standing";
   import { home } from "../strings/home";
   import { pod as words } from "../strings/pod";
 
@@ -20,25 +21,7 @@
   } = $props();
 
   const over = $derived(view?.over ?? null);
-  const reason = $derived.by(() => {
-    if (over === null || view === null) return null;
-    switch (over.kind) {
-      case "left":
-        return view.role === "host" ? words.over.endedByYou : words.over.left;
-      case "ended":
-        return view.role === "host" ? words.over.endedByYou : words.over.ended[over.reason];
-      case "refused":
-        return words.over.refused[over.reason] ?? words.over.refused.other;
-      case "unreachable":
-        return words.over.unreachable[over.reason] ?? words.over.unreachable.local;
-      case "host_lost":
-        return words.over.host_lost;
-      case "unanswered":
-        return words.over.unanswered;
-      case "violation":
-        return words.over.violation;
-    }
-  });
+  const reason = $derived(view === null ? null : overReason(view));
   const failedJoin = $derived(
     over !== null && (over.kind === "refused" || over.kind === "unreachable" || over.kind === "unanswered"),
   );

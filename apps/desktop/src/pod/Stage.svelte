@@ -3,11 +3,12 @@
      has no cover there is a quiet tile, never an invented picture. Under the names stands the
      one thing that is wrong on this side, when something is. -->
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { prepare, type ArtSource } from "../lib/art";
+  import type { ArtSource } from "../lib/art";
   import type { PodView, Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
+  import { troubleOf } from "../lib/standing";
   import { pod as words } from "../strings/pod";
+  import Artwork from "./Artwork.svelte";
 
   let {
     view,
@@ -24,66 +25,12 @@
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
-  /** How long the cover of the track before may stay while the next one is fetched. */
-  const LINGER_MS = 600;
-
-  interface Picture {
-    key: string;
-    url: string;
-  }
-
-  let picture = $state<Picture | null>(null);
-  /** The cover before, kept under the new one for the length of the fade. */
-  let under = $state<Picture | null>(null);
-
   const item = $derived(view.queue.current);
-  const id = $derived(item?.id ?? null);
   const failure = $derived(view.playback.failure);
   const independent = $derived(view.player.follow === "independent");
   const absent = $derived(view.player.state === "absent" && view.stage !== "connecting");
   const service = $derived(words.services[view.player.provider]);
-  const trouble = $derived.by(() => {
-    if (absent) return words.playerAbsent(service);
-    if (item === null) return null;
-    if (independent || failure === "independent") return words.loadFailures.independent;
-    if (failure === "unavailable") {
-      return words.unavailableOn(words.services[view.player.provider]);
-    }
-    if (failure !== null) return words.loadFailures[failure];
-    if (view.player.preview) return words.preview;
-    return null;
-  });
-
-  $effect(() => {
-    const key = id;
-    const source = art;
-    const current = untrack(() => view.queue.current);
-    if (key === null || current === null) {
-      picture = null;
-      under = null;
-      return;
-    }
-    let stale = false;
-    const linger = setTimeout(() => {
-      if (!stale && untrack(() => picture)?.key !== key) picture = null;
-    }, LINGER_MS);
-    void source.current(current).then(async (url) => {
-      if (stale) return;
-      const ready = url === null ? null : await prepare(url);
-      if (stale) return;
-      if (url === null || ready === null) {
-        picture = null;
-        under = null;
-        return;
-      }
-      under = untrack(() => picture);
-      picture = { key, url };
-    });
-    return () => {
-      stale = true;
-      clearTimeout(linger);
-    };
-  });
+  const trouble = $derived(troubleOf(view));
 
   async function ask(command: Parameters<PodLink["send"]>[0]): Promise<void> {
     const refusal = await link.send(command);
@@ -94,20 +41,7 @@
 <section class="stage" aria-live="polite">
   <div class="stage__frame">
     <div class="stage__art corner" class:stage__art--empty={item === null}>
-      {#if under !== null}
-        <img class="stage__picture" src={under.url} alt="" draggable="false" />
-      {/if}
-      {#if picture !== null}
-        {#key picture.key}
-          <img
-            class="stage__picture stage__picture--in"
-            src={picture.url}
-            alt=""
-            draggable="false"
-            onanimationend={() => (under = null)}
-          />
-        {/key}
-      {/if}
+      <Artwork {view} {art} />
     </div>
   </div>
 
@@ -200,24 +134,6 @@
     box-shadow: none;
   }
 
-  .stage__picture {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .stage__picture--in {
-    animation: stage-in var(--t-art) linear;
-  }
-
-  @keyframes stage-in {
-    from {
-      opacity: 0;
-    }
-  }
-
   .stage__names {
     min-width: 0;
     display: grid;
@@ -274,11 +190,5 @@
     font-weight: 600;
     user-select: none;
     -webkit-user-select: none;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .stage__picture--in {
-      animation: none;
-    }
   }
 </style>
