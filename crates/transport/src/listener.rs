@@ -398,8 +398,9 @@ impl PodListener {
         self.shared.allow.ignored()
     }
 
-    /// Closes the endpoint and every connection.
-    pub async fn close(self) {
+    /// Closes the endpoint and every connection. Nothing can be done with the listener after
+    /// this: `accept` gives `None` and invitations fail with `Closed`.
+    pub async fn close(&self) {
         self.shutdown_all();
         self.shared.endpoint.close().await;
     }

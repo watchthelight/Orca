@@ -333,6 +333,11 @@ impl MemoryEnd {
         let side = self.side();
         self.shared().wait(|state, now| state.closed(side, now)).await
     }
+
+    pub(crate) async fn delivered(&self) {
+        let side = self.side();
+        self.shared().wait(|state, now| state.delivered(side, now)).await;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -670,6 +675,24 @@ impl State {
         pipe.last_ready = Some(ready);
         pipe.close = Some((ready, code));
         self.dirty = true;
+    }
+
+    /// Ready once this side's close has arrived at the other end, or the link is over for
+    /// another reason.
+    fn delivered(&self, side: Side, now: Instant) -> Step<()> {
+        if self.lost {
+            return Step::Ready(());
+        }
+        if self.outage_since.is_some() {
+            return Step::Wait(self.lost_at());
+        }
+        if let Some((at, _)) = self.pipes[side.index()].close {
+            return if at <= now { Step::Ready(()) } else { Step::Wait(Some(at)) };
+        }
+        if self.peer_close_due(side.other(), now).is_some() {
+            return Step::Ready(());
+        }
+        Step::Wait(self.peer_close(side.other()).map(|(at, _)| at))
     }
 
     fn closed(&self, side: Side, now: Instant) -> Step<Closed> {

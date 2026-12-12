@@ -153,8 +153,8 @@ impl GuestEndpoint {
         })
     }
 
-    /// Closes the endpoint.
-    pub async fn close(self) {
+    /// Closes the endpoint. Dialing fails after this.
+    pub async fn close(&self) {
         self.endpoint.close().await;
     }
 

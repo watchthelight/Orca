@@ -121,4 +121,15 @@ impl Link {
             Repr::Memory(link) => link.closed().await,
         }
     }
+
+    /// Resolves when nothing more travels on this link: a close asked for here has gone out
+    /// behind the frames sent before it, or the link ended some other way. A side that closes a
+    /// link and then shuts its endpoint down waits for this in between, so the last frames are
+    /// not cut off.
+    pub async fn delivered(&self) {
+        match &self.repr {
+            Repr::Iroh(link) => link.delivered().await,
+            Repr::Memory(link) => link.delivered().await,
+        }
+    }
 }

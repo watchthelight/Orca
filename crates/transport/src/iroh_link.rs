@@ -210,6 +210,14 @@ impl IrohLink {
     }
 }
 
+impl IrohLink {
+    /// The connection is closed, by whichever side. After a close asked for here that is the
+    /// moment the writer has flushed what was queued.
+    pub(crate) async fn delivered(&self) {
+        let _ = self.conn.closed().await;
+    }
+}
+
 impl Drop for IrohLink {
     fn drop(&mut self) {
         // The last handle is gone: say goodbye instead of leaving the peer to time out. A close
