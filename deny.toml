@@ -1,0 +1,67 @@
+# <wtl> project: orca | file: deny.toml | author: watchthelight </wtl>
+#
+# What cargo-deny checks in the Rust dependencies. The `audit` job in .github/workflows/ci.yml
+# runs `cargo deny check` on every push and once a week.
+#
+# Only crates that are built for 64-bit Windows are checked. Orca is built for nothing else, so
+# what the same libraries pull in for Linux or macOS never reaches a build.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+# A known vulnerability fails the check. So does a crate marked unsound or given up by its
+# authors, anywhere in the tree, and a version that was pulled from crates.io.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = [
+    # chrono reaches the build through iroh's netwatch crate, which asks Windows about its network
+    # interfaces, and through the wmi crate under it. Orca's own code calls nothing in chrono, and
+    # no maintained version exists to move to. Look at this again with every iroh update.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is given up; it comes in through iroh's netwatch and wmi, and has no successor version" },
+]
+
+[bans]
+# Two versions of one crate cost build time and size. They are no fault in themselves.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "portmapper", reason = "asks the router for a forwarding rule without the listener's consent (docs/decisions/0005-peer-transport.md)" },
+    { crate = "igd-next", reason = "the UPnP half of the same port mapping" },
+    { crate = "openssl-sys", reason = "Orca's TLS is rustls with ring, in the transport and in the catalog client", use-instead = "rustls" },
+    { crate = "native-tls", reason = "Orca's TLS is rustls with ring, in the transport and in the catalog client", use-instead = "rustls" },
+    { crate = "aws-lc-sys", reason = "a second set of cryptographic primitives next to ring", use-instead = "ring" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[licenses]
+confidence-threshold = 0.93
+# Licenses that ask for no more than their notice in what is given out. The notices of every
+# crate go into the file that a release build writes (docs/RELEASING.md).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Named one by one, so that a new crate under one of these licenses stops the check and gets read.
+# The Mozilla license also asks that the source of its files stays available. These crates are
+# used unchanged from crates.io, and the notices file says where each one's source is.
+exceptions = [
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "selectors", allow = ["MPL-2.0"] },
+    # The list of certificate authorities that rustls trusts, which is Mozilla's.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
