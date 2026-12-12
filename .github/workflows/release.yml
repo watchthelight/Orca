@@ -225,9 +225,23 @@ jobs:
           foreach ($name in 'orca.exe', 'uninstall.exe', 'THIRD-PARTY-NOTICES.txt') {
             if (-not (Test-Path (Join-Path $dir $name))) { throw "$name is missing in $dir" }
           }
+          # Tauri's bundler writes into the program how it was packaged: three letters after a
+          # fixed mark, NSS inside this installer and UNK in the plain program file. Orca reads
+          # them nowhere. Apart from those letters the installed program has to be the portable
+          # one, byte for byte.
+          $latin = [System.Text.Encoding]::GetEncoding(28591)
+          $portable = [System.IO.File]::ReadAllBytes((Get-Item "out/Orca-v$env:VERSION-windows-x64-portable.exe").FullName)
+          $text = $latin.GetString($portable)
+          $mark = '__TAURI_BUNDLE_TYPE_VAR_UNK'
+          $at = $text.IndexOf($mark, [System.StringComparison]::Ordinal)
+          if ($at -lt 0 -or $at -ne $text.LastIndexOf($mark, [System.StringComparison]::Ordinal)) {
+            throw 'the portable program does not hold the package mark exactly once'
+          }
+          $latin.GetBytes('NSS').CopyTo($portable, $at + $mark.Length - 3)
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          $expected = [System.Convert]::ToHexString($sha.ComputeHash($portable))
           $installed = (Get-FileHash (Join-Path $dir 'orca.exe') -Algorithm SHA256).Hash
-          $portable = (Get-FileHash "out/Orca-v$env:VERSION-windows-x64-portable.exe" -Algorithm SHA256).Hash
-          if ($installed -ne $portable) { throw 'the installed program is not the portable one' }
+          if ($installed -ne $expected) { throw 'the installed program is not the portable one with the package mark of an installer' }
 
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
           if ($entry.DisplayVersion -ne $env:VERSION) { throw "listed version is $($entry.DisplayVersion)" }
@@ -235,7 +249,14 @@ jobs:
           if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca') {
             throw 'the installer wrote to the machine-wide list of programs'
           }
-          "installed for this account only, in $dir, the same file as the portable program"
+          "installed for this account only, in $dir, the portable program with the package mark NSS"
+
+          # Links: the installer registers the orca scheme for this account, to the program it
+          # installed, and Windows hands the address over as one quoted argument.
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\orca\shell\open\command').'(default)'
+          "registered for orca:// links: $command"
+          if ($command -ne "`"$(Join-Path $dir 'orca.exe')`" `"%1`"") { throw 'the link scheme does not lead to the installed program' }
+          if (Test-Path 'HKLM:\Software\Classes\orca') { throw 'the installer registered the link scheme for the whole machine' }
 
       - name: the installed program starts and stays up
         shell: pwsh
@@ -247,12 +268,46 @@ jobs:
           Start-Sleep -Seconds 25
           $app.Refresh()
           if ($app.HasExited) { throw "orca.exe ended by itself, code $($app.ExitCode)" }
-          $title = (Get-Process -Id $app.Id).MainWindowTitle
-          "window title after 25 s: '$title'"
-          if ($title -ne 'Orca') { throw 'no window with the title Orca' }
+          # The titles of the windows the program shows. Besides its own window it holds one
+          # without a size, through which a second start hands over its arguments.
+          Add-Type -Namespace Orca -Name Shown -MemberDefinition @'
+          public delegate bool Each(System.IntPtr window, System.IntPtr extra);
+          [DllImport("user32.dll")] public static extern bool EnumWindows(Each each, System.IntPtr extra);
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);
+          '@
+          $titles = New-Object System.Collections.Generic.List[string]
+          $each = [Orca.Shown+Each] {
+            param($window, $extra)
+            $owner = 0
+            [void][Orca.Shown]::GetWindowThreadProcessId($window, [ref]$owner)
+            if ($owner -eq $app.Id -and [Orca.Shown]::IsWindowVisible($window)) {
+              $text = New-Object System.Text.StringBuilder 256
+              [void][Orca.Shown]::GetWindowText($window, $text, $text.Capacity)
+              $titles.Add($text.ToString())
+            }
+            $true
+          }
+          [void][Orca.Shown]::EnumWindows($each, [System.IntPtr]::Zero)
+          "windows of orca.exe after 25 s: $(($titles | ForEach-Object { "'$_'" }) -join ', ')"
+          if ($titles -notcontains 'Orca') { throw 'no window with the title Orca' }
           $listening = @(Get-NetTCPConnection -State Listen -OwningProcess $app.Id -ErrorAction SilentlyContinue)
           "listening TCP ports of orca.exe: $($listening.Count)"
           if ($listening.Count -ne 0) { throw 'orca.exe listens on a TCP port with no Pod open' }
+
+          # A second start hands its arguments to the copy that runs and ends by itself. First
+          # as Windows writes the command for a link, then through Windows, which looks the
+          # scheme up where the installer registered it. The addresses name no Pod, and a link
+          # only fills the code field: nobody is contacted.
+          $second = Start-Process -FilePath $exe -ArgumentList '"orca://join/K7VX4P"' -PassThru -Wait
+          "a second start with a link ended with code $($second.ExitCode)"
+          if ($second.ExitCode -ne 0) { throw 'the second start did not end cleanly' }
+          Start-Process 'orca://join/P4XV7K'
+          Start-Sleep -Seconds 8
+          $running = @(Get-Process orca -ErrorAction SilentlyContinue)
+          "copies of orca.exe after two links: $($running.Count)"
+          if ($running.Count -ne 1 -or $running[0].Id -ne $app.Id) { throw 'a link left a second copy of Orca running, or ended the first' }
 
       - name: picture of the screen
         shell: powershell
@@ -293,8 +348,9 @@ jobs:
             }
             Start-Sleep -Seconds 1
           }
+          if (Test-Path 'HKCU:\Software\Classes\orca') { throw 'the link scheme is still registered' }
           $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
-          "program folder and list entry are gone; data folder kept: $(Test-Path $data)"
+          "program folder, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
 
   draft:
     needs: [build, verify]
