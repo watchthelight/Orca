@@ -200,9 +200,10 @@
 
 <style>
   /* In a wide window the player keeps to a width a row of the queue can still be read across,
-     and stands in the middle of it. */
+     and stands in the middle of it. A tall window lets it be wider, because the cover grows
+     with the height and the queue keeps its share beside it. */
   .pod {
-    width: min(100%, 1280px);
+    width: min(100%, max(1280px, 160vh));
     height: 100%;
     margin: 0 auto;
     display: grid;

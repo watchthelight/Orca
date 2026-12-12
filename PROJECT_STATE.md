@@ -117,7 +117,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | The page is told when its window is in the tray or minimized, so it draws nothing and stops looking for the players | done, read back from the page | docs/evidence/links/open-link.txt |
 | Corner primitive (#18) | in use for every rounded part. The runtime was asked and draws superellipse corners. The comparison against a reference drawing and the click test are not done | docs/design/geometry.md |
 | Text at 150 percent against Chrome (#17) | not done. The interface was looked at on a display at 150 percent, with the fonts Windows ships | docs/design/visual-audit.md |
-| The design correction's audit and the documents under docs/design | done for 33 states at 1100 by 740, five at the least size, one wide window and a display at 150 percent. Six problems written down, two fixed: pale text over the light parts of a cover (measured before and after), and the cover's shapes showing in a large window. Not looked at: 125 and 200 percent, a window maximized by Windows, buffering, quick skipping, two people changing the queue at once | docs/design/visual-audit.md, docs/design/captures, scripts/probes/backdrop-contrast.py |
+| The design correction's audit and the documents under docs/design | done for 33 states at 1100 by 740, five at the least size, one wide window and a display at 150 percent. Six problems written down, two fixed: pale text over the light parts of a cover (measured before and after), and the cover's shapes showing in a large window. A third is partly fixed: the Pod column widens with the window's height, so the cover in a wide window is larger. Not looked at: 125 and 200 percent, a window maximized by Windows, buffering, quick skipping, two people changing the queue at once | docs/design/visual-audit.md, docs/design/captures, scripts/probes/backdrop-contrast.py |
 | A second composition for the Pod screen (#19) | not built. The owner named his preferred layout after asking for the comparison, and the Pod screen follows it | docs/design/visual-audit.md ("A second composition") |
 
 ### G3 and G4, engine and app (in part)
@@ -429,5 +429,6 @@ and interface suites run in the pre-commit hook on the development machine and a
 ## Next concrete actions
 
 1. The audit's open problems: the gray room a pale cover gives, the small cover at the least
-   size, the title bar and the content in a wide window (docs/design/visual-audit.md).
+   size, the title bar's left edge against the content's in a wide window
+   (docs/design/visual-audit.md).
 2. The states the audit did not reach, and the owner's mockups into `docs/design/mockups`.

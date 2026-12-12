@@ -34,6 +34,9 @@ Protocol-breaking changes are called out under their own heading.
   (docs/design/visual-audit.md).
 - The blur of that cover grows with the window, so a cover's shapes do not show behind the
   queue in a large window.
+- In a wide and tall window the Pod screen is wider than 1280 pixels, so the cover uses the
+  height it has. At 1900 by 1000 the cover went from 567 to 657 pixels
+  (docs/design/visual-audit.md).
 
 ## 0.1.0
 
