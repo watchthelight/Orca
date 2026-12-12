@@ -12,19 +12,19 @@ supported, Not tested, Failed, Unsupported through permitted interfaces.
 ## Findings in short
 
 - Both desktop players can be observed and driven through the Windows system media controls (GSMTC,
-  `Windows.Media.Control`): track, artwork, position, play, pause, seek, next, previous. Passed live
-  on both.
-- Spotify loads and starts an exact track when its registered link `spotify:track:<id>` is opened.
-  Passed live.
+  `Windows.Media.Control`): track, artwork, position, play, pause, seek, next, previous. This passed
+  live on both players.
+- Spotify loads and starts an exact track when its registered link `spotify:track:<id>` is opened,
+  which also passed live.
 - TIDAL has no link form that starts an exact track. `tidal://track/<id>?play=true` starts the album
   that holds the track from its first item. Walking forward with `next` reaches the exact track. That
   two-step load passed live (1.25 s for the third track of an album) and has two weaknesses: shuffle
   breaks it, and it was only tried on an account in preview mode.
-- The TIDAL catalog API works with the registered third-party app: search, lookup by ISRC, cover
-  art. Passed live.
+- The TIDAL catalog API works with the registered third-party app, and passed live for search,
+  lookup by ISRC and cover art.
 - The Spotify Web API has not been tried, because no Spotify developer app exists yet.
-- Everything measured here is the position the players report. No audible alignment has been
-  measured yet.
+- Everything measured here is the position the players report. How closely the audible output of
+  two players lines up has not been measured yet.
 
 ## Test setup
 
