@@ -123,10 +123,11 @@ other peer reports for itself, and there is no list those could be checked again
 
 | Item | Status |
 | --- | --- |
-| Link between two processes on one machine, direct | Passed live (spike) |
+| Link between two processes on one machine, direct | Passed live (spike, `live_relay`, and two app windows in docs/evidence/e2e) |
 | Link forced through the public relay | Passed live (spike) |
 | Link between two homes behind different routers | Not tested |
 | Behavior on a network that blocks UDP | Not tested |
 | Behavior on carrier-grade or symmetric NAT | Not tested |
 | Recovery after a network change | Not tested |
-| Relay allow-list for tickets and lookup answers | Not tested (product code, G3) |
+| Relay allow-list for tickets and lookup answers | Passed live over iroh on loopback (`cargo test -p orca-transport --test iroh_loopback`) |
+| A link that drops and comes back, in the app | Not tested. In simulation the session picks up 44 ms after the new connection (docs/architecture/synchronization.md) |

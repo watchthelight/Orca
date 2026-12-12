@@ -208,9 +208,12 @@ for the owner's approval of a host name.
 
 | Item | Status |
 | --- | --- |
-| Code to doorbell to ticket to admitted link, one machine | Passed live (spike, simplified rules) |
+| Code to doorbell to ticket to admitted link, one machine | Passed live: over iroh on loopback (`cargo test -p orca-transport --test iroh_loopback`), once over the public relay and lookup (`live_relay`, run by hand), and between two app windows (docs/evidence/e2e) |
+| Invitation link to admitted link without a question, one machine | Passed live: the same loopback tests, and step 19 of the end-to-end runs |
 | Code, ticket and link parsing; key derivation, proofs and match number | Passed simulation (`cargo test -p orca-protocol`, vectors cross-checked in Python) |
-| Three-day stretching, expiry, burn after failures, rate limits | Not tested (product code, G3) |
-| Relay allow-list for tickets and lookups | Not tested (product code, G3) |
-| Deep link registration and handling | Not tested (G5) |
+| Expiry, a newer code replacing an older one, burn after three wrong proofs, revocation after five failed admissions, the connection limits | Passed live over iroh on loopback (same test file); the rules alone Passed simulation (`crates/transport/src/invites.rs`) |
+| The three candidate days | Passed simulation (`candidate_days` in `crates/protocol/src/invite.rs`). A code used across midnight UTC: Not tested |
+| Relay allow-list for tickets and lookups | Passed live over iroh on loopback (`a_relay_that_is_not_on_the_list_is_ignored_and_said_so`) |
+| A code or link between two networks | Not tested |
+| Deep link registration and handling | Not built. A code or link is pasted into the join field |
 | HTTPS page | Not built |
