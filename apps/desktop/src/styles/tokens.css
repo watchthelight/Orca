@@ -1,0 +1,157 @@
+/* <wtl> project: orca | file: apps/desktop/src/styles/tokens.css | author: watchthelight </wtl> */
+/* Design tokens. Every color, size, curve and duration in the interface is named here.
+   docs/design/visual-direction.md gives the reasons, docs/design/geometry.md the corners. */
+
+/* The colors that change with the environment are registered as colors, so the one element
+   that carries the environment can move them and everything below it follows. No component
+   animates its own colors when the environment changes. */
+@property --fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #49372d;
+}
+@property --fg-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6b5749;
+}
+@property --rule {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(169 139 114 / 0.45);
+}
+@property --rule-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(169 139 114 / 0.26);
+}
+@property --solid {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4a3a30;
+}
+@property --on-solid {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fff6df;
+}
+@property --wash {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(73 55 45 / 0.06);
+}
+@property --wash-strong {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(73 55 45 / 0.11);
+}
+
+:root {
+  color-scheme: light;
+
+  /* Sunrise. Pale light from the upper left that warms toward the lower right. The first five
+     are the owner's starting palette, the lightest and the last were tuned on the real window. */
+  --sun-light: #fffbe9;
+  --sun-pale: #fff7d9;
+  --sun-ivory: #fff1d2;
+  --sun-apricot: #ffe8bf;
+  --sun-peach: #f8d4ac;
+  --sun-blush: #f2c8ae;
+  --sunrise: linear-gradient(
+    in oklab 128deg,
+    var(--sun-light) 0%,
+    var(--sun-pale) 20%,
+    var(--sun-ivory) 40%,
+    var(--sun-apricot) 60%,
+    var(--sun-peach) 82%,
+    var(--sun-blush) 100%
+  );
+
+  /* Sunrise foreground. Warm brown, never black. */
+  --fg: #49372d;
+  --fg-soft: #6b5749;
+  --rule: rgb(169 139 114 / 0.45);
+  --rule-soft: rgb(169 139 114 / 0.26);
+  --solid: #4a3a30;
+  --solid-hover: #3f3129;
+  --solid-press: #352922;
+  --on-solid: #fff6df;
+  --wash: rgb(73 55 45 / 0.06);
+  --wash-strong: rgb(73 55 45 / 0.11);
+  /* A faint lightening under an outlined control, so it reads as a surface on the peach end. */
+  --lift: rgb(255 255 255 / 0.24);
+  --lift-hover: rgb(255 255 255 / 0.42);
+  --panel: #fff8e4;
+  --presence: #8b9679;
+  /* The players' marks are drawn in one quiet color each, never in full brand color. */
+  --spotify: #2f4a3a;
+  --tidal: #2e2723;
+  --close: #c42b1c;
+  --close-press: #b3271a;
+
+  /* Type. One face for the interface, one for instrumentation and codes. Both ship with
+     Windows 11, so nothing is downloaded and the text matches the rest of the desktop. */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --font-caption: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+
+  --text-instrument: 400 11px/16px var(--font-mono);
+  --text-meta: 400 12px/16px var(--font-ui);
+  --text-body: 400 14px/20px var(--font-ui);
+  --text-strong: 600 14px/20px var(--font-ui);
+  --text-action: 500 16px/22px var(--font-ui);
+  --text-heading: 600 16px/22px var(--font-display);
+  --text-title: 400 28px/34px var(--font-display);
+
+  /* Space, in steps of 4. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+
+  /* Corners. A design radius is what a plain circular corner would use. The .corner class in
+     ui.css turns it into a continuous corner where the runtime can draw one. */
+  --r-thumb: 5px;
+  --r-row: 8px;
+  --r-control: 10px;
+  --r-panel: 12px;
+  --r-art: 18px;
+  --corner-k: 1.7;
+  --corner-scale: 1.5;
+
+  /* Motion. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --t-press: 120ms;
+  --t-move: 180ms;
+  --t-art: 250ms;
+  --t-tone: 700ms;
+
+  --bar-height: 40px;
+}
+
+/* Luminous: the artwork is the light, and the foreground turns pale. */
+[data-env="luminous"] {
+  --fg: #f7f2e9;
+  --fg-soft: rgb(247 242 233 / 0.72);
+  --rule: rgb(255 255 255 / 0.22);
+  --rule-soft: rgb(255 255 255 / 0.12);
+  --solid: #f4efe5;
+  --solid-hover: #ffffff;
+  --solid-press: #e4dfd4;
+  --on-solid: #1f262a;
+  --wash: rgb(255 255 255 / 0.08);
+  --wash-strong: rgb(255 255 255 / 0.15);
+  --lift: rgb(255 255 255 / 0.06);
+  --lift-hover: rgb(255 255 255 / 0.12);
+  --panel: #262d31;
+  --presence: #b9c4a6;
+  --spotify: #f7f2e9;
+  --tidal: #f7f2e9;
+}

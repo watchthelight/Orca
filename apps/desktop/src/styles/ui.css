@@ -1,0 +1,113 @@
+/* <wtl> project: orca | file: apps/desktop/src/styles/ui.css | author: watchthelight </wtl> */
+/* The few parts every screen shares: the corner, the mark, three kinds of button. */
+
+/* The corner primitive. An element sets --r to a design radius and takes this class. Where the
+   runtime draws superellipse corners the radius box grows and the curve eases into the edge;
+   elsewhere it is a plain round corner of the design radius. Border, outline, shadow and
+   clipping follow the curve because it is the element's own corner, not a mask. */
+.corner {
+  border-radius: var(--r);
+}
+
+@supports (corner-shape: superellipse(1.7)) {
+  .corner {
+    border-radius: calc(var(--r) * var(--corner-scale));
+    corner-shape: superellipse(var(--corner-k));
+  }
+}
+
+/* The Orca mark, drawn in the text color of wherever it sits. Its outline comes from the
+   picture the owner supplied (scripts/design/mark.py); the eye, throat and flank stay open. */
+.mark {
+  display: inline-block;
+  flex: none;
+  height: 24px;
+  aspect-ratio: 187 / 198;
+  background: currentColor;
+  mask: url("../assets/mark.svg") center / contain no-repeat;
+}
+
+.button {
+  --r: var(--r-control);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 36px;
+  padding: 0 var(--s4);
+  border: 1px solid transparent;
+  background: none;
+  font: var(--text-strong);
+  white-space: nowrap;
+  transition:
+    background-color var(--t-press) var(--ease),
+    border-color var(--t-press) var(--ease);
+}
+
+.button--solid {
+  background: var(--solid);
+  color: var(--on-solid);
+}
+
+.button--solid:hover {
+  background: var(--solid-hover);
+}
+
+.button--solid:active {
+  background: var(--solid-press);
+}
+
+.button--line {
+  border-color: var(--rule);
+  background: var(--lift);
+}
+
+.button--line:hover {
+  background: var(--lift-hover);
+}
+
+.button--line:active {
+  background: var(--wash-strong);
+}
+
+/* A control that sits in the text: no outline of its own until it is pointed at. */
+.button--quiet {
+  --r: var(--r-row);
+  height: 32px;
+  padding: 0 var(--s2);
+  font: var(--text-body);
+  color: var(--fg-soft);
+}
+
+.button--quiet:hover {
+  background: var(--wash);
+  color: var(--fg);
+}
+
+.button--quiet:active {
+  background: var(--wash-strong);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* A Windows contrast theme replaces backgrounds, so shapes drawn with them need its colors. */
+@media (forced-colors: active) {
+  .mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .button {
+    border-color: ButtonText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
