@@ -930,3 +930,26 @@ and there is no certificate profile, so nothing can be signed. Builds stay unsig
 
 None of this was measured by a run in this repository. Still not done: a sign-in that comes
 back, for either service.
+
+## 2026-12-12: a copy of the release program for the owner's sign-ins
+
+The owner asked for Orca on the taskbar of the development machine, so that he can open it
+and sign in himself. Windows offers a program no way to pin to the taskbar: the actions it
+lists for a program file hold "Pin to Start" and nothing for the taskbar. That was left as it
+is. Instead:
+
+- The release program was built locally at `824bea5` with both client ids set
+  (`pnpm -C apps/desktop tauri build --no-bundle --config src-tauri/tauri.release.conf.json
+  -- --locked`). Each id is found once in the program file.
+- A copy lies in `%LOCALAPPDATA%\orca-dev\app` as `Orca.exe`, with the license file beside
+  it. No installer ran, and the `orca` link scheme is not in the registry, before or after.
+- Two shortcuts point at it: one on the Desktop and one in the Start menu's program list.
+
+Checked: the copy was started once by `scripts/probes/window-capture.ps1`. The picture shows
+the home screen with Spotify connected and version 0.1.0, and no Orca process was left. Not
+checked: the settings of that copy, a sign-in, a Pod. It is the first time the release
+program ran on this machine outside the release workflow's own checks.
+
+The copy is not a release: it is unsigned, built on the development machine, and it goes
+stale with the next commit. It uses Orca's real data folder and the real entries in the
+Windows Credential Manager.
