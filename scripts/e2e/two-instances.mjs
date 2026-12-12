@@ -29,12 +29,19 @@
 // seeks to, as a share of the track (0.5 when left out). An account that plays excerpts only
 // needs a small share, or its player is parked past the end of the excerpt.
 //
+// To run the built pages under the release program's content security policy, serve them with
+// scripts/e2e/serve-bundle.mjs in place of the development server and name its report file:
+//   pnpm -C apps/desktop build
+//   node scripts/e2e/serve-bundle.mjs                            (leave it running)
+//   node scripts/e2e/two-instances.mjs --policy-reports target/e2e/csp-reports.jsonl
+// The run then has one more step, which fails when the policy blocked anything during the Pod.
+//
 // Pictures of both windows and result.json go to --out (default target/e2e/<players>).
 // The exit code is 0 when every step held.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -63,6 +70,7 @@ function options(argv) {
     listen: 12,
     seek: 0.5,
     hold: false,
+    policy: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
@@ -84,6 +92,7 @@ function options(argv) {
     else if (flag === "--listen") set.listen = Number.parseInt(value(), 10);
     else if (flag === "--seek") set.seek = Number.parseFloat(value());
     else if (flag === "--hold") set.hold = true;
+    else if (flag === "--policy-reports") set.policy = path.resolve(root, value());
     else throw new Error(`unknown option ${flag}`);
   }
   if (set.players !== "sim" && set.players !== "live") throw new Error("--players is sim or live");
@@ -498,6 +507,62 @@ async function both(what, holds, patience, agree = () => true) {
     },
     patience,
   );
+}
+
+/** The policy reports the page server has written down so far, one parsed report each. */
+async function reports() {
+  let text = "";
+  try {
+    text = await readFile(set.policy, "utf8");
+  } catch {
+    // No file yet is the same as no report yet.
+  }
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
+      try {
+        return JSON.parse(line)["csp-report"] ?? {};
+      } catch {
+        return {};
+      }
+    });
+}
+
+/**
+ * The step a run gets with --policy-reports. The pages came with the release program's content
+ * security policy, and the page server wrote down every block the WebView reported. `before` is
+ * how many reports the file held when the run began.
+ *
+ * An empty file only means something when a block is known to reach it. So the host's window is
+ * made to break the policy twice on purpose afterwards, with a style attribute and with a
+ * picture from another site, and both have to show up. The picture's address cannot be
+ * resolved, so nothing is asked of any server even where no policy is in force.
+ */
+async function policy(before) {
+  // A report is sent a moment after its block.
+  await sleep(500);
+  const during = (await reports()).slice(before);
+  if (during.length > 0) {
+    const what = during.map((report) => report["effective-directive"] ?? "unreadable").join(", ");
+    throw new Error(`the policy blocked ${during.length} during the Pod (${what}): ${set.policy}`);
+  }
+  await windows.host.run(() => {
+    document.body.insertAdjacentHTML("beforeend", '<i hidden style="color: red"></i>');
+    new Image().src = "https://policy-control.invalid/cover.png";
+  });
+  const control = await until(
+    "the two blocks made on purpose are in the report file",
+    async () => {
+      const now = (await reports()).slice(before);
+      return now.length >= 2 ? now : null;
+    },
+    10_000,
+  );
+  return {
+    blocked_during_pod: 0,
+    blocked_on_purpose: control.map((report) => report["effective-directive"] ?? "unreadable"),
+  };
 }
 
 async function shots(name) {
@@ -1021,6 +1086,7 @@ async function main() {
     throw new Error(`nothing answers at ${PAGE}: start the page server first`);
   }
   await mkdir(set.out, { recursive: true });
+  const reported = set.policy === null ? 0 : (await reports()).length;
   // A run that is broken off must not leave windows behind or the players turned down.
   process.once("SIGINT", () => {
     release();
@@ -1037,6 +1103,11 @@ async function main() {
     windows.host = await Window.open("host", set.ports);
     windows.guest = await Window.open("guest", set.ports + 1);
     await scenario();
+    if (set.policy !== null) {
+      await step("the pages' policy blocked nothing, and a block made on purpose is reported", () =>
+        policy(reported),
+      );
+    }
     record.status = "passed";
     // A player that is still loading its last track gets the time to finish, so that the end
     // of the windows does not catch it muted or on another track.
