@@ -125,3 +125,14 @@ PROJECT_STATE.md, the CI workflow for the lint gate, issue templates, milestones
 - TIDAL: volume 1.00, paused, window minimized, on the test track near the start, where it was.
 - Leftover `spotify.exe --protocol-uri=...` helper processes from the link loads were closed.
   Five were still running at the end.
+
+## 2026-12-12: front page and license
+
+- The owner asked for a front page with the icon and a picture of the interface, then for a much
+  shorter one whose only word on progress is "A WIP.". README.md is now a paragraph, that line,
+  the capture of the home window, the two commands and the license. Progress and measurements stay
+  in PROJECT_STATE.md.
+- The owner chose the MIT license (#5). LICENSE added, the license field set in the Cargo
+  workspace and both package files, docs/LICENSING.md updated. The origin of the orca picture is
+  still to be written down there.
+- Repository description and topics set on GitHub. The repository stays private.

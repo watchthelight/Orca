@@ -25,15 +25,14 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | 2 | Register a Spotify developer app (Premium owner, loopback redirect URI) and pass on the client id. | #2 |
 | 3 | Add a redirect URI to the TIDAL developer app "Orca". | #3 |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
-| 5 | Choose a license before anyone else gets the code or a build. | #5 |
-| 6 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
-| 7 | Code signing: builds are unsigned until a certificate exists. | #7 |
-| 8 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
-| 9 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
-| 10 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
-| 11 | Say whether the icon built from the hand-corrected orca picture is right. | docs/design/identity/ |
-| 12 | A second Windows machine on another network, for the link test between two homes. | |
-| 13 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown, before anything is public. | docs/LICENSING.md |
+| 5 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
+| 6 | Code signing: builds are unsigned until a certificate exists. | #7 |
+| 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
+| 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
+| 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
+| 10 | Say whether the icon built from the hand-corrected orca picture is right. | docs/design/identity/ |
+| 11 | A second Windows machine on another network, for the link test between two homes. | |
+| 12 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown, before anything is public. | docs/LICENSING.md |
 
 ## Completed work
 
@@ -47,7 +46,7 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | Research Luminous and Liquify | done | docs/research/visual-references.md |
 | Research continuous-corner geometry | done; fitted values are marked DERIVED and get verified in G2 | docs/research/continuous-corners.md |
 | Establish provider feasibility | done for what could be tested: media controls and link loading passed live on both players, TIDAL catalog API passed live; Spotify Web API not tested | docs/research/provider-capabilities.md, docs/research/provider-interfaces.md |
-| Document licensing constraints | done | docs/LICENSING.md, docs/decisions/0001-no-attune-code.md |
+| Document licensing constraints | done. The owner chose the MIT license on 2026-12-12 (#5). | LICENSE, docs/LICENSING.md, docs/decisions/0001-no-attune-code.md |
 | Establish baseline architecture | done | ARCHITECTURE.md |
 | Initialize engineering records and CI | done: this file, the ledger, decision records, CI lint gate, issue templates, milestones G0 to G8, issues #1 to #19 | .github/workflows/ci.yml |
 
@@ -74,7 +73,7 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Tauri shell with a loading window (#20) | done, captured and timed | docs/evidence/startup/README.md |
 | Sunrise home and settings screens, custom title bar, one catalog of interface strings | done | apps/desktop/src |
 | Player presence on the home screen | done through the Windows media controls | apps/desktop/src-tauri/src/players.rs |
-| Icon and title-bar mark from the owner's picture | done, waiting for his word (item 11 above) | scripts/design/mark.py, docs/media/icon-sizes.png |
+| Icon and title-bar mark from the owner's picture | done, waiting for his word (item 10 above) | scripts/design/mark.py, docs/media/icon-sizes.png |
 | Hosting, join and player screens, the artwork environment, compact player, tray | not built | |
 | Text at 150 percent (#17), corner primitive (#18), second layout (#19) | not done | |
 | Design documents under docs/design | not written | |
@@ -113,7 +112,7 @@ Nothing blocks the items above. For the end of G4:
 - No redirect URI on the TIDAL app, so no sign-in flow for a shipped build (#3).
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
-- A link between two homes needs a second machine (item 12 above).
+- A link between two homes needs a second machine (item 11 above).
 
 ## Architectural decisions
 
