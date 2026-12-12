@@ -102,7 +102,8 @@ impl Mapping {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct FileBody {
     version: u32,
-    /// Provider name, then key, then mapping. Ids only: no tokens, no text beyond the key.
+    /// Provider name, then key, then mapping. A key is a recording code or a track's simplified
+    /// title, artists and length. A mapping is an id. No tokens and no other text.
     entries: BTreeMap<String, BTreeMap<String, Mapping>>,
 }
 
@@ -660,7 +661,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_cache_file_holds_ids_only_and_survives_a_restart() {
+    async fn the_cache_file_holds_keys_and_ids_and_survives_a_restart() {
         let dir = std::env::temp_dir().join(format!("orca-catalog-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("mappings.json");
