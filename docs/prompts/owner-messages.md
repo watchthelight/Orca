@@ -95,3 +95,19 @@ Done. Progress and measurements are in `PROJECT_STATE.md`.
 > Now make it public obviously
 
 Done the same day, after a scan of the whole history. The steps are in `docs/LEDGER.md`.
+
+> Continur
+
+> you need to remake the dekstop taskbar icon to our new logo as well
+
+The taskbar on his machine is drawn by NotchPixel, which keeps a program's picture by the
+program's path. Nothing in Orca held the old icon (`docs/LEDGER.md`). "Our new logo" is his word
+on the hand-corrected orca.
+
+> You can cut off music with a live test if you use the same track
+
+> You can use whatever
+
+The second came while a display for the test windows was being looked for. Read as: a live run
+may interrupt what he is playing, on any display and with any track. Both players still go to
+1 percent first, and what he was playing is put back as far as a link can do that.
