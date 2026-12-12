@@ -5,19 +5,26 @@ Last updated: 2026-12-12.
 
 ## Current gate
 
-**G1, architecture and protocol**, is still open on one document: the threat model (#16). The
-rest of G1 is written and tested. G0 closed on 2026-12-11.
+**G1, architecture and protocol**, is still open on one document: the threat model (#16). G0
+closed on 2026-12-11. No later gate is closed.
 
 On 2026-12-11 the owner asked for the app to be built through to an end-to-end test without a stop
 at each gate. Work that belongs to G2 (the interface), G3 (the vertical slice) and G4 (the real
-players) is therefore under way alongside G1, and is listed below under the gate it belongs to.
+players) was therefore done alongside G1, and is listed below under the gate it belongs to.
 
-What runs today: the app opens on its home screen and shows which player is running. It cannot
-create or join a Pod yet, and the screen says so.
+What runs today: two copies of the app on one machine go through a whole Pod. One creates the Pod
+and shows its code and link, the other joins with either, and from then on both share one queue
+and each keeps its own player on the Pod's position. A script drove two real windows through that
+from the first screen to the end of the Pod: with simulated players, with Spotify hosting and
+TIDAL joining, and with TIDAL hosting and Spotify joining (docs/evidence/e2e/README.md).
+
+What that does not cover: no Pod has run between two machines, the two same-service pairings are
+untested, and a build without development credentials in its environment cannot look a track up,
+so it cannot add one (see Blockers).
 
 ## Waiting on the owner
 
-None of these stops the build. Items 1 to 4 have to be settled before G4 can finish.
+None of these stops work on the code. Items 1 to 4 have to be settled before G4 can finish.
 
 | # | What | Issue |
 | --- | --- | --- |
@@ -30,9 +37,9 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
-| 10 | Say whether the icon built from the hand-corrected orca picture is right. | docs/design/identity/ |
-| 11 | A second Windows machine on another network, for the link test between two homes. | |
-| 12 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public now, so this comes first. | docs/LICENSING.md |
+| 10 | A second Windows machine on another network, for a Pod between two homes. | |
+| 11 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public, so this comes first. | docs/LICENSING.md |
+| 12 | Say when a prerelease may be published. Builds stay release drafts until then. | |
 
 ## Completed work
 
@@ -59,7 +66,7 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | Codes without a server of our own (#12) | a doorbell endpoint derived from the code hands out a one-time pass; links carry a token | docs/decisions/0006-invitations-without-a-server.md, docs/architecture/invitations.md |
 | Session protocol (#13) | version 1, typed, with reference fixtures and vectors | docs/architecture/protocol.md, crates/protocol |
 | Queue consistency model (#14) | written and implemented; a property test replays the host's events on a guest queue | docs/architecture/queue.md, crates/queue |
-| Synchronization (#15) | designed, implemented and Passed simulation with all four pairings of two stand-in players. Against the real players: Not tested | docs/architecture/synchronization.md, crates/sync, crates/session |
+| Synchronization (#15) | designed and implemented. Passed simulation with all four pairings of two stand-in players. Passed live with the two mixed pairings of the real players on one machine, by the positions the players report | docs/architecture/synchronization.md, docs/evidence/e2e/README.md |
 | Contracts between the engine crates | written | docs/architecture/engine.md |
 | Threat model (#16) | not written | |
 
@@ -71,46 +78,66 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | Item | Result | Evidence |
 | --- | --- | --- |
 | Tauri shell with a loading window (#20) | done, captured and timed | docs/evidence/startup/README.md |
-| Sunrise home and settings screens, custom title bar, one catalog of interface strings | done | apps/desktop/src |
+| Sunrise screens: home, name, join, waiting for a friend, settings. Custom title bar. One catalog of interface strings | done | apps/desktop/src/screens, apps/desktop/src/strings |
+| The Pod screen: cover and title, playback controls, the queue beside them, the two listeners, the instrument strip and the sync panel behind it | done | apps/desktop/src/pod |
+| The environment drawn from the playing cover, with Sunrise as the state before the first track | done. Looked at on a real window with the drawn covers of the simulated catalog and with one real album | apps/desktop/src/pod/Backdrop.svelte, apps/desktop/src/lib/environment.ts |
 | Player presence on the home screen | done through the Windows media controls | apps/desktop/src-tauri/src/players.rs |
-| Icon and title-bar mark from the owner's picture | done, waiting for his word (item 10 above) | scripts/design/mark.py, docs/media/icon-sizes.png |
-| Hosting, join and player screens, the artwork environment, compact player, tray | not built | |
+| Tray icon with Open and Quit. Closing the window during a Pod hides it, and quitting in a Pod asks first | done | apps/desktop/src-tauri/src/lib.rs |
+| Icon and title-bar mark from the owner's hand-corrected picture | done. The owner calls it the logo (2026-12-12) | scripts/design/mark.py, docs/media/icon-sizes.png |
+| Compact player, always on top, the Pod entries of the tray menu, a notice when the window hides | not built | |
+| Opening an `orca://` link from outside the app | not built. A code or link is pasted into the join field | |
 | Text at 150 percent (#17), corner primitive (#18), second layout (#19) | not done | |
-| Design documents under docs/design | not written | |
+| The design correction's audit, its second composition and the documents under docs/design | not done | |
 
-### G3 and G4, engine (in part)
+### G3 and G4, engine and app (in part)
 
-| Crate | What it is | How far it is proven |
+| Part | What it is | How far it is proven |
 | --- | --- | --- |
 | `crates/transport` | the encrypted link, the invitations, the doorbell, and a link in memory for tests | 43 tests Passed simulation; 18 tests over real iroh on loopback Passed live; `live_relay` Passed live once (one machine, public relay and lookup, path Direct). A relayed path and two networks: Not tested |
-| `crates/players` | the real players through media controls, links and the audio session, and a simulated player | 37 tests Passed simulation; load, play, pause, seek and volume Passed live on both players; return of window focus Partially supported |
-| `crates/catalog` | TIDAL and Spotify catalog clients, track matching, sign-in with PKCE | 120 tests Passed simulation; TIDAL token, search, ISRC lookup and matching Passed live with client credentials; every Spotify call Not tested; sign-in against the real services Not tested |
+| `crates/players` | the real players through media controls, links and the audio session, and a simulated player | 38 tests Passed simulation; load, play, pause, seek and volume Passed live on both players; return of window focus Partially supported |
+| `crates/catalog` | TIDAL and Spotify catalog clients, track matching, sign-in with PKCE | 122 tests Passed simulation; TIDAL token, search, ISRC lookup and matching Passed live with client credentials; every Spotify call Not tested; sign-in against the real services Not tested, and no screen offers it |
 | `crates/queue` | the Pod queue | 14 tests Passed simulation |
-| `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 19 tests Passed simulation |
-| `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 40 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
-| the engine that joins them | | not created |
+| `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 21 tests Passed simulation |
+| `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 44 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
+| `crates/engine` | one side of a Pod as a running task: session, transport, player and catalog joined, with the views the screens are drawn from | 7 tests Passed simulation, among them a Pod from its code to its end over the link in memory |
+| the app | the shell's Pod commands and events, and the screens | two windows through 20 steps of a Pod: Passed simulation, and Passed live with Spotify hosting TIDAL and with TIDAL hosting Spotify (`scripts/e2e/two-instances.mjs`, docs/evidence/e2e) |
+
+What the 20 steps are: both windows start, the host creates a Pod, the code is copied, the guest
+asks to join with it and is let in, tracks are added and play on both sides, the players stay on
+the Pod's position, the guest pauses and plays, the guest adds a track to play next, the host
+skips, each side seeks, a track is dragged to the top and another moved there with its button, a
+track is removed, the host locks the queue, the guest leaves and comes back with the link, and
+the host ends the Pod.
+
+Built and not yet driven through a real window by that script: shuffle, repeat, clearing the
+queue, the sync panel's settings, the path for a track one side does not have, a link that drops
+and comes back, the question before quitting, and the window hiding to the tray.
 
 ## Pending work
 
-1. The engine: session, transport, player and catalog joined; two engines with simulated players
-   over the link in memory, then over the real link.
-2. Commands and events in the shell, and the hosting, join and player screens.
-3. Two copies of the app on this machine, host on Spotify and guest on TIDAL.
-4. docs/architecture/threat-model.md (#16) and the design documents.
-5. Release workflow: installer and portable exe built by GitHub Actions from a tag, with checksums,
-   as a release draft that the owner publishes.
-6. G5 to G8 as the directive lists them.
+1. docs/architecture/threat-model.md (#16).
+2. The design correction on the real window: captures of the remaining states and sizes, the
+   written audit, a second composition for the Pod screen, and the documents it asks for.
+3. `orca://` links from outside the app with a single running copy, the compact player, always on
+   top, and the rest of the tray menu.
+4. Sign-in to the listener's own service in the app, so that a build without development
+   credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
+5. Release workflow: installer and portable exe built by GitHub Actions from a tag, with
+   checksums, as a release draft that the owner publishes. Rust and interface suites in CI.
+6. A Pod between two machines on two networks, and the two same-service pairings.
+7. G5 to G8 as the directive lists them.
 
 ## Blockers
 
-Nothing blocks the items above. For the end of G4:
+Nothing blocks items 1 to 3 and 5 above. For the rest:
 
-- No Spotify developer app, so no Spotify catalog access (#2). Until then a Spotify listener cannot
-  search, and a track added from TIDAL cannot be found on the Spotify side.
-- No redirect URI on the TIDAL app, so no sign-in flow for a shipped build (#3).
+- No Spotify developer app, so no Spotify catalog (#2). A Spotify listener searches the TIDAL
+  catalog and has to paste a Spotify link for every track by hand. The end-to-end runs did that.
+- No redirect URI on the TIDAL app, so no sign-in for a build without development credentials
+  (#3). Such a build has no catalog at all and cannot add a track.
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
-- A link between two homes needs a second machine (item 11 above).
+- A Pod between two homes needs a second machine (item 10 above).
 
 ## Architectural decisions
 
@@ -129,9 +156,10 @@ docs/architecture/engine.md, and docs/HOW-IT-WORKS.md walks through the code in 
 ## Provider capabilities
 
 Spotify 1.3.13 and TIDAL 2.48.0 on Windows 11. The first matrix and its numbers are in
-docs/research/provider-capabilities.md (probe scripts, 2026-12-11). The load, seek and silence rows
+docs/research/provider-capabilities.md (probe scripts, 2026-12-11). The load and silence rows
 below come from `crates/players/examples/live.rs`, run by hand on 2026-12-11 with both players at
-1 percent volume. The figures are the ones that run reported. Its raw output was not kept.
+1 percent volume. The figures are the ones that run reported. Its raw output was not kept. The
+seek time and pairing rows come from the files in docs/evidence/e2e.
 
 | Capability | Spotify | TIDAL |
 | --- | --- | --- |
@@ -140,14 +168,16 @@ below come from `crates/players/examples/live.rs`, run by hand on 2026-12-11 wit
 | Load an exact track and hold it paused | Passed live: 0.84 to 0.97 s in the last three loads, 0.83 to 1.2 s over about 25, a few at 1.4 to 2.1 s | Partially supported (preview account): 1.57 to 1.68 s in the last three loads, 1.46 to 2.13 s over about 20 |
 | Stay silent while loading | Passed live: the audio session was sampled about every 30 ms and was never both playing and unmuted, in about 2,000 samples over both players. Sound itself was not measured. | same run |
 | Seek, read back | Passed live: exact. A seek sent less than 1 s after another was lost in 3 of about 20 tries. | Passed live: lands 8 to 24 ms past the target. A seek to 0 is sent as 1 ms. |
+| Time a seek takes while playing | 113 to 240 ms over 24 seeks, by the second of the two reports Spotify makes (`scripts/probes/seek-lag-probe.ps1`) | 19 to 43 ms over 8 seeks |
 | Window focus back after a link is opened | Passed live from a command line (more than 20 loads) | Partially supported: failed about 1 time in 4 from a command line. From inside the app: Not tested |
 | Catalog search and ISRC lookup | Not tested (no developer app) | Passed live with client credentials (`cargo test -p orca-catalog -- --ignored`); sign-in flow Not tested |
 | Player's own queue | Not tested | Unsupported through permitted interfaces |
 | Local volume | Passed live | Passed live |
-| All four pairings, end to end | Not tested | Not tested |
+| A whole Pod as host, the other service as guest | Passed live (one machine, TIDAL in preview mode) | Passed live (one machine, TIDAL in preview mode) |
+| A whole Pod with the same service on both sides | Not tested | Not tested |
 
-All timing so far is what the players report. Audible alignment has not been measured. How the
-two players are kept together, and what a simulation of it showed, is in
+All timing is what the players report. Audible alignment has not been measured. How the two
+players are kept together, and what the simulation and the two live Pods showed, is in
 docs/architecture/synchronization.md.
 
 ## Known limitations
@@ -157,9 +187,12 @@ docs/architecture/synchronization.md.
 - Opening a track link takes window focus and replaces the player's own queue (#10).
 - TIDAL ignores a seek to exactly 0 ms and loses a seek sent right after a track change.
 - Spotify updates the duration before the title on a track change; TIDAL publishes a blank title for
-  a moment. Observers wait for a consistent set.
+  a moment. Observers wait for a consistent set, and a load waits a second and a half before it
+  calls a track the wrong one.
 - Each Spotify link starts a helper process (`spotify.exe --protocol-uri=...`), and some stay alive
   for more than a minute. They pile up during repeated loads. The cause is not known.
+- Spotify stopped answering the media controls once on 2026-12-12 and was restarted. Orca can only
+  say that the player did not answer in time.
 - A typed code that is wrong cannot be told from a host that is offline until the dial times out.
 - Whoever watches the public lookup service can ring a code's doorbell with wrong proofs and burn
   the code after three. The Pod is not exposed by that, but the host needs a new code.
@@ -167,7 +200,16 @@ docs/architecture/synchronization.md.
   two tracks: a player cannot load the next track while it plays, and a player left to reach the
   end by itself goes on to something of its own (docs/architecture/synchronization.md).
 - On the first track of a Pod the two sides may start up to about a quarter second apart until one
-  correction has been made. Seen in simulation, with the start time of a player still a guess.
+  correction has been made. Seen in simulation. In both live Pods the TIDAL side needed that one
+  correction.
+- A player is corrected only when it is more than 120 ms from the Pod's position. In the live Pods
+  Spotify stayed 71 and 79 ms behind for a whole listening period, and a seek on the Spotify side
+  landed up to 49 ms early or 47 ms late.
+- A load mutes the player. If Orca is ended in the middle of one, the player stays muted until
+  Orca is started again, which takes the mute off. Without that start the listener has to unmute
+  the player in the Windows volume mixer.
+- Without a catalog of its own service a side shows no cover in the queue rows, and the listener
+  pastes a link for each track.
 - NotchPixel could only be observed from outside. No tokens, motion timings or geometry from it.
 - Several provider terms were read from secondary renderings of the pages and are marked UNVERIFIED
   in docs/research/provider-interfaces.md.
@@ -188,33 +230,44 @@ docs/architecture/synchronization.md.
 | `f2d84be` to `e4f5f0e` | queue, sync, transport, players and catalog crates |
 | `a7cc2cc` to `51ea387` | session crate: host, guest, follower, the two sides, and the simulation of a whole Pod |
 | `1cd10fd`, `e696c10` | session contract and the synchronization design |
+| `322c4eb` to `c3c7303` | engine crate and what the other crates needed for it |
+| `be9608b` to `40ad2c2` | Pod commands in the shell, the Pod screens, the laboratory states |
+| `6dec02c`, `39c38e4`, `4662c03` | clock offset as wall clocks, the debugging switch, the end-to-end script |
+| `1376d6e`, `1fa6457`, `01f6136`, `1e5c4f8` | what the live runs changed: the seek lead, Spotify's starting value, patience with a half-changed track, seeks from both sides |
+| `4577a5d`, `692c8ac` | the end-to-end record and the documents that rest on it |
+| `a7546c9`, `8720d04` | the mute a killed load left behind, and the line for a player that does not answer |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
 
 ## Latest release
 
-None. No installer has been built yet.
+None. No installer has been built yet. `tauri build --no-bundle` makes a release program on the
+development machine. It has not been looked at running.
 
 ## Current test results
 
-Run on 2026-12-12 at commit `e696c10`.
+Run on 2026-12-12 at commit `8720d04`.
 
 | Suite | Result |
 | --- | --- |
-| `cargo test --workspace --all-targets` | 397 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
-| by crate | catalog 120, desktop shell 38, players 37, protocol 68, queue 14, session 40, sync 19, transport 61 |
-| `pnpm -C apps/desktop test` | 34 passed in 3 files |
+| `cargo test --workspace --all-targets` | 414 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
+| by crate | catalog 122, desktop shell 39, engine 7, players 38, protocol 68, queue 14, session 44, sync 21, transport 61 |
+| `pnpm -C apps/desktop test` | 38 passed in 4 files |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48933441322 |
+| `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
+| the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
+| the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
+| CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48978682552 |
 
-CI runs the lint gate only. The Rust and frontend suites run in the pre-commit hook on the
+The three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits after
+it. CI runs the lint gate only. The Rust and interface suites run in the pre-commit hook on the
 development machine.
 
 ## Next concrete actions
 
-1. Create the engine crate and run two engines with simulated players over the memory link.
-2. Wire the engine into the shell and build the hosting, join and player screens.
-3. Run host and guest as two copies of the app on this machine, with the players at 1 percent
-   volume, and record what was measured.
-4. Write the threat model.
+1. Write the threat model.
+2. Look at the release program once, then capture the states the design correction lists and
+   write its audit.
+3. Add the release workflow and make the first build a release draft.
+4. Register `orca://` and keep to one running copy.

@@ -19,10 +19,26 @@ Protocol-breaking changes are called out under their own heading.
 - Decision records 0001 to 0004, the architecture baseline, the security policy, licensing notes.
 - Decision records 0005 and 0006 and the design pages for transport, invitations, protocol,
   queue, engine contracts and synchronization under `docs/architecture/`.
-- The engine crates: protocol, queue, sync, transport, players, catalog and session. The app
-  does not run them yet.
+- The engine crates: protocol, queue, sync, transport, players, catalog, session and engine.
 - The app shell: loading window, home and settings screens, player presence.
+- Creating and joining a Pod in the app: the name, join and waiting screens, the Pod screen
+  with the shared queue, playback controls for both listeners, the instrument strip and the
+  sync panel, the tray icon, and the question before quitting an active Pod.
+- A script that drives two Orca windows through a whole Pod, with simulated or real players
+  (`scripts/e2e/two-instances.mjs`), and the record of its runs under `docs/evidence/e2e/`.
+
+### Fixed
+
+- A seek on the Spotify side was aimed with too short a lead. Spotify reports a seek twice, and
+  by the second report a seek takes 113 to 240 ms. The lead for Spotify now starts at 180 ms and
+  is learned from every seek.
+- A track change was sometimes called the wrong track, because Spotify shows the new title
+  with the old length for a moment. The load now waits a second and a half before it decides.
+- A player stayed muted in the Windows volume mixer when Orca was ended while a track loaded.
+  The next start of Orca takes that mute off.
 
 ### Provider compatibility
 
-Nothing ships yet. What the probes measured is in docs/research/provider-capabilities.md.
+Nothing ships yet. Spotify hosting TIDAL and TIDAL hosting Spotify each passed a whole Pod on one
+machine, by the positions the players report. Spotify with Spotify and TIDAL with TIDAL are not
+tested. What the probes measured is in docs/research/provider-capabilities.md.

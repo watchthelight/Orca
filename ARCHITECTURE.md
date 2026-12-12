@@ -117,7 +117,7 @@ controller decide whether to correct.
 | Wire format: messages, framing, versioning, size limits | `docs/architecture/protocol.md` |
 | Queue: edits, ordering, conflicts, replay | `docs/architecture/queue.md` |
 | Contracts between the crates | `docs/architecture/engine.md` |
-| Synchronization: the timeline, the guest's clock, starts, corrections, what a simulation showed | `docs/architecture/synchronization.md` |
+| Synchronization: the timeline, the guest's clock, starts, corrections, what a simulation and two live Pods showed | `docs/architecture/synchronization.md` |
 | Threat model | not written yet (issue #16) |
 
 ## Repository layout
@@ -126,6 +126,6 @@ controller decide whether to correct.
 apps/desktop/     Tauri shell (src-tauri) and Svelte interface (src)
 crates/           the Rust workspace
 spikes/link/      the transport experiment that decisions 0005 and 0006 rest on
-scripts/          lint gate, probes against the real players, design helpers
+scripts/          lint gate, probes against the real players, design helpers, the end-to-end script
 docs/             research, decisions, architecture, prompts, evidence, ledger
 ```

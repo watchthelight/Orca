@@ -68,3 +68,9 @@ internet, changing DNS, spending money, using credentials that were not provided
 - Window captures: a shell started by a session is not DPI aware and the display runs at 150
   percent. Size the bitmap by `GetDpiForWindow`, and pass 2 (render full content) to `PrintWindow`
   so WebView2 content is included.
+- The taskbar on the development machine is drawn by NotchPixel, not by Explorer. It reads a
+  program's icon from the program file and keeps the picture by path, so a rebuilt program
+  keeps its old picture there until NotchPixel is restarted. A stale icon in that taskbar is
+  not a fault in Orca.
+- `scripts/e2e/two-instances.mjs` needs the debug build and the vite server on port 1420. With
+  `--players live` it makes Spotify and TIDAL play: the volume rule above applies.
