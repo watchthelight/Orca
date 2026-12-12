@@ -124,6 +124,7 @@ async fn run(out: Out) {
         entrance: Arc::new(net.entrance()),
         tuning: Tuning::default(),
         start_delay_guess_ms: delay(&host_player),
+        seek_lead_guess_ms: None,
         seed: 7,
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
@@ -149,6 +150,7 @@ async fn run(out: Out) {
             dialer: Arc::new(net.dialer(GUEST_KEY)),
             tuning: Tuning::default(),
             start_delay_guess_ms: delay(&guest_player),
+            seek_lead_guess_ms: None,
         },
         Invitation::Code(Code::parse(&code).expect("the code reads")),
     )
@@ -249,6 +251,7 @@ async fn run(out: Out) {
             dialer: Arc::new(net.dialer(GUEST_KEY)),
             tuning: Tuning::default(),
             start_delay_guess_ms: delay(&guest_player),
+            seek_lead_guess_ms: None,
         },
         Invitation::Code(Code::parse("222222").expect("six symbols read as a code")),
     )
