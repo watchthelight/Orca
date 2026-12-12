@@ -9,13 +9,11 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Default features are off on purpose: they include a port mapper (UPnP, NAT-PMP, PCP) that edits
-# router configuration without asking.
-iroh = { version = "1.7.0", default-features = false, features = ["tls-ring"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
-argon2 = "0.5"
-blake3 = "1"
-getrandom = "0.4"
+iroh.workspace = true
+tokio.workspace = true
+argon2.workspace = true
+blake3.workspace = true
+getrandom.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,1406 @@
+// <wtl> project: orca | file: crates/protocol/src/message.rs | author: watchthelight </wtl>
+//! The messages of the control stream.
+//!
+//! The host is the only writer of session state. A guest sends intents and reports, the host
+//! answers every intent with one `ack` and announces every change as a numbered `event`.
+//!
+//! Enumerations that only label something for display carry an `Other` or `Unknown` variant, so
+//! that a value from a newer peer is shown as "something else" and does not break the link.
+//! Enumerations that drive state (`PlayState`, `RepeatMode`, `Presence`, `Readiness`, `Outcome`)
+//! are closed: an unknown value there is a protocol violation.
+
+use std::collections::HashSet;
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::HostMicros;
+use crate::check::Check;
+use crate::ids::{ItemId, OpId, ParticipantId, PerPeer, PodId};
+use crate::track::{Availability, AvailabilityState, ProviderKind, QueueItem, Track};
+use crate::validate::{
+    self, Invalid, MAX_ADD_ITEMS, MAX_APP_BYTES, MAX_ARTIST_BYTES, MAX_ARTISTS, MAX_CAPS,
+    MAX_DURATION_MS, MAX_QUEUE_ITEMS, MAX_REFS, MAX_TITLE_BYTES, MAX_VERSION_BYTES, Validate,
+    ensure, safe_integer,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Proofs and profiles
+// ---------------------------------------------------------------------------------------------
+
+/// Thirty-two bytes that prove knowledge of an invitation secret on this very connection.
+/// Written as 64 lower-case hex characters. Compared in constant time.
+#[derive(Clone, Copy)]
+pub struct Proof(pub [u8; 32]);
+
+impl PartialEq for Proof {
+    fn eq(&self, other: &Self) -> bool {
+        // blake3's hash type compares in constant time.
+        blake3::Hash::from_bytes(self.0) == blake3::Hash::from_bytes(other.0)
+    }
+}
+
+impl Eq for Proof {}
+
+impl fmt::Debug for Proof {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Proof(..)")
+    }
+}
+
+impl Serialize for Proof {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&data_encoding::HEXLOWER.encode(&self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for Proof {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let mut out = [0u8; 32];
+        let ok = text.len() == 64
+            && data_encoding::HEXLOWER.decode_mut(text.as_bytes(), &mut out).is_ok_and(|n| n == 32);
+        if ok {
+            Ok(Self(out))
+        } else {
+            Err(serde::de::Error::custom("a proof is 64 lower-case hex characters"))
+        }
+    }
+}
+
+/// A participant's picture. Version 1 draws it from a color, so no image crosses the link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Avatar {
+    /// Hue in degrees, 0 to 359.
+    pub hue: u16,
+}
+
+/// Something a participant's player can do through permitted interfaces right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    /// Tell which track is loaded.
+    ObserveTrack,
+    /// Show artwork for the loaded track.
+    Artwork,
+    /// Report the playback position.
+    Position,
+    /// Start playback.
+    Play,
+    /// Pause playback.
+    Pause,
+    /// Move to a position.
+    Seek,
+    /// Go to the player's next track.
+    Next,
+    /// Go to the player's previous track.
+    Previous,
+    /// Load a specific track.
+    LoadTrack,
+    /// Search the catalog.
+    Search,
+    /// Read the player's own queue.
+    ObserveQueue,
+    /// Change the player's own queue.
+    ModifyQueue,
+    /// Be told about changes without polling.
+    Events,
+    /// A capability this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// What one participant tells the other about themselves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    /// Display name, typed by the person.
+    pub name: String,
+    /// Their picture.
+    pub avatar: Avatar,
+    /// The music service they listen with.
+    pub provider: ProviderKind,
+    /// What their player can do.
+    #[serde(default)]
+    pub caps: Vec<Capability>,
+}
+
+/// What the guest may do in the Pod. The host can change it at any time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Permissions {
+    /// Add, move, remove, clear, shuffle, set repeat.
+    pub queue: bool,
+    /// Play, pause, seek, skip, previous, jump.
+    pub playback: bool,
+}
+
+impl Default for Permissions {
+    /// Both participants are equal unless the host says otherwise.
+    fn default() -> Self {
+        Self { queue: true, playback: true }
+    }
+}
+
+/// Whether a seat's occupant is connected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Presence {
+    /// Connected.
+    Here,
+    /// The link dropped and the seat is being held.
+    Reconnecting,
+    /// Left, or did not return in time. The seat is free.
+    Gone,
+}
+
+/// One seat and who sits in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Participant {
+    /// Which seat.
+    pub id: ParticipantId,
+    /// Who.
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// Connected or not.
+    pub presence: Presence,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Handshake
+// ---------------------------------------------------------------------------------------------
+
+/// How the guest asks to be let in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "via", rename_all = "snake_case")]
+pub enum Admit {
+    /// With a proof made from an invitation secret or a one-time pass.
+    Invitation {
+        /// The admission proof, bound to this connection.
+        proof: Proof,
+    },
+    /// As the participant already admitted under this connection's key.
+    Seat,
+    /// A way this build does not know. The host refuses it.
+    #[serde(other)]
+    Unknown,
+}
+
+/// First message of the guest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    /// Highest minor protocol version the guest speaks.
+    pub minor: u16,
+    /// Version of the guest's application, for the inspector.
+    pub app: String,
+    /// Who the guest is.
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// How it asks to be let in.
+    pub admit: Admit,
+}
+
+/// The host's yes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    /// Minor version both sides will use: the lower of the two.
+    pub minor: u16,
+    /// The Pod.
+    pub pod: PodId,
+    /// The seat the receiver got.
+    pub you: ParticipantId,
+    /// Who the host is.
+    pub host: Profile,
+    /// The host's wall clock at host time zero, in milliseconds since 1970. Used only to show
+    /// clock offsets in familiar terms. Nothing is scheduled by it.
+    pub created_unix_ms: u64,
+    /// How long the host keeps a seat for a participant whose link dropped.
+    pub grace_ms: u32,
+    /// What the guest may do.
+    pub permissions: Permissions,
+}
+
+/// The host has to say yes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pending {
+    /// How long the host has to answer before the guest is refused.
+    pub wait_ms: u32,
+}
+
+/// Why a guest was not let in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefuseReason {
+    /// The Pod already has its two participants.
+    Full,
+    /// Someone else is waiting for the host's answer.
+    Busy,
+    /// The proof matches no open invitation.
+    Invitation,
+    /// The host said no.
+    Declined,
+    /// The host did not answer in time.
+    NoAnswer,
+    /// The two builds share no protocol version.
+    Version,
+    /// The Pod is ending.
+    Closed,
+    /// The seat was held for a while and then given up.
+    Expired,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// The host's no.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refused {
+    /// Why.
+    pub reason: RefuseReason,
+}
+
+/// Why a Pod is over for the receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EndReason {
+    /// The host chose End Pod.
+    HostEnded,
+    /// The host quit ORCA.
+    HostQuit,
+    /// The host removed the guest.
+    Removed,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// The Pod is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    /// Why.
+    pub reason: EndReason,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------------------------
+
+/// What the Pod is doing with the current item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayState {
+    /// Nothing is loaded.
+    Idle,
+    /// Both sides are loading the item and holding it at the start position.
+    Preparing,
+    /// The item runs from the anchor.
+    Playing,
+    /// The item is held at the position.
+    Paused,
+}
+
+/// Where playback is, as a rule that both sides can evaluate at any moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timeline {
+    /// Counts changes of the current item.
+    pub generation: u64,
+    /// The current item, absent when idle.
+    pub item: Option<ItemId>,
+    /// What is being done with it.
+    pub state: PlayState,
+    /// Position at the anchor time.
+    pub position_ms: u32,
+    /// The anchor, in host time. It may lie slightly in the future: that schedules a start.
+    pub at: HostMicros,
+}
+
+impl Timeline {
+    /// Nothing loaded, at the given generation and host time.
+    pub const fn idle(generation: u64, at: HostMicros) -> Self {
+        Self { generation, item: None, state: PlayState::Idle, position_ms: 0, at }
+    }
+
+    /// Expected position at host time `now`, in microseconds, not limited by the track length.
+    pub fn position_micros_at(&self, now: HostMicros) -> u64 {
+        let anchor = u64::from(self.position_ms) * 1000;
+        match self.state {
+            PlayState::Playing => anchor.saturating_add(now.saturating_sub(self.at)),
+            PlayState::Idle | PlayState::Preparing | PlayState::Paused => anchor,
+        }
+    }
+
+    /// Expected position at host time `now`, in milliseconds, never past the end of the track.
+    pub fn position_at(&self, now: HostMicros, duration_ms: u32) -> u32 {
+        let position = self.position_micros_at(now) / 1000;
+        u32::try_from(position).unwrap_or(u32::MAX).min(duration_ms)
+    }
+}
+
+/// What happens when the queue reaches its end, or a track its end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatMode {
+    /// Play through once.
+    #[default]
+    Off,
+    /// Play the current item again when it ends.
+    Track,
+    /// Start over from the first item when the last one ends.
+    Queue,
+}
+
+/// Why the current item changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionReason {
+    /// Nothing was playing and an item became available.
+    Start,
+    /// The previous item played to its end.
+    Ended,
+    /// Someone skipped.
+    Skip,
+    /// Someone chose an item from the queue.
+    Jump,
+    /// Someone went back.
+    Previous,
+    /// The item is repeating.
+    Repeat,
+    /// The previous item could not be played by anyone.
+    Unplayable,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// Why the timeline of the current item changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineCause {
+    /// Someone pressed play.
+    Play,
+    /// Someone pressed pause.
+    Pause,
+    /// Someone moved the position.
+    Seek,
+    /// Both sides were ready, or the wait ran out, and the host set the start.
+    Start,
+    /// Someone asked for a fresh common start.
+    Resync,
+    /// A cause this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// Where one side stands with loading the current item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Readiness {
+    /// No report yet.
+    #[default]
+    Waiting,
+    /// Loaded and held at the start position.
+    Ready,
+    /// Could not load it.
+    Failed,
+}
+
+/// Why a side could not load an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadFailure {
+    /// The side's service does not have the recording.
+    Unavailable,
+    /// The player is closed or cannot be controlled.
+    Player,
+    /// The player did not load the item in time.
+    Timeout,
+    /// The player loaded something else.
+    Mismatch,
+    /// The participant is listening on their own.
+    Independent,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// The outcome a side reports for a transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadyOutcome {
+    /// Loaded and held at the start position.
+    Ready,
+    /// Could not load it.
+    Failed,
+}
+
+/// A side's answer to a transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ready {
+    /// The generation the report is about.
+    pub generation: u64,
+    /// Loaded or not.
+    pub outcome: ReadyOutcome,
+    /// Why not, when it failed.
+    #[serde(default)]
+    pub reason: Option<LoadFailure>,
+    /// How long loading took on this side, when it worked.
+    #[serde(default)]
+    pub load_ms: Option<u32>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Intents
+// ---------------------------------------------------------------------------------------------
+
+/// Where in the upcoming part of the queue something should go. Places name neighbors by id,
+/// never positions by number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Place {
+    /// Directly after the current item.
+    Next,
+    /// After everything else.
+    End,
+    /// Directly after the named item, which is upcoming or current.
+    After {
+        /// The neighbor above.
+        item: ItemId,
+    },
+    /// Directly before the named upcoming item.
+    Before {
+        /// The neighbor below.
+        item: ItemId,
+    },
+    /// Between two neighbors, as seen when the person dropped the item. If the upper neighbor is
+    /// gone the lower one decides, so a concurrent removal does not spoil the move.
+    Between {
+        /// The neighbor above.
+        after: ItemId,
+        /// The neighbor below.
+        before: ItemId,
+    },
+    /// A place this build does not know. The host rejects the intent as invalid.
+    #[serde(other)]
+    Unknown,
+}
+
+/// A track someone wants to add, with the id its queue item will have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewItem {
+    /// Chosen by the sender, so that a retransmission cannot add the item twice.
+    pub id: ItemId,
+    /// The recording.
+    pub track: Track,
+}
+
+/// What a participant asks the host to do.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Action {
+    /// Put new items into the upcoming part of the queue.
+    Add {
+        /// One to fifty items, kept together in this order.
+        items: Vec<NewItem>,
+        /// Where.
+        place: Place,
+    },
+    /// Move an upcoming item.
+    Move {
+        /// Which.
+        item: ItemId,
+        /// Where to.
+        place: Place,
+    },
+    /// Take an upcoming item out.
+    Remove {
+        /// Which.
+        item: ItemId,
+    },
+    /// Take out every upcoming item that existed at the intent's base revision.
+    Clear,
+    /// Put the upcoming items into a random order, once.
+    Shuffle,
+    /// Set the repeat mode.
+    Repeat {
+        /// The new mode.
+        mode: RepeatMode,
+    },
+    /// Resume, or start the first upcoming item when nothing is loaded.
+    Play,
+    /// Hold.
+    Pause,
+    /// Move the position within the current item.
+    Seek {
+        /// Where to.
+        position_ms: u32,
+    },
+    /// End the named item early, if it is still the current one.
+    Skip {
+        /// The item the sender saw as current.
+        item: ItemId,
+    },
+    /// Restart the named item, or go back to the one before it.
+    Previous {
+        /// The item the sender saw as current.
+        item: ItemId,
+    },
+    /// Make an upcoming item the current one now.
+    Jump {
+        /// Which.
+        item: ItemId,
+    },
+    /// Report what the sender's service can do with an item.
+    Availability {
+        /// Which.
+        item: ItemId,
+        /// What was found.
+        availability: Availability,
+    },
+    /// Change the sender's own name, picture, service or capabilities.
+    Profile {
+        /// The new profile.
+        profile: Profile,
+    },
+    /// An action this build does not know. The host rejects it as invalid.
+    #[serde(other)]
+    Unknown,
+}
+
+/// A request to the host.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Intent {
+    /// Unique per request. The same id sent again gets the first answer again.
+    pub op: OpId,
+    /// The queue revision the sender had applied when it decided.
+    pub base_rev: u64,
+    /// The playback generation the sender saw.
+    pub generation: u64,
+    /// What to do.
+    pub action: Action,
+}
+
+/// How the host dealt with an intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Done. The events it caused came before this answer.
+    Applied,
+    /// Nothing to do: the state already was what the intent wanted.
+    Noop,
+    /// Not done.
+    Rejected,
+}
+
+/// Why an intent was not done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RejectReason {
+    /// The host has switched this off for the guest.
+    NotAllowed,
+    /// The item is no longer where the intent needs it.
+    Gone,
+    /// None of the named neighbors is in the queue any more.
+    AnchorGone,
+    /// The queue is full.
+    Full,
+    /// The intent is about a track that is no longer the current one.
+    Stale,
+    /// The intent makes no sense: an unknown action, an id that already exists.
+    Invalid,
+    /// Too many intents in a short time.
+    TooFast,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// The host's answer to one intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ack {
+    /// Which intent.
+    pub op: OpId,
+    /// What happened.
+    pub outcome: Outcome,
+    /// Why not, when rejected.
+    #[serde(default)]
+    pub reason: Option<RejectReason>,
+    /// The host's event counter when it answered. Every event the intent caused has a number
+    /// up to this one.
+    pub seq: u64,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events and snapshots
+// ---------------------------------------------------------------------------------------------
+
+/// What happened to a seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticipantChange {
+    /// Admitted.
+    Joined,
+    /// The link dropped.
+    Dropped,
+    /// Came back within the grace period.
+    Returned,
+    /// Left, was removed, or did not come back.
+    Left,
+    /// Changed name, picture, service or capabilities.
+    Updated,
+    /// A change this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// One committed change of session state.
+///
+/// Queue positions are named by neighbor. `after: null` means "first of the upcoming items".
+/// A transition never reorders anything: the queue is one line of items and the current item is
+/// a mark on it. Everything before the mark is history, everything after it is upcoming.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "e", rename_all = "snake_case")]
+pub enum Event {
+    /// Items entered the upcoming part, together and in this order.
+    Added {
+        /// The new items.
+        items: Vec<QueueItem>,
+        /// The upcoming item they now follow.
+        after: Option<ItemId>,
+    },
+    /// An upcoming item moved.
+    Moved {
+        /// Which.
+        item: ItemId,
+        /// The upcoming item it now follows.
+        after: Option<ItemId>,
+    },
+    /// Items left the queue.
+    Removed {
+        /// Which.
+        items: Vec<ItemId>,
+    },
+    /// The upcoming part has a new order.
+    Reordered {
+        /// Every upcoming item, in the new order.
+        order: Vec<ItemId>,
+    },
+    /// The repeat mode changed.
+    Repeat {
+        /// The new mode.
+        mode: RepeatMode,
+    },
+    /// One side reported what its service can do with an item.
+    Availability {
+        /// Which item.
+        item: ItemId,
+        /// Whose service.
+        who: ParticipantId,
+        /// What was found.
+        availability: Availability,
+    },
+    /// The current item changed. The mark moves to `timeline.item`, or past the last item when
+    /// that is absent.
+    Transition {
+        /// The new timeline, with a new generation.
+        timeline: Timeline,
+        /// Why.
+        reason: TransitionReason,
+    },
+    /// The current item stays and its timeline changed.
+    Timeline {
+        /// The new timeline, same generation.
+        timeline: Timeline,
+        /// Why.
+        cause: TimelineCause,
+    },
+    /// One side reported on loading the current item.
+    Readiness {
+        /// The generation the report is about.
+        generation: u64,
+        /// Which side.
+        who: ParticipantId,
+        /// Loaded or not.
+        state: Readiness,
+        /// Why not, when it failed.
+        #[serde(default)]
+        reason: Option<LoadFailure>,
+    },
+    /// Something about a seat changed.
+    Participant {
+        /// The seat as it is now.
+        participant: Participant,
+        /// What happened.
+        change: ParticipantChange,
+    },
+    /// The host changed what the guest may do.
+    Permissions {
+        /// The new permissions.
+        permissions: Permissions,
+    },
+    /// An event this build does not know. It is skipped, and the queue check tells whether that
+    /// mattered.
+    #[serde(other)]
+    Unknown,
+}
+
+/// An event with its place in the Pod's history.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventEnvelope {
+    /// Event number: one more than the event before, never reused within a Pod.
+    pub seq: u64,
+    /// Host time when the host committed it.
+    pub at: HostMicros,
+    /// Who caused it. Absent for things the host's engine decided, such as a track ending.
+    #[serde(default)]
+    pub by: Option<ParticipantId>,
+    /// The intent that caused it, so its sender can settle an optimistic change.
+    #[serde(default)]
+    pub op: Option<OpId>,
+    /// Queue revision after the event.
+    pub rev: u64,
+    /// Queue check after the event.
+    pub check: Check,
+    /// What happened.
+    pub ev: Event,
+}
+
+/// The queue in full.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueSnapshot {
+    /// Counts changes to the queue.
+    pub rev: u64,
+    /// Repeat mode.
+    pub repeat: RepeatMode,
+    /// Items before the current one, oldest first.
+    pub history: Vec<QueueItem>,
+    /// The item the timeline is about.
+    #[serde(default)]
+    pub current: Option<QueueItem>,
+    /// Items after the current one, next first.
+    pub upcoming: Vec<QueueItem>,
+}
+
+impl QueueSnapshot {
+    /// The queue check of this snapshot.
+    pub fn check(&self) -> Check {
+        Check::of(
+            self.history.iter().map(|item| &item.id),
+            self.current.as_ref().map(|item| &item.id),
+            self.upcoming.iter().map(|item| &item.id),
+            self.repeat,
+        )
+    }
+
+    /// Number of items in all three parts.
+    pub fn len(&self) -> usize {
+        self.history.len() + usize::from(self.current.is_some()) + self.upcoming.len()
+    }
+
+    /// True when the queue holds no item at all.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The whole session state at one event number. The receiver replaces what it has with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    /// The last event included.
+    pub seq: u64,
+    /// The occupied seats.
+    pub participants: Vec<Participant>,
+    /// The queue.
+    pub queue: QueueSnapshot,
+    /// Where playback is.
+    pub timeline: Timeline,
+    /// Who has the current item loaded.
+    pub readiness: PerPeer<Readiness>,
+    /// What the guest may do.
+    pub permissions: Permissions,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------------------------
+
+/// Whether a participant's player follows the Pod.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FollowMode {
+    /// ORCA steers the player.
+    Following,
+    /// The participant listens on their own for now. ORCA leaves the player alone.
+    Independent,
+    /// A mode this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// What a participant's player is doing, as far as its side can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerState {
+    /// No player is running or reachable.
+    Absent,
+    /// Running, nothing loaded.
+    Idle,
+    /// Loading a track.
+    Loading,
+    /// Playing.
+    Playing,
+    /// Paused.
+    Paused,
+    /// The player reported an error.
+    Error,
+    /// A state this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// What the drift controller of one side is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LockState {
+    /// Nothing to align: nothing plays, or the side listens on its own.
+    Idle,
+    /// Not enough measurements yet.
+    Acquiring,
+    /// Within the deadband.
+    Locked,
+    /// A correction is being carried out.
+    Correcting,
+    /// Waiting after a correction before judging again.
+    Cooldown,
+    /// Waiting for the player to settle after a start, a seek or a track change.
+    Stabilizing,
+    /// Measurements are missing or stale. Nothing is corrected on a guess.
+    Holding,
+    /// A state this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// What one side reports about itself, about once a second. A report never changes session
+/// state. Every number in it was measured by the sender. A number that is not known is absent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerStatus {
+    /// The last event the sender has applied.
+    pub seq: u64,
+    /// The generation the playback numbers are about.
+    pub generation: u64,
+    /// Whether the sender's player follows the Pod.
+    pub follow: FollowMode,
+    /// What the player is doing.
+    pub player: PlayerState,
+    /// The position the player last reported.
+    #[serde(default)]
+    pub position_ms: Option<u32>,
+    /// Host time of that reading.
+    #[serde(default)]
+    pub position_at: Option<HostMicros>,
+    /// Reported position minus expected position, in milliseconds. Positive means ahead. This is
+    /// alignment of reported positions, not of what is heard.
+    #[serde(default)]
+    pub error_ms: Option<i32>,
+    /// What the drift controller is doing.
+    pub lock: LockState,
+    /// Corrections made since the sender joined.
+    pub corrections: u32,
+    /// Host wall clock minus the sender's wall clock, in microseconds, as estimated from the
+    /// clock exchange. Not a playback error.
+    #[serde(default)]
+    pub offset_us: Option<i64>,
+    /// Half-width of the interval the offset lies in, in microseconds.
+    #[serde(default)]
+    pub uncertainty_us: Option<u32>,
+    /// Round-trip time of the clock exchange, in microseconds.
+    #[serde(default)]
+    pub rtt_us: Option<u32>,
+    /// Estimated rate at which the two clocks move apart, in parts per billion.
+    #[serde(default)]
+    pub drift_ppb: Option<i32>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// The two directions
+// ---------------------------------------------------------------------------------------------
+
+/// Everything a guest can send on the control stream.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum GuestMessage {
+    /// First message: who I am and why I may come in.
+    Hello(Hello),
+    /// A request.
+    Intent(Intent),
+    /// An answer to a transition.
+    Ready(Ready),
+    /// A report about the sender's side.
+    Status(PeerStatus),
+    /// Please send a snapshot.
+    Resync,
+    /// I am leaving. Free my seat.
+    Leave,
+    /// A message this build does not know. It is counted and ignored.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Everything a host can send on the control stream.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum HostMessage {
+    /// Come in.
+    Welcome(Welcome),
+    /// Wait for the host's answer.
+    Pending(Pending),
+    /// No.
+    Refused(Refused),
+    /// The whole session state.
+    Snapshot(Box<Snapshot>),
+    /// One change of session state.
+    Event(Box<EventEnvelope>),
+    /// The answer to an intent.
+    Ack(Ack),
+    /// A report about the host's side.
+    Status(PeerStatus),
+    /// The Pod is over.
+    Ended(Ended),
+    /// A message this build does not know. It is counted and ignored.
+    #[serde(other)]
+    Unknown,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------------------------
+
+impl Validate for Avatar {
+    fn validate(&self) -> Result<(), Invalid> {
+        ensure(self.hue < 360, "avatar.hue", "not below 360")
+    }
+}
+
+impl Validate for Profile {
+    fn validate(&self) -> Result<(), Invalid> {
+        validate::display_name(&self.name, "name")?;
+        self.avatar.validate()?;
+        ensure(self.caps.len() <= MAX_CAPS, "caps", "too many")
+    }
+}
+
+impl Validate for Participant {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.profile.validate()
+    }
+}
+
+impl Validate for Hello {
+    fn validate(&self) -> Result<(), Invalid> {
+        validate::text(&self.app, MAX_APP_BYTES, "app")?;
+        self.profile.validate()
+    }
+}
+
+impl Validate for Welcome {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.created_unix_ms, "created_unix_ms")?;
+        self.host.validate()
+    }
+}
+
+impl Validate for Track {
+    fn validate(&self) -> Result<(), Invalid> {
+        if let Some(isrc) = &self.isrc {
+            validate::isrc(isrc, "track.isrc")?;
+        }
+        validate::text(&self.title, MAX_TITLE_BYTES, "track.title")?;
+        ensure(!self.artists.is_empty(), "track.artists", "empty")?;
+        ensure(self.artists.len() <= MAX_ARTISTS, "track.artists", "too many")?;
+        for artist in &self.artists {
+            validate::text(artist, MAX_ARTIST_BYTES, "track.artists")?;
+        }
+        if let Some(album) = &self.album {
+            validate::text(album, MAX_TITLE_BYTES, "track.album")?;
+        }
+        if let Some(version) = &self.version {
+            validate::text(version, MAX_VERSION_BYTES, "track.version")?;
+        }
+        ensure(self.duration_ms >= 1, "track.duration_ms", "zero")?;
+        ensure(self.duration_ms <= MAX_DURATION_MS, "track.duration_ms", "longer than a day")?;
+        if let Some(year) = self.year {
+            ensure((1..=9999).contains(&year), "track.year", "not a year")?;
+        }
+        ensure(self.refs.len() <= MAX_REFS, "track.refs", "too many")?;
+        for reference in &self.refs {
+            ensure(reference.provider != ProviderKind::None, "track.refs", "no provider")?;
+            validate::provider_id(&reference.id, "track.refs.id")?;
+        }
+        Ok(())
+    }
+}
+
+impl Validate for Availability {
+    fn validate(&self) -> Result<(), Invalid> {
+        match (self.state, self.confidence) {
+            (_, Some(confidence)) if confidence > 100 => {
+                Err(Invalid::new("availability.confidence", "over 100"))
+            }
+            (AvailabilityState::Matched | AvailabilityState::Alternative, None) => {
+                Err(Invalid::new("availability.confidence", "missing for a found recording"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for QueueItem {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.added_unix_ms, "added_unix_ms")?;
+        self.track.validate()?;
+        self.availability.host.validate()?;
+        self.availability.guest.validate()
+    }
+}
+
+impl Validate for Timeline {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.generation, "timeline.generation")?;
+        safe_integer(self.at, "timeline.at")?;
+        ensure(
+            self.position_ms <= MAX_DURATION_MS,
+            "timeline.position_ms",
+            "past the longest track",
+        )?;
+        ensure(
+            (self.state == PlayState::Idle) == self.item.is_none(),
+            "timeline.item",
+            "idle with an item, or an item without a state",
+        )
+    }
+}
+
+impl Validate for Place {
+    fn validate(&self) -> Result<(), Invalid> {
+        match self {
+            Self::Between { after, before } if after == before => {
+                Err(Invalid::new("action.place", "both neighbors are the same item"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Place {
+    /// True when the place names `item` as its own neighbor.
+    fn names(&self, item: ItemId) -> bool {
+        match self {
+            Self::After { item: other } | Self::Before { item: other } => *other == item,
+            Self::Between { after, before } => *after == item || *before == item,
+            Self::Next | Self::End | Self::Unknown => false,
+        }
+    }
+}
+
+impl Validate for Action {
+    fn validate(&self) -> Result<(), Invalid> {
+        match self {
+            Self::Add { items, place } => {
+                ensure(!items.is_empty(), "action.items", "empty")?;
+                ensure(items.len() <= MAX_ADD_ITEMS, "action.items", "too many")?;
+                let mut seen = HashSet::with_capacity(items.len());
+                for item in items {
+                    ensure(seen.insert(item.id), "action.items", "the same id twice")?;
+                    ensure(!place.names(item.id), "action.place", "names a new item")?;
+                    item.track.validate()?;
+                }
+                place.validate()
+            }
+            Self::Move { item, place } => {
+                ensure(!place.names(*item), "action.place", "names the moved item")?;
+                place.validate()
+            }
+            Self::Seek { position_ms } => ensure(
+                *position_ms <= MAX_DURATION_MS,
+                "action.position_ms",
+                "past the longest track",
+            ),
+            Self::Availability { availability, .. } => availability.validate(),
+            Self::Profile { profile } => profile.validate(),
+            Self::Remove { .. }
+            | Self::Clear
+            | Self::Shuffle
+            | Self::Repeat { .. }
+            | Self::Play
+            | Self::Pause
+            | Self::Skip { .. }
+            | Self::Previous { .. }
+            | Self::Jump { .. }
+            | Self::Unknown => Ok(()),
+        }
+    }
+}
+
+impl Validate for Intent {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.base_rev, "base_rev")?;
+        safe_integer(self.generation, "generation")?;
+        self.action.validate()
+    }
+}
+
+impl Validate for Ready {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.generation, "generation")?;
+        ensure(
+            (self.outcome == ReadyOutcome::Failed) == self.reason.is_some(),
+            "reason",
+            "a failure needs a reason and a success has none",
+        )
+    }
+}
+
+impl Validate for Ack {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.seq, "seq")?;
+        ensure(
+            (self.outcome == Outcome::Rejected) == self.reason.is_some(),
+            "reason",
+            "a rejection needs a reason and nothing else has one",
+        )
+    }
+}
+
+impl Validate for PeerStatus {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.seq, "seq")?;
+        safe_integer(self.generation, "generation")?;
+        if let Some(at) = self.position_at {
+            safe_integer(at, "position_at")?;
+        }
+        ensure(
+            self.position_ms.is_some() == self.position_at.is_some(),
+            "position_at",
+            "a position needs the time of its reading",
+        )?;
+        ensure(
+            self.position_ms.is_none_or(|position| position <= MAX_DURATION_MS),
+            "position_ms",
+            "past the longest track",
+        )?;
+        ensure(
+            self.offset_us.is_none_or(|offset| offset.unsigned_abs() <= validate::MAX_SAFE_INTEGER),
+            "offset_us",
+            "larger than 2^53 - 1",
+        )
+    }
+}
+
+/// Checks that no id appears twice.
+fn distinct<'a>(
+    ids: impl IntoIterator<Item = &'a ItemId>,
+    field: &'static str,
+) -> Result<(), Invalid> {
+    let mut seen = HashSet::new();
+    for id in ids {
+        ensure(seen.insert(*id), field, "the same item id twice")?;
+    }
+    Ok(())
+}
+
+impl Validate for Event {
+    fn validate(&self) -> Result<(), Invalid> {
+        match self {
+            Self::Added { items, after } => {
+                ensure(!items.is_empty(), "ev.items", "empty")?;
+                ensure(items.len() <= MAX_ADD_ITEMS, "ev.items", "too many")?;
+                distinct(items.iter().map(|item| &item.id), "ev.items")?;
+                for item in items {
+                    ensure(Some(item.id) != *after, "ev.after", "names a new item")?;
+                    item.validate()?;
+                }
+                Ok(())
+            }
+            Self::Moved { item, after } => {
+                ensure(Some(*item) != *after, "ev.after", "names the moved item")
+            }
+            Self::Removed { items } => {
+                ensure(!items.is_empty(), "ev.items", "empty")?;
+                ensure(items.len() <= MAX_QUEUE_ITEMS, "ev.items", "too many")?;
+                distinct(items, "ev.items")
+            }
+            Self::Reordered { order } => {
+                ensure(order.len() <= MAX_QUEUE_ITEMS, "ev.order", "too many")?;
+                distinct(order, "ev.order")
+            }
+            Self::Availability { availability, .. } => availability.validate(),
+            Self::Transition { timeline, .. } | Self::Timeline { timeline, .. } => {
+                timeline.validate()
+            }
+            Self::Readiness { generation, state, reason, .. } => {
+                safe_integer(*generation, "ev.generation")?;
+                ensure(
+                    reason.is_none() || *state == Readiness::Failed,
+                    "ev.reason",
+                    "a reason without a failure",
+                )
+            }
+            Self::Participant { participant, .. } => participant.validate(),
+            Self::Repeat { .. } | Self::Permissions { .. } | Self::Unknown => Ok(()),
+        }
+    }
+}
+
+impl Validate for EventEnvelope {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.seq, "seq")?;
+        safe_integer(self.at, "at")?;
+        safe_integer(self.rev, "rev")?;
+        self.ev.validate()
+    }
+}
+
+impl Validate for QueueSnapshot {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.rev, "queue.rev")?;
+        ensure(self.len() <= MAX_QUEUE_ITEMS, "queue", "too many items")?;
+        let all = || self.history.iter().chain(&self.current).chain(&self.upcoming);
+        distinct(all().map(|item| &item.id), "queue")?;
+        for item in all() {
+            item.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl Validate for Snapshot {
+    fn validate(&self) -> Result<(), Invalid> {
+        safe_integer(self.seq, "seq")?;
+        ensure(!self.participants.is_empty(), "participants", "empty")?;
+        ensure(self.participants.len() <= 2, "participants", "more than two")?;
+        if let [first, second] = self.participants.as_slice() {
+            ensure(first.id != second.id, "participants", "the same seat twice")?;
+        }
+        let host = self.participants.iter().any(|seat| seat.id == ParticipantId::Host);
+        ensure(host, "participants", "no host")?;
+        for participant in &self.participants {
+            participant.validate()?;
+        }
+        self.queue.validate()?;
+        self.timeline.validate()?;
+        ensure(
+            self.timeline.item == self.queue.current.as_ref().map(|item| item.id),
+            "timeline.item",
+            "not the current item of the queue",
+        )
+    }
+}
+
+impl Validate for GuestMessage {
+    fn validate(&self) -> Result<(), Invalid> {
+        match self {
+            Self::Hello(hello) => hello.validate(),
+            Self::Intent(intent) => intent.validate(),
+            Self::Ready(ready) => ready.validate(),
+            Self::Status(status) => status.validate(),
+            Self::Resync | Self::Leave | Self::Unknown => Ok(()),
+        }
+    }
+}
+
+impl Validate for HostMessage {
+    fn validate(&self) -> Result<(), Invalid> {
+        match self {
+            Self::Welcome(welcome) => welcome.validate(),
+            Self::Snapshot(snapshot) => snapshot.validate(),
+            Self::Event(event) => event.validate(),
+            Self::Ack(ack) => ack.validate(),
+            Self::Status(status) => status.validate(),
+            Self::Pending(_) | Self::Refused(_) | Self::Ended(_) | Self::Unknown => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timeline(state: PlayState, position_ms: u32, at: HostMicros) -> Timeline {
+        let item = (state != PlayState::Idle).then(|| ItemId::from_u128(1));
+        Timeline { generation: 1, item, state, position_ms, at }
+    }
+
+    #[test]
+    fn a_playing_timeline_advances_from_its_anchor() {
+        let t = timeline(PlayState::Playing, 10_000, 5_000_000);
+        assert_eq!(t.position_at(5_000_000, 200_000), 10_000);
+        assert_eq!(t.position_at(6_500_000, 200_000), 11_500);
+        assert_eq!(t.position_micros_at(6_500_250), 11_500_250);
+    }
+
+    #[test]
+    fn before_a_scheduled_start_the_position_holds() {
+        let t = timeline(PlayState::Playing, 0, 5_000_000);
+        assert_eq!(t.position_at(4_700_000, 200_000), 0);
+        assert_eq!(t.position_at(5_000_000, 200_000), 0);
+        assert_eq!(t.position_at(5_001_000, 200_000), 1);
+    }
+
+    #[test]
+    fn a_position_never_passes_the_end() {
+        let t = timeline(PlayState::Playing, 199_000, 0);
+        assert_eq!(t.position_at(10_000_000, 200_000), 200_000);
+        assert_eq!(t.position_at(u64::MAX, 200_000), 200_000);
+    }
+
+    #[test]
+    fn paused_and_preparing_timelines_hold() {
+        for state in [PlayState::Paused, PlayState::Preparing] {
+            let t = timeline(state, 42_000, 1_000_000);
+            assert_eq!(t.position_at(900_000_000, 200_000), 42_000);
+        }
+    }
+
+    #[test]
+    fn idle_goes_with_no_item() {
+        assert!(Timeline::idle(3, 10).validate().is_ok());
+        let mut t = timeline(PlayState::Playing, 0, 0);
+        t.item = None;
+        assert!(t.validate().is_err());
+        let mut t = Timeline::idle(3, 10);
+        t.item = Some(ItemId::from_u128(9));
+        assert!(t.validate().is_err());
+    }
+
+    #[test]
+    fn proofs_compare_by_content() {
+        assert_eq!(Proof([7; 32]), Proof([7; 32]));
+        assert_ne!(Proof([7; 32]), Proof([8; 32]));
+        assert_eq!(format!("{:?}", Proof([7; 32])), "Proof(..)");
+    }
+
+    #[test]
+    fn proofs_are_strict_hex() {
+        let good = format!("\"{}\"", "0a".repeat(32));
+        assert_eq!(serde_json::from_str::<Proof>(&good).expect("parse"), Proof([0x0a; 32]));
+        assert_eq!(serde_json::to_string(&Proof([0x0a; 32])).expect("serialize"), good);
+        for bad in ["0A".repeat(32), "0a".repeat(31), "0a".repeat(33), "zz".repeat(32)] {
+            assert!(serde_json::from_str::<Proof>(&format!("\"{bad}\"")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_move_cannot_name_itself() {
+        let item = ItemId::from_u128(1);
+        let other = ItemId::from_u128(2);
+        let ok = Action::Move { item, place: Place::After { item: other } };
+        assert!(ok.validate().is_ok());
+        for place in [
+            Place::After { item },
+            Place::Before { item },
+            Place::Between { after: item, before: other },
+            Place::Between { after: other, before: item },
+            Place::Between { after: other, before: other },
+        ] {
+            assert!(Action::Move { item, place }.validate().is_err(), "{place:?}");
+        }
+    }
+}
