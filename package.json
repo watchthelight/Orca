@@ -1,6 +1,7 @@
 {
   "name": "orca",
   "private": true,
+  "license": "MIT",
   "packageManager": "pnpm@10.29.3",
   "engines": {
     "node": ">=22.12.0"

@@ -1,15 +1,23 @@
 <!-- <wtl> project: orca | file: docs/LICENSING.md | author: watchthelight </wtl> -->
 # Licensing and attribution
 
-## ORCA's own license
+## Orca's own license
 
-None yet. The repository is private and has no LICENSE file, so all rights stay with the owner. A
-license has to be chosen before the repository or a build is given to anyone beyond the two intended
-users. That choice is the owner's and is listed in PROJECT_STATE.md.
+MIT. The owner chose it on 2026-12-12, and the text is in the LICENSE file at the top of the
+repository. It covers the code and the documents written for Orca. The manifests carry it too
+(`license = "MIT"` in the workspace, `"license": "MIT"` in the two package files).
+
+Two things in the repository are not Orca's to license:
+
+- The names and marks of Spotify and TIDAL (see Provider content below).
+- The orca picture under `docs/design/identity/`, until it is written down here where the picture
+  comes from. The owner supplied it and a hand-corrected version of it. If it is not the owner's
+  own drawing, it needs its own permission and its own line in this file before a build or the
+  repository goes to anyone else.
 
 ## Sources that were studied
 
-| Source | Version studied | License | What ORCA may take | What ORCA took |
+| Source | Version studied | License | What Orca may take | What Orca took |
 | --- | --- | --- | --- | --- |
 | Attune, https://github.com/curlily/Attune | commit `021aa7c0cdd87f92ff14d7da34c7584098fd9222` | none (all rights reserved) | facts and ideas only | findings in docs/research/attune.md; no code, text or assets |
 | Luminous, https://github.com/streetraceing/luminous | commit `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, tag 2.4.8 | MIT | code with attribution, ideas | techniques and starting values in docs/research/visual-references.md; no code so far |
@@ -26,20 +34,20 @@ Rules that follow:
 
 ## Provider content
 
-Track names, artist names, artwork and audio belong to the providers and the rights holders. ORCA
+Track names, artist names, artwork and audio belong to the providers and the rights holders. Orca
 plays nothing itself and stores no audio. What the providers' developer terms ask for when their
 metadata and artwork are shown (attribution, a link back to the service, limits on caching and on
 altering artwork) is collected in docs/research/provider-interfaces.md and has to be met by the
 interface built in G2 and G5.
 
-"Spotify" and "TIDAL" are trademarks of their owners. ORCA uses the names in text to say which
+"Spotify" and "TIDAL" are trademarks of their owners. Orca uses the names in text to say which
 service a listener is on. Any use of their logos follows the providers' brand guidelines, which get
 checked when the design is built.
 
 ## Fonts
 
 The candidates for the interface (Inter, JetBrains Mono, Geist, Geist Mono) are all under the SIL
-Open Font License. A font that ships in ORCA is stored under `assets/fonts/<family>/` together with
+Open Font License. A font that ships in Orca is stored under `assets/fonts/<family>/` together with
 its license text and is listed in THIRD-PARTY-NOTICES.md.
 
 ## Dependencies

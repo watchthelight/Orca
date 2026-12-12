@@ -9,6 +9,7 @@ edition = "2024"
 # The newest dependency sets this floor: tauri 2.13 needs 1.92. Builds use the pinned toolchain.
 rust-version = "1.92"
 authors = ["watchthelight <admin@watchthelight.org>"]
+license = "MIT"
 repository = "https://github.com/watchthelight/Orca"
 publish = false
 

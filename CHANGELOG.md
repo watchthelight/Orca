@@ -8,6 +8,7 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Added
 
+- MIT license.
 - Repository scaffolding: lint gate (secret scan, header check, prose and ASCII lint), git hooks,
   CI for the gate.
 - The directive ORCA is built from, verbatim, under `docs/prompts/`.
