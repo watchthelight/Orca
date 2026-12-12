@@ -22,19 +22,34 @@ orca-sync = { path = "crates/sync" }
 orca-transport = { path = "crates/transport" }
 
 argon2 = "0.5"
+async-trait = "0.1"
 blake3 = "1"
+# What iroh's datagram calls take. The release iroh 1.7.0 already depends on.
+bytes = "1"
 data-encoding = "2"
 getrandom = "0.4"
 # Default features are off on purpose: they include a port mapper (UPnP, NAT-PMP, PCP) that edits
 # router configuration without asking. See docs/decisions/0005-peer-transport.md.
 iroh = { version = "1.7.0", default-features = false, features = ["tls-ring"] }
+# The Windows credential store, where refresh tokens are kept.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+# The stream type of iroh's address lookup trait, which the relay allow-list wraps. The release
+# iroh 1.7.0 already depends on.
+n0-future = "0.3"
 proptest = "1"
+# Default features are off so that no default TLS provider (aws-lc, a C build) is pulled in. The
+# ring provider comes from rustls and is installed once in crates/catalog/src/http.rs.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+unicode-normalization = "0.1"
+url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 # The same release Tauri builds against. Only Windows Runtime types are used, which need no
 # unsafe code: media sessions, the process list and the link launcher.
