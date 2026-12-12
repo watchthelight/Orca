@@ -116,6 +116,11 @@ export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
 }
 
+/** The license texts that came with this copy. Rejects with "missing" when none did. */
+export function licenseNotices(): Promise<string> {
+  return invoke<string>("license_notices");
+}
+
 /** How the sign-in to each music service stands. */
 export async function accounts(): Promise<Account[]> {
   const list = parseAccounts(await invoke<unknown>("accounts"));

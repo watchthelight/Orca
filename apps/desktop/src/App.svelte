@@ -386,6 +386,7 @@
         signOut: shell.accountSignOut,
       }}
       onclear={shell.clearMatches}
+      onlicenses={shell.licenseNotices}
       onback={() => (screen = "home")}
     />
   {:else if screen === "name"}

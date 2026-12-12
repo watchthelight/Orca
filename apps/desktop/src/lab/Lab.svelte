@@ -150,6 +150,7 @@
         signOut: () => Promise.resolve(),
       }}
       onclear={() => Promise.resolve(2)}
+      onlicenses={() => Promise.reject(new Error("missing"))}
       onback={() => (screen = "home")}
     />
   {:else if screen === "name"}

@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "take_invitation",
     "compact_player",
     "clear_matches",
+    "license_notices",
     "accounts",
     "account_sign_in",
     "account_cancel",

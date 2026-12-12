@@ -895,3 +895,21 @@ has no sign-in, so it shows that the rest still works and nothing about sign-in.
 
 State left behind on the development machine: the development server and two test windows
 started and ended, the server by its process id. The run opened the tray menus at the pointer.
+
+## 2026-12-12: the license texts in the app
+
+The release carries `THIRD-PARTY-NOTICES.txt` beside the installer and inside it. The app had
+no way to show it. Settings, About now names the license and has "Show licenses", which shows
+the file in place of the settings. The shell's `license_notices` reads it from the program's
+resource folder, takes no argument and refuses a file over 4 MB. A development build also
+looks where `scripts/notices/build.mjs` writes. A copy without the file, such as the program
+without an installer, gets a sentence that says where the file is.
+
+Checked on one debug window with the stand-in players: the command returned 431,226
+characters from the locally built file, the view showed them, and it was looked at in a
+picture of the page. The first picture showed the view opened at the scroll position of the
+settings, which is fixed. Not tested: the installed program, where the file comes from the
+resource folder.
+
+State left behind on the development machine: the development server and one test window
+started and ended by their process ids.

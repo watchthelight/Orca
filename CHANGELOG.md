@@ -28,6 +28,8 @@ Protocol-breaking changes are called out under their own heading.
   yet.
 - The sync panel says when an invitation named a relay server that Orca does not use and the
   connection was made without it.
+- Settings shows Orca's license and the license texts of everything built into it, from the
+  file the installer puts beside the program.
 - Settings can clear the track matches Orca keeps on the computer.
 - The design documents under `docs/design`: the visual direction, the two environments and the
   rule between them, the corners, and an audit of the interface from captures of a real window.

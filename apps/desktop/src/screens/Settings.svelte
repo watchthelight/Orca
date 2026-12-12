@@ -26,6 +26,7 @@
     onopen,
     desk,
     onclear,
+    onlicenses,
     onback,
   }: {
     info: BuildFacts | null;
@@ -40,12 +41,34 @@
     onname: (name: string) => void;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
+    /** The license texts that came with this copy. Rejects with "missing" when none did. */
+    onlicenses: () => Promise<string>;
     /** The sign-in to the music services. */
     desk: AccountDesk;
     /** Removes the kept track matches. Resolves with how many files that was. */
     onclear: () => Promise<number>;
     onback: () => void;
   } = $props();
+
+  /** The license texts while they are shown in place of the settings. */
+  let licenses = $state<string | null>(null);
+  let licenseNotice = $state<string | null>(null);
+  let frame = $state<HTMLElement | null>(null);
+
+  // The texts start at their first line, wherever the settings were scrolled to.
+  $effect(() => {
+    if (licenses !== null) frame?.scrollTo(0, 0);
+  });
+
+  async function showLicenses(): Promise<void> {
+    licenseNotice = null;
+    try {
+      licenses = await onlicenses();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      licenseNotice = reason === "missing" ? words.licensesMissing : words.licensesFailed(reason);
+    }
+  }
 
   let accounts = $state<Account[] | null>(null);
   /** What the last sign-in or sign-out came to, when it failed. */
@@ -130,7 +153,23 @@
   }
 </script>
 
-<div class="settings">
+<div class="settings" bind:this={frame}>
+  {#if licenses !== null}
+    <div class="settings__column settings__column--wide">
+      <header class="settings__head">
+        <button
+          class="button button--quiet corner settings__back"
+          type="button"
+          aria-label={words.back}
+          onclick={() => (licenses = null)}
+        >
+          <Icon name="arrow-left" />
+        </button>
+        <h1 class="settings__title">{words.licenses}</h1>
+      </header>
+      <pre class="settings__licenses">{licenses}</pre>
+    </div>
+  {:else}
   <div class="settings__column">
     <header class="settings__head">
       <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={onback}>
@@ -281,9 +320,20 @@
       {:else if infoNotice !== null}
         <p class="settings__notice" role="status">{infoNotice}</p>
       {/if}
+      <dl class="settings__facts">
+        <dt>{words.license}</dt>
+        <dd>{words.licenseOf}</dd>
+      </dl>
+      <button class="button button--line corner" type="button" onclick={() => void showLicenses()}>
+        {words.showLicenses}
+      </button>
+      {#if licenseNotice !== null}
+        <p class="settings__notice" role="status">{licenseNotice}</p>
+      {/if}
       <p class="settings__copyright">{brand.copyright}</p>
     </section>
   </div>
+  {/if}
 </div>
 
 <style>
@@ -447,5 +497,20 @@
 
   .settings__copyright {
     margin-top: var(--s2);
+  }
+
+  .settings__column--wide {
+    width: min(760px, 100% - 2 * var(--s12));
+  }
+
+  /* The license file is plain text set for 80 columns. */
+  .settings__licenses {
+    font: var(--text-meta);
+    font-family: var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--fg-soft);
+    user-select: text;
+    -webkit-user-select: text;
   }
 </style>

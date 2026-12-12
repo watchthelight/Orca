@@ -12,6 +12,13 @@ export const settings = {
   runtimeUnknown: "Version not readable",
   protocol: "Protocol",
   protocolOf: (name: string, minor: number): string => `${name}, minor version ${minor}`,
+  license: "License",
+  licenseOf: "MIT",
+  licenses: "Licenses",
+  showLicenses: "Show licenses",
+  licensesMissing:
+    "This copy of Orca came without its license file. The file is on the release page, beside the installer.",
+  licensesFailed: (reason: string): string => `The license file could not be read (${reason}).`,
   accounts: "Sign-in",
   accountsLine:
     "Sign in to your music service so Orca can search it and find the tracks your friend adds. " +
