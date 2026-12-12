@@ -3,13 +3,13 @@
 """Pre-commit gate. Exit 1 stops the commit.
 
   python scripts/precommit.py            (run by .githooks/pre-commit)
-  ORCA_PRECOMMIT_FULL=1                    run the whole Rust workspace test suite instead of --lib only
+  ORCA_PRECOMMIT_FULL=1                    also run the doc tests and the tests marked #[ignore] (network, players)
   ORCA_PRECOMMIT_SKIP_TESTS=1              skip the test suites (lint and scans still run; for WIP commits only)
 
 Steps: git identity must be watchthelight <admin@watchthelight.org>; staged paths are checked against a
 denylist (nothing from .claude/, no transcripts, keys, env files, backups or credentials); the secret scan,
-header check and slop lint run on the staged files; then the test suites the staged files touch: cargo fmt
-and cargo test for Rust, the desktop app's own test script for apps/, compileall for Python.
+header check and slop lint run on the staged files; then the test suites the staged files touch: cargo fmt,
+clippy and cargo test for Rust, the desktop app's own test script for apps/, compileall for Python.
 """
 import os
 import shutil
@@ -121,9 +121,17 @@ def main():
         if run([cargo, "fmt", "--all", "--check"]) != 0:
             return 1
         if not skip_tests:
-            scope = ["--workspace"] if os.environ.get("ORCA_PRECOMMIT_FULL") == "1" else ["--workspace", "--lib"]
-            if run([cargo, "test", *scope]) != 0:
+            if run([cargo, "clippy", "--workspace", "--all-targets", "--quiet", "--", "-D", "warnings"]) != 0:
                 return 1
+            # Tests that need the network or a running player are marked #[ignore] and stay out of the
+            # default run, so this step is quick and works offline.
+            if run([cargo, "test", "--workspace", "--all-targets", "--quiet"]) != 0:
+                return 1
+            if os.environ.get("ORCA_PRECOMMIT_FULL") == "1":
+                if run([cargo, "test", "--workspace", "--doc", "--quiet"]) != 0:
+                    return 1
+                if run([cargo, "test", "--workspace", "--all-targets", "--quiet", "--", "--ignored"]) != 0:
+                    return 1
     if front and not skip_tests and (ROOT / "apps" / "desktop" / "package.json").is_file():
         pnpm = find_pnpm()
         if not pnpm:
