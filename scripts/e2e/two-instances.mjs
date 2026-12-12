@@ -20,7 +20,14 @@
 //   node scripts/e2e/two-instances.mjs --players live --host spotify --guest tidal
 //       the real players. Both must be running, and the catalog credentials must be in the
 //       environment (ORCA_TIDAL_CLIENT_ID and ORCA_TIDAL_CLIENT_SECRET). The script turns both
-//       players down to 1 percent first and puts their volumes back afterwards.
+//       players down to 1 percent first and puts their volumes back afterwards. It does not
+//       put back what the players were playing: note that before and restore it by hand.
+//
+// A live run names its four tracks: --tracks "Title|Title|Title|Title" as the catalog writes
+// them, --queries with what to type into the search for each (the title when left out), and
+// --links with a link for each on the service that has no catalog. --seek is where the host
+// seeks to, as a share of the track (0.5 when left out). An account that plays excerpts only
+// needs a small share, or its player is parked past the end of the excerpt.
 //
 // Pictures of both windows and result.json go to --out (default target/e2e/<players>).
 // The exit code is 0 when every step held.
@@ -51,8 +58,10 @@ function options(argv) {
     hostName: "Bash",
     guestName: "Friend",
     tracks: null,
+    queries: null,
     links: null,
     listen: 12,
+    seek: 0.5,
     hold: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -70,12 +79,15 @@ function options(argv) {
     else if (flag === "--host-name") set.hostName = value();
     else if (flag === "--guest-name") set.guestName = value();
     else if (flag === "--tracks") set.tracks = value();
+    else if (flag === "--queries") set.queries = value();
     else if (flag === "--links") set.links = value();
     else if (flag === "--listen") set.listen = Number.parseInt(value(), 10);
+    else if (flag === "--seek") set.seek = Number.parseFloat(value());
     else if (flag === "--hold") set.hold = true;
     else throw new Error(`unknown option ${flag}`);
   }
   if (set.players !== "sim" && set.players !== "live") throw new Error("--players is sim or live");
+  if (!(set.seek > 0.02 && set.seek < 0.9)) throw new Error("--seek is a share of the track");
   for (const side of [set.host, set.guest]) {
     if (side !== "spotify" && side !== "tidal") throw new Error("a player is spotify or tidal");
   }
@@ -381,7 +393,7 @@ const record = {
 };
 const children = [];
 const windows = {};
-/** What the players' volumes were before a live run turned them down. */
+/** Each player's volume and mute in the Windows mixer before a live run turned it down. */
 const before = {};
 let pictures = 0;
 
@@ -408,27 +420,46 @@ function launch(side, port, at) {
   children.push({ side, child, said: () => said });
 }
 
-/** Reads a player's volume in the Windows mixer, or sets it when `level` is given. */
-function volume(processName, level = null) {
+/**
+ * Reads a player's volume and mute in the Windows mixer. With `level` it sets the volume first,
+ * with `muted` the mute.
+ */
+function mixer(processName, { level = null, muted = null } = {}) {
   const script = path.join(root, "scripts", "probes", "app-audio.ps1");
   const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
   args.push("-ProcessName", processName);
   if (level !== null) args.push("-Volume", String(level));
+  if (muted !== null) args.push("-Mute", muted ? "on" : "off");
   const done = spawnSync("powershell.exe", args, { encoding: "utf8" });
-  const found = /volume=([0-9]+[.,][0-9]+)/.exec(done.stdout ?? "");
+  const found = /volume=([0-9]+[.,][0-9]+) muted=(True|False)/.exec(done.stdout ?? "");
   if (found === null) {
     throw new Error(`${processName} has no volume in the mixer, so it cannot be turned down`);
   }
-  return Number.parseFloat(found[1].replace(",", "."));
+  return { level: Number.parseFloat(found[1].replace(",", ".")), muted: found[2] === "True" };
+}
+
+/** Pauses a player through the Windows media controls, as the pause key of a keyboard would. */
+function pause(processName) {
+  const script = path.join(root, "scripts", "probes", "gsmtc-cmd.ps1");
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+  spawnSync("powershell.exe", [...args, "-App", processName, "-Do", "pause"], { encoding: "utf8" });
 }
 
 /** Ends both windows and puts the players' volumes back. Calling it twice does no harm. */
 function release() {
   for (const window of Object.values(windows)) window.close();
   for (const { child } of children) child.kill();
-  for (const [name, level] of Object.entries(before)) {
-    volume(name, level);
+  for (const [name, was] of Object.entries(before)) {
     delete before[name];
+    try {
+      // A window that was ended in the middle of a track leaves its player playing, and one
+      // that was ended while it loaded a track leaves it muted, because Orca mutes a player
+      // for the length of a load. Nothing may still play when the volume comes back up.
+      pause(name);
+      mixer(name, { level: was.level, muted: was.muted });
+    } catch (error) {
+      process.stdout.write(`${name}: ${String(error?.message ?? error)}\n`);
+    }
   }
 }
 
@@ -479,6 +510,9 @@ const titles = (items) => items.map((item) => item.track.title);
 const playing = (view) =>
   view.playback.timeline.state === "playing" && view.player.state === "playing";
 const paused = (view) => view.playback.timeline.state === "paused" && view.player.state === "paused";
+/** Held at the end of an excerpt while the Pod plays on: all such a player can do there. */
+const parked = (view) =>
+  view.playback.timeline.state === "playing" && view.player.preview && view.player.parked;
 
 function median(values) {
   if (values.length === 0) return null;
@@ -530,11 +564,72 @@ async function listen(seconds) {
   };
 }
 
+/**
+ * Waits until both sides say again that their player is held on the Pod's position, and says
+ * how long that took. A seek puts both controllers back to settling first, which the first
+ * second is left for.
+ */
+async function settle(patience = 20_000) {
+  const from = Date.now();
+  await sleep(1000);
+  let locks = { host: null, guest: null };
+  while (Date.now() - from < patience) {
+    const [host, guest] = await Promise.all([
+      windows.host.telemetry(),
+      windows.guest.telemetry(),
+    ]);
+    locks = { host: host?.mine.lock ?? null, guest: guest?.mine.lock ?? null };
+    if (locks.host === "locked" && locks.guest === "locked") {
+      return { locked: true, after_ms: Date.now() - from };
+    }
+    await sleep(250);
+  }
+  return { locked: false, after_ms: Date.now() - from, locks };
+}
+
+/**
+ * One side clicks on the timeline, both timelines go there, and both players are measured once
+ * they are held again.
+ */
+async function seek(side, share) {
+  await windows[side].clickAlong({ kind: "slider", name: words.position }, share);
+  const { host, guest } = await both(
+    `both timelines are near where the ${side} clicked`,
+    (view) => {
+      const at = view.position_ms / view.playback.duration_ms;
+      return playing(view) && at > share - 0.05 && at < share + 0.1;
+    },
+    20_000,
+  );
+  const settled = await settle();
+  const heard = { settled, ...(await listen(4)) };
+  const worst = Math.max(
+    Math.abs(heard.host_player_minus_timeline.median_ms ?? Infinity),
+    Math.abs(heard.guest_player_minus_timeline.median_ms ?? Infinity),
+  );
+  if (!settled.locked) {
+    throw new Error(`the players were not held again: ${JSON.stringify(settled.locks)}`);
+  }
+  if (!(worst <= heard.threshold_ms)) {
+    throw new Error(`a player is ${worst} ms from the Pod after the seek`);
+  }
+  return {
+    heard,
+    result: {
+      host_position_ms: host.position_ms,
+      guest_position_ms: guest.position_ms,
+      held_again_after_ms: settled.after_ms,
+      host_median_ms: heard.host_player_minus_timeline.median_ms,
+      guest_median_ms: heard.guest_player_minus_timeline.median_ms,
+    },
+  };
+}
+
 /** Opens the search, adds each track by its title, and closes the search again. */
 async function add(window, wanted, how = words.add) {
   await window.click({ kind: "button", name: words.addTracks });
   for (const title of wanted) {
-    await window.fill({ kind: "field", name: words.searchField }, title);
+    await window.fill({ kind: "field", name: words.searchField }, queries.get(title) ?? title);
     await window.click({ kind: "button", name: how, within: { kind: "row", name: title } });
     await window.reads(words.added);
   }
@@ -550,9 +645,16 @@ async function attach(window, title, link) {
   await window.enter();
 }
 
+/** What to type into the search for a title, where the title alone would find too much. */
+const queries = new Map();
+
 async function scenario() {
   const wanted = (set.tracks ?? "A distant horizon|Blue hour|Weightless|Night drive").split("|");
+  if (wanted.length !== 4) throw new Error("--tracks names four titles");
   const [first, second, third, fourth] = wanted;
+  (set.queries ?? "").split("|").forEach((query, index) => {
+    if (query !== "" && wanted[index] !== undefined) queries.set(wanted[index], query);
+  });
   const links = set.links === null ? [] : set.links.split("|");
   // In a live run one side has no catalog of its own and is given its tracks by link.
   const linked = live && links.length > 0 ? (set.host === "tidal" ? "guest" : "host") : null;
@@ -760,24 +862,17 @@ async function scenario() {
     };
   });
 
-  await step("host seeks and the guest's player follows", async () => {
-    await windows.host.clickAlong({ kind: "slider", name: words.position }, 0.5);
-    const { host, guest } = await both(
-      "both timelines are near the middle",
-      (view) => {
-        const share = view.position_ms / view.playback.duration_ms;
-        return playing(view) && share > 0.45 && share < 0.6;
-      },
-      20_000,
-    );
-    await sleep(live ? 5000 : 2000);
-    const heard = await listen(4);
+  await step("host seeks and both players follow", async () => {
+    const { heard, result } = await seek("host", set.seek);
     record.measured.after_seek = heard;
-    return {
-      host_position_ms: host.position_ms,
-      guest_position_ms: guest.position_ms,
-      guest_median_ms: heard.guest_player_minus_timeline.median_ms,
-    };
+    return result;
+  });
+
+  await step("guest seeks and both players follow", async () => {
+    // Back toward the start, so that an account that plays excerpts stays inside its excerpt.
+    const { heard, result } = await seek("guest", Math.max(0.03, set.seek / 2));
+    record.measured.after_guest_seek = heard;
+    return result;
   });
 
   await step("host adds a third track and the guest drags it to the top", async () => {
@@ -882,12 +977,12 @@ async function scenario() {
         view.stage === "open" &&
         view.guest !== null &&
         view.queue.current?.track.title === third &&
-        playing(view),
+        (playing(view) || parked(view)),
       live ? 60_000 : 30_000,
     );
     if (views.host.asking !== null) throw new Error("the host was asked although the link was used");
     await shots("back");
-    return { scheme: address.split(":")[0] };
+    return { scheme: address.split(":")[0], guest_parked: parked(views.guest) };
   });
 
   await step("host ends the Pod and the guest is told", async () => {
@@ -927,8 +1022,8 @@ async function main() {
   });
   // The repository's rule for a test that makes a player audible: both at 1 percent first.
   if (live) {
-    for (const name of PROCESSES) before[name] = volume(name);
-    for (const name of PROCESSES) volume(name, 0.01);
+    for (const name of PROCESSES) before[name] = mixer(name);
+    for (const name of PROCESSES) mixer(name, { level: 0.01 });
   }
   try {
     launch("host", set.ports, "10,10");
@@ -937,6 +1032,9 @@ async function main() {
     windows.guest = await Window.open("guest", set.ports + 1);
     await scenario();
     record.status = "passed";
+    // A player that is still loading its last track gets the time to finish, so that the end
+    // of the windows does not catch it muted or on another track.
+    if (live) await sleep(5000);
   } catch (error) {
     record.status = "failed";
     record.error = String(error?.message ?? error);
