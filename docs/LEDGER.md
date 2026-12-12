@@ -986,3 +986,12 @@ It is unsigned, and the page says what Windows shows for that. It carries the ve
 like the draft, and is newer than the draft. Not tested: the installer run on any PC, a Pod
 between two PCs, any call to Spotify's catalog, a free Spotify account. The friend's Spotify
 account has to be on the user list of Orca's Spotify app first.
+
+## 2026-12-12: signing, by the owner's notes
+
+The owner's notes say the second identity check at Azure Artifact Signing passed and a Public
+Trust certificate profile is active. Not read back from here: the Azure command line is not on
+the development machine. No build is signed. What is missing is a tool and a sign-in to sign
+with on the development machine, or an identity for the release workflow plus a signing step
+there, and a change to the check in `release.yml` that fails when a file is signed. The
+installer made for a second PC today is unsigned.
