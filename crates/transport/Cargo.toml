@@ -10,8 +10,14 @@ publish.workspace = true
 
 [dependencies]
 orca-protocol.workspace = true
+iroh.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+bytes.workspace = true
+n0-future.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
