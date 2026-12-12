@@ -19,7 +19,8 @@ from the first screen to the end of the Pod: with simulated players, with Spotif
 TIDAL joining, and with TIDAL hosting and Spotify joining (docs/evidence/e2e/README.md). The
 same script went through the Pod on the built pages under the release program's content
 security policy, with simulated players and with Spotify hosting TIDAL, and the policy blocked
-nothing.
+nothing. The simulated Pod on the built pages was run once more at the source that the first
+tag is meant for.
 
 What that does not cover: no Pod has run between two machines, the two same-service pairings are
 untested, no Pod has been driven in the release program itself, and a build without development
@@ -34,6 +35,10 @@ What the program connects to was measured from outside the code (docs/evidence/n
 home screen Orca's own process holds no socket. In a Pod it listens on no TCP port and connects
 out on port 443 to the iroh project's lookup service and relays, and to nothing else. The
 WebView2 runtime under the pages makes one connection of its own that Orca could not stop (#21).
+Five of those records were taken again at the source of `4ae3ef8` and say the same.
+
+In one test start the browser under a window stood still for almost twelve minutes and then
+went on. The cause was not established (#25).
 
 ## Waiting on the owner
 
@@ -54,7 +59,7 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 11 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public, so this comes first. | docs/LICENSING.md |
 | 12 | Say when a prerelease may be published. Builds stay release drafts until then. | |
 | 13 | Rely on the iroh project's public relays and lookup service, or run our own. Every Pod between two networks goes through them, and Orca has no agreement with the project. | #22 |
-| 14 | Say whether the Tauri project and Microsoft should be told about two behaviors of the WebView that the measurements found: a page's request reaches the network while its window closes, and a refused navigation sends its request first. Orca works around both. Nobody has been told. | docs/architecture/threat-model.md |
+| 14 | Say whether the Tauri project and Microsoft should be told about what the measurements found in the WebView: a page's request reaches the network while its window closes, a refused navigation sends its request first, and once the browser stood still for twelve minutes after a start (#25). Orca works around the first two. Nobody has been told. | docs/architecture/threat-model.md |
 | 15 | Turn on Dependabot version updates, or keep moving the dependencies and the action pins on by hand. The audit only says when something is known to be wrong. | docs/RELEASING.md |
 | 16 | Make the CI jobs required checks on `main`. Today a push to `main` is checked after it has landed. | |
 
@@ -141,10 +146,11 @@ and comes back, the question before quitting, and the window hiding to the tray.
 3. Sign-in to the listener's own service in the app, so that a build without development
    credentials has a catalog. It can only be tested after items 2 and 3 of the owner's list.
 4. The tag `v0.1.0`, so that the release workflow leaves its first draft. The network records
-   are taken again before that (docs/evidence/network/README.md).
+   were taken again for it (docs/evidence/network/README.md, "Taken again").
 5. A Pod between two machines on two networks, and the two same-service pairings.
 6. What the threat model leaves open in the code: a page that opens a WebRTC connection (#24), a
    way to clear the match files, and a notice when a relay named in an invitation was ignored.
+   Also a check in the shell for a page that has stopped answering (#25).
 7. G5 to G8 as the directive lists them.
 
 ## Blockers
@@ -231,7 +237,14 @@ docs/architecture/synchronization.md.
 - Without a catalog of its own service a side shows no cover in the queue rows, and the listener
   pastes a link for each track.
 - The WebView2 runtime connects to `substrate.office.com` a few seconds after a start, whatever
-  Orca passes it. What it sends is not known (#21).
+  Orca passes it. What it sends is not known (#21). By the times in Windows' own log the runtime
+  asks Windows for a token of a Microsoft account about 3 s after a start
+  (docs/evidence/network/README.md).
+- Once, when two test copies were started in the same second, the browser under one window
+  stopped answering a few seconds after its start and went on by itself 11.8 minutes later. The
+  times point at that token request. The cause was not established, and it did not happen again
+  in eleven later starts (#25, docs/evidence/e2e/README.md). Orca has no check for a page that
+  stands still.
 - Three of the four browser arguments that keep the WebView off the network are not on Microsoft's
   list of supported flags. A runtime update can drop one without notice, so the network records
   are taken again before a release (docs/evidence/network/README.md).
@@ -286,6 +299,9 @@ docs/architecture/synchronization.md.
 | `08dd146`, `a4e9646` | one running copy and `orca://` links, with the probe and its record |
 | `b641f5c`, `d12a00e`, `94f5e8e` | the checks of the installed program, a run for every commit on `main`, the release documents |
 | `001e49e` | the page is told when its window is out of sight |
+| `f35b7b0`, `4ae3ef8`, `7d7670e` | the records of the three release trials, and the documents for links and the release workflow |
+| `1dccc7a` | the end-to-end script gives up on a window that stops answering |
+| `3dc7dd4`, `c613a47` | the network records and the simulated Pod taken again, and the record of the window that stood still |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
@@ -294,19 +310,22 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 
 None. No tag has been pushed, so no release draft exists either.
 
-The release workflow was tried twice by hand (docs/evidence/release/README.md). The second
-trial, run 49005464727 at `94f5e8e`, built the installer and the portable program on GitHub's
-machines. A second machine installed the build for one account, started it, handed it two
-invitation links and uninstalled it. GitHub keeps that run's files for 30 days. They are not a
-release. The job that attests the files and makes the draft has never run.
+The release workflow was tried three times by hand (docs/evidence/release/README.md). The
+second trial, run 49005464727 at `94f5e8e`, built the installer and the portable program on
+GitHub's machines. A second machine installed the build for one account, started it, handed it
+two invitation links and uninstalled it. The third, run 49007316810, did the same on `main` at
+`4ae3ef8`. GitHub keeps those runs' files for 30 days. They are not a release. The job that
+attests the files and makes the draft has never run.
 
 `tauri build --no-bundle` makes a release program on the development machine. Started there on
 2026-12-12, before the link work, it showed the loading window and then the home
 screen, with the page coming out of the program itself (docs/evidence/startup/README.md, "The
-release program of 2026-12-12"), and its sockets were recorded at the home screen for 92 s
-(docs/evidence/network/home-release.json). No Pod has been driven in it: it has no debugging
-port for the script to click through. The built pages and the release policy were driven in the
-debug program instead (docs/evidence/e2e/README.md, "The built pages under the release policy").
+release program of 2026-12-12"). The portable program of the third trial was started on the
+development machine without being installed, and its sockets were recorded at the home screen
+for 92 s (docs/evidence/network/home-release.json). No Pod has been driven in a release
+program: it has no debugging port for the script to click through. The built pages and the
+release policy were driven in the debug program instead (docs/evidence/e2e/README.md, "The built
+pages under the release policy" and "After the link work").
 
 ## Current test results
 
@@ -321,13 +340,16 @@ names its own record.
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `node scripts/probes/open-link.mjs`, an embedded debug build with the simulated player | Passed simulation, all 8 lines held (docs/evidence/links/open-link.txt) |
 | the release workflow, tried by hand at `94f5e8e` | `build` and `verify` passed, run 49005464727 (docs/evidence/release/trial-49005464727.txt) |
-| CI at `0a81e1d`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49002568834 |
-| the audit at `0a81e1d`: `cargo deny check`, `pnpm audit` | pass, run 49002569213 |
+| the same on `main` at `4ae3ef8` | `build` and `verify` passed, run 49007316810 (docs/evidence/release/trial-49007316810.txt) |
+| CI at `4ae3ef8`: lint gate, protocol fixtures, Rust on Windows, interface | pass, run 49007278265 |
+| the audit at `4ae3ef8`: `cargo deny check`, `pnpm audit` | pass, run 49007278284 |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
 | the same on the built pages under the release policy, simulated players | Passed simulation, 21 steps, 48 s, nothing blocked (docs/evidence/e2e/bundle-sim.json) |
 | the same on the built pages, Spotify hosts and TIDAL joins | Passed live, 21 steps, 63 s, nothing blocked (docs/evidence/e2e/bundle-live.json) |
+| the same on the built pages at `4ae3ef8`, simulated players | Passed simulation, 21 steps, 68 s of which 20 s are the wait of `--linger`, nothing blocked (docs/evidence/e2e/bundle-sim-4ae3ef8.json) |
+| the same with the guest's browser suspended on purpose | Failed as intended after 30 s without an answer, with the state of the window's processes in the record (docs/evidence/e2e/silent-window.json) |
 | `scripts/probes/net-surface.ps1`, the release program at the home screen for 92 s | `orca.exe` held no socket. The WebView made one connection, to `substrate.office.com` (docs/evidence/network/home-release.json) |
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
 | `scripts/probes/ipc-at-close.mjs`, a page's requests while the main window closes | no address found and no socket opened (docs/evidence/network/ipc-at-close.txt) |
@@ -337,13 +359,17 @@ The first three end-to-end runs were made at the source of commit `1e5c4f8`, bef
 after it, and the two on the built pages at `74250ed`. One earlier run on the built pages failed
 at the drag of step 14 and the cause was not found (docs/evidence/e2e/README.md). The network
 records were taken from the working tree that became `9f36871` and `9bb0ab2`, and the ones named
-"before", "http", "no-guard" or "guard-only" from builds without the change they measure. None of
-the end-to-end runs or network records was taken again after the link work. The Rust and
-interface suites run in the pre-commit hook on the development machine and again in CI.
+"before", "http", "no-guard" or "guard-only" from builds without the change they measure.
+
+After the link work, at the source of `4ae3ef8`, the simulated Pod on the built pages was run
+again, and the last four rows of the table are from records taken again then
+(docs/evidence/network/README.md, "Taken again"). The live runs were not repeated. One run of
+that round stalled for twelve minutes on a window that had stopped answering (#25). The Rust
+and interface suites run in the pre-commit hook on the development machine and again in CI.
 
 ## Next concrete actions
 
-1. Take the network records again and tag `v0.1.0`, so that the workflow leaves a release
-   draft for the owner to read and publish.
+1. Tag `v0.1.0`, so that the workflow leaves a release draft for the owner to read and
+   publish.
 2. Capture the states the design correction lists and write its audit.
 3. The compact player, always on top and the rest of the tray menu.

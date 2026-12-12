@@ -6,6 +6,13 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0
+
+Tagged on 2026-12-12, the first prerelease. The notes that go with its files are
+docs/releases/v0.1.0.md.
+
 ### Added
 
 - MIT license.
@@ -60,6 +67,8 @@ Protocol-breaking changes are called out under their own heading.
   every 2.5 s. The page is now told when its window is out of sight.
 - "Open Orca" on the tray icon could show the main window before its first screen was ready.
   Until then the loading window comes to the front.
+- The script that drives two windows waited without end for a window that had stopped
+  answering. It now gives a window 30 s, fails, and says what the window's processes are doing.
 
 ### Security
 
@@ -84,6 +93,7 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Provider compatibility
 
-Nothing ships yet. Spotify hosting TIDAL and TIDAL hosting Spotify each passed a whole Pod on one
-machine, by the positions the players report. Spotify with Spotify and TIDAL with TIDAL are not
-tested. What the probes measured is in docs/research/provider-capabilities.md.
+Spotify hosting TIDAL and TIDAL hosting Spotify each passed a whole Pod on one machine in a
+development build, by the positions the players report. No Pod has run in the release program.
+Spotify with Spotify and TIDAL with TIDAL are not tested. What the probes measured is in
+docs/research/provider-capabilities.md.
