@@ -99,6 +99,14 @@ export function quitOrca(): Promise<void> {
   return invoke("quit_orca");
 }
 
+/**
+ * The invitation link that was opened outside Orca, or null. The shell hands a link out once
+ * and has checked only that it is written as one.
+ */
+export function takeInvitation(): Promise<string | null> {
+  return invoke<string | null>("take_invitation");
+}
+
 export function syncPresets(): Promise<Presets> {
   return invoke<Presets>("sync_presets");
 }

@@ -43,6 +43,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "player_cover",
     "quit_orca",
     "sync_presets",
+    "take_invitation",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so
@@ -276,6 +277,16 @@ fn the_browser_looks_up_no_name_and_the_windows_stay_on_their_pages() {
         1,
         "and asks about every address"
     );
+}
+
+/// The installer registers one link scheme for Orca and no other. Windows then starts Orca
+/// with the address as an argument, and the shell takes it only when the invitation grammar
+/// accepts it (`opened_link` in the shell, with its own test).
+#[test]
+fn the_installer_registers_the_orca_scheme_and_no_other() {
+    let config = parse(CONFIG);
+    let expected = json!({ "deep-link": { "desktop": { "schemes": ["orca"] } } });
+    assert_eq!(config["plugins"], expected);
 }
 
 #[test]

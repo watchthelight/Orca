@@ -424,6 +424,9 @@ function launch(side, port, at) {
     WEBVIEW2_USER_DATA_FOLDER: path.join(root, "target", "e2e", "profiles", side),
     ORCA_DEV_DEBUG_PORT: String(port),
     ORCA_DEV_AT: at,
+    // Orca keeps to one running copy. This switch of the debug build lets the two run side by
+    // side on one computer.
+    ORCA_DEV_MANY: "1",
   };
   if (live) delete env.ORCA_DEV_PLAYER;
   else env.ORCA_DEV_PLAYER = "sim";

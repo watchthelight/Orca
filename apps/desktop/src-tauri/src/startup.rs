@@ -207,6 +207,11 @@ impl Tracker {
         true
     }
 
+    /// The main window has been shown.
+    pub fn is_revealed(&self) -> bool {
+        self.revealed.is_some()
+    }
+
     pub fn is_complete(&self) -> bool {
         self.done.iter().all(Option::is_some)
     }

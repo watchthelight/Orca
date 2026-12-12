@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "player_cover",
     "quit_orca",
     "sync_presets",
+    "take_invitation",
 ];
 
 fn main() {

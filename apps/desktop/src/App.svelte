@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
   import Frame from "./chrome/Frame.svelte";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
+  import { onInvitationOpened } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
   import { friend } from "./lib/pod";
@@ -57,6 +58,8 @@
   let createNotice = $state<string | null>(null);
   let joinNotice = $state<string | null>(null);
   let joinText = $state("");
+  /** An invitation link that was opened outside Orca and is not in the code field yet. */
+  let opened = $state<string | null>(null);
   let face = $state<"invite" | "player">("invite");
   let art = $state.raw<ArtSource>(noArt);
 
@@ -102,6 +105,16 @@
   // What was typed into the code field has done its work once the Pod is open.
   $effect(() => {
     if (view?.stage === "open") joinText = "";
+  });
+
+  // A link that was opened outside Orca goes into the code field and no further: whoever wrote
+  // the link chose where it leads, so nobody is contacted before Join is pressed. A Pod that
+  // is running is not left for it. The question at the end of this file asks first.
+  $effect(() => {
+    const link = opened;
+    if (link === null || starting !== null || closing) return;
+    if (view !== null && view.stage !== "over") return;
+    follow(link);
   });
 
   function select(player: Player): void {
@@ -156,6 +169,23 @@
     }
   }
 
+  /** Asks the shell for a link that was opened outside Orca. */
+  async function collect(): Promise<void> {
+    try {
+      opened = (await shell.takeInvitation()) ?? opened;
+    } catch (error) {
+      console.error("could not ask the shell for an opened invitation link", error);
+    }
+  }
+
+  /** Puts an opened link into the code field and shows it, out of a Pod if there is one. */
+  function follow(link: string): void {
+    opened = null;
+    joinText = link;
+    if (view === null) wantJoin();
+    else void leave("join");
+  }
+
   function named(value: string): void {
     name = value;
     storeName(value);
@@ -198,7 +228,7 @@
     // The window is shown once this screen has its first facts, so it does not open half
     // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
     // on answers, never on a frame: a hidden window is not given one.
-    const first = Promise.allSettled([about(), look(), session.attach()]);
+    const first = Promise.allSettled([about(), look(), session.attach(), collect()]);
     const patience = new Promise((resolve) => setTimeout(resolve, FIRST_FACTS_MS));
     void Promise.race([first, patience]).then(() =>
       shell.interfaceReady().catch((error: unknown) => {
@@ -217,7 +247,17 @@
     }
     document.addEventListener("visibilitychange", watch);
     watch();
+
+    // A link that is opened while Orca runs is announced, and then asked for.
+    let unhear: (() => void) | undefined;
+    let gone = false;
+    void onInvitationOpened(() => void collect()).then((stop) => {
+      if (gone) stop();
+      else unhear = stop;
+    });
     return () => {
+      gone = true;
+      unhear?.();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", watch);
       session.detach();
@@ -302,6 +342,17 @@
       cancel={podWords.cancel}
       onconfirm={() => void shell.quitOrca()}
       oncancel={() => (session.quitAsked = false)}
+    />
+  {:else if opened !== null && view !== null && view.stage !== "over" && starting === null}
+    {@const link = opened}
+    {@const other = friend(view)}
+    <Question
+      title={podWords.linkTitle(view.role)}
+      line={view.role === "host" ? podWords.linkHost(other?.name ?? null) : podWords.linkGuest}
+      confirm={podWords.linkConfirm(view.role)}
+      cancel={podWords.cancel}
+      onconfirm={() => follow(link)}
+      oncancel={() => (opened = null)}
     />
   {/if}
 </Frame>
