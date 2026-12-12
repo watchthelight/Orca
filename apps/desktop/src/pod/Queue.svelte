@@ -116,6 +116,8 @@
   function grab(event: PointerEvent, item: Item, index: number): void {
     if (!allowed || event.button !== 0) return;
     event.preventDefault();
+    // The handle keeps the pointer for the length of the drag. When the system takes it away,
+    // because another window came to the front, say, the drag is over and nothing is moved.
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     drag = { id: item.id, from: index, to: index };
   }
@@ -310,6 +312,7 @@
         onpointermove={dragged}
         onpointerup={dropped}
         onpointercancel={() => (drag = null)}
+        onlostpointercapture={() => (drag = null)}
       >
         <Icon name="grip" size={18} />
       </button>
