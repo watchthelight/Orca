@@ -8,8 +8,10 @@ import * as shell from "./shell";
 
 /** How many covers are kept. The oldest is let go first. */
 const KEPT = 96;
-/** The target the blurred artwork is darkened to, as relative luminance. */
-const BACKDROP_LUMINANCE = 0.17;
+/** What the lightest parts of the blurred artwork are darkened to, as relative luminance. */
+const BACKDROP_LUMINANCE = 0.08;
+/** The share of the picture that counts as its lightest parts. */
+const LIGHTEST = 0.04;
 /** Luminous's own darkening, which is the least that is applied. */
 const BASE_BRIGHTNESS = 0.75;
 
@@ -115,7 +117,9 @@ export const noArt: ArtSource = {
 
 /**
  * Loads and decodes a picture, and says how far its blurred copy has to be darkened for pale
- * text to stay readable on it. The measure is the picture's mean relative luminance.
+ * text to stay readable on it. The measure is the relative luminance of the picture's lightest
+ * parts and not its mean: a dark cover with a sun in it is light where the sun is, and a line
+ * of the queue can stand right there.
  */
 export async function prepare(url: string): Promise<{ brightness: number } | null> {
   const image = new Image();
@@ -143,16 +147,21 @@ export async function prepare(url: string): Promise<{ brightness: number } | nul
     const part = value / 255;
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
   };
-  let sum = 0;
+  // One value for each of 576 cells. A cell is wider than the blur, so a light cell stays
+  // about as light on the screen as it is here.
+  const cells: number[] = [];
   for (let at = 0; at < pixels.length; at += 4) {
-    sum +=
+    cells.push(
       0.2126 * linear(pixels[at] ?? 0) +
-      0.7152 * linear(pixels[at + 1] ?? 0) +
-      0.0722 * linear(pixels[at + 2] ?? 0);
+        0.7152 * linear(pixels[at + 1] ?? 0) +
+        0.0722 * linear(pixels[at + 2] ?? 0),
+    );
   }
-  const mean = sum / (side * side);
+  cells.sort((a, b) => b - a);
+  const top = cells.slice(0, Math.max(1, Math.round(cells.length * LIGHTEST)));
+  const light = top.reduce((sum, value) => sum + value, 0) / top.length;
   // Brightness scales the encoded values, so the factor that reaches the target luminance is
-  // its ratio to the mean, brought back through the display curve.
-  const wanted = mean <= 0 ? 1 : (BACKDROP_LUMINANCE / mean) ** (1 / 2.2);
+  // its ratio to the measure, brought back through the display curve.
+  const wanted = light <= 0 ? 1 : (BACKDROP_LUMINANCE / light) ** (1 / 2.2);
   return { brightness: Math.min(BASE_BRIGHTNESS, Math.max(0.3, wanted)) };
 }

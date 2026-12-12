@@ -136,8 +136,10 @@
   --t-tone: 700ms;
 
   /* The artwork environment: how far the artwork behind the screen is blurred, and what lies
-     under it while it fades in. Its brightness is set per artwork (lib/art.ts). */
-  --art-blur: 24px;
+     under it while it fades in. The picture grows with the window, so the blur does too, or
+     the shapes of a cover come back in a large window. Its brightness is set per artwork
+     (lib/art.ts). */
+  --art-blur: clamp(24px, 2.6vmax, 56px);
   --art-ground: #171b1e;
 
   --bar-height: 40px;
@@ -146,7 +148,7 @@
 /* Luminous: the artwork is the light, and the foreground turns pale. */
 [data-env="luminous"] {
   --fg: #f7f2e9;
-  --fg-soft: rgb(247 242 233 / 0.72);
+  --fg-soft: rgb(247 242 233 / 0.82);
   --rule: rgb(255 255 255 / 0.22);
   --rule-soft: rgb(255 255 255 / 0.12);
   --solid: #f4efe5;
