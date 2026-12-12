@@ -72,6 +72,17 @@ internet, changing DNS, spending money, using credentials that were not provided
   program's icon from the program file and keeps the picture by path, so a rebuilt program
   keeps its old picture there until NotchPixel is restarted. A stale icon in that taskbar is
   not a fault in Orca.
+- `target/debug/orca.exe` comes in two kinds. `cargo build -p orca-desktop` makes the development
+  one, which loads its pages from port 1420. `pnpm -C apps/desktop tauri build --debug --no-bundle`
+  writes the same path with the pages inside, at the addresses a release uses. A later test or
+  clippy run can put the development one back. `scripts/probes/ipc-at-close.mjs` and
+  `scripts/probes/leave-page.mjs` want the second kind.
+- `scripts/e2e/serve-bundle.mjs` reads the content security policy when it starts. Restart it
+  after a change to `tauri.conf.json`.
+- What the program connects to is on record in docs/evidence/network, and the README there says
+  how to take the records again. Do that after a change to `BROWSER_ARGUMENTS` in the shell, to
+  the page addresses or to the transport's network settings, and before a release. A net log
+  (`ORCA_DEV_NET_LOG`) and any file with network addresses in it stay outside the repository.
 - `scripts/e2e/two-instances.mjs` needs the debug build and a page server on port 1420: the vite
   server, or `scripts/e2e/serve-bundle.mjs` for the built pages under the release policy (then
   pass `--policy-reports target/e2e/csp-reports.jsonl`). With `--players live` it makes Spotify
