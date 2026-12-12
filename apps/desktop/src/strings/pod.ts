@@ -77,7 +77,7 @@ const inviteNotices: Record<InviteNotice, string> = {
 const loadFailures: Record<LoadFailure, string> = {
   unavailable: "Track unavailable",
   player: "The player did not load the track.",
-  timeout: "The player took too long to load the track.",
+  timeout: "The player did not answer in time. If Resync does not help, restart the player.",
   mismatch: "The player loaded a different track.",
   independent: "Playing independently",
   other: "The player does not hold the track.",
