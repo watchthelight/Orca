@@ -1,0 +1,57 @@
+<!-- <wtl> project: orca | file: CONTRIBUTING.md | author: watchthelight </wtl> -->
+# Contributing
+
+## Setup
+
+1. Windows 11, Rust stable (MSVC toolchain), Node 22 or later with pnpm, Python 3.11 or later.
+2. Clone and point git at the repo's hooks:
+
+   ```sh
+   git clone git@github.com:watchthelight/Orca.git
+   cd Orca
+   git config core.hooksPath .githooks
+   ```
+
+3. Read PROJECT_STATE.md. It says which gate is open and what the next steps are.
+
+The hooks run `scripts/precommit.py` before every commit and `scripts/slop_lint.py --commit-msg` on
+the message. Both are plain Python with no dependencies.
+
+## Style
+
+- Plain ASCII in every file. Straight quotes, `->` for arrows, no em or en dashes, no emoji.
+- Every text file carries a `<wtl>` header that names its own path. JSON, lock files, images, fonts
+  and fixtures are exempt. `scripts/check_headers.py` lists the rules.
+- Prose passes `scripts/slop_lint.py`: no filler phrases, no self-answered questions, no stacked
+  short fragments.
+- A session is a Pod, in identifiers, strings and docs.
+- Rust: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, no `unsafe` without a
+  comment that says why, no panic on data that comes from the network, a provider or disk.
+- TypeScript: strict mode, no `any`.
+- User-facing strings live in `apps/desktop/src/strings/` so they can be linted and reviewed in one
+  place.
+
+## Commits
+
+- Subject: lowercase `area: what changed`, under 72 characters, no trailing period.
+- One change per commit. Push after every green commit. Never force-push, never amend a pushed
+  commit, never skip the hooks.
+- No trailers of any kind.
+- Substantial architectural changes go on a branch and come in through a pull request with CI green.
+
+## Tests and evidence
+
+- Logic that can be tested without a window, a network or a player is tested that way: the session,
+  queue and synchronization crates take time and events as inputs.
+- A test against a simulated provider proves the engine, not the integration. Results are recorded
+  with the fixed status words in CLAUDE.md.
+- A number in a document names the script or test that produced it. Live measurements against the
+  real players go through `scripts/probes/` so they can be repeated.
+- Live tests are polite to the machine they run on: players at 1 percent volume, short runs, track,
+  position and volume put back, player window minimized again.
+
+## Decisions
+
+A choice that constrains later work gets a record under `docs/decisions/` with the next number:
+context, decision, consequences. PROJECT_STATE.md and docs/LEDGER.md are updated in the same push as
+the work they describe.
