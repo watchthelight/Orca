@@ -1,0 +1,23 @@
+// <wtl> project: orca | file: apps/desktop/src/strings/players.ts | author: watchthelight </wtl>
+// The music player choice: the players' names and what is known about each.
+import type { Player, Presence } from "../lib/players";
+
+const names: Record<Player, string> = { spotify: "Spotify", tidal: "TIDAL" };
+
+const presence: Record<Presence, string> = {
+  connected: "Connected",
+  running: "No media session",
+  not_running: "Not running",
+};
+
+export const players = {
+  label: "Music player",
+  names,
+  presence,
+  open: (name: string): string => `Open ${name}`,
+  /** Tooltip for "No media session". */
+  noSession: (name: string): string =>
+    `${name} is running, but Windows lists no media session for it.`,
+  unreadable: (reason: string): string => `The players could not be checked (${reason}).`,
+  notOpened: (name: string, reason: string): string => `${name} could not be opened (${reason}).`,
+} as const;
