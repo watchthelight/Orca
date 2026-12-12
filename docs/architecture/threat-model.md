@@ -210,8 +210,9 @@ The pages can do only what the shell lets them.
   (docs/evidence/e2e, the runs with a 21st step).
 - Each window is granted its own commands and nothing else. The main window: the Pod commands,
   player presence, search, covers, quit, taking the invitation link that was opened outside
-  Orca, becoming the compact player and the full window again, clearing the match files, and
-  four commands for sign-in. The clearing command removes two files with fixed names in Orca's
+  Orca, becoming the compact player and the full window again, clearing the match files,
+  reading the license file that came with the program (a fixed name in the program's own
+  folder, 4 MB at most, no argument), and four commands for sign-in. The clearing command removes two files with fixed names in Orca's
   own folder and takes no argument, so it cannot be pointed at another file. The sign-in
   commands take the name of a service and nothing else: the page cannot name an address to
   open, and it never receives a token. The loading window: three commands of

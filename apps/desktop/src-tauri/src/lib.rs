@@ -269,6 +269,40 @@ fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
     pod::forget_matches(&folder).map_err(|error| error.to_string())
 }
 
+/// The file with Orca's license and those of everything built into it. The installer puts it
+/// next to the program.
+const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
+
+/// More than the file can hold: it was 431 KB at version 0.1.0.
+const MAX_NOTICES_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The license texts, for the settings to show. `missing` when this copy came without the
+/// file, as the program without an installer does.
+#[tauri::command]
+fn license_notices(app: AppHandle) -> Result<String, String> {
+    let mut places = Vec::new();
+    if let Ok(folder) = app.path().resource_dir() {
+        places.push(folder.join(NOTICES));
+    }
+    // A development build reads what `scripts/notices/build.mjs` last wrote, if anything.
+    #[cfg(debug_assertions)]
+    places.push(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../target/notices")
+            .join(NOTICES),
+    );
+    for place in places {
+        let Ok(facts) = std::fs::metadata(&place) else { continue };
+        if !facts.is_file() || facts.len() > MAX_NOTICES_BYTES {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&place) {
+            return Ok(text);
+        }
+    }
+    Err("missing".to_owned())
+}
+
 /// How the sign-in to each music service stands.
 #[tauri::command]
 fn accounts(accounts: State<'_, Accounts>) -> Vec<accounts::Account> {
@@ -784,6 +818,7 @@ pub fn run(launched: Instant) -> ExitCode {
             take_invitation,
             compact_player,
             clear_matches,
+            license_notices,
             accounts,
             account_sign_in,
             account_cancel,
