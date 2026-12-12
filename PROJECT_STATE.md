@@ -5,8 +5,8 @@ Last updated: 2026-12-12.
 
 ## Current gate
 
-**G1, architecture and protocol**, is still open on two documents: the synchronization design
-(#15) and the threat model (#16). The rest of G1 is written and tested. G0 closed on 2026-12-11.
+**G1, architecture and protocol**, is still open on one document: the threat model (#16). The
+rest of G1 is written and tested. G0 closed on 2026-12-11.
 
 On 2026-12-11 the owner asked for the app to be built through to an end-to-end test without a stop
 at each gate. Work that belongs to G2 (the interface), G3 (the vertical slice) and G4 (the real
@@ -59,7 +59,7 @@ None of these stops the build. Items 1 to 4 have to be settled before G4 can fin
 | Codes without a server of our own (#12) | a doorbell endpoint derived from the code hands out a one-time pass; links carry a token | docs/decisions/0006-invitations-without-a-server.md, docs/architecture/invitations.md |
 | Session protocol (#13) | version 1, typed, with reference fixtures and vectors | docs/architecture/protocol.md, crates/protocol |
 | Queue consistency model (#14) | written and implemented; a property test replays the host's events on a guest queue | docs/architecture/queue.md, crates/queue |
-| Synchronization (#15) | clock estimate, drift controller and tuning presets implemented and simulated. The design document is not written. | crates/sync |
+| Synchronization (#15) | designed, implemented and Passed simulation with all four pairings of two stand-in players. Against the real players: Not tested | docs/architecture/synchronization.md, crates/sync, crates/session |
 | Contracts between the engine crates | written | docs/architecture/engine.md |
 | Threat model (#16) | not written | |
 
@@ -87,21 +87,19 @@ in docs/prompts/interface-language-correction.md and docs/prompts/design-interve
 | `crates/catalog` | TIDAL and Spotify catalog clients, track matching, sign-in with PKCE | 120 tests Passed simulation; TIDAL token, search, ISRC lookup and matching Passed live with client credentials; every Spotify call Not tested; sign-in against the real services Not tested |
 | `crates/queue` | the Pod queue | 14 tests Passed simulation |
 | `crates/sync` | clock estimate, drift controller, latency estimate, tuning | 19 tests Passed simulation |
-| `crates/session` | host and guest state machines | empty |
+| `crates/session` | host and guest state machines, the follower that keeps one player on the timeline, and one object per side that joins the two | 40 tests Passed simulation, among them a Pod with both sides over a simulated link in all four pairings of a Spotify-like and a TIDAL-like stand-in |
 | the engine that joins them | | not created |
 
 ## Pending work
 
-1. `crates/session`: the host and guest state machines of protocol version 1, tested back to back.
-2. The engine: session, transport, player and catalog joined; two engines with simulated players
+1. The engine: session, transport, player and catalog joined; two engines with simulated players
    over the link in memory, then over the real link.
-3. Commands and events in the shell, and the hosting, join and player screens.
-4. Two copies of the app on this machine, host on Spotify and guest on TIDAL.
-5. docs/architecture/synchronization.md (#15), docs/architecture/threat-model.md (#16), the design
-   documents.
-6. Release workflow: installer and portable exe built by GitHub Actions from a tag, with checksums,
+2. Commands and events in the shell, and the hosting, join and player screens.
+3. Two copies of the app on this machine, host on Spotify and guest on TIDAL.
+4. docs/architecture/threat-model.md (#16) and the design documents.
+5. Release workflow: installer and portable exe built by GitHub Actions from a tag, with checksums,
    as a release draft that the owner publishes.
-7. G5 to G8 as the directive lists them.
+6. G5 to G8 as the directive lists them.
 
 ## Blockers
 
@@ -148,7 +146,9 @@ below come from `crates/players/examples/live.rs`, run by hand on 2026-12-11 wit
 | Local volume | Passed live | Passed live |
 | All four pairings, end to end | Not tested | Not tested |
 
-All timing so far is what the players report. Audible alignment has not been measured.
+All timing so far is what the players report. Audible alignment has not been measured. How the
+two players are kept together, and what a simulation of it showed, is in
+docs/architecture/synchronization.md.
 
 ## Known limitations
 
@@ -163,6 +163,11 @@ All timing so far is what the players report. Audible alignment has not been mea
 - A typed code that is wrong cannot be told from a host that is offline until the dial times out.
 - Whoever watches the public lookup service can ring a code's doorbell with wrong proofs and burn
   the code after three. The Pod is not exposed by that, but the host needs a new code.
+- The last 0.6 s of every track is not played, and there is a silence of about two seconds between
+  two tracks: a player cannot load the next track while it plays, and a player left to reach the
+  end by itself goes on to something of its own (docs/architecture/synchronization.md).
+- On the first track of a Pod the two sides may start up to about a quarter second apart until one
+  correction has been made. Seen in simulation, with the start time of a player still a guess.
 - NotchPixel could only be observed from outside. No tokens, motion timings or geometry from it.
 - Several provider terms were read from secondary renderings of the pages and are marked UNVERIFIED
   in docs/research/provider-interfaces.md.
@@ -181,6 +186,8 @@ All timing so far is what the players report. Audible alignment has not been mea
 | `7330a24`, `0d0e150`, `a27c674` | the orca mark and icon |
 | `a1b67be` | contracts between the engine crates |
 | `f2d84be` to `e4f5f0e` | queue, sync, transport, players and catalog crates |
+| `a7cc2cc` to `51ea387` | session crate: host, guest, follower, the two sides, and the simulation of a whole Pod |
+| `1cd10fd`, `e696c10` | session contract and the synchronization design |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
@@ -191,12 +198,12 @@ None. No installer has been built yet.
 
 ## Current test results
 
-Run on 2026-12-12 at commit `e4f5f0e`.
+Run on 2026-12-12 at commit `e696c10`.
 
 | Suite | Result |
 | --- | --- |
-| `cargo test --workspace --all-targets` | 357 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
-| by crate | catalog 120, desktop shell 38, players 37, protocol 68, queue 14, sync 19, transport 61 |
+| `cargo test --workspace --all-targets` | 397 passed, 0 failed, 9 ignored (8 live checks that need the network or credentials, and one that only prints a review table) |
+| by crate | catalog 120, desktop shell 38, players 37, protocol 68, queue 14, session 40, sync 19, transport 61 |
 | `pnpm -C apps/desktop test` | 34 passed in 3 files |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | CI lint gate (headers, prose and ASCII, secret scan) | pass, run 48933441322 |
@@ -206,9 +213,8 @@ development machine.
 
 ## Next concrete actions
 
-1. Write `crates/session` and test host against guest in one process.
-2. Create the engine crate and run two engines with simulated players over the memory link.
-3. Wire the engine into the shell and build the hosting, join and player screens.
-4. Run host and guest as two copies of the app on this machine, with the players at 1 percent
+1. Create the engine crate and run two engines with simulated players over the memory link.
+2. Wire the engine into the shell and build the hosting, join and player screens.
+3. Run host and guest as two copies of the app on this machine, with the players at 1 percent
    volume, and record what was measured.
-5. Write the synchronization document and the threat model.
+4. Write the threat model.

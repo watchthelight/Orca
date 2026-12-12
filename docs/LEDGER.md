@@ -162,3 +162,24 @@ prompts keep what was written at the time).
 
 Open and now more pressing: where the orca picture comes from (docs/LICENSING.md), and the
 providers' rules for showing their marks.
+
+## 2026-12-12: session crate and the synchronization design
+
+- `crates/session` is written: the host's session (admission, intents, the timeline, the end of
+  an item), the guest's session (its copy, missed events, coming back after a dropped link), the
+  follower that keeps one player on the timeline and reads what the listener does in the player,
+  and one object per side that joins session and follower for the engine.
+- A harness runs both sides against each other in one test, with every message through the real
+  framing and validation, a link with delay and jitter, and two stand-in players that take the
+  times G0 measured. All four pairings of a Spotify-like and a TIDAL-like stand-in are covered.
+- The harness found three faults, all fixed: the correction lead started from the time of a seek
+  in a paused player (80 ms) where a correction is always a seek in a playing one (30 ms); after
+  a pause the follower moved the player before the player had shown that it stood, and moved it
+  again a second later; a play pressed late on purpose was judged as a slow player and raised
+  the start estimate with every resume.
+- It also showed two things about the design that are now written down as limits and not fixed:
+  the last 0.6 s of every track is not played, and two tracks are about two seconds apart.
+- docs/architecture/synchronization.md holds the design and the numbers, each from the test
+  `measured` in `crates/session/tests/together.rs`. Status: Passed simulation. Nothing about the
+  real players is claimed beyond the command times of G0.
+- 397 tests pass in the workspace, 9 are ignored (`cargo test --workspace --all-targets`).

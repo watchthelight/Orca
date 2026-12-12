@@ -298,14 +298,15 @@ in `crates/session/tests/together.rs`:
 cargo test -p orca-session --test together measured -- --nocapture
 ```
 
-The stand-in players take these times, all from G0: Spotify-like play 38 ms, pause 266 ms, seek
-while paused 129 ms, seek while playing 30 ms, a position published every 3 s. TIDAL-like play
-305 ms, pause 30 ms, seek while paused 33 ms, seek while playing 21 ms, positions on changes
-only. The load times of 1.1 s and 1.6 s are assumptions of the stand-ins: G0 measured the links
-(Playing after 666 to 696 ms on Spotify, 849 to 1039 ms on TIDAL) and not a whole load with
-verification. The link takes 19 ms each way plus up to 4 ms of jitter. Each case ran once with
-exact timers and once with timers up to 15 ms late. "Apart" is the host player's position minus
-the guest player's at the same instant, which a simulation can read and a real Pod cannot.
+The stand-in players take these times from G0: Spotify-like play 38 ms, pause 266 ms, seek while
+paused 129 ms, seek while playing 30 ms, a position published every 3 s. TIDAL-like play 305 ms,
+pause 30 ms, seek while paused 33 ms, seek while playing 21 ms, positions on changes only. Their
+load times of 1.1 s and 1.6 s lie inside what the real adapters took on 2026-12-11: 0.83 to
+1.2 s on Spotify over about 25 loads, 1.46 to 2.13 s on TIDAL over about 20 in preview mode
+(the provider table in PROJECT_STATE.md). The link takes 19 ms each way plus up to 4 ms of
+jitter. Each case ran once with exact timers and once with timers up to 15 ms late. "Apart" is
+the host player's position minus the guest player's at the same instant, which a simulation can
+read and a real Pod cannot.
 
 | Case | Result |
 | --- | --- |
@@ -350,8 +351,8 @@ start as G0 measured them is a question for G4.
 - Each resume leaves the side that pressed play ahead by about the time its intent took to
   reach the host, within the threshold.
 - The last 0.6 s of every track is not played.
-- Every track change has a silence of the slower side's load time plus the start lead: about two
-  seconds with the load times the simulation assumes.
+- Every track change has a silence of the slower side's load time plus the start lead: 1.7 to
+  2.2 s in the simulation.
 - A correction is a seek and can be heard.
 - TIDAL ignores a seek to exactly 0 ms, so the adapter seeks to 1 ms.
 
