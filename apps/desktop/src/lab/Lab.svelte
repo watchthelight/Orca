@@ -5,12 +5,15 @@
      in a built page.
 
      The address picks the state: ?lab=playing. A Pod state takes two more wishes:
-     art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, and queue=N
-     for how many tracks come next. quit=1 puts the question about quitting over the screen. -->
+     art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, queue=N for
+     how many tracks come next, and compact=1 for the compact player, in a window that was
+     started at its size (ORCA_DEV_SIZE=360x160). quit=1 puts the question about quitting over
+     the screen. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
   import type { ArtSource } from "../lib/art";
+  import { CompactPlayer } from "../lib/compact.svelte";
   import type { Player, PlayerStatus } from "../lib/players";
   import { friend } from "../lib/pod";
   import * as shell from "../lib/shell";
@@ -44,6 +47,11 @@
   const art: ArtSource =
     wishes.get("art") === "none" ? { ...labArt, current: () => Promise.resolve(null) } : labArt;
   const surroundings = new Surroundings();
+  // Asked for in the address, the compact player is a layout in a window that keeps its size.
+  // Otherwise its control works as it does in the app.
+  const compact = new CompactPlayer(
+    wishes.get("compact") !== null && pod !== null ? { on: true, layoutOnly: true } : {},
+  );
 
   let statuses = $state<PlayerStatus[]>(connected);
   let selected = $state<Player>("spotify");
@@ -95,7 +103,13 @@
   {/if}
 {/snippet}
 
-<Frame tone={surroundings.luminous ? "luminous" : "sunrise"} {actions} {backdrop}>
+<Frame
+  tone={surroundings.luminous ? "luminous" : "sunrise"}
+  bare={compact.on}
+  veiled={compact.switching}
+  {actions}
+  {backdrop}
+>
   {#if pod !== null}
     <Pod
       view={pod.view}
@@ -105,6 +119,7 @@
       presets={pod.presets}
       {art}
       link={pod}
+      {compact}
       bind:face
       bind:panel
       onleave={nothing}

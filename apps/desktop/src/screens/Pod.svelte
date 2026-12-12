@@ -2,14 +2,17 @@
 <!-- A Pod, from the first moment to the last. Which face shows follows the Pod itself: the
      invitation while the host waits, a line and a way out while a guest is on the way in or
      after the Pod is over, and otherwise the player: the two people, the track that plays
-     with its cover, the queue beside it, and playback along the lower edge. -->
+     with its cover, the queue beside it, and playback along the lower edge. The compact
+     player is the same Pod in a small window, for as long as the listener wants it so. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import type { ArtSource } from "../lib/art";
+  import type { CompactPlayer } from "../lib/compact.svelte";
   import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
   import AddTracks from "../pod/AddTracks.svelte";
+  import Compact from "../pod/Compact.svelte";
   import Controls from "../pod/Controls.svelte";
   import People from "../pod/People.svelte";
   import Queue from "../pod/Queue.svelte";
@@ -27,6 +30,7 @@
     presets,
     art,
     link,
+    compact,
     face = $bindable(),
     panel = $bindable("queue"),
     onleave,
@@ -41,6 +45,8 @@
     presets: Presets | null;
     art: ArtSource;
     link: PodLink;
+    /** The window as the compact player. */
+    compact: CompactPlayer;
     /** What the host looks at: the invitation, or the player. */
     face: "invite" | "player";
     /** What stands beside the track: the queue, the search for tracks, or the sync panel. */
@@ -83,10 +89,25 @@
     if (panel === "add" && view.role === "guest" && !view.permissions.queue) panel = "queue";
   });
 
-  function refused(refusal: Refusal): void {
-    notice = words.refusal(refusal);
+  function say(text: string): void {
+    notice = text;
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+  }
+
+  function refused(refusal: Refusal): void {
+    say(words.refusal(refusal));
+  }
+
+  // The window is the shell's to size. When it will not, that is said and nothing else changes.
+  async function small(on: boolean): Promise<void> {
+    const why = await compact.show(on);
+    if (why !== null) say(on ? words.noCompact(why) : words.noFullWindow(why));
+  }
+
+  async function above(onTop: boolean): Promise<void> {
+    const why = await compact.keepOnTop(onTop);
+    if (why !== null) say(words.noOnTop(why));
   }
 
   // What was asked for on the tray icon and refused is said here too.
@@ -105,7 +126,20 @@
   $effect(() => () => clearTimeout(noticeTimer));
 </script>
 
-{#if view.stage === "over"}
+{#if compact.on}
+  <Compact
+    {view}
+    {telemetry}
+    {art}
+    {link}
+    {notice}
+    onTop={compact.onTop}
+    onfull={() => void small(false)}
+    ontop={(onTop) => void above(onTop)}
+    onhome={onleave}
+    onrefused={refused}
+  />
+{:else if view.stage === "over"}
   <Standby {view} onhome={onleave} {onjoin} />
 {:else if !hosting && (view.stage === "connecting" || view.stage === "waiting")}
   <Standby {view} onhome={onleave} />
@@ -158,6 +192,7 @@
       syncOpen={panel === "sync"}
       ontogglequeue={toggleQueue}
       onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
+      oncompact={() => void small(true)}
       onrefused={refused}
     />
   </div>

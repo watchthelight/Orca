@@ -41,6 +41,14 @@
       line: "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2M9.3 8.9l1-.7v3.8",
     },
     volume: { line: "M3.5 8v4h2.7l3.8 3.2V4.8L6.2 8zM13 7.3a3.6 3.6 0 0 1 0 5.4M15.2 5.3a6.4 6.4 0 0 1 0 9.4" },
+    // A window with a small one in its corner, and the way back out to the full one.
+    compact: {
+      line: "M16.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 6v8A1.5 1.5 0 0 0 5 15.5h3",
+      area: "M11.3 11h4.9a.8.8 0 0 1 .8.8v3.4a.8.8 0 0 1-.8.8h-4.9a.8.8 0 0 1-.8-.8v-3.4a.8.8 0 0 1 .8-.8z",
+    },
+    expand: { line: "M11.5 4.5h4v4M15.5 4.5 11 9M8.5 15.5h-4v-4M4.5 15.5 9 11" },
+    pin: { line: "M7 3.5h6M8 3.5v4.3l-2.2 3.2h8.4L12 7.8V3.5M10 11v5.5" },
+    "pin-on": { area: "M6.6 2.75h6.8a.75.75 0 0 1 0 1.5h-.65v3.32l2.07 3a.75.75 0 0 1-.62 1.18H5.8a.75.75 0 0 1-.62-1.18l2.07-3V4.25H6.6a.75.75 0 0 1 0-1.5z", line: "M10 11.5v5" },
   } as const satisfies Record<string, Shape>;
 
   export type IconName = keyof typeof shapes;

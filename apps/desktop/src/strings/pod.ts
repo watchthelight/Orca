@@ -301,6 +301,15 @@ export const pod = {
     open: "Open the sync panel",
   },
 
+  // The compact player.
+  compactPlayer: "Compact player",
+  fullWindow: "Full window",
+  alwaysOnTop: "Always on top",
+  noCompact: (reason: string): string => `The compact player could not be opened (${reason}).`,
+  noFullWindow: (reason: string): string =>
+    `The window could not be put back to its full size (${reason}).`,
+  noOnTop: (reason: string): string => `Always on top could not be changed (${reason}).`,
+
   // Quitting from the tray icon.
   quitTitle: (role: Role): string => (role === "host" ? "End Pod and quit?" : "Leave Pod and quit?"),
   quitHost: (name: string | null): string =>
