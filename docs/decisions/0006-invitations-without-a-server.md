@@ -82,6 +82,13 @@ code to ticket in about half a second.
   is useless the next.
 - If that happens anyway, the attacker holds a code, which gets a request in front of the host and
   nothing more. The host still has to click yes for a stranger.
+- Whoever knows a code can also answer the door in the host's place. The doorbell's key comes
+  from the code alone, so a second holder of the code can publish that key too and hand a guest
+  who rings a ticket to a Pod of their own. The guest would sit in the wrong Pod, with the right
+  code. The match number shows it when the two compare it over the channel they are talking on,
+  because the real host sees no request at all. A link does not have this weakness: it carries
+  the Pod endpoint's own key. Noticed on 2026-12-12 while the threat model was written. It is
+  reasoned from the design and was not tried.
 - A server that hands out addresses could rate-limit guesses outright. That would be stronger, and
   it stays available as a later change behind the same interface, should the owner want to host
   one.
