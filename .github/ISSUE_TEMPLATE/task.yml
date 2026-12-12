@@ -1,0 +1,23 @@
+# <wtl> project: orca | file: .github/ISSUE_TEMPLATE/task.yml | author: watchthelight </wtl>
+name: Task
+description: Planned work, tied to a gate
+body:
+  - type: dropdown
+    id: gate
+    attributes:
+      label: Gate
+      options: [G0, G1, G2, G3, G4, G5, G6, G7, G8]
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is true when this is done. Quote the directive where it sets the requirement.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: The test, probe or capture that will show it works

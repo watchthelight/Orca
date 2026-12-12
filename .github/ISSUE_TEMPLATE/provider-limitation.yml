@@ -1,0 +1,40 @@
+# <wtl> project: orca | file: .github/ISSUE_TEMPLATE/provider-limitation.yml | author: watchthelight </wtl>
+name: Provider limitation
+description: Something Spotify or TIDAL does not allow or does not do through published interfaces
+labels: [provider-limitation]
+body:
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options: [Spotify, TIDAL, Both]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Player version
+      description: Desktop app version the behavior was seen on
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Behavior
+      description: What was tried, through which interface, and what the player did. Name the probe script if one shows it.
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      options:
+        - Partially supported
+        - Not tested
+        - Failed
+        - Unsupported through permitted interfaces
+    validations:
+      required: true
+  - type: textarea
+    id: effect
+    attributes:
+      label: Effect on ORCA
+      description: Which capability flag or screen this changes, and what the user is told

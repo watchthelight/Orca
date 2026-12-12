@@ -1,0 +1,44 @@
+# <wtl> project: orca | file: .github/ISSUE_TEMPLATE/defect.yml | author: watchthelight </wtl>
+name: Defect
+description: Something ORCA does wrong
+labels: [bug]
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: Version or commit, and whether this was the host or the guest
+    validations:
+      required: true
+  - type: dropdown
+    id: pairing
+    attributes:
+      label: Pairing
+      options:
+        - Spotify host, TIDAL guest
+        - TIDAL host, Spotify guest
+        - Spotify host, Spotify guest
+        - TIDAL host, TIDAL guest
+        - Simulated providers
+        - Not in a Pod
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What was done, in order
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed and expected
+      description: What happened, and what should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Paste the redacted export from the sync inspector if the problem is about timing or connection. Never paste tokens.
