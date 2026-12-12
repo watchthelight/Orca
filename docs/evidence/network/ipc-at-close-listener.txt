@@ -1,0 +1,18 @@
+<wtl> project: orca | file: docs/evidence/network/ipc-at-close-listener.txt | author: watchthelight </wtl>
+taken: 2026-12-12T15:58:43Z
+program: target/debug/orca.exe
+page address: https://tauri.localhost
+the page asked app_info every 5 ms for 1500 ms and went on asking while the main window closed
+when it asked for the close it had asked 300 times: 299 answered, 0 refused
+the program ended by itself with exit code 0
+TLS server on port 443 of the loopback addresses, with a certificate nothing trusts: 0 connections, 0 handshakes finished, 0 bytes received inside TLS
+what the browser's net log holds (scripts/probes/net-log-read.py):
+events: 1976 | span: 4.0 s
+requests (first at s, count, of them sent, method, address without query, errors)
+      3.8  x1   sent 0   POST  https://ipc.localhost/plugin%3Awindow%7Cclose  [ERR_NAME_NOT_RESOLVED x2]
+      3.8  x3   sent 0   POST  https://ipc.localhost/app_info  [ERR_NAME_NOT_RESOLVED x6]
+names resolved (first at s)
+      0.0  https://~notfound
+sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
+      0.0  x2   other port 443 over UDP: 0 sent, 0 received  [ERR_ADDRESS_UNREACHABLE x2]
+sent to far ends other than this computer: 0 bytes

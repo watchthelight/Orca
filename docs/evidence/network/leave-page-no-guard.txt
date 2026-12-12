@@ -1,0 +1,25 @@
+<wtl> project: orca | file: docs/evidence/network/leave-page-no-guard.txt | author: watchthelight </wtl>
+taken: 2026-12-12T16:15:11Z
+program: target/debug/orca.exe
+build: development build without the shell's guard and without the browser argument that stops name lookups
+page address: http://localhost:1420
+browser profile: a new one for this run
+the main window's page was asked to leave for https://example.org/orca-probe
+  by setting its own address: asked; the browser then held 1 page(s), at https://example.org; the main page was at https://example.org and the shell refuses it
+  by opening a new window: window.open gave nothing; the browser then held 1 page(s), at https://example.org; the main page was at https://example.org and the shell refuses it
+  by following a link: clicked; the browser then held 1 page(s), at https://example.org; the main page was at https://example.org and the shell refuses it
+  by following a link that asks for a new window: clicked; the browser then held 1 page(s), at https://example.org; the main page was at https://example.org and the shell refuses it
+bytes the browser's network stack sent beyond this computer: 10589
+what the browser's net log holds (scripts/probes/net-log-read.py):
+events: 2040 | span: 8.5 s
+requests (first at s, count, of them sent, method, address without query, errors)
+      2.3  x2   sent 2   GET   https://example.org/orca-probe
+      2.8  x1   sent 1   GET   https://example.org/s.js
+names resolved (first at s)
+      0.1  http://localhost:1420
+      2.3  https://example.org
+sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
+      0.1  x4   other port 443 over UDP: 6120 sent, 7736 received  [ERR_ADDRESS_UNREACHABLE x3]
+      0.1  x4   loopback port 1420: 8573 sent, 0 inside TLS, 256133 received
+      2.4  x2   other port 443: 4469 sent, 699 inside TLS, 11800 received
+sent to far ends other than this computer: 10589 bytes

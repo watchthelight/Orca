@@ -1,0 +1,87 @@
+{
+    "taken":  "2026-12-12T14:38:48Z",
+    "root":  "orca.exe",
+    "watched_s":  90,
+    "interval_ms":  20,
+    "readings":  2873,
+    "readings_with_root":  2492,
+    "names":  [
+                  {
+                      "name":  "use1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "usw1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "euc1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "aps1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "dns.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "edge.microsoft.com",
+                      "addresses":  2
+                  },
+                  {
+                      "name":  "config.edge.skype.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "msedge.b.tlu.dl.delivery.mp.microsoft.com",
+                      "addresses":  2
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "accepted":  [
+
+                 ],
+    "made":  [
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "loopback",
+                     "port":  80,
+                     "family":  "v6",
+                     "established":  true,
+                     "first_ms":  3884,
+                     "last_ms":  6036,
+                     "readings":  128
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "other 1",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  6955,
+                     "last_ms":  81641,
+                     "readings":  4782
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "edge.microsoft.com",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  63817,
+                     "last_ms":  81641,
+                     "readings":  572
+                 }
+             ],
+    "udp":  [
+
+            ],
+    "udp_brief_under_ms":  1000,
+    "udp_brief":  [
+
+                  ]
+}

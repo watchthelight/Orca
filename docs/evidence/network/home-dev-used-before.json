@@ -1,0 +1,58 @@
+{
+    "taken":  "2026-12-12T14:32:11Z",
+    "root":  "orca.exe",
+    "watched_s":  80,
+    "interval_ms":  20,
+    "readings":  2556,
+    "readings_with_root":  2174,
+    "names":  [
+                  {
+                      "name":  "dns.iroh.link",
+                      "addresses":  1
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "udp":  [
+
+            ],
+    "connections":  [
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "loopback",
+                            "port":  1420,
+                            "family":  "v6",
+                            "first_ms":  4080,
+                            "last_ms":  65719,
+                            "readings":  7888
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 1",
+                            "port":  443,
+                            "family":  "v4",
+                            "first_ms":  7281,
+                            "last_ms":  71815,
+                            "readings":  4136
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 2",
+                            "port":  443,
+                            "family":  "v4",
+                            "first_ms":  64036,
+                            "last_ms":  71815,
+                            "readings":  235
+                        },
+                        {
+                            "process":  "msedgewebview2.exe [1]",
+                            "to":  "other 3",
+                            "port":  80,
+                            "family":  "v4",
+                            "first_ms":  64441,
+                            "last_ms":  71815,
+                            "readings":  220
+                        }
+                    ]
+}

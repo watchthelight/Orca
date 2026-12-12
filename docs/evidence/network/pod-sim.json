@@ -1,0 +1,333 @@
+{
+    "taken":  "2026-12-12T16:01:52Z",
+    "root":  "orca.exe",
+    "watched_s":  100,
+    "interval_ms":  20,
+    "readings":  3071,
+    "readings_with_root":  2071,
+    "names":  [
+                  {
+                      "name":  "use1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "usw1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "euc1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "aps1-1.relay.n0.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "dns.iroh.link",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "edge.microsoft.com",
+                      "addresses":  2
+                  },
+                  {
+                      "name":  "config.edge.skype.com",
+                      "addresses":  1
+                  }
+              ],
+    "listening":  [
+                      {
+                          "process":  "msedgewebview2.exe [1]",
+                          "bind":  "loopback",
+                          "family":  "v4",
+                          "port":  9341,
+                          "first_ms":  6357,
+                          "last_ms":  74503
+                      },
+                      {
+                          "process":  "msedgewebview2.exe [2]",
+                          "bind":  "loopback",
+                          "family":  "v4",
+                          "port":  9342,
+                          "first_ms":  6357,
+                          "last_ms":  74503
+                      }
+                  ],
+    "accepted":  [
+                     {
+                         "process":  "msedgewebview2.exe [1]",
+                         "from":  "loopback",
+                         "named_by":  "",
+                         "on_port":  9341,
+                         "family":  "v4",
+                         "first_ms":  6539,
+                         "last_ms":  74471,
+                         "readings":  2169
+                     },
+                     {
+                         "process":  "msedgewebview2.exe [2]",
+                         "from":  "loopback",
+                         "named_by":  "",
+                         "on_port":  9342,
+                         "family":  "v4",
+                         "first_ms":  6819,
+                         "last_ms":  74471,
+                         "readings":  2164
+                     }
+                 ],
+    "made":  [
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "loopback",
+                     "named_by":  "",
+                     "port":  1420,
+                     "family":  "v6",
+                     "established":  true,
+                     "first_ms":  6404,
+                     "last_ms":  74503,
+                     "readings":  7006
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [2]",
+                     "to":  "loopback",
+                     "named_by":  "",
+                     "port":  1420,
+                     "family":  "v6",
+                     "established":  true,
+                     "first_ms":  6404,
+                     "last_ms":  74503,
+                     "readings":  8250
+                 },
+                 {
+                     "process":  "orca.exe [1]",
+                     "to":  "dns.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  7361,
+                     "last_ms":  55075,
+                     "readings":  1224
+                 },
+                 {
+                     "process":  "orca.exe [1]",
+                     "to":  "usw1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  7546,
+                     "last_ms":  53263,
+                     "readings":  220
+                 },
+                 {
+                     "process":  "orca.exe [1]",
+                     "to":  "euc1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  7546,
+                     "last_ms":  53091,
+                     "readings":  277
+                 },
+                 {
+                     "process":  "orca.exe [1]",
+                     "to":  "aps1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  7546,
+                     "last_ms":  53620,
+                     "readings":  380
+                 },
+                 {
+                     "process":  "orca.exe [1]",
+                     "to":  "use1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  7546,
+                     "last_ms":  55993,
+                     "readings":  1463
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "substrate.office.com",
+                     "named_by":  "the name cache",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  8695,
+                     "last_ms":  74503,
+                     "readings":  4010
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [2]",
+                     "to":  "substrate.office.com",
+                     "named_by":  "the name cache",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  8695,
+                     "last_ms":  74503,
+                     "readings":  4010
+                 },
+                 {
+                     "process":  "orca.exe [2]",
+                     "to":  "dns.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  14171,
+                     "last_ms":  53543,
+                     "readings":  3989
+                 },
+                 {
+                     "process":  "orca.exe [2]",
+                     "to":  "use1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  14263,
+                     "last_ms":  54453,
+                     "readings":  1247
+                 },
+                 {
+                     "process":  "orca.exe [2]",
+                     "to":  "usw1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  14263,
+                     "last_ms":  53512,
+                     "readings":  117
+                 },
+                 {
+                     "process":  "orca.exe [2]",
+                     "to":  "aps1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  14263,
+                     "last_ms":  53650,
+                     "readings":  204
+                 },
+                 {
+                     "process":  "orca.exe [2]",
+                     "to":  "euc1-1.relay.n0.iroh.link",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  14263,
+                     "last_ms":  53355,
+                     "readings":  131
+                 }
+             ],
+    "udp":  [
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v4",
+                    "port":  61135,
+                    "first_ms":  7315,
+                    "last_ms":  55961
+                },
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v6",
+                    "port":  61137,
+                    "first_ms":  7315,
+                    "last_ms":  55961
+                },
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v4",
+                    "port":  58932,
+                    "first_ms":  10587,
+                    "last_ms":  15027
+                },
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v6",
+                    "port":  58933,
+                    "first_ms":  10587,
+                    "last_ms":  15027
+                },
+                {
+                    "process":  "orca.exe [2]",
+                    "bind":  "any",
+                    "family":  "v4",
+                    "port":  56067,
+                    "first_ms":  14031,
+                    "last_ms":  51871
+                },
+                {
+                    "process":  "orca.exe [2]",
+                    "bind":  "any",
+                    "family":  "v6",
+                    "port":  56069,
+                    "first_ms":  14031,
+                    "last_ms":  51871
+                },
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v4",
+                    "port":  58721,
+                    "first_ms":  51948,
+                    "last_ms":  55961
+                },
+                {
+                    "process":  "orca.exe [1]",
+                    "bind":  "any",
+                    "family":  "v6",
+                    "port":  58722,
+                    "first_ms":  51948,
+                    "last_ms":  55961
+                },
+                {
+                    "process":  "orca.exe [2]",
+                    "bind":  "any",
+                    "family":  "v4",
+                    "port":  61106,
+                    "first_ms":  52246,
+                    "last_ms":  54422
+                },
+                {
+                    "process":  "orca.exe [2]",
+                    "bind":  "any",
+                    "family":  "v6",
+                    "port":  61107,
+                    "first_ms":  52246,
+                    "last_ms":  54422
+                }
+            ],
+    "udp_brief_under_ms":  1000,
+    "udp_brief":  [
+                      {
+                          "process":  "orca.exe [1]",
+                          "bind":  "any",
+                          "family":  "v4",
+                          "sockets":  32,
+                          "longest_ms":  62
+                      },
+                      {
+                          "process":  "orca.exe [2]",
+                          "bind":  "any",
+                          "family":  "v4",
+                          "sockets":  55,
+                          "longest_ms":  220
+                      }
+                  ]
+}
