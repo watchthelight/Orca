@@ -1,0 +1,35 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000009",
+  "base_rev": 46,
+  "generation": 8,
+  "action": {
+    "do": "add",
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "track": {
+          "isrc": "ZZORC2600001",
+          "title": "First Light",
+          "artists": [
+            "The Example Band"
+          ],
+          "album": "Test Patterns",
+          "version": null,
+          "duration_ms": 181000,
+          "explicit": false,
+          "year": 2026,
+          "refs": [
+            {
+              "provider": "simulated",
+              "id": "sim:0001"
+            }
+          ]
+        }
+      }
+    ],
+    "place": {
+      "at": "end"
+    }
+  }
+}

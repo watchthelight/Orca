@@ -1,0 +1,56 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000001",
+  "base_rev": 41,
+  "generation": 7,
+  "action": {
+    "do": "add",
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "track": {
+          "isrc": "TCAAW1157071",
+          "title": "Subwoofer Lullaby",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 208562,
+          "explicit": false,
+          "year": 0,
+          "refs": [
+            {
+              "provider": "tidal",
+              "id": "488529245"
+            },
+            {
+              "provider": "spotify",
+              "id": "2hLRXbh7TwezpksciMibG1"
+            }
+          ]
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000006",
+        "track": {
+          "isrc": null,
+          "title": "Caf\u00e9 \"Tr\u00e8s\" Loin (\u30c6\u30b9\u30c8)",
+          "artists": [
+            "Bj\u00f6rn Example",
+            "A Featured \\ Guest"
+          ],
+          "album": null,
+          "version": "Live at the Test Hall, 2025",
+          "duration_ms": 4521,
+          "explicit": true,
+          "year": null,
+          "refs": []
+        }
+      }
+    ],
+    "place": {
+      "at": "next"
+    }
+  }
+}

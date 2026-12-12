@@ -1,0 +1,32 @@
+{
+  "t": "welcome",
+  "minor": 0,
+  "pod": "7b0e6a52-9d1c-4f43-8a57-3c2d1e0f9a10",
+  "you": 1,
+  "host": {
+    "name": "Bash",
+    "avatar": {
+      "hue": 28
+    },
+    "provider": "spotify",
+    "caps": [
+      "observe_track",
+      "artwork",
+      "position",
+      "play",
+      "pause",
+      "seek",
+      "next",
+      "previous",
+      "load_track",
+      "search",
+      "events"
+    ]
+  },
+  "created_unix_ms": 9007199254740992,
+  "grace_ms": 120000,
+  "permissions": {
+    "queue": true,
+    "playback": true
+  }
+}

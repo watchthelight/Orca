@@ -1,0 +1,16 @@
+{
+  "t": "event",
+  "seq": 424,
+  "at": 250000000,
+  "by": 0,
+  "op": null,
+  "rev": 46,
+  "check": "7be2631985708921",
+  "ev": {
+    "e": "permissions",
+    "permissions": {
+      "queue": false,
+      "playback": true
+    }
+  }
+}

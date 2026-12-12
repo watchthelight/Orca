@@ -1,0 +1,21 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000012",
+  "base_rev": 46,
+  "generation": 8,
+  "action": {
+    "do": "profile",
+    "profile": {
+      "name": "",
+      "avatar": {
+        "hue": 300
+      },
+      "provider": "spotify",
+      "caps": [
+        "observe_track",
+        "play",
+        "pause"
+      ]
+    }
+  }
+}

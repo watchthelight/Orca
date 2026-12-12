@@ -1,0 +1,26 @@
+{
+  "t": "hello",
+  "minor": 0,
+  "app": "0.1.0",
+  "name": "Sam",
+  "avatar": {
+    "hue": 360
+  },
+  "provider": "tidal",
+  "caps": [
+    "observe_track",
+    "artwork",
+    "position",
+    "play",
+    "pause",
+    "seek",
+    "next",
+    "previous",
+    "load_track",
+    "search"
+  ],
+  "admit": {
+    "via": "invitation",
+    "proof": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+  }
+}

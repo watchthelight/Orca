@@ -1,0 +1,31 @@
+{
+  "t": "welcome",
+  "minor": 0,
+  "you": 1,
+  "host": {
+    "name": "Bash",
+    "avatar": {
+      "hue": 28
+    },
+    "provider": "spotify",
+    "caps": [
+      "observe_track",
+      "artwork",
+      "position",
+      "play",
+      "pause",
+      "seek",
+      "next",
+      "previous",
+      "load_track",
+      "search",
+      "events"
+    ]
+  },
+  "created_unix_ms": 1797033600000,
+  "grace_ms": 120000,
+  "permissions": {
+    "queue": true,
+    "playback": true
+  }
+}

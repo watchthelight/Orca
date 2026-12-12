@@ -1,0 +1,196 @@
+{
+  "about": "Vectors for docs/architecture/invitations.md and protocol.md. The derived fields are written by scripts/checks/protocol_vectors.py --write and checked by that script and by crates/protocol/tests/vectors.rs.",
+  "stretch": [
+    {
+      "code": "K7VX4P",
+      "utc_day": 20798,
+      "salt": "orca/1/doorbell/20798",
+      "doorbell_secret": "e9406eeff47e04e0f17c33522d82806e01e24368a46bc67899f759a5ae25194f",
+      "code_key": "30c74dd9ad37d619e656e20c65f602a5820c25afdafede864f9c3c6dfd1a0a43"
+    },
+    {
+      "code": "222222",
+      "utc_day": 0,
+      "salt": "orca/1/doorbell/0",
+      "doorbell_secret": "38fdb1501b7ce3f331352b0241c516517b708fc6a3dd52239f5a491e485ed5be",
+      "code_key": "6420580f3efd0ea300c9e8e4a57e13017931593dbfe6e08ea772f9f214f41149"
+    },
+    {
+      "code": "ZZZZZZ",
+      "utc_day": 20799,
+      "salt": "orca/1/doorbell/20799",
+      "doorbell_secret": "de033f2473a593967c27ea0b9499ab3db65eb6c60765a42c5563ed0cc62253c3",
+      "code_key": "ab68863a726a39d448e78433e6082824fa1176cf1c86860f5a4a223b98b31846"
+    }
+  ],
+  "proofs": [
+    {
+      "exported": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "code_key": "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100",
+      "invitation_secret": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+      "code_proof": "22047de1f103b6c2808f173209f8df3b8ac7ef26d6389b0d6a76e2e6fe9c9ad8",
+      "admission_key": "4db311c4fac8b1bad50f11dc87162b9526f426d4b21aa7962e7a53dfaa230867",
+      "admission_proof": "fb53976f4d42875bc9ec1df9176eb810d48216483c55873471fdbea64c94a062",
+      "match_number": 3639
+    },
+    {
+      "exported": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "code_key": "0000000000000000000000000000000000000000000000000000000000000000",
+      "invitation_secret": "000102030405060708090a0b0c0d0e0f",
+      "code_proof": "2e17a95c9edf8da1341f8401a6596742d2ae263ece73212bf9f24f166b7646ca",
+      "admission_key": "9bdaf40c6d91196396e2cab6e1b9c7b140b6b455199f53f3cd7ac189d2b91f96",
+      "admission_proof": "146ee014c19cbcc799a1a21663a2cc992b231685185c033b5891f0816c7af021",
+      "match_number": 7888
+    }
+  ],
+  "tickets": [
+    {
+      "host": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "invitation_secret": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+      "relay": "https://relay.example./",
+      "text": "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fpaWlpaWlpaWlpaWlpaWlpRdodHRwczovL3JlbGF5LmV4YW1wbGUuLw"
+    },
+    {
+      "host": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "invitation_secret": "00000000000000000000000000000000",
+      "relay": null,
+      "text": "Af__________________________________________AAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "host": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+      "invitation_secret": "000102030405060708090a0b0c0d0e0f",
+      "relay": "https://use1-1.relay.n0.iroh.link./",
+      "text": "Af_-_fz7-vn49_b19PPy8fDv7u3s6-rp6Ofm5eTj4uHgAAECAwQFBgcICQoLDA0ODyNodHRwczovL3VzZTEtMS5yZWxheS5uMC5pcm9oLmxpbmsuLw"
+    }
+  ],
+  "checks": [
+    {
+      "name": "state 0",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "repeat": "off",
+      "check": "7197693c5b4c1f0b"
+    },
+    {
+      "name": "state 1",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "repeat": "off",
+      "check": "f9fce4471b701846"
+    },
+    {
+      "name": "state 2",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "repeat": "off",
+      "check": "7159c8ae09f1d106"
+    },
+    {
+      "name": "state 3",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "repeat": "off",
+      "check": "b132552d5ffe3a6f"
+    },
+    {
+      "name": "state 4",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "repeat": "off",
+      "check": "9896cc1e336d12af"
+    },
+    {
+      "name": "state 5",
+      "history": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "current": "00000000-0000-4000-8000-000000000002",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "repeat": "queue",
+      "check": "9896ce1e336d1615"
+    },
+    {
+      "name": "state 6",
+      "history": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "current": "00000000-0000-4000-8000-000000000003",
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "repeat": "queue",
+      "check": "7be2631985708921"
+    },
+    {
+      "name": "state 7",
+      "history": [],
+      "current": null,
+      "upcoming": [],
+      "repeat": "off",
+      "check": "69d307cc20f6ef8d"
+    },
+    {
+      "name": "state 8",
+      "history": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "current": null,
+      "upcoming": [],
+      "repeat": "off",
+      "check": "9aa3ac8e58efd1f2"
+    },
+    {
+      "name": "state 9",
+      "history": [],
+      "current": null,
+      "upcoming": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "repeat": "track",
+      "check": "c12b1f39ac6ce01a"
+    }
+  ]
+}

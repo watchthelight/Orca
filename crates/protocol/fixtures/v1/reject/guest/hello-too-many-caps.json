@@ -1,0 +1,49 @@
+{
+  "t": "hello",
+  "minor": 0,
+  "app": "0.1.0",
+  "name": "Sam",
+  "avatar": {
+    "hue": 212
+  },
+  "provider": "tidal",
+  "caps": [
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play",
+    "play"
+  ],
+  "admit": {
+    "via": "invitation",
+    "proof": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+  }
+}

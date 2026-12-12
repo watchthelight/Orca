@@ -1,0 +1,10 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000005",
+  "base_rev": 45,
+  "generation": 7,
+  "action": {
+    "do": "repeat",
+    "mode": "sometimes"
+  }
+}

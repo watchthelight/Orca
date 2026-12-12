@@ -1,0 +1,16 @@
+{
+  "t": "status",
+  "seq": 0,
+  "generation": 0,
+  "follow": "independent",
+  "player": "absent",
+  "position_ms": null,
+  "position_at": null,
+  "error_ms": null,
+  "lock": "idle",
+  "corrections": 0,
+  "offset_us": null,
+  "uncertainty_us": null,
+  "rtt_us": null,
+  "drift_ppb": null
+}

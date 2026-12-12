@@ -1,0 +1,34 @@
+{
+  "t": "event",
+  "seq": 423,
+  "at": 240000000,
+  "by": null,
+  "op": null,
+  "rev": 46,
+  "check": "7be2631985708921",
+  "ev": {
+    "e": "participant",
+    "participant": {
+      "id": 1,
+      "name": "",
+      "avatar": {
+        "hue": 212
+      },
+      "provider": "tidal",
+      "caps": [
+        "observe_track",
+        "artwork",
+        "position",
+        "play",
+        "pause",
+        "seek",
+        "next",
+        "previous",
+        "load_track",
+        "search"
+      ],
+      "presence": "reconnecting"
+    },
+    "change": "dropped"
+  }
+}

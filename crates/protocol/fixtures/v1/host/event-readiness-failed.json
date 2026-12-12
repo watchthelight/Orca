@@ -1,0 +1,16 @@
+{
+  "t": "event",
+  "seq": 420,
+  "at": 191100000,
+  "by": 0,
+  "op": null,
+  "rev": 46,
+  "check": "7be2631985708921",
+  "ev": {
+    "e": "readiness",
+    "generation": 8,
+    "who": 0,
+    "state": "failed",
+    "reason": "player"
+  }
+}

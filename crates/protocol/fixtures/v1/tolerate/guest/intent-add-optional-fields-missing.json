@@ -1,0 +1,25 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000001",
+  "base_rev": 41,
+  "generation": 7,
+  "action": {
+    "do": "add",
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "track": {
+          "title": "Bare",
+          "artists": [
+            "Minimal"
+          ],
+          "duration_ms": 1000,
+          "refs": []
+        }
+      }
+    ],
+    "place": {
+      "at": "end"
+    }
+  }
+}

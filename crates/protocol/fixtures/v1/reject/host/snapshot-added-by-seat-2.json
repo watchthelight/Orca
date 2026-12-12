@@ -1,0 +1,209 @@
+{
+  "t": "snapshot",
+  "seq": 411,
+  "participants": [
+    {
+      "id": 0,
+      "name": "Bash",
+      "avatar": {
+        "hue": 28
+      },
+      "provider": "spotify",
+      "caps": [
+        "observe_track",
+        "artwork",
+        "position",
+        "play",
+        "pause",
+        "seek",
+        "next",
+        "previous",
+        "load_track",
+        "search",
+        "events"
+      ],
+      "presence": "here"
+    },
+    {
+      "id": 1,
+      "name": "Sam",
+      "avatar": {
+        "hue": 212
+      },
+      "provider": "tidal",
+      "caps": [
+        "observe_track",
+        "artwork",
+        "position",
+        "play",
+        "pause",
+        "seek",
+        "next",
+        "previous",
+        "load_track",
+        "search"
+      ],
+      "presence": "here"
+    }
+  ],
+  "queue": {
+    "rev": 41,
+    "repeat": "off",
+    "history": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "added_by": 2,
+        "added_unix_ms": 1797033620000,
+        "track": {
+          "isrc": "ZZORC2600001",
+          "title": "First Light",
+          "artists": [
+            "The Example Band"
+          ],
+          "album": "Test Patterns",
+          "version": null,
+          "duration_ms": 181000,
+          "explicit": false,
+          "year": 2026,
+          "refs": [
+            {
+              "provider": "simulated",
+              "id": "sim:0001"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "matched",
+            "confidence": 100
+          },
+          "guest": {
+            "state": "matched",
+            "confidence": 100
+          }
+        }
+      }
+    ],
+    "current": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "added_by": 0,
+      "added_unix_ms": 1797033621500,
+      "track": {
+        "isrc": "ZZORC2600003",
+        "title": "Second Thoughts",
+        "artists": [
+          "The Example Band",
+          "A. N. Other"
+        ],
+        "album": "Test Patterns",
+        "version": "2026 Remaster",
+        "duration_ms": 245333,
+        "explicit": null,
+        "year": 2026,
+        "refs": [
+          {
+            "provider": "spotify",
+            "id": "FAKEspotifyid000000003"
+          },
+          {
+            "provider": "tidal",
+            "id": "9000003"
+          }
+        ]
+      },
+      "availability": {
+        "host": {
+          "state": "matched",
+          "confidence": 100
+        },
+        "guest": {
+          "state": "matched",
+          "confidence": 96
+        }
+      }
+    },
+    "upcoming": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "added_by": 1,
+        "added_unix_ms": 1797033661000,
+        "track": {
+          "isrc": "ZZORC2600004",
+          "title": "Third Wheel",
+          "artists": [
+            "Solo Sample"
+          ],
+          "album": "Singles",
+          "version": null,
+          "duration_ms": 199999,
+          "explicit": false,
+          "year": 1999,
+          "refs": [
+            {
+              "provider": "tidal",
+              "id": "9000004"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "pending",
+            "confidence": null
+          },
+          "guest": {
+            "state": "matched",
+            "confidence": 100
+          }
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "added_by": 0,
+        "added_unix_ms": 1797033662250,
+        "track": {
+          "isrc": "ZZORC2600005",
+          "title": "Fourth Wall",
+          "artists": [
+            "Solo Sample"
+          ],
+          "album": "Singles",
+          "version": "Radio Edit",
+          "duration_ms": 151250,
+          "explicit": false,
+          "year": 2001,
+          "refs": [
+            {
+              "provider": "spotify",
+              "id": "FAKEspotifyid000000005"
+            }
+          ]
+        },
+        "availability": {
+          "host": {
+            "state": "matched",
+            "confidence": 100
+          },
+          "guest": {
+            "state": "unavailable",
+            "confidence": null
+          }
+        }
+      }
+    ]
+  },
+  "timeline": {
+    "generation": 7,
+    "item": "00000000-0000-4000-8000-000000000002",
+    "state": "playing",
+    "position_ms": 0,
+    "at": 90000000
+  },
+  "readiness": {
+    "host": "ready",
+    "guest": "ready"
+  },
+  "permissions": {
+    "queue": true,
+    "playback": true
+  }
+}

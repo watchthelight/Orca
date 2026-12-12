@@ -1,0 +1,13 @@
+{
+  "t": "event",
+  "seq": 430,
+  "at": 260000000,
+  "by": null,
+  "op": null,
+  "rev": 46,
+  "check": "7be2631985708921",
+  "ev": {
+    "e": "confetti",
+    "pieces": 400
+  }
+}

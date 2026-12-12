@@ -1,0 +1,16 @@
+{
+  "t": "status",
+  "seq": 412,
+  "generation": 7,
+  "follow": "following",
+  "player": "playing",
+  "position_ms": 93226,
+  "position_at": null,
+  "error_ms": -24,
+  "lock": "locked",
+  "corrections": 3,
+  "offset_us": 12345,
+  "uncertainty_us": 850,
+  "rtt_us": 38000,
+  "drift_ppb": -1500
+}

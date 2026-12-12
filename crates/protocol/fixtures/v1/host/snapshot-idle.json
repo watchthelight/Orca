@@ -1,0 +1,50 @@
+{
+  "t": "snapshot",
+  "seq": 0,
+  "participants": [
+    {
+      "id": 0,
+      "name": "Bash",
+      "avatar": {
+        "hue": 28
+      },
+      "provider": "spotify",
+      "caps": [
+        "observe_track",
+        "artwork",
+        "position",
+        "play",
+        "pause",
+        "seek",
+        "next",
+        "previous",
+        "load_track",
+        "search",
+        "events"
+      ],
+      "presence": "here"
+    }
+  ],
+  "queue": {
+    "rev": 0,
+    "repeat": "off",
+    "history": [],
+    "current": null,
+    "upcoming": []
+  },
+  "timeline": {
+    "generation": 0,
+    "item": null,
+    "state": "idle",
+    "position_ms": 0,
+    "at": 0
+  },
+  "readiness": {
+    "host": "waiting",
+    "guest": "waiting"
+  },
+  "permissions": {
+    "queue": true,
+    "playback": true
+  }
+}
