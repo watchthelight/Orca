@@ -275,6 +275,11 @@ about it are in `../e2e/README.md`.
 
 ## Not measured
 
+"Check for updates" (decision 0008) is not in these records. At a press it asks `github.com`
+and follows GitHub's redirect to one of its file hosts, `release-assets.githubusercontent.com`
+or `objects.githubusercontent.com`. The code refuses any other host
+(`crates/update/src/lib.rs`). No record of that request has been taken.
+
 - Anything from a second machine: a stranger's packet at the firewall, a path through two real
   routers, a network that blocks UDP.
 - What the `substrate.office.com` connection carries, which program asks Windows' account

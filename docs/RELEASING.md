@@ -9,14 +9,18 @@ makes, what it checks and what a person does around it.
 
 | File | What it is |
 | --- | --- |
-| `Orca-v0.1.0-windows-x64-setup.exe` | the installer |
-| `Orca-v0.1.0-windows-x64-portable.exe` | the program by itself, as the build left it. The installer puts the same program on the disk, apart from three letters (see "The portable program"). |
-| `Orca-v0.1.0-THIRD-PARTY-NOTICES.txt` | Orca's license and the license texts of what is built into it. The installer puts a copy next to the program. |
-| `Orca-v0.1.0-SHA256SUMS.txt` | the SHA-256 of the three files above |
+| `Orca.exe` | the program by itself. It runs from wherever it is put and replaces itself through "Check for updates" in its settings. |
+| `latest.json` | the update list: the version, the address of `Orca.exe` in this release and the update key's signature over the program (see "Updates"). Missing from a build without the update key. |
+| `Orca-v1.0.0-THIRD-PARTY-NOTICES.txt` | Orca's license and the license texts of what is built into it |
+| `Orca-v1.0.0-SHA256SUMS.txt` | the SHA-256 of the files above |
 
-Each of the first three files also gets a provenance attestation from
+Each of the files above the sums also gets a provenance attestation from
 `actions/attest-build-provenance`: a signed statement of which workflow built the file, and from
 which commit.
+
+The installer is still built and tried by `verify`, and stays with the run as an artifact. It is
+not part of a release since version 1.0.0, on the owner's word: the release is the portable
+program. The draft of v0.1.0 held the installer and the program under longer names.
 
 ## The installer
 
@@ -39,19 +43,46 @@ The uninstaller removes the program, the shortcuts, the list entry and the link 
 only while it still leads to the program being removed. Orca's data folder,
 `%LOCALAPPDATA%\org.watchthelight.orca`, stays unless the box in the uninstaller is ticked.
 
-There is no updater. A newer installer is run over the older version by hand.
+An installed Orca updates like the portable one (see "Updates"): the program file in the
+program folder is replaced, and the list entry keeps the version it was installed with.
 
 ## The portable program
 
-It is `orca.exe` as the build left it, and it runs from wherever it is put. It uses the same data
+It is `Orca.exe` in a release, and it runs from wherever it is put. It uses the same data
 folder as an installed Orca, and only one of the two runs at a time: a second start hands its
 arguments to the copy that runs and ends. It registers nothing, so links do not open it unless an
 installed Orca registered the scheme, and then they open that one.
 
 The installed program differs from it in three letters. Tauri's bundler writes into the program
 how it was packaged: `NSS` inside this installer, `UNK` in the plain file. Tauri's updater reads
-that mark, and Orca has no updater. The `verify` job puts `NSS` into a copy of the portable
+that mark, and Orca's own does not. The `verify` job puts `NSS` into a copy of the portable
 program and requires the result to have the SHA-256 of the installed one.
+
+## Updates
+
+Decision 0008 has the reasons. "Check for updates" in the settings reads
+`https://github.com/watchthelight/Orca/releases/latest/download/latest.json`. GitHub answers
+that address only for a published release that is not a prerelease, so a draft is never
+offered. Nothing asks by itself.
+
+The `build` job copies the program to `Orca.exe`, after its Authenticode signature, and signs
+that file with the update key: `tauri signer sign --app-version <version>`. The key and its
+password are the secrets `ORCA_UPDATE_KEY` and `ORCA_UPDATE_KEY_PASSWORD` of the `signing`
+environment, so only a build with signing switched on carries a list. The public half is in
+`crates/update/src/lib.rs`. A copy of the private half is in the owner's vault. A lost key ends
+updates for every copy already out.
+
+To check a build's files by hand, without the network:
+
+```sh
+cargo run -p orca-update --example update -- verify latest.json Orca.exe
+```
+
+To ask the release page as an older copy would, into a scratch folder:
+
+```sh
+cargo run -p orca-update --example update -- fetch 0.9.0 target/update-try
+```
 
 ## Signing
 
@@ -104,13 +135,14 @@ workflow of this repository built it.
 
 | Job | Machine | What it does |
 | --- | --- | --- |
-| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, signs them when signing is switched on, and writes the sums. |
+| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, signs them when signing is switched on, signs `Orca.exe` with the update key and writes the update list, and writes the sums. |
 | `verify` | a second Windows machine that built nothing | Checks the sums, the signature status and the version written into both programs. Installs with `/S` and checks the signature status of the installed program and the uninstaller, that the installed program is the portable one apart from the package mark and what signing adds, that the list entry and the link scheme are the account's own and that nothing went into the machine-wide lists. Starts the installed program and checks after 25 s that it still runs, has a window named Orca and listens on no TCP port. Starts it a second time with a link, once directly and once through Windows, and checks that the second start ends by itself and one copy is left. Takes a picture of the screen. Uninstalls with `/S` and waits until the program folder, the list entry and the link scheme are gone. |
-| `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` with a line on signing and the sums under it. Fails when the notes say "the files are not signed" and the build is signed. A version below 1.0 is marked as a prerelease. |
+| `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` and nothing else, except the line "The files are not signed." under the notes of an unsigned build. The draft holds `Orca.exe`, the update list, the notices and the sums. Fails when the notes say "the files are not signed" and the build is signed. A version below 1.0 is marked as a prerelease. |
 
 Only `draft` may write to the repository, and it runs nothing but GitHub's own actions and the
-`gh` command. No job is given a secret. With signing switched on, `build` also runs Microsoft's
-`azure/login` action and may ask Azure for signatures (see "Signing").
+`gh` command. With signing switched on, `build` also runs Microsoft's `azure/login` action, may
+ask Azure for signatures (see "Signing") and is given the update key (see "Updates"). No other
+job is given a secret, and the workflow starts for a tag or by hand, never for a pull request.
 
 What it does not try: a Pod, a music player, a start on a machine without the WebView2 runtime,
 Windows 10, and an install over an older version. It cannot read the window of a release build.
@@ -150,18 +182,19 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
 
 1. Set the version in `Cargo.toml` (under `[workspace.package]`), in `apps/desktop/package.json`
    and in `apps/desktop/src/lab/fixtures.ts`. A build brings `Cargo.lock` along.
-2. Write `docs/releases/v<version>.md`: added, fixed, known limitations, provider compatibility,
-   protocol changes, synchronization. For an unsigned build the first lines say "the files are not
-   signed". For a signed one they do not, or the draft job stops. Move the
-   entries under "Unreleased" in CHANGELOG.md to the version.
+2. Write `docs/releases/v<version>.md`. The release notes are that file and nothing more. The
+   notes of a signed build do not say "the files are not signed", or the draft job stops. Move
+   the entries under "Unreleased" in CHANGELOG.md to the version.
 3. Take the network records again (docs/evidence/network/README.md).
 4. Run a trial: `gh workflow run release.yml`, or "Run workflow" on the Actions page with the tag
    field left empty. Everything is built and tried, and nothing is released. The files stay with
    the run as an artifact for 30 days.
 5. Tag the commit and push the tag: `git tag v0.1.0`, then `git push origin v0.1.0`. A pushed tag
    is never moved. If something is wrong with it, the next version fixes it.
-6. The run leaves a draft. Read it, download the files, check them as above, and start the
-   installed program once. Then publish the draft by hand. Only the owner publishes.
+6. The run leaves a draft. Read it, download the files, check them as above and with
+   `update verify`, and start the program once. Then publish the draft by hand. Only the owner
+   publishes, or a session on his word for that release. Once it is published, older copies
+   are offered the version.
 
 If the run of a tag fails over the workflow file itself, fix the file on `main` and run it for
 the tag: `gh workflow run release.yml -f tag=v0.1.0`. The tag's own source is built, with the

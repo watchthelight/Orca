@@ -75,7 +75,9 @@ can sign the programs through Azure Artifact Signing once the owner switches tha
 (docs/RELEASING.md, #7). It is switched on since 2026-12-12 and one trial build is signed. No
 signed build has been released. An unsigned build says so in its release
 notes: Windows SmartScreen warns on first run. No token or repository credential is compiled
-into the app, and it has no updater.
+into the app. Orca updates itself only at a press of "Check for updates" in its settings, from
+its release page, and installs a program only with the signature of its update key
+(docs/decisions/0008-updates-on-request.md).
 
 The crates and the npm packages are checked against the advisory databases on every push and
 every Monday (`.github/workflows/audit.yml`, `deny.toml`).

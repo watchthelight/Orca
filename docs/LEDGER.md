@@ -1093,3 +1093,33 @@ before, paused near its end.
 
 Not tested: a Pod in the app on this route, the restart button in a real window, a Spotify from
 the Microsoft Store, an advertisement in Spotify, and a second PC.
+
+## 2026-12-12: "Check for updates", and a release that is the program alone
+
+The owner asked for a button in the settings that downloads and installs the newest version,
+and for version 1 as a signed release of `Orca.exe` alone, with the notes "Initial Release".
+Decision 0008 has what was decided and what it costs.
+
+- `crates/update` reads the update list, holds a download to GitHub's hosts, checks the update
+  key's signature over the program, its name and its version, and replaces the running program
+  by renaming. Its five tests: only a newer version is an offer, a program address outside the
+  release is refused, the signature holds for its bytes, key and version only, requests stay
+  on the release hosts, and the new program takes the place of the old. The signature in
+  `crates/update/fixtures` was made with a key that was thrown away afterwards.
+- The shell has `update_check` and `update_install`. The second is refused during a Pod and in
+  a debug build. The settings show the button, what was found and why something failed.
+- `release.yml` signs `Orca.exe` with the update key after the Authenticode signature, writes
+  `latest.json`, and makes a draft of the program, the list, the notices and the sums. The
+  installer is built and tried as before and stays with the run. The notes are the tag's file
+  and nothing more.
+- The update key was made on the development machine with `tauri signer generate`. Its private
+  half and password are in the owner's vault and in the `signing` environment as
+  `ORCA_UPDATE_KEY` and `ORCA_UPDATE_KEY_PASSWORD`, and nowhere in the repository.
+- The version is 1.0.0. The directive asks for an installer in every release, prereleases
+  during development and no stable version before the required functions are verified. The
+  owner asked for this release in these words, so it is made as asked, and PROJECT_STATE.md
+  keeps saying what is not verified.
+
+Tried on the development machine: the workflow's signing and list lines with the test key, and
+the five tests. Not tried: the workflow itself, and an update from one published version to
+the next.
