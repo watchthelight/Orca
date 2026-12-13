@@ -2,6 +2,7 @@
 target/
 node_modules/
 dist/
+dist-lab/
 build/
 coverage/
 playwright-report/
