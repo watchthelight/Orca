@@ -35,6 +35,11 @@ export function openPlayer(player: Player): Promise<void> {
   return invoke("open_player", { player });
 }
 
+/** Closes the player and starts it again so that Orca can load exact tracks in it. */
+export function restartPlayer(player: Player): Promise<void> {
+  return invoke("restart_player", { player });
+}
+
 /** Who the listener is in a Pod: the player they use, and how the other side sees them. */
 export interface Identity {
   player: Player;

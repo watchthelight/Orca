@@ -4,10 +4,12 @@
 //! The contract is in `docs/architecture/engine.md`, section "Player contract". [`SimPlayer`] is
 //! the deterministic stand-in. On Windows, [`WinMediaPlayer`] drives the Spotify and TIDAL desktop
 //! players through the system media controls, their registered link schemes and the Core Audio
-//! session API, and nothing else (`docs/decisions/0002-published-interfaces-only.md`).
+//! session API. A player that Orca started with a debugging port is also asked, through its own
+//! page, to load an exact track (`docs/decisions/0007-attach-to-the-players.md`).
 //!
 //! No audio is captured, sent or stored. Only the player's session volume and mute are touched.
 
+pub mod attach;
 mod matching;
 mod sim;
 mod types;
@@ -25,5 +27,5 @@ pub use types::{
 #[cfg(windows)]
 pub use win::{
     AudioState, LaunchError, Presence, PresenceState, StartError, WinConfig, WinMediaPlayer,
-    WinStats, discover, foreground_window, launch, undo_leftover_mutes,
+    WinStats, discover, foreground_window, launch, restart, undo_leftover_mutes,
 };

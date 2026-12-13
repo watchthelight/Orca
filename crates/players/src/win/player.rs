@@ -18,9 +18,10 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Sessio
 use super::discover::open_link;
 use super::watch::{Shared, Wake, run};
 use super::{held, program, raw};
+use crate::attach;
 use crate::matching::{Verdict, valid_track_id, verify};
 use crate::types::{
-    CommandError, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player,
+    CommandError, Expect, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player,
 };
 
 /// Timeouts and tolerances. Every wait in this module is bounded by one of them.
@@ -84,6 +85,8 @@ pub struct WinStats {
     pub playback_events: u64,
     pub timeline_events: u64,
     pub passes: u64,
+    /// Loads that went through the player's own page.
+    pub page_loads: u64,
 }
 
 /// A player's audio session in the Windows mixer.
@@ -219,7 +222,14 @@ impl WinMediaPlayer {
             playback_events: wake.playback.load(Ordering::Relaxed),
             timeline_events: wake.timeline.load(Ordering::Relaxed),
             passes: wake.passes.load(Ordering::Relaxed),
+            page_loads: wake.page_loads.load(Ordering::Relaxed),
         }
+    }
+
+    /// Why the player's page last could not load a track, although its port was open. The load
+    /// went through the link then.
+    pub fn page_miss(&self) -> Option<String> {
+        self.shared.wake.page_miss.lock().ok().and_then(|miss| miss.clone())
     }
 
     /// The player's audio session in the Windows mixer. `None` when it has none on the default
@@ -370,6 +380,76 @@ impl WinMediaPlayer {
         Some(raw::foreground_window() == before)
     }
 
+    /// Loads the track through the player's own page. `None` when the player runs without its
+    /// debugging port or the page could not do it: the caller then opens the link.
+    async fn load_by_page(
+        &self,
+        request: &LoadRequest,
+        rx: &mut watch::Receiver<Observation>,
+        guard: &mut MuteGuard,
+        base: &Observation,
+        wanted: &impl Fn(&ObservedTrack) -> Verdict,
+    ) -> Option<ObservedTrack> {
+        let provider = self.shared.provider;
+        // Spotify already holds the track: loading it again would race the seek that follows.
+        if provider == ProviderKind::Spotify
+            && base.state == PlayerState::Paused
+            && let Some(track) = base.track.as_ref()
+            && wanted(track).is_wanted()
+            && attach::reachable(provider).await
+        {
+            self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
+            return Some(track.clone());
+        }
+        let missed = |why: String| {
+            if let Ok(mut miss) = self.shared.wake.page_miss.lock() {
+                *miss = Some(why);
+            }
+        };
+        let length = match attach::load(provider, &request.id, request.start_ms).await {
+            Ok(length) => length,
+            Err(attach::AttachError::Closed) => return None,
+            Err(error) => {
+                missed(error.to_string());
+                return None;
+            }
+        };
+        // Where the page names the length, the page is believed over Windows: TIDAL can leave
+        // the length of the track before in the media controls until this one plays.
+        let by_name = Expect { duration_ms: 0, ..request.expect.clone() };
+        let tolerance = self.shared.config.duration_tolerance_ms;
+        let fits = |track: &ObservedTrack| match length {
+            Some(ms) => {
+                verify(&by_name, track, tolerance).is_wanted()
+                    && verify(
+                        &request.expect,
+                        &ObservedTrack { duration_ms: ms, ..track.clone() },
+                        tolerance,
+                    )
+                    .is_wanted()
+            }
+            None => wanted(track).is_wanted(),
+        };
+        let deadline = Instant::now() + self.shared.config.link_timeout / 2;
+        let landed = self
+            .wait_for(rx, Some(guard), deadline, |o| {
+                if o.state == PlayerState::Playing {
+                    return None;
+                }
+                o.track.as_ref().filter(|track| fits(track)).cloned()
+            })
+            .await;
+        let Some(mut landed) = landed else {
+            missed("the page took the track, and the media controls did not show it".into());
+            return None;
+        };
+        if let Some(ms) = length {
+            landed.duration_ms = ms;
+        }
+        self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
+        Some(landed)
+    }
+
     async fn load_inner(
         &self,
         request: &LoadRequest,
@@ -402,108 +482,119 @@ impl WinMediaPlayer {
         }
         let base = rx.borrow_and_update().clone();
 
-        let link = match provider {
-            ProviderKind::Spotify => format!("spotify:track:{}", request.id),
-            _ => format!("tidal://track/{}?play=true", request.id),
-        };
-        // Something new is playing: a publication after the link, in the playing state, that is
-        // not the track the player held before (or whose position was stamped after the link).
-        let fresh = |o: &Observation, link_sent: Instant| -> Option<ObservedTrack> {
-            if o.changed <= base.changed || o.state != PlayerState::Playing {
-                return None;
-            }
-            let track = o.track.as_ref()?;
-            let stamped_after = o.position.is_some_and(|p| p.at >= link_sent);
-            (Some(track) != base.track.as_ref() || stamped_after).then(|| track.clone())
-        };
-        // What a publication after the link means. Spotify starts the exact track, so a
-        // different new track is a mismatch and the old track still showing is not. Spotify
-        // also changes the title and the length in separate publications, up to 360 ms apart
-        // (docs/research/provider-capabilities.md), so for a moment it shows a track that is
-        // neither the old one nor the new one. The watcher holds such a track back for a
-        // moment, and that was not always long enough: in a live run on 2026-12-12 a load
-        // ended on it. A track that looks wrong is therefore taken for wrong only once it has
-        // looked wrong for a while. TIDAL starts the album, so any new track is the first step
-        // of the walk.
-        let mut wrong_since: Option<Instant> = None;
-        let mut first_stage =
-            |o: &Observation, link_sent: Instant| -> Option<Result<ObservedTrack, String>> {
-                let track = fresh(o, link_sent)?;
-                if provider != ProviderKind::Spotify {
-                    return Some(Ok(track));
-                }
-                match wanted(&track) {
-                    Verdict::Mismatch(_) if Some(&track) == base.track.as_ref() => None,
-                    Verdict::Mismatch(why) => {
-                        let since = *wrong_since.get_or_insert_with(Instant::now);
-                        (since.elapsed() >= config.mismatch_patience).then_some(Err(why))
-                    }
-                    _ => Some(Ok(track)),
-                }
-            };
-        // Open the link, and once more if nothing happens in the first half of the time: a link
-        // handed to a player that is busy can get lost.
-        let mut first = None;
-        for _ in 0..2 {
-            let link_sent = Instant::now();
-            open_link(&link).await.map_err(|error| LoadError::Player(error.to_string()))?;
-            let deadline = link_sent + config.link_timeout / 2;
-            first = self
-                .wait_for(&mut rx, Some(&mut *guard), deadline, |o| first_stage(o, link_sent))
-                .await;
-            if first.is_some() {
-                break;
-            }
-        }
-        let first = first.ok_or(LoadError::Timeout)?.map_err(LoadError::Mismatch)?;
-
-        let landed: ObservedTrack = if provider == ProviderKind::Spotify {
-            first
+        // First choice: the player's own page loads the track, paused. Nothing plays on the way
+        // and no album is walked. A player without the port, or a page that cannot do it, is
+        // loaded through its link as before.
+        let by_page = self.load_by_page(request, &mut rx, guard, &base, &wanted).await;
+        let through_page = by_page.is_some();
+        let landed: ObservedTrack = if let Some(track) = by_page {
+            track
         } else {
-            // Walk forward from the album's first item.
-            let mut current = first;
-            if request.steps > 0 && wanted(&current).is_wanted() {
-                return Err(LoadError::Mismatch(format!(
-                    "the album started at the wanted track, {} presses were expected",
-                    request.steps
-                )));
-            }
-            for step in 1..=request.steps {
-                let previous = current.clone();
-                self.command(&session, Control::Next)
-                    .await
-                    .map_err(|error| LoadError::Player(format!("next: {error}")))?;
-                let deadline = Instant::now() + config.step_timeout;
-                current = self
-                    .wait_for(&mut rx, Some(&mut *guard), deadline, |o| {
-                        if o.state != PlayerState::Playing {
-                            return None;
+            let link = match provider {
+                ProviderKind::Spotify => format!("spotify:track:{}", request.id),
+                _ => format!("tidal://track/{}?play=true", request.id),
+            };
+            // Something new is playing: a publication after the link, in the playing state, that is
+            // not the track the player held before (or whose position was stamped after the link).
+            let fresh = |o: &Observation, link_sent: Instant| -> Option<ObservedTrack> {
+                if o.changed <= base.changed || o.state != PlayerState::Playing {
+                    return None;
+                }
+                let track = o.track.as_ref()?;
+                let stamped_after = o.position.is_some_and(|p| p.at >= link_sent);
+                (Some(track) != base.track.as_ref() || stamped_after).then(|| track.clone())
+            };
+            // What a publication after the link means. Spotify starts the exact track, so a
+            // different new track is a mismatch and the old track still showing is not. Spotify
+            // also changes the title and the length in separate publications, up to 360 ms apart
+            // (docs/research/provider-capabilities.md), so for a moment it shows a track that is
+            // neither the old one nor the new one. The watcher holds such a track back for a
+            // moment, and that was not always long enough: in a live run on 2026-12-12 a load
+            // ended on it. A track that looks wrong is therefore taken for wrong only once it has
+            // looked wrong for a while. TIDAL starts the album, so any new track is the first step
+            // of the walk.
+            let mut wrong_since: Option<Instant> = None;
+            let mut first_stage =
+                |o: &Observation, link_sent: Instant| -> Option<Result<ObservedTrack, String>> {
+                    let track = fresh(o, link_sent)?;
+                    if provider != ProviderKind::Spotify {
+                        return Some(Ok(track));
+                    }
+                    match wanted(&track) {
+                        Verdict::Mismatch(_) if Some(&track) == base.track.as_ref() => None,
+                        Verdict::Mismatch(why) => {
+                            let since = *wrong_since.get_or_insert_with(Instant::now);
+                            (since.elapsed() >= config.mismatch_patience).then_some(Err(why))
                         }
-                        o.track.as_ref().filter(|t| **t != previous).cloned()
-                    })
-                    .await
-                    .ok_or(LoadError::Timeout)?;
-                if step < request.steps && wanted(&current).is_wanted() {
+                        _ => Some(Ok(track)),
+                    }
+                };
+            // Open the link, and once more if nothing happens in the first half of the time: a link
+            // handed to a player that is busy can get lost.
+            let mut first = None;
+            for _ in 0..2 {
+                let link_sent = Instant::now();
+                open_link(&link).await.map_err(|error| LoadError::Player(error.to_string()))?;
+                let deadline = link_sent + config.link_timeout / 2;
+                first = self
+                    .wait_for(&mut rx, Some(&mut *guard), deadline, |o| first_stage(o, link_sent))
+                    .await;
+                if first.is_some() {
+                    break;
+                }
+            }
+            let first = first.ok_or(LoadError::Timeout)?.map_err(LoadError::Mismatch)?;
+
+            if provider == ProviderKind::Spotify {
+                first
+            } else {
+                // Walk forward from the album's first item.
+                let mut current = first;
+                if request.steps > 0 && wanted(&current).is_wanted() {
                     return Err(LoadError::Mismatch(format!(
-                        "reached the wanted track after {step} of {} presses; shuffle may be on",
+                        "the album started at the wanted track, {} presses were expected",
                         request.steps
                     )));
                 }
+                for step in 1..=request.steps {
+                    let previous = current.clone();
+                    self.command(&session, Control::Next)
+                        .await
+                        .map_err(|error| LoadError::Player(format!("next: {error}")))?;
+                    let deadline = Instant::now() + config.step_timeout;
+                    current = self
+                        .wait_for(&mut rx, Some(&mut *guard), deadline, |o| {
+                            if o.state != PlayerState::Playing {
+                                return None;
+                            }
+                            o.track.as_ref().filter(|t| **t != previous).cloned()
+                        })
+                        .await
+                        .ok_or(LoadError::Timeout)?;
+                    if step < request.steps && wanted(&current).is_wanted() {
+                        return Err(LoadError::Mismatch(format!(
+                            "reached the wanted track after {step} of {} presses; shuffle may be on",
+                            request.steps
+                        )));
+                    }
+                }
+                if let Verdict::Mismatch(why) = wanted(&current) {
+                    return Err(LoadError::Mismatch(format!(
+                        "after {} presses the player is on a different track ({why}); shuffle may be on",
+                        request.steps
+                    )));
+                }
+                current
             }
-            if let Verdict::Mismatch(why) = wanted(&current) {
-                return Err(LoadError::Mismatch(format!(
-                    "after {} presses the player is on a different track ({why}); shuffle may be on",
-                    request.steps
-                )));
-            }
-            current
         };
         let preview = wanted(&landed) == Verdict::Preview;
 
-        // Hold it: pause, then seek.
-        self.command(&session, Control::Pause)
-            .await
-            .map_err(|error| LoadError::Player(format!("pause: {error}")))?;
+        // Hold it: pause, then seek. A track the page loaded is paused already.
+        if !(through_page && rx.borrow().state == PlayerState::Paused) {
+            self.command(&session, Control::Pause)
+                .await
+                .map_err(|error| LoadError::Player(format!("pause: {error}")))?;
+        }
         let deadline = Instant::now() + config.command_timeout;
         self.wait_for(&mut rx, Some(&mut *guard), deadline, |o| {
             (o.state == PlayerState::Paused).then_some(())
@@ -517,11 +608,17 @@ impl WinMediaPlayer {
                 if preview { landed.duration_ms.saturating_sub(1_000) } else { landed.duration_ms };
             target = target.min(limit);
         }
-        let position_ms =
+        let position_ms = if through_page && provider == ProviderKind::Tidal {
+            // The page moved it there. TIDAL publishes no position for a track that has not
+            // played yet, so there is nothing to read back: it starts there on play (measured
+            // on 2026-12-12, docs/research/provider-capabilities.md).
+            target
+        } else {
             self.seek_confirmed(&session, target).await.map_err(|error| match error {
                 CommandError::Timeout => LoadError::Timeout,
                 other => LoadError::Player(format!("seek: {other}")),
-            })?;
+            })?
+        };
         if self.rx.borrow().state == PlayerState::Playing {
             return Err(LoadError::Player("the player started playing again".into()));
         }

@@ -3,7 +3,13 @@
      a menu with both players behind it. What it says about a player is what the shell read
      from Windows a moment ago. -->
 <script lang="ts">
-  import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
+  import {
+    needsRestart,
+    players as all,
+    presenceOf,
+    type Player,
+    type PlayerStatus,
+  } from "../lib/players";
   import { players as words } from "../strings/players";
   import Icon from "./Icon.svelte";
   import ProviderMark from "./ProviderMark.svelte";
@@ -14,6 +20,7 @@
     notice,
     onselect,
     onopen,
+    onrestart,
   }: {
     /** Null until the first reading, and when a reading failed. */
     statuses: readonly PlayerStatus[] | null;
@@ -22,6 +29,8 @@
     notice: string | null;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
+    /** Close the player and start it with the port Orca loads exact tracks through. */
+    onrestart?: ((player: Player) => void) | undefined;
   } = $props();
 
   let menu = $state<HTMLElement | null>(null);
@@ -116,6 +125,12 @@
     <button class="button button--quiet corner player__open" type="button" onclick={() => onopen(selected)}>
       {words.open(words.names[selected])}
     </button>
+  {/if}
+  {#if onrestart !== undefined && needsRestart(statuses, selected)}
+    <button class="button button--quiet corner player__open" type="button" onclick={() => onrestart(selected)}>
+      {words.restart(words.names[selected])}
+    </button>
+    <p class="player__notice player__notice--why">{words.restartWhy(words.names[selected])}</p>
   {/if}
   {#if notice !== null}
     <p class="player__notice" role="status">{notice}</p>
@@ -214,6 +229,11 @@
     margin: var(--s1) 0 0 calc(36px + var(--s3));
     color: var(--fg);
     font: var(--text-strong);
+  }
+
+  .player__notice--why {
+    margin-left: calc(36px + var(--s3));
+    max-width: 44ch;
   }
 
   .player__notice {

@@ -1,0 +1,273 @@
+// <wtl> project: orca | file: crates/players/src/attach/cdp.rs | author: watchthelight </wtl>
+//! The least of the Chrome DevTools Protocol that Orca needs: list the pages behind a debugging
+//! port on the loopback address, connect to one and evaluate an expression in it.
+//!
+//! The port is spoken to on `127.0.0.1` only, in plain HTTP and WebSocket, as the browser offers
+//! it. Every read is bounded in size and in time.
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use thiserror::Error;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+/// Opening the connection. The port is on this machine, so a late answer means nobody listens.
+const CONNECT: Duration = Duration::from_millis(400);
+/// One HTTP answer or one WebSocket handshake.
+const ANSWER: Duration = Duration::from_secs(3);
+/// Largest HTTP answer that is read.
+const MAX_HTTP: usize = 512 * 1024;
+/// Largest WebSocket message that is read.
+const MAX_MESSAGE: usize = 1024 * 1024;
+
+/// Why the page could not be reached or did not do what was asked.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum AttachError {
+    /// Nothing listens on the port: the player is closed, or runs without the port.
+    #[error("the player has no debugging port open")]
+    Closed,
+    /// Something answers on the port, but it is not the player's page.
+    #[error("the port does not belong to the player: {0}")]
+    Wrong(String),
+    /// The answer could not be read as the protocol.
+    #[error("protocol: {0}")]
+    Protocol(String),
+    /// No answer in time.
+    #[error("the player did not answer in time")]
+    Timeout,
+    /// The script threw inside the page.
+    #[error("the page threw: {0}")]
+    Page(String),
+    /// The script ran and said why it could not do it.
+    #[error("{0}")]
+    Refused(String),
+}
+
+fn protocol(what: &str) -> AttachError {
+    AttachError::Protocol(what.to_owned())
+}
+
+async fn connect(port: u16) -> Result<TcpStream, AttachError> {
+    match timeout(CONNECT, TcpStream::connect(("127.0.0.1", port))).await {
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(_)) | Err(_) => Err(AttachError::Closed),
+    }
+}
+
+/// Reads up to and including the blank line that ends the headers. Returns the headers and
+/// whatever of the body came with them.
+async fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), AttachError> {
+    let mut seen = Vec::new();
+    let mut chunk = [0u8; 2048];
+    loop {
+        if let Some(end) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+            let rest = seen.split_off(end + 4);
+            let head = String::from_utf8(seen).map_err(|_| protocol("headers are not text"))?;
+            return Ok((head, rest));
+        }
+        if seen.len() > 16 * 1024 {
+            return Err(protocol("headers are too long"));
+        }
+        let got = stream.read(&mut chunk).await.map_err(|_| protocol("the read failed"))?;
+        if got == 0 {
+            return Err(protocol("the connection closed inside the headers"));
+        }
+        seen.extend_from_slice(&chunk[..got]);
+    }
+}
+
+fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.trim().eq_ignore_ascii_case(name).then_some(value.trim())
+    })
+}
+
+/// GET of one of the port's JSON pages.
+pub(super) async fn get_json(port: u16, path: &str) -> Result<Value, AttachError> {
+    let work = async {
+        let mut stream = connect(port).await?;
+        let request =
+            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.map_err(|_| AttachError::Closed)?;
+        let (head, mut body) = read_head(&mut stream).await?;
+        if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+            return Err(AttachError::Wrong(head.lines().next().unwrap_or_default().to_owned()));
+        }
+        let length: usize = header(&head, "content-length")
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| protocol("no content length"))?;
+        if length > MAX_HTTP {
+            return Err(protocol("the answer is too long"));
+        }
+        let mut chunk = [0u8; 8192];
+        while body.len() < length {
+            let got = stream.read(&mut chunk).await.map_err(|_| protocol("the read failed"))?;
+            if got == 0 {
+                return Err(protocol("the connection closed inside the answer"));
+            }
+            body.extend_from_slice(&chunk[..got]);
+        }
+        body.truncate(length);
+        serde_json::from_slice(&body).map_err(|_| protocol("the answer is not JSON"))
+    };
+    timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+}
+
+/// A WebSocket connection to one page.
+#[derive(Debug)]
+pub(super) struct Page {
+    stream: TcpStream,
+    asked: u64,
+}
+
+impl Page {
+    /// Connects to the page with this target id.
+    pub(super) async fn open(port: u16, target: &str) -> Result<Self, AttachError> {
+        if target.is_empty() || !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(protocol("the page id is not one"));
+        }
+        let work = async {
+            let mut stream = connect(port).await?;
+            // The key only has to be 16 bytes in base64. Nothing here depends on it: the answer
+            // comes from the port that was just asked what it is.
+            let request = format!(
+                "GET /devtools/page/{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+                 Upgrade: websocket\r\nConnection: Upgrade\r\n\
+                 Sec-WebSocket-Key: b3JjYS1hdHRhY2gtMDAwMQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            );
+            stream.write_all(request.as_bytes()).await.map_err(|_| AttachError::Closed)?;
+            let (head, rest) = read_head(&mut stream).await?;
+            if !head.starts_with("HTTP/1.1 101") {
+                return Err(AttachError::Wrong(head.lines().next().unwrap_or_default().to_owned()));
+            }
+            if !rest.is_empty() {
+                return Err(protocol("the page spoke before it was asked"));
+            }
+            Ok(Self { stream, asked: 0 })
+        };
+        timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+    }
+
+    async fn send(&mut self, opcode: u8, payload: &[u8]) -> Result<(), AttachError> {
+        // A client has to mask what it sends. The mask protects proxies, and there are none
+        // between two ends of the loopback address, so it does not have to be unpredictable.
+        let mask = (self.asked as u32).wrapping_mul(0x9E37_79B9).to_be_bytes();
+        let mut frame = Vec::with_capacity(payload.len() + 14);
+        frame.push(0x80 | opcode);
+        match payload.len() {
+            n if n < 126 => frame.push(0x80 | n as u8),
+            n if n <= usize::from(u16::MAX) => {
+                frame.push(0x80 | 126);
+                frame.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+            n => {
+                frame.push(0x80 | 127);
+                frame.extend_from_slice(&(n as u64).to_be_bytes());
+            }
+        }
+        frame.extend_from_slice(&mask);
+        frame.extend(payload.iter().enumerate().map(|(i, byte)| byte ^ mask[i % 4]));
+        self.stream.write_all(&frame).await.map_err(|_| AttachError::Closed)
+    }
+
+    /// The next whole text message. Answers pings on the way.
+    async fn receive(&mut self) -> Result<Vec<u8>, AttachError> {
+        let mut message = Vec::new();
+        loop {
+            let mut start = [0u8; 2];
+            self.read(&mut start).await?;
+            let last = start[0] & 0x80 != 0;
+            let opcode = start[0] & 0x0F;
+            let masked = start[1] & 0x80 != 0;
+            let mut length = u64::from(start[1] & 0x7F);
+            if length == 126 {
+                let mut wide = [0u8; 2];
+                self.read(&mut wide).await?;
+                length = u64::from(u16::from_be_bytes(wide));
+            } else if length == 127 {
+                let mut wide = [0u8; 8];
+                self.read(&mut wide).await?;
+                length = u64::from_be_bytes(wide);
+            }
+            if length > MAX_MESSAGE as u64 || message.len() as u64 + length > MAX_MESSAGE as u64 {
+                return Err(protocol("the message is too long"));
+            }
+            let mut mask = [0u8; 4];
+            if masked {
+                self.read(&mut mask).await?;
+            }
+            let mut payload = vec![0u8; length as usize];
+            self.read(&mut payload).await?;
+            if masked {
+                for (i, byte) in payload.iter_mut().enumerate() {
+                    *byte ^= mask[i % 4];
+                }
+            }
+            match opcode {
+                0x0 | 0x1 => {
+                    message.extend_from_slice(&payload);
+                    if last {
+                        return Ok(message);
+                    }
+                }
+                0x8 => return Err(AttachError::Closed),
+                0x9 => self.send(0xA, &payload).await?,
+                0xA => {}
+                _ => return Err(protocol("a frame of a kind that was not asked for")),
+            }
+        }
+    }
+
+    async fn read(&mut self, into: &mut [u8]) -> Result<(), AttachError> {
+        self.stream.read_exact(into).await.map(|_| ()).map_err(|_| AttachError::Closed)
+    }
+
+    /// Evaluates an expression in the page and waits for what it resolves to, as JSON.
+    pub(super) async fn evaluate(
+        &mut self,
+        expression: &str,
+        patience: Duration,
+    ) -> Result<Value, AttachError> {
+        self.asked += 1;
+        let id = self.asked;
+        let request = json!({
+            "id": id,
+            "method": "Runtime.evaluate",
+            "params": {
+                "expression": expression,
+                "awaitPromise": true,
+                "returnByValue": true,
+                "userGesture": true,
+            },
+        });
+        let work = async {
+            self.send(0x1, request.to_string().as_bytes()).await?;
+            loop {
+                let raw = self.receive().await?;
+                let answer: Value =
+                    serde_json::from_slice(&raw).map_err(|_| protocol("a message is not JSON"))?;
+                if answer.get("id").and_then(Value::as_u64) != Some(id) {
+                    continue;
+                }
+                if let Some(error) = answer.get("error") {
+                    let text = error.get("message").and_then(Value::as_str).unwrap_or("refused");
+                    return Err(AttachError::Protocol(text.to_owned()));
+                }
+                let result = answer.get("result").ok_or_else(|| protocol("no result"))?;
+                if let Some(thrown) = result.get("exceptionDetails") {
+                    let text = thrown
+                        .pointer("/exception/description")
+                        .or_else(|| thrown.get("text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("an exception");
+                    return Err(AttachError::Page(text.chars().take(300).collect()));
+                }
+                return Ok(result.pointer("/result/value").cloned().unwrap_or(Value::Null));
+            }
+        };
+        timeout(patience, work).await.map_err(|_| AttachError::Timeout)?
+    }
+}

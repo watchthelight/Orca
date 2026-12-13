@@ -188,6 +188,15 @@
     }
   }
 
+  async function restart(player: Player): Promise<void> {
+    try {
+      await shell.restartPlayer(player);
+      await look();
+    } catch (error) {
+      notice = playerWords.notRestarted(playerWords.names[player], shell.reason(error));
+    }
+  }
+
   async function about(): Promise<void> {
     try {
       info = await shell.appInfo();
@@ -409,6 +418,7 @@
       failure={createNotice}
       onselect={select}
       onopen={open}
+      onrestart={restart}
       onsettings={() => (screen = "settings")}
       oncreate={wantCreate}
       onjoin={wantJoin}

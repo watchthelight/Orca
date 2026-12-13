@@ -12,6 +12,11 @@ export type Presence = "not_running" | "running" | "connected";
 export interface PlayerStatus {
   player: Player;
   presence: Presence;
+  /**
+   * The player runs with its debugging port, so Orca can ask its page for an exact track.
+   * False for a player that was started outside Orca.
+   */
+  direct?: boolean;
 }
 
 export const players: readonly Player[] = ["spotify", "tidal"];
@@ -26,9 +31,9 @@ export function parseStatuses(value: unknown): PlayerStatus[] | null {
   const list: PlayerStatus[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) return null;
-    const { player, presence } = item as Record<string, unknown>;
+    const { player, presence, direct } = item as Record<string, unknown>;
     if (!isPlayer(player) || !presences.includes(presence as Presence)) return null;
-    list.push({ player, presence: presence as Presence });
+    list.push({ player, presence: presence as Presence, direct: direct === true });
   }
   return list;
 }
@@ -38,6 +43,12 @@ export function presenceOf(
   player: Player,
 ): Presence | null {
   return statuses?.find((status) => status.player === player)?.presence ?? null;
+}
+
+/** A player that runs, but was started without the port Orca loads exact tracks through. */
+export function needsRestart(statuses: readonly PlayerStatus[] | null, player: Player): boolean {
+  const status = statuses?.find((entry) => entry.player === player);
+  return status !== undefined && status.presence !== "not_running" && status.direct === false;
 }
 
 /**

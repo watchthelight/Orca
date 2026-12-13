@@ -7,9 +7,14 @@
 //! them; no pointer or COM object leaves the module.
 //!
 //! Only session volume and mute are read or written. No audio is captured.
+//!
+//! One more call starts a player's program with an argument, in a way that hands it none of
+//! this process's open files.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::Media::Audio::{
@@ -21,15 +26,16 @@ use windows::Win32::System::Com::{
     CoUninitialize,
 };
 use windows::Win32::System::Threading::{
-    AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    AttachThreadInput, CreateProcessW, GetCurrentThreadId, OpenProcess, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, STARTUPINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
     SetForegroundWindow, ShowWindow, SwitchToThisWindow,
 };
-use windows::core::{BOOL, Interface, PWSTR};
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
 /// One audio session of a player on the default playback device.
 #[derive(Debug, Clone, PartialEq)]
@@ -202,6 +208,44 @@ pub fn unmute(program: &str) -> windows::core::Result<usize> {
         unsafe { session.volume.SetMute(false, std::ptr::null())? };
     }
     Ok(sessions.len())
+}
+
+/// Starts a program with one argument and lets it go. The program gets none of this process's
+/// handles: a player that kept, say, the pipe a test reads Orca through would hold it open for
+/// as long as the player runs.
+pub fn start_program(path: &Path, argument: &str) -> windows::core::Result<()> {
+    let program: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // The command line names the program again, in quotes, as the convention has it. The
+    // argument is one of Orca's own and holds no quote or space.
+    let mut line: Vec<u16> = [0x22]
+        .into_iter()
+        .chain(path.as_os_str().encode_wide())
+        .chain([0x22, 0x20])
+        .chain(argument.encode_utf16())
+        .chain([0])
+        .collect();
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut started = PROCESS_INFORMATION::default();
+    // SAFETY: both strings end in a zero and outlive the call, the command line is writable as
+    // the call asks, and the two structures are valid for it. No handle is inherited.
+    unsafe {
+        CreateProcessW(
+            PCWSTR(program.as_ptr()),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            PROCESS_CREATION_FLAGS(0),
+            None,
+            PCWSTR::null(),
+            &startup,
+            &mut started,
+        )?;
+        // SAFETY: the call succeeded, so both handles are open and belong to this process.
+        let _ = CloseHandle(started.hThread);
+        let _ = CloseHandle(started.hProcess);
+    }
+    Ok(())
 }
 
 /// The window that has the keyboard focus, as a number. Zero when there is none.
