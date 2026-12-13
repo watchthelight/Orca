@@ -6,7 +6,17 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+### Added
+
+- A Pod takes three people: the host and two guests. Once the first guest is in, the host's
+  invitation opens again for the second seat, and closes when both seats are taken. Each guest has
+  their own menu in the row of people, and the host can take either one out. What a guest may do
+  holds for both guests. See docs/decisions/0013-three-person-pods.md.
+
 ### Changed
+
+- Orca 1.4 and Orca 1.3 do not share Pods. A copy of 1.3 that tries to join a 1.4 Pod is told
+  its version is too old, and the other way round.
 
 - Showing or hiding the queue moves the cover to its new place instead of jumping there. A second
   press while it moves turns it around from where it is.
@@ -15,6 +25,10 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Fixed
 
+- A track no longer starts loud and then drops to its level. TIDAL raises its level as a track
+  starts, after the load that Orca held muted. The first play after a load now stays muted until
+  the player plays at the level it should, putting the level back each time the player raises it,
+  for 1.5 seconds at most.
 - A TIDAL track with a version (`resonance (midwest emo version)`) would not play, and Resync
   opened it in TIDAL only to pause it again. Orca expected the title without its version and took
   the right track for a wrong one. The version is now part of what Orca expects, and a player that

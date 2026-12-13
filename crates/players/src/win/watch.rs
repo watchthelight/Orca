@@ -97,6 +97,9 @@ pub(super) struct Shared {
     pub wake: Arc<Wake>,
     /// The track the player's own page loaded last, when the page named its length.
     pub page_track: Mutex<Option<PageTrack>>,
+    /// After a load: the mixer level the track must start at. The next play holds the player
+    /// muted until it plays at that level (`WinMediaPlayer::play`).
+    pub start_level: Mutex<Option<f32>>,
 }
 
 /// A track that the player's own page loaded, with the length the page named. TIDAL leaves the

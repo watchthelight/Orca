@@ -227,6 +227,7 @@ impl WinMediaPlayer {
             caps: Mutex::new(Vec::new()),
             wake: Arc::new(Wake::default()),
             page_track: Mutex::new(None),
+            start_level: Mutex::new(None),
         });
         let (ready_tx, ready_rx) = oneshot::channel();
         let task = tokio::spawn(run(Arc::clone(&shared), ready_tx));
@@ -812,6 +813,106 @@ fn keep_settled(
     });
 }
 
+/// How long a first play waits, at most, for the player to play at its level.
+const START_HOLD: Duration = Duration::from_millis(1500);
+/// How long the player plays, muted, before the level counts: it raises the level as it starts.
+const START_PLAYING: Duration = Duration::from_millis(200);
+/// How many looks in a row the level has to hold before the mute comes off.
+const START_STEADY: u32 = 3;
+/// How often the level is looked at while the first play is held.
+const START_LOOK: Duration = Duration::from_millis(20);
+
+/// The mixer level a loaded track has to start at, or `None` when there is nothing to hold:
+/// the level chosen in Orca, or else the highest level the player's sessions have now.
+fn start_level(program: &'static str, wake: &Wake) -> Option<f32> {
+    let chosen = wake.volume.lock().ok().and_then(|level| *level);
+    chosen.or_else(|| {
+        raw::audio_sessions(program).ok()?.iter().map(|one| one.volume).reduce(f32::max)
+    })
+}
+
+/// What a held first play does after one look at the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
+    /// Keep the mute and look again.
+    Hold,
+    /// The player raised its level: put it back to this and look again.
+    PutBack(f32),
+    /// The player plays at its level: the mute comes off.
+    Release,
+}
+
+/// Decides one look: `playing_for` is how long the player has said it plays, `loudest` the
+/// highest level of its sessions, and `steady` how many looks in a row found the level right.
+fn start_step(
+    target: f32,
+    playing_for: Option<Duration>,
+    loudest: Option<f32>,
+    steady: &mut u32,
+) -> Start {
+    if let Some(loudest) = loudest
+        && loudest > target + SETTLED_RISE
+    {
+        *steady = 0;
+        return Start::PutBack(target);
+    }
+    let Some(playing_for) = playing_for else {
+        *steady = 0;
+        return Start::Hold;
+    };
+    *steady += 1;
+    if playing_for >= START_PLAYING && *steady >= START_STEADY {
+        Start::Release
+    } else {
+        Start::Hold
+    }
+}
+/// Holds the first play of a loaded track muted until the player plays at `target`, putting
+/// the level back whenever the player raises it. Gives up after `START_HOLD`; the mute
+/// comes off either way. Runs on its own task.
+async fn start_at(
+    program: &'static str,
+    mut rx: watch::Receiver<Observation>,
+    target: f32,
+    mut guard: MuteGuard,
+) {
+    let until = Instant::now() + START_HOLD;
+    let mut playing_since: Option<Instant> = None;
+    let mut steady = 0;
+    let mut put_back = 0u32;
+    while Instant::now() < until {
+        // A session that appeared since is muted too.
+        guard.engage();
+        if rx.borrow_and_update().state == PlayerState::Playing {
+            playing_since.get_or_insert_with(Instant::now);
+        } else {
+            playing_since = None;
+        }
+        let loudest = raw::audio_sessions(program)
+            .ok()
+            .and_then(|all| all.iter().map(|one| one.volume).reduce(f32::max));
+        let playing_for = playing_since.map(|since| since.elapsed());
+        match start_step(target, playing_for, loudest, &mut steady) {
+            Start::Hold => {}
+            Start::PutBack(level) => {
+                put_back += 1;
+                let _ = raw::set_volume(program, level);
+            }
+            Start::Release => {
+                log::info!(
+                    target: "orca::players",
+                    "first play held muted until level {target:.3}, put back {put_back} times"
+                );
+                guard.release();
+                return;
+            }
+        }
+        sleep(START_LOOK).await;
+    }
+    log::warn!(target: "orca::players", "first play: level {target:.3} not steady in time");
+    guard.release();
+}
+
 #[async_trait]
 impl Player for WinMediaPlayer {
     fn provider(&self) -> ProviderKind {
@@ -881,6 +982,13 @@ impl Player for WinMediaPlayer {
         {
             keep_settled(self.program(), self.shared.provider, self.rx.clone());
         }
+        // The level the track has to start at: the one chosen in Orca, or else the one the
+        // player settled on during the load. Read while the mute holds.
+        let start =
+            if result.is_ok() { start_level(self.program(), &self.shared.wake) } else { None };
+        if let Ok(mut level) = self.shared.start_level.lock() {
+            *level = start;
+        }
         guard.release();
         keep_level(self.program(), Arc::clone(&self.shared.wake));
         if config.restore_focus {
@@ -901,10 +1009,30 @@ impl Player for WinMediaPlayer {
 
     async fn play(&self) -> Result<(), CommandError> {
         let session = self.session()?;
-        if self.by_page(attach::Control::Play).await.is_some() {
-            return Ok(());
+        // The first play after a load starts muted and stays so until the player plays at the
+        // level it should: TIDAL raises its mixer level as a track starts, and that was heard
+        // as a loud first moment (the owner, 2026-12-13).
+        let start = self.shared.start_level.lock().ok().and_then(|mut level| level.take());
+        let guard = start.map(|_| {
+            let mut guard = MuteGuard::new(self.program(), self.shared.config.mute_notes.clone());
+            guard.engage();
+            guard
+        });
+        let sent = if self.by_page(attach::Control::Play).await.is_some() {
+            Ok(())
+        } else {
+            self.command(&session, Control::Play).await
+        };
+        match (start, guard) {
+            // The hold goes on by itself, so that play returns when the player was asked, as
+            // before: the engine times the start from the player's own reports.
+            (Some(level), Some(guard)) if sent.is_ok() => {
+                tokio::spawn(start_at(self.program(), self.rx.clone(), level, guard));
+            }
+            (_, Some(mut guard)) => guard.release(),
+            _ => {}
         }
-        self.command(&session, Control::Play).await
+        sent
     }
 
     async fn pause(&self) -> Result<(), CommandError> {
@@ -972,5 +1100,28 @@ mod tests {
         assert_eq!(super::to_send(0.4, None), Some(0.4));
         assert_eq!(super::to_send(0.4, Some(0.3)), Some(0.4));
         assert_eq!(super::to_send(0.4, Some(0.4)), None, "a move overtaken by a later one");
+    }
+    #[test]
+    fn a_first_play_holds_until_it_plays_at_its_level() {
+        use std::time::Duration;
+
+        use super::{START_PLAYING, START_STEADY, Start, start_step};
+        let mut steady = 0;
+        // Not playing yet: hold.
+        assert_eq!(start_step(0.12, None, Some(0.12), &mut steady), Start::Hold);
+        // Playing, and the player raised its level: put it back.
+        let early = Some(Duration::from_millis(40));
+        assert_eq!(start_step(0.12, early, Some(0.21), &mut steady), Start::PutBack(0.12));
+        // Right level, but too soon after play: hold, counting.
+        assert_eq!(start_step(0.12, early, Some(0.12), &mut steady), Start::Hold);
+        let late = Some(START_PLAYING);
+        for _ in 1..START_STEADY - 1 {
+            assert_eq!(start_step(0.12, late, Some(0.12), &mut steady), Start::Hold);
+        }
+        assert_eq!(start_step(0.12, late, Some(0.121), &mut steady), Start::Release);
+        // A rise after a run of right looks starts the count again.
+        let mut steady = START_STEADY;
+        assert_eq!(start_step(0.12, late, Some(0.3), &mut steady), Start::PutBack(0.12));
+        assert_eq!(steady, 0);
     }
 }
