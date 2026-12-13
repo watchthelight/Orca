@@ -49,11 +49,68 @@ pub(super) struct Shared {
     pub session: Mutex<Option<Session>>,
     pub caps: Mutex<Vec<Capability>>,
     pub wake: Arc<Wake>,
+    /// The track the player's own page loaded last, when the page named its length.
+    pub page_track: Mutex<Option<PageTrack>>,
+}
+
+/// A track that the player's own page loaded, with the length the page named. TIDAL leaves the
+/// length of the track before in the media controls until the new one plays, and the length it
+/// shows then can differ from the page's by a little. A load answers with the page's length, so
+/// every publication of that track has to carry the same one: the track is told apart from
+/// others by title, artists and length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PageTrack {
+    pub title: String,
+    pub artists: Vec<String>,
+    /// The length the media controls showed when the track landed.
+    pub shown_ms: u32,
+    /// The length the page named.
+    pub ms: u32,
+    /// The position and its stamp that the media controls held when the track landed. TIDAL
+    /// publishes no position for a track that has not played yet, so this is where the track
+    /// before stood, and it stays until some time into the new one. It says nothing about this
+    /// track and is not passed on. Not noted yet when `None`.
+    pub old_position: Option<Option<(u32, i64)>>,
+}
+
+impl PageTrack {
+    fn is(&self, track: &ObservedTrack) -> bool {
+        track.title == self.title && track.artists == self.artists
+    }
+
+    /// Gives the track the page's length, if it is this track.
+    fn settle(&self, track: &mut ObservedTrack, tolerance_ms: u32) {
+        if !self.is(track) {
+            return;
+        }
+        let near = track.duration_ms.abs_diff(self.ms) <= tolerance_ms;
+        if near || track.duration_ms == self.shown_ms {
+            track.duration_ms = self.ms;
+        }
+    }
 }
 
 impl Shared {
     pub fn session(&self) -> Option<Session> {
         lock(&self.session).clone()
+    }
+
+    /// Notes or forgets the track the page loaded, and corrects what is published already.
+    pub fn set_page_track(&self, page: Option<PageTrack>) {
+        *lock(&self.page_track) = page.clone();
+        let Some(page) = page else { return };
+        let tolerance = self.config.duration_tolerance_ms;
+        self.tx.send_if_modified(|observation| {
+            let Some(track) = observation.track.as_mut().filter(|track| page.is(track)) else {
+                return false;
+            };
+            // What is published now was read before the page's answer: the length and the
+            // position are the ones the track before left.
+            page.settle(track, tolerance);
+            observation.position = None;
+            observation.changed += 1;
+            true
+        });
     }
 }
 
@@ -318,7 +375,19 @@ impl Watcher {
         }
     }
 
-    fn publish(&mut self, shared: &Shared, view: View, at: Option<Instant>) {
+    fn publish(&mut self, shared: &Shared, mut view: View, at: Option<Instant>) {
+        if let Some(track) = view.track.as_mut()
+            && let Some(page) = lock(&shared.page_track).as_mut()
+        {
+            page.settle(track, shared.config.duration_tolerance_ms);
+            if page.is(track) {
+                let before = self.last.as_ref().and_then(|last| last.position);
+                let old = *page.old_position.get_or_insert(before);
+                if view.position == old {
+                    view.position = None;
+                }
+            }
+        }
         if self.last.as_ref() == Some(&view) {
             return;
         }
@@ -471,6 +540,34 @@ pub(super) async fn run(shared: Arc<Shared>, ready: oneshot::Sender<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_loaded_track_keeps_the_length_the_page_named() {
+        let page = PageTrack {
+            title: "Sweden".into(),
+            artists: vec!["C418".into()],
+            shown_ms: 146_000,
+            ms: 215_500,
+            old_position: None,
+        };
+        let shown = |title: &str, duration_ms| {
+            let mut track = ObservedTrack {
+                title: title.into(),
+                artists: vec!["C418".into()],
+                album: None,
+                duration_ms,
+            };
+            page.settle(&mut track, 2_000);
+            track.duration_ms
+        };
+        // The length of the track before, still in the media controls.
+        assert_eq!(shown("Sweden", 146_000), 215_500);
+        // The length the media controls show once it plays.
+        assert_eq!(shown("Sweden", 216_000), 215_500);
+        // Another recording under the same name, and another track.
+        assert_eq!(shown("Sweden", 265_000), 265_000);
+        assert_eq!(shown("Dog", 146_000), 146_000);
+    }
 
     fn track(title: &str, duration_ms: u32) -> ObservedTrack {
         ObservedTrack { title: title.into(), artists: vec!["A".into()], album: None, duration_ms }
