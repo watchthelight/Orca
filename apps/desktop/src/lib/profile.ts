@@ -1,6 +1,7 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/profile.ts | author: watchthelight </wtl>
 // What the listener chose and Orca remembers between runs: the music player, the name the
-// other side sees, the color of their avatar, and how they like the window. It is kept in the
+// other side sees, the color of their avatar, how they like the window, and whether they saw
+// the intro. It is kept in the
 // window's own storage on this computer and goes nowhere except, name and color, to the other
 // side of a Pod.
 import { isPlayer, type Player } from "./players";
@@ -71,4 +72,18 @@ export function trayTold(): boolean {
 
 export function storeTrayTold(): void {
   localStorage.setItem(TRAY_TOLD, "1");
+}
+
+const INTRO_SEEN = "orca.intro-seen";
+/** The version whose intro was last shown. A version that brings a new intro raises it. */
+export const INTRO_VERSION = "1.2.0";
+
+/** Whether this listener has seen the intro of this version. Somebody who ran Orca before
+ * 1.2.0 has not, so they see it once too. */
+export function introSeen(): boolean {
+  return localStorage.getItem(INTRO_SEEN) === INTRO_VERSION;
+}
+
+export function storeIntroSeen(): void {
+  localStorage.setItem(INTRO_SEEN, INTRO_VERSION);
 }

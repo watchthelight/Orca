@@ -62,6 +62,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "crash_forget",
     "usage_state",
     "usage_set",
+    "open_page",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

@@ -420,6 +420,19 @@ fn usage_set(on: bool) {
     diag::usage_set(on);
 }
 
+/// The few addresses outside Orca the page may open, by name: the artist of the picture in the
+/// intro, and a new email to Orca's support. Anything else is refused, so a page can never open
+/// an address of its own choosing.
+const PAGES: &[(&str, &str)] =
+    &[("artist", "https://sobakazmiy.bsky.social"), ("support", "mailto:orca@watchthelight.org")];
+
+#[tauri::command(async)]
+fn open_page(page: String) -> Result<(), String> {
+    let (_, address) =
+        PAGES.iter().find(|(name, _)| *name == page).ok_or("not a page Orca opens")?;
+    accounts::open_in_browser(address)
+}
+
 #[tauri::command]
 fn sync_presets() -> pod::Presets {
     pod::Presets::get()
@@ -963,7 +976,8 @@ pub fn run(launched: Instant) -> ExitCode {
             crash_send,
             crash_forget,
             usage_state,
-            usage_set
+            usage_set,
+            open_page
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();

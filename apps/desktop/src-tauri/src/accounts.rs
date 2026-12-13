@@ -192,7 +192,7 @@ fn client_id(variable: &str, built_in: Option<&'static str>) -> Option<String> {
 
 /// Hands an address to Windows, which opens it in the listener's browser. The address is one
 /// this program built for a service's sign-in page, never one that came from outside.
-fn open_in_browser(address: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(address: &str) -> Result<(), String> {
     let launched = Uri::CreateUri(&HSTRING::from(address))
         .and_then(|link| Launcher::LaunchUriAsync(&link))
         .and_then(|launch| launch.join())

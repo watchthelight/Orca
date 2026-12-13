@@ -5,7 +5,7 @@
   python scripts/scan.py [PATH ...]      (default: the whole repo, tracked and untracked files)
 
 Looks for tokens and keys, private addresses (including Tailscale's carrier-grade NAT range), personal e-mail
-addresses (only admin@watchthelight.org and example addresses are allowed), Discord webhook URLs and long
+addresses (only admin@, orca@ (support) and reports@ (report mail sender) at watchthelight.org and example addresses are allowed), Discord webhook URLs and long
 numeric ids, home-folder paths with a real user name, SSH private keys, Claude Code OAuth fields, daemon
 auth literals and real messaging socket names. Lines can opt out with "scan:allow" when the value is a
 deliberate fake (fixtures), and .scanignore lists globs whose contents are fixtures or vendored files.
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "dist", "target", "vendor"}
 SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2", ".lock", ".pdf"}
-ALLOWED_EMAILS = {"admin@watchthelight.org", "owner@example.org", "you@example.com", "git@github.com"}
+ALLOWED_EMAILS = {"admin@watchthelight.org", "orca@watchthelight.org", "reports@watchthelight.org", "owner@example.org", "you@example.com", "git@github.com"}
 IGNORE_FILE = ROOT / ".scanignore"
 
 PATTERNS = [

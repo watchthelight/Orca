@@ -13,6 +13,11 @@
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
   import { settings as words } from "../strings/settings";
+  import privacyText from "../../../../docs/legal/privacy.md?raw";
+  import termsText from "../../../../docs/legal/terms.md?raw";
+  import { usageSet, usageState, type UsageState } from "../lib/shell";
+  import { help, SUPPORT_EMAIL } from "../strings/help";
+  import Doc from "../ui/Doc.svelte";
   import Icon from "../ui/Icon.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
 
@@ -30,6 +35,8 @@
     onclear,
     onlicenses,
     updates,
+    onlogs,
+    onintro,
     onback,
   }: {
     info: BuildFacts | null;
@@ -55,8 +62,34 @@
       check: () => Promise<UpdateState>;
       install: () => Promise<void>;
     };
+    /** Opens "Send logs". */
+    onlogs: () => void;
+    /** Shows the intro again. */
+    onintro: () => void;
     onback: () => void;
   } = $props();
+
+  /** A policy while it is shown in place of the settings. */
+  let legal = $state<"privacy" | "terms" | null>(null);
+  let usage = $state<UsageState | null>(null);
+  let copied = $state(false);
+
+  $effect(() => {
+    usageState().then(
+      (found) => (usage = found),
+      () => (usage = null),
+    );
+  });
+
+  async function switchUsage(on: boolean): Promise<void> {
+    await usageSet(on).catch(() => {});
+    usage = await usageState().catch(() => null);
+  }
+
+  async function copyEmail(): Promise<void> {
+    await navigator.clipboard.writeText(SUPPORT_EMAIL).catch(() => {});
+    copied = true;
+  }
 
   /** Where the update check stands. Nothing is asked until the button is pressed. */
   let update = $state<
@@ -125,7 +158,7 @@
 
   // The texts start at their first line, wherever the settings were scrolled to.
   $effect(() => {
-    if (licenses !== null) frame?.scrollTo(0, 0);
+    if (licenses !== null || legal !== null) frame?.scrollTo(0, 0);
   });
 
   async function showLicenses(): Promise<void> {
@@ -236,6 +269,21 @@
         <h1 class="settings__title">{words.licenses}</h1>
       </header>
       <pre class="settings__licenses">{licenses}</pre>
+    </div>
+  {:else if legal !== null}
+    <div class="settings__column settings__column--wide">
+      <header class="settings__head">
+        <button
+          class="button button--quiet corner settings__back"
+          type="button"
+          aria-label={words.back}
+          onclick={() => (legal = null)}
+        >
+          <Icon name="arrow-left" />
+        </button>
+        <span class="settings__title">{legal === "privacy" ? help.privacyPolicy : help.terms}</span>
+      </header>
+      <Doc source={legal === "privacy" ? privacyText : termsText} />
     </div>
   {:else}
   <div class="settings__column">
@@ -374,8 +422,60 @@
       </div>
     </section>
 
-    <section class="settings__group" aria-labelledby="settings-about">
-      <h2 id="settings-about" class="settings__label">{words.about}</h2>
+    <section class="settings__group" aria-labelledby="settings-privacy">
+      <h2 id="settings-privacy" class="settings__label">{help.privacyTitle}</h2>
+      <p class="settings__line">{help.privacyLine}</p>
+      <div class="settings__act">
+        <button class="button button--line corner" type="button" onclick={() => (legal = "privacy")}>
+          {help.privacyPolicy}
+        </button>
+        <button class="button button--line corner" type="button" onclick={() => (legal = "terms")}>
+          {help.terms}
+        </button>
+      </div>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={usage?.enabled ?? false}
+          disabled={usage === null}
+          onchange={(event) => void switchUsage(event.currentTarget.checked)}
+        />
+        <span class="choice__name">{help.usage}</span>
+      </label>
+      <p class="settings__notice">{help.usageLine}</p>
+      {#if usage !== null}
+        <details class="settings__details">
+          <summary>{help.usageSeeWhat}</summary>
+          {#if !usage.enabled}
+            <p class="settings__notice">{help.usageOff}</p>
+          {:else if usage.preview.pods.length === 0 && usage.preview.searches === 0 && usage.preview.links_pasted === 0 && usage.preview.compact_player === 0 && usage.preview.crashes === 0}
+            <p class="settings__notice">{help.usageNothing}</p>
+          {:else}
+            <pre class="settings__licenses">{JSON.stringify(usage.preview, null, 2)}</pre>
+          {/if}
+        </details>
+      {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-help">
+      <h2 id="settings-help" class="settings__label">{help.helpTitle}</h2>
+      <p class="settings__line">{help.supportLine}</p>
+      <div class="settings__act">
+        <button class="button button--line corner" type="button" onclick={() => void copyEmail()}>
+          {help.copyEmail}
+        </button>
+        {#if copied}
+          <p class="settings__notice" role="status">{help.emailCopied}</p>
+        {/if}
+      </div>
+      <p class="settings__line">{help.sendLogsLine}</p>
+      <div class="settings__act">
+        <button class="button button--line corner" type="button" onclick={onlogs}>{help.sendLogs}</button>
+        <button class="button button--quiet corner" type="button" onclick={onintro}>{help.showIntro}</button>
+      </div>
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-about">      <h2 id="settings-about" class="settings__label">{words.about}</h2>
       {#if info !== null}
         <dl class="settings__facts">
           <dt>{words.version}</dt>
@@ -641,6 +741,19 @@
   .settings__bar::-webkit-progress-value {
     background: var(--fg);
     transition: width var(--t-move) var(--ease);
+  }
+
+  .settings__switch {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin-top: var(--s3);
+  }
+
+  .settings__details summary {
+    cursor: pointer;
+    font: var(--text-meta);
+    color: var(--fg-soft);
   }
 
   .settings__column--wide {

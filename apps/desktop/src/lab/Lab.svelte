@@ -21,6 +21,9 @@
   import Backdrop from "../pod/Backdrop.svelte";
   import Faces from "../pod/Faces.svelte";
   import Home from "../screens/Home.svelte";
+  import Intro from "../screens/Intro.svelte";
+  import CrashReport from "../ui/CrashReport.svelte";
+  import SendLogs from "../ui/SendLogs.svelte";
   import Join from "../screens/Join.svelte";
   import Name from "../screens/Name.svelte";
   import Pod from "../screens/Pod.svelte";
@@ -128,6 +131,8 @@
     />
   {:else if screen === "support"}
     <Support />
+  {:else if screen === "intro"}
+    <Intro ondone={nothing} />
   {:else if screen === "settings"}
     <Settings
       info={build}
@@ -155,6 +160,8 @@
         install: () => Promise.reject(new Error("debug_build")),
       }}
       onlicenses={() => Promise.reject(new Error("missing"))}
+      onlogs={nothing}
+      onintro={nothing}
       onback={() => (screen = "home")}
     />
   {:else if screen === "name"}
@@ -208,5 +215,18 @@
       onconfirm={() => (closeAsked = false)}
       oncancel={() => (closeAsked = false)}
     />
+  {/if}
+  {#if screen === "crash"}
+    <CrashReport
+      crash={{
+        id: "crash-1797184937812.txt",
+        when_ms: 1797184937812,
+        kind: "panic",
+        text: "Orca 1.2.0 ended by a panic\nwhere: apps/desktop/src-tauri/src/pod.rs:812\nmessage: an example",
+      }}
+      ondone={nothing}
+    />
+  {:else if screen === "logs"}
+    <SendLogs onclose={nothing} />
   {/if}
 </Frame>

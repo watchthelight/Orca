@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "crash_forget",
     "usage_state",
     "usage_set",
+    "open_page",
 ];
 
 fn main() {

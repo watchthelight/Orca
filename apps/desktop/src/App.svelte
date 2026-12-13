@@ -19,6 +19,8 @@
     storedPlayer,
     storeName,
     storePlayer,
+    introSeen,
+    storeIntroSeen,
     storeTrayTold,
     trayTold,
   } from "./lib/profile";
@@ -28,6 +30,7 @@
   import Backdrop from "./pod/Backdrop.svelte";
   import Faces from "./pod/Faces.svelte";
   import Home from "./screens/Home.svelte";
+  import Intro from "./screens/Intro.svelte";
   import Join from "./screens/Join.svelte";
   import Name from "./screens/Name.svelte";
   import Pod from "./screens/Pod.svelte";
@@ -36,7 +39,10 @@
   import { players as playerWords } from "./strings/players";
   import { pod as podWords } from "./strings/pod";
   import { settings as settingsWords } from "./strings/settings";
+  import CrashReport from "./ui/CrashReport.svelte";
+  import Icon from "./ui/Icon.svelte";
   import Question from "./ui/Question.svelte";
+  import SendLogs from "./ui/SendLogs.svelte";
 
   /** How often the players are looked for while the window is on screen. */
   const LOOK_EVERY_MS = 2500;
@@ -69,6 +75,23 @@
   let leaveAsked = $state(false);
   let face = $state<"invite" | "player">("invite");
   let art = $state.raw<ArtSource>(noArt);
+  /** The intro, for whoever has not seen this version's. */
+  let showIntro = $state(!introSeen());
+  /** Settings opened from inside a Pod, over the Pod screen. */
+  let podSettings = $state(false);
+  let sendingLogs = $state(false);
+  /** A note about an earlier run that ended badly, asked about once. */
+  let crash = $state<shell.CrashNote | null>(null);
+
+  // Settings opened in a Pod close with the Pod.
+  $effect(() => {
+    if (view === null) podSettings = false;
+  });
+
+  function introDone(): void {
+    storeIntroSeen();
+    showIntro = false;
+  }
 
   const selected = $derived(choose(statuses, picked));
   const view = $derived(session.view);
@@ -296,6 +319,10 @@
     // The window is shown once this screen has its first facts, so it does not open half
     // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
     // on answers, never on a frame: a hidden window is not given one.
+    shell.crashPending().then(
+      (found) => (crash = found),
+      () => {},
+    );
     const first = Promise.allSettled([
       about(),
       look(),
@@ -349,8 +376,49 @@
 
 {#snippet actions()}
   {#if view !== null}
-    <Faces {view} bind:face />
+    {#if !podSettings}
+      <Faces {view} bind:face />
+    {/if}
+    <button
+      class="button button--quiet corner app__settings"
+      type="button"
+      aria-label={settingsWords.title}
+      aria-pressed={podSettings}
+      onclick={() => (podSettings = !podSettings)}
+    >
+      <Icon name="settings" />
+    </button>
   {/if}
+{/snippet}
+
+{#snippet settings(back: () => void)}
+  <Settings
+    {info}
+    {infoNotice}
+    {name}
+    {statuses}
+    {selected}
+    {notice}
+    onname={named}
+    onselect={select}
+    onopen={open}
+    desk={{
+      list: shell.accounts,
+      signIn: shell.accountSignIn,
+      cancel: shell.accountCancel,
+      signOut: shell.accountSignOut,
+    }}
+    onclear={shell.clearMatches}
+    updates={{ check: shell.updateCheck, install: shell.updateInstall }}
+    onlicenses={shell.licenseNotices}
+    onlogs={() => (sendingLogs = true)}
+    onintro={() => {
+      podSettings = false;
+      screen = "home";
+      showIntro = true;
+    }}
+    onback={back}
+  />
 {/snippet}
 
 <Frame
@@ -360,7 +428,9 @@
   {actions}
   {backdrop}
 >
-  {#if view !== null}
+  {#if view !== null && podSettings}
+    {@render settings(() => (podSettings = false))}
+  {:else if view !== null}
     <Pod
       {view}
       viewAt={session.viewAt}
@@ -375,30 +445,12 @@
       onjoin={() => void leave("join")}
       onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
     />
+  {:else if showIntro}
+    <Intro ondone={introDone} />
   {:else if starting === "create"}
     <Standby view={null} />
   {:else if screen === "settings"}
-    <Settings
-      {info}
-      {infoNotice}
-      {name}
-      {statuses}
-      {selected}
-      {notice}
-      onname={named}
-      onselect={select}
-      onopen={open}
-      desk={{
-        list: shell.accounts,
-        signIn: shell.accountSignIn,
-        cancel: shell.accountCancel,
-        signOut: shell.accountSignOut,
-      }}
-      onclear={shell.clearMatches}
-      updates={{ check: shell.updateCheck, install: shell.updateInstall }}
-      onlicenses={shell.licenseNotices}
-      onback={() => (screen = "home")}
-    />
+    {@render settings(() => (screen = "home"))}
   {:else if screen === "name"}
     <Name {name} ondone={named} onback={() => (screen = "home")} />
   {:else if screen === "join"}
@@ -460,6 +512,8 @@
       onconfirm={() => void leave("home")}
       oncancel={() => (leaveAsked = false)}
     />
+  {:else if crash !== null && !showIntro}
+    <CrashReport {crash} ondone={() => (crash = null)} />
   {:else if closeAsked}
     <Question
       title={podWords.closeTitle}
@@ -469,5 +523,8 @@
       onconfirm={() => closeAnswered(true)}
       oncancel={() => closeAnswered(false)}
     />
+  {/if}
+  {#if sendingLogs}
+    <SendLogs onclose={() => (sendingLogs = false)} />
   {/if}
 </Frame>

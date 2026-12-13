@@ -268,3 +268,8 @@ export function usageState(): Promise<UsageState> {
 export function usageSet(on: boolean): Promise<void> {
   return invoke("usage_set", { on });
 }
+
+/** Opens one of the few outside addresses Orca knows by name, in the browser or mail program. */
+export function openPage(page: "artist" | "support"): Promise<void> {
+  return invoke("open_page", { page });
+}
