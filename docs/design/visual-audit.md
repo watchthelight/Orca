@@ -154,3 +154,32 @@ comparison, it is still to do (#19).
   cross-fade (docs/design/environment-state-machine.md).
 
 Keyboard and pointer states were not looked at in this audit.
+
+## Again on 2026-12-13, in the test machine
+
+After the cover behind the Pod screen became a small copy blurred in its own pixels, with a
+saturation per cover (`apps/desktop/src/lib/art.ts`), the change of tone went in three steps
+(`apps/desktop/src/lib/tone.ts`) and the stage title went to weight 600 and grew with the
+stage. Captured in the Hyper-V machine of `scripts/vm/new-test-vm.ps1` with
+`scripts/vm/vm-capture.ps1`, display at 100 percent, laboratory build. The windows came out at
+1102 by 742, one pixel of frame on each side.
+
+Contrast from `scripts/probes/backdrop-contrast.py --soft 0.82`, lightest half percent of the
+queue column. The first number is the main text, the second the soft text.
+
+| Cover | 2026-12-12 | 2026-12-13 |
+| --- | --- | --- |
+| muted (the default) | 6.7, 5.1 | 6.7, 5.2 |
+| dark | 11.5, 8.3 | 11.0, 8.0 |
+| bright | 5.4, 4.3 | 5.6, 4.4 |
+| one color | 7.1, 5.4 | 7.3, 5.6 |
+| saturated | 5.6, 4.4 | 6.4, 4.9 |
+| warm, with lamps | 5.6, 4.4 | 8.6, 6.4 |
+
+The main text stays above 4.5 to 1 on every cover. The soft text is above 4.5 on five of the
+six and at 4.4 on the bright one, where the lightest ground is the wash under the row that
+plays.
+
+Also looked at: no cover, the least size (880 by 600), 1900 by 1000 and the compact player.
+Nothing was cut off or overlapped. At 1900 by 1000 the queue's type is still small against
+the cover, as the comparison with the mockups above says for 1100 by 740. None of these captures is kept.
