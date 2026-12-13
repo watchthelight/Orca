@@ -8,7 +8,8 @@
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
   import type { Snippet } from "svelte";
-  import { openPage, usageSet } from "../lib/shell";
+  import { onMount } from "svelte";
+  import { openPage, reason, usageSet, usageState } from "../lib/shell";
   import { intro as words } from "../strings/intro";
   import Doc from "../ui/Doc.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -28,11 +29,32 @@
   );
   let at = $state(0);
   const step = $derived(steps[Math.min(at, steps.length - 1)] ?? "welcome");
-  let usage = $state(false);
+  /** The saved choice, read when the intro opens. Null until it is known. */
+  let usage = $state<boolean | null>(null);
+  let usageError = $state<string | null>(null);
   let reading = $state<"privacy" | "terms" | null>(null);
 
-  async function finish(): Promise<void> {
-    if (usage) await usageSet(true).catch(() => {});
+  onMount(() => {
+    usageState().then(
+      (found) => (usage = found.enabled),
+      (error) => (usageError = words.usageNotRead(reason(error))),
+    );
+  });
+
+  /** Saves the choice at once, on or off, so Skip and Start keep what the box shows. */
+  async function chooseUsage(on: boolean): Promise<void> {
+    const before = usage;
+    usage = on;
+    usageError = null;
+    try {
+      await usageSet(on);
+    } catch (error) {
+      usage = before;
+      usageError = words.usageNotSaved(reason(error));
+    }
+  }
+
+  function finish(): void {
     ondone();
   }
 </script>
@@ -72,10 +94,18 @@
           <p class="intro__line">{line}</p>
         {/each}
         <label class="intro__switch">
-          <input type="checkbox" bind:checked={usage} />
+          <input
+            type="checkbox"
+            checked={usage === true}
+            disabled={usage === null && usageError === null}
+            onchange={(event) => void chooseUsage(event.currentTarget.checked)}
+          />
           <span>{words.usageChoice}</span>
         </label>
         <p class="intro__small">{words.usageNote}</p>
+        {#if usageError !== null}
+          <p class="intro__small" role="alert">{usageError}</p>
+        {/if}
         <p class="intro__small">
           {words.agreeBefore}<button class="intro__link" type="button" onclick={() => (reading = "terms")}>{words.agreeTerms}</button>{words.agreeMiddle}<button class="intro__link" type="button" onclick={() => (reading = "privacy")}>{words.agreePrivacy}</button>{words.agreeAfter}
         </p>
@@ -92,12 +122,12 @@
         {#if at > 0}
           <button class="button button--quiet corner" type="button" onclick={() => (at -= 1)}>{words.back}</button>
         {:else}
-          <button class="button button--quiet corner" type="button" onclick={() => void finish()}>{words.skip}</button>
+          <button class="button button--quiet corner" type="button" onclick={finish}>{words.skip}</button>
         {/if}
         {#if at < steps.length - 1}
           <button class="button button--solid corner" type="button" onclick={() => (at += 1)}>{words.next}</button>
         {:else}
-          <button class="button button--solid corner" type="button" onclick={() => void finish()}>{words.start}</button>
+          <button class="button button--solid corner" type="button" onclick={finish}>{words.start}</button>
         {/if}
       </div>
     </div>

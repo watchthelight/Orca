@@ -198,7 +198,7 @@
     <button class="button button--quiet corner" type="button" onclick={onleave}>
       {words.endPod}
     </button>
-    {#if guests.length < 2}
+    {#if guests.length < 2 && asking === null}
       <span class="invite__state">
         <span class="invite__dot" aria-hidden="true"></span>
         {words.waitingForFriend}

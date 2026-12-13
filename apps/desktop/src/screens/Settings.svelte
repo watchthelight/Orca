@@ -16,7 +16,8 @@
   import { settings as words } from "../strings/settings";
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
-  import { usageSet, usageState, type UsageState } from "../lib/shell";
+  import { reason as why, usageSet, usageState, type UsageState } from "../lib/shell";
+  import { intro } from "../strings/intro";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
   import PictureChoice from "../ui/PictureChoice.svelte";
@@ -81,6 +82,7 @@
   /** A policy while it is shown in place of the settings. */
   let legal = $state<"privacy" | "terms" | null>(null);
   let usage = $state<UsageState | null>(null);
+  let usageError = $state<string | null>(null);
   let copied = $state(false);
 
   $effect(() => {
@@ -91,7 +93,12 @@
   });
 
   async function switchUsage(on: boolean): Promise<void> {
-    await usageSet(on).catch(() => {});
+    usageError = null;
+    try {
+      await usageSet(on);
+    } catch (error) {
+      usageError = intro.usageNotSaved(why(error));
+    }
     usage = await usageState().catch(() => null);
   }
 

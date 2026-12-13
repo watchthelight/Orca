@@ -33,6 +33,8 @@
   let field = $state<HTMLInputElement | null>(null);
   let text = $state("");
   let hits = $state.raw<Hit[] | null>(null);
+  /** The text the results on show were found for. */
+  let shownFor = $state("");
   let busy = $state(false);
   let notice = $state<string | null>(null);
   /** Ids of results that went into the queue, so the row can say so. */
@@ -79,7 +81,10 @@
         notice = words.noCatalog;
       }
       // An answer for an earlier text is dropped.
-      if (mine === asked) hits = found;
+      if (mine === asked) {
+        hits = found;
+        shownFor = query;
+      }
     } catch (error) {
       if (mine === asked) {
         hits = null;
@@ -96,6 +101,10 @@
     return () => clearTimeout(timer);
   });
 
+  /** The results on show belong to another text than the one in the field: from the first
+   * keystroke, during the rest before the search and while it runs. They cannot be added. */
+  const stale = $derived(busy || text.trim() !== shownFor);
+
   /** What the one status line says: a failure, the search under way, or no tracks. */
   const status = $derived(
     notice ?? (busy ? words.searching : hits !== null && hits.length === 0 ? words.noResults : ""),
@@ -103,7 +112,7 @@
 
   async function add(hit: Hit, place: Place): Promise<void> {
     // Results of an older text stay on show while a new search runs, and are not added then.
-    if (off !== null || busy) return;
+    if (off !== null || stale) return;
     const refusal = await link.send({ do: "add", tracks: [hit.track], place });
     if (refusal !== null) onrefused(refusal);
     else added = [...added, idOf(hit)];
@@ -150,7 +159,7 @@
     <!-- Always there, so a change of its words is announced. -->
     <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
     {#if notice === null && hits !== null && hits.length > 0}
-      <ul class="add__list" class:add__list--stale={busy}>
+      <ul class="add__list" class:add__list--stale={stale}>
         {#each hits as hit (idOf(hit))}
           {@const done = added.includes(idOf(hit))}
           <li class="hit corner">
@@ -166,7 +175,7 @@
               <button
                 class="button button--quiet corner hit__word"
                 type="button"
-                aria-disabled={off !== null || busy}
+                aria-disabled={off !== null || stale}
                 title={off ?? undefined}
                 onclick={() => void add(hit, { at: "next" })}
               >
@@ -175,7 +184,7 @@
               <button
                 class="button button--line corner hit__word"
                 type="button"
-                aria-disabled={off !== null || busy}
+                aria-disabled={off !== null || stale}
                 title={off ?? undefined}
                 onclick={() => void add(hit, { at: "end" })}
               >

@@ -10,7 +10,7 @@ export const help = {
   copyEmail: "Copy address",
   emailCopied: "Address copied.",
   sendLogs: "Send logs",
-  sendLogsLine: "Tell us what went wrong and send Orca's log with it. You see what goes before it goes.",
+  sendLogsLine: "Tell us what went wrong and send Orca's log with it. Review the log before sending.",
   showIntro: "Show the intro again",
   privacyTitle: "Privacy",
   privacyLine: "Orca keeps almost everything on this computer. The policy says exactly what leaves it and when.",
