@@ -80,7 +80,7 @@
           <span class="invite__line">{words.services[asking.provider]}</span>
         {:else}
           <Avatar size={56} />
-          <span class="invite__line invite__line--alone">{words.waiting}</span>
+          <span class="invite__line invite__line--alone">{words.emptySeat}</span>
         {/if}
       </div>
     </div>

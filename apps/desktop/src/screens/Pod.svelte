@@ -5,12 +5,13 @@
      with its cover, the queue beside it, and playback along the lower edge. The compact
      player is the same Pod in a small window, for as long as the listener wants it so. -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
   import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
+  import { queueOff } from "../lib/standing";
   import AddTracks from "../pod/AddTracks.svelte";
   import Compact from "../pod/Compact.svelte";
   import Controls from "../pod/Controls.svelte";
@@ -95,6 +96,12 @@
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   }
 
+  async function closeAdd(): Promise<void> {
+    panel = "queue";
+    await tick();
+    document.getElementById("queue-add")?.focus();
+  }
+
   function refused(refusal: Refusal): void {
     say(words.refusal(refusal));
   }
@@ -145,9 +152,7 @@
   <Standby {view} onhome={onleave} />
 {:else if hosting && face === "invite"}
   <Invite {view} {link} {onleave} onrefused={refused} />
-  {#if notice !== null}
-    <p class="note pod__said" role="status">{notice}</p>
-  {/if}
+  <p class="note pod__said" class:pod__said--empty={notice === null} role="status">{notice ?? ""}</p>
 {:else}
   <div class="pod">
     <People
@@ -165,7 +170,14 @@
         {#if beside}
           <div class="pod__beside">
             {#if panel === "add"}
-              <AddTracks {reach} {art} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+              <AddTracks
+                {reach}
+                {art}
+                {link}
+                off={queueOff(view)}
+                onclose={closeAdd}
+                onrefused={refused}
+              />
             {:else if panel === "sync"}
               <SyncPanel
                 {view}
@@ -175,9 +187,11 @@
                 onclose={() => (panel = "queue")}
                 onrefused={refused}
               />
-            {:else}
-              <Queue {view} {art} {link} onadd={() => (panel = "add")} onrefused={refused} />
             {/if}
+            <!-- Kept while another panel stands in its place, so its scroll and focus survive. -->
+            <div class="pod__queue" hidden={panel !== "queue"}>
+              <Queue {view} {art} {link} onadd={() => (panel = "add")} onrefused={refused} />
+            </div>
           </div>
         {/if}
       </div>
@@ -238,6 +252,15 @@
     border-left: 1px solid var(--rule-soft);
   }
 
+  .pod__queue {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .pod__queue[hidden] {
+    display: none;
+  }
+
   .pod__said {
     position: absolute;
     inset: auto 0 var(--s12);
@@ -245,5 +268,15 @@
     text-align: center;
     user-select: text;
     -webkit-user-select: text;
+  }
+  /* Kept in the page while empty, so a screen reader announces the words when they come. */
+  .pod__said--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

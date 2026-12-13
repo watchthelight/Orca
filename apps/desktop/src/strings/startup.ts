@@ -9,7 +9,7 @@ export interface StageWords {
 }
 
 const stages: Record<string, StageWords> = {
-  shell: { done: "Shell started", waitingFor: "the application shell to start" },
+  shell: { done: "Window started", waitingFor: "Orca's window to start" },
   request: { done: "Interface requested", waitingFor: "the main window to begin loading" },
   page: { done: "Interface loaded", waitingFor: "the interface to load" },
   interface: { done: "Interface ready", waitingFor: "the interface to draw itself" },

@@ -80,7 +80,7 @@ const loadFailures: Record<LoadFailure, string> = {
   timeout: "The player did not answer in time. If Resync does not help, restart the player.",
   mismatch: "The player loaded a different track.",
   independent: "Playing independently",
-  other: "The player does not hold the track.",
+  other: "The player does not have this track.",
 };
 
 const paths: Record<PathKind, string> = {
@@ -151,7 +151,7 @@ export const pod = {
   notCopied: (reason: string): string => `Not copied (${reason}).`,
   newCode: "New code",
   newLink: "New link",
-  waiting: "Waiting",
+  emptySeat: "Your friend",
   waitingForFriend: "Waiting for your friend",
   podIsFull: "Pod is full",
   wantsToJoin: (name: string): string => `${name} wants to join`,
@@ -159,7 +159,7 @@ export const pod = {
   admit: "Let in",
   decline: "Decline",
   askFirst: "Ask before letting anyone in",
-  askFirstTip: "On: a friend who opens the link waits until you let them in. A code always asks.",
+  askFirstTip: "On: you decide before a friend with the link comes in. Joining with the code always asks you.",
   inviteNotices,
 
   // In the Pod.
@@ -175,6 +175,8 @@ export const pod = {
   mayQueue: "Can change the queue",
   mayPlay: "Can control playback",
   removeGuest: "Remove from Pod",
+  /** The same menu item once chosen: choosing it again removes the friend. */
+  removeGuestSure: (name: string): string => `Yes, remove ${name}`,
   simulated: "Simulated player. No sound is played.",
 
   // Playback.
@@ -187,6 +189,7 @@ export const pod = {
   repeats,
   volume: "Volume",
   position: "Position",
+  volumeValue: (percent: number): string => `${Math.round(percent)} percent`,
   noVolume: "The player's volume cannot be read.",
   playbackLocked: "The host has locked playback.",
   nothingPlaying: "Nothing is playing",
@@ -207,8 +210,9 @@ export const pod = {
   queueLocked: "The host has locked the queue.",
   showQueue: "Show queue",
   hideQueue: "Hide queue",
+  /** What comes after the track that plays. */
   summary: (tracks: number, minutes: number): string =>
-    `${tracks} ${tracks === 1 ? "track" : "tracks"} \u00b7 ${minutes} min`,
+    `Up next: ${tracks} ${tracks === 1 ? "track" : "tracks"}, ${minutes} min`,
   addedBy: (name: string): string => `Added by ${name}`,
   reorderHint: "Drag to reorder",
   moved: (title: string, place: number): string => `${title} moved to position ${place}`,
@@ -230,7 +234,7 @@ export const pod = {
   unavailableOn: (service: string): string => `Track unavailable on ${service}`,
   unavailableFor: (name: string): string => `Track unavailable for ${name}`,
   linkNeedsCatalog:
-    "Orca cannot read that link yet. Restart your music player on the home screen, or sign in to your music service in Settings.",
+    "Orca cannot read that link now. Before the next Pod, restart your music player from the home screen, or sign in to your music service in Settings.",
   looking: "Looking up\u2026",
   otherRecording: (title: string): string => `Another recording was found: ${title}`,
   useIt: "Use it",
@@ -238,7 +242,8 @@ export const pod = {
   useLink: "Use link",
   pasteLink: "Paste link",
   byHand: "Chosen by hand",
-  preview: "The player holds an excerpt of this track only.",
+  preview: (service: string): string =>
+    `Only a preview of this track plays in ${service}. Sign in to ${service} for the whole track.`,
   loadFailures,
 
   // Sync.
@@ -360,7 +365,7 @@ export const pod = {
       case "name":
         return "The name must have 1 to 40 characters.";
       case "player":
-        return `${player} could not be watched (${failure.detail}).`;
+        return `Orca cannot see ${player}. Open ${player} and try again (${failure.detail}).`;
       case "network":
         return `No connection could be opened (${failure.detail}).`;
     }
@@ -404,7 +409,7 @@ export const pod = {
       case "no_pod":
         return "The Pod has ended.";
       case "no_catalog":
-        return "Orca has no catalog to search. Sign in to your music service in Settings.";
+        return "Orca cannot search now. Before the next Pod, restart your music player from the home screen, or sign in to your music service in Settings.";
       case "not_a_link":
         return "That is not a Spotify or TIDAL track link.";
       case "no_such_track":
@@ -420,5 +425,6 @@ export const pod = {
   },
 
   /** For a failure the shell sent in a shape this build does not know. */
-  unknownFailure: (detail: string): string => `Something went wrong (${detail}).`,
+  unknownFailure: (detail: string): string =>
+    `Orca got an answer it does not understand (${detail}). Try again, or restart Orca.`,
 } as const;

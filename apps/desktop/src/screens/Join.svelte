@@ -58,9 +58,9 @@
       bind:this={field}
       bind:value={text}
     />
-    {#if notice !== null}
-      <p id="join-notice" class="note join__notice" role="status">{notice}</p>
-    {/if}
+    <p id="join-notice" class="note join__notice" class:join__notice--empty={notice === null} role="status">
+      {notice ?? ""}
+    </p>
     <button
       class="button button--solid corner middle__action"
       type="submit"
@@ -76,5 +76,15 @@
     color: var(--fg);
     user-select: text;
     -webkit-user-select: text;
+  }
+  /* Kept in the page while empty, so a screen reader announces the words when they come. */
+  .join__notice--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

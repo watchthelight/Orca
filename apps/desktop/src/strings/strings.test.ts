@@ -7,6 +7,8 @@ import ids from "../../fixtures/startup-ids.json";
 import indexPage from "../../index.html?raw";
 import splashPage from "../../splash.html?raw";
 import { brand } from "./brand";
+import { players } from "./players";
+import { pod } from "./pod";
 import { failureWords, knownFailures, knownStages, stageWords, startup } from "./startup";
 
 /** The text inside the first element whose opening tag contains `marker`. */
@@ -68,5 +70,28 @@ describe("the text written into the pages", () => {
     expect(textOf(splashPage, 'id="label"')).toBe(startup.loading);
     expect(attributeOf(splashPage, 'id="bar"', "aria-valuetext")).toBe(startup.starting);
     expect(textOf(splashPage, 'id="quit"')).toBe(startup.close);
+  });
+});
+
+describe("the Pod's words", () => {
+  it("says what the queue total counts", () => {
+    expect(pod.summary(1, 4)).toBe("Up next: 1 track, 4 min");
+    expect(pod.summary(3, 12)).toBe("Up next: 3 tracks, 12 min");
+  });
+
+  it("says waiting once on the invitation, at the bottom", () => {
+    expect(pod.emptySeat.toLowerCase()).not.toContain("wait");
+    expect(pod.waitingForFriend.toLowerCase()).toContain("waiting");
+  });
+
+  it("speaks of the listener's track, not of what a player holds", () => {
+    const lines = [pod.preview("Spotify"), pod.loadFailures.other, players.presence.running];
+    for (const line of lines) {
+      expect(line).not.toMatch(/excerpt|\bholds?\b|media session/i);
+    }
+  });
+
+  it("reads the volume as words a screen reader says well", () => {
+    expect(pod.volumeValue(49.6)).toBe("50 percent");
   });
 });

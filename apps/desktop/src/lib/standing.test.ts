@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { players } from "../strings/players";
 import { pod as words } from "../strings/pod";
 import type { PodView, Telemetry } from "./pod";
-import { standing } from "./standing";
+import { heldTogether, jumpOff, queueOff, standing, stripOf, troubleOf } from "./standing";
 
 // Views and readings a real engine made (fixtures/pod/).
 const files = import.meta.glob("../../fixtures/pod/*.json", { eager: true, import: "default" });
@@ -41,5 +41,62 @@ describe("the compact player's line", () => {
     silent.player.state = "absent";
     const service = words.services[silent.player.provider];
     expect(standing(silent, locked)).toEqual({ text: words.playerAbsent(service), settled: false });
+  });
+});
+
+describe("what may be done from here", () => {
+  it("lets the host change the queue and play a row while the Pod is open", () => {
+    expect(queueOff(view("playing"))).toBeNull();
+    expect(jumpOff(view("playing"))).toBeNull();
+  });
+
+  it("says why not while the connection is away", () => {
+    expect(queueOff(view("away-guest"))).toBe(words.reconnecting);
+    expect(jumpOff(view("away-guest"))).toBe(words.reconnecting);
+  });
+
+  it("keeps the queue and playback apart for a guest", () => {
+    const guest = view("playing-guest");
+    guest.permissions = { queue: true, playback: false };
+    expect(queueOff(guest)).toBeNull();
+    expect(jumpOff(guest)).toBe(words.playbackLocked);
+    guest.permissions = { queue: false, playback: true };
+    expect(queueOff(guest)).toBe(words.queueLocked);
+    expect(jumpOff(guest)).toBeNull();
+  });
+});
+
+describe("in sync", () => {
+  it("counts the friend's side too", () => {
+    const reading = structuredClone(locked);
+    expect(heldTogether(view("playing"), reading)).toBe("held");
+    if (reading.theirs === null) throw new Error("the host reading has the guest's side");
+    reading.theirs.lock = "acquiring";
+    expect(heldTogether(view("playing"), reading)).toBe("settling");
+    expect(standing(view("playing"), reading).text).toBe(words.syncing);
+    expect(stripOf(view("playing"), reading)?.settled).toBe(false);
+  });
+
+  it("says nothing about sync once the friend has gone or the clock is old", () => {
+    const alone = view("playing");
+    const other = alone.role === "host" ? alone.guest : alone.host;
+    if (other === null) throw new Error("the playing view has two people");
+    other.presence = "reconnecting";
+    expect(heldTogether(alone, locked)).toBeNull();
+    const old = file<Telemetry>("telemetry-guest");
+    if (old.clock === null) throw new Error("the guest reading has a clock");
+    old.clock.stale = true;
+    expect(heldTogether(view("playing-guest"), old)).toBeNull();
+    expect(stripOf(view("playing-guest"), old)?.stale).toBe(true);
+  });
+});
+
+describe("the preview line", () => {
+  it("names the music service and what to do", () => {
+    const preview = view("playing");
+    preview.player.preview = true;
+    const service = words.services[preview.player.provider];
+    expect(troubleOf(preview)).toBe(words.preview(service));
+    expect(words.preview(service)).toContain(`Sign in to ${service}`);
   });
 });

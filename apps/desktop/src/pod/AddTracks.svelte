@@ -14,12 +14,15 @@
     reach,
     art,
     link,
+    off,
     onclose,
     onrefused,
   }: {
     reach: Reach | null;
     art: ArtSource;
     link: PodLink;
+    /** Why nothing can be added from here right now, or null. */
+    off: string | null;
     onclose: () => void;
     onrefused: (refusal: Refusal) => void;
   } = $props();
@@ -93,7 +96,14 @@
     return () => clearTimeout(timer);
   });
 
+  /** What the one status line says: a failure, the search under way, or no tracks. */
+  const status = $derived(
+    notice ?? (busy ? words.searching : hits !== null && hits.length === 0 ? words.noResults : ""),
+  );
+
   async function add(hit: Hit, place: Place): Promise<void> {
+    // Results of an older text stay on show while a new search runs, and are not added then.
+    if (off !== null || busy) return;
     const refusal = await link.send({ do: "add", tracks: [hit.track], place });
     if (refusal !== null) onrefused(refusal);
     else added = [...added, idOf(hit)];
@@ -137,14 +147,10 @@
   {/if}
 
   <div class="add__results" aria-busy={busy}>
-    {#if notice !== null}
-      <p class="note add__state" role="status">{notice}</p>
-    {:else if hits === null}
-      {#if busy}<p class="note add__state" role="status">{words.searching}</p>{/if}
-    {:else if hits.length === 0}
-      <p class="note add__state" role="status">{words.noResults}</p>
-    {:else}
-      <ul>
+    <!-- Always there, so a change of its words is announced. -->
+    <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
+    {#if notice === null && hits !== null && hits.length > 0}
+      <ul class:add__list--stale={busy}>
         {#each hits as hit (idOf(hit))}
           {@const done = added.includes(idOf(hit))}
           <li class="hit corner">
@@ -160,6 +166,8 @@
               <button
                 class="button button--quiet corner hit__word"
                 type="button"
+                aria-disabled={off !== null || busy}
+                title={off ?? undefined}
                 onclick={() => void add(hit, { at: "next" })}
               >
                 {words.playNext}
@@ -167,6 +175,8 @@
               <button
                 class="button button--line corner hit__word"
                 type="button"
+                aria-disabled={off !== null || busy}
+                title={off ?? undefined}
                 onclick={() => void add(hit, { at: "end" })}
               >
                 {words.add}
@@ -235,6 +245,21 @@
     padding: var(--s2);
     user-select: text;
     -webkit-user-select: text;
+  }
+
+  /* Kept in place for the screen reader, out of the way for the eye. */
+  .add__state--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    padding: 0;
+  }
+
+  .add__list--stale {
+    opacity: 0.55;
+    transition: opacity var(--t-move) var(--ease);
   }
 
   .hit {

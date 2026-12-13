@@ -31,6 +31,8 @@
   let menu = $state<HTMLElement | null>(null);
   let menuOpen = $state(false);
   let asking = $state(false);
+  /** Remove from Pod was chosen once; the item now asks to be chosen again. */
+  let removing = $state(false);
 
   const hosting = $derived(view.role === "host");
   const other = $derived(friend(view));
@@ -111,6 +113,7 @@
             ontoggle={(event) => {
               menuOpen = event.newState === "open";
               if (menuOpen) menu?.querySelector("button")?.focus();
+              else removing = false;
             }}
             onkeydown={menuKeys}
           >
@@ -144,12 +147,18 @@
               type="button"
               role="menuitem"
               onclick={() => {
+                // Taking somebody out of the Pod is asked about once, as clearing the queue is.
+                if (!removing) {
+                  removing = true;
+                  return;
+                }
+                removing = false;
                 menu?.hidePopover();
                 void ask({ do: "remove_guest" });
               }}
             >
               <span class="people__check"></span>
-              {words.removeGuest}
+              {removing ? words.removeGuestSure(view.guest.name) : words.removeGuest}
             </button>
           </div>
         </li>
@@ -169,9 +178,9 @@
   </ul>
 
   <div class="people__end">
-    {#if notice !== null}
-      <p class="note people__notice" role="status">{notice}</p>
-    {/if}
+    <p class="note people__notice" class:people__notice--empty={notice === null} role="status">
+      {notice ?? ""}
+    </p>
     {#if view.player.provider === "simulated"}
       <p class="note" title={words.simulated}>{words.services.simulated}</p>
     {/if}
@@ -337,5 +346,15 @@
     .person--menu {
       transition: none;
     }
+  }
+  /* Kept in the page while empty, so a screen reader announces the words when they come. */
+  .people__notice--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

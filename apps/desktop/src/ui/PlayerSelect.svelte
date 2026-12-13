@@ -132,9 +132,9 @@
     </button>
     <p class="player__notice player__notice--why">{words.restartWhy(words.names[selected])}</p>
   {/if}
-  {#if notice !== null}
-    <p class="player__notice" role="status">{notice}</p>
-  {/if}
+  <p class="player__notice" class:player__notice--empty={notice === null} role="status">
+    {notice ?? ""}
+  </p>
 </div>
 
 <style>
@@ -248,5 +248,15 @@
     .player__pick {
       transition: none;
     }
+  }
+  /* Kept in the page while empty, so a screen reader announces the words when they come. */
+  .player__notice--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

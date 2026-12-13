@@ -63,9 +63,9 @@
         {words.join}
       </button>
     </div>
-    {#if failure !== null}
-      <p id="home-failure" class="home__failure" role="status">{failure}</p>
-    {/if}
+    <p id="home-failure" class="home__failure" class:home__failure--empty={failure === null} role="status">
+      {failure ?? ""}
+    </p>
   </div>
 
   <footer class="home__foot">
@@ -139,5 +139,15 @@
     font: var(--text-meta);
     font-variant-numeric: tabular-nums;
     color: var(--fg-soft);
+  }
+  /* Kept in the page while empty, so a screen reader announces the words when they come. */
+  .home__failure--empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

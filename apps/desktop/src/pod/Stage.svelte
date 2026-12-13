@@ -59,13 +59,13 @@
         </p>
       {/if}
     {:else}
-      <h1 class="stage__title">
+      <h1 class="stage__title" title={item.track.title}>
         {item.track.title}
         {#if item.track.version !== null}
           <span class="stage__version">{item.track.version}</span>
         {/if}
       </h1>
-      <p class="stage__by">{item.track.artists.join(", ")}</p>
+      <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
       {#if trouble !== null}
         <p class="stage__trouble" role="status">
           <span>{trouble}</span>
@@ -105,7 +105,8 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: minmax(0, 1fr) 98px;
+    /* The names keep their room and grow when a trouble line wraps, at the cover's expense. */
+    grid-template-rows: minmax(0, 1fr) minmax(98px, auto);
     gap: var(--s5);
   }
 
@@ -177,13 +178,17 @@
 
   .stage__trouble {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    row-gap: var(--s1);
     gap: var(--s3);
     margin-top: var(--s1);
     font: var(--text-body);
   }
 
   .stage__fix {
+    flex: none;
+    white-space: nowrap;
     height: 28px;
     padding: 0 var(--s3);
     font: var(--text-meta);

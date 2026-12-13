@@ -2,6 +2,8 @@
 <!-- A small cover in a row. Where there is no picture there is a quiet tile, never a made-up
      one. The picture is asked for once per address and shown when it has arrived. -->
 <script lang="ts">
+  import { untrack } from "svelte";
+
   let {
     load,
     key,
@@ -16,12 +18,14 @@
 
   let src = $state<string | null>(null);
 
+  // Only a new key asks again. The loader is a new function at every update of the list, and
+  // following it made each row fetch its picture again about once a second.
   $effect(() => {
     const wanted = key;
     src = null;
     let stale = false;
-    void load().then((url) => {
-      if (!stale && wanted === key) src = url;
+    void untrack(() => load()).then((url) => {
+      if (!stale && wanted === untrack(() => key)) src = url;
     });
     return () => {
       stale = true;

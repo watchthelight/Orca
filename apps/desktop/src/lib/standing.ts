@@ -4,7 +4,7 @@
 // same rules here, so they cannot come to say different things about one Pod.
 import { players } from "../strings/players";
 import { pod as words } from "../strings/pod";
-import { friend, mayPlay, type PodView, type Telemetry } from "./pod";
+import { friend, type LockState, mayPlay, mayQueue, type PodView, type Telemetry } from "./pod";
 
 /** Why playback cannot be steered from here right now, or null when it can. */
 export function steerOff(view: PodView): string | null {
@@ -12,6 +12,75 @@ export function steerOff(view: PodView): string | null {
   if (view.stage === "away") return words.reconnecting;
   if (!mayPlay(view)) return words.playbackLocked;
   return null;
+}
+
+/** Why the queue cannot be changed from here right now, or null when it can. */
+export function queueOff(view: PodView): string | null {
+  if (view.stage === "away") return words.reconnecting;
+  if (view.stage !== "open") return words.connecting;
+  if (!mayQueue(view)) return words.queueLocked;
+  return null;
+}
+
+/** Why a queue row cannot be played now from here: that is steering playback. */
+export function jumpOff(view: PodView): string | null {
+  if (view.stage === "away") return words.reconnecting;
+  if (view.stage !== "open") return words.connecting;
+  if (!mayPlay(view)) return words.playbackLocked;
+  return null;
+}
+
+const HELD: ReadonlySet<LockState> = new Set(["locked", "cooldown"]);
+const SETTLING: ReadonlySet<LockState> = new Set([
+  "acquiring",
+  "correcting",
+  "stabilizing",
+  "holding",
+]);
+
+/**
+ * Whether the two players are held together: "held" when this side is locked and the friend's
+ * side is too (as far as it has said), "settling" while either is being brought in, and null when
+ * there is nothing to say: no friend here, the connection away, or a clock reading too old.
+ */
+export function heldTogether(view: PodView, telemetry: Telemetry | null): "held" | "settling" | null {
+  if (telemetry === null || view.stage !== "open") return null;
+  const other = friend(view);
+  if (other === null || other.presence !== "here") return null;
+  if (telemetry.clock?.stale === true) return null;
+  const mine = telemetry.mine.lock;
+  const theirs = telemetry.theirs?.lock ?? null;
+  if (HELD.has(mine) && (theirs === null || HELD.has(theirs))) return "held";
+  if (SETTLING.has(mine) || (theirs !== null && SETTLING.has(theirs))) return "settling";
+  return null;
+}
+
+export interface Strip {
+  /** The measurements, as the strip shows them. */
+  text: string;
+  /** The state in words, for a screen reader: in sync, syncing, or nothing. */
+  lock: string;
+  settled: boolean;
+  stale: boolean;
+}
+
+/** The line of measurements under the controls. A part is shown when the engine has a number. */
+export function stripOf(view: PodView, telemetry: Telemetry | null): Strip | null {
+  if (telemetry === null) return null;
+  const parts: string[] = [];
+  if (telemetry.path !== null) parts.push(words.strip.path[telemetry.path.kind]);
+  const rtt = telemetry.path?.rtt_us ?? telemetry.clock?.rtt_us ?? null;
+  if (rtt !== null) parts.push(words.strip.rtt(rtt / 1000));
+  if (telemetry.clock !== null) parts.push(words.strip.offset(telemetry.clock.offset_us / 1000));
+  if (telemetry.mine.error_ms !== null) parts.push(words.strip.drift(telemetry.mine.error_ms));
+  if (parts.length === 0) return null;
+  const held = heldTogether(view, telemetry);
+  return {
+    text: parts.join(" \u00b7 "),
+    lock: held === "held" ? words.inSync : held === "settling" ? words.syncing : "",
+    settled: held === "held",
+    stale: telemetry.clock?.stale === true,
+  };
 }
 
 /** The one thing that is wrong with playback on this side, or null. */
@@ -27,7 +96,7 @@ export function troubleOf(view: PodView): string | null {
   }
   if (failure === "unavailable") return words.unavailableOn(service);
   if (failure !== null) return words.loadFailures[failure];
-  if (view.player.preview) return words.preview;
+  if (view.player.preview) return words.preview(service);
   return null;
 }
 
@@ -86,14 +155,10 @@ export function standing(view: PodView, telemetry: Telemetry | null): Standing {
   if (other?.presence === "reconnecting") return say(words.reconnecting);
   if (other?.presence === "gone") return say(words.disconnected);
   if (other === null && hosting) return say(words.waitingForFriend);
-  switch (telemetry?.mine.lock) {
-    case "locked":
-    case "cooldown":
+  switch (heldTogether(view, telemetry)) {
+    case "held":
       return say(words.inSync, true);
-    case "acquiring":
-    case "correcting":
-    case "stabilizing":
-    case "holding":
+    case "settling":
       return say(words.syncing);
     default:
       return say(players.presence.connected);

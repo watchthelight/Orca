@@ -8,7 +8,6 @@
   import {
     clock,
     friend,
-    mayQueue,
     mine,
     minutes,
     theirs,
@@ -18,7 +17,9 @@
     type Refusal,
     type RepeatMode,
   } from "../lib/pod";
+  import { neighbourOf } from "../lib/queue";
   import { findFailure, type PodLink } from "../lib/session.svelte";
+  import { jumpOff, queueOff } from "../lib/standing";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
   import Cover from "../ui/Cover.svelte";
@@ -49,7 +50,9 @@
   let attaching = $state<{ id: string; text: string; notice: string | null } | null>(null);
   let said = $state("");
 
-  const allowed = $derived(mayQueue(view) && view.stage === "open");
+  /** Why the queue cannot be changed from here, or null. */
+  const queueReason = $derived(queueOff(view));
+  const allowed = $derived(queueReason === null);
   const current = $derived(view.queue.current);
   const upcoming = $derived.by(() => {
     const rows = view.queue.upcoming;
@@ -164,6 +167,17 @@
     list?.querySelector<HTMLElement>(`[data-id="${id}"] .row__main`)?.focus();
   }
 
+  /** Removes a row and hands the focus to its neighbour, so the keyboard keeps its place. */
+  async function removeRow(item: Item, index: number): Promise<void> {
+    const next = neighbourOf(
+      upcoming.map((row) => row.id),
+      index,
+    );
+    if (!(await ask({ do: "remove", item: item.id }))) return;
+    if (next !== null) await refocus(next);
+    else document.getElementById("queue-add")?.focus();
+  }
+
   function keyed(event: KeyboardEvent, item: Item, index: number): void {
     if (event.key === "Escape" && drag !== null) {
       drag = null;
@@ -189,17 +203,18 @@
       void moveTo(item, to).then(() => refocus(item.id));
     } else if (event.key === "Delete") {
       event.preventDefault();
-      void ask({ do: "remove", item: item.id });
+      void removeRow(item, index);
     }
   }
 
   function jump(item: Item): void {
-    if (current?.id === item.id) return;
+    if (current?.id === item.id || jumpOff(view) !== null) return;
     void ask({ do: "jump", item: item.id });
   }
 
   async function clear(): Promise<void> {
     clearing = false;
+    if (!allowed) return;
     await ask({ do: "clear" });
   }
 
@@ -239,6 +254,7 @@
       type="button"
       aria-current={isCurrent ? "true" : undefined}
       aria-describedby="queue-keys"
+      title={isCurrent ? undefined : (jumpOff(view) ?? undefined)}
       onclick={(event) => {
         if (event.detail === 0) jump(item);
       }}
@@ -276,7 +292,7 @@
             type="button"
             aria-label={words.moveToTop}
             title={words.moveToTop}
-            onclick={() => void moveTo(item, 0)}
+            onclick={() => void moveTo(item, 0).then(() => refocus(item.id))}
           >
             <Icon name="top" size={18} />
           </button>
@@ -286,7 +302,7 @@
           type="button"
           aria-label={words.remove}
           title={words.remove}
-          onclick={() => void ask({ do: "remove", item: item.id })}
+          onclick={() => void removeRow(item, index)}
         >
           <Icon name="x" size={18} />
         </button>
@@ -362,11 +378,12 @@
   <header class="queue__head">
     <h2 id="queue-title" class="queue__title">{words.queue}</h2>
     <button
+      id="queue-add"
       class="icon-button corner"
       type="button"
       aria-label={words.addTracks}
       aria-disabled={!allowed}
-      title={allowed ? words.addTracks : words.queueLocked}
+      title={queueReason ?? words.addTracks}
       onclick={() => {
         if (allowed) onadd();
       }}
@@ -399,7 +416,7 @@
   {/if}
 
   <footer class="queue__foot">
-    {#if clearing}
+    {#if clearing && allowed}
       <span class="queue__sum">{words.clearQuestion}</span>
       <span class="queue__tools">
         <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
@@ -453,6 +470,8 @@
             <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
           </button>
         </span>
+      {:else}
+        <span class="note queue__locked">{queueReason}</span>
       {/if}
     {/if}
   </footer>
@@ -677,6 +696,12 @@
     font: var(--text-meta);
     font-variant-numeric: tabular-nums;
     color: var(--fg-soft);
+  }
+
+  .queue__locked {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+    text-align: right;
   }
 
   .queue__tools {

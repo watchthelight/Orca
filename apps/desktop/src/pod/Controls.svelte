@@ -7,13 +7,12 @@
   import {
     clock,
     positionAfter,
-    type LockState,
     type PodView,
     type Refusal,
     type Telemetry,
   } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
-  import { steerOff } from "../lib/standing";
+  import { steerOff, stripOf } from "../lib/standing";
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
   import Slider from "../ui/Slider.svelte";
@@ -125,34 +124,7 @@
     clearTimeout(levelTimer);
   });
 
-  // The line of measurements. A part is shown when the engine has a number for it.
-  const lockWords: Record<LockState, string> = {
-    locked: words.inSync,
-    acquiring: words.syncing,
-    correcting: words.syncing,
-    cooldown: words.inSync,
-    stabilizing: words.syncing,
-    holding: words.syncing,
-    idle: "",
-    other: "",
-  };
-  const strip = $derived.by(() => {
-    if (telemetry === null) return null;
-    const parts: string[] = [];
-    if (telemetry.path !== null) parts.push(words.strip.path[telemetry.path.kind]);
-    const rtt = telemetry.path?.rtt_us ?? telemetry.clock?.rtt_us ?? null;
-    if (rtt !== null) parts.push(words.strip.rtt(rtt / 1000));
-    if (telemetry.clock !== null) parts.push(words.strip.offset(telemetry.clock.offset_us / 1000));
-    if (telemetry.mine.error_ms !== null) parts.push(words.strip.drift(telemetry.mine.error_ms));
-    if (parts.length === 0) return null;
-    const lock = telemetry.mine.lock;
-    return {
-      text: parts.join(" \u00b7 "),
-      lock: lockWords[lock],
-      settled: lock === "locked" || lock === "cooldown",
-      stale: telemetry.clock?.stale === true,
-    };
-  });
+  const strip = $derived(stripOf(view, telemetry));
 </script>
 
 <div class="controls">
@@ -231,7 +203,7 @@
           max={1}
           step={0.01}
           label={words.volume}
-          valuetext={`${Math.round((level ?? reported ?? 0) * 100)} %`}
+          valuetext={words.volumeValue((level ?? reported ?? 0) * 100)}
           off={reported === null ? words.noVolume : null}
           quiet
           oninput={(value) => volume(value, false)}

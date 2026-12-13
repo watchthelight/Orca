@@ -5,6 +5,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { prepare, type ArtSource } from "../lib/art";
+  import { underFor } from "../lib/artwork";
   import type { PodView } from "../lib/pod";
 
   let { view, art }: { view: PodView; art: ArtSource } = $props();
@@ -33,6 +34,7 @@
       return;
     }
     let stale = false;
+    let gone: ReturnType<typeof setTimeout> | undefined;
     const linger = setTimeout(() => {
       if (!stale && untrack(() => picture)?.key !== key) picture = null;
     }, LINGER_MS);
@@ -47,10 +49,13 @@
       }
       under = untrack(() => picture);
       picture = { key, url };
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      gone = setTimeout(() => (under = null), underFor(reduced));
     });
     return () => {
       stale = true;
       clearTimeout(linger);
+      clearTimeout(gone);
     };
   });
 </script>

@@ -6,7 +6,7 @@ const names: Record<Player, string> = { spotify: "Spotify", tidal: "TIDAL" };
 
 const presence: Record<Presence, string> = {
   connected: "Connected",
-  running: "No media session",
+  running: "Not visible to Orca",
   not_running: "Not running",
 };
 
@@ -21,9 +21,9 @@ export const players = {
     `${name} was not started by Orca, so tracks load through a link. Restart ${name} to load them directly. This stops what it is playing.`,
   notRestarted: (name: string, reason: string): string =>
     `${name} could not be restarted (${reason}).`,
-  /** Tooltip for "No media session". */
+  /** Tooltip for "Not visible to Orca". */
   noSession: (name: string): string =>
-    `${name} is running, but Windows lists no media session for it.`,
+    `${name} is running, but Windows does not show it as a music player yet. Play something in ${name} once, then try again.`,
   unreadable: (reason: string): string => `The players could not be checked (${reason}).`,
   notOpened: (name: string, reason: string): string => `${name} could not be opened (${reason}).`,
 } as const;
