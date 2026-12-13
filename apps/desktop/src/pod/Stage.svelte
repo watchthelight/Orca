@@ -151,12 +151,18 @@
   }
 
   /* The strongest text on the screen while something plays. */
+  /* The artist and the heart start where the title does. */
   .stage__byline {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: start;
     gap: var(--s2);
     min-width: 0;
+  }
+
+  .stage__byline .stage__by {
+    min-width: 0;
+    margin: 0;
   }
 
   .stage__title {
