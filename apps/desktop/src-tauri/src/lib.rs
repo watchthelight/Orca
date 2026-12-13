@@ -822,7 +822,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(opened)
         .manage(Seen::default())
         .manage(CloseAsked::default())
-        .manage(Accounts::open(pod::dev_sim()))
+        .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
         .manage(update::Updates::default())
         .plugin(own_pages())

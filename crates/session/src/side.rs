@@ -433,6 +433,11 @@ impl HostSide {
         self.local.follower.set_start_delay_guess(ms);
     }
 
+    /// The same for the first start of a track that the player has only just loaded.
+    pub fn set_first_start_delay_guess(&mut self, ms: i32) {
+        self.local.follower.set_first_start_delay_guess(ms);
+    }
+
     /// How long the host's player is expected to take to act on a seek while it plays, in
     /// milliseconds, for as long as this side has not judged a seek itself.
     pub fn set_seek_lead_guess(&mut self, ms: i32) {
@@ -710,6 +715,11 @@ impl GuestSide {
     /// runs, in milliseconds, for as long as this side has not measured a start itself.
     pub fn set_start_delay_guess(&mut self, ms: i32) {
         self.local.follower.set_start_delay_guess(ms);
+    }
+
+    /// The same for the first start of a track that the player has only just loaded.
+    pub fn set_first_start_delay_guess(&mut self, ms: i32) {
+        self.local.follower.set_first_start_delay_guess(ms);
     }
 
     /// How long the guest's player is expected to take to act on a seek while it plays, in
