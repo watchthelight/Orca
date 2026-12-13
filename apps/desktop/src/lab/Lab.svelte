@@ -88,6 +88,17 @@
     if (wishes.get("picture") !== null && pod !== null) {
       pod.view = { ...pod.view, pictures: [{ of: 0, webp_base64: madeBy.slice(madeBy.indexOf(",") + 1) }] };
     }
+    // Made-up people on real services, for pictures of Orca shown outside the project:
+    // `sample=1` in the address. Nobody real, and no account, is in them.
+    if (wishes.get("sample") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = {
+        ...view,
+        host: view.host === null ? null : { ...view.host, name: "Robin", provider: "spotify" },
+        guest: view.guest === null ? null : { ...view.guest, name: "Kai", provider: "tidal" },
+        player: { ...view.player, provider: "spotify" },
+      };
+    }
     if (name === "home-tidal") selected = "tidal";
     if (name === "home-closed") {
       statuses = [
