@@ -754,6 +754,64 @@ fn keep_level(program: &'static str, wake: Arc<Wake>) {
     });
 }
 
+/// How long after a TIDAL load the level it settled on is watched, at most.
+const SETTLED_WATCH: Duration = Duration::from_secs(10);
+/// How long after the track began to play the watch goes on.
+const SETTLED_AFTER_PLAY: Duration = Duration::from_secs(3);
+/// A rise above the settled level that counts as a jump, not a rounding difference.
+const SETTLED_RISE: f32 = 0.02;
+
+/// The owner heard TIDAL start a track loud and then drop to his level (2026-12-13), with the
+/// volume going through TIDAL's own slider, where `keep_level` does nothing. TIDAL writes the
+/// mixer level of its own slider while it takes a track, and the load holds the mute through
+/// that. What it does later was not seen in a muted test. So the level TIDAL settled on during
+/// the load is kept: until shortly after the track began to play, a mixer level above it, or
+/// a new session that starts above it, is put back down. A change of TIDAL's own slider in the
+/// meantime ends the watch, so a move by the person is never undone.
+fn keep_settled(
+    program: &'static str,
+    provider: ProviderKind,
+    mut rx: watch::Receiver<Observation>,
+) {
+    let Some(settled) = raw::audio_sessions(program)
+        .ok()
+        .and_then(|all| all.iter().map(|one| one.volume).reduce(f32::max))
+    else {
+        return;
+    };
+    tokio::spawn(async move {
+        let own = attach::control(provider, attach::Control::Level).await.ok().flatten();
+        log::info!(target: "orca::players", "tidal load settled at mixer {settled:.3}, own {own:?}");
+        let until = Instant::now() + SETTLED_WATCH;
+        let mut playing_since: Option<Instant> = None;
+        while Instant::now() < until {
+            if rx.borrow_and_update().state == PlayerState::Playing {
+                let since = *playing_since.get_or_insert_with(Instant::now);
+                if since.elapsed() > SETTLED_AFTER_PLAY {
+                    return;
+                }
+            }
+            let high = raw::audio_sessions(program).ok().and_then(|all| {
+                all.iter().map(|one| one.volume).find(|level| *level > settled + SETTLED_RISE)
+            });
+            if let Some(high) = high {
+                let now_own =
+                    attach::control(provider, attach::Control::Level).await.ok().flatten();
+                if own.is_some() && now_own != own {
+                    log::info!(target: "orca::players", "tidal own level moved to {now_own:?}; watch ends");
+                    return;
+                }
+                let _ = raw::set_volume(program, settled);
+                log::warn!(
+                    target: "orca::players",
+                    "tidal mixer rose to {high:.3} after a load; put back to {settled:.3}"
+                );
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    });
+}
+
 #[async_trait]
 impl Player for WinMediaPlayer {
     fn provider(&self) -> ProviderKind {
@@ -814,6 +872,14 @@ impl Player for WinMediaPlayer {
                 (o.state != PlayerState::Playing).then_some(())
             })
             .await;
+        }
+        // TIDAL's level is read while the mute still holds, so the watch starts from the level
+        // TIDAL wrote during the load and not from one a moment later.
+        if result.is_ok()
+            && self.shared.provider == ProviderKind::Tidal
+            && self.shared.wake.volume.lock().is_ok_and(|level| level.is_none())
+        {
+            keep_settled(self.program(), self.shared.provider, self.rx.clone());
         }
         guard.release();
         keep_level(self.program(), Arc::clone(&self.shared.wake));

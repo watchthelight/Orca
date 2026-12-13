@@ -14,6 +14,8 @@ repository = "https://github.com/watchthelight/Orca"
 publish = false
 
 [workspace.dependencies]
+# The logging facade: Orca's own crates write through it, and the shell keeps the file.
+log = "0.4.35"
 orca-catalog = { path = "crates/catalog" }
 orca-engine = { path = "crates/engine" }
 orca-players = { path = "crates/players" }
