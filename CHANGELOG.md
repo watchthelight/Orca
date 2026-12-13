@@ -19,8 +19,12 @@ Protocol-breaking changes are called out under their own heading.
 - A heart beside the artist likes the playing track on your own Spotify or TIDAL account.
 - Spotify needs no sign-in any more. Orca asks the Spotify app it started for your library,
   likes and profile picture (decision 0015), so no Spotify account has to be on Orca's list at
-  Spotify. A Spotify sign-in kept by an earlier version is deleted. TIDAL's sign-in now asks for the library permissions, so a TIDAL sign-in made with an
-  older version has to be made again; the heart says so.
+  Spotify. A Spotify sign-in kept by an earlier version is deleted.
+- TIDAL's sign-in now asks for the library permissions, so a TIDAL sign-in made with an older
+  version has to be made again; the heart says so.
+- Add tracks has a second tab, Your library: Liked Songs, playlists and saved albums. Search
+  also finds albums and artists. An album, playlist, artist or Liked Songs opens in place with
+  Add all, and each track has a heart and Add to playlist.
 
 ### Changed
 

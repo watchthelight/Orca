@@ -1,14 +1,38 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/pod/AddTracks.svelte | author: watchthelight </wtl> -->
-<!-- Adding tracks: one field that takes a search text or a pasted track link, and what the
-     catalog found for it. It stands where the queue stands, and goes away when it is closed. -->
+<!-- Adding tracks: search, and the listener's own library. Search takes a text or a pasted track
+     link and finds tracks, and albums and artists where the library can be reached. The library
+     shows Liked Songs, playlists and saved albums. An album, a playlist, an artist or Liked
+     Songs opens in place, with Add all. It stands where the queue stands, and goes away when it
+     is closed. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import type { ArtSource } from "../lib/art";
-  import { clock, type Hit, type Place, type Reach, type Refusal } from "../lib/pod";
+  import {
+    isLibraryFailure,
+    type Artist,
+    type ArtistRef,
+    type LibraryFailure,
+    type Shelf,
+  } from "../lib/library";
+  import type { Player } from "../lib/players";
+  import type { Hit, Place, Reach, Refusal, Track } from "../lib/pod";
   import { findFailure, type PodLink } from "../lib/session.svelte";
+  import {
+    libraryAdd,
+    libraryAlbums,
+    libraryArtist,
+    libraryFind,
+    libraryLike,
+    libraryLiked,
+    libraryPlaylists,
+    libraryState,
+    libraryTracks,
+  } from "../lib/shell";
+  import { library as libWords } from "../strings/library";
   import { pod as words } from "../strings/pod";
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
+  import TrackRow from "./TrackRow.svelte";
 
   let {
     reach,
@@ -29,33 +53,117 @@
 
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
+  /** Most tracks one add carries, as the protocol allows. */
+  const ADD_BATCH = 50;
 
+  /** This side's service, when it has a library Orca can read. */
+  const player = $derived<Player | null>(
+    reach?.provider === "spotify" || reach?.provider === "tidal" ? reach.provider : null,
+  );
+  /** Whether the library can be read now, and why not when it cannot. */
+  let reachable = $state<boolean>(false);
+  let libraryWhy = $state<string | null>(null);
+
+  let tab = $state<"search" | "library">("search");
+
+  // Search.
   let field = $state<HTMLInputElement | null>(null);
   let text = $state("");
   let hits = $state.raw<Hit[] | null>(null);
+  let foundAlbums = $state.raw<Shelf[]>([]);
+  let foundArtists = $state.raw<ArtistRef[]>([]);
   /** The text the results on show were found for. */
   let shownFor = $state("");
   let busy = $state(false);
   let notice = $state<string | null>(null);
+  let asked = 0;
+
+  // The library.
+  let playlists = $state.raw<Shelf[]>([]);
+  let playlistsNext = $state<string | null>(null);
+  let albums = $state.raw<Shelf[]>([]);
+  let albumsNext = $state<string | null>(null);
+  let libraryRead = $state(false);
+  let libraryBusy = $state(false);
+
+  // What is open in place: a list of tracks, or an artist.
+  type Opened =
+    | { kind: "shelf"; shelf: Shelf; tracks: Hit[]; next: string | null; busy: boolean }
+    | { kind: "artist"; ref: ArtistRef; page: Artist | null; busy: boolean };
+  let opened = $state<Opened | null>(null);
+  let openNotice = $state<string | null>(null);
+
   /** Ids of results that went into the queue, so the row can say so. */
   let added = $state<string[]>([]);
-  let asked = 0;
+  /** Whether each track id is liked, once read. */
+  let liked = $state<Record<string, boolean>>({});
+  /** What the last library change came to, in words. */
+  let said = $state<string | null>(null);
 
   const canSearch = $derived(reach !== null && reach.search !== null);
   const hint = $derived.by(() => {
     if (reach === null) return null;
-    if (reach.search === null) return words.noCatalog;
-    if (reach.search !== reach.provider) return words.searchOn(words.services[reach.search]);
+    if (reach.search === null && !reachable) return words.noCatalog;
+    if (reach.search !== null && reach.search !== reach.provider && !reachable) {
+      return words.searchOn(words.services[reach.search]);
+    }
     return null;
   });
+
+  function why(error: unknown): string {
+    const failure: LibraryFailure = isLibraryFailure(error)
+      ? error
+      : { kind: "failed", detail: String(error) };
+    return libWords.failure(failure, player ?? "");
+  }
 
   function looksLikeLink(value: string): boolean {
     return /^(https?:\/\/|spotify:|tidal:)/i.test(value);
   }
 
-  function idOf(hit: Hit): string {
+  function keyOf(hit: Hit): string {
     const ref = hit.track.refs[0];
     return ref === undefined ? hit.track.title : `${ref.provider}:${ref.id}`;
+  }
+
+  /** The track's id on this side's service, for the heart and for playlists. */
+  function idOn(hit: Hit): string | null {
+    return hit.track.refs.find((ref) => ref.provider === player)?.id ?? null;
+  }
+
+  /** A shelf's cover goes through the same loader as a track's. */
+  function shelfTrack(name: string): Track {
+    return {
+      isrc: null,
+      title: name,
+      artists: [],
+      album: null,
+      version: null,
+      duration_ms: 0,
+      explicit: null,
+      year: null,
+      refs: [],
+    };
+  }
+
+  /** Reads which of these tracks are liked, fifty at a time, where the library can be reached. */
+  async function readLiked(list: Hit[]): Promise<void> {
+    if (player === null || !reachable) return;
+    const ids = [...new Set(list.map(idOn).filter((id): id is string => id !== null))].filter(
+      (id) => !(id in liked),
+    );
+    for (let at = 0; at < ids.length; at += 50) {
+      const part = ids.slice(at, at + 50);
+      try {
+        const answer = await libraryLiked(player, part);
+        const next = { ...liked };
+        part.forEach((id, index) => (next[id] = answer[index] === true));
+        liked = next;
+      } catch {
+        // The hearts stay hidden for these tracks.
+        return;
+      }
+    }
   }
 
   async function look(value: string): Promise<void> {
@@ -64,16 +172,25 @@
     notice = null;
     if (query === "") {
       hits = null;
+      foundAlbums = [];
+      foundArtists = [];
       busy = false;
       return;
     }
     busy = true;
     try {
       let found: Hit[];
+      let foundShelves: Shelf[] = [];
+      let foundPeople: ArtistRef[] = [];
       if (looksLikeLink(query)) {
         const linked = await link.link(query);
         found = linked.found === null ? [] : [linked.found];
         if (mine === asked && linked.found === null) notice = words.linkNeedsCatalog;
+      } else if (player !== null && reachable) {
+        const answer = await libraryFind(player, query);
+        found = answer.tracks;
+        foundShelves = answer.albums;
+        foundPeople = answer.artists;
       } else if (canSearch) {
         found = await link.search(query);
       } else {
@@ -83,12 +200,17 @@
       // An answer for an earlier text is dropped.
       if (mine === asked) {
         hits = found;
+        foundAlbums = foundShelves;
+        foundArtists = foundPeople;
         shownFor = query;
+        void readLiked(found);
       }
     } catch (error) {
       if (mine === asked) {
         hits = null;
-        notice = words.findFailure(findFailure(error));
+        foundAlbums = [];
+        foundArtists = [];
+        notice = isLibraryFailure(error) ? why(error) : words.findFailure(findFailure(error));
       }
     } finally {
       if (mine === asked) busy = false;
@@ -105,96 +227,486 @@
    * keystroke, during the rest before the search and while it runs. They cannot be added. */
   const stale = $derived(busy || text.trim() !== shownFor);
 
-  /** What the one status line says: a failure, the search under way, or no tracks. */
+  /** What the one status line says: a failure, the search under way, or nothing found. */
   const status = $derived(
-    notice ?? (busy ? words.searching : hits !== null && hits.length === 0 ? words.noResults : ""),
+    notice ??
+      (busy
+        ? words.searching
+        : hits !== null && hits.length === 0 && foundAlbums.length === 0 && foundArtists.length === 0
+          ? words.noResults
+          : ""),
   );
 
-  async function add(hit: Hit, place: Place): Promise<void> {
-    // Results of an older text stay on show while a new search runs, and are not added then.
-    if (off !== null || stale) return;
-    const refusal = await link.send({ do: "add", tracks: [hit.track], place });
-    if (refusal !== null) onrefused(refusal);
-    else added = [...added, idOf(hit)];
+  async function add(list: Hit[], place: Place): Promise<number> {
+    if (off !== null) return 0;
+    let count = 0;
+    for (let at = 0; at < list.length; at += ADD_BATCH) {
+      const part = list.slice(at, at + ADD_BATCH);
+      const refusal = await link.send({ do: "add", tracks: part.map((hit) => hit.track), place });
+      if (refusal !== null) {
+        onrefused(refusal);
+        break;
+      }
+      count += part.length;
+      added = [...added, ...part.map(keyOf)];
+    }
+    return count;
   }
 
-  onMount(() => field?.focus());
+  async function addOne(hit: Hit, place: Place, fromSearch: boolean): Promise<void> {
+    // Results of an older text stay on show while a new search runs, and are not added then.
+    if (fromSearch && stale) return;
+    await add([hit], place);
+  }
+
+  async function toggleLike(hit: Hit): Promise<void> {
+    const id = idOn(hit);
+    if (player === null || id === null) return;
+    const want = !(liked[id] ?? false);
+    said = null;
+    try {
+      await libraryLike(player, id, want);
+      liked = { ...liked, [id]: want };
+    } catch (error) {
+      said = why(error);
+    }
+  }
+
+  async function addTo(hit: Hit, playlist: Shelf): Promise<void> {
+    const id = idOn(hit);
+    if (player === null || id === null) return;
+    said = null;
+    try {
+      await libraryAdd(player, playlist.id, [id]);
+      said = libWords.addedTo(playlist.name);
+    } catch (error) {
+      said = why(error);
+    }
+  }
+
+  /** The playlists tracks can be added to, once the library was read. */
+  const editable = $derived(
+    reachable && libraryRead ? playlists.filter((playlist) => playlist.editable) : null,
+  );
+
+  async function readLibrary(): Promise<void> {
+    if (player === null || !reachable || libraryRead || libraryBusy) return;
+    libraryBusy = true;
+    try {
+      const [mine, saved] = await Promise.all([
+        libraryPlaylists(player, null),
+        libraryAlbums(player, null),
+      ]);
+      playlists = mine.items;
+      playlistsNext = mine.next;
+      albums = saved.items;
+      albumsNext = saved.next;
+      libraryRead = true;
+    } catch (error) {
+      libraryWhy = why(error);
+    }
+    libraryBusy = false;
+  }
+
+  async function moreOf(kind: "playlists" | "albums"): Promise<void> {
+    if (player === null) return;
+    libraryBusy = true;
+    try {
+      if (kind === "playlists" && playlistsNext !== null) {
+        const page = await libraryPlaylists(player, playlistsNext);
+        playlists = [...playlists, ...page.items];
+        playlistsNext = page.next;
+      } else if (kind === "albums" && albumsNext !== null) {
+        const page = await libraryAlbums(player, albumsNext);
+        albums = [...albums, ...page.items];
+        albumsNext = page.next;
+      }
+    } catch (error) {
+      libraryWhy = why(error);
+    }
+    libraryBusy = false;
+  }
+
+  const likedShelf: Shelf = {
+    kind: "liked",
+    id: "",
+    name: libWords.liked,
+    by: null,
+    count: null,
+    artwork: null,
+    editable: false,
+  };
+
+  async function openShelf(shelf: Shelf): Promise<void> {
+    if (player === null) return;
+    openNotice = null;
+    addAllSaid = null;
+    opened = { kind: "shelf", shelf, tracks: [], next: null, busy: true };
+    await moreTracks();
+  }
+
+  async function moreTracks(): Promise<void> {
+    const now = opened;
+    if (player === null || now === null || now.kind !== "shelf") return;
+    now.busy = true;
+    try {
+      const from = now.tracks.length === 0 ? null : now.next;
+      const page = await libraryTracks(player, now.shelf.kind, now.shelf.id, from);
+      if (opened !== now) return;
+      now.tracks = [...now.tracks, ...page.items];
+      now.next = page.next;
+      void readLiked(page.items);
+    } catch (error) {
+      if (opened === now) openNotice = why(error);
+    }
+    if (opened === now) now.busy = false;
+  }
+
+  async function openArtist(ref: ArtistRef): Promise<void> {
+    if (player === null) return;
+    openNotice = null;
+    addAllSaid = null;
+    opened = { kind: "artist", ref, page: null, busy: true };
+    const now = opened;
+    try {
+      const page = await libraryArtist(player, ref.id);
+      if (opened !== now || now.kind !== "artist") return;
+      now.page = page;
+      void readLiked(page.top);
+    } catch (error) {
+      if (opened === now) openNotice = why(error);
+    }
+    if (opened === now) now.busy = false;
+  }
+
+  let addAllSaid = $state<string | null>(null);
+  async function addAll(list: Hit[]): Promise<void> {
+    if (off !== null) return;
+    addAllSaid = libWords.addingAll;
+    const count = await add(list, { at: "end" });
+    addAllSaid =
+      count === list.length ? libWords.addedAll(count) : libWords.addAllPartly(count, list.length);
+  }
+
+  function back(): void {
+    if (opened !== null) {
+      opened = null;
+      openNotice = null;
+      addAllSaid = null;
+    } else {
+      onclose();
+    }
+  }
+
+  onMount(() => {
+    field?.focus();
+    void (async () => {
+      if (player === null) return;
+      try {
+        const state = await libraryState(player);
+        reachable = state.signed_in && !state.sign_in_again;
+        if (!reachable) {
+          const kind = state.signed_in
+            ? "sign_in_again"
+            : state.through_player
+              ? "player_closed"
+              : "not_signed_in";
+          libraryWhy = libWords.failure({ kind }, player);
+        } else {
+          void readLibrary();
+        }
+      } catch (error) {
+        libraryWhy = why(error);
+      }
+    })();
+  });
 </script>
+
+{#snippet shelfRow(shelf: Shelf)}
+  <li>
+    <button class="shelf corner" type="button" onclick={() => void openShelf(shelf)}>
+      {#if shelf.kind === "liked"}
+        <span class="shelf__liked corner" aria-hidden="true"><Icon name="heart-on" size={18} /></span>
+      {:else}
+        <Cover
+          load={() => art.thumb(shelfTrack(shelf.name), shelf.artwork)}
+          key={`${shelf.kind}:${shelf.id}`}
+        />
+      {/if}
+      <span class="shelf__text">
+        <span class="shelf__name">{shelf.name}</span>
+        {#if shelf.by !== null || shelf.count !== null}
+          <span class="shelf__by">
+            {[shelf.by, shelf.count === null ? null : libWords.count(shelf.count)]
+              .filter((part) => part !== null)
+              .join(", ")}
+          </span>
+        {/if}
+      </span>
+    </button>
+  </li>
+{/snippet}
+
+{#snippet artistRow(person: ArtistRef)}
+  <li>
+    <button class="shelf corner" type="button" onclick={() => void openArtist(person)}>
+      <span class="shelf__round">
+        <Cover
+          load={() => art.thumb(shelfTrack(person.name), person.artwork)}
+          key={`artist:${person.id}`}
+        />
+      </span>
+      <span class="shelf__text">
+        <span class="shelf__name">{person.name}</span>
+        <span class="shelf__by">{libWords.artist}</span>
+      </span>
+    </button>
+  </li>
+{/snippet}
+
+{#snippet tracks(list: Hit[], fromSearch: boolean)}
+  <ul class="add__list" class:add__list--stale={fromSearch && stale}>
+    {#each list as hit, index (`${keyOf(hit)}:${index}`)}
+      {@const id = idOn(hit)}
+      <TrackRow
+        {hit}
+        key={`${keyOf(hit)}-${index}`}
+        {art}
+        done={added.includes(keyOf(hit))}
+        off={off ?? (fromSearch && stale ? words.searching : null)}
+        liked={id !== null && id in liked ? (liked[id] ?? null) : null}
+        playlists={id === null ? null : editable}
+        onadd={(place) => void addOne(hit, place, fromSearch)}
+        onlike={() => void toggleLike(hit)}
+        onaddto={(playlist) => void addTo(hit, playlist)}
+      />
+    {/each}
+  </ul>
+{/snippet}
+
+{#snippet allButton(list: Hit[])}
+  <button
+    class="button button--line corner add__all"
+    type="button"
+    aria-disabled={off !== null}
+    title={off ?? undefined}
+    onclick={() => void addAll(list)}
+  >
+    {libWords.addAll}
+  </button>
+{/snippet}
 
 <section class="add" aria-labelledby="add-title">
   <header class="add__head">
     <button
       class="icon-button corner"
       type="button"
-      aria-label={words.close}
-      title={words.close}
-      onclick={onclose}
+      aria-label={opened === null ? words.close : libWords.back}
+      title={opened === null ? words.close : libWords.back}
+      onclick={back}
     >
       <Icon name="arrow-left" />
     </button>
-    <h2 id="add-title" class="add__title">{words.addTracks}</h2>
+    <h2 id="add-title" class="add__title">
+      {#if opened === null}
+        {words.addTracks}
+      {:else if opened.kind === "shelf"}
+        {opened.shelf.name}
+      {:else}
+        {opened.ref.name}
+      {/if}
+    </h2>
   </header>
 
-  <div class="add__entry">
-    <span class="add__glass"><Icon name="search" size={18} /></span>
-    <input
-      class="field corner add__field"
-      type="text"
-      spellcheck="false"
-      autocomplete="off"
-      aria-label={words.searchField}
-      placeholder={words.searchField}
-      bind:this={field}
-      bind:value={text}
-      onkeydown={(event) => {
-        if (event.key === "Escape") onclose();
-      }}
-    />
-  </div>
-  {#if hint !== null}
-    <p class="note add__hint">{hint}</p>
+  {#if opened === null}
+    <div class="add__tabs" role="tablist" aria-label={words.addTracks}>
+      <button
+        class="add__tab corner"
+        class:add__tab--on={tab === "search"}
+        type="button"
+        role="tab"
+        aria-selected={tab === "search"}
+        onclick={() => {
+          tab = "search";
+          queueMicrotask(() => field?.focus());
+        }}
+      >
+        {libWords.search}
+      </button>
+      <button
+        class="add__tab corner"
+        class:add__tab--on={tab === "library"}
+        type="button"
+        role="tab"
+        aria-selected={tab === "library"}
+        disabled={player === null}
+        onclick={() => {
+          tab = "library";
+          void readLibrary();
+        }}
+      >
+        {libWords.yours}
+      </button>
+    </div>
+  {:else}
+    <div></div>
   {/if}
 
-  <div class="add__results" aria-busy={busy}>
+  {#if opened === null && tab === "search"}
+    <div class="add__entry">
+      <span class="add__glass"><Icon name="search" size={18} /></span>
+      <input
+        class="field corner add__field"
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        aria-label={words.searchField}
+        placeholder={words.searchField}
+        bind:this={field}
+        bind:value={text}
+        onkeydown={(event) => {
+          if (event.key === "Escape") onclose();
+        }}
+      />
+    </div>
+  {:else}
+    <div></div>
+  {/if}
+  {#if hint !== null && opened === null && tab === "search"}
+    <p class="note add__hint">{hint}</p>
+  {:else}
+    <div></div>
+  {/if}
+
+  <div class="add__results" aria-busy={busy || libraryBusy || (opened?.busy ?? false)}>
     <!-- Always there, so a change of its words is announced. -->
-    <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
-    {#if notice === null && hits !== null && hits.length > 0}
-      <ul class="add__list" class:add__list--stale={stale}>
-        {#each hits as hit (idOf(hit))}
-          {@const done = added.includes(idOf(hit))}
-          <li class="hit corner">
-            <Cover load={() => art.thumb(hit.track, hit.artwork)} key={idOf(hit)} />
-            <span class="hit__text">
-              <span class="hit__title">{hit.track.title}</span>
-              <span class="hit__by">{hit.track.artists.join(", ")}</span>
-            </span>
-            {#if done}
-              <span class="note hit__done"><Icon name="check" size={16} />{words.added}</span>
+    <p class="note add__state" class:add__state--empty={said === null} role="status">{said ?? ""}</p>
+
+    {#if opened !== null}
+      {#if openNotice !== null}
+        <p class="note add__line">{openNotice}</p>
+      {:else if opened.kind === "shelf"}
+        {@const shelf = opened.shelf}
+        {@const list = opened.tracks}
+        <div class="add__bar">
+          <!-- Liked Songs is named by the title alone. -->
+          <span class="note">
+            {#if shelf.kind !== "liked"}
+              {shelf.kind === "album" ? libWords.album : libWords.playlist}{shelf.by !== null
+                ? `, ${libWords.by(shelf.by)}`
+                : ""}
             {/if}
-            <span class="hit__actions">
-              <button
-                class="button button--quiet corner hit__word"
-                type="button"
-                aria-disabled={off !== null || stale}
-                title={off ?? undefined}
-                onclick={() => void add(hit, { at: "next" })}
-              >
-                {words.playNext}
-              </button>
-              <button
-                class="button button--line corner hit__word"
-                type="button"
-                aria-disabled={off !== null || stale}
-                title={off ?? undefined}
-                onclick={() => void add(hit, { at: "end" })}
-              >
-                {words.add}
-              </button>
-            </span>
-            <span class="hit__time">{clock(hit.track.duration_ms)}</span>
-          </li>
-        {/each}
+          </span>
+          {#if list.length > 0}{@render allButton(list)}{/if}
+        </div>
+        {#if addAllSaid !== null}
+          <p class="note add__line" role="status">{addAllSaid}</p>
+        {/if}
+        {#if list.length > 0}
+          {@render tracks(list, false)}
+        {:else if !opened.busy}
+          <p class="note add__line">{libWords.empty}</p>
+        {/if}
+        {#if opened.busy}
+          <p class="note add__line">{libWords.loading}</p>
+        {:else if opened.next !== null}
+          <button
+            class="button button--quiet corner add__more"
+            type="button"
+            onclick={() => void moreTracks()}
+          >
+            {libWords.more}
+          </button>
+        {/if}
+      {:else if opened.busy}
+        <p class="note add__line">{libWords.loading}</p>
+      {:else if opened.page !== null}
+        {@const page = opened.page}
+        {#if page.top.length > 0}
+          <div class="add__bar">
+            <h3 class="add__group">{libWords.popular}</h3>
+            {@render allButton(page.top)}
+          </div>
+          {#if addAllSaid !== null}
+            <p class="note add__line" role="status">{addAllSaid}</p>
+          {/if}
+          {@render tracks(page.top, false)}
+        {/if}
+        {#if page.albums.length > 0}
+          <h3 class="add__group">{libWords.albums}</h3>
+          <ul class="add__list">
+            {#each page.albums as shelf (shelf.id)}{@render shelfRow(shelf)}{/each}
+          </ul>
+        {/if}
+      {/if}
+    {:else if tab === "search"}
+      <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
+      {#if notice === null && hits !== null}
+        {#if hits.length > 0}
+          {#if foundAlbums.length > 0 || foundArtists.length > 0}
+            <h3 class="add__group">{libWords.tracks}</h3>
+          {/if}
+          {@render tracks(hits, true)}
+        {/if}
+        {#if foundArtists.length > 0}
+          <h3 class="add__group">{libWords.artists}</h3>
+          <ul class="add__list" class:add__list--stale={stale}>
+            {#each foundArtists as person (person.id)}{@render artistRow(person)}{/each}
+          </ul>
+        {/if}
+        {#if foundAlbums.length > 0}
+          <h3 class="add__group">{libWords.albums}</h3>
+          <ul class="add__list" class:add__list--stale={stale}>
+            {#each foundAlbums as shelf (shelf.id)}{@render shelfRow(shelf)}{/each}
+          </ul>
+        {/if}
+      {/if}
+    {:else if !reachable}
+      <p class="note add__line">
+        {libraryWhy ?? libWords.libraryOff(player === null ? "" : words.services[player])}
+      </p>
+    {:else}
+      {#if libraryWhy !== null}
+        <p class="note add__line">{libraryWhy}</p>
+      {/if}
+      <ul class="add__list">{@render shelfRow(likedShelf)}</ul>
+      <h3 class="add__group">{libWords.playlists}</h3>
+      {#if libraryRead && playlists.length === 0}
+        <p class="note add__line">{libWords.empty}</p>
+      {/if}
+      <ul class="add__list">
+        {#each playlists as shelf (shelf.id)}{@render shelfRow(shelf)}{/each}
       </ul>
+      {#if playlistsNext !== null}
+        <button
+          class="button button--quiet corner add__more"
+          type="button"
+          disabled={libraryBusy}
+          onclick={() => void moreOf("playlists")}
+        >
+          {libWords.more}
+        </button>
+      {/if}
+      <h3 class="add__group">{libWords.albums}</h3>
+      {#if libraryRead && albums.length === 0}
+        <p class="note add__line">{libWords.empty}</p>
+      {/if}
+      <ul class="add__list">
+        {#each albums as shelf (shelf.id)}{@render shelfRow(shelf)}{/each}
+      </ul>
+      {#if albumsNext !== null}
+        <button
+          class="button button--quiet corner add__more"
+          type="button"
+          disabled={libraryBusy}
+          onclick={() => void moreOf("albums")}
+        >
+          {libWords.more}
+        </button>
+      {/if}
+      {#if libraryBusy && !libraryRead}
+        <p class="note add__line">{libWords.loading}</p>
+      {/if}
     {/if}
   </div>
 </section>
@@ -204,7 +716,7 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr);
   }
 
   .add__head {
@@ -213,10 +725,45 @@
     gap: var(--s1);
     height: 40px;
     margin-left: calc(-1 * var(--s1));
+    min-width: 0;
   }
 
   .add__title {
     font: var(--text-heading);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .add__tabs {
+    display: flex;
+    gap: var(--s1);
+    margin: var(--s2) var(--s1) 0 var(--s2);
+  }
+
+  .add__tab {
+    --r: var(--r-control);
+    border: 0;
+    background: transparent;
+    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
+    height: 32px;
+    padding: 0 var(--s3);
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+
+  .add__tab:hover:not(:disabled) {
+    background: var(--wash);
+  }
+
+  .add__tab--on {
+    background: var(--wash-strong);
+    color: var(--fg);
+  }
+
+  .add__tab:disabled {
+    opacity: 0.5;
   }
 
   .add__entry {
@@ -266,8 +813,48 @@
     padding: 0;
   }
 
+  .add__line {
+    padding: var(--s2);
+  }
+
+  .add__group {
+    margin: var(--s4) var(--s2) var(--s1);
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+
+  .add__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    padding: 0 var(--s2) var(--s2);
+  }
+
+  .add__bar .add__group {
+    margin: 0;
+  }
+
+  .add__all {
+    height: 28px;
+    padding: 0 var(--s3);
+    font: var(--text-meta);
+    font-weight: 600;
+  }
+
+  .add__more {
+    margin: var(--s1) var(--s2);
+    height: 28px;
+    padding: 0 var(--s3);
+    font: var(--text-meta);
+  }
+
   /* Results that are being replaced dim, and come back as the new ones arrive. */
   .add__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     transition: opacity var(--t-state) var(--ease);
   }
 
@@ -275,84 +862,71 @@
     opacity: 0.55;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .add__list,
-    .hit,
-    .hit__actions {
-      transition: none;
-    }
-  }
-
-  .hit {
-    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
+  .shelf {
     --r: var(--r-row);
+    border: 0;
+    background: transparent;
+    transition: background-color var(--t-press) var(--ease);
     display: flex;
     align-items: center;
     gap: var(--s3);
+    width: 100%;
     height: 56px;
     padding: 0 var(--s2);
+    text-align: left;
+    color: var(--fg);
   }
 
-  .hit:hover,
-  .hit:focus-within {
+  .shelf:hover,
+  .shelf:focus-visible {
     background: var(--wash);
   }
 
-  .hit__text {
+  .shelf__liked {
+    --r: var(--r-thumb);
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    background: var(--wash-strong);
+  }
+
+  .shelf__round {
+    flex: none;
+    display: block;
+    border-radius: 50%;
+    overflow: hidden;
+  }
+
+  .shelf__text {
     flex: 1;
     min-width: 0;
     display: grid;
   }
 
-  .hit__title,
-  .hit__by {
+  .shelf__name,
+  .shelf__by {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .hit__title {
+  .shelf__name {
     font: var(--text-strong);
     font-weight: 500;
   }
 
-  .hit__by {
+  .shelf__by {
     font: var(--text-meta);
     color: var(--fg-soft);
   }
 
-  .hit__done {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-  }
-
-  .hit__actions {
-    transition: opacity var(--t-state) var(--ease);
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    opacity: 0;
-  }
-
-  .hit:hover .hit__actions,
-  .hit:focus-within .hit__actions {
-    opacity: 1;
-  }
-
-  .hit__word {
-    height: 28px;
-    padding: 0 var(--s3);
-    font: var(--text-meta);
-    font-weight: 600;
-    color: var(--fg);
-  }
-
-  .hit__time {
-    width: 40px;
-    font: var(--text-meta);
-    font-variant-numeric: tabular-nums;
-    color: var(--fg-soft);
-    text-align: right;
+  @media (prefers-reduced-motion: reduce) {
+    .add__list,
+    .add__tab,
+    .shelf {
+      transition: none;
+    }
   }
 </style>
