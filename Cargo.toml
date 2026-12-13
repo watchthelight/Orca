@@ -19,6 +19,7 @@ log = "0.4.35"
 orca-catalog = { path = "crates/catalog" }
 orca-diag = { path = "crates/diag" }
 orca-engine = { path = "crates/engine" }
+orca-friends = { path = "crates/friends" }
 orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }
 orca-queue = { path = "crates/queue" }
@@ -33,6 +34,7 @@ blake3 = "1"
 # What iroh's datagram calls take. The release iroh 1.7.0 already depends on.
 bytes = "1"
 data-encoding = "2"
+ed25519-dalek = "3"
 getrandom = "0.4"
 # Default features are off on purpose: they include a port mapper (UPnP, NAT-PMP, PCP) that edits
 # router configuration without asking. See docs/decisions/0005-peer-transport.md.
