@@ -48,23 +48,36 @@ uuid_id!(PodId, "Identifies one Pod. Random, made by the host when the Pod is cr
 uuid_id!(ItemId, "Identifies one queue item. Chosen by whoever adds the item, never reused.");
 uuid_id!(OpId, "Identifies one intent. Chosen by whoever sends it, never reused.");
 
-/// One of the two seats in a Pod.
+/// One of the three seats in a Pod (docs/decisions/0013-three-person-pods.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub enum ParticipantId {
     /// The person who created the Pod. On the wire: 0.
     Host,
-    /// The person who joined. On the wire: 1.
+    /// The first person who joined. On the wire: 1.
     Guest,
+    /// The second person who joined. On the wire: 2.
+    SecondGuest,
 }
 
 impl ParticipantId {
-    /// The other seat.
-    pub const fn other(self) -> Self {
+    /// Every seat, the host first.
+    pub const ALL: [Self; 3] = [Self::Host, Self::Guest, Self::SecondGuest];
+    /// The seats a guest can have.
+    pub const GUESTS: [Self; 2] = [Self::Guest, Self::SecondGuest];
+
+    /// The seat's place in a [`PerPeer`].
+    pub const fn index(self) -> usize {
         match self {
-            Self::Host => Self::Guest,
-            Self::Guest => Self::Host,
+            Self::Host => 0,
+            Self::Guest => 1,
+            Self::SecondGuest => 2,
         }
+    }
+
+    /// Whether this is a guest's seat.
+    pub const fn is_guest(self) -> bool {
+        !matches!(self, Self::Host)
     }
 }
 
@@ -73,6 +86,7 @@ impl From<ParticipantId> for u8 {
         match id {
             ParticipantId::Host => 0,
             ParticipantId::Guest => 1,
+            ParticipantId::SecondGuest => 2,
         }
     }
 }
@@ -84,42 +98,39 @@ impl TryFrom<u8> for ParticipantId {
         match value {
             0 => Ok(Self::Host),
             1 => Ok(Self::Guest),
-            other => Err(format!("a Pod has seats 0 and 1, not {other}")),
+            2 => Ok(Self::SecondGuest),
+            other => Err(format!("a Pod has seats 0, 1 and 2, not {other}")),
         }
     }
 }
 
-/// One value for each seat.
+/// One value for each seat, in the order of [`ParticipantId::ALL`]. On the wire an array of
+/// three. A seat nobody holds carries whatever its value was set to, the default at first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PerPeer<T> {
-    /// The host's value.
-    pub host: T,
-    /// The guest's value.
-    pub guest: T,
-}
+#[serde(transparent)]
+pub struct PerPeer<T>(pub [T; 3]);
 
 impl<T> PerPeer<T> {
-    /// The same value for both seats.
+    /// The same value for every seat.
     pub fn both(value: T) -> Self
     where
         T: Clone,
     {
-        Self { host: value.clone(), guest: value }
+        Self([value.clone(), value.clone(), value])
     }
 
     /// The value for one seat.
     pub const fn get(&self, who: ParticipantId) -> &T {
-        match who {
-            ParticipantId::Host => &self.host,
-            ParticipantId::Guest => &self.guest,
-        }
+        &self.0[who.index()]
     }
 
     /// The value for one seat, to change it.
     pub const fn get_mut(&mut self, who: ParticipantId) -> &mut T {
-        match who {
-            ParticipantId::Host => &mut self.host,
-            ParticipantId::Guest => &mut self.guest,
-        }
+        &mut self.0[who.index()]
+    }
+
+    /// Every seat with its value, the host first.
+    pub fn iter(&self) -> impl Iterator<Item = (ParticipantId, &T)> {
+        ParticipantId::ALL.into_iter().zip(self.0.iter())
     }
 }

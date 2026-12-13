@@ -95,7 +95,11 @@
       pod.view = {
         ...view,
         host: view.host === null ? null : { ...view.host, name: "Robin", provider: "spotify" },
-        guest: view.guest === null ? null : { ...view.guest, name: "Kai", provider: "tidal" },
+        guests: view.guests.map((guest, at) => ({
+          ...guest,
+          name: ["Kai", "Ren"][at] ?? guest.name,
+          provider: "tidal" as const,
+        })),
         player: { ...view.player, provider: "spotify" },
       };
     }

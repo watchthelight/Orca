@@ -3,13 +3,13 @@
   "expected_ms": 100405,
   "role": "guest",
   "protocol_major": 1,
-  "protocol_minor": 0,
+  "protocol_minor": 2,
   "path": {
     "kind": "direct",
     "rtt_us": 38000
   },
   "clock": {
-    "offset_us": 0,
+    "offset_us": -2000,
     "uncertainty_us": 19020,
     "rtt_us": 38000,
     "drift_ppb": 0,
@@ -39,7 +39,7 @@
     "corrections": 0,
     "last_correction_ago_ms": null,
     "limited": false,
-    "play_latency_ms": 312,
+    "play_latency_ms": 300,
     "seek_lead_ms": 30,
     "load_ms": 900
   },
@@ -71,6 +71,7 @@
   },
   "unknown_messages": 0,
   "refetches": 0,
+  "relay_ignored": false,
   "history": [
     {
       "at_ms": 0,

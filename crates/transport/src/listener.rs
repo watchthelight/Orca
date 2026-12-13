@@ -303,7 +303,7 @@ impl PodListener {
             if state.closed {
                 return Err(TransportError::Closed);
             }
-            if state.invites.admitted().is_some() {
+            if state.invites.full() {
                 return Err(TransportError::SeatTaken);
             }
         }
@@ -375,19 +375,21 @@ impl PodListener {
         self.queue.lock().await.recv().await
     }
 
-    /// The guest was let in: close the doorbell, forget the secrets, talk to this key only.
-    /// Connections from any other key are closed at once. The same key may connect again at any
-    /// time.
+    /// A guest was let in: close the doorbell and forget the secrets, which brought that guest.
+    /// The key may connect again at any time. Once both guest seats are taken, connections from
+    /// any other key are closed at once; until then the host may invite somebody else.
     pub fn admitted(&self, key: [u8; 32]) {
         let mut state = lock(&self.shared.state);
         state.invites.admit(key);
         self.shared.sync_doorbell(&mut state);
+        let full = state.invites.full();
+        let keys = state.invites.admitted().to_vec();
         let ids: Vec<u64> = state.slots.keys().copied().collect();
         for id in ids {
             let Some(slot) = state.slots.get(&id) else { continue };
             match &slot.conn {
-                Some((_, other)) if *other != key => {
-                    if let Some((conn, _)) = &slot.conn {
+                Some((_, other)) if !keys.contains(other) => {
+                    if full && let Some((conn, _)) = &slot.conn {
                         conn.close(close::REFUSED.into(), b"");
                     }
                 }
@@ -399,9 +401,9 @@ impl PodListener {
         self.shared.poke();
     }
 
-    /// The seat is free again. New invitations can be made.
-    pub fn release_seat(&self) {
-        lock(&self.shared.state).invites.release();
+    /// The seat of the guest with this key is free again. New invitations can be made.
+    pub fn release_seat(&self, key: [u8; 32]) {
+        lock(&self.shared.state).invites.release(key);
     }
 
     /// What happened to invitations without anyone asking: the code ran out, three wrong proofs
@@ -487,7 +489,7 @@ async fn accept_loop(shared: Arc<Shared>, queue: mpsc::Sender<Incoming>) {
         let admitted;
         let verdict = {
             let mut state = lock(&shared.state);
-            admitted = state.invites.admitted().is_some();
+            admitted = !state.invites.admitted().is_empty();
             // Once a guest is admitted the window is not applied: a flood of strangers must not
             // keep the guest out. The number of unadmitted connections at once still is.
             match state.gate.try_enter(now, !admitted) {
@@ -621,12 +623,14 @@ async fn prepare(shared: &Arc<Shared>, id: u64, incoming: QuicIncoming) -> Optio
     let remote = net::key_bytes(&conn.remote_id());
     let allowed = {
         let mut state = lock(&shared.state);
-        match state.invites.admitted() {
-            _ if state.closed => false,
-            Some(admitted) if admitted != remote => false,
-            admitted => {
-                if admitted.is_some() {
-                    // The admitted guest coming back does not count against the limit.
+        let known = state.invites.admitted().contains(&remote);
+        match () {
+            () if state.closed => false,
+            // Every seat is taken: only the guests in them may connect.
+            () if state.invites.full() && !known => false,
+            () => {
+                if known {
+                    // An admitted guest coming back does not count against the limit.
                     state.uncount(id);
                 }
                 if let Some(slot) = state.slots.get_mut(&id) {

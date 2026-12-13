@@ -4,8 +4,8 @@
 // engine produced, and the design laboratory draws from them.
 
 export type Provider = "spotify" | "tidal" | "simulated" | "none" | "other";
-/** 0 is the host, 1 the guest. */
-export type ParticipantId = 0 | 1;
+/** 0 is the host, 1 the first guest, 2 the second (docs/decisions/0013-three-person-pods.md). */
+export type ParticipantId = 0 | 1 | 2;
 export type Role = "host" | "guest";
 export type Stage = "connecting" | "waiting" | "open" | "away" | "over";
 export type Presence = "here" | "reconnecting" | "gone";
@@ -85,10 +85,8 @@ export interface Track {
   refs: ProviderRef[];
 }
 
-export interface PerPeer<T> {
-  host: T;
-  guest: T;
-}
+/** One value per seat, by seat number: host, first guest, second guest. */
+export type PerPeer<T> = [T, T, T];
 
 export interface Availability {
   state: AvailabilityState;
@@ -199,7 +197,10 @@ export interface PodView {
   over: Over | null;
   pod: string | null;
   host: Participant | null;
-  guest: Participant | null;
+  /** The guests in the order of their seats, two at most. */
+  guests: Participant[];
+  /** The seat this side holds. */
+  you: ParticipantId;
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;
@@ -209,7 +210,7 @@ export interface PodView {
   queue: Queue;
   playback: Playback;
   player: PlayerView;
-  /** The pictures the two people chose, host first. Someone without one is not listed. */
+  /** The pictures people chose, host first. Someone without one is not listed. */
   pictures?: PictureView[];
 }
 
@@ -343,7 +344,7 @@ export type Command =
   | { do: "answer"; admit: boolean }
   | { do: "permissions"; permissions: Permissions }
   | { do: "confirm_everyone"; on: boolean }
-  | { do: "remove_guest" }
+  | { do: "remove_guest"; who: number }
   | { do: "new_link" }
   | { do: "new_code" }
   | { do: "cancel_invitations" }
@@ -411,16 +412,35 @@ export function hasKind<T extends { kind: string }>(value: unknown): value is T 
   return typeof value === "object" && value !== null && typeof (value as T).kind === "string";
 }
 
-export function mine<T>(view: Pick<PodView, "role">, both: PerPeer<T>): T {
-  return view.role === "host" ? both.host : both.guest;
+/** Everyone in the Pod, host first, then the guests in the order of their seats. */
+export function people(view: Pick<PodView, "host" | "guests">): Participant[] {
+  return view.host === null ? [...view.guests] : [view.host, ...view.guests];
 }
 
-export function theirs<T>(view: Pick<PodView, "role">, both: PerPeer<T>): T {
-  return view.role === "host" ? both.guest : both.host;
+/** The person in a seat, or null when the seat is empty. */
+export function seat(
+  view: Pick<PodView, "host" | "guests">,
+  id: ParticipantId,
+): Participant | null {
+  return people(view).find((person) => person.id === id) ?? null;
+}
+
+export function mine<T>(view: Pick<PodView, "you">, all: PerPeer<T>): T {
+  return all[view.you];
+}
+
+/** The values of the other people in the Pod, in the order of their seats. */
+export function theirs<T>(view: Pick<PodView, "you" | "host" | "guests">, all: PerPeer<T>): T[] {
+  return others(view).map((person) => all[person.id]);
 }
 
 export function me(view: PodView): Participant | null {
-  return view.role === "host" ? view.host : view.guest;
+  return seat(view, view.you);
+}
+
+/** The other people in the Pod, in the order of their seats. */
+export function others(view: Pick<PodView, "you" | "host" | "guests">): Participant[] {
+  return people(view).filter((person) => person.id !== view.you);
 }
 
 /** The picture of one of the two, as an image address, or null when they chose none. */
@@ -429,8 +449,9 @@ export function pictureOf(view: Pick<PodView, "pictures">, of: ParticipantId): s
   return found === undefined ? null : `data:image/webp;base64,${found.webp_base64}`;
 }
 
+/** Someone else in the Pod: the host for a guest, the first guest for the host. */
 export function friend(view: PodView): Participant | null {
-  return view.role === "host" ? view.guest : view.host;
+  return others(view)[0] ?? null;
 }
 
 /** May this side change the queue? The host always may. */

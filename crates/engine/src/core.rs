@@ -50,7 +50,10 @@ pub(crate) struct Facts<'a> {
     pub(crate) over: Option<Over>,
     pub(crate) pod: Option<PodId>,
     pub(crate) host: Option<Participant>,
-    pub(crate) guest: Option<Participant>,
+    /// The guests, in the order of their seats.
+    pub(crate) guests: Vec<Participant>,
+    /// The seat this side holds.
+    pub(crate) you: ParticipantId,
     pub(crate) invitation: Option<InvitationView>,
     pub(crate) asking: Option<AskingView>,
     pub(crate) match_number: Option<u16>,
@@ -348,7 +351,8 @@ impl Core {
             over: facts.over,
             pod: facts.pod,
             host: facts.host,
-            guest: facts.guest,
+            guests: facts.guests,
+            you: facts.you,
             invitation: facts.invitation,
             asking: facts.asking,
             match_number: facts.match_number,
@@ -430,13 +434,14 @@ pub(crate) fn picture(image: Option<Vec<u8>>) -> Result<Option<PictureBytes>, Re
         .map_err(|invalid| Refusal::Invalid { what: invalid.to_string() })
 }
 
-/// The list the interface shows: the host picture, then the guest picture, for those that have one.
-pub(crate) fn pictures(
-    host: Option<&PictureBytes>,
-    guest: Option<&PictureBytes>,
+/// The list the interface shows: the host's picture, then the guests' in the order of their
+/// seats, for those that have one.
+pub(crate) fn pictures<'a>(
+    host: Option<&'a PictureBytes>,
+    guests: impl IntoIterator<Item = (ParticipantId, Option<&'a PictureBytes>)>,
 ) -> Vec<PictureView> {
-    [(ParticipantId::Host, host), (ParticipantId::Guest, guest)]
-        .into_iter()
+    std::iter::once((ParticipantId::Host, host))
+        .chain(guests)
         .filter_map(|(of, image)| {
             image.map(|image| PictureView {
                 of,

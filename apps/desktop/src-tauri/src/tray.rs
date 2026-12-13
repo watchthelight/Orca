@@ -102,7 +102,8 @@ impl Facts {
     /// Reads them from the engine's view and the follower's state.
     pub(crate) fn of(state: &PodState, lock: LockState) -> Self {
         let friend = match state.role {
-            Role::Host => state.guest.as_ref(),
+            // The host's tray speaks of the first guest; a guest's of the host.
+            Role::Host => state.guests.first(),
             Role::Guest => state.host.as_ref(),
         };
         Self {

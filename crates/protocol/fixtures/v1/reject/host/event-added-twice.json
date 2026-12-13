@@ -35,16 +35,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-000000000005",
@@ -72,16 +76,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       }
     ],
     "after": null

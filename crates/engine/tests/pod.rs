@@ -130,7 +130,7 @@ async fn open_pod(
     let guest =
         Pod::join(guest_setup(net, guest_player, guest_resolver), invitation).expect("guest");
     see(&mut guest.view(), "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
-    see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    see(&mut host_view, "the guest at the host", |view| !view.state.guests.is_empty()).await;
     (host, guest)
 }
 
@@ -175,8 +175,14 @@ async fn a_pod_from_its_code_to_its_end() {
     host.command(Command::Answer { admit: true }).await.expect("the host says yes");
     see(&mut guest_view, "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
     let seated =
-        see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
-    assert_eq!(seated.state.invitation.expect("the host's invitations").code, None);
+        see(&mut host_view, "the guest at the host", |view| !view.state.guests.is_empty()).await;
+    // The code that let the guest in is used up. A seat is still free, so a new one opens.
+    let fresh = see(&mut host_view, "a new code for the second seat", |view| {
+        view.state.invitation.as_ref().and_then(|invitation| invitation.code.as_ref()).is_some()
+    })
+    .await;
+    assert_eq!(seated.state.guests.len(), 1);
+    assert_ne!(fresh.state.invitation.and_then(|invitation| invitation.code), Some(code.clone()));
     assert_eq!(host.command(Command::Answer { admit: true }).await, Err(Refusal::NobodyAsking));
 
     // The guest adds two tracks. The first one starts on both players.
@@ -213,7 +219,7 @@ async fn a_pod_from_its_code_to_its_end() {
     see(&mut guest_view, "the guest away", |view| view.state.stage == Stage::Away).await;
     see(&mut guest_view, "the guest back", |view| view.state.stage == Stage::Open).await;
     see(&mut host_view, "the guest back at the host", |view| {
-        view.state.guest.as_ref().is_some_and(|guest| guest.presence == Presence::Here)
+        view.state.guests.first().is_some_and(|guest| guest.presence == Presence::Here)
     })
     .await;
     assert_eq!(net.links_made(), 2);
@@ -226,7 +232,7 @@ async fn a_pod_from_its_code_to_its_end() {
     guest.ended().await;
     assert_eq!(guest_view.borrow().state.over, Some(Over::Left));
     see(&mut host_view, "the seat free and a new code", |view| {
-        view.state.guest.is_none()
+        view.state.guests.is_empty()
             && view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
     })
     .await;
@@ -248,7 +254,10 @@ async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
     let mut guest_view = guest.view();
 
     // What only the host may do is refused on the guest's side, with the reason.
-    assert_eq!(guest.command(Command::RemoveGuest).await, Err(Refusal::HostOnly));
+    assert_eq!(
+        guest.command(Command::RemoveGuest { who: ParticipantId::Guest }).await,
+        Err(Refusal::HostOnly)
+    );
     assert_eq!(host.command(Command::ResetClock).await, Err(Refusal::GuestOnly));
     assert_eq!(host.command(Command::Next).await, Err(Refusal::NothingCurrent));
 
@@ -283,7 +292,7 @@ async fn a_code_nobody_gave_out_reaches_no_pod() {
     let view = guest.view().borrow().clone();
     assert_eq!(view.state.stage, Stage::Over);
     assert!(matches!(view.state.over, Some(Over::Unreachable { .. })), "{:?}", view.state.over);
-    assert!(host.view().borrow().state.guest.is_none());
+    assert!(host.view().borrow().state.guests.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -379,7 +388,7 @@ async fn open_with_pictures(
     setup.picture = guest_picture;
     let guest = Pod::join(setup, invitation).expect("guest");
     see(&mut guest.view(), "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
-    see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    see(&mut host_view, "the guest at the host", |view| !view.state.guests.is_empty()).await;
     (host, guest)
 }
 

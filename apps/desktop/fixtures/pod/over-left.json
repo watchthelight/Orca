@@ -6,7 +6,7 @@
   "over": {
     "kind": "left"
   },
-  "pod": "986db976-02c1-4a06-ba01-03aa52160e20",
+  "pod": "bd1c455d-1349-42f8-9063-4964c1ee19c0",
   "host": {
     "id": 0,
     "name": "Bash",
@@ -24,23 +24,26 @@
     ],
     "presence": "here"
   },
-  "guest": {
-    "id": 1,
-    "name": "Friend",
-    "avatar": {
-      "hue": 214
-    },
-    "provider": "simulated",
-    "caps": [
-      "observe_track",
-      "position",
-      "play",
-      "pause",
-      "seek",
-      "load_track"
-    ],
-    "presence": "here"
-  },
+  "guests": [
+    {
+      "id": 1,
+      "name": "Friend",
+      "avatar": {
+        "hue": 214
+      },
+      "provider": "simulated",
+      "caps": [
+        "observe_track",
+        "position",
+        "play",
+        "pause",
+        "seek",
+        "load_track"
+      ],
+      "presence": "here"
+    }
+  ],
+  "you": 1,
   "invitation": null,
   "asking": null,
   "match_number": null,
@@ -50,12 +53,13 @@
     "playback": true
   },
   "confirm_everyone": false,
+  "pictures": [],
   "queue": {
     "rev": 3,
     "repeat": "off",
     "history": [],
     "current": {
-      "id": "5265078f-ffa3-4f43-b24f-3ae0da613bb0",
+      "id": "f2180103-fba7-4378-8a26-765b5498900a",
       "added_by": 0,
       "track": {
         "isrc": null,
@@ -75,16 +79,20 @@
           }
         ]
       },
-      "availability": {
-        "host": {
+      "availability": [
+        {
           "state": "matched",
           "confidence": 100
         },
-        "guest": {
+        {
           "state": "matched",
           "confidence": 100
+        },
+        {
+          "state": "pending",
+          "confidence": null
         }
-      },
+      ],
       "mine": {
         "lookup": "ready",
         "by_hand": false,
@@ -94,7 +102,7 @@
     },
     "upcoming": [
       {
-        "id": "5200dd94-9da3-4c1b-b059-e577b0dcd54f",
+        "id": "47b6e72e-2e4f-4f12-8b58-02ccf96b922c",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -114,16 +122,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "matched",
             "confidence": 100
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        },
+        ],
         "mine": {
           "lookup": "ready",
           "by_hand": false,
@@ -132,7 +144,7 @@
         }
       },
       {
-        "id": "7b2aaedf-9ba5-4118-91e9-4ce9aecf5407",
+        "id": "221dd14e-3a89-4103-9cf7-879d5cea2a9e",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -152,16 +164,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "matched",
             "confidence": 100
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        },
+        ],
         "mine": {
           "lookup": "ready",
           "by_hand": false,
@@ -170,7 +186,7 @@
         }
       },
       {
-        "id": "033341ed-eeb1-4a6b-8a6b-94cf589f7cec",
+        "id": "ba39e834-fce5-4841-9d75-758a08c5af1d",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -190,16 +206,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "matched",
             "confidence": 100
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        },
+        ],
         "mine": {
           "lookup": "ready",
           "by_hand": false,
@@ -208,7 +228,7 @@
         }
       },
       {
-        "id": "bb9819db-8e77-49fc-b7c4-c11d62deb1e9",
+        "id": "5f7e6559-fa01-4156-99b3-6f130fa24498",
         "added_by": 0,
         "track": {
           "isrc": null,
@@ -228,16 +248,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "unavailable",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "unavailable",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        },
+        ],
         "mine": {
           "lookup": "unavailable",
           "by_hand": false,
@@ -251,16 +275,17 @@
   "playback": {
     "timeline": {
       "generation": 1,
-      "item": "5265078f-ffa3-4f43-b24f-3ae0da613bb0",
+      "item": "f2180103-fba7-4378-8a26-765b5498900a",
       "state": "playing",
       "position_ms": 101400,
       "at": 108014000
     },
     "duration_ms": 258000,
-    "readiness": {
-      "host": "ready",
-      "guest": "waiting"
-    },
+    "readiness": [
+      "ready",
+      "waiting",
+      "waiting"
+    ],
     "failure": null
   },
   "player": {

@@ -101,7 +101,7 @@
     "event-added-twice": "ev.items: the same item id twice",
     "event-at-too-large": "at: larger than 2^53 - 1",
     "event-availability-over-100": "availability.confidence: over 100",
-    "event-by-seat-2": "a Pod has seats 0 and 1, not 2",
+    "event-by-seat-3": "a Pod has seats 0, 1 and 2, not 3",
     "event-check-short": "a check is 16 lower-case hex characters",
     "event-check-upper": "a check is 16 lower-case hex characters",
     "event-moved-after-itself": "ev.after: names the moved item",
@@ -117,7 +117,8 @@
     "event-transition-item-missing": "timeline.item: idle with an item, or an item without a state",
     "pending-wait-missing": "missing field `wait_ms`",
     "refused-reason-missing": "missing field `reason`",
-    "snapshot-added-by-seat-2": "a Pod has seats 0 and 1, not 2",
+    "snapshot-added-by-seat-3": "a Pod has seats 0, 1 and 2, not 3",
+    "snapshot-four-participants": "participants: more than three",
     "snapshot-idle-with-item": "timeline.item: idle with an item, or an item without a state",
     "snapshot-item-artist-too-long": "track.artists: too long",
     "snapshot-no-host": "participants: no host",
@@ -127,7 +128,6 @@
     "snapshot-rev-too-large": "queue.rev: larger than 2^53 - 1",
     "snapshot-same-item-twice": "queue: the same item id twice",
     "snapshot-same-seat-twice": "participants: the same seat twice",
-    "snapshot-three-participants": "participants: more than two",
     "snapshot-timeline-not-current": "timeline.item: not the current item of the queue",
     "snapshot-timeline-position-too-far": "timeline.position_ms: past the longest track",
     "snapshot-unknown-play-state": "unknown variant `rewinding`",
@@ -137,6 +137,6 @@
     "welcome-created-too-large": "created_unix_ms: larger than 2^53 - 1",
     "welcome-host-name-empty": "name: empty",
     "welcome-pod-missing": "missing field `pod`",
-    "welcome-seat-2": "a Pod has seats 0 and 1, not 2"
+    "welcome-seat-3": "a Pod has seats 0, 1 and 2, not 3"
   }
 }

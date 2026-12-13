@@ -750,12 +750,18 @@ fn count_pod(running: &Running) {
     let corrections = running.pod.telemetry().borrow().mine.corrections;
     let elapsed = running.started.elapsed();
     let host = orca_engine::Role::Host == view.state.role;
-    let (mine, theirs) = if host {
-        (view.state.host.as_ref(), view.state.guest.as_ref())
-    } else {
-        (view.state.guest.as_ref(), view.state.host.as_ref())
-    };
-    let services = format!("{}-{}", provider_of(mine), provider_of(theirs));
+    // This side's service first, then the others' in the order of their seats.
+    let people: Vec<_> = view.state.host.iter().chain(view.state.guests.iter()).collect();
+    let mine = people.iter().find(|person| person.id == view.state.you).copied();
+    let services = std::iter::once(provider_of(mine))
+        .chain(
+            people
+                .iter()
+                .filter(|person| person.id != view.state.you)
+                .map(|person| provider_of(Some(person))),
+        )
+        .collect::<Vec<_>>()
+        .join("-");
     log::info!(
         target: "orca::pod",
         "pod over after {} s, {services}, {corrections} corrections",

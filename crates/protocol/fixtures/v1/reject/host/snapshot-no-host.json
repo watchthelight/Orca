@@ -50,16 +50,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "matched",
             "confidence": 100
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       }
     ],
     "current": {
@@ -89,16 +93,20 @@
           }
         ]
       },
-      "availability": {
-        "host": {
+      "availability": [
+        {
           "state": "matched",
           "confidence": 100
         },
-        "guest": {
+        {
           "state": "matched",
           "confidence": 96
+        },
+        {
+          "state": "pending",
+          "confidence": null
         }
-      }
+      ]
     },
     "upcoming": [
       {
@@ -123,16 +131,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-000000000004",
@@ -156,16 +168,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "matched",
             "confidence": 100
           },
-          "guest": {
+          {
             "state": "unavailable",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       }
     ]
   },
@@ -176,10 +192,11 @@
     "position_ms": 0,
     "at": 90000000
   },
-  "readiness": {
-    "host": "ready",
-    "guest": "ready"
-  },
+  "readiness": [
+    "ready",
+    "ready",
+    "waiting"
+  ],
   "permissions": {
     "queue": true,
     "playback": true

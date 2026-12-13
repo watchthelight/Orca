@@ -27,7 +27,7 @@
   let saidTimer: ReturnType<typeof setTimeout> | undefined;
 
   const host = $derived(view.host);
-  const guest = $derived(view.guest);
+  const guests = $derived(view.guests);
   const asking = $derived(view.asking);
   const invitation = $derived(view.invitation);
   const notice = $derived(
@@ -83,21 +83,27 @@
           <span class="invite__line">{words.roleLine(words.services[host.provider], "host")}</span>
         </div>
       {/if}
-      <span class="invite__between" aria-hidden="true"></span>
-      <div class="invite__person">
-        {#if guest !== null}
+      {#each guests as guest (guest.id)}
+        <span class="invite__between" aria-hidden="true"></span>
+        <div class="invite__person">
           <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(view, guest.id)} size={56} />
           <span class="invite__name">{guest.name}</span>
           <span class="invite__line">{words.services[guest.provider]}</span>
-        {:else if asking !== null}
-          <Avatar name={asking.name} hue={asking.avatar.hue} size={56} away />
-          <span class="invite__name">{asking.name}</span>
-          <span class="invite__line">{words.services[asking.provider]}</span>
-        {:else}
-          <Avatar size={56} />
-          <span class="invite__line invite__line--alone">{words.emptySeat}</span>
-        {/if}
-      </div>
+        </div>
+      {/each}
+      {#if guests.length < 2}
+        <span class="invite__between" aria-hidden="true"></span>
+        <div class="invite__person">
+          {#if asking !== null}
+            <Avatar name={asking.name} hue={asking.avatar.hue} size={56} away />
+            <span class="invite__name">{asking.name}</span>
+            <span class="invite__line">{words.services[asking.provider]}</span>
+          {:else}
+            <Avatar size={56} />
+            <span class="invite__line invite__line--alone">{words.emptySeat}</span>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     {#if asking !== null}
@@ -122,7 +128,7 @@
           </button>
         </div>
       </div>
-    {:else if guest !== null}
+    {:else if guests.length >= 2}
       <p class="invite__label">{words.podIsFull}</p>
     {:else if invitation !== null}
       <div class="invite__block">
@@ -192,7 +198,7 @@
     <button class="button button--quiet corner" type="button" onclick={onleave}>
       {words.endPod}
     </button>
-    {#if guest === null}
+    {#if guests.length < 2}
       <span class="invite__state">
         <span class="invite__dot" aria-hidden="true"></span>
         {words.waitingForFriend}
@@ -211,13 +217,14 @@
 
   /* The two seats of a Pod, side by side. The short dotted line between them does not move:
      it only says that the second seat belongs to the first. */
+  /* Host, then each guest, then the free seat while there is one, joined by dotted lines. */
   .invite__people {
-    display: grid;
-    grid-template-columns: 1fr 44px 1fr;
+    display: flex;
     width: 100%;
   }
 
   .invite__person {
+    flex: 1 1 0;
     display: grid;
     justify-items: center;
     align-content: start;
@@ -225,6 +232,7 @@
   }
 
   .invite__between {
+    flex: 0 0 44px;
     height: 0;
     margin-top: 28px;
     border-top: 2px dotted var(--rule);

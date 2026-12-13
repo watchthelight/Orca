@@ -1133,8 +1133,7 @@ impl Validate for QueueItem {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.added_unix_ms, "added_unix_ms")?;
         self.track.validate()?;
-        self.availability.host.validate()?;
-        self.availability.guest.validate()
+        self.availability.0.iter().try_for_each(Validate::validate)
     }
 }
 
@@ -1352,7 +1351,7 @@ impl Validate for Snapshot {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         ensure(!self.participants.is_empty(), "participants", "empty")?;
-        ensure(self.participants.len() <= 2, "participants", "more than two")?;
+        ensure(self.participants.len() <= 3, "participants", "more than three")?;
         if let [first, second] = self.participants.as_slice() {
             ensure(first.id != second.id, "participants", "the same seat twice")?;
         }

@@ -108,7 +108,7 @@ function itemFor(track: Track, by: ParticipantId): Item {
     id: `lab-item-${items}`,
     added_by: by,
     track,
-    availability: { host: matched, guest: matched },
+    availability: [matched, matched, matched],
     mine: { lookup: "ready", by_hand: false, other: null, artwork: null },
   };
 }
@@ -258,18 +258,21 @@ function carry(view: PodView, command: Command): PodView {
         ...view,
         asking: null,
         invitation: { link: null, code: null, code_until_ms: null, notice: null },
-        guest: {
-          id: 1,
-          name: asking.name,
+        guests: [
+          ...view.guests,
+          {
+            id: view.guests.some((guest) => guest.id === 1) ? 2 : 1,
+            name: asking.name,
           avatar: asking.avatar,
           provider: asking.provider,
-          caps: view.host?.caps ?? [],
-          presence: "here",
-        },
+            caps: view.host?.caps ?? [],
+            presence: "here",
+          },
+        ],
       };
     }
     case "remove_guest":
-      return { ...view, guest: null };
+      return { ...view, guests: view.guests.filter((guest) => guest.id !== command.who) };
     case "leave":
       return {
         ...view,
@@ -327,7 +330,7 @@ export class LabPod implements PodLink {
       view = queued(view, upcoming);
     }
     // A link that is down measures nothing, so what was measured before is old.
-    if (telemetry !== null && (view.stage === "away" || view.guest?.presence === "reconnecting")) {
+    if (telemetry !== null && (view.stage === "away" || view.guests.some((guest) => guest.presence === "reconnecting"))) {
       telemetry = {
         ...telemetry,
         path: { kind: "unavailable", rtt_us: null },

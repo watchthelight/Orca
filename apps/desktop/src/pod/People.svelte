@@ -1,9 +1,9 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/pod/People.svelte | author: watchthelight </wtl> -->
-<!-- The two people of the Pod in one row: who they are, which player each uses, who hosts.
-     The host reaches what the guest may do from the guest's name. The way out of the Pod is at
+<!-- The people of the Pod in one row: who they are, which player each uses, who hosts.
+     The host reaches what the guests may do from each guest's name. The way out of the Pod is at
      the end of the row. -->
 <script lang="ts">
-  import { friend, pictureOf, type Participant, type PodView, type Refusal } from "../lib/pod";
+  import { others, pictureOf, type Participant, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -28,14 +28,16 @@
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
-  let menu = $state<HTMLElement | null>(null);
-  let menuOpen = $state(false);
+  /** The open guest menu, by seat. */
+  let menus = $state<Record<number, HTMLElement | null>>({});
+  let menuOpen = $state<number | null>(null);
   let asking = $state(false);
-  /** Remove from Pod was chosen once; the item now asks to be chosen again. */
-  let removing = $state(false);
+  /** The seat whose Remove from Pod was chosen once; the item now asks to be chosen again. */
+  let removing = $state<number | null>(null);
 
   const hosting = $derived(view.role === "host");
-  const other = $derived(friend(view));
+  const theOthers = $derived(others(view));
+  const otherNames = $derived(words.together(theOthers.map((person) => person.name)));
 
   function line(person: Participant): string {
     if (person.presence === "reconnecting") return words.reconnecting;
@@ -57,7 +59,7 @@
 
   function leave(): void {
     // Ending a Pod somebody else is in is asked about once.
-    if (hosting && other !== null && !asking) {
+    if (hosting && theOthers.length > 0 && !asking) {
       asking = true;
       return;
     }
@@ -65,7 +67,7 @@
     onleave();
   }
 
-  function menuKeys(event: KeyboardEvent): void {
+  function menuKeys(event: KeyboardEvent, menu: HTMLElement | null): void {
     const items = Array.from(menu?.querySelectorAll<HTMLElement>("button") ?? []);
     const at = items.indexOf(document.activeElement as HTMLElement);
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -93,35 +95,39 @@
     {#if view.host !== null}
       <li class="person">{@render who(view.host)}</li>
     {/if}
-    {#if view.guest !== null}
+    {#each view.guests as guest (guest.id)}
       {#if hosting}
         <li>
           <button
             class="person person--menu corner"
             type="button"
-            popovertarget="guest-menu"
+            style:anchor-name="--guest-{guest.id}"
+            popovertarget="guest-menu-{guest.id}"
             aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            title={words.guestMenu(view.guest.name)}
+            aria-expanded={menuOpen === guest.id}
+            title={words.guestMenu(guest.name)}
           >
-            {@render who(view.guest)}
+            {@render who(guest)}
             <Icon name="chevron-down" size={16} />
           </button>
           <div
-            id="guest-menu"
+            id="guest-menu-{guest.id}"
             class="people__menu surface corner"
+            style:position-anchor="--guest-{guest.id}"
             popover
             role="menu"
             tabindex="-1"
-            aria-label={words.guestMenu(view.guest.name)}
-            bind:this={menu}
+            aria-label={words.guestMenu(guest.name)}
+            bind:this={menus[guest.id]}
             ontoggle={(event) => {
-              menuOpen = event.newState === "open";
-              if (menuOpen) menu?.querySelector("button")?.focus();
-              else removing = false;
+              const open = event.newState === "open";
+              menuOpen = open ? guest.id : menuOpen === guest.id ? null : menuOpen;
+              if (open) menus[guest.id]?.querySelector("button")?.focus();
+              else if (removing === guest.id) removing = null;
             }}
-            onkeydown={menuKeys}
+            onkeydown={(event) => menuKeys(event, menus[guest.id] ?? null)}
           >
+            <!-- What guests may do holds for every guest in the Pod. -->
             <button
               class="people__item corner"
               type="button"
@@ -153,29 +159,32 @@
               role="menuitem"
               onclick={() => {
                 // Taking somebody out of the Pod is asked about once, as clearing the queue is.
-                if (!removing) {
-                  removing = true;
+                if (removing !== guest.id) {
+                  removing = guest.id;
                   return;
                 }
-                removing = false;
-                menu?.hidePopover();
-                void ask({ do: "remove_guest" });
+                removing = null;
+                menus[guest.id]?.hidePopover();
+                void ask({ do: "remove_guest", who: guest.id });
               }}
             >
               <span class="people__check"></span>
-              {removing ? words.removeGuestSure(view.guest.name) : words.removeGuest}
+              {removing === guest.id ? words.removeGuestSure(guest.name) : words.removeGuest}
             </button>
           </div>
         </li>
       {:else}
-        <li class="person">{@render who(view.guest)}</li>
+        <li class="person">{@render who(guest)}</li>
       {/if}
-    {:else if hosting && oninvite !== undefined}
+    {/each}
+    {#if hosting && oninvite !== undefined && view.guests.length < 2}
       <li>
         <button class="person person--menu corner" type="button" title={words.invite} onclick={oninvite}>
           <Avatar />
           <span class="person__text">
-            <span class="person__line">{words.waitingForFriend}</span>
+            <span class="person__line">
+              {view.guests.length === 0 ? words.waitingForFriend : words.inviteAnother}
+            </span>
           </span>
         </button>
       </li>
@@ -189,8 +198,8 @@
     {#if view.player.provider === "simulated"}
       <p class="note" title={words.simulated}>{words.services.simulated}</p>
     {/if}
-    {#if asking && other !== null}
-      <span class="people__ask">{words.endQuestion(other.name)}</span>
+    {#if asking && theOthers.length > 0}
+      <span class="people__ask">{words.endQuestion(otherNames)}</span>
       <button class="button button--line corner people__word" type="button" onclick={leave}>
         {words.endPod}
       </button>
@@ -242,7 +251,6 @@
     border: 0;
     background: none;
     text-align: left;
-    anchor-name: --guest;
     transition: background-color var(--t-press) var(--ease);
   }
 
@@ -275,7 +283,6 @@
   }
 
   .people__menu {
-    position-anchor: --guest;
     inset: auto;
     top: anchor(bottom);
     left: anchor(left);

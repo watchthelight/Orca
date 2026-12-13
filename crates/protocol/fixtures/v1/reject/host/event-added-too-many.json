@@ -35,16 +35,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d1",
@@ -72,16 +76,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d2",
@@ -109,16 +117,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d3",
@@ -146,16 +158,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d4",
@@ -183,16 +199,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d5",
@@ -220,16 +240,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d6",
@@ -257,16 +281,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d7",
@@ -294,16 +322,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d8",
@@ -331,16 +363,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007d9",
@@ -368,16 +404,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007da",
@@ -405,16 +445,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007db",
@@ -442,16 +486,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007dc",
@@ -479,16 +527,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007dd",
@@ -516,16 +568,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007de",
@@ -553,16 +609,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007df",
@@ -590,16 +650,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e0",
@@ -627,16 +691,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e1",
@@ -664,16 +732,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e2",
@@ -701,16 +773,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e3",
@@ -738,16 +814,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e4",
@@ -775,16 +855,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e5",
@@ -812,16 +896,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e6",
@@ -849,16 +937,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e7",
@@ -886,16 +978,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e8",
@@ -923,16 +1019,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007e9",
@@ -960,16 +1060,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ea",
@@ -997,16 +1101,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007eb",
@@ -1034,16 +1142,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ec",
@@ -1071,16 +1183,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ed",
@@ -1108,16 +1224,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ee",
@@ -1145,16 +1265,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ef",
@@ -1182,16 +1306,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f0",
@@ -1219,16 +1347,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f1",
@@ -1256,16 +1388,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f2",
@@ -1293,16 +1429,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f3",
@@ -1330,16 +1470,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f4",
@@ -1367,16 +1511,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f5",
@@ -1404,16 +1552,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f6",
@@ -1441,16 +1593,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f7",
@@ -1478,16 +1634,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f8",
@@ -1515,16 +1675,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007f9",
@@ -1552,16 +1716,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007fa",
@@ -1589,16 +1757,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007fb",
@@ -1626,16 +1798,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007fc",
@@ -1663,16 +1839,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007fd",
@@ -1700,16 +1880,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007fe",
@@ -1737,16 +1921,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-0000000007ff",
@@ -1774,16 +1962,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-000000000800",
@@ -1811,16 +2003,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-000000000801",
@@ -1848,16 +2044,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       },
       {
         "id": "00000000-0000-4000-8000-000000000802",
@@ -1885,16 +2085,20 @@
             }
           ]
         },
-        "availability": {
-          "host": {
+        "availability": [
+          {
             "state": "pending",
             "confidence": null
           },
-          "guest": {
+          {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
-        }
+        ]
       }
     ],
     "after": null

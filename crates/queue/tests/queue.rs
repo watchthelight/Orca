@@ -70,7 +70,7 @@ fn items_enter_together_and_in_order_at_the_named_place() {
     assert_eq!(upcoming(&queue), [10, 11, 21, 1, 20, 2, 3]);
     let added = queue.item(id(10)).expect("the item is in the line");
     assert_eq!((added.added_by, added.added_unix_ms), (GUEST, 5));
-    assert_eq!(added.availability.guest.state, AvailabilityState::Pending);
+    assert_eq!(added.availability.get(ParticipantId::Guest).state, AvailabilityState::Pending);
 }
 
 #[test]
@@ -208,8 +208,14 @@ fn availability_is_kept_per_side_and_does_not_count_as_an_edit() {
     let rev = queue.rev();
     let found = Availability { state: AvailabilityState::Alternative, confidence: Some(71) };
     queue.set_availability(id(2), GUEST, found).expect("record");
-    assert_eq!(queue.item(id(2)).map(|item| item.availability.guest), Some(found));
-    assert_eq!(queue.item(id(2)).map(|item| item.availability.host), Some(Availability::PENDING));
+    assert_eq!(
+        queue.item(id(2)).map(|item| *item.availability.get(ParticipantId::Guest)),
+        Some(found)
+    );
+    assert_eq!(
+        queue.item(id(2)).map(|item| *item.availability.get(ParticipantId::Host)),
+        Some(Availability::PENDING)
+    );
     assert_eq!(queue.rev(), rev);
     assert_eq!(queue.set_availability(id(2), GUEST, found), Ok(Edit::Noop));
     assert_eq!(queue.set_availability(id(9), GUEST, found), Err(RejectReason::Gone));

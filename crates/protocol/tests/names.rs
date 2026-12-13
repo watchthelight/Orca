@@ -187,20 +187,16 @@ fn open_enumerations() {
 }
 
 #[test]
-fn seats_are_zero_and_one() {
-    assert_eq!(serde_json::to_value(ParticipantId::Host).expect("serialize"), json!(0));
-    assert_eq!(serde_json::to_value(ParticipantId::Guest).expect("serialize"), json!(1));
-    assert_eq!(
-        serde_json::from_value::<ParticipantId>(json!(0)).expect("parse"),
-        ParticipantId::Host
-    );
-    assert_eq!(
-        serde_json::from_value::<ParticipantId>(json!(1)).expect("parse"),
-        ParticipantId::Guest
-    );
-    for bad in [json!(2), json!(-1), json!("host"), json!(0.5), Value::Null] {
+fn seats_are_zero_one_and_two() {
+    for (id, wire) in
+        [(ParticipantId::Host, 0), (ParticipantId::Guest, 1), (ParticipantId::SecondGuest, 2)]
+    {
+        assert_eq!(serde_json::to_value(id).expect("serialize"), json!(wire));
+        assert_eq!(serde_json::from_value::<ParticipantId>(json!(wire)).expect("parse"), id);
+    }
+    for bad in [json!(3), json!(-1), json!("host"), json!(0.5), Value::Null] {
         assert!(serde_json::from_value::<ParticipantId>(bad.clone()).is_err(), "{bad}");
     }
-    assert_eq!(ParticipantId::Host.other(), ParticipantId::Guest);
-    assert_eq!(ParticipantId::Guest.other(), ParticipantId::Host);
+    assert!(!ParticipantId::Host.is_guest());
+    assert!(ParticipantId::GUESTS.iter().all(|seat| seat.is_guest()));
 }

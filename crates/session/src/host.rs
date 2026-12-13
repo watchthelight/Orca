@@ -6,7 +6,7 @@
 //! back what to send and what to do. Who may join, what an intent does and when a track starts
 //! are all decided here.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use orca_protocol::{
     Ack, Action, Admit, Check, EndReason, Ended, Event, EventEnvelope, GuestMessage, Hello,
@@ -133,21 +133,32 @@ pub enum Verdict {
     },
 }
 
+/// Who a message is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To {
+    /// One guest.
+    One(ParticipantId),
+    /// Every guest who is here.
+    Everyone,
+}
+
 /// Something the engine has to do for the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostOutput {
-    /// Send this to the guest.
-    Send(HostMessage),
-    /// Close the guest's connection with this code, after what was sent before it.
-    Close(u32),
-    /// The seat is free again: tell the transport, so that new invitations can be made.
-    SeatFree,
+    /// Send this to one guest, or to every guest who is here.
+    Send(To, HostMessage),
+    /// Close a guest's connection with this code, after what was sent before it.
+    Close(ParticipantId, u32),
+    /// The seat of the guest with this key is free again: tell the transport, so that new
+    /// invitations can be made.
+    SeatFree(Key),
     /// Refuse the join that was waiting for the host's answer.
     Refuse(RefuseReason),
     /// The Pod is over. Nothing more will come.
     Over(EndReason),
 }
 
+/// A guest's seat, with what the host keeps about that guest alone.
 #[derive(Clone, Debug)]
 struct Seat {
     key: Key,
@@ -156,6 +167,14 @@ struct Seat {
     minor: u16,
     /// When the grace period of a dropped guest ends.
     until: Option<HostMicros>,
+    /// The intents of this guest already answered.
+    ops: OpMemory,
+    /// How fast this guest may send intents and ask for snapshots.
+    bucket: Bucket,
+    /// This guest's last report about its own side.
+    status: Option<PeerStatus>,
+    /// The picture this guest sent.
+    picture: Option<PictureBytes>,
 }
 
 #[derive(Clone, Debug)]
@@ -193,16 +212,12 @@ pub struct HostSession {
     unplayable: HashSet<ItemId>,
     seq: u64,
 
-    guest: Option<Seat>,
+    /// The guests' seats, at most two (docs/decisions/0013-three-person-pods.md).
+    guests: BTreeMap<ParticipantId, Seat>,
     waiting: Option<Waiting>,
-    ops: OpMemory,
-    bucket: Bucket,
     rng: Rng,
-    guest_status: Option<PeerStatus>,
     /// The host's own picture.
     picture: Option<PictureBytes>,
-    /// The picture the guest in the seat sent.
-    guest_picture: Option<PictureBytes>,
     unknown: u64,
     over: Option<EndReason>,
 }
@@ -230,14 +245,10 @@ impl HostSession {
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
-            guest: None,
+            guests: BTreeMap::new(),
             waiting: None,
-            ops: OpMemory::default(),
-            bucket: Bucket::new(now),
             rng: Rng::new(config.seed),
-            guest_status: None,
             picture: config.picture,
-            guest_picture: None,
             unknown: 0,
             over: None,
         }
@@ -248,26 +259,29 @@ impl HostSession {
         self.picture.as_ref()
     }
 
-    /// The picture of the guest in the seat, when it sent one.
-    pub const fn guest_picture(&self) -> Option<&PictureBytes> {
-        if self.guest.is_some() { self.guest_picture.as_ref() } else { None }
+    /// The picture a guest in a seat sent, when it sent one.
+    pub fn picture_of(&self, who: ParticipantId) -> Option<&PictureBytes> {
+        self.guests.get(&who).and_then(|seat| seat.picture.as_ref())
     }
 
-    /// Change the host's own picture. A guest that is here and speaks minor version 1 is told.
+    /// Change the host's own picture. Every guest who is here is told.
     pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<HostOutput> {
         self.picture = picture;
-        if self.over.is_none() && self.guest_here() && self.guest_minor().is_some_and(|m| m >= 1) {
-            vec![self.picture_message()]
+        if self.over.is_none() && self.anyone_here() {
+            vec![HostOutput::Send(To::Everyone, self.picture_message(ParticipantId::Host))]
         } else {
             Vec::new()
         }
     }
 
-    fn picture_message(&self) -> HostOutput {
-        HostOutput::Send(HostMessage::Picture(Picture {
-            of: ParticipantId::Host,
-            image: self.picture.clone(),
-        }))
+    /// The picture of one seat, as a message.
+    fn picture_message(&self, of: ParticipantId) -> HostMessage {
+        let image = if of == ParticipantId::Host {
+            self.picture.clone()
+        } else {
+            self.guests.get(&of).and_then(|seat| seat.picture.clone())
+        };
+        HostMessage::Picture(Picture { of, image })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -313,23 +327,50 @@ impl HostSession {
         }
     }
 
-    /// The guest's seat, when somebody has it.
-    pub fn guest(&self) -> Option<Participant> {
-        self.guest.as_ref().map(|seat| Participant {
-            id: ParticipantId::Guest,
-            profile: seat.profile.clone(),
-            presence: seat.presence,
-        })
+    /// The guests in their seats, in the order of the seats.
+    pub fn guests(&self) -> Vec<Participant> {
+        self.guests
+            .iter()
+            .map(|(id, seat)| Participant {
+                id: *id,
+                profile: seat.profile.clone(),
+                presence: seat.presence,
+            })
+            .collect()
     }
 
-    /// True while the guest is connected.
-    pub fn guest_here(&self) -> bool {
-        self.guest.as_ref().is_some_and(|seat| seat.presence == Presence::Here)
+    /// True while the guest in this seat is connected.
+    pub fn here(&self, who: ParticipantId) -> bool {
+        self.guests.get(&who).is_some_and(|seat| seat.presence == Presence::Here)
     }
 
-    /// The minor protocol version agreed with the guest.
-    pub fn guest_minor(&self) -> Option<u16> {
-        self.guest.as_ref().map(|seat| seat.minor)
+    /// True while any guest is connected.
+    pub fn anyone_here(&self) -> bool {
+        self.guests.values().any(|seat| seat.presence == Presence::Here)
+    }
+
+    /// The guests who are connected.
+    fn here_now(&self) -> Vec<ParticipantId> {
+        self.guests
+            .iter()
+            .filter(|(_, seat)| seat.presence == Presence::Here)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Whether both guest seats are taken.
+    pub fn full(&self) -> bool {
+        self.guests.len() >= ParticipantId::GUESTS.len()
+    }
+
+    /// The minor protocol version agreed with the guest in this seat.
+    pub fn minor(&self, who: ParticipantId) -> Option<u16> {
+        self.guests.get(&who).map(|seat| seat.minor)
+    }
+
+    /// The seat of the guest with this key.
+    pub fn seat_of(&self, key: &Key) -> Option<ParticipantId> {
+        self.guests.iter().find(|(_, seat)| seat.key == *key).map(|(id, _)| *id)
     }
 
     /// Who is asking to join and until when the host can answer.
@@ -352,9 +393,9 @@ impl HostSession {
         self.seq
     }
 
-    /// The guest's last report about its own side.
-    pub const fn guest_status(&self) -> Option<&PeerStatus> {
-        self.guest_status.as_ref()
+    /// A guest's last report about its own side.
+    pub fn status_of(&self, who: ParticipantId) -> Option<&PeerStatus> {
+        self.guests.get(&who).and_then(|seat| seat.status.as_ref())
     }
 
     /// Messages of a kind this build does not know, counted for the inspector.
@@ -371,7 +412,7 @@ impl HostSession {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             seq: self.seq,
-            participants: std::iter::once(self.host()).chain(self.guest()).collect(),
+            participants: std::iter::once(self.host()).chain(self.guests()).collect(),
             queue: self.queue.snapshot(),
             timeline: self.timeline,
             readiness: self.readiness,
@@ -388,13 +429,18 @@ impl HostSession {
         if self.over.is_some() {
             return Knock::Refuse(RefuseReason::Closed);
         }
-        if self.guest.as_ref().is_some_and(|seat| seat.key == key) {
-            return Knock::Return(self.seat_guest(now, key, hello, ParticipantChange::Returned));
+        // A Pod of three needs every side to know three seats (decision 0013).
+        if hello.minor < MINOR {
+            return Knock::Refuse(RefuseReason::Version);
+        }
+        if let Some(who) = self.seat_of(&key) {
+            let change = ParticipantChange::Returned;
+            return Knock::Return(self.seat_guest(now, who, key, hello, change));
         }
         if matches!(hello.admit, Admit::Seat) {
             return Knock::Refuse(RefuseReason::Expired);
         }
-        if self.guest.is_some() {
+        if self.full() {
             return Knock::Refuse(RefuseReason::Full);
         }
         if self.waiting.is_some() {
@@ -408,16 +454,16 @@ impl HostSession {
         if self.over.is_some() {
             return Verdict::Refuse(RefuseReason::Closed);
         }
-        if self.guest.is_some() {
+        let Some(free) = self.free_seat_id() else {
             return Verdict::Refuse(RefuseReason::Full);
-        }
+        };
         if self.waiting.is_some() {
             return Verdict::Refuse(RefuseReason::Busy);
         }
         match proven {
             Proven::Invalid => Verdict::Refuse(RefuseReason::Invitation),
             Proven::Link if !self.confirm_everyone => {
-                Verdict::Admit(self.seat_guest(now, key, hello, ParticipantChange::Joined))
+                Verdict::Admit(self.seat_guest(now, free, key, hello, ParticipantChange::Joined))
             }
             Proven::Link | Proven::Code => {
                 let until = now.saturating_add(micros(self.answer_ms));
@@ -434,8 +480,11 @@ impl HostSession {
             return Some(Verdict::Refuse(RefuseReason::Closed));
         }
         Some(if admit {
+            let Some(free) = self.free_seat_id() else {
+                return Some(Verdict::Refuse(RefuseReason::Full));
+            };
             let change = ParticipantChange::Joined;
-            Verdict::Admit(self.seat_guest(now, waiting.key, &waiting.hello, change))
+            Verdict::Admit(self.seat_guest(now, free, waiting.key, &waiting.hello, change))
         } else {
             Verdict::Refuse(RefuseReason::Declined)
         })
@@ -446,54 +495,77 @@ impl HostSession {
         self.waiting = None;
     }
 
+    /// The first guest seat nobody holds.
+    fn free_seat_id(&self) -> Option<ParticipantId> {
+        ParticipantId::GUESTS.into_iter().find(|seat| !self.guests.contains_key(seat))
+    }
+
     fn seat_guest(
         &mut self,
         now: HostMicros,
+        who: ParticipantId,
         key: Key,
         hello: &Hello,
         change: ParticipantChange,
     ) -> Vec<HostOutput> {
-        if change == ParticipantChange::Joined {
-            self.ops = OpMemory::default();
-            self.bucket = Bucket::new(now);
-            self.guest_status = None;
-            self.guest_picture = None;
-        }
-        // The seat counts as away while the event is made, so that the event is not sent ahead
-        // of `welcome`. The guest reads it out of the snapshot.
-        self.guest = Some(Seat {
-            key,
-            profile: hello.profile.clone(),
-            presence: Presence::Reconnecting,
-            minor: agreed_minor(hello.minor),
-            until: None,
-        });
-        *self.readiness.get_mut(ParticipantId::Guest) = Readiness::Waiting;
-        *self.failure.get_mut(ParticipantId::Guest) = None;
-        let mut out = Vec::new();
-        let participant = Participant {
-            id: ParticipantId::Guest,
-            profile: hello.profile.clone(),
-            presence: Presence::Here,
+        // A returning guest keeps what the host knows about it; a new one starts afresh.
+        let kept = self.guests.remove(&who).filter(|_| change == ParticipantChange::Returned);
+        let (ops, bucket, status, picture) = match kept {
+            Some(seat) => (seat.ops, seat.bucket, seat.status, seat.picture),
+            None => (OpMemory::default(), Bucket::new(now), None, None),
         };
+        // The seat counts as away while the event is made, so that the event does not reach this
+        // guest ahead of `welcome`. The guest reads it out of the snapshot; the others get it.
+        self.guests.insert(
+            who,
+            Seat {
+                key,
+                profile: hello.profile.clone(),
+                presence: Presence::Reconnecting,
+                minor: agreed_minor(hello.minor),
+                until: None,
+                ops,
+                bucket,
+                status,
+                picture,
+            },
+        );
+        *self.readiness.get_mut(who) = Readiness::Waiting;
+        *self.failure.get_mut(who) = None;
+        let mut out = Vec::new();
+        let participant =
+            Participant { id: who, profile: hello.profile.clone(), presence: Presence::Here };
         self.emit(now, None, None, Event::Participant { participant, change }, &mut out);
-        if let Some(seat) = &mut self.guest {
+        if let Some(seat) = self.guests.get_mut(&who) {
             seat.presence = Presence::Here;
         }
-        out.push(HostOutput::Send(HostMessage::Welcome(Welcome {
-            minor: agreed_minor(hello.minor),
-            pod: self.pod,
-            you: ParticipantId::Guest,
-            host: self.profile.clone(),
-            created_unix_ms: self.created_unix_ms,
-            grace_ms: self.grace_ms,
-            permissions: self.permissions,
-        })));
-        out.push(HostOutput::Send(HostMessage::Snapshot(Box::new(self.snapshot()))));
-        // The picture follows the snapshot, so the guest is in the Pod when it arrives. A guest
-        // of minor version 0 does not know the message, and one with no picture needs none.
-        if self.picture.is_some() && agreed_minor(hello.minor) >= 1 {
-            out.push(self.picture_message());
+        let to = To::One(who);
+        out.push(HostOutput::Send(
+            to,
+            HostMessage::Welcome(Welcome {
+                minor: agreed_minor(hello.minor),
+                pod: self.pod,
+                you: who,
+                host: self.profile.clone(),
+                created_unix_ms: self.created_unix_ms,
+                grace_ms: self.grace_ms,
+                permissions: self.permissions,
+            }),
+        ));
+        out.push(HostOutput::Send(to, HostMessage::Snapshot(Box::new(self.snapshot()))));
+        // The pictures follow the snapshot, so the guest is in the Pod when they arrive: the
+        // host's, and the other guest's.
+        if self.picture.is_some() {
+            out.push(HostOutput::Send(to, self.picture_message(ParticipantId::Host)));
+        }
+        let others: Vec<ParticipantId> = self
+            .guests
+            .iter()
+            .filter(|(id, seat)| **id != who && seat.picture.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        for other in others {
+            out.push(HostOutput::Send(to, self.picture_message(other)));
         }
         out
     }
@@ -502,92 +574,114 @@ impl HostSession {
     // The guest's link
     // -----------------------------------------------------------------------------------------
 
-    /// A message from the guest, already decoded and validated.
-    pub fn receive(&mut self, now: HostMicros, message: GuestMessage) -> Vec<HostOutput> {
+    /// A message from the guest in seat `who`, already decoded and validated.
+    pub fn receive(
+        &mut self,
+        now: HostMicros,
+        who: ParticipantId,
+        message: GuestMessage,
+    ) -> Vec<HostOutput> {
         let mut out = Vec::new();
-        if self.over.is_some() || !self.guest_here() {
+        if self.over.is_some() || !self.here(who) {
             return out;
         }
         match message {
             // A second `hello` on an admitted connection has no meaning.
-            GuestMessage::Hello(_) => return self.violation(now),
-            GuestMessage::Intent(intent) => self.intent(now, intent, &mut out),
-            GuestMessage::Ready(ready) => {
-                self.note_ready(now, ParticipantId::Guest, ready, &mut out);
+            GuestMessage::Hello(_) => return self.violation(now, who),
+            GuestMessage::Intent(intent) => self.intent(now, who, intent, &mut out),
+            GuestMessage::Ready(ready) => self.note_ready(now, who, ready, &mut out),
+            GuestMessage::Status(status) => {
+                if let Some(seat) = self.guests.get_mut(&who) {
+                    seat.status = Some(status);
+                }
             }
-            GuestMessage::Status(status) => self.guest_status = Some(status),
             GuestMessage::Resync => {
                 // A snapshot is the largest message there is, so asking for one costs a token.
-                if self.bucket.take(now) {
-                    out.push(HostOutput::Send(HostMessage::Snapshot(Box::new(self.snapshot()))));
+                if self.guests.get_mut(&who).is_some_and(|seat| seat.bucket.take(now)) {
+                    let snapshot = HostMessage::Snapshot(Box::new(self.snapshot()));
+                    out.push(HostOutput::Send(To::One(who), snapshot));
                 }
             }
             GuestMessage::Leave => {
-                out.push(HostOutput::Close(close::NORMAL));
-                self.free_seat(now, &mut out);
+                out.push(HostOutput::Close(who, close::NORMAL));
+                self.free_seat(now, who, &mut out);
             }
-            // A guest may only speak for its own seat.
+            // A guest may only speak for its own seat. The other guest is told.
             GuestMessage::Picture(picture) => {
-                if picture.of != ParticipantId::Guest {
-                    return self.violation(now);
+                if picture.of != who {
+                    return self.violation(now, who);
                 }
-                self.guest_picture = picture.image;
+                if let Some(seat) = self.guests.get_mut(&who) {
+                    seat.picture = picture.image;
+                }
+                let message = self.picture_message(who);
+                for other in self.here_now().into_iter().filter(|other| *other != who) {
+                    out.push(HostOutput::Send(To::One(other), message.clone()));
+                }
             }
             GuestMessage::Unknown => self.unknown += 1,
         }
         out
     }
 
-    /// The guest's connection dropped without a `leave`. The seat is kept for the grace period.
-    pub fn link_lost(&mut self, now: HostMicros) -> Vec<HostOutput> {
+    /// A guest's connection dropped without a `leave`. The seat is kept for the grace period.
+    pub fn link_lost(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostOutput> {
         let mut out = Vec::new();
         if self.over.is_some() {
             return out;
         }
-        let Some(seat) = &mut self.guest else {
+        let grace = micros(self.grace_ms);
+        let Some(seat) = self.guests.get_mut(&who) else {
             return out;
         };
         if seat.presence != Presence::Here {
             return out;
         }
         seat.presence = Presence::Reconnecting;
-        seat.until = Some(now.saturating_add(micros(self.grace_ms)));
+        seat.until = Some(now.saturating_add(grace));
         let participant = Participant {
-            id: ParticipantId::Guest,
+            id: who,
             profile: seat.profile.clone(),
             presence: Presence::Reconnecting,
         };
         let change = ParticipantChange::Dropped;
         self.emit(now, None, None, Event::Participant { participant, change }, &mut out);
-        // An item that was waiting for the guest's report waits no longer.
+        // An item that was waiting for this guest's report waits no longer.
         self.settle(now, &mut out);
         out
     }
 
-    /// The guest sent something that breaks the protocol. It loses its seat.
-    pub fn violation(&mut self, now: HostMicros) -> Vec<HostOutput> {
+    /// A guest sent something that breaks the protocol. It loses its seat.
+    pub fn violation(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostOutput> {
         let mut out = Vec::new();
-        if self.guest.is_none() {
+        if !self.guests.contains_key(&who) {
             return out;
         }
-        if self.guest_here() {
-            out.push(HostOutput::Close(close::VIOLATION));
+        if self.here(who) {
+            out.push(HostOutput::Close(who, close::VIOLATION));
         }
-        self.free_seat(now, &mut out);
+        self.free_seat(now, who, &mut out);
         out
     }
 
-    fn intent(&mut self, now: HostMicros, intent: Intent, out: &mut Vec<HostOutput>) {
+    fn intent(
+        &mut self,
+        now: HostMicros,
+        who: ParticipantId,
+        intent: Intent,
+        out: &mut Vec<HostOutput>,
+    ) {
         let op = intent.op;
-        let answer = match self.ops.get(op) {
+        let Some(seat) = self.guests.get_mut(&who) else { return };
+        let answer = match seat.ops.get(op) {
             Some(answer) => answer,
             // Not remembered: the same intent may come again later and be taken then.
-            None if !self.bucket.take(now) => (Outcome::Rejected, Some(RejectReason::TooFast)),
+            None if !seat.bucket.take(now) => (Outcome::Rejected, Some(RejectReason::TooFast)),
             None => {
                 let result = if self.allowed(&intent.action) {
                     self.apply(
                         now,
-                        ParticipantId::Guest,
+                        who,
                         Some(op),
                         intent.base_rev,
                         intent.generation,
@@ -601,12 +695,15 @@ impl HostSession {
                     Ok(outcome) => (outcome, None),
                     Err(reason) => (Outcome::Rejected, Some(reason)),
                 };
-                self.ops.put(op, answer);
+                if let Some(seat) = self.guests.get_mut(&who) {
+                    seat.ops.put(op, answer);
+                }
                 answer
             }
         };
         let (outcome, reason) = answer;
-        out.push(HostOutput::Send(HostMessage::Ack(Ack { op, outcome, reason, seq: self.seq })));
+        let ack = HostMessage::Ack(Ack { op, outcome, reason, seq: self.seq });
+        out.push(HostOutput::Send(To::One(who), ack));
     }
 
     const fn allowed(&self, action: &Action) -> bool {
@@ -656,10 +753,10 @@ impl HostSession {
         out
     }
 
-    /// The host's report about its own side, for the guest's inspector.
+    /// The host's report about its own side, for the guests' inspectors.
     pub fn report(&self, status: PeerStatus) -> Vec<HostOutput> {
-        if self.over.is_none() && self.guest_here() {
-            vec![HostOutput::Send(HostMessage::Status(status))]
+        if self.over.is_none() && self.anyone_here() {
+            vec![HostOutput::Send(To::Everyone, HostMessage::Status(status))]
         } else {
             Vec::new()
         }
@@ -689,18 +786,18 @@ impl HostSession {
         self.start_lead_ms = ms;
     }
 
-    /// Take the guest out of the Pod. The Pod goes on.
-    pub fn remove_guest(&mut self, now: HostMicros) -> Vec<HostOutput> {
+    /// Take a guest out of the Pod. The Pod goes on.
+    pub fn remove_guest(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostOutput> {
         let mut out = Vec::new();
-        if self.over.is_some() || self.guest.is_none() {
+        if self.over.is_some() || !self.guests.contains_key(&who) {
             return out;
         }
-        if self.guest_here() {
+        if self.here(who) {
             let reason = EndReason::Removed;
-            out.push(HostOutput::Send(HostMessage::Ended(Ended { reason })));
-            out.push(HostOutput::Close(close::ENDED));
+            out.push(HostOutput::Send(To::One(who), HostMessage::Ended(Ended { reason })));
+            out.push(HostOutput::Close(who, close::ENDED));
         }
-        self.free_seat(now, &mut out);
+        self.free_seat(now, who, &mut out);
         out
     }
 
@@ -713,9 +810,9 @@ impl HostSession {
         if self.waiting.take().is_some() {
             out.push(HostOutput::Refuse(RefuseReason::Closed));
         }
-        if self.guest_here() {
-            out.push(HostOutput::Send(HostMessage::Ended(Ended { reason })));
-            out.push(HostOutput::Close(close::ENDED));
+        for who in self.here_now() {
+            out.push(HostOutput::Send(To::One(who), HostMessage::Ended(Ended { reason })));
+            out.push(HostOutput::Close(who, close::ENDED));
         }
         self.over = Some(reason);
         out.push(HostOutput::Over(reason));
@@ -735,7 +832,7 @@ impl HostSession {
             (self.timeline.state == PlayState::Preparing).then_some(self.prepare_until).flatten();
         [
             self.waiting.as_ref().map(|waiting| waiting.until),
-            self.guest.as_ref().and_then(|seat| seat.until),
+            self.guests.values().filter_map(|seat| seat.until).min(),
             preparing,
             self.end_at(),
         ]
@@ -754,10 +851,14 @@ impl HostSession {
             self.waiting = None;
             out.push(HostOutput::Refuse(RefuseReason::NoAnswer));
         }
-        let grace_over =
-            self.guest.as_ref().and_then(|seat| seat.until).is_some_and(|until| now >= until);
-        if grace_over {
-            self.free_seat(now, &mut out);
+        let grace_over: Vec<ParticipantId> = self
+            .guests
+            .iter()
+            .filter(|(_, seat)| seat.until.is_some_and(|until| now >= until))
+            .map(|(id, _)| *id)
+            .collect();
+        for who in grace_over {
+            self.free_seat(now, who, &mut out);
         }
         if self.timeline.state == PlayState::Preparing
             && self.prepare_until.is_some_and(|until| now >= until)
@@ -947,8 +1048,8 @@ impl HostSession {
                 self.profile = profile.clone();
                 Presence::Here
             }
-            ParticipantId::Guest => {
-                let Some(seat) = &mut self.guest else {
+            ParticipantId::Guest | ParticipantId::SecondGuest => {
+                let Some(seat) = self.guests.get_mut(&who) else {
                     return Outcome::Noop;
                 };
                 if seat.profile == profile {
@@ -984,13 +1085,9 @@ impl HostSession {
         Some(self.timeline.at.saturating_add(micros(left_ms)))
     }
 
-    /// The sides whose reports an item waits for: the host, and the guest while it is connected.
+    /// The sides whose reports an item waits for: the host, and every guest who is connected.
     fn needed(&self) -> Vec<ParticipantId> {
-        let mut needed = vec![ParticipantId::Host];
-        if self.guest_here() {
-            needed.push(ParticipantId::Guest);
-        }
-        needed
+        std::iter::once(ParticipantId::Host).chain(self.here_now()).collect()
     }
 
     fn note_ready(
@@ -1168,21 +1265,16 @@ impl HostSession {
     // Events
     // -----------------------------------------------------------------------------------------
 
-    fn free_seat(&mut self, now: HostMicros, out: &mut Vec<HostOutput>) {
-        let Some(seat) = self.guest.take() else {
+    fn free_seat(&mut self, now: HostMicros, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        let Some(seat) = self.guests.remove(&who) else {
             return;
         };
-        self.guest_status = None;
-        *self.readiness.get_mut(ParticipantId::Guest) = Readiness::Waiting;
-        *self.failure.get_mut(ParticipantId::Guest) = None;
-        let participant = Participant {
-            id: ParticipantId::Guest,
-            profile: seat.profile,
-            presence: Presence::Gone,
-        };
+        *self.readiness.get_mut(who) = Readiness::Waiting;
+        *self.failure.get_mut(who) = None;
+        let participant = Participant { id: who, profile: seat.profile, presence: Presence::Gone };
         let change = ParticipantChange::Left;
         self.emit(now, None, None, Event::Participant { participant, change }, out);
-        out.push(HostOutput::SeatFree);
+        out.push(HostOutput::SeatFree(seat.key));
         self.settle(now, out);
     }
 
@@ -1219,8 +1311,8 @@ impl HostSession {
         self.number(now, by, op, ev, rev, check, out);
     }
 
-    /// Give an event its number. It goes to the guest if one is connected, and it counts
-    /// either way, so that a guest who comes back can tell from the snapshot what it missed.
+    /// Give an event its number. It goes to every guest who is connected, and it counts either
+    /// way, so that a guest who comes back can tell from the snapshot what it missed.
     #[allow(clippy::too_many_arguments)]
     fn number(
         &mut self,
@@ -1233,9 +1325,9 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) {
         self.seq += 1;
-        if self.guest_here() {
+        if self.anyone_here() {
             let envelope = EventEnvelope { seq: self.seq, at: now, by, op, rev, check, ev };
-            out.push(HostOutput::Send(HostMessage::Event(Box::new(envelope))));
+            out.push(HostOutput::Send(To::Everyone, HostMessage::Event(Box::new(envelope))));
         }
     }
 }

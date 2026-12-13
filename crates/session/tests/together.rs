@@ -243,7 +243,7 @@ fn a_dropped_link_is_not_heard_and_the_guest_comes_back() {
     assert_eq!(world.guest.session().stage(), Stage::Away);
     world.run(5_000);
     assert_eq!(world.guest.session().stage(), Stage::Joined);
-    assert!(world.host.session().guest_here());
+    assert!(world.host.session().here(ParticipantId::Guest));
     // The guest's player was left alone the whole time.
     assert!(world.guest_deck.given.is_empty(), "{:?}", world.guest_deck.given);
     let apart = world.watch(20_000, 250);
@@ -253,8 +253,8 @@ fn a_dropped_link_is_not_heard_and_the_guest_comes_back() {
     world.redial_ms = None;
     world.cut();
     world.run(125_000);
-    assert!(world.host.session().guest().is_none());
-    assert!(world.host_log.contains(&HostOutput::SeatFree));
+    assert!(world.host.session().guests().is_empty());
+    assert!(world.host_log.iter().any(|output| matches!(output, HostOutput::SeatFree(_))));
     assert_eq!(world.guest.session().over(), Some(Finish::HostLost));
     assert_eq!(world.host_deck.state(), PlayerState::Playing);
 }
@@ -294,7 +294,7 @@ fn the_end_of_the_pod_leaves_both_players_as_they_are() {
     )));
     // The test carries out the sending by hand here: the guest is told and the link closes.
     for effect in effects {
-        if let orca_session::HostEffect::Session(HostOutput::Send(message)) = effect {
+        if let orca_session::HostEffect::Session(HostOutput::Send(_, message)) = effect {
             let told = world.guest.receive(world.guest_now(), message);
             assert!(told.iter().any(|effect| matches!(
                 effect,

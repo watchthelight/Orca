@@ -9,7 +9,9 @@
   import type { ArtSource } from "../lib/art";
   import {
     clock,
-    friend,
+    others,
+    seat,
+    type ParticipantId,
     mine,
     minutes,
     pictureOf,
@@ -92,11 +94,10 @@
   });
 
   const myService = $derived(words.services[view.player.provider]);
-  const friendName = $derived(friend(view)?.name ?? null);
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "queue", queue: "track", track: "off" };
 
-  function person(id: 0 | 1): { name: string; hue: number; picture: string | null } | null {
-    const who = id === 0 ? view.host : view.guest;
+  function person(id: ParticipantId): { name: string; hue: number; picture: string | null } | null {
+    const who = seat(view, id);
     return who === null
       ? null
       : { name: who.name, hue: who.avatar.hue, picture: pictureOf(view, id) };
@@ -114,9 +115,11 @@
     if (item.mine.lookup === "offered" && item.mine.other !== null) {
       return words.otherRecording(item.mine.other.title);
     }
-    if (theirs(view, item.availability).state === "unavailable" && friendName !== null) {
-      return words.unavailableFor(friendName);
-    }
+    // The others in the Pod who cannot play it, by name.
+    const missing = others(view)
+      .filter((person) => item.availability[person.id].state === "unavailable")
+      .map((person) => person.name);
+    if (missing.length > 0) return words.unavailableFor(words.together(missing));
     return item.track.artists.join(", ");
   }
 
@@ -124,7 +127,7 @@
     return (
       item.mine.lookup === "unavailable" ||
       item.mine.lookup === "offered" ||
-      theirs(view, item.availability).state === "unavailable" ||
+      theirs(view, item.availability).some((their) => their.state === "unavailable") ||
       mine(view, item.availability).state === "unavailable"
     );
   }

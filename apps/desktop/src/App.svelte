@@ -12,7 +12,7 @@
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
-  import { friend } from "./lib/pod";
+  import { friend, others, type PodView } from "./lib/pod";
   import {
     nameFits,
     storedHue,
@@ -153,7 +153,7 @@
   $effect(() => {
     const now = view;
     if (now !== null && !inPod) {
-      face = now.role === "host" && now.guest === null ? "invite" : "player";
+      face = now.role === "host" && now.guests.length === 0 ? "invite" : "player";
     }
     inPod = now !== null;
   });
@@ -422,6 +422,12 @@
       surroundings.stop();
     };
   });
+
+  /** The other people in the Pod as one phrase, or null when nobody else is in. */
+  function othersNamed(of: PodView): string | null {
+    const names = others(of).map((person) => person.name);
+    return names.length === 0 ? null : podWords.together(names);
+  }
 </script>
 
 {#snippet backdrop()}
@@ -549,10 +555,10 @@
 
   {#if session.quitAsked}
     {@const role = view?.role ?? "host"}
-    {@const other = view === null ? null : friend(view)}
+    {@const other = view === null ? null : othersNamed(view)}
     <Question
       title={podWords.quitTitle(role)}
-      line={role === "host" ? podWords.quitHost(other?.name ?? null) : podWords.quitGuest}
+      line={role === "host" ? podWords.quitHost(other) : podWords.quitGuest}
       confirm={podWords.quitConfirm(role)}
       cancel={podWords.cancel}
       onconfirm={() => void shell.quitOrca()}
@@ -563,10 +569,10 @@
     />
   {:else if opened !== null && view !== null && view.stage !== "over" && starting === null}
     {@const link = opened}
-    {@const other = friend(view)}
+    {@const other = othersNamed(view)}
     <Question
       title={podWords.leaveTitle(view.role)}
-      line={view.role === "host" ? podWords.linkHost(other?.name ?? null) : podWords.linkGuest}
+      line={view.role === "host" ? podWords.linkHost(other) : podWords.linkGuest}
       confirm={podWords.leaveConfirm(view.role)}
       cancel={podWords.cancel}
       onconfirm={() => follow(link)}
@@ -575,7 +581,7 @@
   {:else if leaveAsked && view !== null && view.stage !== "over"}
     <Question
       title={podWords.leaveTitle(view.role)}
-      line={podWords.trayHost(friend(view)?.name ?? null)}
+      line={podWords.trayHost(othersNamed(view))}
       confirm={podWords.leaveConfirm(view.role)}
       cancel={podWords.cancel}
       onconfirm={() => void leave("home")}

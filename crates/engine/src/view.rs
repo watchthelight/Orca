@@ -298,8 +298,10 @@ pub struct PodState {
     pub pod: Option<PodId>,
     /// The host.
     pub host: Option<Participant>,
-    /// The guest.
-    pub guest: Option<Participant>,
+    /// The guests, in the order of their seats: up to two (docs/decisions/0013-three-person-pods.md).
+    pub guests: Vec<Participant>,
+    /// The seat this side holds: the host's, or the one `welcome` gave this guest.
+    pub you: ParticipantId,
     /// Host: the open invitations.
     pub invitation: Option<InvitationView>,
     /// Host: somebody waits for a yes or no.
@@ -353,7 +355,11 @@ impl PodView {
                 over: None,
                 pod: None,
                 host: None,
-                guest: None,
+                guests: Vec::new(),
+                you: match role {
+                    Role::Host => ParticipantId::Host,
+                    Role::Guest => ParticipantId::Guest,
+                },
                 invitation: None,
                 asking: None,
                 match_number: None,

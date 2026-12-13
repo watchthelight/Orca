@@ -36,7 +36,7 @@ pub const ALPN_DOORBELL: &[u8] = b"orca/doorbell/1";
 /// The major protocol version: the number at the end of the two ALPNs.
 pub const MAJOR: u8 = 1;
 /// Highest minor version this build speaks within major version 1.
-pub const MINOR: u16 = 1;
+pub const MINOR: u16 = 2;
 
 /// Close codes for the QUIC connection.
 pub mod close {

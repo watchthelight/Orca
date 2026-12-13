@@ -14,7 +14,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use orca_protocol::{
     Action, GuestMessage, Hello, HostMessage, HostMicros, ItemId, LoadFailure, OpId, Outcome,
-    PeerStatus, Permissions, PlayerState, Proof, RefuseReason, RejectReason, Timeline,
+    ParticipantId, PeerStatus, Permissions, PlayerState, Proof, RefuseReason, RejectReason,
+    Timeline,
 };
 use orca_sync::{ClockConfig, ClockEstimate, Tuning};
 
@@ -360,21 +361,26 @@ impl HostSide {
         self.session.knock_gone();
     }
 
-    /// A message from the guest, already decoded and validated.
-    pub fn receive(&mut self, now: HostMicros, message: GuestMessage) -> Vec<HostEffect> {
-        let out = self.session.receive(now, message);
+    /// A message from the guest in seat `who`, already decoded and validated.
+    pub fn receive(
+        &mut self,
+        now: HostMicros,
+        who: ParticipantId,
+        message: GuestMessage,
+    ) -> Vec<HostEffect> {
+        let out = self.session.receive(now, who, message);
         self.after(now, out)
     }
 
-    /// The guest's connection dropped.
-    pub fn link_lost(&mut self, now: HostMicros) -> Vec<HostEffect> {
-        let out = self.session.link_lost(now);
+    /// A guest's connection dropped.
+    pub fn link_lost(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostEffect> {
+        let out = self.session.link_lost(now, who);
         self.after(now, out)
     }
 
-    /// The guest sent something that breaks the protocol.
-    pub fn violation(&mut self, now: HostMicros) -> Vec<HostEffect> {
-        let out = self.session.violation(now);
+    /// A guest sent something that breaks the protocol.
+    pub fn violation(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostEffect> {
+        let out = self.session.violation(now, who);
         self.after(now, out)
     }
 
@@ -417,9 +423,9 @@ impl HostSide {
         self.session.set_confirm_everyone(on);
     }
 
-    /// Take the guest out of the Pod.
-    pub fn remove_guest(&mut self, now: HostMicros) -> Vec<HostEffect> {
-        let out = self.session.remove_guest(now);
+    /// Take a guest out of the Pod.
+    pub fn remove_guest(&mut self, now: HostMicros, who: ParticipantId) -> Vec<HostEffect> {
+        let out = self.session.remove_guest(now, who);
         self.after(now, out)
     }
 
@@ -502,7 +508,7 @@ impl HostSide {
         if self.session.over().is_some() {
             return None;
         }
-        let status = self.session.guest_here().then_some(self.local.next_status);
+        let status = self.session.anyone_here().then_some(self.local.next_status);
         [self.session.deadline(), self.local.deadline(), status].into_iter().flatten().min()
     }
 

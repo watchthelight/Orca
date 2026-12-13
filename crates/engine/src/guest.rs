@@ -356,7 +356,14 @@ impl Guest {
             over,
             pod: session.seat().map(|seat| seat.pod),
             host: session.host().cloned(),
-            guest: session.me().cloned(),
+            // This guest and the other one, in the order of their seats.
+            guests: {
+                let mut guests: Vec<_> =
+                    session.me().into_iter().chain(session.other()).cloned().collect();
+                guests.sort_by_key(|participant| participant.id);
+                guests
+            },
+            you: session.you(),
             invitation: None,
             asking: None,
             match_number: matches!(stage, Stage::Connecting | Stage::Waiting)
@@ -365,7 +372,12 @@ impl Guest {
             away_until_ms: session.away_until().map(|until| until / 1000),
             permissions: session.permissions().unwrap_or_default(),
             confirm_everyone: false,
-            pictures: pictures(session.host_picture(), session.picture()),
+            pictures: pictures(
+                session.host_picture(),
+                [(session.you(), session.picture())]
+                    .into_iter()
+                    .chain(session.other_picture().map(|(of, image)| (of, Some(image)))),
+            ),
             queue: queue.as_ref(),
             timeline,
             position_ms: self.position(now),
@@ -570,7 +582,7 @@ impl Guest {
             Command::Answer { .. }
             | Command::Permissions { .. }
             | Command::ConfirmEveryone { .. }
-            | Command::RemoveGuest
+            | Command::RemoveGuest { .. }
             | Command::NewLink
             | Command::NewCode
             | Command::CancelInvitations => return Err(Refusal::HostOnly),

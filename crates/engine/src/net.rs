@@ -42,10 +42,11 @@ pub trait Caller: Send + std::fmt::Debug {
 pub trait Entrance: Send + Sync + std::fmt::Debug {
     /// The next connection that sent a well-formed `hello`. `None` when closed.
     async fn accept(&self) -> Option<Box<dyn Caller>>;
-    /// The guest was let in: forget the invitations, talk to this key only.
+    /// A guest was let in: forget the invitations that brought it. With both seats taken, only
+    /// the guests' keys get through.
     fn admitted(&self, key: [u8; 32]);
-    /// The seat is free again.
-    fn release_seat(&self);
+    /// The seat of the guest with this key is free again.
+    fn release_seat(&self, key: [u8; 32]);
     /// Makes the invitation link. A second call replaces the first link.
     fn open_link(&self) -> Result<String, TransportError>;
     /// Draws a code that works for `lifetime`. An older code stops working at once.
@@ -107,8 +108,8 @@ impl Entrance for PodListener {
         Self::admitted(self, key);
     }
 
-    fn release_seat(&self) {
-        Self::release_seat(self);
+    fn release_seat(&self, key: [u8; 32]) {
+        Self::release_seat(self, key);
     }
 
     fn open_link(&self) -> Result<String, TransportError> {

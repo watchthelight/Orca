@@ -13,9 +13,9 @@
 use std::collections::HashSet;
 
 use orca_protocol::{
-    Action, Avatar, GuestMessage, Hello, HostMessage, ItemId, NewItem, OpId, Outcome, Pending,
-    Place, PodId, Profile, Proof, ProviderKind, RefuseReason, Refused, RejectReason, Timeline,
-    Track,
+    Action, Avatar, GuestMessage, Hello, HostMessage, ItemId, NewItem, OpId, Outcome,
+    ParticipantId, Pending, Place, PodId, Profile, Proof, ProviderKind, RefuseReason, Refused,
+    RejectReason, Timeline, Track,
     clock::{ClockPacket, PING_LEN, PONG_LEN},
     frame::{self, HEADER_LEN, MAX_FRAME_GUEST, MAX_FRAME_HOST, MAX_FRAME_UNADMITTED},
 };
@@ -550,7 +550,7 @@ impl World {
                 let message: GuestMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the guest sent reads back");
                 if self.admitted {
-                    let effects = self.host.receive(self.now, message);
+                    let effects = self.host.receive(self.now, ParticipantId::Guest, message);
                     self.host_effects(effects);
                 } else if let GuestMessage::Hello(hello) = message {
                     self.knock(&hello);
@@ -591,7 +591,7 @@ impl World {
 
     fn host_lost(&mut self, was_admitted: bool) {
         if was_admitted {
-            let effects = self.host.link_lost(self.now);
+            let effects = self.host.link_lost(self.now, ParticipantId::Guest);
             self.host_effects(effects);
         } else if std::mem::take(&mut self.asking) {
             self.host.knock_gone();
@@ -650,8 +650,8 @@ impl World {
     pub fn host_effects(&mut self, effects: Vec<HostEffect>) {
         for effect in effects {
             match effect {
-                HostEffect::Session(HostOutput::Send(message)) => self.down(message),
-                HostEffect::Session(HostOutput::Close(_)) => self.host_hangs_up(),
+                HostEffect::Session(HostOutput::Send(_, message)) => self.down(message),
+                HostEffect::Session(HostOutput::Close(_, _)) => self.host_hangs_up(),
                 HostEffect::Session(HostOutput::Refuse(reason)) => {
                     self.host_log.push(HostOutput::Refuse(reason));
                     self.refuse(reason);

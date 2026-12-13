@@ -9,7 +9,8 @@
   },
   "pod": null,
   "host": null,
-  "guest": null,
+  "guests": [],
+  "you": 1,
   "invitation": null,
   "asking": null,
   "match_number": null,
@@ -19,6 +20,7 @@
     "playback": true
   },
   "confirm_everyone": false,
+  "pictures": [],
   "queue": {
     "rev": 0,
     "repeat": "off",
@@ -36,10 +38,11 @@
       "at": 0
     },
     "duration_ms": 0,
-    "readiness": {
-      "host": "waiting",
-      "guest": "waiting"
-    },
+    "readiness": [
+      "waiting",
+      "waiting",
+      "waiting"
+    ],
     "failure": null
   },
   "player": {

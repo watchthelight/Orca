@@ -79,7 +79,7 @@ describe("in sync", () => {
 
   it("says nothing about sync once the friend has gone or the clock is old", () => {
     const alone = view("playing");
-    const other = alone.role === "host" ? alone.guest : alone.host;
+    const other = alone.role === "host" ? (alone.guests[0] ?? null) : alone.host;
     if (other === null) throw new Error("the playing view has two people");
     other.presence = "reconnecting";
     expect(heldTogether(alone, locked)).toBeNull();

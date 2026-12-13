@@ -13,6 +13,9 @@ use tokio::time::Instant;
 
 use crate::{ADMISSION_FAILURES, DOORBELL_FAILURES, LINK_LIFETIME, PASS_LIFETIME};
 
+/// Guests a Pod takes besides its host.
+const GUEST_SEATS: usize = 2;
+
 /// A 16-byte invitation secret or one-time pass.
 pub(crate) type Secret = [u8; SECRET_LEN];
 
@@ -78,12 +81,18 @@ pub(crate) struct Invites {
     pass: Option<Open<Secret>>,
     code: Option<CodeSlot>,
     failed_admissions: u32,
-    admitted: Option<[u8; 32]>,
+    /// The keys of the guests who were let in: two at most (docs/decisions/0013-three-person-pods.md).
+    admitted: Vec<[u8; 32]>,
 }
 
 impl Invites {
-    pub(crate) const fn admitted(&self) -> Option<[u8; 32]> {
-        self.admitted
+    pub(crate) fn admitted(&self) -> &[[u8; 32]] {
+        &self.admitted
+    }
+
+    /// Whether every guest seat has a key.
+    pub(crate) fn full(&self) -> bool {
+        self.admitted.len() >= GUEST_SEATS
     }
 
     /// The id of the open code, if there is one.
@@ -95,9 +104,10 @@ impl Invites {
         self.link.is_some() || self.pass.is_some() || self.code.is_some()
     }
 
-    /// One link secret is open at a time: a second call replaces the first.
+    /// One link secret is open at a time: a second call replaces the first. None is opened
+    /// while every seat is taken.
     pub(crate) fn open_link(&mut self, secret: Secret, now: Instant) -> Result<(), SeatTaken> {
-        if self.admitted.is_some() {
+        if self.full() {
             return Err(SeatTaken);
         }
         self.link = Some(Open { value: secret, expires: now + LINK_LIFETIME });
@@ -107,7 +117,7 @@ impl Invites {
     /// A new code replaces the old one, and anything the old one handed out stays valid only
     /// until its own deadline.
     pub(crate) fn open_code(&mut self, id: u64, expires: Instant) -> Result<(), SeatTaken> {
-        if self.admitted.is_some() {
+        if self.full() {
             return Err(SeatTaken);
         }
         self.code = Some(CodeSlot { id, expires, failures: 0 });
@@ -198,15 +208,18 @@ impl Invites {
         self.failed_admissions = 0;
     }
 
-    /// The guest was let in: forget the invitations and talk to this key only.
+    /// A guest was let in: the invitation that brought it is used up, so every one is forgotten,
+    /// and the key may connect from now on. The host opens a new one for a seat still free.
     pub(crate) fn admit(&mut self, key: [u8; 32]) {
         self.cancel();
-        self.admitted = Some(key);
+        if !self.admitted.contains(&key) {
+            self.admitted.push(key);
+        }
     }
 
-    /// The seat is free again.
-    pub(crate) fn release(&mut self) {
-        self.admitted = None;
+    /// The seat of the guest with this key is free again.
+    pub(crate) fn release(&mut self, key: [u8; 32]) {
+        self.admitted.retain(|admitted| *admitted != key);
     }
 
     /// Drops what ran out of time and says what the host should hear about.
@@ -475,19 +488,28 @@ mod tests {
     }
 
     #[test]
-    fn admitting_forgets_everything_and_blocks_new_invitations_until_release() {
+    fn admitting_uses_up_the_invitation_and_two_guests_block_new_ones_until_release() {
         let t = now();
         let mut invites = Invites::default();
         invites.open_link([1; 16], t).expect("open");
         invites.open_code(1, t + Duration::from_secs(600)).expect("code");
         invites.admit([3; 32]);
+        // The invitation that let the first guest in is gone; one for the second seat opens.
         assert!(!invites.any_open());
-        assert_eq!(invites.admitted(), Some([3; 32]));
-        assert_eq!(invites.open_link([2; 16], t), Err(SeatTaken));
+        assert_eq!(invites.admitted(), &[[3; 32]]);
+        invites.open_link([2; 16], t).expect("a link for the second seat");
+        invites.admit([4; 32]);
+        assert!(!invites.any_open());
+        assert_eq!(invites.admitted(), &[[3; 32], [4; 32]]);
+        // Both seats taken: nothing new opens.
+        assert_eq!(invites.open_link([5; 16], t), Err(SeatTaken));
         assert_eq!(invites.open_code(2, t + Duration::from_secs(60)), Err(SeatTaken));
-        invites.release();
-        assert_eq!(invites.admitted(), None);
-        assert!(invites.open_link([2; 16], t).is_ok());
+        // A guest coming back again changes nothing.
+        invites.admit([3; 32]);
+        assert_eq!(invites.admitted().len(), 2);
+        invites.release([3; 32]);
+        assert_eq!(invites.admitted(), &[[4; 32]]);
+        assert!(invites.open_link([6; 16], t).is_ok());
     }
 
     #[test]

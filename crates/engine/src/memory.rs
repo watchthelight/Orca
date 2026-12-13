@@ -4,7 +4,7 @@
 //!
 //! It keeps the rules the real transport keeps, as far as the engine can see them: one link
 //! secret and one code are open at a time, a code is used up by the join it lets through, a wrong
-//! code reaches nobody, and once a guest is admitted only its key gets through. Nothing here is
+//! code reaches nobody, and once both guest seats are taken only the guests' keys get through. Nothing here is
 //! encrypted or proven. A result obtained with it is a simulation.
 
 use std::{
@@ -29,6 +29,9 @@ use tokio::{
 
 use crate::net::{Caller, Dialer, Entrance};
 
+/// Guests a Pod takes besides its host.
+const GUEST_SEATS: usize = 2;
+
 /// The key of the host in a memory network.
 pub const MEMORY_HOST_KEY: [u8; 32] = [0x48; 32];
 
@@ -50,7 +53,8 @@ struct State {
     door: Option<mpsc::UnboundedSender<Arrival>>,
     link: Option<[u8; SECRET_LEN]>,
     code: Option<Code>,
-    seat: Option<[u8; 32]>,
+    /// The keys of the guests who were let in, two at most.
+    seats: Vec<[u8; 32]>,
     reachable: bool,
     drawn: u64,
     controls: Vec<MemoryControl>,
@@ -76,7 +80,7 @@ impl MemoryNet {
                     door: Some(door),
                     link: None,
                     code: None,
-                    seat: None,
+                    seats: Vec::new(),
                     reachable: true,
                     drawn: 0,
                     controls: Vec::new(),
@@ -135,8 +139,8 @@ impl Shared {
         let (host, guest, control) = memory_pair(state.conditions);
         state.controls.push(control);
         let number = u16::try_from(state.controls.len() % 10_000).unwrap_or(0);
-        if state.seat.is_some_and(|seat| seat != key) {
-            // The seat belongs to somebody else: the endpoint closes this connection by itself.
+        if state.seats.len() >= GUEST_SEATS && !state.seats.contains(&key) {
+            // Every seat belongs to somebody else: the endpoint closes this connection by itself.
             host.close(close::REFUSED);
             return Err(DialError::Refused);
         }
@@ -236,13 +240,15 @@ impl Entrance for MemoryEntrance {
 
     fn admitted(&self, key: [u8; 32]) {
         let mut state = lock(&self.shared.state);
-        state.seat = Some(key);
+        if !state.seats.contains(&key) {
+            state.seats.push(key);
+        }
         state.link = None;
         state.code = None;
     }
 
-    fn release_seat(&self) {
-        lock(&self.shared.state).seat = None;
+    fn release_seat(&self, key: [u8; 32]) {
+        lock(&self.shared.state).seats.retain(|seat| *seat != key);
     }
 
     fn open_link(&self) -> Result<String, TransportError> {
@@ -250,7 +256,7 @@ impl Entrance for MemoryEntrance {
         if state.door.is_none() {
             return Err(TransportError::Closed);
         }
-        if state.seat.is_some() {
+        if state.seats.len() >= GUEST_SEATS {
             return Err(TransportError::SeatTaken);
         }
         state.drawn += 1;
@@ -270,7 +276,7 @@ impl Entrance for MemoryEntrance {
             if state.door.is_none() {
                 return Err(TransportError::Closed);
             }
-            if state.seat.is_some() {
+            if state.seats.len() >= GUEST_SEATS {
                 return Err(TransportError::SeatTaken);
             }
             state.drawn += 1;

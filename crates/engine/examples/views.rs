@@ -168,7 +168,7 @@ async fn run(out: Out) {
 
     host.command(Command::Answer { admit: true }).await.expect("the host says yes");
     see(&mut guest_view, "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
-    see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    see(&mut host_view, "the guest at the host", |view| !view.state.guests.is_empty()).await;
     sleep(Duration::from_secs(3)).await;
     out.view("open-empty", &host);
     out.telemetry("telemetry-idle", &host);
@@ -226,20 +226,20 @@ async fn run(out: Out) {
         .await;
     out.view("away-guest", &guest);
     see(&mut host_view, "the guest away", |view| {
-        view.state.guest.as_ref().is_some_and(|guest| guest.presence == Presence::Reconnecting)
+        view.state.guests.first().is_some_and(|guest| guest.presence == Presence::Reconnecting)
     })
     .await;
     out.view("away", &host);
     see(&mut guest_view, "the guest back", |view| view.state.stage == Stage::Open).await;
     see(&mut host_view, "the guest back at the host", |view| {
-        view.state.guest.as_ref().is_some_and(|guest| guest.presence == Presence::Here)
+        view.state.guests.first().is_some_and(|guest| guest.presence == Presence::Here)
     })
     .await;
 
     guest.command(Command::Leave).await.expect("the guest leaves");
     see(&mut guest_view, "the guest gone", |view| view.state.over.is_some()).await;
     out.view("over-left", &guest);
-    see(&mut host_view, "the seat free", |view| view.state.guest.is_none()).await;
+    see(&mut host_view, "the seat free", |view| view.state.guests.is_empty()).await;
     host.command(Command::Leave).await.expect("the host ends the Pod");
     see(&mut host_view, "the end", |view| view.state.over.is_some()).await;
     out.view("over-ended", &host);

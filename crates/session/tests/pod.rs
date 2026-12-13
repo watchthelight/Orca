@@ -4,10 +4,10 @@
 mod support;
 
 use orca_protocol::{
-    Action, Admit, GuestMessage, HostMessage, ItemId, NewItem, Outcome, Permissions, Place, Proof,
-    RefuseReason, RejectReason,
+    Action, Admit, GuestMessage, HostMessage, ItemId, NewItem, Outcome, ParticipantId, Permissions,
+    Place, Proof, RefuseReason, RejectReason,
 };
-use orca_session::{ANSWER_MS, Door, Finish, HostEffect, HostOutput, Proven, Stage};
+use orca_session::{ANSWER_MS, Door, Finish, HostEffect, HostOutput, Proven, Stage, To};
 use support::{
     Manners,
     world::{World, track},
@@ -50,7 +50,7 @@ fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     world.run(3_000);
     world.join();
     assert_eq!(world.guest.session().stage(), Stage::Joined);
-    assert!(world.host.session().guest_here());
+    assert!(world.host.session().here(ParticipantId::Guest));
     // The guest came into a Pod that was already playing and has all of it.
     assert!(same_queue(&world));
     assert_eq!(world.guest.session().timeline(), Some(world.timeline()));
@@ -61,7 +61,7 @@ fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     world.run(500);
     assert_eq!(world.guest.session().stage(), Stage::Waiting);
     assert!(world.host.session().asking().is_some());
-    assert!(world.host.session().guest().is_none());
+    assert!(world.host.session().guests().is_empty());
     world.answer(true);
     world.run(500);
     assert_eq!(world.guest.session().stage(), Stage::Joined);
@@ -81,7 +81,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     world.answer(false);
     world.run(500);
     assert_eq!(refused(&world), Some(RefuseReason::Declined));
-    assert!(world.host.session().guest().is_none());
+    assert!(world.host.session().guests().is_empty());
 
     let mut world = new();
     world.proven = Proven::Code;
@@ -95,11 +95,11 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     world.dial(Some(Proof([3; 32])));
     world.run(500);
     assert_eq!(refused(&world), Some(RefuseReason::Invitation));
-    assert!(world.host.session().guest().is_none());
+    assert!(world.host.session().guests().is_empty());
 }
 
 #[test]
-fn a_third_person_does_not_get_in_and_cannot_take_the_seat() {
+fn a_third_person_gets_the_second_seat_and_a_fourth_does_not_get_in() {
     let mut world = pod();
     let hello = world
         .sent_up
@@ -109,23 +109,61 @@ fn a_third_person_does_not_get_in_and_cannot_take_the_seat() {
             _ => None,
         })
         .expect("the guest said hello");
+    // The third person, with an invitation that is good, is let in to the second guest seat.
+    let third = [8; 32];
+    let (door, _) = world.host.knock(world.now, third, &hello);
+    assert_eq!(door, Door::Proof);
+    let (door, effects) = world.host.proof(world.now, third, &hello, Proven::Link);
+    assert_eq!(door, Door::Open);
+    let welcomed = effects.iter().any(|effect| {
+        matches!(
+            effect,
+            HostEffect::Session(HostOutput::Send(
+                To::One(ParticipantId::SecondGuest),
+                HostMessage::Welcome(welcome)
+            )) if welcome.you == ParticipantId::SecondGuest
+        )
+    });
+    assert!(welcomed, "{effects:?}");
+    // The first guest is told who came in.
+    let told = effects.iter().any(|effect| {
+        matches!(effect, HostEffect::Session(HostOutput::Send(To::Everyone, HostMessage::Event(_))))
+    });
+    assert!(told, "{effects:?}");
+    assert_eq!(world.host.session().guests().len(), 2);
+
+    // A fourth does not get in, with an invitation or claiming a seat.
     let stranger = [9; 32];
-    // With an invitation that is still good.
     let (door, effects) = world.host.knock(world.now, stranger, &hello);
     assert_eq!((door, effects.len()), (Door::Refuse(RefuseReason::Full), 0));
-    // And claiming to be the guest who is coming back.
     let mut claim = hello.clone();
     claim.admit = Admit::Seat;
     let (door, effects) = world.host.knock(world.now, stranger, &claim);
     assert_eq!((door, effects.len()), (Door::Refuse(RefuseReason::Expired), 0));
-    // The same while the guest is away, which is when the seat stands empty.
+    // The same while the first guest is away, when its seat stands empty but is kept.
     world.redial_ms = None;
     world.cut();
     let (door, _) = world.host.knock(world.now, stranger, &claim);
     assert_eq!(door, Door::Refuse(RefuseReason::Expired));
     let (door, _) = world.host.knock(world.now, stranger, &hello);
     assert_eq!(door, Door::Refuse(RefuseReason::Full));
-    assert!(world.host.session().guest().is_some());
+    assert_eq!(world.host.session().guests().len(), 2);
+}
+
+#[test]
+fn a_guest_of_an_older_version_is_refused() {
+    let mut world = pod();
+    let mut hello = world
+        .sent_up
+        .iter()
+        .find_map(|message| match message {
+            GuestMessage::Hello(hello) => Some(hello.clone()),
+            _ => None,
+        })
+        .expect("the guest said hello");
+    hello.minor = 1;
+    let (door, _) = world.host.knock(world.now, [7; 32], &hello);
+    assert_eq!(door, Door::Refuse(RefuseReason::Version));
 }
 
 #[test]
@@ -164,11 +202,12 @@ fn the_same_intent_twice_is_carried_out_once() {
         })
         .expect("the intent went out");
     let before = (world.host.session().queue().rev(), world.host.session().seq());
-    let effects = world.host.receive(world.now, GuestMessage::Intent(intent.clone()));
+    let effects =
+        world.host.receive(world.now, ParticipantId::Guest, GuestMessage::Intent(intent.clone()));
     let acks: Vec<_> = effects
         .iter()
         .filter_map(|effect| match effect {
-            HostEffect::Session(HostOutput::Send(HostMessage::Ack(ack))) => Some(*ack),
+            HostEffect::Session(HostOutput::Send(_, HostMessage::Ack(ack))) => Some(*ack),
             _ => None,
         })
         .collect();

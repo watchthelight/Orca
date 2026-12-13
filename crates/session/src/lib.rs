@@ -28,7 +28,7 @@ pub use guest::{
 };
 pub use host::{
     ANSWER_MS, END_GUARD_MS, GRACE_MS, HostConfig, HostOutput, HostSession, Key, Knock, PREPARE_MS,
-    PREVIOUS_RESTART_MS, Proven, Verdict,
+    PREVIOUS_RESTART_MS, Proven, To, Verdict,
 };
 pub use ops::{INTENT_BURST, INTENTS_PER_SECOND, REMEMBERED_OPS};
 pub use side::{

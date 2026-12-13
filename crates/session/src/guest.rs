@@ -12,9 +12,9 @@ use std::collections::VecDeque;
 
 use orca_protocol::{
     Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
-    Intent, MINOR, OpId, Outcome, Participant, ParticipantId, PeerStatus, PerPeer, Permissions,
-    Picture, PictureBytes, PodId, Presence, Profile, Proof, Readiness, Ready, RefuseReason,
-    RejectReason, RepeatMode, Snapshot, Timeline, Validate,
+    Intent, MINOR, OpId, Outcome, Participant, ParticipantChange, ParticipantId, PeerStatus,
+    PerPeer, Permissions, Picture, PictureBytes, PodId, Presence, Profile, Proof, Readiness, Ready,
+    RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, Validate,
     clock::{ClockPacket, PING_LEN},
     close,
 };
@@ -133,6 +133,8 @@ pub struct Seat {
     pub created_unix_ms: u64,
     /// How long the host keeps the seat of a dropped guest, in milliseconds.
     pub grace_ms: u32,
+    /// The seat this guest holds.
+    pub you: ParticipantId,
 }
 
 /// The guest's copy of the Pod.
@@ -144,6 +146,8 @@ struct Replica {
     readiness: PerPeer<Readiness>,
     host: Participant,
     me: Participant,
+    /// The other guest, while there is one (docs/decisions/0013-three-person-pods.md).
+    other: Option<Participant>,
     permissions: Permissions,
 }
 
@@ -170,6 +174,8 @@ pub struct GuestSession {
     host_status: Option<PeerStatus>,
     picture: Option<PictureBytes>,
     host_picture: Option<PictureBytes>,
+    /// The other guest's picture, and whose seat it is for.
+    other_picture: Option<(ParticipantId, PictureBytes)>,
     resyncs: u64,
     unknown: u64,
 }
@@ -194,6 +200,7 @@ impl GuestSession {
             host_status: None,
             picture: config.picture,
             host_picture: None,
+            other_picture: None,
             resyncs: 0,
             unknown: 0,
         }
@@ -233,6 +240,22 @@ impl GuestSession {
         self.host_picture.as_ref()
     }
 
+    /// The other guest's picture and seat, once the host passed one on.
+    pub fn other_picture(&self) -> Option<(ParticipantId, &PictureBytes)> {
+        let other = self.other()?.id;
+        self.other_picture.as_ref().filter(|(of, _)| *of == other).map(|(of, image)| (*of, image))
+    }
+
+    /// The seat this guest holds, once `welcome` said it.
+    pub fn you(&self) -> ParticipantId {
+        self.seat.as_ref().map_or(ParticipantId::Guest, |seat| seat.you)
+    }
+
+    /// The other guest, while there is one.
+    pub fn other(&self) -> Option<&Participant> {
+        self.replica.as_ref().and_then(|replica| replica.other.as_ref())
+    }
+
     /// Change the guest's own picture. A host that speaks minor version 1 is told.
     pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<GuestOutput> {
         self.picture = picture;
@@ -249,7 +272,7 @@ impl GuestSession {
 
     fn picture_message(&self) -> GuestOutput {
         GuestOutput::Send(GuestMessage::Picture(Picture {
-            of: ParticipantId::Guest,
+            of: self.you(),
             image: self.picture.clone(),
         }))
     }
@@ -274,9 +297,7 @@ impl GuestSession {
         for intent in &self.pending {
             // A step that does not fit is left out. The host's answer will say what happened.
             let _ = match &intent.action {
-                Action::Add { items, place } => {
-                    queue.add(items.clone(), place, ParticipantId::Guest, added)
-                }
+                Action::Add { items, place } => queue.add(items.clone(), place, self.you(), added),
                 Action::Move { item, place } => queue.move_item(*item, place),
                 Action::Remove { item } => queue.remove(*item),
                 Action::Clear => queue.clear(intent.base_rev),
@@ -479,10 +500,18 @@ impl GuestSession {
                 Vec::new()
             }
             (Phase::Greeting { .. } | Phase::Waiting { .. }, HostMessage::Welcome(welcome)) => {
-                if welcome.you != ParticipantId::Guest || welcome.minor > MINOR {
+                if !welcome.you.is_guest() || welcome.minor > MINOR {
                     return self.violation();
                 }
-                if self.seat.as_ref().is_some_and(|seat| seat.pod != welcome.pod) {
+                // A host of an older minor version knows two seats only (decision 0013).
+                if welcome.minor < MINOR {
+                    return self.finish(Finish::Refused(RefuseReason::Version));
+                }
+                let moved = self
+                    .seat
+                    .as_ref()
+                    .is_some_and(|seat| seat.pod != welcome.pod || seat.you != welcome.you);
+                if moved {
                     return self.violation();
                 }
                 self.seat = Some(Seat {
@@ -490,6 +519,7 @@ impl GuestSession {
                     minor: welcome.minor,
                     created_unix_ms: welcome.created_unix_ms,
                     grace_ms: welcome.grace_ms,
+                    you: welcome.you,
                 });
                 self.phase = Phase::Syncing { until: now.saturating_add(micros(HELLO_MS)) };
                 Vec::new()
@@ -509,12 +539,17 @@ impl GuestSession {
                 self.host_status = Some(status);
                 Vec::new()
             }
-            // The host may only speak for its own seat.
+            // The host speaks for its own seat and passes on the other guest's picture, never
+            // for this guest's own seat.
             (Phase::Joined, HostMessage::Picture(picture)) => {
-                if picture.of != ParticipantId::Host {
+                if picture.of == self.you() {
                     return self.violation();
                 }
-                self.host_picture = picture.image;
+                if picture.of == ParticipantId::Host {
+                    self.host_picture = picture.image;
+                } else {
+                    self.other_picture = picture.image.map(|image| (picture.of, image));
+                }
                 Vec::new()
             }
             // Anything else is out of order: an answer to `hello` that was not asked for, or
@@ -527,10 +562,16 @@ impl GuestSession {
         let Some(queue) = Queue::from_snapshot(&snapshot.queue) else {
             return self.violation();
         };
+        let you = self.you();
         let find = |id| snapshot.participants.iter().find(|participant| participant.id == id);
-        let (Some(host), Some(me)) = (find(ParticipantId::Host), find(ParticipantId::Guest)) else {
+        let (Some(host), Some(me)) = (find(ParticipantId::Host), find(you)) else {
             return self.violation();
         };
+        let other = snapshot
+            .participants
+            .iter()
+            .find(|participant| participant.id.is_guest() && participant.id != you)
+            .cloned();
         self.replica = Some(Replica {
             seq: snapshot.seq,
             queue,
@@ -538,6 +579,7 @@ impl GuestSession {
             readiness: snapshot.readiness,
             host: host.clone(),
             me: me.clone(),
+            other,
             permissions: snapshot.permissions,
         });
         self.resyncing = false;
@@ -598,10 +640,19 @@ impl GuestSession {
                     *replica.readiness.get_mut(*who) = *state;
                 }
             }
-            Event::Participant { participant, .. } => match participant.id {
-                ParticipantId::Host => replica.host = participant.clone(),
-                ParticipantId::Guest => replica.me = participant.clone(),
-            },
+            Event::Participant { participant, change } => {
+                let you = self.seat.as_ref().map_or(ParticipantId::Guest, |seat| seat.you);
+                if participant.id == ParticipantId::Host {
+                    replica.host = participant.clone();
+                } else if participant.id == you {
+                    replica.me = participant.clone();
+                } else if *change == ParticipantChange::Left {
+                    // The other guest's seat is free again.
+                    replica.other = None;
+                } else {
+                    replica.other = Some(participant.clone());
+                }
+            }
             Event::Permissions { permissions } => replica.permissions = *permissions,
             // The queue took these in `apply`, or this build does not know them.
             _ => {}

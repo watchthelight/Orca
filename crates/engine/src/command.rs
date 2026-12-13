@@ -1,7 +1,9 @@
 // <wtl> project: orca | file: crates/engine/src/command.rs | author: watchthelight </wtl>
 //! What the interface can ask of a Pod, and why a request did nothing.
 
-use orca_protocol::{ItemId, Permissions, Place, ProviderRef, RejectReason, RepeatMode, Track};
+use orca_protocol::{
+    ItemId, ParticipantId, Permissions, Place, ProviderRef, RejectReason, RepeatMode, Track,
+};
 use orca_sync::Tuning;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -92,8 +94,11 @@ pub enum Command {
         /// `true` to ask every time.
         on: bool,
     },
-    /// Host: take the guest out of the Pod.
-    RemoveGuest,
+    /// Host: take a guest out of the Pod.
+    RemoveGuest {
+        /// Whose seat.
+        who: ParticipantId,
+    },
     /// Host: make a new invitation link. The old one stops working.
     NewLink,
     /// Host: draw a new Pod code. The old one stops working.

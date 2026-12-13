@@ -6,7 +6,11 @@
 //! door, time passing. It tells the session, carries out what the session answers, and
 //! publishes the Pod for the interface. It decides nothing about the Pod itself.
 
-use std::{collections::VecDeque, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 
 use orca_protocol::{
     Action, EndReason, GuestMessage, HostMessage, ItemId, NewItem, ParticipantId, Pending,
@@ -14,7 +18,7 @@ use orca_protocol::{
     frame::{self, MAX_FRAME_HOST},
     invite::Code,
 };
-use orca_session::{Door, HostEffect, HostOutput, HostSide, Key, Proven};
+use orca_session::{Door, HostEffect, HostOutput, HostSide, Key, Proven, To};
 use orca_transport::{Admission, Closed, Notice, TransportError};
 use tokio::{
     sync::mpsc,
@@ -68,8 +72,8 @@ struct Host {
     entrance: Arc<dyn Entrance>,
     wire_tx: mpsc::Sender<Wire<GuestMessage>>,
     door_tx: mpsc::Sender<DoorEvent>,
-    /// The guest's connection.
-    line: Option<Line>,
+    /// The guests' connections, by seat.
+    lines: BTreeMap<ParticipantId, Line>,
     asking: Option<Asking>,
     invitation: InvitationView,
     code_lifetime: Duration,
@@ -97,7 +101,7 @@ pub(crate) async fn run(
         entrance,
         wire_tx,
         door_tx,
-        line: None,
+        lines: BTreeMap::new(),
         asking: None,
         invitation: InvitationView::default(),
         code_lifetime,
@@ -167,29 +171,38 @@ impl Host {
         let mut todo: VecDeque<HostEffect> = effects.into();
         while let Some(effect) = todo.pop_front() {
             match effect {
-                HostEffect::Session(HostOutput::Send(message)) => {
-                    let Some(line) = &self.line else { continue };
-                    match say(line, &message) {
-                        Some(true) => {}
-                        Some(false) => {
-                            // The guest has stopped reading, or the link is over.
-                            if let Some(line) = self.line.take() {
-                                self.core.farewell(line.close(close::NORMAL));
+                HostEffect::Session(HostOutput::Send(to, message)) => {
+                    let whom: Vec<ParticipantId> = match to {
+                        To::One(who) => vec![who],
+                        To::Everyone => self.lines.keys().copied().collect(),
+                    };
+                    for who in whom {
+                        let Some(line) = self.lines.get(&who) else { continue };
+                        match say(line, &message) {
+                            Some(true) => {}
+                            Some(false) => {
+                                // This guest has stopped reading, or the link is over.
+                                if let Some(line) = self.lines.remove(&who) {
+                                    self.core.farewell(line.close(close::NORMAL));
+                                }
+                                self.core.note(Happening::Clogged);
+                                todo.extend(self.side.link_lost(now, who));
                             }
-                            self.core.note(Happening::Clogged);
-                            todo.extend(self.side.link_lost(now));
+                            None => self.core.note(Happening::Unsendable),
                         }
-                        None => self.core.note(Happening::Unsendable),
                     }
                 }
-                HostEffect::Session(HostOutput::Close(code)) => {
-                    if let Some(line) = self.line.take() {
+                HostEffect::Session(HostOutput::Close(who, code)) => {
+                    if let Some(line) = self.lines.remove(&who) {
                         self.core.farewell(line.close(code));
                     }
                 }
-                HostEffect::Session(HostOutput::SeatFree) => {
-                    self.entrance.release_seat();
-                    self.invite();
+                HostEffect::Session(HostOutput::SeatFree(key)) => {
+                    self.entrance.release_seat(key);
+                    // A seat is free: an invitation is open for it, unless one already is.
+                    if self.invitation.link.is_none() && self.invitation.code.is_none() {
+                        self.invite();
+                    }
                 }
                 HostEffect::Session(HostOutput::Refuse(reason)) => self.turn_away(reason),
                 // The loop reads it from the session.
@@ -247,14 +260,18 @@ impl Host {
             over: over.map(|reason| Over::Ended { reason }),
             pod: Some(session.pod()),
             host: Some(session.host()),
-            guest: session.guest(),
+            guests: session.guests(),
+            you: ParticipantId::Host,
             invitation: over.is_none().then(|| self.invitation.clone()),
             asking,
             match_number: None,
             away_until_ms: None,
             permissions: session.permissions(),
             confirm_everyone: session.confirm_everyone(),
-            pictures: pictures(session.picture(), session.guest_picture()),
+            pictures: pictures(
+                session.picture(),
+                ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
+            ),
             queue: Some(session.queue()),
             timeline: session.timeline(),
             position_ms: session.position(now),
@@ -291,30 +308,41 @@ impl Host {
         }
     }
 
+    /// The seat whose current connection this line is.
+    fn whose(&self, line: u64) -> Option<ParticipantId> {
+        self.lines.iter().find(|(_, held)| held.id() == line).map(|(who, _)| *who)
+    }
+
     fn wire(&mut self, event: Wire<GuestMessage>) {
         let now = self.core.now();
-        let current = self.line.as_ref().map(Line::id);
+        let line = match &event {
+            Wire::Message { line, .. } | Wire::Garbage { line } | Wire::Closed { line, .. } => {
+                *line
+            }
+            _ => return,
+        };
+        // From a link that was replaced since. Datagrams never come this way: the host's link
+        // answers the guests' pings itself.
+        let Some(who) = self.whose(line) else { return };
         match event {
-            Wire::Message { line, message } if Some(line) == current => {
-                let effects = self.side.receive(now, message);
+            Wire::Message { message, .. } => {
+                let effects = self.side.receive(now, who, message);
                 self.carry(now, effects);
             }
-            Wire::Garbage { line } if Some(line) == current => {
+            Wire::Garbage { .. } => {
                 self.core.note(Happening::Violation);
-                let effects = self.side.violation(now);
+                let effects = self.side.violation(now, who);
                 self.carry(now, effects);
             }
-            Wire::Closed { line, how } if Some(line) == current => {
-                self.line = None;
+            Wire::Closed { how, .. } => {
+                self.lines.remove(&who);
                 self.core.note(match how {
                     Closed::Lost => Happening::LinkDown,
                     Closed::Peer(_) | Closed::Local(_) => Happening::LinkClosed,
                 });
-                let effects = self.side.link_lost(now);
+                let effects = self.side.link_lost(now, who);
                 self.carry(now, effects);
             }
-            // From a link that was replaced since. Datagrams never come this way: the host's
-            // link answers the guest's pings itself.
             _ => {}
         }
     }
@@ -349,14 +377,16 @@ impl Host {
     fn second(&mut self) {
         let now = self.core.now();
         let session = self.side.session();
+        // The inspector shows the first guest who is connected.
+        let shown = self.lines.keys().next().copied();
         let numbers = Numbers {
             expected_ms: session.position(now),
-            protocol_minor: session.guest_minor(),
-            path: self.line.as_ref().map(|line| line.link().path().into()),
+            protocol_minor: shown.and_then(|who| session.minor(who)),
+            path: shown.and_then(|who| self.lines.get(&who)).map(|line| line.link().path().into()),
             clock: None,
             pings: None,
             status: self.side.status(now),
-            theirs: session.guest_status().copied(),
+            theirs: shown.and_then(|who| session.status_of(who)).copied(),
             unknown_messages: session.unknown_messages(),
             refetches: 0,
             relay_ignored: false,
@@ -379,7 +409,7 @@ impl Host {
             asking.watcher.abort();
             self.core.farewell(asking.line.close(close::REFUSED));
         }
-        if let Some(line) = self.line.take() {
+        for (_, line) in std::mem::take(&mut self.lines) {
             self.core.farewell(line.close(close::ENDED));
         }
         // The last `ended` or `refused` has to be out before the endpoint goes.
@@ -408,7 +438,7 @@ impl Host {
             Door::Open => {
                 self.entrance.admitted(key);
                 let id = self.core.line_id();
-                self.seat(Line::open(id, caller.accept()));
+                self.seat(key, Line::open(id, caller.accept()));
             }
             Door::Ask { wait_ms } => {
                 let match_number = caller.match_number();
@@ -435,18 +465,27 @@ impl Host {
         tokio::spawn(caller.refuse(reason));
     }
 
-    /// The connection is the guest's from now on.
-    fn seat(&mut self, mut line: Line) {
-        if let Some(stale) = self.line.take() {
+    /// The connection is the guest's with this key from now on.
+    fn seat(&mut self, key: Key, mut line: Line) {
+        let Some(who) = self.side.session().seat_of(&key) else {
+            // The session gave the key no seat: nothing to talk to.
+            self.core.farewell(line.close(close::REFUSED));
+            return;
+        };
+        if let Some(stale) = self.lines.remove(&who) {
             // The guest came back before the host noticed that the old connection was gone.
             self.core.farewell(stale.close(close::NORMAL));
         }
         line.read::<GuestMessage>(self.wire_tx.clone());
         line.answer_pings(self.core.clock);
-        self.line = Some(line);
-        // The transport forgot the invitations when it was told about the guest.
-        self.invitation = InvitationView::default();
+        self.lines.insert(who, line);
         self.core.note(Happening::LinkUp);
+        // The transport forgot the invitations when it was told about the guest. While a seat
+        // is still free, a new one is opened for it (docs/decisions/0013-three-person-pods.md).
+        self.invitation = InvitationView::default();
+        if !self.side.session().full() {
+            self.invite();
+        }
     }
 
     fn answer(&mut self, now: u64, admit: bool) -> Result<(), Refusal> {
@@ -457,7 +496,7 @@ impl Host {
                 if let Some(asking) = self.asking.take() {
                     asking.watcher.abort();
                     self.entrance.admitted(asking.key);
-                    self.seat(asking.line);
+                    self.seat(asking.key, asking.line);
                 }
                 Ok(())
             }
@@ -528,8 +567,7 @@ impl Host {
 
     fn drawn(&mut self, now: u64, result: Result<Code, TransportError>) -> Result<(), Refusal> {
         self.drawing = false;
-        let unwanted =
-            std::mem::take(&mut self.discard_code) || self.side.session().guest().is_some();
+        let unwanted = std::mem::take(&mut self.discard_code) || self.side.session().full();
         match result {
             Ok(_) if unwanted => {
                 // The invitations were cancelled, or the seat was taken, while the code was
@@ -662,8 +700,8 @@ impl Host {
                 self.side.set_confirm_everyone(on);
                 Ok(())
             }
-            Command::RemoveGuest => {
-                let effects = self.side.remove_guest(now);
+            Command::RemoveGuest { who } => {
+                let effects = self.side.remove_guest(now, who);
                 self.carry(now, effects);
                 Ok(())
             }

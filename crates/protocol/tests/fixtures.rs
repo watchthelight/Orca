@@ -387,7 +387,10 @@ fn a_newer_host_does_not_break_an_older_guest() {
     let HostMessage::Snapshot(snapshot) = look.at("snapshot-unknown-availability") else {
         panic!("not a snapshot");
     };
-    assert_eq!(snapshot.queue.upcoming[0].availability.host.state, AvailabilityState::Other);
+    assert_eq!(
+        snapshot.queue.upcoming[0].availability.get(orca_protocol::ParticipantId::Host).state,
+        AvailabilityState::Other
+    );
 
     look.assert_all_seen();
 }

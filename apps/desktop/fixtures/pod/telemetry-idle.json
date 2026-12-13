@@ -3,7 +3,7 @@
   "expected_ms": 0,
   "role": "host",
   "protocol_major": 1,
-  "protocol_minor": 0,
+  "protocol_minor": 2,
   "path": {
     "kind": "direct",
     "rtt_us": 38000
@@ -35,7 +35,7 @@
     "error_ms": null,
     "lock": "idle",
     "corrections": 0,
-    "offset_us": 0,
+    "offset_us": -2000,
     "uncertainty_us": 19026,
     "rtt_us": 38000,
     "drift_ppb": null
@@ -53,6 +53,7 @@
   },
   "unknown_messages": 0,
   "refetches": 0,
+  "relay_ignored": false,
   "history": [
     {
       "at_ms": 38,

@@ -73,16 +73,16 @@
 
   // The host's face follows what happens: somebody asks to come in, and the question is
   // shown. The friend is in, and the player is.
-  let hadGuest = untrack(() => view.guest !== null);
+  let hadGuests = untrack(() => view.guests.length);
   let wasAsked = untrack(() => view.asking !== null);
   $effect(() => {
-    const has = view.guest !== null;
+    const has = view.guests.length;
     const asked = view.asking !== null;
     if (view.role === "host") {
-      if (has && !hadGuest) face = "player";
+      if (has > hadGuests) face = "player";
       if (asked && !wasAsked) face = "invite";
     }
-    hadGuest = has;
+    hadGuests = has;
     wasAsked = asked;
   });
 
