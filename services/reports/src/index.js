@@ -7,11 +7,15 @@
 //   POST /v1/usage  the usage counts, for a listener who switched them on (once a day at most).
 //   PUT  /v1/links/<id>       a short link's sealed invitation, kept for a day at most.
 //   POST /v1/links/<id>/take  hands it over once and deletes it.
+//   /v1/me, /v1/friends, /v1/people, /v1/listed: friends, online status and listed Pods, each
+//     request signed with the person's Orca id (src/friends.js).
 //
 // Logs and crash notes are kept in the R2 bucket for 90 days (a lifecycle rule on the bucket)
 // and announced by email to the owner. Usage counts go into D1 as plain numbers.
 // No IP address, cookie or header is stored. The address is used for the rate limit only, as
 // a key that is never written anywhere. Anything not described here gets a 404.
+
+import { social, tidy } from "./friends.js";
 
 const MAX_BYTES = 512 * 1024;
 const MAX_NOTE = 4000;
@@ -180,7 +184,8 @@ async function links(request, env, id, take) {
   return json({ error: "not found" }, 404);
 }
 
-export default {  async fetch(request, env) {
+export default {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
       return new Response("Orca's report service. Reports arrive only when a listener sends one.\n", {
@@ -193,6 +198,11 @@ export default {  async fetch(request, env) {
       const { success } = await env.LIMIT.limit({ key: `links:${who}` });
       if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
       return links(request, env, link[1], link[2] !== undefined);
+    }
+    if (/^\/v1\/(me|friends|people|listed)(\/|$)/.test(url.pathname)) {
+      const { success } = await env.SOCIAL.limit({ key: `social:${who}` });
+      if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
+      return social(request, env, url);
     }
     const kind = { "/v1/logs": "logs", "/v1/crash": "crash", "/v1/usage": "usage" }[url.pathname];
     if (request.method !== "POST" || kind === undefined) return json({ error: "not found" }, 404);
@@ -212,5 +222,6 @@ export default {  async fetch(request, env) {
       env.USAGE.prepare("DELETE FROM reports WHERE day < ?").bind(cutoff),
       env.USAGE.prepare("DELETE FROM links WHERE expires_ms <= ?").bind(Date.now()),
     ]);
+    await tidy(env);
   },
 };

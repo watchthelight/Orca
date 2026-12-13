@@ -18,7 +18,11 @@
     }
   ],
   // Ten reports a minute from one address, per Cloudflare location.
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4170", "simple": { "limit": 10, "period": 60 } }],
+  // Friends, online status and listed Pods: sixty requests a minute from one address.
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "4170", "simple": { "limit": 10, "period": 60 } },
+    { "name": "SOCIAL", "namespace_id": "4171", "simple": { "limit": 60, "period": 60 } }
+  ],
   // Sends only to addresses verified in the account's Email Routing. The address itself is the
   // secret NOTIFY_TO, so it is not in this public file.
   "send_email": [{ "name": "EMAIL" }],

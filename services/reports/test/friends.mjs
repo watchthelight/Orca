@@ -1,0 +1,117 @@
+// <wtl> project: orca | file: services/reports/test/friends.mjs | author: watchthelight </wtl>
+// End-to-end check of friends, online status and listed Pods against a running copy of the
+// service, normally `wrangler dev` on this computer with its local database:
+//   node test/friends.mjs http://127.0.0.1:8799
+// Two made-up people with fresh keys; nothing real is touched. Exits 1 on the first failure.
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+
+const base = process.argv[2] ?? "http://127.0.0.1:8799";
+
+function person(name, hue) {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+  return { name, hue, id: Buffer.from(raw).toString("hex"), privateKey };
+}
+
+async function call(who, method, path, body, { seconds, tamper } = {}) {
+  const raw = body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
+  const at = seconds ?? Math.floor(Date.now() / 1000);
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const text = ["orca/1 api", method, path, String(at), hash].join("\n");
+  let signature = sign(null, Buffer.from(text), who.privateKey).toString("hex");
+  if (tamper) signature = `${signature[0] === "0" ? "1" : "0"}${signature.slice(1)}`;
+  const response = await fetch(base + path, {
+    method,
+    headers: { authorization: `Orca ${who.id}.${at}.${signature}`, "content-type": "application/json" },
+    body: method === "GET" ? undefined : raw,
+  });
+  const type = response.headers.get("content-type") ?? "";
+  const data = type.includes("json") ? await response.json() : await response.arrayBuffer();
+  return { status: response.status, data };
+}
+
+let failures = 0;
+function check(what, ok, detail) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : `: ${JSON.stringify(detail)}`}`);
+  if (!ok) failures += 1;
+}
+
+// A 1x1 WebP.
+const webp = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=";
+
+const kai = person("Kai", 200);
+const ren = person("Ren", 30);
+const sam = person("Sam", 120);
+
+check("an unsigned request is turned down", (await fetch(`${base}/v1/friends`)).status === 401);
+check("a bad signature is turned down", (await call(kai, "GET", "/v1/friends", undefined, { tamper: true })).status === 401);
+const stale = await call(kai, "GET", "/v1/friends", undefined, { seconds: Math.floor(Date.now() / 1000) - 3600 });
+check("an old time is turned down", stale.status === 401, stale);
+check("a code before a profile is refused", (await call(kai, "POST", "/v1/friends/code")).status === 409);
+check("a picture that is not WebP is refused", (await call(kai, "PUT", "/v1/me", { name: "Kai", hue: 200, picture: "aGVsbG8=" })).status === 400);
+
+for (const who of [kai, ren, sam]) {
+  const put = await call(who, "PUT", "/v1/me", { name: who.name, hue: who.hue, picture: webp, show_online: who !== sam });
+  check(`${who.name} has a profile`, put.status === 200, put);
+}
+
+const made = await call(kai, "POST", "/v1/friends/code");
+check("Kai gets an eight-letter code", made.status === 200 && /^[A-Z]{8}$/.test(made.data.code), made);
+const own = await call(kai, "POST", "/v1/friends/ask", { code: made.data.code });
+check("Kai cannot befriend his own code", own.status === 400, own);
+const asked = await call(ren, "POST", "/v1/friends/ask", { code: made.data.code.toLowerCase() });
+check("Ren asks with the code, in any case", asked.status === 200 && asked.data.asked === kai.id, asked);
+
+let kaiList = await call(kai, "GET", "/v1/friends");
+check("Kai sees Ren's request", kaiList.data.incoming?.length === 1 && kaiList.data.incoming[0].name === "Ren", kaiList.data);
+const accepted = await call(kai, "POST", "/v1/friends/answer", { id: ren.id, accept: true });
+check("Kai accepts", accepted.data.friends === true, accepted);
+
+// Sam and Kai ask each other: friends at once.
+await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
+const mutual = await call(kai, "POST", "/v1/friends/ask", { id: sam.id });
+check("two requests the other way make friends at once", mutual.data.friends === true, mutual);
+
+await call(ren, "POST", "/v1/me/here", {});
+await call(sam, "POST", "/v1/me/here", {});
+kaiList = await call(kai, "GET", "/v1/friends");
+const byName = Object.fromEntries(kaiList.data.friends.map((f) => [f.name, f]));
+check("Kai has two friends", kaiList.data.friends.length === 2, kaiList.data);
+check("Ren shows as online", byName.Ren?.online === true, byName.Ren);
+check("Sam, who keeps it hidden, does not", byName.Sam?.online === false, byName.Sam);
+
+const picture = await call(kai, "GET", `/v1/people/${ren.id}/picture`);
+check("a friend's picture can be read", picture.status === 200, picture.status);
+const stranger = person("Stranger", 10);
+await call(stranger, "PUT", "/v1/me", { name: "Stranger", hue: 10 });
+check("a stranger cannot read it", (await call(stranger, "GET", `/v1/people/${ren.id}/picture`)).status === 404);
+
+// Ren lists a Pod; the stranger sees it and asks to join.
+const invitation = "orca://join/made-up-invitation-for-a-test";
+const listedNow = await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 1, seats: 3 } });
+check("Ren lists a Pod", listedNow.status === 200, listedNow);
+const pods = await call(stranger, "GET", "/v1/listed");
+const renPod = pods.data.pods?.find((pod) => pod.host.id === ren.id);
+check("anyone sees it, without the invitation", renPod !== undefined && renPod.invitation === undefined, pods.data);
+check("the list leaves out the asker's own Pod", (await call(ren, "GET", "/v1/listed")).data.pods.every((p) => p.host.id !== ren.id));
+const kaiPods = await call(kai, "GET", "/v1/listed");
+check("a friend's Pod is marked so", kaiPods.data.pods.find((p) => p.host.id === ren.id)?.friend === true, kaiPods.data);
+check("the host's picture can be read while listed", (await call(stranger, "GET", `/v1/people/${ren.id}/picture`)).status === 200);
+const join = await call(stranger, "POST", `/v1/listed/${ren.id}/ask`);
+check("asking to join hands over the invitation", join.data.invitation === invitation, join);
+kaiList = await call(kai, "GET", "/v1/friends");
+check("friends see Ren hosting", kaiList.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "tidal", kaiList.data);
+await call(ren, "POST", "/v1/me/here", {});
+check("unlisted, the Pod is gone", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 404);
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 3, seats: 3 } });
+check("a full Pod cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
+
+check("Kai ends the friendship with Sam", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
+check("Sam no longer has Kai", (await call(sam, "GET", "/v1/friends")).data.friends.length === 0);
+
+for (const who of [kai, ren, sam, stranger]) await call(who, "DELETE", "/v1/me");
+const after = await call(ren, "GET", "/v1/friends");
+check("forgetting removes the friendships too", after.data.friends.length === 0 && after.data.incoming.length === 0, after.data);
+
+console.log(failures === 0 ? "all passed" : `${failures} failed`);
+process.exit(failures === 0 ? 0 : 1);
