@@ -6,6 +6,7 @@
 // Between the two sizes nothing but the environment shows. A full layout in a small window, or
 // the small layout in a full one, would otherwise be on screen for as long as the window takes.
 import { tick } from "svelte";
+import { reducedMotion } from "./motion";
 import { compactOnTop, storeCompactOnTop } from "./profile";
 import * as shell from "./shell";
 
@@ -82,7 +83,8 @@ export class CompactPlayer {
     await tick();
     let why: string | null = null;
     try {
-      await shell.compactPlayer(on, on && this.onTop);
+      // The window moves from one size to the other, unless Windows' animation effects are off.
+      await shell.compactPlayer(on, on && this.onTop, !reducedMotion());
       await arrived(on);
     } catch (error) {
       why = shell.reason(error);

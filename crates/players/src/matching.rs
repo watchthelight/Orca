@@ -37,6 +37,24 @@ pub fn normalize_title(title: &str) -> String {
     words(&lower[..cut])
 }
 
+/// The title without a version at its end: a last part in round or square brackets, or after
+/// " - ". "resonance (midwest emo version)" and "resonance - midwest emo version" both give
+/// "resonance". A title that is only brackets stays as it is.
+fn without_version(title: &str) -> &str {
+    let trimmed = title.trim_end();
+    let cut = if let Some(open) = trimmed.strip_suffix(')').and_then(|t| t.rfind('(')) {
+        open
+    } else if let Some(open) = trimmed.strip_suffix(']').and_then(|t| t.rfind('[')) {
+        open
+    } else if let Some(dash) = trimmed.rfind(" - ") {
+        dash
+    } else {
+        return trimmed;
+    };
+    let base = trimmed[..cut].trim_end();
+    if base.is_empty() { trimmed } else { base }
+}
+
 fn words(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for word in text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
@@ -85,7 +103,17 @@ impl Verdict {
 /// Compares what the player holds with what was asked for. `tolerance_ms` is how far the
 /// durations may differ: catalogs round to a second, players do not.
 pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdict {
-    if normalize_title(&expect.title) != normalize_title(&seen.title) {
+    let wanted = normalize_title(&expect.title);
+    let shown = normalize_title(&seen.title);
+    // A version in brackets ("resonance (midwest emo version)") may be left off by one side.
+    // Then the two only count as the same track when the length says so too: without a length
+    // to check, the original and a version of it cannot be told apart.
+    let length_agrees =
+        expect.duration_ms > 0 && seen.duration_ms.abs_diff(expect.duration_ms) <= tolerance_ms;
+    let same_but_version = length_agrees
+        && (normalize_title(without_version(&expect.title)) == shown
+            || normalize_title(without_version(&seen.title)) == wanted);
+    if wanted != shown && !same_but_version {
         return Verdict::Mismatch(format!("title is {:?}, wanted {:?}", seen.title, expect.title));
     }
     if !artists_overlap(&expect.artists, &seen.artists) {
@@ -126,6 +154,53 @@ mod tests {
             album: None,
             duration_ms,
         }
+    }
+
+    /// The track that would not play on 2026-12-13: TIDAL 431689697.
+    fn resonance(title: &str) -> Expect {
+        Expect { title: title.into(), artists: vec!["jacal".into()], duration_ms: 219_000 }
+    }
+
+    #[test]
+    fn a_version_in_brackets_is_the_same_track() {
+        // The catalog's title with its version, as the player shows it.
+        let wanted = resonance("resonance (midwest emo version)");
+        assert_eq!(
+            verify(&wanted, &seen("resonance (midwest emo version)", "Jacal", 219_400), 2_000),
+            Verdict::Match
+        );
+        // A player that leaves the version off, or writes it after a dash, with the same length.
+        assert_eq!(verify(&wanted, &seen("resonance", "Jacal", 219_400), 2_000), Verdict::Match);
+        assert_eq!(
+            verify(&wanted, &seen("resonance - midwest emo version", "Jacal", 219_400), 2_000),
+            Verdict::Match
+        );
+        // The bare title expected and the player naming the version.
+        assert_eq!(
+            verify(
+                &resonance("resonance"),
+                &seen("resonance (midwest emo version)", "jacal", 219_000),
+                2_000
+            ),
+            Verdict::Match
+        );
+    }
+
+    #[test]
+    fn a_version_is_not_another_recording_when_the_length_differs_or_is_unknown() {
+        let wanted = resonance("resonance (midwest emo version)");
+        assert!(!verify(&wanted, &seen("resonance", "Jacal", 190_000), 2_000).is_wanted());
+        // By name only: the length cannot vouch for it.
+        let by_name = Expect { duration_ms: 0, ..wanted.clone() };
+        assert!(!verify(&by_name, &seen("resonance", "Jacal", 219_000), 2_000).is_wanted());
+        assert!(
+            verify(&by_name, &seen("resonance (midwest emo version)", "Jacal", 219_000), 2_000)
+                .is_wanted()
+        );
+        // Another song that merely starts the same is never taken.
+        assert!(
+            !verify(&wanted, &seen("resonance of the sea", "Jacal", 219_000), 2_000).is_wanted()
+        );
     }
 
     #[test]

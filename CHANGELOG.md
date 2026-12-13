@@ -6,8 +6,23 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+### Changed
+
+- Showing or hiding the queue moves the cover to its new place instead of jumping there. A second
+  press while it moves turns it around from where it is.
+- The window glides between the compact player and the full window instead of jumping in size;
+  the content fades in once it is there. With Windows' animation effects off, both jump as before.
+
 ### Fixed
 
+- A TIDAL track with a version (`resonance (midwest emo version)`) would not play, and Resync
+  opened it in TIDAL only to pause it again. Orca expected the title without its version and took
+  the right track for a wrong one. The version is now part of what Orca expects, and a player that
+  leaves it off is believed when the length agrees.
+- The progress bar moves smoothly again. It moved in whole seconds, because the browser rounds a
+  slider to its step.
+- The small covers in the queue no longer flash once a second: each update of the Pod faded them in
+  again.
 - Add tracks takes TIDAL's own share links, which end in `/u` (`https://tidal.com/track/<id>/u`),
   and also `www.tidal.com`, `listen.tidal.com/browse/track/...` and album paths on both hosts.
 

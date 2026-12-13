@@ -12,6 +12,7 @@
     valuetext,
     off = null,
     quiet = false,
+    glide = false,
     oninput,
     onchange,
   }: {
@@ -27,11 +28,40 @@
     off?: string | null;
     /** The knob shows only while the line is pointed at or has the focus. */
     quiet?: boolean;
+    /**
+     * The value moves on its own (the position in a playing track). The browser rounds a range
+     * control's value to its step, which made the knob jump once per step; a gliding slider
+     * takes any value, and the keys still move it by `step`.
+     */
+    glide?: boolean;
     /** Called while the knob moves. */
     oninput?: ((value: number) => void) | undefined;
     /** Called once the knob is let go. */
     onchange?: ((value: number) => void) | undefined;
   } = $props();
+
+  /** Keys move a gliding slider by its step, as they move any other. */
+  function keyed(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
+    if (!glide) return;
+    const page = Math.max(step, (max - min) / 10);
+    const moves: Record<string, number> = {
+      ArrowRight: step,
+      ArrowUp: step,
+      ArrowLeft: -step,
+      ArrowDown: -step,
+      PageUp: page,
+      PageDown: -page,
+    };
+    let to: number;
+    if (event.key in moves) to = value + (moves[event.key] ?? 0);
+    else if (event.key === "Home") to = min;
+    else if (event.key === "End") to = max;
+    else return;
+    event.preventDefault();
+    to = Math.min(max, Math.max(min, to));
+    oninput?.(to);
+    onchange?.(to);
+  }
 
   const at = $derived(max > min ? ((Math.min(max, Math.max(min, value)) - min) / (max - min)) * 100 : 0);
 </script>
@@ -42,12 +72,13 @@
     type="range"
     {min}
     {max}
-    {step}
+    step={glide ? "any" : step}
     {value}
     aria-label={label}
     aria-valuetext={valuetext}
     disabled={off !== null}
     style:--at="{at}%"
+    onkeydown={keyed}
     oninput={(event) => oninput?.(event.currentTarget.valueAsNumber)}
     onchange={(event) => onchange?.(event.currentTarget.valueAsNumber)}
   />

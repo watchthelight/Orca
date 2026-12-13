@@ -8,6 +8,7 @@
   import { tick, untrack } from "svelte";
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
+  import { reducedMotion, SPRING_SMOOTH, springDuration, springEasing } from "../lib/motion";
   import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
@@ -120,7 +121,18 @@
   // What was asked for on the tray icon and refused is said here too.
   $effect(() => link.refusals?.(refused));
 
-  function toggleQueue(): void {
+  /** The two columns: the stage with the cover, and the panel beside it. */
+  let split = $state<HTMLElement | null>(null);
+  let stageMove: Animation | undefined;
+
+  /**
+   * Shows or hides the queue. The stage moves and grows into its new place instead of jumping
+   * there: measured where it is drawn, so a second press while it moves turns it around from
+   * where it is (docs/design/motion.md).
+   */
+  async function toggleQueue(): Promise<void> {
+    const stage = split?.firstElementChild;
+    const before = stage instanceof HTMLElement ? stage.getBoundingClientRect() : null;
     if (beside) {
       queueShown = false;
       panel = "queue";
@@ -128,6 +140,22 @@
       queueShown = true;
     }
     storeQueueHidden(!queueShown);
+    if (!(stage instanceof HTMLElement) || before === null || reducedMotion()) return;
+    await tick();
+    stageMove?.cancel();
+    const after = stage.getBoundingClientRect();
+    if (after.width === 0) return;
+    const scale = before.width / after.width;
+    const dx = before.left - after.left;
+    const dy = before.top - after.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(scale - 1) < 0.002) return;
+    stageMove = stage.animate(
+      [
+        { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+        { transformOrigin: "0 0", transform: "none" },
+      ],
+      { duration: springDuration(SPRING_SMOOTH), easing: springEasing(SPRING_SMOOTH) },
+    );
   }
 
   $effect(() => () => clearTimeout(noticeTimer));
@@ -165,7 +193,7 @@
     />
 
     <div class="pod__main">
-      <div class="pod__split" class:pod__split--alone={!beside}>
+      <div class="pod__split" class:pod__split--alone={!beside} bind:this={split}>
         <Stage {view} {art} {link} {onopenplayer} onrefused={refused} />
         {#if beside}
           <div class="pod__beside">
@@ -204,7 +232,7 @@
       {link}
       queueShown={beside}
       syncOpen={panel === "sync"}
-      ontogglequeue={toggleQueue}
+      ontogglequeue={() => void toggleQueue()}
       onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
       oncompact={() => void small(true)}
       onrefused={refused}

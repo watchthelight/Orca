@@ -99,6 +99,14 @@
         player: { ...view.player, provider: "spotify" },
       };
     }
+    // The app gets a new view about once a second, with new objects for the same tracks:
+    // `tick=1` does the same, so that what an update redraws can be seen.
+    let ticking: ReturnType<typeof setInterval> | undefined;
+    if (wishes.get("tick") !== null && pod !== null) {
+      ticking = setInterval(() => {
+        pod.view = structuredClone($state.snapshot(pod.view));
+      }, 1000);
+    }
     if (name === "home-tidal") selected = "tidal";
     if (name === "home-closed") {
       statuses = [
@@ -110,7 +118,10 @@
     if (name === "home-menu") document.getElementById("player-menu")?.showPopover();
     // The shell shows the window once the interface reports in. A browser has no shell.
     if ("__TAURI_INTERNALS__" in window) void shell.interfaceReady();
-    return () => surroundings.stop();
+    return () => {
+      clearInterval(ticking);
+      surroundings.stop();
+    };
   });
 </script>
 

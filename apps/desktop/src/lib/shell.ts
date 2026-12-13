@@ -218,8 +218,8 @@ export function syncPresets(): Promise<Presets> {
  * Makes the window the compact player, or the full window again. `onTop` keeps the compact
  * player above other windows. The full window never is.
  */
-export function compactPlayer(on: boolean, onTop: boolean): Promise<void> {
-  return invoke("compact_player", { on, onTop });
+export function compactPlayer(on: boolean, onTop: boolean, glide = false): Promise<void> {
+  return invoke("compact_player", { on, onTop, glide });
 }
 
 /** Writes a line to Orca's log, for an error the page caught. Never fails the caller. */

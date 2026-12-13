@@ -136,6 +136,7 @@
       value={scrub ?? position}
       max={Math.max(length, 1)}
       step={1000}
+      glide
       label={words.position}
       valuetext={clock(scrub ?? position)}
       off={off}

@@ -17,15 +17,19 @@
   } = $props();
 
   let src = $state<string | null>(null);
+  /** The key's value. A row passes `key={item.id}`, which reads as changed whenever the list
+   *  brings a new `item` object, about once a second; a derived value changes only when the
+   *  text does, so the picture is not taken away and faded in again for the same track. */
+  const wantedKey = $derived(key);
 
   // Only a new key asks again. The loader is a new function at every update of the list, and
   // following it made each row fetch its picture again about once a second.
   $effect(() => {
-    const wanted = key;
+    const wanted = wantedKey;
     src = null;
     let stale = false;
     void untrack(() => load()).then((url) => {
-      if (!stale && wanted === untrack(() => key)) src = url;
+      if (!stale && wanted === untrack(() => wantedKey)) src = url;
     });
     return () => {
       stale = true;

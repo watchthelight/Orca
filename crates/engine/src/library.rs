@@ -466,6 +466,7 @@ impl Library {
     }
 
     /// What to hand the player for an item, when this side can play it.
+    /// (The expected title carries the catalog's version, see [`shown_title`].)
     pub(crate) fn request(&self, item: ItemId, start_ms: u32) -> Option<LoadRequest> {
         let entry = self.entries.get(&item)?;
         if entry.playable() != Playable::Yes {
@@ -478,7 +479,7 @@ impl Library {
             steps: track.steps.unwrap_or(0),
             start_ms,
             expect: Expect {
-                title: track.track.title.clone(),
+                title: shown_title(&track.track.title, track.track.version.as_deref()),
                 artists: track.track.artists.clone(),
                 duration_ms: if found.loose { 0 } else { track.track.duration_ms },
             },
@@ -513,5 +514,34 @@ impl Library {
             other,
             artwork: found.track.as_ref().and_then(|track| track.artwork.clone()),
         }
+    }
+}
+
+/// The title a player shows for a track: the catalog's title with its version in brackets.
+/// TIDAL keeps "resonance" and "midwest emo version" apart in its catalog and shows
+/// "resonance (midwest emo version)" in its player and the media controls; a version the title
+/// already names is not added twice.
+fn shown_title(title: &str, version: Option<&str>) -> String {
+    match version.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(version) if !title.to_lowercase().contains(&version.to_lowercase()) => {
+            format!("{title} ({version})")
+        }
+        _ => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod shown_title_tests {
+    use super::shown_title;
+
+    #[test]
+    fn the_version_goes_in_brackets_once() {
+        assert_eq!(
+            shown_title("resonance", Some("midwest emo version")),
+            "resonance (midwest emo version)"
+        );
+        assert_eq!(shown_title("resonance", None), "resonance");
+        assert_eq!(shown_title("resonance", Some("  ")), "resonance");
+        assert_eq!(shown_title("Song (Live)", Some("Live")), "Song (Live)");
     }
 }

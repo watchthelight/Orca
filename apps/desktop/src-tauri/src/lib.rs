@@ -578,19 +578,25 @@ fn take_invitation(opened: State<'_, Opened>) -> Option<String> {
 }
 
 /// The main window as the compact player, and as the full window again ([`compact`]). `on_top`
-/// keeps the compact player above other windows.
+/// keeps the compact player above other windows; `glide` moves the window there over a moment.
+/// It runs off the main thread, which has to stay free to move the window along the way.
 #[tauri::command]
-fn compact_player(
+async fn compact_player(
     app: AppHandle,
-    compact: State<'_, Compact>,
     on: bool,
     on_top: bool,
+    glide: Option<bool>,
 ) -> Result<(), String> {
     let window = app.get_webview_window(MAIN).ok_or("Orca has no main window")?;
     if on {
         orca_diag::usage::count(|counts| counts.compact_player += 1);
     }
-    compact.set(&window, on, on_top).map_err(|error| error.to_string())
+    let glide = glide.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Compact>().set(&window, on, on_top, glide).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Whether the page was asked about closing its window during a Pod in this run
