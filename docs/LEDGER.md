@@ -1287,3 +1287,22 @@ on to `https://`, and an address without a ticket shows "Invalid link" with no c
 message (one look in a browser). The page's download line points at the newest release, which
 is still `v1.0.0`: that one neither registers the scheme nor copies an HTTPS link. Issue #6
 is done except for a click on a real link.
+
+## 2026-12-13: the players' own controls (decision 0011)
+
+The owner answered "3: move them." to the question whether play, pause, seek and volume should
+go through the players' own pages. Two scripts, `tidal-control.js` and `spotify-control.js`,
+press the app's own controls and read its volume. The program asks the page first and falls
+back to the media controls and the mixer for a press the page cannot do. A refused connection
+is remembered for 15 s, a slow or refusing page only for that press. Volume moves go one at a
+time with the newest level, so a drag ends where it was let go.
+
+One run on each player went through the page (`live press`, numbers in decision 0011 and in
+docs/research/provider-capabilities.md). It was heard in the room although the mixer read both
+players muted. The owner said "STOP TESTING OUT LOUD", and no player was made to play since.
+The example now turns the player's own volume to 0 through its page first and stops unless 0
+reads back, and `app-audio.ps1 -AllDevices` mutes a player on every playback device. A read of
+both players with it found Spotify's one session muted on one device and no session of
+TIDALPlayer; the cause of the sound is still not known. CLAUDE.md now says no test makes a
+player play unless the owner asks for that run.
+

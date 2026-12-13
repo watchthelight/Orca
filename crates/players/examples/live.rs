@@ -11,6 +11,7 @@
 //! live play|pause <provider>
 //! live seek <provider> <ms>
 //! live volume <provider> [level]
+//! live press <provider>                own volume to 0 first, then play, seek, pause, seek back
 //! live load <provider> <id> <steps> <start_ms> [--title T] [--artist A] [--duration MS] [--runs N]
 //!                                       [--volume L]  choose a level first, as the app does
 //! live playwatch <provider> [seconds]     play, count the publications, pause
@@ -142,6 +143,82 @@ async fn windows_main() -> Result<(), Failure> {
                 started.elapsed().as_millis(),
                 seen.position.map(|p| p.ms)
             );
+        }
+        "press" => {
+            // Silent by construction: the player's own volume goes to 0 through its page first,
+            // and nothing plays unless the page took it and reads 0 back. The mixer mute alone
+            // did not keep a run silent on 2026-12-13 (a player can play on another device).
+            use orca_protocol::PlayerState;
+            let until = |want: PlayerState| {
+                let mut rx = player.watch();
+                async move {
+                    let started = Instant::now();
+                    while rx.borrow_and_update().state != want {
+                        if started.elapsed() > Duration::from_secs(4) {
+                            return None;
+                        }
+                        let _ =
+                            tokio::time::timeout(Duration::from_millis(100), rx.changed()).await;
+                    }
+                    Some(started.elapsed().as_millis())
+                }
+            };
+            let home = player.observe().position.map_or(0, |p| p.ms);
+            let level = player.volume().await.ok_or("the player's volume cannot be read")?;
+            let presses = player.stats().page_presses;
+            let started = Instant::now();
+            player.set_volume(0.0).await?;
+            let quiet = player.volume().await;
+            if player.stats().page_presses == presses || quiet != Some(0.0) {
+                // Put back whatever may have moved, and stop before anything plays.
+                let _ = player.set_volume(level).await;
+                return Err(format!(
+                    "the page did not take volume 0 (read {quiet:?}); nothing played"
+                )
+                .into());
+            }
+            println!(
+                "own volume {level} -> 0 in {} ms, at {home} ms",
+                started.elapsed().as_millis()
+            );
+            let started = Instant::now();
+            let result = player.play().await;
+            println!(
+                "play -> {result:?} in {} ms, playing after {:?} ms",
+                started.elapsed().as_millis(),
+                until(PlayerState::Playing).await
+            );
+            sleep(Duration::from_millis(1200)).await;
+            let started = Instant::now();
+            let result = player.seek(home + 20_000).await;
+            println!(
+                "seek while playing -> {result:?} in {} ms, at {:?}",
+                started.elapsed().as_millis(),
+                player.observe().position_at(Instant::now())
+            );
+            sleep(Duration::from_millis(800)).await;
+            let started = Instant::now();
+            let result = player.pause().await;
+            println!(
+                "pause -> {result:?} in {} ms, paused after {:?} ms",
+                started.elapsed().as_millis(),
+                until(PlayerState::Paused).await
+            );
+            let started = Instant::now();
+            let result = player.seek(home).await;
+            println!(
+                "seek while paused -> {result:?} in {} ms, at {:?}",
+                started.elapsed().as_millis(),
+                player.observe().position.map(|p| p.ms)
+            );
+            let started = Instant::now();
+            let result = player.set_volume(level).await;
+            println!(
+                "own volume back to {level} -> {result:?} in {} ms, reads {:?}",
+                started.elapsed().as_millis(),
+                player.volume().await
+            );
+            println!("stats {:?}", player.stats());
         }
         "volume" => {
             println!("volume {:?} audio {:?}", player.volume().await, player.audio_state());

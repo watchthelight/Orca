@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep, timeout};
 use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Session;
 
 use super::discover::open_link;
-use super::watch::{PageTrack, Shared, Wake, run};
+use super::watch::{PageTrack, Shared, Wake, now_ms, run};
 use super::{held, program, raw};
 use crate::attach;
 use crate::matching::{Verdict, valid_track_id, verify};
@@ -87,6 +87,8 @@ pub struct WinStats {
     pub passes: u64,
     /// Loads that went through the player's own page.
     pub page_loads: u64,
+    /// Presses of play, pause, seek and volume that went through the player's own page.
+    pub page_presses: u64,
 }
 
 /// A player's audio session in the Windows mixer.
@@ -109,6 +111,24 @@ pub struct WinMediaPlayer {
     shared: Arc<Shared>,
     rx: watch::Receiver<Observation>,
     task: JoinHandle<()>,
+    volume: VolumeTurn,
+}
+
+/// Volume moves for the player's page, one at a time and the newest first. A drag sends a
+/// move every 80 ms, and each one opens its own connection to the page, so two can be under
+/// way at once and finish in either order. Each move waits its turn and then sends whatever
+/// level is newest by then, so the slider ends where the listener left it.
+#[derive(Debug, Default)]
+struct VolumeTurn {
+    /// The newest level asked for, as the bits of an `f32`.
+    wanted: AtomicU32,
+    /// The level the page last took, held while a move is sent.
+    sent: tokio::sync::Mutex<Option<f32>>,
+}
+
+/// What a move that has its turn sends: the newest level, unless the page already has it.
+fn to_send(newest: f32, sent: Option<f32>) -> Option<f32> {
+    (sent != Some(newest)).then_some(newest)
 }
 
 impl std::fmt::Debug for WinMediaPlayer {
@@ -211,7 +231,7 @@ impl WinMediaPlayer {
         let (ready_tx, ready_rx) = oneshot::channel();
         let task = tokio::spawn(run(Arc::clone(&shared), ready_tx));
         let _ = timeout(Duration::from_secs(3), ready_rx).await;
-        Ok(Self { shared, rx, task })
+        Ok(Self { shared, rx, task, volume: VolumeTurn::default() })
     }
 
     /// What woke the watcher, since it started.
@@ -224,6 +244,7 @@ impl WinMediaPlayer {
             timeline_events: wake.timeline.load(Ordering::Relaxed),
             passes: wake.passes.load(Ordering::Relaxed),
             page_loads: wake.page_loads.load(Ordering::Relaxed),
+            page_presses: wake.page_presses.load(Ordering::Relaxed),
         }
     }
 
@@ -299,6 +320,37 @@ impl WinMediaPlayer {
         }
     }
 
+    /// Presses one of the player's own controls through its page (decision 0011). `None` when
+    /// the page is closed or could not do it: the caller then uses the Windows media controls or
+    /// the Windows mixer. A page that did not answer is not asked again until the next track
+    /// load, so that a player without its port costs a press no time.
+    async fn by_page(&self, what: attach::Control) -> Option<Option<f32>> {
+        let wake = &self.shared.wake;
+        if wake.page.closed(now_ms()) {
+            return None;
+        }
+        match attach::control(self.shared.provider, what).await {
+            Ok(level) => {
+                wake.page.open();
+                if what != attach::Control::Level {
+                    wake.page_presses.fetch_add(1, Ordering::Relaxed);
+                }
+                Some(level)
+            }
+            Err(attach::AttachError::Closed) => {
+                wake.page.close(now_ms());
+                None
+            }
+            Err(_error) => {
+                // The page is there and could not do this one: it was slow, said no, or has no
+                // track. The next press asks it again.
+                #[cfg(debug_assertions)]
+                eprintln!("orca: {:?} page did not do {what:?}: {_error}", self.shared.provider);
+                None
+            }
+        }
+    }
+
     /// Seeks and reads the position back. A seek sent right after a track change can be accepted
     /// and lost, so it is repeated a bounded number of times. Returns the position read back.
     async fn seek_confirmed(&self, session: &Session, target_ms: u32) -> Result<u32, CommandError> {
@@ -322,19 +374,29 @@ impl WinMediaPlayer {
             }
         }
         let mut last = CommandError::Timeout;
-        for _ in 0..config.seek_attempts.max(1) {
-            let sent = Instant::now();
-            let operation = session
-                .TryChangePlaybackPositionAsync(i64::from(wire_ms) * 10_000)
-                .map_err(failed)?;
-            let accepted = timeout(config.command_timeout, operation)
-                .await
-                .map_err(|_| CommandError::Timeout)?
-                .map_err(failed)?;
-            if !accepted {
-                last = CommandError::Rejected("the seek was not accepted".into());
-                sleep(Duration::from_millis(100)).await;
-                continue;
+        for attempt in 0..config.seek_attempts.max(1) {
+            let mut sent = Instant::now();
+            // The first try goes to the player's own seek. A later one, and a player without
+            // its page, go through the media controls.
+            let pressed =
+                attempt == 0 && self.by_page(attach::Control::Seek(target_ms)).await.is_some();
+            if pressed {
+                // The player has moved by the time its page answers. The read-back counts from
+                // then, so the round trip does not eat into its window.
+                sent = Instant::now();
+            } else {
+                let operation = session
+                    .TryChangePlaybackPositionAsync(i64::from(wire_ms) * 10_000)
+                    .map_err(failed)?;
+                let accepted = timeout(config.command_timeout, operation)
+                    .await
+                    .map_err(|_| CommandError::Timeout)?
+                    .map_err(failed)?;
+                if !accepted {
+                    last = CommandError::Rejected("the seek was not accepted".into());
+                    sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
             }
             let read_back = self
                 .wait_for(&mut rx, None, sent + config.seek_readback, |seen| {
@@ -400,6 +462,7 @@ impl WinMediaPlayer {
             && attach::reachable(provider).await
         {
             self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
+            self.shared.wake.page.open();
             self.shared.set_page_track(Some(PageTrack::as_shown(track)));
             return Some(track.clone());
         }
@@ -412,8 +475,12 @@ impl WinMediaPlayer {
             }
         };
         let length = match attach::load(provider, &request.id, request.start_ms).await {
-            Ok(length) => length,
+            Ok(length) => {
+                self.shared.wake.page.open();
+                length
+            }
             Err(attach::AttachError::Closed) => {
+                self.shared.wake.page.close(now_ms());
                 #[cfg(debug_assertions)]
                 eprintln!("orca: {provider:?} page is closed, {} goes by link", request.id);
                 return None;
@@ -768,11 +835,17 @@ impl Player for WinMediaPlayer {
 
     async fn play(&self) -> Result<(), CommandError> {
         let session = self.session()?;
+        if self.by_page(attach::Control::Play).await.is_some() {
+            return Ok(());
+        }
         self.command(&session, Control::Play).await
     }
 
     async fn pause(&self) -> Result<(), CommandError> {
         let session = self.session()?;
+        if self.by_page(attach::Control::Pause).await.is_some() {
+            return Ok(());
+        }
         self.command(&session, Control::Pause).await
     }
 
@@ -781,7 +854,12 @@ impl Player for WinMediaPlayer {
         self.seek_confirmed(&session, position_ms).await.map(|_| ())
     }
 
+    /// The player's own volume where its page answers, and else the level of its session in
+    /// the Windows mixer.
     async fn volume(&self) -> Option<f32> {
+        if let Some(Some(level)) = self.by_page(attach::Control::Level).await {
+            return Some(level);
+        }
         raw::audio_sessions(self.program()).ok()?.first().map(|s| s.volume)
     }
 
@@ -789,6 +867,23 @@ impl Player for WinMediaPlayer {
         if !(0.0..=1.0).contains(&level) {
             return Err(CommandError::Invalid(format!("volume {level} is outside 0 to 1")));
         }
+        self.volume.wanted.store(level.to_bits(), Ordering::Relaxed);
+        let mut sent = self.volume.sent.lock().await;
+        let Some(level) =
+            to_send(f32::from_bits(self.volume.wanted.load(Ordering::Relaxed)), *sent)
+        else {
+            return Ok(());
+        };
+        if self.by_page(attach::Control::Volume(level)).await.is_some() {
+            // The player's own slider moved. The level in the mixer is left as it is: raising
+            // it could make the player louder at once.
+            *sent = Some(level);
+            if let Ok(mut chosen) = self.shared.wake.volume.lock() {
+                *chosen = None;
+            }
+            return Ok(());
+        }
+        *sent = None;
         match raw::set_volume(self.program(), level) {
             Ok(0) => Err(CommandError::Unsupported(
                 "the player has no audio session on the default playback device".into(),
@@ -801,5 +896,15 @@ impl Player for WinMediaPlayer {
             }
             Err(error) => Err(failed(error)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_volume_move_sends_the_newest_level_once() {
+        assert_eq!(super::to_send(0.4, None), Some(0.4));
+        assert_eq!(super::to_send(0.4, Some(0.3)), Some(0.4));
+        assert_eq!(super::to_send(0.4, Some(0.4)), None, "a move overtaken by a later one");
     }
 }

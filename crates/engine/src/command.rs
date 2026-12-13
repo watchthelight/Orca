@@ -96,7 +96,7 @@ pub enum Command {
     CancelInvitations,
     /// Guest: leave the Pod. Host: end it.
     Leave,
-    /// Set the player's own volume in the Windows mixer.
+    /// Set the player's volume: its own slider, or its level in the Windows mixer without its page.
     Volume {
         /// 0.0 to 1.0.
         level: f32,

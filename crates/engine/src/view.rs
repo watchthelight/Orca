@@ -269,7 +269,7 @@ pub struct PlayerView {
     pub preview: bool,
     /// The Pod is past what the player has of the track.
     pub parked: bool,
-    /// The player's own volume in the Windows mixer, 0.0 to 1.0, as last read.
+    /// The player's volume, 0.0 to 1.0, as last read: its own slider, or its mixer level.
     pub volume: Option<f32>,
     /// The track the player shows.
     pub showing: Option<Showing>,

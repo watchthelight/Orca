@@ -55,7 +55,8 @@ The limits of it, which are the limits of 0007 with one thing made plain:
 
 Playing, pausing, seeking, volume and watching the player stay on the Windows media controls and
 the audio session, as decided in 0002. They work there and they are measured. Moving them to the
-page is not part of this decision.
+page is not part of this decision. (Decision [0011](0011-the-players-own-controls.md) moved play,
+pause, seek and volume on the owner's word later the same day. Watching stays as it was.)
 
 ## Consequences
 

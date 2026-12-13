@@ -168,7 +168,8 @@ pub trait Player: Send + Sync + std::fmt::Debug {
     async fn play(&self) -> Result<(), CommandError>;
     async fn pause(&self) -> Result<(), CommandError>;
     async fn seek(&self, position_ms: u32) -> Result<(), CommandError>;
-    /// The player's own volume in the Windows mixer, 0.0 to 1.0.
+    /// The player's volume, 0.0 to 1.0: its own slider through its page, or else its level in
+    /// the Windows mixer.
     async fn volume(&self) -> Option<f32>;
     async fn set_volume(&self, level: f32) -> Result<(), CommandError>;
 }

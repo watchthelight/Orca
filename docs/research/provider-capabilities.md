@@ -29,6 +29,10 @@ supported, Not tested, Failed, Unsupported through permitted interfaces.
   track by id on both, and on Spotify a search by ISRC
   ([decision 0009](../decisions/0009-the-players-own-catalogs.md)). Passed live on both with no
   sign-in in Orca. The numbers are under "The players' own catalogs" below.
+- Since 2026-12-13 play, pause, seek and volume go to the player's own page first, with the media
+  controls and the mixer behind them ([decision 0011](../decisions/0011-the-players-own-controls.md)).
+  One run on each player went through the page; the numbers are under "Controls through the
+  player's page" below.
 - The TIDAL catalog API works with the registered third-party app, and passed live for search,
   lookup by ISRC and cover art.
 - The Spotify Web API has not been tried, because no Spotify developer app exists yet.
@@ -230,6 +234,27 @@ through the Core Audio session API (`scripts/probes/app-audio.ps1`). Both player
 the default playback device. Volume was set to 0.01 and back and read back correctly each time. The
 audible level was not measured, and the mute call was not exercised. A player running in WASAPI
 exclusive mode has no session volume.
+
+The mixer level is a second volume on top of the player's own slider. Since decision 0011 Orca sets
+the player's own slider through its page and uses the mixer only when the page cannot be reached.
+
+## Controls through the player's page
+
+Taken once on 2026-12-13 on the development machine with `live press <provider>` of
+`crates/players/examples/live.rs`, TIDAL 2.48.0 and Spotify 1.3.13. The times are until the page
+answered; "seen" is when the Windows media controls showed the new state.
+
+| Press | Spotify | TIDAL |
+|---|---|---|
+| Play | 7 ms, seen at 659 ms | 17 ms, seen at 629 ms |
+| Seek while playing | 41 ms, read back at the target | 63 ms, read back at the target |
+| Pause | 6 ms, seen at 322 ms | 13 ms, seen at 174 ms |
+| Seek while paused | 279 ms, read back at the target | 62 ms, read back at the target |
+| Own volume moved and back | read back as set | read back as set |
+
+The run was heard in the room although both players read as muted in the mixer on the default
+device; why is not known. The example now sets the player's own volume to 0 through the page
+before it plays, and stops unless 0 reads back. That version has not been run.
 
 ## Loading through the player's page
 

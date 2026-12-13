@@ -43,16 +43,21 @@ covers the work at hand before changing anything, and quote it when a requiremen
   2026-12-12: Orca starts the players with a debugging port on the loopback address and asks the
   player's own page to load an exact track (docs/decisions/0007-attach-to-the-players.md) and,
   on his word of the same day, to search the player's own catalog and read one track's details
-  (docs/decisions/0009-the-players-own-catalogs.md). The port is used for those two things and
+  (docs/decisions/0009-the-players-own-catalogs.md) and, on his word of 2026-12-13 ("3: move
+  them."), to press the player's own play, pause, seek and volume controls
+  (docs/decisions/0011-the-players-own-controls.md). The port is used for those three things and
   nothing else. No cookie, token or account detail is read through it, and Orca itself sends no
   request to a private address: the player asks its own service, as it does for its search
   field. A new use of the port needs the owner's word and a decision record first.
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.
-- Live tests that make a player play: mute both players first with
-  `scripts/probes/app-audio.ps1 -Mute on` (the owner's word of 2026-12-13), keep the test short,
-  put the mute, volume, track and position back, and minimize the player window again. TIDAL
+- No test, probe or example makes a player play, load a track or move on the owner's computer
+  unless he asks for that run (his word of 2026-12-13: "STOP TESTING OUT LOUD"). A run he asks
+  for: set the player's own volume to 0 through its page first, and mute both players with
+  `scripts/probes/app-audio.ps1 -Mute on -AllDevices`. The mixer mute alone did not keep a run
+  silent on 2026-12-13. Keep the test short, put the own volume, mute, track and position back,
+  and minimize the player window again. TIDAL
   2.48 plays its sound from `TIDALPlayer.exe`: the probe wants `-ProcessName TIDALPlayer`, and
   the entry only exists once TIDAL has played. A volume set from outside does not hold in
   TIDAL, which writes its own level into the mixer at every track load. The mute holds.

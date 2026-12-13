@@ -1,18 +1,23 @@
 // <wtl> project: orca | file: crates/players/src/attach/mod.rs | author: watchthelight </wtl>
-//! Asking the player's own page: to load an exact track, and to look tracks up in its catalog.
+//! Asking the player's own page: to load an exact track, to look tracks up in its catalog, and
+//! to play, pause, seek and set the volume.
 //!
 //! Spotify and TIDAL are browser applications. Started with a debugging port, each lets a
-//! program on the same machine run script in its page. Orca uses that for two things. It makes
+//! program on the same machine run script in its page. Orca uses that for three things. It makes
 //! the player load one track, paused: TIDAL's link scheme cannot do that, it starts the track's
-//! album from its first item (docs/decisions/0007-attach-to-the-players.md). And it asks the
+//! album from its first item (docs/decisions/0007-attach-to-the-players.md). It asks the
 //! player's own catalog for tracks, the way the player's search field and track page do
 //! (docs/decisions/0009-the-players-own-catalogs.md), so a listener needs no sign-in in Orca.
+//! And it presses the player's own play, pause, seek and volume
+//! (docs/decisions/0011-the-players-own-controls.md): the volume in Orca is then the player's
+//! own slider, which the player does not overwrite.
 //!
 //! The port listens on the loopback address only and Orca opens it only when it starts the
-//! player itself. A player that runs without the port is driven as before, through its link.
-//! Nothing is read from the page except what the scripts return: whether a load worked, and
-//! for a track its id, title, artists, album, length, ISRC and cover. No cookie, token or
-//! account detail is asked for, and the scripts send nothing anywhere themselves.
+//! player itself. A player that runs without the port is driven as before, through its link,
+//! the Windows media controls and the Windows mixer. Nothing is read from the page except what
+//! the scripts return: whether a request worked, the player's volume, and for a track its id,
+//! title, artists, album, length, ISRC and cover. No cookie, token or account detail is asked
+//! for, and the scripts send nothing anywhere themselves.
 
 mod cdp;
 
@@ -27,6 +32,8 @@ pub use cdp::AttachError;
 
 /// What the script may take: finding the track, loading it, the first seek.
 const SCRIPT_PATIENCE: Duration = Duration::from_secs(14);
+/// What one press of play, pause, seek or volume may take.
+const CONTROL_PATIENCE: Duration = Duration::from_secs(3);
 /// What a question to the catalog may take.
 const LOOKUP_PATIENCE: Duration = Duration::from_secs(9);
 /// Most rows one question brings back.
@@ -45,6 +52,21 @@ struct Target {
     script: &'static str,
     /// The script that asks the player's catalog.
     catalog: &'static str,
+    /// The script that presses the player's own controls.
+    control: &'static str,
+}
+
+/// One press of a player's own control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Control {
+    Play,
+    Pause,
+    /// To this position in milliseconds.
+    Seek(u32),
+    /// The player's own volume, 0 to 1.
+    Volume(f32),
+    /// Reads the player's own volume.
+    Level,
 }
 
 /// A question to a player's own catalog.
@@ -64,6 +86,7 @@ fn target(provider: ProviderKind) -> Option<Target> {
             page: "https://xpui.app.spotify.com/",
             script: include_str!("spotify.js"),
             catalog: include_str!("spotify-catalog.js"),
+            control: include_str!("spotify-control.js"),
         }),
         ProviderKind::Tidal => Some(Target {
             port: 43121,
@@ -71,6 +94,7 @@ fn target(provider: ProviderKind) -> Option<Target> {
             page: "https://desktop.tidal.com/",
             script: include_str!("tidal.js"),
             catalog: include_str!("tidal-catalog.js"),
+            control: include_str!("tidal-control.js"),
         }),
         _ => None,
     }
@@ -165,6 +189,32 @@ pub(crate) async fn load(
     Err(AttachError::Refused(why.chars().take(200).collect()))
 }
 
+/// Presses one of the player's own controls, through its page. Returns the player's own volume
+/// where the request was about the volume.
+pub(crate) async fn control(
+    provider: ProviderKind,
+    what: Control,
+) -> Result<Option<f32>, AttachError> {
+    let target = target(provider).ok_or(AttachError::Closed)?;
+    let page = page_of(&target).await?;
+    let mut page = cdp::Page::open(target.port, &page).await?;
+    let (op, value) = match what {
+        Control::Play => ("play", 0.0),
+        Control::Pause => ("pause", 0.0),
+        Control::Seek(ms) => ("seek", f64::from(ms)),
+        Control::Volume(level) => ("volume", f64::from(level.clamp(0.0, 1.0))),
+        Control::Level => ("level", 0.0),
+    };
+    let expression = format!("({})(\"{op}\", {value})", script_body(target.control));
+    let answer = page.evaluate(&expression, CONTROL_PATIENCE).await?;
+    if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+        let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
+        return Err(AttachError::Refused(why.chars().take(200).collect()));
+    }
+    let level = answer.get("level").and_then(Value::as_f64);
+    Ok(level.filter(|level| (0.0..=1.0).contains(level)).map(|level| level as f32))
+}
+
 /// Asks the player's own catalog, through its page. Each row is what the page said about one
 /// track and is not checked here: `id`, `title`, `version`, `artists`, `album`, `albumId`,
 /// `durationMs`, `isrc`, `explicit`, `year`, `cover`.
@@ -236,10 +286,21 @@ mod tests {
     fn the_scripts_start_at_the_function() {
         for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
             let target = target(provider).expect("both players have a target");
-            for script in [target.script, target.catalog] {
+            for script in [target.script, target.catalog, target.control] {
                 assert!(script_body(script).starts_with("async ("), "{provider:?}");
                 assert!(script_body(script).ends_with('}'), "{provider:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_control_scripts_know_the_same_requests() {
+        for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
+            let body = script_body(target(provider).expect("a target").control);
+            for op in ["play", "pause", "seek", "volume", "level"] {
+                assert!(body.contains(&format!("op === \"{op}\"")), "{provider:?} {op}");
+            }
+            assert!(body.contains("catch"), "{provider:?} turns a throw into a refusal");
         }
     }
 

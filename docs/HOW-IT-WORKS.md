@@ -189,8 +189,17 @@ forbid passing a stream on.
 
 ### Why does it seek, and not slow down or speed up?
 
-Seeking is what both players accept through the Windows media controls. Whether they would accept
-a speed change was not tested.
+Seeking is what both players accept, through their own page or the Windows media controls. Whether
+they would accept a speed change was not tested.
+
+### How does Orca press play in Spotify or TIDAL?
+
+When Orca started the player, it presses the player's own play, pause and seek and moves its own
+volume slider, through the same page it loads tracks with
+(docs/decisions/0011-the-players-own-controls.md). That is quicker than the Windows media
+controls, and the volume in Orca and in the player is the same one. When the player runs without
+that page, or the page cannot do a press, Orca uses the Windows media controls and the volume mixer
+instead.
 
 ### Why is TIDAL slower to start a track?
 

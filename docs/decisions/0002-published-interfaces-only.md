@@ -1,8 +1,11 @@
 <!-- <wtl> project: orca | file: docs/decisions/0002-published-interfaces-only.md | author: watchthelight </wtl> -->
 # 0002: players are driven through published interfaces only
 
-- Status: accepted, changed in one point by [0007](0007-attach-to-the-players.md) on 2026-12-12:
-  an exact track is loaded through the player's own page
+- Status: accepted, changed for a player Orca started with its debugging port: an exact track is
+  loaded through the player's own page ([0007](0007-attach-to-the-players.md), 2026-12-12), its
+  catalog is searched there ([0009](0009-the-players-own-catalogs.md), 2026-12-13), and play,
+  pause, seek and volume are pressed there first
+  ([0011](0011-the-players-own-controls.md), 2026-12-13)
 - Date: 2026-12-11
 - Gate: G0
 

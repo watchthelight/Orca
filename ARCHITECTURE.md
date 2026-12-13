@@ -23,8 +23,9 @@ is, and the queue the two share. A session is a Pod. The person who creates it i
 5. Players are driven through published interfaces
    (docs/decisions/0002-published-interfaces-only.md), with one exception: the player's own
    page is asked, through a debugging port on the loopback address, to load an exact track
-   (docs/decisions/0007-attach-to-the-players.md) and to look tracks up in the player's own
-   catalog (docs/decisions/0009-the-players-own-catalogs.md).
+   (docs/decisions/0007-attach-to-the-players.md), to look tracks up in the player's own
+   catalog (docs/decisions/0009-the-players-own-catalogs.md), and to press its own play, pause,
+   seek and volume controls (docs/decisions/0011-the-players-own-controls.md).
 6. Every message from the peer, every invitation parameter and every piece of provider metadata is
    untrusted input: bounded in size, validated, never interpreted as markup.
 7. What the interface shows as measured was measured. What a provider cannot do is shown as
@@ -89,7 +90,9 @@ fixed list of states (not installed, installed, running, available, playing, err
 
 - The Windows adapter serves both services. It reads and steers the player through the system
   media controls, opens tracks through the player's registered link scheme and hands window focus
-  back, and uses the Core Audio session for volume and for silence while a track is cued.
+  back, and uses the Core Audio session for volume and for silence while a track is cued. A player
+  Orca started with its debugging port also loads, searches, plays, pauses, seeks and sets its
+  volume through its own page, and the routes above stand behind it.
 - What differs per service is small: the link format and the load procedure (one link on Spotify;
   a link plus verified `next` presses on TIDAL) and the known quirks (TIDAL ignores a seek to 0 ms
   and publishes blank titles during a change; Spotify updates duration before title).
