@@ -121,7 +121,18 @@ At the home screen, nothing. During a Pod: the other person, the iroh project's 
 lookup service, and the catalog and picture servers of the music services. The window is drawn
 by Microsoft's WebView2, and that makes one connection of its own to a Microsoft server which
 Orca could not turn off. All of this was measured. docs/architecture/threat-model.md has the
-list, the records and what is still open.
+list, the records and what is still open. "Check for updates" in the settings asks GitHub, and
+only when it is pressed.
+
+### How does Orca update itself?
+
+The button in the settings reads a small list from the newest release on GitHub. If the list
+names a higher version, a second button downloads `Orca.exe` from that release. Orca checks
+that the file carries the signature of its update key, with the right name and version, and
+refuses it otherwise. Windows will not let a running program be overwritten, but it lets it be
+renamed: Orca renames itself to `Orca.exe.old`, puts the new file under its own name and starts
+again. The old file is removed at the next start. The code is `crates/update`, and
+docs/decisions/0008-updates-on-request.md has the reasons.
 
 ### What happens when I click an invitation link?
 

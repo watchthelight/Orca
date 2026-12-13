@@ -200,6 +200,7 @@ Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 | 0005 | The peer link is QUIC through iroh, relay first and then a direct path. iroh's port mapper is compiled out, so no router is ever reconfigured. |
 | 0006 | A six-character code works without a server of our own: a doorbell endpoint derived from the code gives out a one-time pass. Links carry a token. |
 | 0007 | On the owner's word of 2026-12-12, 0002 is changed in one point: Orca starts Spotify and TIDAL with a debugging port on the loopback address and asks the player's own page to load an exact track, paused. A player without the port is loaded through its link as before. |
+| 0008 | On the owner's word of 2026-12-12 Orca can update itself: a button in the settings reads the newest published release, and a second press downloads the program, checks the update key's signature over it and replaces the running program. Nothing asks by itself. The release is the portable program `Orca.exe`. |
 
 Fixed rules and the component map are in ARCHITECTURE.md. What each crate offers the others is in
 docs/architecture/engine.md, and docs/HOW-IT-WORKS.md walks through the code in plain words.
@@ -294,8 +295,11 @@ docs/architecture/synchronization.md.
   itself.
 - chrono is no longer maintained and stays in the tree through iroh. The audit sets that one
   advisory aside by its id (`deny.toml`).
-- No released build is signed (#7). One trial build is, and the draft of v0.1.0 is not. Orca
-  has no updater.
+- No released build is signed (#7). One trial build is, and the draft of v0.1.0 is not.
+- "Check for updates" in the settings (decision 0008) replaces the program with the newest
+  published release at the listener's press. Checked without the network by the tests of
+  `crates/update`. Not tested: a real update from one published version to the next, which
+  needs two published releases.
 - The portable program registers nothing, so an `orca://` link opens only an installed Orca. It
   shares the data folder with an installed one, and only one of the two runs at a time.
 - An `orca://` link was tried by starting Orca with the address, never by a click in a browser

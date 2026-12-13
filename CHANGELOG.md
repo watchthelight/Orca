@@ -8,6 +8,11 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Added
 
+- "Check for updates" in the settings: reads the newest published release, and at a second
+  press downloads the program, checks the update key's signature and replaces the running
+  program. Nothing asks by itself (decision 0008).
+- Orca loads an exact track through the player's own page when the player runs with a
+  debugging port on the loopback address, and can restart a player that way (decision 0007).
 - The tray menu says how the Pod stands and steers it: host or guest, one line for the Pod's
   state, play or pause, resync, and leaving or ending the Pod. A host with somebody else in the
   Pod is asked before the Pod ends. Outside a Pod the menu says so.

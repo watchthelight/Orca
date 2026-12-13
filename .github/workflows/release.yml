@@ -299,20 +299,55 @@ jobs:
           grep -n '^!define INSTALLWEBVIEW2MODE ""' target/release/nsis/x64/installer.nsi
           grep -n '^!define MINIMUMWEBVIEW2VERSION ""' target/release/nsis/x64/installer.nsi
 
+      # "Check for updates" in the settings takes a program only with a signature of the update
+      # key over the program's bytes, its name and its version (crates/update). The key is a
+      # secret of the signing environment, so a build outside it carries no update list and
+      # cannot be offered as an update. The signature is made after the Authenticode one, which
+      # changes the file.
+      - name: update signature and update list
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ORCA_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ORCA_UPDATE_KEY_PASSWORD }}
+        run: |
+          mkdir out
+          cp target/release/orca.exe out/Orca.exe
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "no update key in this build: it carries no update list"
+            exit 0
+          fi
+          pnpm -C apps/desktop exec tauri signer sign --app-version "$VERSION" "$(cygpath -w "$PWD/out/Orca.exe")" > /dev/null
+          SIGNATURE="$(cat out/Orca.exe.sig)" node -e '
+            const list = {
+              version: process.env.VERSION,
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "windows-x86_64": {
+                  signature: process.env.SIGNATURE.trim(),
+                  url: `https://github.com/${process.env.REPOSITORY}/releases/download/v${process.env.VERSION}/Orca.exe`,
+                },
+              },
+            };
+            require("fs").writeFileSync("out/latest.json", JSON.stringify(list, null, 2) + "\n");
+          '
+          rm out/Orca.exe.sig
+          echo "update list for $VERSION written"
+
+      # A release holds the program, its update list and the license notices. The installer is
+      # built and tried on the second machine, and stays with the build's files.
       - name: the files of a release, under their names
         id: pack
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           setup="Orca-v$VERSION-windows-x64-setup.exe"
-          portable="Orca-v$VERSION-windows-x64-portable.exe"
           notices="Orca-v$VERSION-THIRD-PARTY-NOTICES.txt"
-          mkdir out
           cp "target/release/bundle/nsis/Orca_${VERSION}_x64-setup.exe" "out/$setup"
-          cp target/release/orca.exe "out/$portable"
           cp target/notices/THIRD-PARTY-NOTICES.txt "out/$notices"
           cd out
-          for name in "$setup" "$portable" "$notices"; do
+          for name in Orca.exe latest.json "$notices"; do
+            [ -f "$name" ] || continue
             printf '%s  %s\n' "$(sha256sum "$name" | cut -c1-64)" "$name"
           done > "Orca-v$VERSION-SHA256SUMS.txt"
           cat "Orca-v$VERSION-SHA256SUMS.txt"
@@ -351,8 +386,8 @@ jobs:
           # Anything else is a fault. The signer's name is not written into this log.
           $expected = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
           $signers = @()
-          foreach ($kind in 'setup', 'portable') {
-            $file = Get-Item "out/Orca-v$env:VERSION-windows-x64-$kind.exe"
+          foreach ($name in "Orca-v$env:VERSION-windows-x64-setup.exe", 'Orca.exe') {
+            $file = Get-Item "out/$name"
             $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
             $status = $signature.Status
             $info = $file.VersionInfo
@@ -430,7 +465,7 @@ jobs:
           # them nowhere. Apart from those letters, and from what signing adds, the installed
           # program has to be the portable one, byte for byte.
           $latin = [System.Text.Encoding]::GetEncoding(28591)
-          $portable = Get-PlainProgram ([System.IO.File]::ReadAllBytes((Get-Item "out/Orca-v$env:VERSION-windows-x64-portable.exe").FullName))
+          $portable = Get-PlainProgram ([System.IO.File]::ReadAllBytes((Get-Item "out/Orca.exe").FullName))
           $text = $latin.GetString($portable)
           $mark = '__TAURI_BUNDLE_TYPE_VAR_UNK'
           $at = $text.IndexOf($mark, [System.StringComparison]::Ordinal)
@@ -602,34 +637,15 @@ jobs:
             echo "docs/releases/$TAG.md says the files are not signed, and this build is signed" >&2
             exit 1
           fi
-          {
-            echo
-            echo "## Signature"
-            echo
-            if [ "$SIGNED" = "true" ]; then
-              echo "The installer, the uninstaller and both programs carry an Authenticode signature with"
-              echo "a timestamp, made by the release workflow through Azure Artifact Signing. A second"
-              echo "machine found each of them valid before this draft was made."
-            else
-              echo "The files are not signed."
-            fi
-            echo
-            echo "## Checksums"
-            echo
-            echo "SHA-256, as in \`Orca-$TAG-SHA256SUMS.txt\`:"
-            echo
-            echo '```'
-            cat "out/Orca-$TAG-SHA256SUMS.txt"
-            echo '```'
-            echo
-            echo "Built by the release workflow from commit $(git rev-parse HEAD). This checks that a"
-            echo "download is a file that workflow built:"
-            echo
-            echo '```'
-            echo "gh attestation verify <file> --repo $GH_REPO"
-            echo '```'
-          } >> "$notes"
+          # The notes say what the tag's file says and no more. A build without a signature is
+          # the one thing added, because nobody may take it for a signed one.
+          if [ "$SIGNED" != "true" ]; then
+            printf '\nThe files are not signed.\n' >> "$notes"
+          fi
           # Every 0.x version is a prerelease.
           kind=""
           case "$TAG" in v0.*) kind="--prerelease" ;; esac
-          gh release create "$TAG" --draft $kind --verify-tag --title "Orca $TAG" --notes-file "$notes" out/*
+          # The installer stays out of a release: the release is the program that replaces itself.
+          files=("out/Orca.exe" "out/Orca-$TAG-THIRD-PARTY-NOTICES.txt" "out/Orca-$TAG-SHA256SUMS.txt")
+          if [ -f out/latest.json ]; then files+=("out/latest.json"); fi
+          gh release create "$TAG" --draft $kind --verify-tag --title "Orca $TAG" --notes-file "$notes" "${files[@]}"

@@ -38,7 +38,8 @@ Outside it:
   debugging port on the loopback address and loads an exact track through the player's own page
   ([decision 0007](../decisions/0007-attach-to-the-players.md)).
 
-Orca has no server of its own, no accounts and no update channel.
+Orca has no server of its own and no accounts. It has one update channel, used only when the
+listener asks ([decision 0008](../decisions/0008-updates-on-request.md)).
 
 ## What is worth protecting
 
@@ -409,7 +410,7 @@ making it easier, and about other users of a shared machine.
 | A runtime update that changes behavior | The WebView2 runtime updates itself. The browser arguments and the page addresses were measured on one version. | Measure again with the probes before a release (#21). |
 | A build that was tampered with | Releases are built by GitHub Actions from a tag, with no cache, from the two lock files. The actions are named by commit. What the build fetches is held to a hash, or to a version for the compiler and Node (docs/RELEASING.md). The files come with SHA-256 sums, and a second machine installs and starts the build before a draft exists. The installer downloads nothing. | No release exists yet. The builds are unsigned until a certificate exists (#7), so the sums and the attestation are all a listener can check. The step that attests the files has not run. The action pins are moved on by hand. |
 | A secret in the repository | The pre-commit gate and GitHub's push protection scan for them | |
-| No way to push a fix | Orca has no updater, so nothing can be pushed to it, by an attacker or by its author | A listener has to fetch a fixed version by hand. |
+| A false update | "Check for updates" asks only at the listener's press, follows redirects to GitHub's hosts only, over https, takes only a higher version, and installs a program only with the update key's signature over its bytes, its name and its version (`crates/update`). The key is a secret of the `signing` environment and is given to the release build alone. | Whoever holds the key and can publish a release on the repository can replace the program at a listener's press. The Authenticode signature is not checked at update time. A lost key ends updates. Nothing tells a listener of a fix: Orca asks only when asked. |
 
 ## Not built, so not covered
 
@@ -439,7 +440,8 @@ making it easier, and about other users of a shared machine.
 6. Each member learns the other's address.
 7. Nothing was tested between two machines: the firewall, real routers, a network that blocks
    UDP.
-8. No signed build (#7) and no updater. One unmaintained crate, chrono, stays in the tree
+8. No signed build is released (#7), and no update between two published versions has been
+   tried. One unmaintained crate, chrono, stays in the tree
    through iroh.
 9. Orca passes the browser four arguments of its own and Microsoft lists one of them. A runtime
    update can undo the others without notice. Microsoft also documents crash dumps and
