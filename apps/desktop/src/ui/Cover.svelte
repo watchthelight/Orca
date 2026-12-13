@@ -24,15 +24,26 @@
 
   // Only a new key asks again. The loader is a new function at every update of the list, and
   // following it made each row fetch its picture again about once a second.
+  // A picture that did not come is asked for again a little later, twice: the first ask can
+  // go out before the service or the shell's cover fetch is ready.
+  const AGAIN_MS = [1500, 4000];
+
   $effect(() => {
     const wanted = wantedKey;
     src = null;
     let stale = false;
-    void untrack(() => load()).then((url) => {
-      if (!stale && wanted === untrack(() => wantedKey)) src = url;
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = (tries: number): void => {
+      void untrack(() => load()).then((url) => {
+        if (stale || wanted !== untrack(() => wantedKey)) return;
+        if (url !== null) src = url;
+        else if (tries < AGAIN_MS.length) timer = setTimeout(() => ask(tries + 1), AGAIN_MS[tries]);
+      });
+    };
+    ask(0);
     return () => {
       stale = true;
+      clearTimeout(timer);
     };
   });
 </script>

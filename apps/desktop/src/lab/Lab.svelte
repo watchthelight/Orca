@@ -15,7 +15,7 @@
   import type { ArtSource } from "../lib/art";
   import { CompactPlayer } from "../lib/compact.svelte";
   import type { Player, PlayerStatus } from "../lib/players";
-  import { friend } from "../lib/pod";
+  import { friend, type Item } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
   import Backdrop from "../pod/Backdrop.svelte";
@@ -49,8 +49,15 @@
       : null,
   );
   // A track nobody has a cover of: the stage keeps its quiet tile and the window stays as it is.
+  // `lateart=1`: like the shell, a row has a cover only once it has an address, and the addresses
+  // come two seconds after the Pod opens, as when this side's lookup is still running.
+  const late = wishes.get("lateart") !== null;
   const art: ArtSource =
-    wishes.get("art") === "none" ? { ...labArt, current: () => Promise.resolve(null) } : labArt;
+    wishes.get("art") === "none"
+      ? { ...labArt, current: () => Promise.resolve(null) }
+      : late
+        ? { ...labArt, thumb: (track, address) => (address === null ? Promise.resolve(null) : labArt.thumb(track, address)) }
+        : labArt;
   const surroundings = new Surroundings();
   // Asked for in the address, the compact player is a layout in a window that keeps its size.
   // Otherwise its control works as it does in the app.
@@ -121,6 +128,25 @@
         host: view.host === null ? null : { ...view.host, name: long("Robin") },
         guests: view.guests.map((guest) => ({ ...guest, name: long(guest.id === 1 ? "Kai" : "Ren") })),
       };
+    }
+    if (late && pod !== null) {
+      const address = (on: boolean) => (item: Item): Item => ({
+        ...item,
+        mine: { ...item.mine, artwork: on ? `lab:${item.id}` : null },
+      });
+      const withArt = (on: boolean): void => {
+        const view = pod.view;
+        pod.view = {
+          ...view,
+          queue: {
+            ...view.queue,
+            current: view.queue.current === null ? null : address(on)(view.queue.current),
+            upcoming: view.queue.upcoming.map(address(on)),
+          },
+        };
+      };
+      withArt(false);
+      setTimeout(() => withArt(true), 2000);
     }
     // The app gets a new view about once a second, with new objects for the same tracks:
     // `tick=1` does the same, so that what an update redraws can be seen.

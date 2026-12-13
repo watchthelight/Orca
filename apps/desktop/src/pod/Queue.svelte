@@ -319,7 +319,12 @@
       ondblclick={() => jump(item)}
       onkeydown={(event) => keyed(event, item, index)}
     >
-      <Cover load={() => art.thumb(item.track, item.mine.artwork)} key={item.id} />
+      <!-- The address is part of the key: this side's lookup often finds the cover a moment after
+           the row first shows, and the row has to ask again then. -->
+      <Cover
+        load={() => art.thumb(item.track, item.mine.artwork)}
+        key={`${item.id} ${item.mine.artwork ?? ""}`}
+      />
       <span class="row__text">
         <span class="row__title">{item.track.title}</span>
         <span class="row__by">{second(item)}</span>

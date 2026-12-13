@@ -20,6 +20,9 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Fixed
 
+- The small covers in the queue show when a Pod first opens. They stayed blank until another
+  screen was opened, because a row asked for its cover once, before this side had found where the
+  cover is.
 - With three long names at 880 by 600, the End Pod question no longer pushes Cancel out of the
   window. When the names do not fit it asks "End the Pod for everyone?".
 - In Add tracks, a result of an earlier search text can no longer be added once the text changed.
