@@ -995,3 +995,29 @@ the development machine. No build is signed. What is missing is a tool and a sig
 with on the development machine, or an identity for the release workflow plus a signing step
 there, and a change to the check in `release.yml` that fails when a file is signed. The
 installer made for a second PC today is unsigned.
+
+## 2026-12-12: the owner's first Pod on TIDAL, and the album walk
+
+The owner hosted a Pod on TIDAL and picked a track far down its album. He watched TIDAL skip
+through the album to reach it and said that this does not work for him. It is the load the
+adapter was built with: the desktop app starts the album from its first item for
+`tidal://track/<id>?play=true`, and the adapter presses `next` until it is on the track
+(docs/research/provider-capabilities.md). Those link measurements were taken while TIDAL played
+previews only on this machine. It plays whole tracks now, and they have not been taken again.
+
+He asked whether Orca can call what the play button in TIDAL calls. That means attaching to the
+client or automating its window, which decision 0002 rules out. Not done.
+
+Looked up, not run:
+
+- The share page of a track (`https://tidal.com/track/<id>/u`) carries the app link
+  `tidal://track/<id>`, the form the adapter already uses.
+- TIDAL's catalog API lists one external link for a track and for its album, of the type
+  `TIDAL_SHARING` (read with development credentials for one track). No autoplay link.
+- The API reference lets an app create a playlist as `PUBLIC` or `UNLISTED`, not as private.
+  The research note that called the playlist route "private" was wrong on that point.
+
+`scripts/probes/tidal-playlist-probe.ps1` is the check for the playlist route: sign in with the
+playlist scopes, make an unlisted playlist with one track, open its link, swap the track, open
+the link again, delete the playlist. It has not run. It needs the owner at his browser and a
+minute of his TIDAL.
