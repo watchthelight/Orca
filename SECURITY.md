@@ -18,16 +18,19 @@ Do not open a public issue for anything that could be used against a user.
 | The picture chosen as the listener's own, and which service it came from (`avatar.webp`, `avatar.json`) | Orca's folder under `%LOCALAPPDATA%`, at most 32 KiB, removed by the `avatar_clear` command (Tested on a scratch folder). | never from this machine by itself. When the listener takes the picture of a service, Orca asks that service for it (below). |
 | Audio | never touched | never |
 | Covers | fetched by each program from its own service's image host, held in memory | never sent to the other member |
+| Orca's log (`logs\orca.log`, `orca.1.log`) | Orca's folder, 1 MiB each. Only Orca's own lines; invitation links, the part of an address after `#`, email addresses, IP addresses, the account name in a profile path and long tokens are taken out before a line is written (`crates/diag/src/scrub.rs`, Tested) | only when the listener presses Send in "Send logs" or in the crash window, after seeing it |
+| Crash notes (`crashes\`) | Orca's folder, the newest 5: version, time, place in the code, message and stack of a panic, or the exception code, module and offset of a native fault (Tested in the test machine) | only when the listener sends it from the crash window |
+| Usage counts (`usage.json`) | Orca's folder, only while the listener has switched them on. Counts only, no id (decision 0012) | at most once a day to `api.orca.watchthelight.org`, only while switched on |
 | Diagnostics | in memory, bounded. Copied to the clipboard only when the listener asks: numbers and states, with no name, title, id or address | only if the listener shares it |
 
-Orca has no accounts, no analytics and no advertising. It collects no provider passwords and reads
+Orca has no accounts and no advertising, and sends nothing about its use unless the listener switches the usage counts on (docs/decisions/0012-reports-a-listener-sends.md). It collects no provider passwords and reads
 no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 
 ## What it connects to
 
 Orca's own process connects to the relays and the lookup service of the iroh project during a
 Pod, to the other member, and to the catalog and image hosts of TIDAL and Spotify. At the home
-screen it connects to nothing. Only when the listener asks to use the picture of a signed-in
+screen it connects to nothing, except to `api.orca.watchthelight.org` when the listener sends logs or a crash report, or once a day when they switched the usage counts on. Only when the listener asks to use the picture of a signed-in
 account, it makes one more request to `api.spotify.com` (`/v1/me`) or to `openapi.tidal.com`
 (`/v2/users/me`, then `/v2/artists/{id}`) and fetches the file from `i.scdn.co` or
 `resources.tidal.com`. It reads the picture addresses and, for TIDAL, the artist id and the
@@ -44,8 +47,7 @@ made by itself were measured and turned off. The threat model has the records.
 ## Rules the code follows
 
 - No secret in git, in logs or in the shipped app. A client secret is read from the environment
-  of a development run and from nowhere else. A sign-in in a released build would use PKCE, which
-  needs none. That sign-in is not connected to any screen yet.
+  of a development run and from nowhere else. Sign-in in Settings uses PKCE, which needs none.
 - Peers authenticate each other and all traffic between them is encrypted end to end, including when
   a relay carries it.
 - Invitation secrets come from the operating system's random generator. A code expires after ten

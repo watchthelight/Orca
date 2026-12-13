@@ -130,6 +130,7 @@ Join (the commands `pod_create` and `pod_join`, which bind it in
 | `resources.tidal.com`, `i.scdn.co` | A cover is shown | Cover pictures | Which cover, and the address |
 | `api.spotify.com` `/v1/me`; `openapi.tidal.com` `/v2/users/me` and `/v2/artists/{id}` | The listener asks to use the picture of a signed-in account (1.2.0) | The picture's address. Spotify needs no scope. TIDAL needs `user.read`. | The account behind the token, and the address. Read, not yet measured. |
 | `i.scdn.co`, `resources.tidal.com` | The same, once the address is known | The picture file, at most 2 MiB, https only, no redirect | The address and the public address. Any other host, such as Facebook's for a Spotify account linked to it, is never contacted (`a_picture_on_a_facebook_host_is_no_picture`, `the_production_fetch_refuses_other_hosts`: Tested on handwritten answers). |
+| `api.orca.watchthelight.org`, TCP 443 | The listener presses Send in "Send logs" or in the crash window; once a day at most while the usage counts are switched on (1.2.0) | Orca's report service (`services/reports`, decision 0012) | What the listener sent and saw first, and the address, which the service uses only as the key of a rate limit and never stores. Read, not yet measured: the service is not deployed yet. |
 | The other member, UDP | During a Pod | The link itself | The public address, and the local ones offered for a direct path |
 
 TCP 443 to the five iroh hosts is measured: `pod-sim.json` names each of them and shows nothing
