@@ -24,6 +24,7 @@ mod link;
 mod loopback;
 pub mod matching;
 mod page;
+mod picture;
 mod pkce;
 mod resolver;
 mod sanitize;
@@ -48,6 +49,9 @@ pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;
 pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
 pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
+pub use picture::{
+    MAX_PICTURE_BYTES, PictureError, fetch_picture, spotify_picture_url, tidal_picture_url,
+};
 pub use resolver::{FAILURE_TTL, Resolution, ResolveReport, Resolver, Source};
 pub use sanitize::normalize_isrc;
 pub use secret::Secret;
