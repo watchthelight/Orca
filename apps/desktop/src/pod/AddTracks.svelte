@@ -150,7 +150,7 @@
     <!-- Always there, so a change of its words is announced. -->
     <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
     {#if notice === null && hits !== null && hits.length > 0}
-      <ul class:add__list--stale={busy}>
+      <ul class="add__list" class:add__list--stale={busy}>
         {#each hits as hit (idOf(hit))}
           {@const done = added.includes(idOf(hit))}
           <li class="hit corner">
@@ -257,12 +257,25 @@
     padding: 0;
   }
 
+  /* Results that are being replaced dim, and come back as the new ones arrive. */
+  .add__list {
+    transition: opacity var(--t-state) var(--ease);
+  }
+
   .add__list--stale {
     opacity: 0.55;
-    transition: opacity var(--t-move) var(--ease);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .add__list,
+    .hit,
+    .hit__actions {
+      transition: none;
+    }
   }
 
   .hit {
+    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
     --r: var(--r-row);
     display: flex;
     align-items: center;
@@ -306,6 +319,7 @@
   }
 
   .hit__actions {
+    transition: opacity var(--t-state) var(--ease);
     display: flex;
     align-items: center;
     gap: var(--s1);

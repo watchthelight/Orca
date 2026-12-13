@@ -350,4 +350,21 @@
       transition: none;
     }
   }
+
+  /* The second seat changes as somebody asks, arrives or leaves. What sits in it fades in. */
+  .invite__person > :global(*) {
+    transition: opacity var(--t-enter) var(--ease-enter);
+  }
+
+  @starting-style {
+    .invite__person > :global(*) {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .invite__person > :global(*) {
+      transition: none;
+    }
+  }
 </style>

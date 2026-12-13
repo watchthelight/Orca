@@ -56,7 +56,7 @@
     background: var(--art-ground);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--t-cross, 420ms) var(--ease);
+    transition: opacity var(--t-cross) var(--ease);
   }
 
   /* The frame says when: only once the foreground has gone (chrome/Frame.svelte). */
@@ -74,13 +74,28 @@
     object-fit: cover;
     filter: blur(var(--art-blur)) brightness(var(--brightness)) saturate(var(--saturation));
     opacity: 0;
-    transition: opacity 0s linear var(--t-art);
+  }
+
+  /* The picture behind is whole for as long as the one in front takes to cover it, then drops
+     out. Whole, also when it was still fading in itself: a third cover that comes quickly then
+     fades in over a full picture, never over the dark ground. */
+  .backdrop__art:not(.backdrop__art--front) {
+    animation: behind var(--t-art) step-end;
+  }
+
+  @keyframes behind {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
 
   .backdrop__art--front {
     z-index: 1;
     opacity: 1;
-    transition: opacity var(--t-art) linear;
+    transition: opacity var(--t-art) var(--ease-ambient);
   }
 
   @starting-style {
@@ -108,6 +123,7 @@
     .backdrop__art,
     .backdrop__art--front {
       transition: none;
+      animation: none;
     }
   }
 </style>

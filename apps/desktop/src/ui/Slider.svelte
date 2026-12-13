@@ -84,7 +84,9 @@
     margin-top: -5px;
     border-radius: 50%;
     background: var(--fg);
-    transition: scale var(--t-press) var(--ease);
+    transition:
+      scale var(--t-press) var(--ease),
+      opacity var(--t-state) var(--ease);
   }
 
   .slider__line:active::-webkit-slider-thumb {

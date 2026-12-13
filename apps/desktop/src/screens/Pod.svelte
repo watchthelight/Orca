@@ -279,4 +279,22 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+
+  /* A panel beside the cover, the queue coming back included, fades in where it stands. It
+     replaces the one before at once, so a quick change of mind is never held up. */
+  .pod__beside > :global(*) {
+    transition: opacity var(--t-enter) var(--ease-enter);
+  }
+
+  @starting-style {
+    .pod__beside > :global(*) {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pod__beside > :global(*) {
+      transition: none;
+    }
+  }
 </style>

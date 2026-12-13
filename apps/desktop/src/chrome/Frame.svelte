@@ -146,4 +146,12 @@
       transition: none;
     }
   }
+
+  /* The title bar comes back with the full window after the compact player, and fades in with
+     the screen instead of appearing ahead of it. */
+  @starting-style {
+    .app > :global(.bar) {
+      opacity: 0;
+    }
+  }
 </style>

@@ -4,6 +4,7 @@
      dragged is shown in its new place until the host has answered. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { landing, makeRoom } from "../lib/drag";
   import { Reflow } from "../lib/reflow";
   import type { ArtSource } from "../lib/art";
   import {
@@ -199,7 +200,7 @@
     reflow.measure();
     settling = true;
     drag = null;
-    const index = to > from ? to - 1 : to;
+    const index = landing(from, to);
     const item = upcoming[from];
     if (index !== from && item !== undefined && item.id === id) void moveTo(item, index);
     void tick().then(() => {
@@ -212,10 +213,8 @@
   function shift(id: string, index: number): string | undefined {
     if (drag === null) return undefined;
     if (id === drag.id) return `translateY(${drag.dy}px)`;
-    const { from, to, height } = drag;
-    if (to > from && index > from && index < to) return `translateY(${-height}px)`;
-    if (to < from && index >= to && index < from) return `translateY(${height}px)`;
-    return undefined;
+    const room = makeRoom(index, drag.from, drag.to, drag.height);
+    return room === 0 ? undefined : `translateY(${room}px)`;
   }
 
   async function refocus(id: string): Promise<void> {

@@ -8,6 +8,7 @@
   import * as frame from "./chrome/window";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
   import { CompactPlayer } from "./lib/compact.svelte";
+  import { screenIn } from "./lib/enter";
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
@@ -111,6 +112,19 @@
   const view = $derived(session.view);
   const provider = $derived(view?.player.provider ?? null);
   const podPlayer = $derived(isPlayer(provider) ? provider : null);
+
+  /** Which screen is up. A new one fades in (lib/enter.ts); a change inside a screen does not. */
+  const screenKey = $derived(
+    view !== null
+      ? podSettings
+        ? "pod-settings"
+        : "pod"
+      : showIntro
+        ? "intro"
+        : starting === "create"
+          ? "standby"
+          : screen,
+  );
 
   // Covers come from wherever the Pod's player gets them, and are let go with the Pod.
   $effect(() => {
@@ -442,6 +456,8 @@
   {actions}
   {backdrop}
 >
+  {#key screenKey}
+  <div class="app-screen" in:screenIn>
   {#if view !== null && podSettings}
     {@render settings(() => (podSettings = false))}
   {:else if view !== null}
@@ -491,6 +507,8 @@
       onjoin={wantJoin}
     />
   {/if}
+  </div>
+  {/key}
 
   {#if session.quitAsked}
     {@const role = view?.role ?? "host"}
@@ -542,3 +560,11 @@
     <SendLogs onclose={() => (sendingLogs = false)} />
   {/if}
 </Frame>
+
+<style>
+  /* Each screen fills the window's screen area, as it did before it had a frame of its own. */
+  .app-screen {
+    position: relative;
+    height: 100%;
+  }
+</style>

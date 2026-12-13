@@ -16,6 +16,8 @@
   interface Picture {
     key: string;
     url: string;
+    /** It belongs to the track before and is fading out while the next cover is fetched. */
+    leaving?: boolean;
   }
 
   let picture = $state<Picture | null>(null);
@@ -36,7 +38,10 @@
     let stale = false;
     let gone: ReturnType<typeof setTimeout> | undefined;
     const linger = setTimeout(() => {
-      if (!stale && untrack(() => picture)?.key !== key) picture = null;
+      // The cover of the track before does not stand for this one any longer than this. It
+      // fades out rather than vanishing, and the next cover fades in when it comes.
+      const shown = untrack(() => picture);
+      if (!stale && shown !== null && shown.key !== key) picture = { ...shown, leaving: true };
     }, LINGER_MS);
     void source.current(current).then(async (url) => {
       if (stale) return;
@@ -67,6 +72,7 @@
   {#key picture.key}
     <img
       class="artwork artwork--in"
+      class:artwork--leaving={picture.leaving === true}
       src={picture.url}
       alt=""
       draggable="false"
@@ -85,7 +91,12 @@
   }
 
   .artwork--in {
-    animation: artwork-in var(--t-art) linear;
+    animation: artwork-in var(--t-art) var(--ease-ambient);
+  }
+
+  .artwork--leaving {
+    opacity: 0;
+    transition: opacity var(--t-exit) var(--ease-exit);
   }
 
   @keyframes artwork-in {
@@ -97,6 +108,10 @@
   @media (prefers-reduced-motion: reduce) {
     .artwork--in {
       animation: none;
+    }
+
+    .artwork--leaving {
+      transition: none;
     }
   }
 </style>

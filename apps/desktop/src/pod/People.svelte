@@ -285,6 +285,7 @@
   }
 
   .people__item {
+    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
     --r: var(--r-row);
     display: flex;
     align-items: center;
@@ -361,5 +362,23 @@
     margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+
+  /* Somebody arriving, or the empty seat coming back after they left: the seat fades in where
+     it stands. */
+  .people__list > li {
+    transition: opacity var(--t-enter) var(--ease-enter);
+  }
+
+  @starting-style {
+    .people__list > li {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .people__list > li {
+      transition: none;
+    }
   }
 </style>

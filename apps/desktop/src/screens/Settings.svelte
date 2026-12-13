@@ -782,4 +782,10 @@
     user-select: text;
     -webkit-user-select: text;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings__bar::-webkit-progress-value {
+      transition: none;
+    }
+  }
 </style>

@@ -50,10 +50,24 @@
     background: var(--wash-strong);
   }
 
+  /* A picture that arrives after its row fades in, so the tile does not flash to it. */
   .cover__picture {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: opacity var(--t-state) var(--ease-ambient);
+  }
+
+  @starting-style {
+    .cover__picture {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cover__picture {
+      transition: none;
+    }
   }
 </style>

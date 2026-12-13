@@ -43,8 +43,6 @@
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
-  /** How often the position is carried forward between two reports. */
-  const TICK_MS = 250;
   /** The least time between two volume requests while the knob moves. */
   const VOLUME_EVERY_MS = 80;
 
@@ -71,12 +69,16 @@
   /** Why playback cannot be steered from here right now, or null when it can. */
   const off = $derived(steerOff(view));
 
+  // While the Pod plays and the window is seen, the position moves with every frame the
+  // screen draws, so the playhead glides instead of stepping. A window nobody sees is not given
+  // frames, and nothing is computed for it.
   $effect(() => {
     if (!running) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") beat += 1;
-    }, TICK_MS);
-    return () => clearInterval(timer);
+    let frame = requestAnimationFrame(function step() {
+      beat += 1;
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
   });
 
   // A seek the person made is shown until the Pod's timeline has moved on.

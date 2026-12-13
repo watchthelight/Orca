@@ -236,9 +236,67 @@
   }
 }
 
+/* Things that open: a dialog or a menu fades in where it opens, from where the hand is, and
+   leaves faster than it came. Nothing slides or grows: the place it appears in is the
+   relationship. docs/design/motion.md, "Dialogs and menus". */
+dialog,
+[popover] {
+  opacity: 0;
+  transition:
+    opacity var(--t-menu-out) var(--ease-exit),
+    overlay var(--t-menu-out) allow-discrete,
+    display var(--t-menu-out) allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transition:
+    opacity var(--t-enter) var(--ease-enter),
+    overlay var(--t-enter) allow-discrete,
+    display var(--t-enter) allow-discrete;
+}
+
+:popover-open {
+  opacity: 1;
+  transition:
+    opacity var(--t-menu-in) var(--ease-enter),
+    overlay var(--t-menu-in) allow-discrete,
+    display var(--t-menu-in) allow-discrete;
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--t-exit) var(--ease-exit),
+    overlay var(--t-exit) allow-discrete,
+    display var(--t-exit) allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--t-enter) var(--ease-enter),
+    overlay var(--t-enter) allow-discrete,
+    display var(--t-enter) allow-discrete;
+}
+
+@starting-style {
+  dialog[open],
+  :popover-open,
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .button,
-  .icon-button {
+  .icon-button,
+  dialog,
+  dialog[open],
+  [popover],
+  :popover-open,
+  dialog::backdrop,
+  dialog[open]::backdrop {
     transition: none;
   }
 }

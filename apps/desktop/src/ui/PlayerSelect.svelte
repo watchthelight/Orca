@@ -204,6 +204,7 @@
   }
 
   .player__item {
+    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
     --r: var(--r-row);
     display: flex;
     align-items: center;
