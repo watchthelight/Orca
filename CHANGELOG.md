@@ -40,7 +40,8 @@ Protocol-breaking changes are called out under their own heading.
 
 - The release workflow can sign the installer, the uninstaller and both programs through Azure
   Artifact Signing. A repository variable switches it on, and without it the builds are
-  unsigned as before. No signed build has been made.
+  unsigned as before. It is switched on since 2026-12-12 and a trial build was signed. No
+  signed build is released.
 - The cover behind the Pod screen is darkened by its lightest parts and no longer by its mean,
   so the text stays readable where a cover has a sun or lamps in it. Measured on six drawn
   covers, the main text went from as low as 2.7 to 1 to at least 5.4 to 1

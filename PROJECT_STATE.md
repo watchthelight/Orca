@@ -55,7 +55,7 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 3 | The TIDAL app has the redirect address `http://127.0.0.1:43118/callback` since 2026-12-12, by the owner's word. Sign in once in Settings to show it works. | #3 |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
 | 5 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
-| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12. A first identity check failed on the address, and he made a second request the same day after correcting it. By the owner's notes of the same evening the second check passed and a Public Trust certificate profile is active; nothing in this repository has read that back. Since the same evening `release.yml` has a signing path (docs/RELEASING.md): it signs when the repository variables `ORCA_SIGNING_CLIENT_ID` and `ORCA_SIGNING_TENANT_ID` are set, with an identity made in Azure for the `signing` environment of this repository. Left for the owner: set the two variables, then run a trial. No build has been signed and the signed path has not run. No signing tool is set up on the development machine. | #7 |
+| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12. A first identity check failed on the address, and he made a second request the same day after correcting it. By the owner's notes of the same evening the second check passed and a Public Trust certificate profile is active; nothing in this repository has read that back. Since the same evening `release.yml` has a signing path (docs/RELEASING.md): it signs when the repository variables `ORCA_SIGNING_CLIENT_ID` and `ORCA_SIGNING_TENANT_ID` are set, with an identity made in Azure for the `signing` environment of this repository. The owner set the two variables and started a trial the same evening. Run 49043237439 signed the installer, the uninstaller and both programs, and `verify` found the four signatures valid on a second machine (docs/LEDGER.md). Not tried: Smart App Control on another PC, and a signed build from a tag. The draft release of v0.1.0 holds unsigned files. No signing tool is set up on the development machine. | #7 |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
@@ -292,7 +292,8 @@ docs/architecture/synchronization.md.
   itself.
 - chrono is no longer maintained and stays in the tree through iroh. The audit sets that one
   advisory aside by its id (`deny.toml`).
-- No build is signed yet (#7), and Orca has no updater.
+- No released build is signed (#7). One trial build is, and the draft of v0.1.0 is not. Orca
+  has no updater.
 - The portable program registers nothing, so an `orca://` link opens only an installed Orca. It
   shares the data folder with an installed one, and only one of the two runs at a time.
 - An `orca://` link was tried by starting Orca with the address, never by a click in a browser

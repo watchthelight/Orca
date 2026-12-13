@@ -1021,3 +1021,36 @@ Looked up, not run:
 playlist scopes, make an unlisted playlist with one track, open its link, swap the track, open
 the link again, delete the playlist. It has not run. It needs the owner at his browser and a
 minute of his TIDAL.
+
+## 2026-12-12: first signed trial build
+
+The release workflow got a signing path at `db14eff` on the branch `trial/signing`
+(docs/RELEASING.md). Made in Azure for it, in the resource group of the signing account: the
+user-assigned identity `orca-github-signing`, a federated credential on it for the `signing`
+environment of this repository, and the role Artifact Signing Certificate Profile Signer on
+`orca-app-signing`. The owner set the repository variables `ORCA_SIGNING_CLIENT_ID` and
+`ORCA_SIGNING_TENANT_ID` and started the workflow on that branch, without a tag.
+
+Run 49043237439, from 2026-12-13 00:00 UTC to 00:12 UTC:
+
+- `build` passed. The sign-in to Azure passed, so the credential's subject is the one GitHub
+  issues for this repository. The signing client 1.0.151 matched its hash. It asks for .NET 10,
+  and the machine had 10.0.8, 10.0.11 and 10.0.15, and signtool from the Windows SDK
+  10.0.26100.0. Signed, each at the first try: the program for the installer, five NSIS plugins,
+  the uninstaller, the installer, and the portable program in its own step.
+- `verify` passed on a second machine. The three sums hold. The installer (5,171,192 bytes) and
+  the portable program (17,188,112 bytes) have the signature status Valid, a timestamp and one
+  signer. After a silent install `orca.exe` and `uninstall.exe` have the status Valid and the
+  installer's signer, and the installed program is the portable one apart from the package mark
+  and what signing adds. The program started and stayed up, and the silent uninstall removed it.
+- `draft` was skipped, as for every build without a tag.
+
+The artifact `orca-v0.1.0-db14eff` is kept until 2027-01-12. Its programs carry the version
+0.1.0 like the draft release, whose files are older and unsigned.
+
+The change is on `main` as `82414ac`, after `b7039c7`, which came in while the trial ran. No
+build has been made from `main` since.
+
+Not tested: Smart App Control or SmartScreen on any PC with these files, a signed build from a
+tag and its draft, a build with `ORCA_SIGNING_CLIENT_ID` removed since this change, and a
+signature that needs a second try.

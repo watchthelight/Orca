@@ -72,7 +72,8 @@ No build has been released yet. GitHub Actions builds a release from a version t
 the license notices and their SHA-256 sums. A second machine installs the build, starts it and
 uninstalls it before a release draft is made, and only the owner publishes a draft. The workflow
 can sign the programs through Azure Artifact Signing once the owner switches that on
-(docs/RELEASING.md, #7). No signed build exists yet. An unsigned build says so in its release
+(docs/RELEASING.md, #7). It is switched on since 2026-12-12 and one trial build is signed. No
+signed build has been released. An unsigned build says so in its release
 notes: Windows SmartScreen warns on first run. No token or repository credential is compiled
 into the app, and it has no updater.
 

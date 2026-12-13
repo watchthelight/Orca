@@ -56,7 +56,8 @@ program and requires the result to have the SHA-256 of the installed one.
 ## Signing
 
 The workflow signs when the repository variable `ORCA_SIGNING_CLIENT_ID` is set, and builds
-unsigned programs when it is not. No signed build has been made yet (#7).
+unsigned programs when it is not. The variable is set since 2026-12-12, and one trial build has
+been signed (docs/LEDGER.md, #7). No signed build has been released.
 
 A signed build carries an Authenticode signature with a timestamp on the installer, on the
 uninstaller, on the installed program and on the portable program. Azure Artifact Signing makes
@@ -84,8 +85,10 @@ is started for the first time. The draft of a release says which of the two a bu
 `verify` job fails when a file is not in the state the build was made in, when a signature has
 no timestamp, or when two files of one build have different signers.
 
-Not tried: the signed path as a whole, and whether Smart App Control on another PC lets a signed
-build run.
+Tried once: run 49043237439 built signed without a tag and passed `verify` (docs/LEDGER.md).
+Not tried: a signed build from a tag and its draft, a build with `ORCA_SIGNING_CLIENT_ID` removed
+since the signing path exists, a signature that needs its second try, and whether Smart App
+Control on another PC lets a signed build run.
 
 Signed or not, a download is checked in two ways:
 
