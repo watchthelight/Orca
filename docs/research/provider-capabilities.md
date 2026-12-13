@@ -251,13 +251,24 @@ What the runs showed about the players:
 - TIDAL can leave the length of the track before in the media controls until the new one plays.
   That made the adapter reject its own load once (the two link rows above). It now takes the
   length from the page and the title and artists from the media controls.
+- The same stale length reached the Pod: the adapter answered a load with the page's length
+  while its reports went on with the old one, so the track was taken for another one and
+  skipped. TIDAL also leaves the old track's position in the media controls after a page load,
+  and the follower moved the player because of it about 2 s later. Both were seen in a Pod
+  between two computers on 2026-12-13 (docs/evidence/e2e/two-machines.md, no file kept for
+  these two). A track that the page loaded now keeps the page's length in every report, and
+  its position is held back until the player reports a new one.
+- A Spotify from the Microsoft Store takes the debugging port when it is started through its
+  app execution alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\Spotify.exe`), and the page
+  load worked there in the same Pods: 0.8 to 1.0 s for a change of track.
 - Spotify loads a track paused when its own play call is marked as initially paused. A start
   position in that call was ignored on this version. A seek through the media controls right
   after is read back while paused (45,000 ms asked, 45,000 ms read).
 - `live restart tidal` closes TIDAL and starts it through the program its installer registers,
   with the argument. The page answered on the port 1,152 ms after the call.
 
-Not tested: a Spotify from the Microsoft Store, a Spotify free account with an advertisement
+Not tested: Orca's own restart of a Spotify from the Microsoft Store (it was started by hand
+with the argument), a Spotify free account with an advertisement
 playing (the script refuses then), a TIDAL that is casting to another device (the script refuses
 a queue that is not local), and any version of either player but the two named.
 

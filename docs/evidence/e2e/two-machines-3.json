@@ -1,0 +1,764 @@
+{
+  "taken": "2026-12-13T01:24:55.134Z",
+  "host": "tidal",
+  "guest": "spotify",
+  "tracks": [
+    "C418 Sweden",
+    "C418 Dog"
+  ],
+  "failure": null,
+  "questions": {
+    "host": {
+      "median_ms": 1,
+      "max_ms": 3
+    },
+    "guest": {
+      "median_ms": 74,
+      "max_ms": 92
+    }
+  },
+  "steps": [
+    {
+      "step": "host creates a Pod",
+      "request_answered_ms": 3139,
+      "host_ms": {
+        "has a Pod code": 6412
+      },
+      "guest_ms": {
+        "has a Pod code": 3210
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": null
+      },
+      "load_ms": {
+        "host": null,
+        "guest": null
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 71
+      },
+      "missing": []
+    },
+    {
+      "step": "guest asks to join with the code",
+      "request_answered_ms": 154,
+      "host_ms": {
+        "the request shows": 1160
+      },
+      "guest_ms": {
+        "the request shows": 1215
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": 40
+      },
+      "load_ms": {
+        "host": null,
+        "guest": null
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 74.5
+      },
+      "missing": []
+    },
+    {
+      "step": "host lets the guest in",
+      "request_answered_ms": 4,
+      "host_ms": {
+        "both are in the Pod": 6,
+        "the clock estimate stands": 6
+      },
+      "guest_ms": {
+        "both are in the Pod": 74,
+        "the clock estimate stands": 917
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": 40
+      },
+      "load_ms": {
+        "host": null,
+        "guest": null
+      },
+      "reading_round_trip_ms": {
+        "host": 2,
+        "guest": 71
+      },
+      "missing": []
+    },
+    {
+      "step": "host adds a track to an idle Pod, and its own player starts",
+      "request_answered_ms": 3,
+      "host_ms": {
+        "the track is the current one": 5,
+        "the player holds the track": 5,
+        "the Pod's timeline plays": 820,
+        "the player plays": 1572,
+        "the player is held on the Pod's position": 3751
+      },
+      "guest_ms": {
+        "the track is the current one": 109,
+        "the player holds the track": 109,
+        "the player plays": 109,
+        "the player is held on the Pod's position": 109,
+        "the Pod's timeline plays": 958
+      },
+      "first_error_ms": {
+        "host": 85,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": 40
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": null
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 76
+      },
+      "missing": []
+    },
+    {
+      "step": "guest names its track for the one that plays, and its player joins",
+      "request_answered_ms": 162,
+      "host_ms": {
+        "the player holds the track": 164,
+        "the player plays": 164,
+        "the player is held on the Pod's position": 164
+      },
+      "guest_ms": {
+        "the player holds the track": 247,
+        "the player plays": 2374,
+        "the player is held on the Pod's position": 8202
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": -176
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 1
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": 40
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": 190
+      },
+      "reading_round_trip_ms": {
+        "host": 2,
+        "guest": 75
+      },
+      "missing": []
+    },
+    {
+      "step": "players against the Pod's position for 12 s",
+      "host_player_minus_timeline": {
+        "samples": 25,
+        "min_ms": 85,
+        "median_ms": 85,
+        "max_ms": 86
+      },
+      "guest_player_minus_timeline": {
+        "samples": 25,
+        "min_ms": 66,
+        "median_ms": 67,
+        "max_ms": 69
+      },
+      "host": {
+        "lock": "locked",
+        "corrections": 0,
+        "play_latency_ms": 40,
+        "seek_lead_ms": 30
+      },
+      "guest": {
+        "lock": "locked",
+        "corrections": 1,
+        "play_latency_ms": 40,
+        "seek_lead_ms": 160
+      },
+      "path": {
+        "kind": "direct",
+        "rtt_us": 76404
+      },
+      "guest_clock": {
+        "offset_us": 421971,
+        "uncertainty_us": 31861,
+        "rtt_us": 69321
+      },
+      "pings": {
+        "sent": 30,
+        "accepted": 29,
+        "lost": 0,
+        "rejected": 0,
+        "resets": 0,
+        "rtt_min_us": 62917,
+        "rtt_median_us": 69321,
+        "rtt_max_us": 74087,
+        "rtt_last_us": 67401,
+        "jitter_us": 4328
+      },
+      "tuning": {
+        "clock_interval_ms": 1000,
+        "clock_window": 16,
+        "observe_interval_ms": 500,
+        "deadband_ms": 40,
+        "threshold_ms": 120,
+        "cooldown_ms": 8000,
+        "start_lead_ms": 600,
+        "corrections_per_minute": 4,
+        "offset_ms": 0
+      }
+    },
+    {
+      "step": "guest pauses",
+      "request_answered_ms": 142,
+      "host_ms": {
+        "the Pod's timeline is paused": 145,
+        "the player is paused": 369
+      },
+      "guest_ms": {
+        "the Pod's timeline is paused": 217,
+        "the player is paused": 504
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 40,
+        "guest": 40
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": 190
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 75
+      },
+      "missing": []
+    },
+    {
+      "step": "host plays",
+      "request_answered_ms": 3,
+      "host_ms": {
+        "the Pod's timeline plays": 6,
+        "the player plays": 233,
+        "the player is held on the Pod's position": 3255
+      },
+      "guest_ms": {
+        "the Pod's timeline plays": 79,
+        "the player plays": 525,
+        "the player is held on the Pod's position": 3423
+      },
+      "first_error_ms": {
+        "host": -33,
+        "guest": 8
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": 190
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 76
+      },
+      "missing": []
+    },
+    {
+      "step": "players against the Pod's position for 6 s",
+      "host_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": -33,
+        "median_ms": -33,
+        "max_ms": -33
+      },
+      "guest_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": 7,
+        "median_ms": 8,
+        "max_ms": 9
+      },
+      "host": {
+        "lock": "locked",
+        "corrections": 0,
+        "play_latency_ms": 33,
+        "seek_lead_ms": 30
+      },
+      "guest": {
+        "lock": "locked",
+        "corrections": 1,
+        "play_latency_ms": 20,
+        "seek_lead_ms": 160
+      },
+      "path": {
+        "kind": "direct",
+        "rtt_us": 76810
+      },
+      "guest_clock": {
+        "offset_us": 421971,
+        "uncertainty_us": 33073,
+        "rtt_us": 69154
+      },
+      "pings": {
+        "sent": 42,
+        "accepted": 41,
+        "lost": 0,
+        "rejected": 0,
+        "resets": 0,
+        "rtt_min_us": 62917,
+        "rtt_median_us": 69154,
+        "rtt_max_us": 77577,
+        "rtt_last_us": 67457,
+        "jitter_us": 3601
+      },
+      "tuning": {
+        "clock_interval_ms": 1000,
+        "clock_window": 16,
+        "observe_interval_ms": 500,
+        "deadband_ms": 40,
+        "threshold_ms": 120,
+        "cooldown_ms": 8000,
+        "start_lead_ms": 600,
+        "corrections_per_minute": 4,
+        "offset_ms": 0
+      }
+    },
+    {
+      "step": "host seeks to 1:00",
+      "request_answered_ms": 3,
+      "host_ms": {
+        "the Pod's timeline is there": 5,
+        "the player is there": 578,
+        "the player is held there": 3592
+      },
+      "guest_ms": {
+        "the Pod's timeline is there": 72,
+        "the player is there": 683,
+        "the player is held there": 3800
+      },
+      "first_error_ms": {
+        "host": -114,
+        "guest": 3
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": 190
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 73
+      },
+      "missing": []
+    },
+    {
+      "step": "guest seeks to 2:00",
+      "request_answered_ms": 142,
+      "host_ms": {
+        "the Pod's timeline is there": 145,
+        "the player is there": 732,
+        "the player is held there": 3734
+      },
+      "guest_ms": {
+        "the Pod's timeline is there": 217,
+        "the player is there": 914,
+        "the player is held there": 3863
+      },
+      "first_error_ms": {
+        "host": -84,
+        "guest": 40
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 489,
+        "guest": 190
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 73
+      },
+      "missing": []
+    },
+    {
+      "step": "players against the Pod's position for 6 s",
+      "host_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": -84,
+        "median_ms": -84,
+        "max_ms": -83
+      },
+      "guest_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": 39,
+        "median_ms": 40,
+        "max_ms": 40
+      },
+      "host": {
+        "lock": "locked",
+        "corrections": 0,
+        "play_latency_ms": 33,
+        "seek_lead_ms": 145
+      },
+      "guest": {
+        "lock": "locked",
+        "corrections": 1,
+        "play_latency_ms": 20,
+        "seek_lead_ms": 160
+      },
+      "path": {
+        "kind": "direct",
+        "rtt_us": 77302
+      },
+      "guest_clock": {
+        "offset_us": 423102,
+        "uncertainty_us": 32943,
+        "rtt_us": 71351
+      },
+      "pings": {
+        "sent": 56,
+        "accepted": 55,
+        "lost": 0,
+        "rejected": 0,
+        "resets": 0,
+        "rtt_min_us": 65289,
+        "rtt_median_us": 71351,
+        "rtt_max_us": 82147,
+        "rtt_last_us": 74236,
+        "jitter_us": 6533
+      },
+      "tuning": {
+        "clock_interval_ms": 1000,
+        "clock_window": 16,
+        "observe_interval_ms": 500,
+        "deadband_ms": 40,
+        "threshold_ms": 120,
+        "cooldown_ms": 8000,
+        "start_lead_ms": 600,
+        "corrections_per_minute": 4,
+        "offset_ms": 0
+      }
+    },
+    {
+      "step": "host skips to the next track",
+      "request_answered_ms": 3,
+      "host_ms": {
+        "the track is the current one": 5,
+        "the player holds the track": 906,
+        "the Pod's timeline plays": 1255,
+        "the player plays": 2063,
+        "the player is held on the Pod's position": 4348
+      },
+      "guest_ms": {
+        "the track is the current one": 74,
+        "the player holds the track": 769,
+        "the Pod's timeline plays": 1328,
+        "the player plays": 2040,
+        "the player is held on the Pod's position": 5552
+      },
+      "first_error_ms": {
+        "host": 9,
+        "guest": 18
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 894,
+        "guest": 1028
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 73
+      },
+      "missing": []
+    },
+    {
+      "step": "players against the Pod's position for 8 s",
+      "host_player_minus_timeline": {
+        "samples": 17,
+        "min_ms": 9,
+        "median_ms": 9,
+        "max_ms": 9
+      },
+      "guest_player_minus_timeline": {
+        "samples": 17,
+        "min_ms": 18,
+        "median_ms": 18,
+        "max_ms": 19
+      },
+      "host": {
+        "lock": "locked",
+        "corrections": 0,
+        "play_latency_ms": 33,
+        "seek_lead_ms": 145
+      },
+      "guest": {
+        "lock": "locked",
+        "corrections": 1,
+        "play_latency_ms": 20,
+        "seek_lead_ms": 160
+      },
+      "path": {
+        "kind": "direct",
+        "rtt_us": 75428
+      },
+      "guest_clock": {
+        "offset_us": 425516,
+        "uncertainty_us": 32764,
+        "rtt_us": 69022
+      },
+      "pings": {
+        "sent": 72,
+        "accepted": 72,
+        "lost": 0,
+        "rejected": 0,
+        "resets": 0,
+        "rtt_min_us": 62505,
+        "rtt_median_us": 69022,
+        "rtt_max_us": 76543,
+        "rtt_last_us": 71857,
+        "jitter_us": 3838
+      },
+      "tuning": {
+        "clock_interval_ms": 1000,
+        "clock_window": 16,
+        "observe_interval_ms": 500,
+        "deadband_ms": 40,
+        "threshold_ms": 120,
+        "cooldown_ms": 8000,
+        "start_lead_ms": 600,
+        "corrections_per_minute": 4,
+        "offset_ms": 0
+      }
+    },
+    {
+      "step": "guest skips to the next track",
+      "request_answered_ms": 144,
+      "host_ms": {
+        "the track is the current one": 146,
+        "the player holds the track": 1054,
+        "the Pod's timeline plays": 1257,
+        "the player plays": 2145,
+        "the player is held on the Pod's position": 4691
+      },
+      "guest_ms": {
+        "the track is the current one": 218,
+        "the player holds the track": 771,
+        "the Pod's timeline plays": 1327,
+        "the player plays": 2071,
+        "the player is held on the Pod's position": 4771
+      },
+      "first_error_ms": {
+        "host": -79,
+        "guest": -4
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 953,
+        "guest": 931
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 75
+      },
+      "missing": []
+    },
+    {
+      "step": "players against the Pod's position for 6 s",
+      "host_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": -79,
+        "median_ms": -79,
+        "max_ms": -79
+      },
+      "guest_player_minus_timeline": {
+        "samples": 13,
+        "min_ms": -4,
+        "median_ms": -4,
+        "max_ms": -4
+      },
+      "host": {
+        "lock": "locked",
+        "corrections": 0,
+        "play_latency_ms": 33,
+        "seek_lead_ms": 145
+      },
+      "guest": {
+        "lock": "locked",
+        "corrections": 1,
+        "play_latency_ms": 20,
+        "seek_lead_ms": 160
+      },
+      "path": {
+        "kind": "direct",
+        "rtt_us": 78779
+      },
+      "guest_clock": {
+        "offset_us": 423013,
+        "uncertainty_us": 32490,
+        "rtt_us": 71280
+      },
+      "pings": {
+        "sent": 83,
+        "accepted": 83,
+        "lost": 0,
+        "rejected": 0,
+        "resets": 0,
+        "rtt_min_us": 63370,
+        "rtt_median_us": 71280,
+        "rtt_max_us": 82564,
+        "rtt_last_us": 68553,
+        "jitter_us": 6111
+      },
+      "tuning": {
+        "clock_interval_ms": 1000,
+        "clock_window": 16,
+        "observe_interval_ms": 500,
+        "deadband_ms": 40,
+        "threshold_ms": 120,
+        "cooldown_ms": 8000,
+        "start_lead_ms": 600,
+        "corrections_per_minute": 4,
+        "offset_ms": 0
+      }
+    },
+    {
+      "step": "host pauses",
+      "request_answered_ms": 3,
+      "host_ms": {
+        "the player is paused": 355
+      },
+      "guest_ms": {
+        "the player is paused": 539
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": 20
+      },
+      "load_ms": {
+        "host": 953,
+        "guest": 931
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 77.5
+      },
+      "missing": []
+    },
+    {
+      "step": "guest leaves",
+      "request_answered_ms": 242,
+      "host_ms": {
+        "the guest is gone": 245
+      },
+      "guest_ms": {
+        "the guest is gone": 316
+      },
+      "first_error_ms": {
+        "host": null,
+        "guest": null
+      },
+      "moved_by_the_follower": {
+        "host": 0,
+        "guest": 0
+      },
+      "start_delay_in_use_ms": {
+        "host": 33,
+        "guest": null
+      },
+      "load_ms": {
+        "host": 953,
+        "guest": null
+      },
+      "reading_round_trip_ms": {
+        "host": 3,
+        "guest": 74
+      },
+      "missing": []
+    }
+  ]
+}

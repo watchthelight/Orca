@@ -1123,3 +1123,37 @@ Decision 0008 has what was decided and what it costs.
 Tried on the development machine: the workflow's signing and list lines with the test key, and
 the five tests. Not tried: the workflow itself, and an update from one published version to
 the next.
+
+## 2026-12-13: a Pod between two computers, timed on both sides
+
+The owner asked for both computers to be used to see when each player syncs and why it is not
+faster. `scripts/e2e/two-machines.mjs` drives a host's copy on the development machine and a
+guest's copy on a second computer through their debugging ports, the far one through an SSH
+forward, and writes for each step when each side first showed it. The record is
+docs/evidence/e2e/two-machines.md with three result files.
+
+What it found, and what was changed:
+
+- A track loaded through TIDAL's page was skipped: the adapter answered the load with the
+  page's length and went on reporting the old track's. Fixed in the players crate, with the
+  stale position that TIDAL leaves behind after such a load.
+- One learned start delay was wrong for each kind of start in turn. The follower keeps two now,
+  and a start that joins a running track is not learned from. The shell's starting guesses
+  come from the three files.
+- In the last file the only move of a player in the whole Pod was the one after the guest
+  joined the track that ran.
+
+Decisions and limits:
+
+- The guest's copy had no sign-in (`ORCA_DEV_ACCOUNTS=off`, so that it could not sign the
+  installed copy on that computer out), and the script named its tracks. A signed-in guest was
+  not measured.
+- The second computer has Smart App Control on, and it refused the later unsigned debug
+  builds. The owner allowed the setting to be changed. It was turned off for the last two
+  files and on again afterwards, and the same build was then refused again. The test copy, its
+  two scheduled tasks and its folder were removed, and both players were put back on the track,
+  position and volume they had.
+- Nothing about that computer or its owner is in the repository. The script takes ports, and
+  the forward is set up outside it.
+- TIDAL's first-start guess was set to 330 ms after the last file. No Pod has run with it.
+- Not looked into: why a new Pod shows its code 6.4 s after the request.

@@ -43,6 +43,8 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Changed
 
+- `scripts/e2e/two-machines.mjs` times a Pod between copies of Orca on two computers, step by
+  step and on both sides.
 - The release workflow can sign the installer, the uninstaller and both programs through Azure
   Artifact Signing. A repository variable switches it on, and without it the builds are
   unsigned as before. It is switched on since 2026-12-12 and a trial build was signed. No
@@ -56,6 +58,17 @@ Protocol-breaking changes are called out under their own heading.
 - In a wide and tall window the Pod screen is wider than 1280 pixels, so the cover uses the
   height it has. At 1900 by 1000 the cover went from 567 to 657 pixels
   (docs/design/visual-audit.md).
+
+### Fixed
+
+- A track that TIDAL loaded through its page was taken for another track and skipped, because
+  the media controls kept the length of the track before. It keeps the length the page named.
+- After such a load the old track's position stood in the media controls for a moment, and the
+  player was moved for nothing. That position is no longer passed on.
+- The first start of a loaded track and a start after a pause are learned apart. One number
+  for both made every other start early or late by some hundred milliseconds. Measured in a
+  Pod between two computers (docs/evidence/e2e/two-machines.md).
+- A Spotify from the Microsoft Store is found through its app execution alias.
 
 ## 0.1.0
 

@@ -361,6 +361,16 @@ those guesses the stand-ins would start within a few milliseconds of each other,
 prove nothing: the stand-ins were built from the same two numbers. Whether the real players
 start as G0 measured them is a question for G4.
 
+The Pods between two computers on 2026-12-13 answered it for the page route
+(docs/evidence/e2e/two-machines.md). A player has two start delays: one for the first start of
+a track it has just loaded, and one for going on after a pause. TIDAL took 310 to 551 ms for
+the first and 21 to 46 ms for the second, Spotify 22 to 42 ms and 20 to 35 ms. The follower
+learns the two apart, keeps the middle of the last five of each, and starts from 330 ms for
+TIDAL's first start and 40 ms for the other three. A player that joins a track that runs is
+loaded inside the track and started at once. Spotify took 216 to 225 ms for that, and the
+follower does not learn from it. With this in place the only move in a Pod of five starts was
+the one after the guest's join.
+
 ## What two live Pods showed
 
 Status: **Passed live**, on one machine. Every number in this section is copied from the files

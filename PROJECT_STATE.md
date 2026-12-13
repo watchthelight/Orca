@@ -24,8 +24,14 @@ tag is meant for. After the tag the tray menu got its Pod entries, and the scrip
 them on both windows in a simulated Pod. The compact player came next, and the script takes the
 host's window through it.
 
-What that does not cover: no Pod has run between two machines, the two same-service pairings are
-untested, no Pod has been driven in the release program itself, and a build without development
+On 2026-12-13 a Pod ran between two computers for the first time, TIDAL hosting and Spotify
+joining, with every track loaded through the players' pages (decision 0007). A script timed
+each step on both sides (docs/evidence/e2e/two-machines.md). A change of track took about 2 s
+until both players ran, and they stood within 80 ms of the Pod's position without being moved.
+
+What that does not cover: the Pod between two computers ran in debug builds with a guest that
+had no sign-in, and nothing listened to the sound. The two same-service pairings are untested,
+no Pod has been driven in the release program itself, and a build without development
 credentials in its environment cannot look a track up, so it cannot add one (see Blockers).
 
 One copy of Orca runs at a time, and an `orca://` link that is opened outside it lands in the
@@ -170,7 +176,9 @@ and comes back, and the question before quitting.
    workflow has not built with the two client ids yet; a local build has.
 3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
    out as a later version: a pushed tag is never moved.
-4. A Pod between two machines on two networks, and the two same-service pairings.
+4. A Pod between two machines ran on 2026-12-13 (docs/evidence/e2e/two-machines.md). Still
+   open from it: a signed-in guest, Spotify hosting, the link route, the release build, the
+   6.4 s until a new Pod shows its code, and the two same-service pairings.
 5. What the threat model leaves open in the code: a page that opens a WebRTC connection
    (#24), and a check in the shell for a page that has stopped answering (#25). The sync panel
    says when a relay named in an invitation was left out. No run has shown that line: the
@@ -414,6 +422,7 @@ Each other row names its own record.
 | CI and the audit at `3396c3d` | pass, runs 49016112023 and 49016111981 |
 | CI and the audit at `3d81644` | pass, runs 49019681391 and 49019681168 |
 | the audit at `b0a2650`: `cargo deny check`, `pnpm audit` | pass, run 49013203866 |
+| `node scripts/e2e/two-machines.mjs`, TIDAL hosts on one computer and Spotify joins on another | Passed live, 18 steps, three runs (docs/evidence/e2e/two-machines-3.json for the last) |
 | `node scripts/e2e/two-instances.mjs`, simulated players | Passed simulation, 20 steps, 48 s (docs/evidence/e2e/sim.json) |
 | the same, Spotify hosts and TIDAL joins | Passed live, 20 steps, 64 s (docs/evidence/e2e/live-spotify-host.json) |
 | the same, TIDAL hosts and Spotify joins | Passed live, 20 steps, 65 s (docs/evidence/e2e/live-tidal-host.json) |
