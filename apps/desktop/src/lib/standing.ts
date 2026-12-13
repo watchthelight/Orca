@@ -4,7 +4,15 @@
 // same rules here, so they cannot come to say different things about one Pod.
 import { players } from "../strings/players";
 import { pod as words } from "../strings/pod";
-import { friend, type LockState, mayPlay, mayQueue, type PodView, type Telemetry } from "./pod";
+import {
+  type LockState,
+  mayPlay,
+  mayQueue,
+  others,
+  type PodView,
+  reportOf,
+  type Telemetry,
+} from "./pod";
 
 /** Why playback cannot be steered from here right now, or null when it can. */
 export function steerOff(view: PodView): string | null {
@@ -39,22 +47,24 @@ const SETTLING: ReadonlySet<LockState> = new Set([
 ]);
 
 /**
- * Whether the two players are held together: "held" when this side is locked and the friend's
- * side is too (as far as it has said), "settling" while either is being brought in, and null when
- * there is nothing to say: no friend here, the connection away, or a clock reading too old.
+ * Whether the players of everyone in the Pod are held together: "held" when this side is locked
+ * and every other side is too (as far as each has said), "settling" while any is being brought
+ * in, and null when there is nothing to say: nobody else here, somebody away, the connection
+ * away, or a clock reading too old.
  */
 export function heldTogether(view: PodView, telemetry: Telemetry | null): "held" | "settling" | null {
   if (telemetry === null || view.stage !== "open") return null;
-  const other = friend(view);
-  if (other === null || other.presence !== "here") return null;
+  const rest = others(view);
+  if (rest.length === 0 || rest.some((person) => person.presence !== "here")) return null;
   if (telemetry.clock?.stale === true) return null;
   const mine = telemetry.mine.lock;
-  const theirs = telemetry.theirs?.lock ?? null;
-  if (HELD.has(mine) && (theirs === null || HELD.has(theirs))) return "held";
-  if (SETTLING.has(mine) || (theirs !== null && SETTLING.has(theirs))) return "settling";
+  const theirs = rest.map((person) => reportOf(view, telemetry, person.id)?.lock ?? null);
+  if (HELD.has(mine) && theirs.every((lock) => lock === null || HELD.has(lock))) return "held";
+  if (SETTLING.has(mine) || theirs.some((lock) => lock !== null && SETTLING.has(lock))) {
+    return "settling";
+  }
   return null;
 }
-
 export interface Strip {
   /** The measurements, as the strip shows them. */
   text: string;
@@ -151,10 +161,15 @@ export function standing(view: PodView, telemetry: Telemetry | null): Standing {
   if (hosting && view.asking !== null) return say(words.wantsToJoin(view.asking.name));
   const wrong = troubleOf(view);
   if (wrong !== null) return say(wrong);
-  const other = friend(view);
-  if (other?.presence === "reconnecting") return say(words.reconnecting);
-  if (other?.presence === "gone") return say(words.disconnected);
-  if (other === null && hosting) return say(words.waitingForFriend);
+  // Whoever is away is named: with two guests, one can be away while the other plays on.
+  const rest = others(view);
+  const named = (presence: string): string[] =>
+    rest.filter((person) => person.presence === presence).map((person) => person.name);
+  const away = named("reconnecting");
+  if (away.length > 0) return say(words.isReconnecting(words.together(away)));
+  const gone = named("gone");
+  if (gone.length > 0) return say(words.isDisconnected(words.together(gone)));
+  if (rest.length === 0 && hosting) return say(words.waitingForFriend);
   switch (heldTogether(view, telemetry)) {
     case "held":
       return say(words.inSync, true);

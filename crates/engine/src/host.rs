@@ -32,7 +32,7 @@ use crate::{
     event::{Local, Reply, Request},
     library::Step,
     net::{Caller, Entrance},
-    view::{AskingView, Happening, InvitationView, InviteNotice, Over, Stage},
+    view::{AskingView, Happening, InvitationView, InviteNotice, Over, SeatStatus, Stage},
     wire::{Line, Wire},
 };
 
@@ -384,6 +384,13 @@ impl Host {
             pings: None,
             status: self.side.status(now),
             theirs: shown.and_then(|who| session.status_of(who)).copied(),
+            others: self
+                .lines
+                .keys()
+                .filter_map(|who| {
+                    session.status_of(*who).map(|status| SeatStatus { who: *who, status: *status })
+                })
+                .collect(),
             unknown_messages: session.unknown_messages(),
             refetches: 0,
             relay_ignored: false,

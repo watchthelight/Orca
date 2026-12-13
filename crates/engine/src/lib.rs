@@ -36,6 +36,6 @@ pub use pod::{CODE_LIFETIME, GuestSetup, HostSetup, Pod, StartError};
 pub use view::{
     AskingView, ClockView, DialFailure, FollowView, Happening, HistoryEntry, InvitationView,
     InviteNotice, ItemView, Lookup, Mine, OtherRecording, Over, PathKindView, PathView,
-    PictureView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView, Role, Showing,
-    Stage, Telemetry,
+    PictureView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView, Role,
+    SeatStatus, Showing, Stage, Telemetry,
 };

@@ -591,6 +591,13 @@ pub struct HistoryEntry {
     pub what: Happening,
 }
 
+/// One guest's last report about itself.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SeatStatus {
+    pub who: ParticipantId,
+    pub status: PeerStatus,
+}
+
 /// The numbers of the inspector, read about once a second.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Telemetry {
@@ -616,6 +623,9 @@ pub struct Telemetry {
     pub mine: FollowView,
     /// The other side's last report about itself, as it sent it.
     pub theirs: Option<PeerStatus>,
+    /// Host: every guest's last report, by seat. A guest's own Pod holds the host only, in
+    /// `theirs`. The interface calls a Pod in sync only when every report says so.
+    pub others: Vec<SeatStatus>,
     /// The values this side's follower works with.
     pub tuning: Tuning,
     /// Messages of a kind this build does not know.

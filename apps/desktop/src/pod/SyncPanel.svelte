@@ -5,6 +5,8 @@
 <script lang="ts">
   import {
     friend,
+    others,
+    reportOf,
     presetOf,
     type PodView,
     type PresetName,
@@ -183,14 +185,13 @@
         <dd>
           {telemetry.mine.error_ms === null ? words.notMeasured : words.signedMs(telemetry.mine.error_ms)}
         </dd>
-        {#if telemetry.theirs !== null && friendName !== null}
-          <dt>{words.driftOf(friendName)}</dt>
-          <dd>
-            {telemetry.theirs.error_ms === null
-              ? words.notMeasured
-              : words.signedMs(telemetry.theirs.error_ms)}
-          </dd>
-        {/if}
+        {#each others(view) as person (person.id)}
+          {@const report = reportOf(view, telemetry, person.id)}
+          {#if report !== null}
+            <dt>{words.driftOf(person.name)}</dt>
+            <dd>{report.error_ms === null ? words.notMeasured : words.signedMs(report.error_ms)}</dd>
+          {/if}
+        {/each}
         <dt title={words.tips.playLatency}>{words.playLatency}</dt>
         <dd>{words.ms(telemetry.mine.play_latency_ms)}</dd>
         <dt>{words.corrections}</dt>

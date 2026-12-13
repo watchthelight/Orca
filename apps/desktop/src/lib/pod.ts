@@ -266,6 +266,12 @@ export interface FollowView {
   load_ms: number | null;
 }
 
+/** One guest's last report about itself. */
+export interface SeatStatus {
+  who: ParticipantId;
+  status: PeerStatus;
+}
+
 export interface PeerStatus {
   follow: FollowMode;
   player: PlayerState;
@@ -309,6 +315,8 @@ export interface Telemetry {
   } | null;
   mine: FollowView;
   theirs: PeerStatus | null;
+  /** Host: every guest's last report, by seat. Empty on a guest's side. */
+  others?: SeatStatus[];
   tuning: Tuning;
   unknown_messages: number;
   refetches: number;
@@ -526,4 +534,15 @@ export function itemOf(queue: Queue, id: string): Item | null {
 /** A stable name for a recording, for telling one artwork request from the next. */
 export function recordingKey(item: Item): string {
   return `${item.id}`;
+}
+
+/** The last report of someone else in the Pod: each guest's on the host's side, the host's on a
+ * guest's. Null when they have not sent one. */
+export function reportOf(
+  view: Pick<PodView, "role">,
+  telemetry: Pick<Telemetry, "theirs" | "others">,
+  id: ParticipantId,
+): PeerStatus | null {
+  if (view.role === "guest") return id === 0 ? telemetry.theirs : null;
+  return telemetry.others?.find((seat) => seat.who === id)?.status ?? (id === 1 ? telemetry.theirs : null);
 }

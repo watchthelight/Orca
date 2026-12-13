@@ -174,12 +174,20 @@ export const pod = {
   guestMenu: (name: string): string => `What ${name} can do`,
   inSync: "In sync",
   reconnecting: "Reconnecting\u2026",
+  /** One or two people whose connection dropped, by name. */
+  isReconnecting: (names: string): string => `${names} reconnecting\u2026`,
+  /** One or two people who are gone, by name. */
+  isDisconnected: (names: string): string => `${names} disconnected`,
   disconnected: "Disconnected",
   syncing: "Syncing\u2026",
   resync: "Resync",
   mayQueue: "Can change the queue",
   mayPlay: "Can control playback",
   removeGuest: "Remove from Pod",
+  /** The removal item in one guest's menu: it is about that person only. */
+  removeNamed: (name: string): string => `Remove ${name} from Pod`,
+  /** Over the permissions in a guest's menu: they hold for every guest. */
+  allGuests: "All guests",
   /** The same menu item once chosen: choosing it again removes the friend. */
   removeGuestSure: (name: string): string => `Yes, remove ${name}`,
   simulated: "Simulated player. No sound is played.",

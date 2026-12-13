@@ -27,7 +27,7 @@ use crate::{
     view::{
         AskingView, ClockView, FollowView, Happening, HistoryEntry, InvitationView, ItemView, Over,
         PathView, PictureView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView,
-        Role, Showing, Stage, Telemetry,
+        Role, SeatStatus, Showing, Stage, Telemetry,
     },
     wire::Farewell,
 };
@@ -78,6 +78,7 @@ pub(crate) struct Numbers {
     pub(crate) pings: Option<PingView>,
     pub(crate) status: FollowStatus,
     pub(crate) theirs: Option<PeerStatus>,
+    pub(crate) others: Vec<SeatStatus>,
     pub(crate) unknown_messages: u64,
     pub(crate) refetches: u64,
     pub(crate) relay_ignored: bool,
@@ -157,6 +158,7 @@ impl Core {
             pings: None,
             mine: FollowView::of(&status, 0),
             theirs: None,
+            others: Vec::new(),
             tuning,
             unknown_messages: 0,
             refetches: 0,
@@ -404,6 +406,7 @@ impl Core {
             pings: numbers.pings,
             mine: FollowView::of(&numbers.status, self.last),
             theirs: numbers.theirs,
+            others: numbers.others,
             tuning: self.tuning,
             unknown_messages: numbers.unknown_messages,
             refetches: numbers.refetches,

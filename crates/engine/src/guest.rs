@@ -468,6 +468,7 @@ impl Guest {
             pings: Some(session.clock_stats().into()),
             status: self.side.status(now),
             theirs: session.host_status().copied(),
+            others: Vec::new(),
             unknown_messages: session.unknown_messages(),
             refetches: session.resyncs(),
             relay_ignored: self.relay_ignored,

@@ -127,7 +127,9 @@
             }}
             onkeydown={(event) => menuKeys(event, menus[guest.id] ?? null)}
           >
-            <!-- What guests may do holds for every guest in the Pod. -->
+            <!-- What guests may do holds for every guest in the Pod, so it is said once for all. -->
+            <p class="people__group" id="guest-menu-{guest.id}-all">{words.allGuests}</p>
+            <div role="group" aria-labelledby="guest-menu-{guest.id}-all">
             <button
               class="people__item corner"
               type="button"
@@ -152,6 +154,7 @@
               </span>
               {words.mayPlay}
             </button>
+            </div>
             <hr class="people__rule" />
             <button
               class="people__item corner"
@@ -169,7 +172,7 @@
               }}
             >
               <span class="people__check"></span>
-              {removing === guest.id ? words.removeGuestSure(guest.name) : words.removeGuest}
+              {removing === guest.id ? words.removeGuestSure(guest.name) : words.removeNamed(guest.name)}
             </button>
           </div>
         </li>
@@ -320,6 +323,12 @@
     place-items: center;
     width: 18px;
     height: 18px;
+  }
+
+  .people__group {
+    margin: var(--s1) var(--s2) 0;
+    font: var(--text-meta);
+    color: var(--fg-soft);
   }
 
   .people__rule {
