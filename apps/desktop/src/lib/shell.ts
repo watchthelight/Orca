@@ -177,6 +177,39 @@ export function accountSignOut(player: Player): Promise<void> {
   return invoke("account_sign_out", { player });
 }
 
+/**
+ * The original profile picture of the signed-in account at a service. Rejects with a plain
+ * string: "not_signed_in", "sign_in_again", "no_picture" or "network: <why>".
+ */
+export function accountPicture(player: Player): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("account_picture", { player });
+}
+
+/** Where the kept picture came from. */
+export type AvatarSource = "spotify" | "tidal";
+
+/** The kept picture. `source` is null when the note about it is gone. */
+export type SavedAvatar = { source: AvatarSource | null; bytes: Uint8Array };
+
+/**
+ * Keeps the chosen picture: a WebP of at most 32 KiB that the page made, and the service it came
+ * from. Rejects with a string when the shell refuses it.
+ */
+export function avatarSave(source: AvatarSource, bytes: Uint8Array): Promise<void> {
+  return invoke("avatar_save", bytes, { headers: { source } });
+}
+
+/** The kept picture, or null when none is kept. */
+export async function avatarGet(): Promise<SavedAvatar | null> {
+  const saved = await invoke<{ source: AvatarSource | null; bytes: number[] } | null>("avatar_get");
+  return saved === null ? null : { source: saved.source, bytes: Uint8Array.from(saved.bytes) };
+}
+
+/** Removes the kept picture. */
+export function avatarClear(): Promise<void> {
+  return invoke("avatar_clear");
+}
+
 export function syncPresets(): Promise<Presets> {
   return invoke<Presets>("sync_presets");
 }

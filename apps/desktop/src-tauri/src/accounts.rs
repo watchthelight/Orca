@@ -14,8 +14,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use orca_catalog::{
-    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, SpotifyCatalog, TidalCatalog,
-    TokenSource, TokenStore, WindowsCredentialStore,
+    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, PictureError, SpotifyCatalog,
+    TidalCatalog, TokenSource, TokenStore, WindowsCredentialStore, fetch_picture,
+    spotify_picture_url, tidal_picture_url,
 };
 use orca_protocol::ProviderKind;
 use serde::Serialize;
@@ -162,6 +163,19 @@ impl Accounts {
         }
     }
 
+    /// The profile picture of the listener's account at one service, as the service has it. The
+    /// bytes are the original file, on one of the service's own image hosts.
+    pub async fn picture(&self, player: Player) -> Result<Vec<u8>, PictureError> {
+        let source = self.source(player).filter(|s| s.is_signed_in());
+        let tokens: Arc<dyn TokenSource> =
+            Arc::new(source.ok_or(PictureError::NotSignedIn)?.clone());
+        let address = match player {
+            Player::Spotify => spotify_picture_url(tokens).await?,
+            Player::Tidal => tidal_picture_url(tokens).await?,
+        };
+        fetch_picture(&address).await
+    }
+
     /// The catalog of `provider` on the listener's own sign-in, when there is one.
     pub fn catalog(&self, provider: ProviderKind) -> Option<Arc<dyn Catalog>> {
         let (player, source) = match provider {
@@ -220,6 +234,8 @@ mod tests {
         assert_eq!(accounts.sign_in(Player::Spotify).await, Err(SignInFailure::Unavailable));
         assert!(accounts.catalog(ProviderKind::Tidal).is_none());
         assert_eq!(accounts.sign_out(Player::Tidal).await, Ok(()));
+        assert_eq!(accounts.picture(Player::Spotify).await, Err(PictureError::NotSignedIn));
+        assert_eq!(accounts.picture(Player::Tidal).await, Err(PictureError::NotSignedIn));
     }
 
     /// One search on each sign-in that Orca keeps on this machine. It wants both client ids in

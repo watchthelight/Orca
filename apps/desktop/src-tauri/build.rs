@@ -38,6 +38,10 @@ const COMMANDS: &[&str] = &[
     "account_sign_in",
     "account_cancel",
     "account_sign_out",
+    "account_picture",
+    "avatar_save",
+    "avatar_get",
+    "avatar_clear",
 ];
 
 fn main() {

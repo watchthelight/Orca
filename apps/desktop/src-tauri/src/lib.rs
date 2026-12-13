@@ -19,6 +19,7 @@
 //! in a browser or a chat reaches the window ([`opened_link`]).
 
 pub mod accounts;
+pub mod avatar;
 mod compact;
 pub mod cover;
 pub mod players;
@@ -361,6 +362,52 @@ async fn account_sign_out(
     player: players::Player,
 ) -> Result<(), String> {
     accounts.sign_out(player).await
+}
+
+/// The profile picture of the listener's account at a service, as the original file. Fails with
+/// `not_signed_in`, `sign_in_again` (the kept TIDAL sign-in lacks the scope for it),
+/// `no_picture` or `network: <why>`.
+#[tauri::command]
+async fn account_picture(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+) -> Result<Response, String> {
+    use orca_catalog::PictureError;
+    accounts.picture(player).await.map(Response::new).map_err(|error| match error {
+        PictureError::NotSignedIn => "not_signed_in".to_owned(),
+        PictureError::NeedsSignInAgain => "sign_in_again".to_owned(),
+        PictureError::NoPicture => "no_picture".to_owned(),
+        PictureError::Network(why) => format!("network: {why}"),
+    })
+}
+
+/// Keeps the picture the person chose, already shrunk by the page to a small WebP. The bytes are
+/// the raw request body and the service it came from (`spotify` or `tidal`) is the `source`
+/// header.
+#[tauri::command]
+fn avatar_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("the picture must be sent as bytes".to_owned());
+    };
+    let source = request
+        .headers()
+        .get("source")
+        .and_then(|value| value.to_str().ok())
+        .and_then(avatar::Source::parse)
+        .ok_or_else(|| "the source is spotify or tidal".to_owned())?;
+    avatar::save(&app, source, bytes)
+}
+
+/// The kept picture and the service it came from, or nothing.
+#[tauri::command]
+fn avatar_get(app: AppHandle) -> Option<avatar::Saved> {
+    avatar::get(&app)
+}
+
+/// Removes the kept picture.
+#[tauri::command]
+fn avatar_clear(app: AppHandle) -> Result<(), String> {
+    avatar::clear(&app)
 }
 
 /// The named sets of sync values and their ranges.
@@ -892,7 +939,11 @@ pub fn run(launched: Instant) -> ExitCode {
             accounts,
             account_sign_in,
             account_cancel,
-            account_sign_out
+            account_sign_out,
+            account_picture,
+            avatar_save,
+            avatar_get,
+            avatar_clear
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
