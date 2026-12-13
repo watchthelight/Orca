@@ -12,6 +12,9 @@ the link, and the host ends the Pod. Each window has its own engine, and the two
 real link. The script clicks and types in Orca's own windows only. It never drives a music player.
 Since commit `f4290e9` part of the Pod is steered from the two tray icons ("The tray icons").
 
+A Pod between two computers, with the time each step took on each side, has its own record:
+[two-machines.md](two-machines.md).
+
 ## Results
 
 | Pairing | Status | File |

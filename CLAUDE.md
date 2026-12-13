@@ -87,6 +87,11 @@ internet, changing DNS, spending money, using credentials that were not provided
   with no window. `ORCA_DEV_MANY=1` lets a debug build run next to others, and the end-to-end
   script and the page probes set it. `scripts/probes/open-link.mjs` takes it away, because the
   hand-over is what it measures. It wants the second kind of build and no other Orca running.
+- `scripts/e2e/two-machines.mjs` times a Pod between copies on two computers through their
+  debugging ports (`ORCA_DEV_DEBUG_PORT`, the far one through an SSH forward). It makes both
+  players play: the volume rule above applies on both computers. A test copy next to a copy
+  that is signed in runs with `ORCA_DEV_ACCOUNTS=off`, or its token refresh signs the other
+  copy out. A computer with Smart App Control on can refuse an unsigned debug build.
 - A window that is minimized or in the tray has a page that calls itself hidden, and its timers
   slow down. A probe that reads such a page waits longer, or brings the window back first.
 - What the program connects to is on record in docs/evidence/network, and the README there says
