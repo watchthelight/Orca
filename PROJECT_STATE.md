@@ -393,36 +393,41 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 
 ## Latest release
 
-`v1.0.0`, published on 2026-12-13 on the owner's word: "make a codesigned auto updating release
-tag on Github with "Orca.exe" (the portable not installer), Version 1. No fluff in the release
-notes, just "Initial Release"." It is the tag at `5ccc4f3`, built by run 49052439031
-(docs/evidence/release/README.md, "The tag `v1.0.0`").
+`v1.1.0`, published on 2026-12-13 on the owner's word: "Please build and publish a new Orca
+release from current main ... It needs to be a published release, not a draft, so 1.0.0's
+updater can see it." It is the tag at `610d274`, built by run 49137326112. The first try of
+that run stopped before the build, when curl on GitHub's machine could not reach a revocation
+server (`CRYPT_E_REVOCATION_OFFLINE`) while fetching cargo-about; the failed jobs were run again
+and passed.
 
 | File | SHA-256 |
 | --- | --- |
-| `Orca.exe` | `a79126a6028148aa242bf7301b03dbbaf3b4796e032eee45a859b3817a7fe242` |
-| `latest.json` | `d67f6374bb54bb0dd54e9f59cad9f7f2e9a94ee422d742a0f73f4e9645734598` |
-| `Orca-v1.0.0-THIRD-PARTY-NOTICES.txt` | `f38ef5f0789d8df4aae49c7e3f1194f0e0c4f273e3ef0dfb6e46efb9115de54d` |
+| `Orca.exe` | `d65ef957de137e5bb5c3431fef20c99723a9b151074d295689364320e4091ea0` |
+| `latest.json` | `472b0a17c54845058d04ccf09109209b210eced07652df598ff45e91995137d7` |
+| `Orca-v1.1.0-THIRD-PARTY-NOTICES.txt` | `3290850bafc29fcb067041c4b63d45cf244911cff95194ee84f0e6f245a838b0` |
 
-`Orca.exe` carries an Authenticode signature from Azure Artifact Signing with a time stamp, and
-Windows reads it as valid. `latest.json` carries the update key's signature over the same
-bytes. There is no installer in this release, on the owner's word, and it is not a prerelease.
+Checked before publishing: the sums, the Authenticode signature of `Orca.exe` (valid, with a
+time stamp), the version written into it (1.1.0), the provenance attestations of `Orca.exe`
+and `latest.json` (`gh attestation verify`), and the update signature (`update verify`). The
+program was started once in the Hyper-V test machine of `scripts/vm/new-test-vm.ps1`: it ran
+for 20 s and listened on no TCP port. After publishing,
+`cargo run -p orca-update --example update -- fetch 1.0.0 <folder>` was offered 1.1.0 and the
+download held, byte for byte the released `Orca.exe`.
 
-What the release was not shown to do, although the directive asks for it before a `1.0.0`:
+`v1.0.0` (tag at `5ccc4f3`, run 49052439031) stays published as the version before it.
 
-- No Pod has been driven in a release program, this one included.
-- The update has not run from one published version to the next, because there is only one.
-  The check finds this release from a made-up older version and the download holds
-  (`cargo run -p orca-update --example update -- fetch 0.9.0 <folder>`). The button in the
-  settings has not been pressed in a real window.
+What the release was not shown to do:
+
+- No Pod has been driven in a release program.
+- The button "Check for updates" in a real 1.0.0 window has not been pressed yet. The owner
+  asked for this release to try exactly that.
 - Updating happens only when the button is pressed. Nothing checks at start.
-- The network records were not taken again before the tag, as CLAUDE.md asks. The owner's own
-  copy of Orca ran on the development machine, and one copy runs at a time.
+- The network records were not taken again before the tag, as CLAUDE.md asks, and
+  `scripts/probes/webrtc-leave.mjs` was not run for it.
 - TIDAL's first-start delay of 330 ms, the same-service pairings, a guest with its own
   catalog between two computers and audible alignment are as "Known limitations" says.
-- The release does not hold what landed after the tag: the players' own catalogs (decision
-  0009), the HTTPS invitation link and the registration for `orca:` links (decision 0010).
-  Without an installer, this release's program is not registered for `orca:` links at all.
+- Without an installer, `v1.0.0` is not registered for `orca:` links. `v1.1.0` registers
+  itself when it starts.
 
 ## The draft of `v0.1.0`
 
