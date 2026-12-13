@@ -6,6 +6,8 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-13
+
 ### Added
 
 - Search and track lookup go through the player's own catalog when Orca started the player:
@@ -26,6 +28,11 @@ Protocol-breaking changes are called out under their own heading.
   take over for a press the page cannot do (decision 0011).
 - A new Pod has its code about three seconds sooner. The first code is drawn while the Pod
   finds its relay, and no longer after it.
+- The cover behind the Pod screen is a small copy blurred in its own pixels and drawn larger,
+  so it is as soft in a large window as in a small one, with a saturation per cover.
+- A change between Sunrise and a cover goes in three steps: the screen fades out, the ground
+  changes, the screen fades in. No text is drawn over a ground halfway between light and dark.
+- The title of what plays is set at weight 600 and grows with the stage, from 28 to 40 pixels.
 
 ### Security
 

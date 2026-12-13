@@ -4,7 +4,7 @@ resolver = "3"
 members = ["apps/desktop/src-tauri", "crates/*", "spikes/*"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 # The newest dependency sets this floor: tauri 2.13 needs 1.92. Builds use the pinned toolchain.
 rust-version = "1.92"
