@@ -210,6 +210,9 @@ struct Running {
     search: Option<Arc<dyn Catalog>>,
     others: Vec<Arc<dyn Catalog>>,
     pumps: [JoinHandle<()>; 3],
+    /// For the usage counts, when they are on: when the Pod began and the drift readings.
+    started: std::time::Instant,
+    drift: Arc<std::sync::Mutex<Vec<f64>>>,
     /// Dropped after the pumps have been told to stop, so its word is the last one.
     _menu: TrayPod,
 }
@@ -304,6 +307,7 @@ impl Pods {
             detail: error.to_string(),
         };
         let config = Config::default();
+        let hosting = invitation.is_none();
         let started = match invitation {
             None => {
                 let listener = PodListener::bind(&config).await.map_err(network)?;
@@ -351,9 +355,11 @@ impl Pods {
         })?;
         self.live.store(true, Ordering::Relaxed);
         let number = tray::begin(app);
+        let drift = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let counting = orca_diag::usage::enabled().then(|| Arc::clone(&drift));
         let pumps = [
             tokio::spawn(pump_view(app.clone(), pod.view(), Arc::clone(&self.live))),
-            tokio::spawn(pump_telemetry(app.clone(), pod.telemetry())),
+            tokio::spawn(pump_telemetry(app.clone(), pod.telemetry(), counting)),
             tokio::spawn(pump_tray(app.clone(), number, pod.view(), pod.telemetry())),
         ];
         *slot = Some(Running {
@@ -363,8 +369,11 @@ impl Pods {
             search: shelf.search,
             others: shelf.others,
             pumps,
+            started: std::time::Instant::now(),
+            drift,
             _menu: TrayPod { app: app.clone(), number },
         });
+        log::info!(target: "orca::pod", "pod started as {}, player {provider:?}", if hosting { "host" } else { "guest" });
         Ok(())
     }
 
@@ -397,6 +406,7 @@ impl Pods {
         let running = self.slot.lock().await.take();
         self.live.store(false, Ordering::Relaxed);
         let Some(running) = running else { return };
+        count_pod(&running);
         if !running.over() {
             let goodbye = async {
                 let _ = running.pod.command(Command::Leave).await;
@@ -632,7 +642,7 @@ fn sim_catalog() -> SimCatalog {
 
 pub(crate) fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
     if let Err(error) = app.emit(event, payload) {
-        eprintln!("orca: could not send {event}: {error}");
+        log::warn!(target: "orca::shell", "could not send {event}: {error}");
     }
 }
 
@@ -653,9 +663,19 @@ async fn pump_view(app: AppHandle, mut view: watch::Receiver<PodView>, live: Arc
     tell(&app, VIEW, last);
 }
 
-async fn pump_telemetry(app: AppHandle, mut telemetry: watch::Receiver<Telemetry>) {
+async fn pump_telemetry(
+    app: AppHandle,
+    mut telemetry: watch::Receiver<Telemetry>,
+    counting: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+) {
     loop {
         let now = telemetry.borrow_and_update().clone();
+        if let (Some(drift), Some(error)) = (&counting, now.mine.error_ms)
+            && let Ok(mut readings) = drift.lock()
+            && readings.len() < MAX_DRIFT_READINGS
+        {
+            readings.push(f64::from(error));
+        }
         tell(&app, TELEMETRY, now);
         if telemetry.changed().await.is_err() {
             break;
@@ -691,6 +711,50 @@ async fn pump_tray(
     tray::end(&app, number);
 }
 
+/// About two hours of readings at one a second: enough for a middle, bounded in memory.
+const MAX_DRIFT_READINGS: usize = 7200;
+
+/// The provider of a participant in the view, as its name in lower case.
+fn provider_of(participant: Option<&orca_protocol::Participant>) -> String {
+    participant
+        .and_then(|someone| serde_json::to_value(someone).ok())
+        .and_then(|value| {
+            value.get("provider").or_else(|| value.pointer("/profile/provider")).cloned()
+        })
+        .and_then(|provider| provider.as_str().map(str::to_ascii_lowercase))
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// Adds the Pod that is ending to the usage counts, when they are on, and notes it in the log.
+fn count_pod(running: &Running) {
+    let view = running.pod.view().borrow().clone();
+    let corrections = running.pod.telemetry().borrow().mine.corrections;
+    let elapsed = running.started.elapsed();
+    let host = orca_engine::Role::Host == view.state.role;
+    let (mine, theirs) = if host {
+        (view.state.host.as_ref(), view.state.guest.as_ref())
+    } else {
+        (view.state.guest.as_ref(), view.state.host.as_ref())
+    };
+    let services = format!("{}-{}", provider_of(mine), provider_of(theirs));
+    log::info!(
+        target: "orca::pod",
+        "pod over after {} s, {services}, {corrections} corrections",
+        elapsed.as_secs()
+    );
+    let mut readings = running.drift.lock().map(|r| r.clone()).unwrap_or_default();
+    orca_diag::usage::count(|counts| {
+        counts.pods.push(orca_diag::usage::PodCount {
+            role: if host { "host" } else { "guest" }.to_owned(),
+            services,
+            minutes: orca_diag::usage::minutes(
+                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+            ),
+            corrections,
+            median_drift_ms: orca_diag::usage::median_drift(&mut readings),
+        });
+    });
+}
 #[cfg(test)]
 mod tests {
     use super::{CatalogError, FindFailure, MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};

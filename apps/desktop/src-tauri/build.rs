@@ -38,6 +38,14 @@ const COMMANDS: &[&str] = &[
     "account_sign_in",
     "account_cancel",
     "account_sign_out",
+    "log_page",
+    "logs_preview",
+    "logs_send",
+    "crash_pending",
+    "crash_send",
+    "crash_forget",
+    "usage_state",
+    "usage_set",
 ];
 
 fn main() {

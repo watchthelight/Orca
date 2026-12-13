@@ -3,6 +3,16 @@
 // when it is ready to be shown (App.svelte).
 import { mount } from "svelte";
 import App from "./App.svelte";
+import { logPage } from "./lib/shell";
+
+// An error nothing in the page caught goes to Orca's log, where "Send logs" can carry it.
+window.addEventListener("error", (event) => {
+  logPage("error", `${event.message} at ${event.filename}:${event.lineno}:${event.colno}`);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason instanceof Error ? event.reason.stack ?? event.reason.message : String(event.reason);
+  logPage("error", `unhandled rejection: ${reason}`);
+});
 
 const target = document.getElementById("app");
 if (target === null) throw new Error("index.html has no #app element");

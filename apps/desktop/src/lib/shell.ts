@@ -188,3 +188,83 @@ export function syncPresets(): Promise<Presets> {
 export function compactPlayer(on: boolean, onTop: boolean): Promise<void> {
   return invoke("compact_player", { on, onTop });
 }
+
+/** Writes a line to Orca's log, for an error the page caught. Never fails the caller. */
+export function logPage(level: "error" | "warn" | "info", message: string): void {
+  if (!("__TAURI_INTERNALS__" in window)) return;
+  invoke("log_page", { level, message: message.slice(0, 2000) }).catch(() => {});
+}
+
+/** What "Send logs" would send. */
+export interface LogsPreview {
+  log: string;
+  windows_build: string;
+  version: string;
+}
+
+export function logsPreview(): Promise<LogsPreview> {
+  return invoke<LogsPreview>("logs_preview");
+}
+
+/** Sends the log with the listener's words. Resolves with the service's reference. */
+export function logsSend(note: string, replyTo: string): Promise<string> {
+  return invoke<string>("logs_send", { note, replyTo });
+}
+
+/** A note about an earlier run of Orca that ended badly. */
+export interface CrashNote {
+  id: string;
+  when_ms: number;
+  kind: "panic" | "native";
+  text: string;
+}
+
+export function crashPending(): Promise<CrashNote | null> {
+  return invoke<CrashNote | null>("crash_pending");
+}
+
+export function crashSend(
+  id: string,
+  note: string,
+  replyTo: string,
+  withLog: boolean,
+): Promise<string> {
+  return invoke<string>("crash_send", { id, note, replyTo, withLog });
+}
+
+export function crashForget(id: string): Promise<void> {
+  return invoke("crash_forget", { id });
+}
+
+/** One Pod in the usage counts. */
+export interface PodCount {
+  role: string;
+  services: string;
+  minutes: number;
+  corrections: number;
+  median_drift_ms: number;
+}
+
+/** What a usage report holds. */
+export interface UsageCounts {
+  version: string;
+  windows_build: string;
+  pods: PodCount[];
+  searches: number;
+  links_pasted: number;
+  compact_player: number;
+  crashes: number;
+}
+
+export interface UsageState {
+  enabled: boolean;
+  preview: UsageCounts;
+}
+
+export function usageState(): Promise<UsageState> {
+  return invoke<UsageState>("usage_state");
+}
+
+export function usageSet(on: boolean): Promise<void> {
+  return invoke("usage_set", { on });
+}

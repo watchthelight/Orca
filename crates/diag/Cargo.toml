@@ -1,0 +1,51 @@
+# <wtl> project: orca | file: crates/diag/Cargo.toml | author: watchthelight </wtl>
+[package]
+name = "orca-diag"
+description = "Orca's log file, its crash notes and the reports a listener chooses to send"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# set_boxed_logger needs alloc.
+log = { workspace = true, features = ["std"] }
+regex = "1"
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The unhandled-exception filter and the calls it may make while the process is failing:
+# naming the module an address is in and writing one file. They live in src/native.rs.
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+] }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+# The workspace table with one change: unsafe code is denied, not forbidden, so that the one
+# module that installs the exception filter (src/native.rs) can allow it. Keep in step with the
+# root.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"

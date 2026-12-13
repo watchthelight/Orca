@@ -75,7 +75,7 @@ impl Accounts {
             match AuthCodeSource::new(config, store) {
                 Ok(source) => Some(source),
                 Err(error) => {
-                    eprintln!("orca: sign-in is not available: {error}");
+                    log::warn!(target: "orca::shell", "sign-in is not available: {error}");
                     None
                 }
             }

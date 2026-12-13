@@ -64,7 +64,7 @@ pub(crate) fn register() {
     let Some(entries) = entries(&program) else { return };
     for entry in &entries {
         if let Err(error) = write(entry) {
-            eprintln!("orca: could not register the orca: link scheme: {error}");
+            log::warn!(target: "orca::shell", "could not register the orca: link scheme: {error}");
             return;
         }
     }

@@ -21,6 +21,7 @@ tauri-build.workspace = true
 
 [dependencies]
 orca-catalog.workspace = true
+orca-diag.workspace = true
 orca-engine.workspace = true
 orca-players.workspace = true
 orca-protocol.workspace = true

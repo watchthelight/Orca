@@ -17,6 +17,7 @@ publish = false
 # The logging facade: Orca's own crates write through it, and the shell keeps the file.
 log = "0.4.35"
 orca-catalog = { path = "crates/catalog" }
+orca-diag = { path = "crates/diag" }
 orca-engine = { path = "crates/engine" }
 orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }

@@ -21,6 +21,7 @@
 pub mod accounts;
 mod compact;
 pub mod cover;
+mod diag;
 pub mod players;
 pub mod pod;
 mod scheme;
@@ -133,7 +134,7 @@ fn second_start(app: &AppHandle, arguments: Vec<String>) {
         app.state::<Opened>().put(link);
         // The link holds the invitation's secret, so it is not written to the log.
         if let Err(error) = app.emit(INVITATION_OPENED, ()) {
-            eprintln!("orca: could not tell the page about an opened link: {error}");
+            log::warn!(target: "orca::shell", "could not tell the page about an opened link: {error}");
         }
     }
     show_main(app);
@@ -364,6 +365,61 @@ async fn account_sign_out(
 }
 
 /// The named sets of sync values and their ranges.
+/// A line from the page for Orca's log: an error the page caught, mostly. Cut to 2000
+/// characters; the log scrubs it like every other line.
+#[tauri::command]
+fn log_page(level: String, message: String) {
+    let message: String = message.chars().take(2000).collect();
+    orca_diag::logfile::page(&level, &message);
+}
+
+/// What "Send logs" would send, for the window to show first.
+#[tauri::command]
+fn logs_preview() -> diag::LogsPreview {
+    diag::logs_preview()
+}
+
+/// Sends the log with what the listener typed. Gives back the service's reference.
+#[tauri::command]
+async fn logs_send(note: String, reply_to: String) -> Result<String, String> {
+    diag::logs_send(diag::Typed { note, reply_to }).await
+}
+
+/// The oldest note about an earlier run that ended badly, if there is one.
+#[tauri::command]
+fn crash_pending() -> Option<orca_diag::crash::Note> {
+    diag::crash_pending()
+}
+
+/// Sends a crash note with what the listener typed, then removes it.
+#[tauri::command]
+async fn crash_send(
+    id: String,
+    note: String,
+    reply_to: String,
+    with_log: bool,
+) -> Result<String, String> {
+    diag::crash_send(id, diag::Typed { note, reply_to }, with_log).await
+}
+
+/// Throws a crash note away unsent.
+#[tauri::command]
+fn crash_forget(id: String) {
+    diag::crash_forget(&id);
+}
+
+/// Whether the usage counts are on, and what the next report would hold.
+#[tauri::command]
+fn usage_state() -> diag::UsageState {
+    diag::usage_state()
+}
+
+/// Switches the usage counts on or off.
+#[tauri::command]
+fn usage_set(on: bool) {
+    diag::usage_set(on);
+}
+
 #[tauri::command]
 fn sync_presets() -> pod::Presets {
     pod::Presets::get()
@@ -381,11 +437,13 @@ async fn track_search(
     pods: State<'_, Pods>,
     query: String,
 ) -> Result<Vec<pod::Hit>, pod::FindFailure> {
+    orca_diag::usage::count(|counts| counts.searches += 1);
     pods.search(&query).await
 }
 
 #[tauri::command]
 async fn track_link(pods: State<'_, Pods>, text: String) -> Result<pod::Linked, pod::FindFailure> {
+    orca_diag::usage::count(|counts| counts.links_pasted += 1);
     pods.link(&text).await
 }
 
@@ -426,6 +484,9 @@ fn compact_player(
     on_top: bool,
 ) -> Result<(), String> {
     let window = app.get_webview_window(MAIN).ok_or("Orca has no main window")?;
+    if on {
+        orca_diag::usage::count(|counts| counts.compact_player += 1);
+    }
     compact.set(&window, on, on_top).map_err(|error| error.to_string())
 }
 
@@ -462,7 +523,7 @@ fn page_seen(app: &AppHandle, seen: bool) {
     let page: &tauri::Webview = main.as_ref();
     let told = if seen { page.show() } else { page.hide() };
     if let Err(error) = told {
-        eprintln!("orca: could not tell the page whether it is seen: {error}");
+        log::warn!(target: "orca::shell", "could not tell the page whether it is seen: {error}");
     }
 }
 
@@ -487,7 +548,7 @@ fn quit_from_tray(app: &AppHandle) {
     if app.state::<Pods>().live() {
         show_main(app);
         if let Err(error) = app.emit(QUIT_ASKED, ()) {
-            eprintln!("orca: could not ask about quitting: {error}");
+            log::warn!(target: "orca::shell", "could not ask about quitting: {error}");
         }
     } else {
         app.exit(0);
@@ -500,7 +561,7 @@ fn quit_from_tray(app: &AppHandle) {
 fn undo_leftover_mutes(app: &AppHandle) {
     let Some(folder) = pod::cache_folder(app) else { return };
     for player in orca_players::undo_leftover_mutes(&folder) {
-        eprintln!("orca: took off the mute an earlier run left on {player:?}");
+        log::info!(target: "orca::shell", "took off the mute an earlier run left on {player:?}");
     }
 }
 
@@ -719,13 +780,13 @@ fn advance(app: &AppHandle, stage: Stage) {
 fn announce(app: &AppHandle, news: Option<Snapshot>) {
     let Some(snapshot) = news else { return };
     if let Err(error) = app.emit(PROGRESS, snapshot) {
-        eprintln!("orca: could not send startup progress: {error}");
+        log::warn!(target: "orca::shell", "could not send startup progress: {error}");
     }
 }
 
 /// Startup cannot go on. The tracker decides whether a loading window can say so.
 fn fail(app: &AppHandle, step: FailedStep, detail: String) {
-    eprintln!("orca: could not start: {} ({detail})", step.id());
+    log::warn!(target: "orca::shell", "could not start: {} ({detail})", step.id());
     let news = app.state::<Arc<Shell>>().update(|tracker, _| {
         tracker.fail(step, detail);
     });
@@ -822,7 +883,7 @@ fn reveal(app: &AppHandle) {
         && let Ok(line) = serde_json::to_string(snapshot)
     {
         // One line per start for whoever is measuring. It holds stage times only.
-        eprintln!("orca: startup {line}");
+        log::info!(target: "orca::shell", "startup {line}");
     }
     announce(app, news);
 }
@@ -830,6 +891,8 @@ fn reveal(app: &AppHandle) {
 /// Build the shell and run it until the last window closes. `launched` is the first thing
 /// `main` reads, so the startup times count from there.
 pub fn run(launched: Instant) -> ExitCode {
+    // The log and the crash notes first, so that whatever happens next is written down.
+    diag::start();
     // What an update left beside the program, now that the old program no longer runs.
     update::clear_leftover();
     let shell =
@@ -892,7 +955,15 @@ pub fn run(launched: Instant) -> ExitCode {
             accounts,
             account_sign_in,
             account_cancel,
-            account_sign_out
+            account_sign_out,
+            log_page,
+            logs_preview,
+            logs_send,
+            crash_pending,
+            crash_send,
+            crash_forget,
+            usage_state,
+            usage_set
         ])
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
@@ -952,13 +1023,15 @@ pub fn run(launched: Instant) -> ExitCode {
                 .name("orca-leftover-mute".into())
                 .spawn(move || undo_leftover_mutes(&handle))?;
             advance(app.handle(), Stage::Shell);
+            diag::send_usage_later();
+            diag::dev_crash();
             Ok(())
         })
         .build(context);
     let app = match built {
         Ok(app) => app,
         Err(error) => {
-            eprintln!("orca: could not start: {error}");
+            log::warn!(target: "orca::shell", "could not start: {error}");
             return ExitCode::FAILURE;
         }
     };

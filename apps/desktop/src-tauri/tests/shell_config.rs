@@ -54,6 +54,14 @@ const MAIN_COMMANDS: &[&str] = &[
     "account_sign_in",
     "account_cancel",
     "account_sign_out",
+    "log_page",
+    "logs_preview",
+    "logs_send",
+    "crash_pending",
+    "crash_send",
+    "crash_forget",
+    "usage_state",
+    "usage_set",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

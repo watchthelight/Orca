@@ -246,7 +246,7 @@ impl Tray {
             }),
         };
         if let Err(error) = done {
-            eprintln!("orca: could not change the tray menu: {error}");
+            log::warn!(target: "orca::shell", "could not change the tray menu: {error}");
         }
         now.lines = lines;
     }
@@ -356,7 +356,7 @@ fn send(app: &AppHandle, command: Command) {
         let Err(refusal) = app.state::<Pods>().command(command).await else { return };
         let window = app.clone();
         if let Err(error) = app.run_on_main_thread(move || crate::show_main(&window)) {
-            eprintln!("orca: could not show the window for a refusal: {error}");
+            log::warn!(target: "orca::shell", "could not show the window for a refusal: {error}");
         }
         tell(&app, REFUSED, refusal);
     });
@@ -372,7 +372,7 @@ fn on_main(app: &AppHandle, work: impl FnOnce(&Tray) + Send + 'static) {
         }
     });
     if let Err(error) = posted {
-        eprintln!("orca: could not reach the tray menu: {error}");
+        log::warn!(target: "orca::shell", "could not reach the tray menu: {error}");
     }
 }
 
