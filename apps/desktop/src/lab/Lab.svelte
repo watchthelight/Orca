@@ -129,8 +129,8 @@
         guests: view.guests.map((guest) => ({ ...guest, name: long(guest.id === 1 ? "Kai" : "Ren") })),
       };
     }
-    // `like=<TIDAL id>&liketitle=<title>&likeby=<artist>`: the playing track is that TIDAL track
-    // on a TIDAL player, so the heart beside it works against the signed-in account, with nothing
+    // `like=<id>&likeon=<spotify|tidal>&liketitle=<title>&likeby=<artist>`: the playing track is
+    // that track on that player (TIDAL when `likeon` is left out), so the heart beside it works against the signed-in account, with nothing
     // playing anywhere. For a live test of liking, on the owner's word.
     const likeId = wishes.get("like");
     if (likeId !== null && pod !== null && pod.view.queue.current !== null) {
@@ -138,7 +138,7 @@
       const current = view.queue.current!;
       pod.view = {
         ...view,
-        player: { ...view.player, provider: "tidal" },
+        player: { ...view.player, provider: wishes.get("likeon") === "spotify" ? "spotify" : "tidal" },
         queue: {
           ...view.queue,
           current: {

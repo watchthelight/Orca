@@ -10,7 +10,10 @@
 //! (docs/decisions/0009-the-players-own-catalogs.md), so a listener needs no sign-in in Orca.
 //! And it presses the player's own play, pause, seek and volume
 //! (docs/decisions/0011-the-players-own-controls.md): the volume in Orca is then the player's
-//! own slider, which the player does not overwrite.
+//! own slider, which the player does not overwrite. For Spotify it also reads and changes the
+//! listener's Liked Songs through the app's own library service, on the listener's press
+//! (docs/decisions/0015-spotify-through-its-own-app.md), so a Spotify listener needs no sign-in
+//! in Orca for that either.
 //!
 //! The port listens on the loopback address only and Orca opens it only when it starts the
 //! player itself. A player that runs without the port is driven as before, through its link,
@@ -34,6 +37,8 @@ pub use cdp::AttachError;
 const SCRIPT_PATIENCE: Duration = Duration::from_secs(14);
 /// What one press of play, pause, seek or volume may take.
 const CONTROL_PATIENCE: Duration = Duration::from_secs(3);
+/// What a read or change of the listener's library may take.
+const LIBRARY_PATIENCE: Duration = Duration::from_secs(9);
 /// What a question to the catalog may take.
 const LOOKUP_PATIENCE: Duration = Duration::from_secs(9);
 /// Most rows one question brings back.
@@ -252,6 +257,40 @@ pub async fn lookup(
     Ok(rows.into_iter().take(MOST_ROWS).collect())
 }
 
+/// Which of these Spotify tracks are in the listener's Liked Songs, through the app's own
+/// library service. With `like`, first likes the single track or takes the like back. The
+/// caller has checked that each id is a Spotify track id. Returns one answer per id, as the app
+/// reads them after any change.
+pub async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<bool>, AttachError> {
+    let target = target(ProviderKind::Spotify).ok_or(AttachError::Closed)?;
+    let page = page_of(&target).await?;
+    let mut page = cdp::Page::open(target.port, &page).await?;
+    let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
+    let uris = serde_json::to_string(&uris).map_err(|_| AttachError::Protocol("the ids".into()))?;
+    let (op, on) = match like {
+        Some(on) => ("like", on),
+        None => ("liked", false),
+    };
+    let expression = format!("({})(\"{op}\", {uris}, {on})", script_body(SPOTIFY_LIBRARY));
+    let answer = page.evaluate(&expression, LIBRARY_PATIENCE).await?;
+    if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+        let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
+        return Err(AttachError::Refused(why.chars().take(200).collect()));
+    }
+    let liked: Vec<bool> = answer
+        .get("liked")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().map(|v| v.as_bool() == Some(true)).collect())
+        .unwrap_or_default();
+    if liked.len() != ids.len() {
+        return Err(AttachError::Protocol("the app answered for other tracks".into()));
+    }
+    Ok(liked)
+}
+
+/// The script that reads and changes Spotify's Liked Songs.
+const SPOTIFY_LIBRARY: &str = include_str!("spotify-library.js");
+
 /// Whether what the page reported as its codes is safe to hand back into a script: a few
 /// names, each with 64 hexadecimal digits.
 fn codes_are_plain(codes: &Value) -> bool {
@@ -286,7 +325,7 @@ mod tests {
     fn the_scripts_start_at_the_function() {
         for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
             let target = target(provider).expect("both players have a target");
-            for script in [target.script, target.catalog, target.control] {
+            for script in [target.script, target.catalog, target.control, SPOTIFY_LIBRARY] {
                 assert!(script_body(script).starts_with("async ("), "{provider:?}");
                 assert!(script_body(script).ends_with('}'), "{provider:?}");
             }

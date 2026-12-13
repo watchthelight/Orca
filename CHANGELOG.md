@@ -16,9 +16,10 @@ Protocol-breaking changes are called out under their own heading.
   (docs/decisions/0014-friends-presence-and-listed-pods.md). The privacy policy says what is kept.
 - Join a Pod lists the Pods their hosts chose to list, for anyone using Orca. Asking to join
   goes through the host's yes: a listed Pod always asks first.
-- A heart beside the artist likes the playing track on your own Spotify or TIDAL account. Both
-  sign-ins now ask for the library permissions (liked songs and playlists), so a sign-in made
-  with an older version has to be made again; the heart says so.
+- A heart beside the artist likes the playing track on your own Spotify or TIDAL account. On
+  Spotify it goes through the Spotify app that Orca started, with no sign-in in Orca (decision
+  0015). TIDAL's sign-in now asks for the library permissions, so a TIDAL sign-in made with an
+  older version has to be made again; the heart says so.
 
 ### Changed
 

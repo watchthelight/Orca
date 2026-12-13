@@ -7,6 +7,8 @@
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
 //! live search <provider> <text>        ask the player's own catalog, through its page
+//! live liked spotify <id>...            which tracks are in Liked Songs, through the app
+//! live like spotify <id> <on|off>       likes a track or takes the like back, through the app
 //! live observe <provider> [seconds]
 //! live play|pause <provider>
 //! live seek <provider> <ms>
@@ -96,6 +98,22 @@ async fn windows_main() -> Result<(), Failure> {
                 row["id"], row["title"], row["artists"], row["durationMs"]
             );
         }
+        return Ok(());
+    }
+    if command == "liked" || command == "like" {
+        // Spotify's Liked Songs, through the app's own library service (decision 0015).
+        let ids: Vec<String> = if command == "like" {
+            vec![args.get(2).ok_or("a track id is needed")?.clone()]
+        } else {
+            args.iter().skip(2).cloned().collect()
+        };
+        let like = match (command, args.get(3).map(String::as_str)) {
+            ("like", Some("on")) => Some(true),
+            ("like", Some("off")) => Some(false),
+            ("like", _) => return Err("say on or off".into()),
+            _ => None,
+        };
+        println!("{:?}", orca_players::attach::spotify_liked(&ids, like).await?);
         return Ok(());
     }
     if command == "attached" {

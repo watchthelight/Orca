@@ -30,6 +30,8 @@ export interface LibraryState {
   signed_in: boolean;
   /** The kept sign-in lacks the library permissions: a new sign-in grants them. */
   sign_in_again: boolean;
+  /** The library goes through the player app (Spotify): `signed_in` then says it is reachable. */
+  through_player: boolean;
 }
 
 export interface Paged<T> {
@@ -51,6 +53,7 @@ export interface Artist {
 
 export type LibraryFailure =
   | { kind: "not_signed_in" }
+  | { kind: "player_closed" }
   | { kind: "sign_in_again" }
   | { kind: "refused" }
   | { kind: "missing" }

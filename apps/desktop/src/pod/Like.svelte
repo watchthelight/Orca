@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/pod/Like.svelte | author: watchthelight </wtl> -->
 <!-- A heart for the track that plays: liking it puts it in the listener's own liked songs on
-     their own service, through its web API, on their press only. Where that cannot work the
-     heart stays, disabled, and says why. -->
+     their own service, on their press only: Spotify through its own app (decision 0015), TIDAL
+     through its web API. Where that cannot work the heart stays, disabled, and says why. -->
 <script lang="ts">
   import { isLibraryFailure, type LibraryFailure } from "../lib/library";
   import type { Player } from "../lib/players";
@@ -44,7 +44,9 @@
       try {
         const state = await libraryState(wanted);
         if (stale) return;
-        if (!state.signed_in) blocked = words.notSignedIn(wanted);
+        if (!state.signed_in) {
+          blocked = state.through_player ? words.playerClosed(wanted) : words.notSignedIn(wanted);
+        }
         else if (state.sign_in_again) blocked = words.signInAgain(wanted);
         else {
           const [on] = await libraryLiked(wanted, [track]);
