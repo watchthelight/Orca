@@ -1321,4 +1321,15 @@ signed in to TIDAL again and `library_state` went from `sign_in_again: true` to 
 liked, and one press on the heart (lab wish `like=`, so nothing played) filled it; `library_liked`
 then read it as liked, and the owner saw it in his TIDAL collection and kept it. The run showed
 the artist and the heart centered under a left-aligned title, fixed in 2e3fa50. A Spotify like
-is Not tested.
+is Not tested; it passed later the same day, below.
+
+## 2026-12-13: Spotify through its own app (decision 0015)
+
+On the owner's word, Spotify's library, likes, search, artist pages and the profile picture go
+through the Spotify app Orca started, and Orca has no Spotify sign-in any more. Checked live with
+sign-ins off in a test copy of the build at bc352dd, Spotify 1.3.13, nothing playing:
+`library_playlists` (130 playlists, folders opened), `library_albums`, Liked Songs, a playlist's
+and an album's tracks, `library_find`, `library_artist` and the account picture all answered.
+Spotify like, Passed live: "Blind Spots" by C418 liked through the heart and read back; the owner
+kept it. Spotify add to playlist, Passed live: on the owner's word, the same track added to his
+playlist "masterpieces" through `library_add`; 49 tracks before, 50 after, the new one last.

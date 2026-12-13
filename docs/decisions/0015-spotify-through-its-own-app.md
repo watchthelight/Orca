@@ -46,8 +46,9 @@ Spotify sign-in kept by an earlier version is deleted from the Windows Credentia
 Orca starts. Search and the Pod's track lookup already went through the app (decision 0009).
 
 Checked live on 2026-12-13, Spotify 1.3.13, with sign-ins off in the test copy: every request
-above answered except adding to a playlist, which changes the owner's library and waits for his
-word; the like was done through the heart and read back.
+above answered. The like was done through the heart and read back. On the owner's word, one track
+("Blind Spots" by C418) was added to his playlist "masterpieces" through `library_add`: 49
+tracks before, 50 after, the new one last.
 
 ## Limits
 
