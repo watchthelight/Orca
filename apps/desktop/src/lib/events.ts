@@ -46,6 +46,19 @@ export function onLeaveAsked(report: () => void): Promise<() => void> {
   return hear<null>("leave-asked", report);
 }
 
+/** How far an update install has come (src-tauri/src/update.rs). */
+export interface UpdateProgress {
+  step: "downloading" | "verifying" | "installing" | "restarting";
+  received: number;
+  /** The size the release page announced, or null when it did not. */
+  total: number | null;
+}
+
+/** Each step of an update install, and the download as it comes in. */
+export function onUpdateProgress(report: (progress: UpdateProgress) => void): Promise<() => void> {
+  return hear("update-progress", report);
+}
+
 /** The Pod refused what was asked for on the tray icon. */
 export function onPodRefused(report: (refusal: Refusal) => void): Promise<() => void> {
   return hear("pod-refused", report);

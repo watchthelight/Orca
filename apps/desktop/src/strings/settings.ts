@@ -16,7 +16,18 @@ export const settings = {
   installUpdateLine:
     "Orca downloads the new version from its release page on GitHub, checks its signature, " +
     "replaces this program and starts again.",
-  installingUpdate: (version: string): string => `Downloading version ${version}`,
+  installingUpdate: (version: string): string => `Installing version ${version}`,
+  updateStep: {
+    downloading: "Downloading",
+    verifying: "Checking the signature",
+    installing: "Installing",
+    restarting: "Starting the new version",
+  },
+  updateBytes: (received: number, total: number | null): string => {
+    const mb = (bytes: number): string => (bytes / 1048576).toFixed(1);
+    return total === null ? `(${mb(received)} MB)` : `(${mb(received)} of ${mb(total)} MB)`;
+  },
+  updateProgress: "Update progress",
   updateCheckFailed: (reason: string): string => `The check failed: ${reason}. Try again.`,
   updateFailed: (reason: string): string =>
     `The new version was not installed: ${reason}. This version keeps running.`,

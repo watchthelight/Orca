@@ -5,6 +5,7 @@
 <script lang="ts">
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
+  import { onUpdateProgress, type UpdateProgress } from "../lib/events";
   import type { UpdateState } from "../lib/shell";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits } from "../lib/profile";
@@ -66,6 +67,26 @@
     | { step: "installing"; version: string }
   >({ step: "idle" });
   let updateNotice = $state<string | null>(null);
+  /** The last step the shell told while an install runs. */
+  let progress = $state<UpdateProgress | null>(null);
+  const percent = $derived(
+    progress === null || progress.total === null || progress.total === 0
+      ? null
+      : Math.min(100, Math.round((progress.received / progress.total) * 100)),
+  );
+
+  $effect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void onUpdateProgress((told) => (progress = told)).then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
 
   async function checkUpdates(): Promise<void> {
     updateNotice = null;
@@ -84,6 +105,7 @@
 
   async function installUpdate(version: string, installable: boolean): Promise<void> {
     updateNotice = null;
+    progress = null;
     update = { step: "installing", version };
     try {
       // Orca starts again when this works, so nothing follows it here.
@@ -91,6 +113,7 @@
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       update = { step: "found", version, installable };
+      progress = null;
       updateNotice = reason === "in_pod" ? words.updateInPod : words.updateFailed(reason);
     }
   }
@@ -378,6 +401,22 @@
             ? words.installingUpdate(update.version)
             : words.installUpdate(update.version)}
         </button>
+        {#if update.step === "installing"}
+          <div class="settings__progress">
+            <progress
+              class="settings__bar"
+              aria-label={words.updateProgress}
+              max="100"
+              value={progress?.step === "downloading" ? percent : progress === null ? 0 : 100}
+            ></progress>
+            <p class="settings__notice" role="status">
+              {words.updateStep[progress?.step ?? "downloading"]}
+              {#if progress !== null && progress.step === "downloading"}
+                {percent === null ? "" : `${percent}% `}{words.updateBytes(progress.received, progress.total)}
+              {/if}
+            </p>
+          </div>
+        {/if}
         <p class="settings__notice">
           {update.step === "found" && !update.installable
             ? words.updateNotInDebug
@@ -576,6 +615,32 @@
 
   .settings__copyright {
     margin-top: var(--s2);
+  }
+
+  .settings__progress {
+    display: grid;
+    gap: var(--s1);
+    max-width: 360px;
+  }
+
+  /* The download, filled in the strongest text color on a quiet track. */
+  .settings__bar {
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--rule-soft);
+    overflow: hidden;
+  }
+
+  .settings__bar::-webkit-progress-bar {
+    background: var(--rule-soft);
+  }
+
+  .settings__bar::-webkit-progress-value {
+    background: var(--fg);
+    transition: width var(--t-move) var(--ease);
   }
 
   .settings__column--wide {

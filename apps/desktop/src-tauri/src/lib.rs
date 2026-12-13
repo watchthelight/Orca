@@ -295,7 +295,7 @@ async fn update_install(
     if pods.live() {
         return Err("in_pod".to_owned());
     }
-    update::install(&updates).await?;
+    update::install(&app, &updates).await?;
     app.restart()
 }
 

@@ -185,7 +185,12 @@ fn client(total: Duration) -> Result<reqwest::Client, UpdateError> {
 }
 
 /// Fetches `url` and returns its bytes, up to `limit`. `Ok(None)` for a 404.
-async fn fetch(url: &str, total: Duration, limit: usize) -> Result<Option<Vec<u8>>, UpdateError> {
+async fn fetch(
+    url: &str,
+    total: Duration,
+    limit: usize,
+    progress: &mut (dyn FnMut(u64, Option<u64>) + Send),
+) -> Result<Option<Vec<u8>>, UpdateError> {
     let network = |what: &str| UpdateError::Network(what.to_owned());
     let url = reqwest::Url::parse(url).map_err(|_| network("the address is not one"))?;
     if !allowed(&url) {
@@ -212,19 +217,24 @@ async fn fetch(url: &str, total: Duration, limit: usize) -> Result<Option<Vec<u8
     if answer.content_length().is_some_and(|length| length > limit as u64) {
         return Err(network("the file is larger than a release file can be"));
     }
+    let length = answer.content_length();
     let mut bytes = Vec::new();
+    progress(0, length);
     while let Some(chunk) = answer.chunk().await.map_err(|_| network("the download broke off"))? {
         if bytes.len() + chunk.len() > limit {
             return Err(network("the file is larger than a release file can be"));
         }
         bytes.extend_from_slice(&chunk);
+        progress(bytes.len() as u64, length);
     }
     Ok(Some(bytes))
 }
 
 /// Asks the release page whether there is a version newer than `current`.
 pub async fn check(current: &Version) -> Result<Option<Offer>, UpdateError> {
-    let bytes = fetch(LATEST, LIST_TIMEOUT, MAX_LIST_BYTES).await?.ok_or(UpdateError::NoRelease)?;
+    let bytes = fetch(LATEST, LIST_TIMEOUT, MAX_LIST_BYTES, &mut |_, _| {})
+        .await?
+        .ok_or(UpdateError::NoRelease)?;
     let text = String::from_utf8(bytes).map_err(|_| UpdateError::List("it is not text".into()))?;
     read_list(&text, current)
 }
@@ -232,7 +242,16 @@ pub async fn check(current: &Version) -> Result<Option<Offer>, UpdateError> {
 /// Downloads the offered program and checks its signature. The bytes that come back are the
 /// release workflow's.
 pub async fn download(offer: &Offer) -> Result<Vec<u8>, UpdateError> {
-    let bytes = fetch(&offer.url, PROGRAM_TIMEOUT, MAX_PROGRAM_BYTES)
+    download_with(offer, &mut |_, _| {}).await
+}
+
+/// [`download`], telling `progress` how many bytes have come and how many the release page
+/// announced, after every piece. The signature is checked once the last piece is in.
+pub async fn download_with(
+    offer: &Offer,
+    progress: &mut (dyn FnMut(u64, Option<u64>) + Send),
+) -> Result<Vec<u8>, UpdateError> {
+    let bytes = fetch(&offer.url, PROGRAM_TIMEOUT, MAX_PROGRAM_BYTES, progress)
         .await?
         .ok_or_else(|| UpdateError::Network("the release has no program".into()))?;
     if bytes.len() < MIN_PROGRAM_BYTES {

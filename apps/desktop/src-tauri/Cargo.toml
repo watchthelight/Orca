@@ -27,6 +27,7 @@ orca-protocol.workspace = true
 orca-sync.workspace = true
 orca-transport.workspace = true
 orca-update.workspace = true
+log.workspace = true
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
