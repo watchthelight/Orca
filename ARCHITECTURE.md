@@ -20,8 +20,10 @@ is, and the queue the two share. A session is a Pod. The person who creates it i
 3. A Pod has at most two participants. The host enforces it.
 4. No audio and no artwork cross between peers. Track identity, text and timing do
    (docs/decisions/0003-each-peer-renders-its-own-provider.md).
-5. Players are driven through published interfaces only
-   (docs/decisions/0002-published-interfaces-only.md).
+5. Players are driven through published interfaces
+   (docs/decisions/0002-published-interfaces-only.md), with one exception: an exact track is
+   loaded by asking the player's own page, through a debugging port on the loopback address
+   (docs/decisions/0007-attach-to-the-players.md).
 6. Every message from the peer, every invitation parameter and every piece of provider metadata is
    untrusted input: bounded in size, validated, never interpreted as markup.
 7. What the interface shows as measured was measured. What a provider cannot do is shown as

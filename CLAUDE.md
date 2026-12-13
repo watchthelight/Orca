@@ -37,10 +37,13 @@ covers the work at hand before changing anything, and quote it when a requiremen
 
 ## Providers
 
-- Spotify and TIDAL are driven only through published interfaces: the Windows media controls, the
-  players' registered link schemes, the Core Audio session API and the providers' official web APIs.
-  No script injection, no remote debugging of the clients, no private endpoints, no scraping
-  (docs/decisions/0002-published-interfaces-only.md).
+- Spotify and TIDAL are driven through the Windows media controls, the players' registered link
+  schemes, the Core Audio session API and the providers' official web APIs
+  (docs/decisions/0002-published-interfaces-only.md). One thing more, on the owner's word of
+  2026-12-12: Orca starts the players with a debugging port on the loopback address and asks the
+  player's own page to load an exact track (docs/decisions/0007-attach-to-the-players.md). The
+  port is used for that and nothing else: no cookie, token or account detail is read through
+  it, no private endpoint is called, nothing is scraped.
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.

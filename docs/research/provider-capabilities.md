@@ -20,6 +20,11 @@ supported, Not tested, Failed, Unsupported through permitted interfaces.
   that holds the track from its first item. Walking forward with `next` reaches the exact track. That
   two-step load passed live (1.25 s for the third track of an album) and has two weaknesses: shuffle
   breaks it, and it was only tried on an account in preview mode.
+- Since 2026-12-12 Orca loads an exact track on both players by asking the player's own page,
+  through a debugging port on the loopback address
+  ([decision 0007](../decisions/0007-attach-to-the-players.md)). That passed live on both: under a
+  second, nothing audible, no album walk. The numbers are under "Loading through the player's
+  page" below.
 - The TIDAL catalog API works with the registered third-party app, and passed live for search,
   lookup by ISRC and cover art.
 - The Spotify Web API has not been tried, because no Spotify developer app exists yet.
@@ -221,6 +226,40 @@ through the Core Audio session API (`scripts/probes/app-audio.ps1`). Both player
 the default playback device. Volume was set to 0.01 and back and read back correctly each time. The
 audible level was not measured, and the mute call was not exercised. A player running in WASAPI
 exclusive mode has no session volume.
+
+## Loading through the player's page
+
+Taken on 2026-12-12 on the development machine with `live load` of
+`crates/players/examples/live.rs`, which calls the adapter the app uses. TIDAL 2.48.0 on a
+subscribed account, Spotify 1.3.13.2972. Both players were paused before and after each load and
+neither made a sound: the example samples the player's state and audio session while the load
+runs.
+
+| Player | Track | Route | Time until held and paused at the asked position |
+| --- | --- | --- | --- |
+| TIDAL | item 20 of its album, held at 60 s | page | 800 ms, then 536 ms and 464 ms in later runs |
+| TIDAL | a single, held at 208 s | page | 148 ms |
+| TIDAL | the same single, before the adapter took the length from the page | link | 7,310 ms and 6,953 ms |
+| Spotify | a track, held at 45 s | page | 734 ms |
+
+What the runs showed about the players:
+
+- TIDAL loads a track paused when its play queue is set to that one track. It does not publish a
+  position for a track that has not played yet, so the hold position cannot be read back through
+  the media controls. In two scratch runs before the adapter was written, play after a seek to
+  60 s started at 60,025 ms and play after a seek to 45 s at 45,022 ms.
+- TIDAL can leave the length of the track before in the media controls until the new one plays.
+  That made the adapter reject its own load once (the two link rows above). It now takes the
+  length from the page and the title and artists from the media controls.
+- Spotify loads a track paused when its own play call is marked as initially paused. A start
+  position in that call was ignored on this version. A seek through the media controls right
+  after is read back while paused (45,000 ms asked, 45,000 ms read).
+- `live restart tidal` closes TIDAL and starts it through the program its installer registers,
+  with the argument. The page answered on the port 1,152 ms after the call.
+
+Not tested: a Spotify from the Microsoft Store, a Spotify free account with an advertisement
+playing (the script refuses then), a TIDAL that is casting to another device (the script refuses
+a queue that is not local), and any version of either player but the two named.
 
 ## What is still unknown
 

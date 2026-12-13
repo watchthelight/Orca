@@ -199,6 +199,7 @@ Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 | 0004 | Tauri 2, Rust, Svelte 5, TypeScript, Vite. Text rendering at 150 percent is tested before the design is fixed; Electron is the fallback if it fails. |
 | 0005 | The peer link is QUIC through iroh, relay first and then a direct path. iroh's port mapper is compiled out, so no router is ever reconfigured. |
 | 0006 | A six-character code works without a server of our own: a doorbell endpoint derived from the code gives out a one-time pass. Links carry a token. |
+| 0007 | On the owner's word of 2026-12-12, 0002 is changed in one point: Orca starts Spotify and TIDAL with a debugging port on the loopback address and asks the player's own page to load an exact track, paused. A player without the port is loaded through its link as before. |
 
 Fixed rules and the component map are in ARCHITECTURE.md. What each crate offers the others is in
 docs/architecture/engine.md, and docs/HOW-IT-WORKS.md walks through the code in plain words.
@@ -216,6 +217,7 @@ seek time and pairing rows come from the files in docs/evidence/e2e.
 | Observe track, artwork, position | Passed live | Passed live |
 | Play, pause, seek | Passed live | Passed live |
 | Load an exact track and hold it paused | Passed live: 0.84 to 0.97 s in the last three loads, 0.83 to 1.2 s over about 25, a few at 1.4 to 2.1 s | Partially supported (preview account): 1.57 to 1.68 s in the last three loads, 1.46 to 2.13 s over about 20 |
+| Load an exact track through the player's own page (decision 0007) | Passed live on 2026-12-12: 734 ms, one load (`live load`) | Passed live on 2026-12-12, subscribed account: 148 to 800 ms over four loads, no album walk (`live load`) |
 | Stay silent while loading | Passed live: the audio session was sampled about every 30 ms and was never both playing and unmuted, in about 2,000 samples over both players. Sound itself was not measured. | same run |
 | Seek, read back | Passed live: exact. A seek sent less than 1 s after another was lost in 3 of about 20 tries. | Passed live: lands 8 to 24 ms past the target. A seek to 0 is sent as 1 ms. |
 | Time a seek takes while playing | 113 to 240 ms over 24 seeks, by the second of the two reports Spotify makes (`scripts/probes/seek-lag-probe.ps1`) | 19 to 43 ms over 8 seeks |

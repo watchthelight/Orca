@@ -291,9 +291,11 @@ pub trait Player: Send + Sync + std::fmt::Debug {
 ```
 
 `LoadError` maps onto `orca_protocol::LoadFailure`: `Player`, `Timeout`, `Mismatch`, `Unavailable`.
-`Loaded` carries how long the load took. The adapters keep the published-interfaces rule of
+`Loaded` carries how long the load took. The adapters keep to the routes of
 [decision 0002](../decisions/0002-published-interfaces-only.md): media controls, link schemes, the
-audio session, nothing else.
+audio session. A load first asks the player's own page for the track
+([decision 0007](../decisions/0007-attach-to-the-players.md)) and takes the link when the player
+runs without its debugging port or the page cannot do it.
 
 ## Catalog contract
 

@@ -182,8 +182,13 @@ a speed change was not tested.
 
 ### Why is TIDAL slower to start a track?
 
-TIDAL has no link that opens one track. The link opens
-the album at its first track, and Orca presses next until it reaches the right one, muted.
+It was, and it is not when Orca started TIDAL. TIDAL has no link that opens one track: the link
+opens the album at its first track, and Orca had to press next until it reached the right one.
+Orca now starts Spotify and TIDAL with a debugging port that only programs on the same computer
+can reach, and asks the player's own page to load the track, paused
+(`crates/players/src/attach`). That takes under a second on both. A player that was already
+running when Orca came up has no such port, so it is loaded through its link as before, and the
+music player choice offers "Restart TIDAL" or "Restart Spotify" with the reason.
 
 ### How close do the two players get?
 
