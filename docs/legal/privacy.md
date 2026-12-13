@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 13 December 2026. This applies to Orca 1.3.0 and later.
+Last changed on 13 December 2026. This applies to Orca 1.3.1 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -13,7 +13,8 @@ orca@watchthelight.org.
 - Most of what Orca knows about you stays on your computer.
 - Something leaves your computer only when you do something that needs it: start or join a
   Pod, copy a short link, sign in to a music service, search, check for updates, or send us a
-  report.
+  report. The one exception is the look for a new version, when Orca starts and once a day,
+  which you can switch off.
 - Usage counts are off unless you switch them on.
 
 ## What stays on your computer
@@ -50,8 +51,10 @@ Orca looks up, the covers it shows, and, if you choose to use it, your profile p
 privacy policies cover what they do with that. Orca only asks them for what it needs: no
 email, no playlists, no listening history.
 
-**GitHub**, when you press "Check for updates": GitHub sees a request for Orca's newest version
-list from your IP address. Orca sends nothing about itself.
+**GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
+"Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
+Orca sends nothing about itself. Switch off "Look for updates by itself" in Settings and Orca
+asks only when you press the button.
 
 **Orca's report service**, `api.orca.watchthelight.org`, only when you send something:
 

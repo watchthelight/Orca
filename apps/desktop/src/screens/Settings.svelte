@@ -3,12 +3,13 @@
      sees and the music player, and what it can report about itself. A setting appears here
      when it works. -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
   import type { UpdateState } from "../lib/shell";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
-  import { MAX_NAME, nameFits } from "../lib/profile";
+  import { MAX_NAME, nameFits, storeUpdateChecks, updateChecks } from "../lib/profile";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
@@ -65,6 +66,8 @@
     updates: {
       check: () => Promise<UpdateState>;
       install: () => Promise<void>;
+      /** A newer version the automatic check already found, shown at once. */
+      found?: UpdateState | null;
     };
     /** Opens "Send logs". */
     onlogs: () => void;
@@ -97,14 +100,22 @@
     copied = true;
   }
 
-  /** Where the update check stands. Nothing is asked until the button is pressed. */
+  /** Where the update check stands: what the automatic check found, or nothing until asked. */
   let update = $state<
     | { step: "idle" }
     | { step: "checking" }
     | { step: "newest" }
     | { step: "found"; version: string; installable: boolean }
     | { step: "installing"; version: string }
-  >({ step: "idle" });
+  >(
+    untrack(() =>
+      updates.found?.latest != null
+        ? { step: "found" as const, version: updates.found.latest, installable: updates.found.installable }
+        : { step: "idle" as const },
+    ),
+  );
+  /** Whether Orca looks for a new version by itself (lib/profile.ts). */
+  let autoChecks = $state(updateChecks());
   let updateNotice = $state<string | null>(null);
   /** The last step the shell told while an install runs. */
   let progress = $state<UpdateProgress | null>(null);
@@ -550,6 +561,18 @@
       {#if updateNotice !== null}
         <p class="settings__notice" role="status">{updateNotice}</p>
       {/if}
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={autoChecks}
+          onchange={(event) => {
+            autoChecks = event.currentTarget.checked;
+            storeUpdateChecks(autoChecks);
+          }}
+        />
+        <span class="choice__name">{words.autoChecks}</span>
+      </label>
+      <p class="settings__notice">{words.autoChecksLine}</p>
       <dl class="settings__facts">
         <dt>{words.license}</dt>
         <dd>{words.licenseOf}</dd>

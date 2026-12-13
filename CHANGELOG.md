@@ -6,7 +6,7 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
-## 1.3.0 - 2026-12-13
+## 1.3.1 - 2026-12-13
 
 ### License
 
@@ -23,6 +23,25 @@ Protocol-breaking changes are called out under their own heading.
   A short link works once. When the service cannot be reached, "Copy link" gives the long link
   as before. The six-letter code and long links still work and need no service (decision 0006,
   "Short links"; privacy policy, "Short invitation links").
+- A button in the title bar when a new version is out. Orca looks for one when it starts and
+  once a day; pressing the button opens Settings with the install ready. "Look for updates by
+  itself" in Settings turns the looking off (privacy policy, "Updates").
+
+### Fixed
+
+- A development copy of Orca keeps its log and crash notes in a folder of its own (`dev`
+  inside the data folder). A test copy that failed to start had left its crash note where the
+  installed Orca found it, so the installed Orca showed "Orca closed unexpectedly" after an
+  update although nothing of its own had stopped.
+- "Show licenses" in Settings works in the program downloaded on its own and in a copy that
+  was updated: the license notices are now built into the program. Before, they had to be in
+  a file beside it, and only the installer put one there.
+- After installing an update, the new version waits for the old one to end before it opens its
+  window, so the two never hold the window's browser at once.
+
+## 1.3.0 - 2026-12-13
+
+Not published on its own: these changes reach listeners in 1.3.1.
 
 ### Changed
 
@@ -48,15 +67,6 @@ Protocol-breaking changes are called out under their own heading.
 - A cover that was slow to arrive left an empty frame on the stage; the cover before now fades
   out instead.
 - The title bar appeared ahead of the screen when the compact player became the full window.
-- A development copy of Orca keeps its log and crash notes in a folder of its own (`dev`
-  inside the data folder). A test copy that failed to start had left its crash note where the
-  installed Orca found it, so the installed Orca showed "Orca closed unexpectedly" after an
-  update although nothing of its own had stopped.
-- "Show licenses" in Settings works in the program downloaded on its own and in a copy that
-  was updated: the license notices are now built into the program. Before, they had to be in
-  a file beside it, and only the installer put one there.
-- After installing an update, the new version waits for the old one to end before it opens its
-  window, so the two never hold the window's browser at once.
 
 ## 1.2.1 - 2026-12-13
 

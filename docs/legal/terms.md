@@ -7,7 +7,7 @@ Orca is made by watchthelight. Questions go to orca@watchthelight.org.
 
 ## Using Orca
 
-Orca is free. From version 1.3.0 on, its source code is published under the PolyForm
+Orca is free. From version 1.3.1 on, its source code is published under the PolyForm
 Noncommercial License 1.0.0, which is in the program (Settings, "Show licenses") and at
 github.com/watchthelight/Orca. You may use, copy, change and share it for any noncommercial
 purpose, as that license says. Commercial use needs watchthelight's permission. Versions

@@ -87,3 +87,14 @@ export function introSeen(): boolean {
 export function storeIntroSeen(): void {
   localStorage.setItem(INTRO_SEEN, INTRO_VERSION);
 }
+
+const UPDATE_CHECKS = "orca.updateChecks";
+
+/** Whether Orca looks for a new version by itself, at start and once a day. On until switched off. */
+export function updateChecks(): boolean {
+  return localStorage.getItem(UPDATE_CHECKS) !== "0";
+}
+
+export function storeUpdateChecks(on: boolean): void {
+  localStorage.setItem(UPDATE_CHECKS, on ? "1" : "0");
+}

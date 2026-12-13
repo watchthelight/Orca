@@ -3,7 +3,7 @@
      a Pod that is the start, the settings and the two short steps before a Pod. In one, the
      Pod is the screen, and the cover of what plays is the light behind it. -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Frame from "./chrome/Frame.svelte";
   import * as frame from "./chrome/window";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
@@ -27,6 +27,7 @@
   } from "./lib/profile";
   import { Session } from "./lib/session.svelte";
   import * as shell from "./lib/shell";
+  import { updateChecks } from "./lib/profile";
   import { Surroundings } from "./lib/surroundings.svelte";
   import Backdrop from "./pod/Backdrop.svelte";
   import Faces from "./pod/Faces.svelte";
@@ -343,6 +344,32 @@
     else void leave("home");
   }
 
+  /** A newer version the automatic check found (Settings, "Look for updates by itself"). */
+  let available = $state<shell.UpdateState | null>(null);
+  const DAY_MS = 24 * 3600 * 1000;
+
+  async function lookForUpdate(): Promise<void> {
+    // The development pages never ask: tests start many copies.
+    if (import.meta.env.DEV || !updateChecks()) return;
+    try {
+      const found = await shell.updateCheck();
+      available = found.latest !== null ? found : null;
+    } catch {
+      // No answer now; the next look is in a day, and the button in Settings still works.
+    }
+  }
+
+  $effect(() => {
+    void untrack(lookForUpdate);
+    const daily = setInterval(() => void lookForUpdate(), DAY_MS);
+    return () => clearInterval(daily);
+  });
+
+  function openUpdate(): void {
+    if (view !== null) podSettings = true;
+    else screen = "settings";
+  }
+
   onMount(() => {
     // The window is shown once this screen has its first facts, so it does not open half
     // filled. A shell that is slow to answer holds it back for a moment at most. The wait is
@@ -403,6 +430,17 @@
 {/snippet}
 
 {#snippet actions()}
+  {#if available !== null && available.latest !== null && !podSettings && screen !== "settings"}
+    <button
+      class="button button--quiet corner app__update"
+      type="button"
+      aria-label={settingsWords.updateAvailable(available.latest)}
+      title={settingsWords.updateAvailable(available.latest)}
+      onclick={openUpdate}
+    >
+      <Icon name="update" />
+    </button>
+  {/if}
   {#if view !== null}
     {#if !podSettings}
       <Faces {view} bind:face />
@@ -432,7 +470,7 @@
     onopen={open}
     {desk}
     onclear={shell.clearMatches}
-    updates={{ check: shell.updateCheck, install: shell.updateInstall }}
+    updates={{ check: shell.updateCheck, install: shell.updateInstall, found: available }}
     onlicenses={shell.licenseNotices}
     onlogs={() => (sendingLogs = true)}
     onintro={() => {

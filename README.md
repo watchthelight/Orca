@@ -24,7 +24,7 @@ pnpm desktop tauri dev
 
 ## License
 
-PolyForm Noncommercial 1.0.0, from version 1.3.0 on. You may use, copy, change and share Orca
+PolyForm Noncommercial 1.0.0, from version 1.3.1 on. You may use, copy, change and share Orca
 for any noncommercial purpose: personal use, study, hobby projects, and use by charities,
 schools and public bodies. Selling it, or using it in a commercial product or service, needs
 watchthelight's permission. See [LICENSE](LICENSE).

@@ -3,9 +3,10 @@
 
 ## Orca's own license
 
-PolyForm Noncommercial License 1.0.0, from version 1.3.0 on. The owner chose it on 2026-12-13
+PolyForm Noncommercial License 1.0.0, from version 1.3.1 on. The owner chose it on 2026-12-13
 ("License decision: use PolyForm Noncommercial 1.0.0 starting with 1.3.0"), in place of the MIT
-license he chose on 2026-12-12. The text is in the LICENSE file at the top of the repository,
+license he chose on 2026-12-12. Version 1.3.0 was then left unpublished at its tag, built before
+the change, and the change ships with 1.3.1. The text is in the LICENSE file at the top of the repository,
 with the required notice "Copyright 2026 watchthelight". It covers the code and the documents
 written for Orca. The manifests carry it too (`license = "PolyForm-Noncommercial-1.0.0"` in the
 workspace and in the two package files).

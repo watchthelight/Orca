@@ -9,6 +9,12 @@ export const settings = {
   versionOf: (version: string, debug: boolean): string =>
     debug ? `${version}, debug build` : version,
   checkUpdates: "Check for updates",
+  autoChecks: "Look for updates by itself",
+  autoChecksLine:
+    "When Orca starts and once a day, it asks its release page on GitHub whether there is a " +
+    "newer version, and shows a button in the title bar when there is. Nothing is installed " +
+    "until you press it.",
+  updateAvailable: (version: string): string => `Version ${version} is available`,
   checkingUpdates: "Checking for updates",
   upToDate: "This is the newest version.",
   updateFound: (version: string): string => `Version ${version} is available.`,
