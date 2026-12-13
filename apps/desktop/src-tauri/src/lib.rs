@@ -614,8 +614,42 @@ fn own_page(url: &tauri::Url, from_page_server: bool) -> bool {
 fn own_pages() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("own-pages")
         .on_navigation(|_, url| own_page(url, cfg!(dev)))
+        .js_init_script_on_all_frames(NO_PEER_CONNECTIONS)
         .build()
 }
+
+/// Takes WebRTC's peer connection away from every document before a script of the document
+/// runs, in the window's page and in every frame inside it.
+///
+/// A peer connection sends packets to a bare address. The pages' policy does not cover that
+/// (`connect-src` is about requests), and the rule under which no name resolves does not
+/// either, because no name is looked up. Orca's pages make no peer connection. This is for
+/// script that got into a page some other way: it could have sent out what the page can read.
+///
+/// Measured with `scripts/probes/webrtc-leave.mjs` on WebView2 159 (docs/evidence/network):
+/// before, packets arrived from the page and from frames it made. Three other ways were tried
+/// first and changed nothing there: `webrtc 'block'` in the policy, and the browser arguments
+/// `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` and
+/// `--disable-blink-features=PeerConnection`.
+///
+/// The browser still has WebRTC. What is gone is the only door to it that a page has, and the
+/// probe is how to see that it stays shut on a later runtime.
+const NO_PEER_CONNECTIONS: &str = r#"(() => {
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) {
+    try {
+      Object.defineProperty(globalThis, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+        enumerable: false,
+      });
+    } catch (_) {
+      try {
+        delete globalThis[name];
+      } catch (_) {}
+    }
+  }
+})();"#;
 
 /// One more argument, kept apart because it differs between builds: the browser may look up
 /// no name. Every address a page could ask for then leads nowhere, and the browser's own

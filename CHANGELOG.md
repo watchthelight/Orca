@@ -24,6 +24,11 @@ Protocol-breaking changes are called out under their own heading.
 - A new Pod has its code about three seconds sooner. The first code is drawn while the Pod
   finds its relay, and no longer after it.
 
+### Security
+
+- Script in a page can no longer send packets out through WebRTC. Orca's pages never did. The
+  shell now takes the peer connection away in every frame (`scripts/probes/webrtc-leave.mjs`).
+
 ### Fixed
 
 - A track lookup that could not be asked, because no catalog was reachable at that moment, is

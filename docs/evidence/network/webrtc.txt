@@ -1,0 +1,16 @@
+<wtl> project: orca | file: docs/evidence/network/webrtc.txt | author: watchthelight </wtl>
+taken: 2026-12-13T02:34:28Z
+program: target/debug/orca.exe
+build: development build, the shell takes the peer connection away in every frame
+page address: http://localhost:1420
+browser profile: a new one for this run
+the far ends stood on the loopback address of this computer
+the main window's page was asked to send through a peer connection
+  the page has no RTCPeerConnection (it reads undefined, and the older name undefined)
+  to a STUN server over UDP, with a peer connection out of a frame it made
+    an empty frame: it has no RTCPeerConnection (it reads undefined)
+    a frame with a document of its own: it has no RTCPeerConnection (it reads undefined)
+arrived at the STUN port: 0 packet(s), 0 bytes
+arrived at the peer's port: 0 packet(s), 0 bytes
+arrived at the TURN port: 0 connection(s), 0 bytes
+arrived at the frames' port: 0 packet(s), 0 bytes

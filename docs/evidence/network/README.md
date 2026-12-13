@@ -151,6 +151,30 @@ browser's network stack instead.
 | `ipc-at-close-listener.txt` | The same, with the probe's TLS server | The server saw 0 connections |
 | `home-embedded.json` and its part of `net-logs.txt` | The same | No attempt at the start either |
 
+## A page asked to send through WebRTC
+
+`webrtc-leave.mjs` listens on four ports of the loopback address and has the main window's page
+try to reach them through a peer connection: a STUN question over UDP, a check of a path to a
+peer it was told of, a TURN server over TCP, and the STUN question again with a peer connection
+taken out of a frame the script made. Both runs: development build, the pages served by
+`scripts/e2e/serve-bundle.mjs` under the release policy, a new browser profile, WebView2 159.
+
+| Record | Build | What arrived |
+| --- | --- | --- |
+| `webrtc-before.txt` | before any change | 5 packets at the STUN port, 62 at the peer's port, 10 at the frames' port, no TCP connection |
+| `webrtc.txt` | the shell takes `RTCPeerConnection` away in every frame | nothing at any port. The page and both frames read the name as undefined. |
+
+Three other ways were tried before that one, each with the same probe, and each left the
+packets as they were: `webrtc 'block'` in the pages' policy (the page server sent it, checked
+with `curl -I`), and the browser arguments
+`--force-webrtc-ip-handling-policy=disable_non_proxied_udp` (it was on the browser process's
+command line, read with `Get-CimInstance Win32_Process`) and
+`--disable-blink-features=PeerConnection`. Those three runs were not kept as records.
+
+Not shown: the TURN way never connected, before or after, so the probe says nothing about TCP.
+The far ends stood on this computer. No run used the embedded or the release build, whose
+pages have another address.
+
 ## A window asked to leave its page
 
 `leave-page.mjs` has the main window's page try four ways: set its own address, open a new
