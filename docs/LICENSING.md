@@ -3,9 +3,24 @@
 
 ## Orca's own license
 
-MIT. The owner chose it on 2026-12-12, and the text is in the LICENSE file at the top of the
-repository. It covers the code and the documents written for Orca. The manifests carry it too
-(`license = "MIT"` in the workspace, `"license": "MIT"` in the two package files).
+PolyForm Noncommercial License 1.0.0, from version 1.3.0 on. The owner chose it on 2026-12-13
+("License decision: use PolyForm Noncommercial 1.0.0 starting with 1.3.0"), in place of the MIT
+license he chose on 2026-12-12. The text is in the LICENSE file at the top of the repository,
+with the required notice "Copyright 2026 watchthelight". It covers the code and the documents
+written for Orca. The manifests carry it too (`license = "PolyForm-Noncommercial-1.0.0"` in the
+workspace and in the two package files).
+
+What was published under MIT stays under MIT: versions 1.0.0 to 1.2.1 and every commit before
+the change. The change binds only what comes after. Every commit in the repository is the
+owner's own, so there is no other author whose consent the change needed.
+
+The license is source-available, not open source: anyone may use, copy, change and share Orca
+for a noncommercial purpose (the license names personal use, study, hobby projects, and
+charities, schools and public bodies), and commercial use needs the owner's permission. It
+grants no right to Orca's name or marks.
+
+The packages built into Orca keep their own licenses, and their texts ship with every copy
+(scripts/notices/build.mjs, Settings, "Show licenses").
 
 Two things in the repository are not Orca's to license:
 

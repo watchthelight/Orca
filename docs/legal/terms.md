@@ -7,9 +7,11 @@ Orca is made by watchthelight. Questions go to orca@watchthelight.org.
 
 ## Using Orca
 
-Orca is free. Its source code is published under the MIT license, which is in the program
-(Settings, "Show licenses") and at github.com/watchthelight/Orca. You may use, copy and change
-it as that license says.
+Orca is free. From version 1.3.0 on, its source code is published under the PolyForm
+Noncommercial License 1.0.0, which is in the program (Settings, "Show licenses") and at
+github.com/watchthelight/Orca. You may use, copy, change and share it for any noncommercial
+purpose, as that license says. Commercial use needs watchthelight's permission. Versions
+1.0.0 to 1.2.1 were published under the MIT license and stay under it.
 
 Orca plays music through your own Spotify or TIDAL app, with your own account. It does not
 stream, copy or share any audio. You are responsible for following the terms of the music

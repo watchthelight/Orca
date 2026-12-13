@@ -8,6 +8,13 @@ Protocol-breaking changes are called out under their own heading.
 
 ## 1.3.0 - 2026-12-13
 
+### License
+
+- From this version on, Orca is under the PolyForm Noncommercial License 1.0.0 instead of the
+  MIT license. Anyone may use, copy, change and share it for a noncommercial purpose; commercial
+  use needs watchthelight's permission. Versions 1.0.0 to 1.2.1 were published under MIT and stay
+  under it. The licenses of the packages built into Orca still ship with every copy.
+
 ### Added
 
 - Short invitation links. "Copy link" now gives `https://orca.watchthelight.org/j#<12 letters>`,

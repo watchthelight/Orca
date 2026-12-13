@@ -38,11 +38,11 @@ export const settings = {
   protocol: "Protocol",
   protocolOf: (name: string, minor: number): string => `${name}, minor version ${minor}`,
   license: "License",
-  licenseOf: "MIT",
+  licenseOf: "PolyForm Noncommercial 1.0.0",
   licenses: "Licenses",
   showLicenses: "Show licenses",
   licensesMissing:
-    "This copy of Orca came without its license file. The file is on the release page, beside the program.",
+    "This copy of Orca came without its license file. The licenses are on the release page, beside the program.",
   licensesFailed: (reason: string): string => `The license file could not be read (${reason}).`,
   accounts: "Sign-in",
   accountsLine:

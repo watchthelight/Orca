@@ -129,9 +129,9 @@ const pages = interfacePart();
 const text = [
   `Orca ${version}: licenses`,
   "",
-  "Orca is under the MIT license, and its text comes first. After it come the license texts of",
-  "the packages that are built into Orca: the packages of the interface, from npm, and then the",
-  "Rust crates.",
+  "Orca is under the PolyForm Noncommercial License 1.0.0, and its text comes first. After it",
+  "come the license texts of the packages that are built into Orca: the packages of the interface,",
+  "from npm, and then the Rust crates. Versions 1.0.0 to 1.2.1 of Orca were under the MIT license.",
   "",
   "Packages under the Mozilla Public License 2.0 are used as their authors published them. The",
   "source of each one is at the address listed with it.",

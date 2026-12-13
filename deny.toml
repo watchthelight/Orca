@@ -42,6 +42,7 @@ unknown-git = "deny"
 
 [licenses]
 confidence-threshold = 0.93
+
 # Licenses that ask for no more than their notice in what is given out. The notices of every
 # crate go into the file that a release build writes (docs/RELEASING.md).
 allow = [
@@ -65,3 +66,8 @@ exceptions = [
     # The list of certificate authorities that rustls trusts, which is Mozilla's.
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
+
+# Orca's own crates are under the PolyForm Noncommercial License 1.0.0 (LICENSE). They are never
+# published (`publish = false`), and the allow list above is for what is built into them.
+[licenses.private]
+ignore = true
