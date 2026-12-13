@@ -197,15 +197,22 @@ fn app_info(shell: State<'_, Arc<Shell>>) -> AppInfo {
 
 /// Which players are open, for the music player choice. Reading the two lists blocks for a few
 /// milliseconds, so this runs off the main thread.
-#[tauri::command(async)]
-fn player_status() -> Result<Vec<players::PlayerStatus>, String> {
-    players::status()
+#[tauri::command]
+async fn player_status() -> Result<Vec<players::PlayerStatus>, String> {
+    players::status_with_ports().await
 }
 
 /// The "Open Spotify" and "Open TIDAL" buttons.
-#[tauri::command(async)]
-fn open_player(player: players::Player) -> Result<(), String> {
-    players::open(player)
+#[tauri::command]
+async fn open_player(player: players::Player) -> Result<(), String> {
+    players::open(player).await
+}
+
+/// The "Restart Spotify" and "Restart TIDAL" buttons: close the player and start it with its
+/// debugging port, so that Orca can load exact tracks through the player's page.
+#[tauri::command]
+async fn restart_player(player: players::Player) -> Result<(), String> {
+    players::restart(player).await
 }
 
 #[tauri::command]
@@ -802,6 +809,7 @@ pub fn run(launched: Instant) -> ExitCode {
             app_info,
             player_status,
             open_player,
+            restart_player,
             pod_create,
             pod_join,
             pod_command,

@@ -17,6 +17,7 @@
     "allow-app-info",
     "allow-player-status",
     "allow-open-player",
+    "allow-restart-player",
     "allow-pod-create",
     "allow-pod-join",
     "allow-pod-command",

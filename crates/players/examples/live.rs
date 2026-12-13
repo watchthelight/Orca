@@ -4,6 +4,8 @@
 //! ```text
 //! live discover
 //! live launch <spotify|tidal>
+//! live restart <provider>               close it, start it with its debugging port
+//! live attached <provider>              does its page answer on the port
 //! live observe <provider> [seconds]
 //! live play|pause <provider>
 //! live seek <provider> <ms>
@@ -63,6 +65,26 @@ async fn windows_main() -> Result<(), Failure> {
     if command == "launch" {
         launch(provider).await?;
         println!("opened {provider:?}");
+        return Ok(());
+    }
+    if command == "restart" {
+        let started = Instant::now();
+        orca_players::restart(provider).await?;
+        for _ in 0..80 {
+            if orca_players::attach::reachable(provider).await {
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        println!(
+            "restarted {provider:?}; its page answers: {} after {} ms",
+            orca_players::attach::reachable(provider).await,
+            started.elapsed().as_millis()
+        );
+        return Ok(());
+    }
+    if command == "attached" {
+        println!("{provider:?} page answers: {}", orca_players::attach::reachable(provider).await);
         return Ok(());
     }
     let player = WinMediaPlayer::start(provider).await?;
@@ -156,6 +178,11 @@ async fn windows_main() -> Result<(), Failure> {
                     foreground_window()
                 );
                 println!("  observation {:?}", player.observe());
+                println!(
+                    "  loads through the page so far {}; last page miss {:?}",
+                    player.stats().page_loads,
+                    player.page_miss()
+                );
                 sleep(Duration::from_millis(800)).await;
             }
         }

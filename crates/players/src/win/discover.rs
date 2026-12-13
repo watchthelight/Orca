@@ -1,6 +1,10 @@
 // <wtl> project: orca | file: crates/players/src/win/discover.rs | author: watchthelight </wtl>
 //! Which players are installed, running and reachable, and how to start one.
 
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
 use orca_protocol::ProviderKind;
 use thiserror::Error;
 use windows::Foundation::Uri;
@@ -12,7 +16,8 @@ use windows::System::Diagnostics::ProcessDiagnosticInfo;
 use windows::System::{LaunchQuerySupportStatus, LaunchQuerySupportType, Launcher};
 use windows::core::HSTRING;
 
-use super::{link_scheme, owns_session, program};
+use super::{link_scheme, owns_session, program, raw};
+use crate::attach;
 
 /// How far a player is within reach, from the furthest away to the closest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,8 +158,50 @@ pub(super) async fn open_link(link: &str) -> Result<(), LaunchError> {
     if launched { Ok(()) } else { Err(LaunchError::Refused) }
 }
 
-/// Opens the player through its link scheme, without loading a track.
+/// Starts the player without loading a track. Where its program is found, it is started with
+/// its debugging port on the loopback address, so that Orca can ask its page for an exact track
+/// (`crate::attach`). Otherwise it is opened through its link scheme, as a browser link would.
+/// A player that runs already is brought up as it is: it keeps running with or without the port.
 pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
     let scheme = link_scheme(provider).ok_or(LaunchError::Unsupported(provider))?;
+    if !is_running(provider)
+        && let Some(path) = attach::program_path(provider)
+        && let Some(argument) = attach::argument(provider)
+        && raw::start_program(&path, &argument).is_ok()
+    {
+        return Ok(());
+    }
     open_link(scheme).await
+}
+
+fn is_running(provider: ProviderKind) -> bool {
+    let wanted = program(provider).unwrap_or_default();
+    running_programs().is_ok_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(wanted)))
+}
+
+/// Closes the player and starts it again with its debugging port. This ends what the player is
+/// playing, so it is only done when the listener asks for it.
+pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
+    let name = program(provider).ok_or(LaunchError::Unsupported(provider))?;
+    if attach::program_path(provider).is_none() {
+        return Err(LaunchError::Failed("the player's program was not found".into()));
+    }
+    // CREATE_NO_WINDOW: no console window flashes up.
+    let ended = Command::new("taskkill")
+        .args(["/IM", name, "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status();
+    if let Err(error) = ended {
+        return Err(LaunchError::Failed(format!("the player could not be closed: {error}")));
+    }
+    for _ in 0..40 {
+        if !is_running(provider) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    launch(provider).await
 }

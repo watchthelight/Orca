@@ -15,6 +15,12 @@ export const players = {
   names,
   presence,
   open: (name: string): string => `Open ${name}`,
+  restart: (name: string): string => `Restart ${name}`,
+  /** Under the restart button. The player was started outside Orca. */
+  restartWhy: (name: string): string =>
+    `${name} was not started by Orca, so tracks load through a link. Restart ${name} to load them directly. This stops what it is playing.`,
+  notRestarted: (name: string, reason: string): string =>
+    `${name} could not be restarted (${reason}).`,
   /** Tooltip for "No media session". */
   noSession: (name: string): string =>
     `${name} is running, but Windows lists no media session for it.`,

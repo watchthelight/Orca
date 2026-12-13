@@ -11,7 +11,7 @@ mod player;
 mod raw;
 mod watch;
 
-pub use discover::{LaunchError, Presence, PresenceState, discover, launch};
+pub use discover::{LaunchError, Presence, PresenceState, discover, launch, restart};
 pub use held::undo_leftover_mutes;
 pub use player::{AudioState, StartError, WinConfig, WinMediaPlayer, WinStats};
 

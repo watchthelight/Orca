@@ -5,15 +5,16 @@
 //!   on that list can be observed and driven (docs/research/provider-capabilities.md).
 //! - The list of running programs says whether a player is open at all.
 //!
-//! Nothing is read from the players themselves, and nothing here makes a player do anything
-//! except [`open`], which asks Windows to open the link scheme the player registered.
+//! A third reading asks the player's debugging port, on the loopback address, whether the
+//! player's own page is there. Orca can load an exact track only through that page
+//! (docs/decisions/0007-attach-to-the-players.md).
+//!
+//! Nothing here makes a player do anything except [`open`] and [`restart`].
 
+use orca_protocol::ProviderKind;
 use serde::{Deserialize, Serialize};
-use windows::Foundation::Uri;
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as MediaSessions;
 use windows::System::Diagnostics::ProcessDiagnosticInfo;
-use windows::System::Launcher;
-use windows::core::HSTRING;
 
 /// A music player Orca can work with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,12 +46,11 @@ impl Player {
         }
     }
 
-    /// The link scheme the player registered with Windows. Opening it brings the player up
-    /// without loading a track.
-    const fn link(self) -> &'static str {
+    /// The same player, as the protocol names it.
+    pub(crate) const fn kind(self) -> ProviderKind {
         match self {
-            Self::Spotify => "spotify:",
-            Self::Tidal => "tidal://",
+            Self::Spotify => ProviderKind::Spotify,
+            Self::Tidal => ProviderKind::Tidal,
         }
     }
 }
@@ -71,6 +71,8 @@ pub enum Presence {
 pub struct PlayerStatus {
     pub player: Player,
     pub presence: Presence,
+    /// The player runs with its debugging port, so Orca can ask its page for an exact track.
+    pub direct: bool,
 }
 
 /// Where a player stands, given the two lists.
@@ -111,15 +113,34 @@ pub fn status() -> Result<Vec<PlayerStatus>, String> {
     let programs = running_programs().map_err(|error| format!("running programs: {error}"))?;
     Ok(Player::ALL
         .into_iter()
-        .map(|player| PlayerStatus { player, presence: presence(player, &programs, &sessions) })
+        .map(|player| PlayerStatus {
+            player,
+            presence: presence(player, &programs, &sessions),
+            direct: false,
+        })
         .collect())
 }
 
-/// Ask Windows to open the player through its link scheme.
-pub fn open(player: Player) -> Result<(), String> {
-    let launched = Uri::CreateUri(&HSTRING::from(player.link()))
-        .and_then(|link| Launcher::LaunchUriAsync(&link))
-        .and_then(|launch| launch.join())
-        .map_err(|error| error.to_string())?;
-    if launched { Ok(()) } else { Err("Windows did not open the link".into()) }
+/// The same, with the reading of each running player's debugging port.
+pub async fn status_with_ports() -> Result<Vec<PlayerStatus>, String> {
+    let mut statuses = tokio::task::spawn_blocking(status)
+        .await
+        .map_err(|error| format!("the reading stopped: {error}"))??;
+    for status in &mut statuses {
+        if status.presence != Presence::NotRunning {
+            status.direct = orca_players::attach::reachable(status.player.kind()).await;
+        }
+    }
+    Ok(statuses)
+}
+
+/// Start the player. Where its program is found it is started with its debugging port on the
+/// loopback address (`orca_players::attach`), otherwise through its link scheme.
+pub async fn open(player: Player) -> Result<(), String> {
+    orca_players::launch(player.kind()).await.map_err(|error| error.to_string())
+}
+
+/// Close the player and start it again with its debugging port. This stops what it plays.
+pub async fn restart(player: Player) -> Result<(), String> {
+    orca_players::restart(player.kind()).await.map_err(|error| error.to_string())
 }

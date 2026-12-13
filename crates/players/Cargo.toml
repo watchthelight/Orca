@@ -12,16 +12,18 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 orca-protocol.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+# The net and io parts are for the players' debugging ports on the loopback address.
+tokio = { workspace = true, features = ["net", "io-util"] }
 
 [dev-dependencies]
 # Paused time for the simulated player's tests.
 tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(windows)'.dependencies]
-# The Win32 features are for the Core Audio session API and the foreground window calls, which
-# live in src/win/raw.rs. The rest is Windows Runtime and safe.
+# The Win32 features are for the Core Audio session API, the foreground window calls and the
+# start of a player's program, which live in src/win/raw.rs. The rest is Windows Runtime and safe.
 windows = { workspace = true, features = [
     "Foundation",
     "Foundation_Collections",
@@ -31,6 +33,7 @@ windows = { workspace = true, features = [
     "System_Diagnostics",
     "Win32_Foundation",
     "Win32_Media_Audio",
+    "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",

@@ -15,6 +15,7 @@
     notice,
     onselect,
     onopen,
+    onrestart,
     onsettings,
     oncreate,
     onjoin,
@@ -27,6 +28,7 @@
     notice: string | null;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
+    onrestart?: ((player: Player) => void) | undefined;
     onsettings: () => void;
     oncreate: () => void;
     onjoin: () => void;
@@ -39,7 +41,7 @@
 
 <div class="home">
   <div class="home__stack">
-    <PlayerSelect {statuses} {selected} {notice} {onselect} {onopen} />
+    <PlayerSelect {statuses} {selected} {notice} {onselect} {onopen} {onrestart} />
     <div class="home__actions">
       <button
         class="button button--solid corner home__action"

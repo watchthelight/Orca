@@ -35,6 +35,10 @@ pub(super) struct Wake {
     pub playback: AtomicU64,
     pub timeline: AtomicU64,
     pub passes: AtomicU64,
+    /// Loads that went through the player's own page.
+    pub page_loads: AtomicU64,
+    /// Why the page last could not load a track, when it was open and still could not.
+    pub page_miss: Mutex<Option<String>>,
 }
 
 /// What the player object and the watcher share.
