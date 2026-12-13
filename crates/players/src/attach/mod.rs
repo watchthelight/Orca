@@ -257,26 +257,52 @@ pub async fn lookup(
     Ok(rows.into_iter().take(MOST_ROWS).collect())
 }
 
-/// Which of these Spotify tracks are in the listener's Liked Songs, through the app's own
-/// library service. With `like`, first likes the single track or takes the like back. The
-/// caller has checked that each id is a Spotify track id. Returns one answer per id, as the app
-/// reads them after any change.
-pub async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<bool>, AttachError> {
+/// Asks the Spotify app about the listener's own library, through the app's own services
+/// (`spotify-library.js`, decision 0015): `liked`, `like`, `playlists`, `albums`, `tracks`,
+/// `find`, `artist`, `add` and `me`, each with its arguments as the script names them. The
+/// answer is what the script returned, unchecked: the caller checks every field.
+pub async fn spotify_library(op: &str, args: Value) -> Result<Value, AttachError> {
+    if !op.bytes().all(|b| b.is_ascii_lowercase()) || op.len() > 12 {
+        return Err(AttachError::Protocol("the request".into()));
+    }
     let target = target(ProviderKind::Spotify).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
-    let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
-    let uris = serde_json::to_string(&uris).map_err(|_| AttachError::Protocol("the ids".into()))?;
-    let (op, on) = match like {
-        Some(on) => ("like", on),
-        None => ("liked", false),
-    };
-    let expression = format!("({})(\"{op}\", {uris}, {on})", script_body(SPOTIFY_LIBRARY));
+    let args =
+        serde_json::to_string(&args).map_err(|_| AttachError::Protocol("the request".into()))?;
+    let known = SPOTIFY_CODES.lock().ok().and_then(|codes| codes.clone()).unwrap_or(Value::Null);
+    let expression = format!("({})(\"{op}\", {args}, {known})", script_body(SPOTIFY_LIBRARY));
     let answer = page.evaluate(&expression, LIBRARY_PATIENCE).await?;
     if answer.get("ok").and_then(Value::as_bool) != Some(true) {
         let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
         return Err(AttachError::Refused(why.chars().take(200).collect()));
     }
+    if let Some(codes) = answer.get("known").filter(|codes| codes_are_plain(codes))
+        && let Ok(mut kept) = SPOTIFY_CODES.lock()
+    {
+        // The library asks other questions than the catalog: both sets are kept.
+        let mut merged = kept.clone().unwrap_or_else(|| Value::Object(Default::default()));
+        if let (Some(into), Some(from)) = (merged.as_object_mut(), codes.as_object()) {
+            for (name, code) in from {
+                into.insert(name.clone(), code.clone());
+            }
+        }
+        if codes_are_plain(&merged) {
+            *kept = Some(merged);
+        }
+    }
+    Ok(answer)
+}
+
+/// Which of these Spotify tracks are in the listener's Liked Songs. With `like`, first likes
+/// the single track or takes the like back. The caller has checked that each id is a Spotify
+/// track id. Returns one answer per id, as the app reads them after any change.
+pub async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<bool>, AttachError> {
+    let (op, args) = match like {
+        Some(on) => ("like", serde_json::json!({ "ids": ids, "on": on })),
+        None => ("liked", serde_json::json!({ "ids": ids })),
+    };
+    let answer = spotify_library(op, args).await?;
     let liked: Vec<bool> = answer
         .get("liked")
         .and_then(Value::as_array)
@@ -287,7 +313,6 @@ pub async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<boo
     }
     Ok(liked)
 }
-
 /// The script that reads and changes Spotify's Liked Songs.
 const SPOTIFY_LIBRARY: &str = include_str!("spotify-library.js");
 
@@ -295,7 +320,7 @@ const SPOTIFY_LIBRARY: &str = include_str!("spotify-library.js");
 /// names, each with 64 hexadecimal digits.
 fn codes_are_plain(codes: &Value) -> bool {
     codes.as_object().is_some_and(|map| {
-        map.len() <= 8
+        map.len() <= 16
             && map.iter().all(|(name, code)| {
                 name.len() <= 40
                     && name.bytes().all(|b| b.is_ascii_alphanumeric())

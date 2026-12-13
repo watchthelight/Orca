@@ -14,9 +14,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use orca_catalog::{
-    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, Library, PictureError,
-    SpotifyCatalog, TidalCatalog, TokenSource, TokenStore, WindowsCredentialStore, fetch_picture,
-    spotify_picture_url, tidal_picture_url,
+    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, Library, PictureError, TidalCatalog,
+    TokenSource, TokenStore, WindowsCredentialStore, fetch_picture, tidal_picture_url,
 };
 use orca_protocol::ProviderKind;
 use serde::Serialize;
@@ -31,6 +30,9 @@ use crate::players::Player;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Account {
     pub player: Player,
+    /// Reached through the player app, with no sign-in (Spotify, decision 0015). Then
+    /// `signed_in` says whether the app runs with the port Orca opens.
+    pub through_player: bool,
     /// Whether this build can sign in to the service at all.
     pub available: bool,
     pub signed_in: bool,
@@ -54,10 +56,11 @@ pub enum SignInFailure {
     },
 }
 
-/// The sign-in of each service, shared by the settings commands and the start of a Pod.
+/// The sign-in of each service, shared by the settings commands and the start of a Pod. Only
+/// TIDAL has one: Spotify is reached through the Spotify app (decision 0015), so its Web API,
+/// which in development mode answers only the accounts on the dashboard's list, is not used.
 #[derive(Debug, Default)]
 pub struct Accounts {
-    spotify: Option<AuthCodeSource>,
     tidal: Option<AuthCodeSource>,
     /// The sign-in that waits for its browser, and what ends the wait early.
     waiting: Mutex<Option<(Player, Arc<Notify>)>>,
@@ -81,10 +84,11 @@ impl Accounts {
                 }
             }
         };
+        // A Spotify sign-in kept by an earlier version is of no use any more, and is deleted.
+        if let Err(error) = WindowsCredentialStore::new(ProviderKind::Spotify).clear() {
+            log::debug!(target: "orca::shell", "the old Spotify sign-in was not deleted: {error}");
+        }
         Self {
-            spotify: client_id("ORCA_SPOTIFY_CLIENT_ID", option_env!("ORCA_SPOTIFY_CLIENT_ID"))
-                .map(AuthConfig::spotify)
-                .and_then(source),
             tidal: client_id("ORCA_TIDAL_CLIENT_ID", option_env!("ORCA_TIDAL_CLIENT_ID"))
                 .map(AuthConfig::tidal)
                 .and_then(source),
@@ -94,7 +98,7 @@ impl Accounts {
 
     fn source(&self, player: Player) -> Option<&AuthCodeSource> {
         match player {
-            Player::Spotify => self.spotify.as_ref(),
+            Player::Spotify => None,
             Player::Tidal => self.tidal.as_ref(),
         }
     }
@@ -109,9 +113,11 @@ impl Accounts {
             .into_iter()
             .map(|player| {
                 let source = self.source(player);
+                let through_player = player == Player::Spotify;
                 Account {
                     player,
-                    available: source.is_some(),
+                    through_player,
+                    available: source.is_some() || through_player,
                     signed_in: source.is_some_and(AuthCodeSource::is_signed_in),
                     waiting: waiting == Some(player),
                 }
@@ -166,11 +172,22 @@ impl Accounts {
     /// The profile picture of the listener's account at one service, as the service has it. The
     /// bytes are the original file, on one of the service's own image hosts.
     pub async fn picture(&self, player: Player) -> Result<Vec<u8>, PictureError> {
+        if player == Player::Spotify {
+            // The picture the Spotify app shows for its listener (decision 0015).
+            if !orca_players::attach::reachable(ProviderKind::Spotify).await {
+                return Err(PictureError::PlayerClosed);
+            }
+            let profile = crate::library::spotify_profile()
+                .await
+                .map_err(|error| PictureError::Network(error.to_string()))?;
+            let address = profile.picture.ok_or(PictureError::NoPicture)?;
+            return fetch_picture(&address).await;
+        }
         let source = self.source(player).filter(|s| s.is_signed_in());
         let tokens: Arc<dyn TokenSource> =
             Arc::new(source.ok_or(PictureError::NotSignedIn)?.clone());
         let address = match player {
-            Player::Spotify => spotify_picture_url(tokens).await?,
+            Player::Spotify => return Err(PictureError::PlayerClosed),
             Player::Tidal => tidal_picture_url(tokens).await?,
         };
         fetch_picture(&address).await
@@ -185,7 +202,7 @@ impl Accounts {
     pub(crate) fn library_of(&self, player: Player) -> Option<Arc<dyn Library>> {
         let tokens: Arc<dyn TokenSource> = Arc::new(self.signed_in_source(player)?.clone());
         let library: Arc<dyn Library> = match player {
-            Player::Spotify => Arc::new(SpotifyCatalog::new(tokens).ok()?),
+            Player::Spotify => return None,
             Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
         };
         Some(library)
@@ -194,7 +211,6 @@ impl Accounts {
     /// The catalog of `provider` on the listener's own sign-in, when there is one.
     pub fn catalog(&self, provider: ProviderKind) -> Option<Arc<dyn Catalog>> {
         let (player, source) = match provider {
-            ProviderKind::Spotify => (Player::Spotify, self.spotify.as_ref()?),
             ProviderKind::Tidal => (Player::Tidal, self.tidal.as_ref()?),
             _ => return None,
         };
@@ -203,7 +219,7 @@ impl Accounts {
         }
         let tokens: Arc<dyn TokenSource> = Arc::new(source.clone());
         let catalog: Arc<dyn Catalog> = match player {
-            Player::Spotify => Arc::new(SpotifyCatalog::new(tokens).ok()?),
+            Player::Spotify => return None,
             Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
         };
         Some(catalog)
@@ -245,11 +261,14 @@ mod tests {
         let accounts = Accounts::open(true);
         let list = accounts.list();
         assert_eq!(list.len(), 2);
-        assert!(list.iter().all(|account| !account.available && !account.signed_in));
+        // Spotify goes through its app and has no sign-in; TIDAL's is off in a quiet start.
+        let tidal = list.iter().find(|a| a.player == Player::Tidal).expect("tidal");
+        assert!(!tidal.available && !tidal.signed_in && !tidal.through_player);
+        let spotify = list.iter().find(|a| a.player == Player::Spotify).expect("spotify");
+        assert!(spotify.through_player && !spotify.signed_in);
         assert_eq!(accounts.sign_in(Player::Spotify).await, Err(SignInFailure::Unavailable));
         assert!(accounts.catalog(ProviderKind::Tidal).is_none());
         assert_eq!(accounts.sign_out(Player::Tidal).await, Ok(()));
-        assert_eq!(accounts.picture(Player::Spotify).await, Err(PictureError::NotSignedIn));
         assert_eq!(accounts.picture(Player::Tidal).await, Err(PictureError::NotSignedIn));
     }
 

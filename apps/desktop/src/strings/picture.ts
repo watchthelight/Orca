@@ -17,6 +17,7 @@ export const picture = {
     if (why === "sign_in_again")
       return `Sign in to ${service} again in Settings, so Orca may read your profile picture.`;
     if (why === "not_signed_in") return `Sign in to ${service} first.`;
+    if (why === "player_closed") return `Open ${service} from Orca first: Orca reads the picture from the app.`;
     return `The ${service} picture could not be fetched: ${why}.`;
   },
 };

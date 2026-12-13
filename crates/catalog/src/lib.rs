@@ -27,6 +27,7 @@ mod link;
 mod loopback;
 pub mod matching;
 mod page;
+mod page_library;
 mod picture;
 mod pkce;
 mod resolver;
@@ -53,6 +54,7 @@ pub use http::ALLOWED_HOSTS;
 pub use library::{ArtistPage, ArtistRef, Found, Library, Page, Shelf, ShelfKind};
 pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
 pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
+pub use page_library::{AskLibrary, LibraryAnswer, PageLibrary, PageProfile};
 pub use picture::{
     MAX_PICTURE_BYTES, PictureError, fetch_picture, spotify_picture_url, tidal_picture_url,
 };

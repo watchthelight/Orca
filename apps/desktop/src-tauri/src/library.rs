@@ -7,7 +7,9 @@
 
 use std::sync::Arc;
 
-use orca_catalog::{CatalogError, CatalogTrack, Library, Shelf, ShelfKind, TokenSource};
+use orca_catalog::{
+    AskLibrary, CatalogError, CatalogTrack, Library, PageLibrary, Shelf, ShelfKind, TokenSource,
+};
 use serde::Serialize;
 
 use crate::accounts::Accounts;
@@ -91,23 +93,28 @@ fn hits(tracks: Vec<CatalogTrack>) -> Vec<Hit> {
     tracks.into_iter().map(|entry| Hit { track: entry.track, artwork: entry.artwork }).collect()
 }
 
-/// Spotify's Liked Songs through the app's own library service, with `like` changing one
-/// track first (decision 0015).
-async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<bool>, LibraryFailure> {
-    if ids.iter().any(|id| !orca_catalog::is_spotify_id(id)) {
-        return Err(LibraryFailure::Missing);
-    }
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    orca_players::attach::spotify_liked(ids, like).await.map_err(|error| match error {
-        orca_players::attach::AttachError::Closed | orca_players::attach::AttachError::Wrong(_) => {
-            LibraryFailure::PlayerClosed
-        }
-        other => LibraryFailure::Failed { detail: other.to_string() },
+/// The Spotify listener's name and picture, as the Spotify app has them (decision 0015).
+pub async fn spotify_profile() -> Result<orca_catalog::PageProfile, CatalogError> {
+    PageLibrary::new(spotify_ask()).profile().await
+}
+
+fn spotify_ask() -> AskLibrary {
+    use orca_players::attach::{self, AttachError};
+    Arc::new(|op, args| {
+        Box::pin(async move {
+            attach::spotify_library(op, args).await.map_err(|error| match error {
+                AttachError::Closed | AttachError::Wrong(_) => CatalogError::NotReady,
+                other => CatalogError::BadResponse(other.to_string().chars().take(200).collect()),
+            })
+        })
     })
 }
 
+/// Spotify's library through the Spotify app (decision 0015). A Spotify that does not run with
+/// the port Orca opens answers "not ready".
+pub fn spotify_through_app() -> Arc<dyn Library> {
+    Arc::new(PageLibrary::new(spotify_ask()))
+}
 /// Longest search text that is sent.
 const MAX_QUERY_CHARS: usize = 200;
 /// Most tracks one call checks or adds.
@@ -138,8 +145,15 @@ impl Accounts {
         }
     }
 
-    /// The library of `player` on the listener's own sign-in.
+    /// The library of `player`: Spotify's through the Spotify app, TIDAL's on the listener's own
+    /// sign-in.
     async fn library(&self, player: Player) -> Result<Arc<dyn Library>, LibraryFailure> {
+        if player == Player::Spotify {
+            if !orca_players::attach::reachable(orca_protocol::ProviderKind::Spotify).await {
+                return Err(LibraryFailure::PlayerClosed);
+            }
+            return Ok(spotify_through_app());
+        }
         let state = self.library_state(player).await;
         if !state.signed_in {
             return Err(LibraryFailure::NotSignedIn);
@@ -199,22 +213,10 @@ impl Accounts {
         ids: Vec<String>,
     ) -> Result<Vec<bool>, LibraryFailure> {
         let ids: Vec<String> = ids.into_iter().take(MAX_IDS).collect();
-        if player == Player::Spotify {
-            return spotify_liked(&ids, None).await;
-        }
         Ok(self.library(player).await?.liked(&ids).await?)
     }
 
     pub async fn like(&self, player: Player, id: String, on: bool) -> Result<(), LibraryFailure> {
-        if player == Player::Spotify {
-            let now = spotify_liked(std::slice::from_ref(&id), Some(on)).await?;
-            // The app's own read after the change must agree, or the like did not hold.
-            return if now.first() == Some(&on) {
-                Ok(())
-            } else {
-                Err(LibraryFailure::Failed { detail: "Spotify did not keep the change".into() })
-            };
-        }
         Ok(self.library(player).await?.like(&id, on).await?)
     }
 

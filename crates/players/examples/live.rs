@@ -9,6 +9,7 @@
 //! live search <provider> <text>        ask the player's own catalog, through its page
 //! live liked spotify <id>...            which tracks are in Liked Songs, through the app
 //! live like spotify <id> <on|off>       likes a track or takes the like back, through the app
+//! live library spotify <op> [json]       any request of spotify-library.js, the answer in short
 //! live observe <provider> [seconds]
 //! live play|pause <provider>
 //! live seek <provider> <ms>
@@ -114,6 +115,15 @@ async fn windows_main() -> Result<(), Failure> {
             _ => None,
         };
         println!("{:?}", orca_players::attach::spotify_liked(&ids, like).await?);
+        return Ok(());
+    }
+    if command == "library" {
+        let op = args.get(2).ok_or("a request is needed")?;
+        let json: serde_json::Value =
+            serde_json::from_str(args.get(3).map_or("{}", String::as_str))?;
+        let answer = orca_players::attach::spotify_library(op, json).await?;
+        let text = answer.to_string();
+        println!("{} bytes: {}", text.len(), text.chars().take(700).collect::<String>());
         return Ok(());
     }
     if command == "attached" {

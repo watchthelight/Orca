@@ -251,8 +251,8 @@
       desk={{
         list: () =>
           Promise.resolve([
-            { player: "spotify", available: true, signedIn: true, waiting: false },
-            { player: "tidal", available: true, signedIn: false, waiting: false },
+            { player: "spotify", available: true, signedIn: true, waiting: false, throughPlayer: true },
+            { player: "tidal", available: true, signedIn: false, waiting: false, throughPlayer: false },
           ]),
         signIn: () => Promise.resolve(),
         cancel: () => Promise.resolve(),

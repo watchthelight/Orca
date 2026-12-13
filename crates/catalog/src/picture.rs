@@ -44,6 +44,9 @@ pub enum PictureError {
     /// The kept sign-in lacks the scope the picture needs: the listener signs in again.
     #[error("sign in again to use the picture")]
     NeedsSignInAgain,
+    /// The player app the picture is read from was not started by Orca (Spotify, decision 0015).
+    #[error("open the player from Orca")]
+    PlayerClosed,
     /// The account has no picture, or it is on a host this crate does not contact.
     #[error("no picture")]
     NoPicture,

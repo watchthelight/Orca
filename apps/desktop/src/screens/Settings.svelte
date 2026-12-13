@@ -304,6 +304,7 @@
   }
 
   function accountState(account: Account): string {
+    if (account.throughPlayer) return account.signedIn ? words.throughApp : words.openTheApp;
     if (!account.available) return words.noSignIn;
     if (account.waiting) return words.waitingForBrowser;
     return account.signedIn ? words.signedIn : words.notSignedIn;
@@ -443,7 +444,13 @@
               <ProviderMark player={account.player} size={22} />
               <span class="settings__service">{service}</span>
               <span class="settings__state">{accountState(account)}</span>
-              {#if !account.available}
+              {#if account.throughPlayer}
+                {#if !account.signedIn}
+                  <button class="button button--line corner" type="button" onclick={() => onopen(account.player)}>
+                    {words.openApp(service)}
+                  </button>
+                {/if}
+              {:else if !account.available}
                 <button
                   class="button button--line corner"
                   type="button"
@@ -483,11 +490,11 @@
       {/if}
       {#if accountNotice !== null}
         <p class="settings__notice" role="status">{accountNotice}</p>
-      {:else if accounts?.some((account) => !account.available)}
+      {:else if accounts?.some((account) => !account.available && !account.throughPlayer)}
         <p class="settings__notice">
           {words.noSignInWhy(
             accounts
-              .filter((account) => !account.available)
+              .filter((account) => !account.available && !account.throughPlayer)
               .map((account) => playerWords.names[account.player])
               .join(" and "),
           )}

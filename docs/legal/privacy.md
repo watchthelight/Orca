@@ -38,8 +38,10 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 If you use friends, Orca also makes an Orca id for you: a key pair whose private half stays in
 the Windows Credential Manager and never leaves your computer. Its public half is your Orca id.
 
-When you sign in to Spotify or TIDAL, Orca keeps the sign-in (a refresh token, never your
-password) in the Windows Credential Manager. Signing out deletes it.
+When you sign in to TIDAL, Orca keeps the sign-in (a refresh token, never your password) in the
+Windows Credential Manager. Signing out deletes it. Spotify needs no sign-in in Orca: Orca asks
+the Spotify app on your computer, the one Orca started, for your library and your picture. A
+Spotify sign-in kept by an older version of Orca is deleted.
 
 Orca does not keep a history of your Pods or of what you played. It keeps time spent with other
 people only as described above, only when you use friends.
@@ -47,20 +49,21 @@ people only as described above, only when you use friends.
 ## What leaves your computer, and who gets it
 
 **The people in your Pod.** They see your name, your color or picture, your music service,
-your version of Orca, your Orca id if you use friends, the queue (titles, artists, who added each track), and whether you are
-playing, paused, and in step. When your computers connect directly, they also see your public IP address, the way any
-direct connection does.
+your version of Orca, your Orca id if you use friends, the queue (titles, artists, who added
+each track), and whether you are playing, paused, and in step. When your computers connect
+directly, they also see your public IP address, the way any direct connection does.
 
 **The relay servers.** Pods connect through public relay servers run by n0, the makers of the
 networking library Orca uses. They see the computers' IP addresses, when you are connected and
 how much is sent. They cannot read what is sent: it is encrypted between you.
 
-**Spotify and TIDAL**, when you sign in or Orca uses their catalogs: your searches, the tracks
-Orca looks up, the covers it shows, and, if you choose to use it, your profile picture. Their own
-privacy policies cover what they do with that. Orca only asks them for what it needs: no
-email and no listening history. When you sign in to Spotify, Orca also asks for your playlists
-and liked songs, so that the heart on the track that plays can add it to your liked songs. Orca
-changes your library only when you press it.
+**Spotify and TIDAL**, when Orca uses their catalogs or your library: your searches, the tracks
+Orca looks up, the covers it shows, your playlists, saved albums and liked songs when you open
+them, and, if you choose to use it, your profile picture. For Spotify, Orca asks the Spotify
+app on your computer, which asks Spotify as it does for its own search and library; for TIDAL,
+Orca asks TIDAL's web service with your sign-in. Their own privacy policies cover what they do
+with that. Orca never asks for your email or listening history, and it changes your library
+(a like, or tracks added to a playlist) only when you press for it.
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
 "Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
@@ -126,7 +129,7 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 
 ## Your choices
 
-- Sign out of Spotify or TIDAL in Settings at any time.
+- Sign out of TIDAL in Settings at any time. Spotify has no sign-in in Orca.
 - Remove your picture in Settings; Orca then uses your color again.
 - Switch usage counts off, or never switch them on.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes

@@ -1,8 +1,8 @@
 <!-- <wtl> project: orca | file: docs/decisions/0015-spotify-through-its-own-app.md | author: watchthelight </wtl> -->
 # 0015: Spotify through its own app, without the Web API
 
-Status: accepted on 2026-12-13, being carried out. On the owner's word of that day, choosing
-"Like through Spotify's page" for the heart, and then:
+Status: accepted on 2026-12-13 and carried out the same day. On the owner's word of that day,
+choosing "Like through Spotify's page" for the heart, and then:
 
 > "You should rework Orca to attach to spotify and thus not require anybody's emails to be added
 > to our web dashboard."
@@ -19,32 +19,52 @@ controls (0011). Asking the same app for the listener's library needs no dashboa
 ## What Orca does through the app
 
 The script `crates/players/src/attach/spotify-library.js` runs in the app's page and calls the
-app's own library service, `LibraryAPI`, the one the app's heart button calls:
+services the app's own pages and buttons use:
 
-- `contains(...uris)` reads whether tracks are in Liked Songs;
-- `add({ uris })` and `remove({ uris })` like one track or take the like back, only on the
-  listener's press in Orca, and the change is read back before Orca says it worked.
+| Orca asks for | The app's service |
+|---|---|
+| whether tracks are liked; a like, or taking it back | `LibraryAPI.contains`, `add`, `remove` (the app's heart) |
+| the listener's playlists, folders opened | `RootlistAPI.getContents` (the sidebar) |
+| saved albums | `LibraryAPI.getContents` with the Albums filter (`"0"`) |
+| Liked Songs | `LibraryAPI.getTracks` |
+| a playlist's tracks | `PlaylistAPI.getContents` |
+| an album's tracks | the app's `getAlbum` question |
+| search for tracks, albums, artists | the app's `searchDesktop` question |
+| an artist's page | the app's `queryArtistOverview` question |
+| adding tracks to a playlist | `PlaylistAPI.add`, at the end (the app's Add to playlist) |
+| the listener's name and picture | `UserAPI.getUser` |
 
-The rest of the library (playlists, saved albums, the tracks of each, artist pages, adding to a
-playlist) and the profile picture are to go the same way, each through the service the app's
-own page uses for it, and this record is extended as each one is measured. Until a part is
-moved, it stays on the Web API for a listener who signed in.
+The questions are named by codes read from the app's own script files, as the catalog script
+does (decision 0009). The shell wraps the script in `PageLibrary` (`crates/catalog`), which checks
+every row as it checks a Web API answer: ids of 22 letters and digits, text cleaned, covers only
+from `i.scdn.co`, a place in a list only an offset. The app rounds track lengths to whole seconds
+in its library answers; a track put into a Pod is looked up again by id, which gives the exact
+length.
+
+Spotify's sign-in is gone from Orca: Settings shows Spotify as "Through the Spotify app", and a
+Spotify sign-in kept by an earlier version is deleted from the Windows Credential Manager when
+Orca starts. Search and the Pod's track lookup already went through the app (decision 0009).
+
+Checked live on 2026-12-13, Spotify 1.3.13, with sign-ins off in the test copy: every request
+above answered except adding to a playlist, which changes the owner's library and waits for his
+word; the like was done through the heart and read back.
 
 ## Limits
 
 - The same as decisions 0007, 0009 and 0011: the port is on the loopback address, Orca opens it
   only when it starts the player, and a player without it is not asked. No cookie, token or
   account detail is read. The script returns only whether it worked, a reason when it did not,
-  and for each track asked about whether it is liked.
+  and what was asked for: whether tracks are liked, rows of tracks, albums, playlists and
+  artists, and the listener's display name and picture.
 - A change to the listener's library happens only on their press: a like, taking it back, or
-  (later) adding to a playlist. Nothing is changed on its own.
-- Track ids are checked before they reach the script (22 letters and digits); at most 50 a call,
-  one for a change.
+  adding tracks to one of their playlists. Nothing is changed on its own.
+- Ids are checked before they reach the script (22 letters and digits): at most 50 tracks a
+  read, one for a like, 50 for adding to a playlist.
 - The services are internals of the app, read on Spotify 1.3.13. Every step checks what it
   relies on and gives up with a reason; the heart then stays disabled and says why.
 
 ## What it changes
 
-- The heart on Spotify needs no sign-in in Orca: it needs Spotify started from Orca. Its
-  disabled text says so when the app was not.
+- Spotify needs no sign-in in Orca anywhere: the heart, the library screens and the profile
+  picture need Spotify started from Orca, and say so when it was not.
 - TIDAL is not affected: its library stays on its Web API, which has no such list of accounts.

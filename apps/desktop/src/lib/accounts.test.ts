@@ -7,7 +7,12 @@ describe("parseAccounts", () => {
   it("reads what the shell sends", () => {
     expect(
       parseAccounts([{ player: "tidal", available: true, signed_in: false, waiting: true }]),
-    ).toEqual([{ player: "tidal", available: true, signedIn: false, waiting: true }]);
+    ).toEqual([{ player: "tidal", available: true, signedIn: false, waiting: true, throughPlayer: false }]);
+    expect(
+      parseAccounts([
+        { player: "spotify", available: true, signed_in: true, waiting: false, through_player: true },
+      ]),
+    ).toEqual([{ player: "spotify", available: true, signedIn: true, waiting: false, throughPlayer: true }]);
   });
 
   it("refuses an unknown player and a missing field", () => {

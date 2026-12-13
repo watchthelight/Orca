@@ -134,7 +134,7 @@ impl Catalog for PageCatalog {
 }
 
 /// One row of the page as a checked track. `None` when the row cannot make a valid track.
-fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrack> {
+pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrack> {
     let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
     let id = text("id")?;
     let ok = match provider {

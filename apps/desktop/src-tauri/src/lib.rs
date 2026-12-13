@@ -565,10 +565,16 @@ async fn library_add(
 ) -> Result<(), library::LibraryFailure> {
     accounts.add_to_playlist(player, playlist, ids).await
 }
-/// How the sign-in to each music service stands.
+/// How the sign-in to each music service stands. Spotify has none: it counts as signed in
+/// while the Spotify app runs with the port Orca opens (decision 0015).
 #[tauri::command]
-fn accounts(accounts: State<'_, Accounts>) -> Vec<accounts::Account> {
-    accounts.list()
+async fn accounts(accounts: State<'_, Accounts>) -> Result<Vec<accounts::Account>, ()> {
+    let mut list = accounts.list();
+    let spotify = orca_players::attach::reachable(orca_protocol::ProviderKind::Spotify).await;
+    for account in list.iter_mut().filter(|account| account.through_player) {
+        account.signed_in = spotify;
+    }
+    Ok(list)
 }
 
 /// Opens a service's sign-in page in the browser and waits for it, three minutes at most.
@@ -608,6 +614,7 @@ async fn account_picture(
         PictureError::NotSignedIn => "not_signed_in".to_owned(),
         PictureError::NeedsSignInAgain => "sign_in_again".to_owned(),
         PictureError::NoPicture => "no_picture".to_owned(),
+        PictureError::PlayerClosed => "player_closed".to_owned(),
         PictureError::Network(why) => format!("network: {why}"),
     })
 }

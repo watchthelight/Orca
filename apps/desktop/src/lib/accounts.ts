@@ -5,6 +5,8 @@ import { isPlayer, type Player } from "./players";
 
 export interface Account {
   player: Player;
+  /** Reached through the player app with no sign-in (Spotify): `signedIn` then says the app is attached. */
+  throughPlayer: boolean;
   /** Whether this build can sign in to the service at all. */
   available: boolean;
   signedIn: boolean;
@@ -30,11 +32,11 @@ export function parseAccounts(value: unknown): Account[] | null {
   const list: Account[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) return null;
-    const { player, available, signed_in, waiting } = item as Record<string, unknown>;
+    const { player, available, signed_in, waiting, through_player } = item as Record<string, unknown>;
     if (!isPlayer(player)) return null;
     if (typeof available !== "boolean" || typeof signed_in !== "boolean") return null;
     if (typeof waiting !== "boolean") return null;
-    list.push({ player, available, signedIn: signed_in, waiting });
+    list.push({ player, available, signedIn: signed_in, waiting, throughPlayer: through_player === true });
   }
   return list;
 }
