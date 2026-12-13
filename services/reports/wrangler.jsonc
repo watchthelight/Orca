@@ -13,7 +13,7 @@
     {
       "binding": "USAGE",
       "database_name": "orca-usage",
-      "database_id": "PUT-THE-ID-FROM-wrangler-d1-create-HERE",
+      "database_id": "642b8b2c-c3c8-45ee-8902-084a6e49695c",
       "migrations_dir": "migrations"
     }
   ],
