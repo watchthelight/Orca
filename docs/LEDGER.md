@@ -1306,3 +1306,19 @@ both players with it found Spotify's one session muted on one device and no sess
 TIDALPlayer; the cause of the sound is still not known. CLAUDE.md now says no test makes a
 player play unless the owner asks for that run.
 
+## 2026-12-13: friends deployed, and a live TIDAL like
+
+On the owner's word ("Yes, deploy the report service changes"), migration 0003 went onto the
+`orca-usage` database and the Worker with the friends routes onto api.orca.watchthelight.org
+(version 6e54fb25). `services/reports/test/friends.mjs` and the example
+`cargo run -p orca-friends --example against_service` both passed against the live address with
+made-up people, and the five new tables were empty afterwards.
+
+The owner checked that TIDAL's dashboard allows the library scopes, and the TIDAL sign-in asks
+for them since f8085a4. Live TIDAL like, Passed live: build f8085a4 on the owner's computer; he
+signed in to TIDAL again and `library_state` went from `sign_in_again: true` to `false`.
+`library_find` found "Blind Spots" by C418 (TIDAL 488529273), `library_liked` read it as not
+liked, and one press on the heart (lab wish `like=`, so nothing played) filled it; `library_liked`
+then read it as liked, and the owner saw it in his TIDAL collection and kept it. The run showed
+the artist and the heart centered under a left-aligned title, fixed in 2e3fa50. A Spotify like
+is Not tested.
