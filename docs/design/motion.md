@@ -53,8 +53,9 @@ The values live in `apps/desktop/src/styles/tokens.css` and, for script, in
 | `SPRING_SMOOTH` | response 0.42 s, damping 1 (settles in 618 ms) | rows moving to new places, a drop settling | Apple's spring model; critically damped |
 | `SPRING_SNAPPY` | response 0.30 s, damping 1 (442 ms) | small settles | the same |
 
-The change of tone between Sunrise and Luminous keeps its own three steps (120 ms out, 420 ms
-across, 220 ms in) in `lib/tone.ts`, for the contrast reason written there.
+The change of tone between Sunrise and Luminous keeps its own steps (a backing at once, 420 ms
+across under it, 220 ms for the backing to go) in `lib/tone.ts`, for the contrast reason
+written there.
 
 Springs run on the compositor like any curve: `springEasing` samples the critically damped
 spring into a CSS `linear()` function of 41 points.
@@ -89,9 +90,9 @@ say, does not count as a screen change.
 
 ### Sunrise, Luminous and covers
 
-- The change of tone follows `lib/tone.ts`: the foreground fades out on the old ground, the
-  ground changes while nothing is drawn on it, the foreground fades in on the new ground. Text
-  never sits on a ground it is not legible on.
+- The change of tone follows `lib/tone.ts`: the text color and a backing of the new ground switch
+  together, the backdrop crosses under the backing, and the backing goes once the backdrop is
+  still. The controls never disappear, and text never sits on a ground it is not legible on.
 - Two cover buffers take turns behind the window. The new cover fades in over the old on
   `--t-art` with `--ease-ambient`. The picture behind holds full opacity until it is covered and
   then drops out, also when it was still fading in itself: a third cover that comes quickly

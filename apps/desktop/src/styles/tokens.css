@@ -142,7 +142,7 @@
   --t-screen: 200ms;
   --t-move: 240ms;
   --t-art: 400ms;
-  /* The change of tone has its own three steps: lib/tone.ts. */
+  /* The change of tone has its own steps: lib/tone.ts. */
 
   /* The artwork environment: how far the enlarged, already blurred copy of the cover is
      smoothed, and what lies under it while it fades in. The copy is blurred in its own pixels

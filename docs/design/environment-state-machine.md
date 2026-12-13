@@ -40,11 +40,11 @@ plain data (`environment.test.ts`). `surroundings.svelte.ts` feeds it and
 - Two pictures take turns. The new cover fades in over the old one in 250 ms, then the old
   one is dropped.
 - A change between Sunrise and an artwork goes in order (`apps/desktop/src/lib/tone.ts`):
-  the screen and the title bar fade out in 120 ms, the foreground colors switch on the one
-  element that carries the environment (`data-env` in `apps/desktop/src/chrome/Frame.svelte`)
-  while nothing is drawn, the backdrop crosses in 420 ms, and the foreground fades in again in
-  220 ms. No text is drawn over a ground halfway between light and dark, where neither the dark
-  nor the pale text is legible. No component animates its own colors.
+  the foreground colors switch on the one element that carries the environment (`data-env` in
+  `apps/desktop/src/chrome/Frame.svelte`) together with a backing of the new tone's own ground
+  at 90 percent, the backdrop crosses under it in 420 ms, and the backing fades in 220 ms once
+  the backdrop is still. The screen and the title bar stay drawn and usable throughout, and no
+  text sits on a ground halfway between light and dark. No component animates its own colors.
 - With reduced motion the changes happen without a fade.
 - In forced colors the cover is not drawn at all.
 

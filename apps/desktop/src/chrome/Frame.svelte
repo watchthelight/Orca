@@ -3,11 +3,11 @@
      The environment is the page's own background in Sunrise, so nothing on a screen boxes
      itself off from it. The compact player is all screen and brings its own window controls.
      While the window goes from one size to the other only the environment shows. A change of
-     tone goes in the order lib/tone.ts gives, so no text is drawn while the ground behind it
-     crosses from light to dark. -->
+     tone goes in the order lib/tone.ts gives: the text never goes away, and while the ground
+     behind it crosses from light to dark a backing of the new tone keeps it legible. -->
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
-  import { CROSS_MS, IN_MS, OUT_MS, toneSteps, type Tone, type TonePhase } from "../lib/tone";
+  import { BACKING, CROSS_MS, IN_MS, toneSteps, type Tone, type TonePhase } from "../lib/tone";
   import TitleBar from "./TitleBar.svelte";
 
   let {
@@ -39,8 +39,6 @@
   $effect(() => {
     const wanted = tone;
     if (wanted === untrack(() => drawn)) {
-      // Asked back before the switch: the foreground comes back on the ground it left.
-      if (untrack(() => phase) !== "shown") phase = "shown";
       return;
     }
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -76,11 +74,12 @@
   data-active={active}
   data-bare={bare}
   data-veiled={veiled}
-  style:--t-out="{OUT_MS}ms"
   style:--t-cross="{CROSS_MS}ms"
   style:--t-in="{IN_MS}ms"
+  style:--backing={BACKING}
 >
   {@render backdrop?.()}
+  <div class="app__backing" aria-hidden="true"></div>
   <main class="app__screen">
     {@render children()}
   </main>
@@ -91,8 +90,8 @@
 
 <style>
   /* The screen comes first in the document, so the keyboard reaches it before the window
-     controls. The grid puts the title bar on top. The foreground colors switch at once: by
-     then nothing is drawn (lib/tone.ts). */
+     controls. The grid puts the title bar on top. The foreground colors switch at once,
+     together with the backing under them (lib/tone.ts). */
   .app {
     position: relative;
     height: 100%;
@@ -112,16 +111,23 @@
     transition: opacity var(--t-in) var(--ease);
   }
 
-  /* Out on the old ground, faster at the end. Opacity only: the focus stays where it is. */
-  .app[data-phase="out"] .app__screen,
-  .app[data-phase="out"] > :global(.bar) {
+  /* The new tone's own ground under the foreground while the backdrop crosses: there at once
+     with the new text color, gone over a moment once the backdrop is still. */
+  .app__backing {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--sun-pale);
     opacity: 0;
-    transition: opacity var(--t-out) cubic-bezier(0.4, 0, 1, 1);
+    transition: opacity var(--t-in) var(--ease);
   }
 
-  .app[data-phase="crossing"] .app__screen,
-  .app[data-phase="crossing"] > :global(.bar) {
-    opacity: 0;
+  .app[data-env="luminous"] .app__backing {
+    background: var(--art-ground);
+  }
+
+  .app[data-phase="backed"] .app__backing {
+    opacity: var(--backing);
     transition: none;
   }
 
@@ -142,6 +148,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .app__screen,
+    .app__backing,
     .app > :global(.bar) {
       transition: none;
     }
