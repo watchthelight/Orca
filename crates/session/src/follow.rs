@@ -1233,6 +1233,12 @@ impl Follower {
         let until = now.saturating_add(ASK_US);
         self.asked_until = Some(until);
         self.wake_at(until);
+        // A development build says what the player made the Pod do, where a test can read it.
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "orca: the player asks {action:?} (generation {generation}); it shows {:?} {:?} at {:?}, believed {:?}, parked {}",
+            self.seen.shows, self.seen.state, self.seen.position, self.believed, self.parked
+        );
         out.push(FollowOutput::Intend { generation, action });
     }
 

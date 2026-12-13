@@ -400,16 +400,24 @@ impl WinMediaPlayer {
             && attach::reachable(provider).await
         {
             self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
+            self.shared.set_page_track(Some(PageTrack::as_shown(track)));
             return Some(track.clone());
         }
         let missed = |why: String| {
+            // A development build says so where a test can read it.
+            #[cfg(debug_assertions)]
+            eprintln!("orca: {provider:?} page did not load {}: {why}", request.id);
             if let Ok(mut miss) = self.shared.wake.page_miss.lock() {
                 *miss = Some(why);
             }
         };
         let length = match attach::load(provider, &request.id, request.start_ms).await {
             Ok(length) => length,
-            Err(attach::AttachError::Closed) => return None,
+            Err(attach::AttachError::Closed) => {
+                #[cfg(debug_assertions)]
+                eprintln!("orca: {provider:?} page is closed, {} goes by link", request.id);
+                return None;
+            }
             Err(error) => {
                 missed(error.to_string());
                 return None;
@@ -455,6 +463,8 @@ impl WinMediaPlayer {
                 old_position: None,
             }));
             landed.duration_ms = ms;
+        } else {
+            self.shared.set_page_track(Some(PageTrack::as_shown(&landed)));
         }
         self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
         Some(landed)
@@ -650,6 +660,33 @@ enum Control {
     Next,
 }
 
+/// How long after a load the level chosen in Orca is watched over.
+const LEVEL_WATCH: Duration = Duration::from_secs(2);
+
+/// TIDAL 2.48 writes its own level into the mixer a moment after it took a track (measured on
+/// 2026-12-13 with `live load tidal ... --volume 0.01`: 0.01 before the load, 0.16 after it).
+/// For a short while after a load the level chosen in Orca is put back when the mixer shows
+/// another one. Where Orca set no level, the player's own stays.
+fn keep_level(program: &'static str, wake: Arc<Wake>) {
+    if wake.volume.lock().is_ok_and(|level| level.is_none()) {
+        return;
+    }
+    tokio::spawn(async move {
+        let until = Instant::now() + LEVEL_WATCH;
+        while Instant::now() < until {
+            let Some(level) = wake.volume.lock().ok().and_then(|level| *level) else {
+                return;
+            };
+            let moved = raw::audio_sessions(program)
+                .is_ok_and(|all| all.iter().any(|one| (one.volume - level).abs() > 0.004));
+            if moved {
+                let _ = raw::set_volume(program, level);
+            }
+            sleep(Duration::from_millis(40)).await;
+        }
+    });
+}
+
 #[async_trait]
 impl Player for WinMediaPlayer {
     fn provider(&self) -> ProviderKind {
@@ -712,6 +749,7 @@ impl Player for WinMediaPlayer {
             .await;
         }
         guard.release();
+        keep_level(self.program(), Arc::clone(&self.shared.wake));
         if config.restore_focus {
             // Put back what the link changed: a player window that was minimized goes down again,
             // and the window that had the focus gets it back.
@@ -755,7 +793,12 @@ impl Player for WinMediaPlayer {
             Ok(0) => Err(CommandError::Unsupported(
                 "the player has no audio session on the default playback device".into(),
             )),
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                if let Ok(mut chosen) = self.shared.wake.volume.lock() {
+                    *chosen = Some(level);
+                }
+                Ok(())
+            }
             Err(error) => Err(failed(error)),
         }
     }

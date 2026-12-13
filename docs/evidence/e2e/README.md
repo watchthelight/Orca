@@ -556,6 +556,60 @@ What this leaves out:
 - Whether a window kept above others stays above a program that fills the whole screen was not
   looked at.
 
+## The players' own catalogs, live
+
+2026-12-13, one computer, both real players, `scripts/e2e/two-instances.mjs --players live`
+with `--queries` and without `--links`, test copies started with `ORCA_DEV_ACCOUNTS=off`. No
+sign-in and no client secret were in reach, so every search and every lookup went through the
+players' own pages (decision 0009). The result files stayed outside the repository: their
+pictures show album covers.
+
+| Run | Host | Guest | Result | Steps |
+| --- | --- | --- | --- | --- |
+| 04:47 UTC | TIDAL | Spotify | Passed live | 27 of 27 |
+| 05:08 UTC | Spotify | TIDAL | Passed live | 27 of 27 |
+
+Numbers from the two `result.json` files, player position minus the Pod's position:
+
+| | TIDAL hosts | Spotify hosts |
+| --- | --- | --- |
+| Host creates a Pod | 3662 ms | 3704 ms |
+| Guest joins with the code | 3468 ms | 1605 ms |
+| First track plays on both sides | 2278 ms | 3732 ms |
+| Host skips, both on the next track | 2219 ms | 2161 ms |
+| Following for 10 s, host median | -10 ms | -14 ms |
+| Following for 10 s, guest median (minimum) | -58 ms (-59) | 14 ms (-131) |
+| Corrections while following, host and guest | 0 and 0 | 0 and 2 |
+| Held again after the host's seek | 6833 ms | 3649 ms |
+| Held again after the guest's seek | 3661 ms | 3392 ms |
+
+These are positions the players report, on one computer. Nothing here says what was heard: both
+players were muted in the second run, and TIDAL in the first.
+
+Six more runs of that night failed or were stopped, and three faults came out of them. The
+fixes are in the same commit as this record.
+
+- Spotify gives a track two lengths. A track its page loaded paused shows 208562 ms in the
+  media controls, and 208563 ms once it plays. Orca tells tracks apart by title, artists and
+  length, took the second for another track, and after its patience ran out asked the Pod to
+  go on to the next one. A development build now prints such a request, and the host's line of
+  the run at 05:04 UTC reads "the player asks Skip ... it shows Other Playing". The first run
+  in the table passed only because Spotify already held the first track from a test before it.
+  The length a track landed with is now kept for it.
+- TIDAL keeps a position it is given while paused, and goes there when it next plays, whatever
+  track that is by then. Shown with `live load` and `live observe` on TIDAL alone: a track
+  loaded at 50 s and never played, then another loaded at 0, began at 50.4 s. The load script
+  now gives the start of the track too, when a position may still be kept.
+- TIDAL writes its own level into the Windows mixer a moment after every track load: 0.01
+  before a load, 0.16 after it. A volume chosen in Orca was lost at the next track. Orca now
+  watches over the chosen level for two seconds after a load. A test cannot keep TIDAL at
+  1 percent from outside for the same reason, and the script mutes both players instead.
+
+A third run with TIDAL hosting and all three fixes was stopped by the owner during its last
+step, after 26 steps had passed. It does not count as a run.
+
+Not covered: a release program, two computers, a track played to its end.
+
 ## Runs whose files were not kept
 
 Each run writes over the result of the one before. Four earlier live runs of the same day, all

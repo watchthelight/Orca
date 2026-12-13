@@ -6,11 +6,13 @@
 //! live launch <spotify|tidal>
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
+//! live search <provider> <text>        ask the player's own catalog, through its page
 //! live observe <provider> [seconds]
 //! live play|pause <provider>
 //! live seek <provider> <ms>
 //! live volume <provider> [level]
 //! live load <provider> <id> <steps> <start_ms> [--title T] [--artist A] [--duration MS] [--runs N]
+//!                                       [--volume L]  choose a level first, as the app does
 //! live playwatch <provider> [seconds]     play, count the publications, pause
 //! ```
 //!
@@ -83,6 +85,18 @@ async fn windows_main() -> Result<(), Failure> {
         );
         return Ok(());
     }
+    if command == "search" {
+        // The player's own catalog, through its page: what the Pod screen's search asks.
+        let text = args.get(2).ok_or("a search text is needed")?;
+        let question = orca_players::attach::Question::Search(text, 5);
+        for row in orca_players::attach::lookup(provider, question).await? {
+            println!(
+                "{} | {} | {} | {} ms",
+                row["id"], row["title"], row["artists"], row["durationMs"]
+            );
+        }
+        return Ok(());
+    }
     if command == "attached" {
         println!("{provider:?} page answers: {}", orca_players::attach::reachable(provider).await);
         return Ok(());
@@ -152,6 +166,9 @@ async fn windows_main() -> Result<(), Failure> {
                 },
             };
             let runs: u32 = flag(&args, "--runs").map_or(Ok(1), |r| r.parse())?;
+            if let Some(level) = flag(&args, "--volume") {
+                println!("set_volume -> {:?}", player.set_volume(level.parse()?).await);
+            }
             for run in 1..=runs {
                 let audio_before = player.audio_state();
                 let focus_before = foreground_window();
@@ -177,6 +194,22 @@ async fn windows_main() -> Result<(), Failure> {
                     player.audio_state(),
                     foreground_window()
                 );
+                if flag(&args, "--volume").is_some() {
+                    // When does the player write a level of its own into the mixer after a load.
+                    let mut last = player.audio_state().map(|audio| audio.volume);
+                    let from = Instant::now();
+                    while from.elapsed() < Duration::from_secs(3) {
+                        sleep(Duration::from_millis(10)).await;
+                        let now = player.audio_state().map(|audio| audio.volume);
+                        if now != last {
+                            println!(
+                                "  level {last:?} -> {now:?} {} ms after the load",
+                                from.elapsed().as_millis()
+                            );
+                            last = now;
+                        }
+                    }
+                }
                 println!("  observation {:?}", player.observe());
                 println!(
                     "  loads through the page so far {}; last page miss {:?}",

@@ -50,9 +50,15 @@ covers the work at hand before changing anything, and quote it when a requiremen
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.
-- Live tests that make a player audible: set both players to 1 percent volume first with
-  `scripts/probes/app-audio.ps1`, keep the test short, put the volume, track and position back, and
-  minimize the player window again.
+- Live tests that make a player play: mute both players first with
+  `scripts/probes/app-audio.ps1 -Mute on` (the owner's word of 2026-12-13), keep the test short,
+  put the mute, volume, track and position back, and minimize the player window again. TIDAL
+  2.48 plays its sound from `TIDALPlayer.exe`: the probe wants `-ProcessName TIDALPlayer`, and
+  the entry only exists once TIDAL has played. A volume set from outside does not hold in
+  TIDAL, which writes its own level into the mixer at every track load. The mute holds.
+  TIDAL also keeps a position it is given while paused and goes there on the next track that
+  plays: put a position back with `live load ... <start_ms>`, not with a seek on a paused
+  player.
 
 ## Limits on what a session may do
 

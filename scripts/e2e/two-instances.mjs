@@ -68,6 +68,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const PAGE = "http://localhost:1420";
 /** The names the two players run under. */
 const PROCESSES = ["Spotify", "TIDAL"];
+/**
+ * The processes whose sound a player's is. TIDAL 2.48 plays through a helper of its own and
+ * has no entry in the mixer under its own name.
+ */
+const SOUNDS_AS = { TIDAL: ["TIDALPlayer", "TIDAL"] };
 /** How long a window may take over one request before the run gives up on it. */
 const ANSWER_MS = 30_000;
 
@@ -481,16 +486,18 @@ function launch(side, port, at) {
  */
 function mixer(processName, { level = null, muted = null } = {}) {
   const script = path.join(root, "scripts", "probes", "app-audio.ps1");
-  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
-  args.push("-ProcessName", processName);
-  if (level !== null) args.push("-Volume", String(level));
-  if (muted !== null) args.push("-Mute", muted ? "on" : "off");
-  const done = spawnSync("powershell.exe", args, { encoding: "utf8" });
-  const found = /volume=([0-9]+[.,][0-9]+) muted=(True|False)/.exec(done.stdout ?? "");
-  if (found === null) {
-    throw new Error(`${processName} has no volume in the mixer, so it cannot be turned down`);
+  for (const sounding of SOUNDS_AS[processName] ?? [processName]) {
+    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+    args.push("-ProcessName", sounding);
+    if (level !== null) args.push("-Volume", String(level));
+    if (muted !== null) args.push("-Mute", muted ? "on" : "off");
+    const done = spawnSync("powershell.exe", args, { encoding: "utf8" });
+    const found = /volume=([0-9]+[.,][0-9]+) muted=(True|False)/.exec(done.stdout ?? "");
+    if (found !== null) {
+      return { level: Number.parseFloat(found[1].replace(",", ".")), muted: found[2] === "True" };
+    }
   }
-  return { level: Number.parseFloat(found[1].replace(",", ".")), muted: found[2] === "True" };
+  throw new Error(`${processName} has no volume in the mixer, so it cannot be turned down`);
 }
 
 /** Pauses a player through the Windows media controls, as the pause key of a keyboard would. */
@@ -1402,10 +1409,13 @@ async function main() {
     release();
     process.exit(record.status === "passed" ? 0 : 1);
   });
-  // The repository's rule for a test that makes a player audible: both at 1 percent first.
+  // The repository's rule for a test that makes a player play: both muted first, and at 1 percent.
   if (live) {
     for (const name of PROCESSES) before[name] = mixer(name);
-    for (const name of PROCESSES) mixer(name, { level: 0.01 });
+    // The mute is what keeps the run quiet: TIDAL 2.48 writes its own level into the mixer
+    // whenever it loads a track, so 1 percent does not hold there. A mute does, and Orca's own
+    // mute during a load puts back the mute it found.
+    for (const name of PROCESSES) mixer(name, { level: 0.01, muted: true });
   }
   try {
     launch("host", set.ports, "10,10");

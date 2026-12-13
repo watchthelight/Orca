@@ -1251,3 +1251,27 @@ made. `webrtc 'block'` in the policy and two browser arguments changed nothing, 
 What works: the shell sets `RTCPeerConnection` to nothing in every frame before any script.
 Records in docs/evidence/network (`webrtc-before.txt`, `webrtc.txt`). Not shown: TCP through a
 TURN server, and the embedded and release builds.
+
+## 2026-12-13: live Pods on the players' own catalogs, and three faults
+
+Two live Pods on one computer passed all 27 steps with the players' own catalogs, one with TIDAL
+hosting and one with Spotify hosting (docs/evidence/e2e/README.md, "The players' own catalogs,
+live"). Five runs failed before that and one was stopped by the owner. What they showed:
+
+- Spotify shows one track with two lengths, a millisecond apart, before and after it plays.
+  The Pod skipped the track. Fixed in the Windows player: a loaded track keeps the length it
+  landed with.
+- TIDAL applies a position given while paused to the next track that plays. The first
+  failure of the night came from a seek of mine on the paused player before the run. Fixed in
+  the load script for the case Orca itself can cause.
+- TIDAL 2.48 plays from `TIDALPlayer.exe` and writes its own level into the mixer at every
+  load. Volume, and the mute during a load, did not reach it. Both fixed.
+
+A development build now prints why the Pod changes track and what a player asked of it. That
+line is what named the Spotify fault after four runs of guessing.
+
+The owner asked for the tests to be muted ("Mute testing please keep it quiet"). The script and
+CLAUDE.md say so now. During the first tests of the night TIDAL played for about 13 s at its
+own level and not at 1 percent, because the level set from outside did not hold. The players
+were put back on the tracks and positions they had, and Spotify's volume. TIDAL's level in the
+mixer is the one TIDAL wrote itself.

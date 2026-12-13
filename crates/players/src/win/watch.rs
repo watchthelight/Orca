@@ -39,6 +39,9 @@ pub(super) struct Wake {
     pub page_loads: AtomicU64,
     /// Why the page last could not load a track, when it was open and still could not.
     pub page_miss: Mutex<Option<String>>,
+    /// The level the listener last chose through Orca. TIDAL writes its own level into the
+    /// mixer whenever it loads a track, and this one is put back after a load.
+    pub volume: Mutex<Option<f32>>,
 }
 
 /// What the player object and the watcher share.
@@ -58,6 +61,11 @@ pub(super) struct Shared {
 /// shows then can differ from the page's by a little. A load answers with the page's length, so
 /// every publication of that track has to carry the same one: the track is told apart from
 /// others by title, artists and length.
+///
+/// Spotify names no length in its page, and shows two of its own: a track that its page loaded
+/// paused has one length in the media controls, and one millisecond more once it plays
+/// (measured on 2026-12-13: 208562, then 208563). The Pod took the second for another track and
+/// went on to the next one. The length the track landed with is kept for it in the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PageTrack {
     pub title: String,
@@ -74,6 +82,18 @@ pub(super) struct PageTrack {
 }
 
 impl PageTrack {
+    /// For a page that named no length: the track keeps the length it landed with. Its position
+    /// is its own and is passed on.
+    pub fn as_shown(landed: &ObservedTrack) -> Self {
+        Self {
+            title: landed.title.clone(),
+            artists: landed.artists.clone(),
+            shown_ms: landed.duration_ms,
+            ms: landed.duration_ms,
+            old_position: Some(None),
+        }
+    }
+
     fn is(&self, track: &ObservedTrack) -> bool {
         track.title == self.title && track.artists == self.artists
     }
@@ -540,6 +560,25 @@ pub(super) async fn run(shared: Arc<Shared>, ready: oneshot::Sender<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_track_keeps_the_length_it_landed_with_when_the_page_named_none() {
+        let track = |title: &str, duration_ms| ObservedTrack {
+            title: title.into(),
+            artists: vec!["C418".into()],
+            album: None,
+            duration_ms,
+        };
+        // Spotify, 2026-12-13: 208562 ms while loaded and paused, 208563 ms once it played.
+        let page = PageTrack::as_shown(&track("Subwoofer Lullaby", 208_562));
+        let mut playing = track("Subwoofer Lullaby", 208_563);
+        page.settle(&mut playing, 2_000);
+        assert_eq!(playing.duration_ms, 208_562);
+        let mut other = track("Living Mice", 177_500);
+        page.settle(&mut other, 2_000);
+        assert_eq!(other.duration_ms, 177_500);
+        assert_eq!(page.old_position, Some(None));
+    }
 
     #[test]
     fn a_page_loaded_track_keeps_the_length_the_page_named() {

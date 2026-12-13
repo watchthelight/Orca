@@ -51,3 +51,17 @@ fn owns_session(provider: orca_protocol::ProviderKind, id: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::raw::plays_for;
+
+    #[test]
+    fn tidals_helper_plays_tidals_sound_and_nobody_elses() {
+        assert!(plays_for("TIDAL.exe", "TIDAL.exe"));
+        assert!(plays_for("TIDAL.exe", "tidalplayer.exe"));
+        assert!(plays_for("Spotify.exe", "spotify.exe"));
+        assert!(!plays_for("Spotify.exe", "TIDALPlayer.exe"));
+        assert!(!plays_for("TIDAL.exe", "Spotify.exe"));
+    }
+}

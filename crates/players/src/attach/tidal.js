@@ -82,7 +82,16 @@ async (id, startMs) => {
     return Boolean(product) && String(product.productId) === id && !controls.prefilled;
   };
   if (!(await until(loaded, 6000))) return no("TIDAL did not load the track");
-  if (startMs > 0) store.dispatch({ type: "playbackControls/SEEK", payload: startMs / 1000 });
+  // TIDAL keeps a position it was given while paused and goes there when it next plays,
+  // whatever track that is by then. Measured on 2026-12-13: a track loaded at 50 s and never
+  // played, then another loaded at 0, began at 50 s. So the start of a track is given too,
+  // when a position may still be kept: after a load at a position, and on the first load in
+  // this page, when nobody knows. Not every time: a kept position, also 0, makes TIDAL stop
+  // for about a tenth of a second as it starts.
+  if (startMs > 0 || window.__orcaSeekKept !== false) {
+    store.dispatch({ type: "playbackControls/SEEK", payload: startMs / 1000 });
+  }
+  window.__orcaSeekKept = startMs > 0;
 
   const item = state().content.mediaItems[id].item;
   return { ok: true, title: String(item.title), durationMs: Math.round(Number(item.duration) * 1000) };

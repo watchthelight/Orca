@@ -31,6 +31,15 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Fixed
 
+- A Pod no longer goes on to the next track seconds after a track began on Spotify. Spotify
+  shows a track with one length while it is loaded and paused and with one millisecond more
+  once it plays, and Orca took that for another track.
+- A track on TIDAL no longer begins where an earlier track was left. TIDAL keeps a position
+  it is given while paused and applies it to the next track that plays.
+- A volume chosen in Orca stays after TIDAL loads the next track. TIDAL writes its own level
+  into the Windows mixer at every load.
+- Volume and the mute during a track load reach TIDAL again. TIDAL 2.48 plays its sound from
+  a helper program, `TIDALPlayer.exe`, and Orca looked for `TIDAL.exe` only.
 - A track lookup that could not be asked, because no catalog was reachable at that moment, is
   asked again at the next try. It used to be remembered as not found for five minutes.
 
