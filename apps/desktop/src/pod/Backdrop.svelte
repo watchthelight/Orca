@@ -1,11 +1,13 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/pod/Backdrop.svelte | author: watchthelight </wtl> -->
 <!-- The artwork environment: the cover of the recording that plays, blurred and darkened,
-     behind the whole window. Two pictures take turns. The next cover is put into the one that
-     is not showing and fades in over the other, so a change of track never passes through an
-     empty or a white frame. In Sunrise this layer is transparent and the page's own light
+     behind the whole window. The picture is a small copy blurred in proportion to its own size
+     (lib/art.ts) and drawn larger with the window, so its softness does not depend on the
+     window's size; the blur here only smooths the enlargement. Two pictures take turns. The
+     next cover is put into the one that is not showing and fades in over the other, so a
+     change of track never passes through an empty or a white frame. In Sunrise this layer is transparent and the page's own light
      shows. -->
 <script lang="ts">
-  import { showsArtwork, type Environment } from "../lib/environment";
+  import type { Environment } from "../lib/environment";
 
   let { environment }: { environment: Environment } = $props();
 
@@ -13,7 +15,7 @@
   const second = $derived(environment.buffers[1]);
 </script>
 
-<div class="backdrop" data-on={showsArtwork(environment)} aria-hidden="true">
+<div class="backdrop" aria-hidden="true">
   {#if first !== null}
     {#key first.key}
       <img
@@ -23,6 +25,7 @@
         alt=""
         decoding="sync"
         style:--brightness={first.brightness}
+        style:--saturation={first.saturation ?? 1.15}
       />
     {/key}
   {/if}
@@ -35,6 +38,7 @@
         alt=""
         decoding="sync"
         style:--brightness={second.brightness}
+        style:--saturation={second.saturation ?? 1.15}
       />
     {/key}
   {/if}
@@ -52,10 +56,11 @@
     background: var(--art-ground);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--t-tone) var(--ease);
+    transition: opacity var(--t-cross, 420ms) var(--ease);
   }
 
-  .backdrop[data-on="true"] {
+  /* The frame says when: only once the foreground has gone (chrome/Frame.svelte). */
+  :global(.app[data-env="luminous"]) > .backdrop {
     opacity: 1;
   }
 
@@ -67,7 +72,7 @@
     width: 124%;
     height: 124%;
     object-fit: cover;
-    filter: blur(var(--art-blur)) brightness(var(--brightness)) saturate(1.15);
+    filter: blur(var(--art-blur)) brightness(var(--brightness)) saturate(var(--saturation));
     opacity: 0;
     transition: opacity 0s linear var(--t-art);
   }

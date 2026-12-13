@@ -105,7 +105,6 @@
   --text-strong: 600 14px/20px var(--font-ui);
   --text-action: 500 16px/22px var(--font-ui);
   --text-heading: 600 16px/22px var(--font-display);
-  --text-title: 400 28px/34px var(--font-display);
 
   /* Space, in steps of 4. */
   --s1: 4px;
@@ -133,13 +132,13 @@
   --t-press: 120ms;
   --t-move: 180ms;
   --t-art: 250ms;
-  --t-tone: 700ms;
+  /* The change of tone has its own three steps: lib/tone.ts. */
 
-  /* The artwork environment: how far the artwork behind the screen is blurred, and what lies
-     under it while it fades in. The picture grows with the window, so the blur does too, or
-     the shapes of a cover come back in a large window. Its brightness is set per artwork
-     (lib/art.ts). */
-  --art-blur: clamp(24px, 2.6vmax, 56px);
+  /* The artwork environment: how far the enlarged, already blurred copy of the cover is
+     smoothed, and what lies under it while it fades in. The copy is blurred in its own pixels
+     (lib/art.ts), so this only has to hide the enlargement and grows with the window. Its
+     brightness and saturation are set per artwork. */
+  --art-blur: clamp(16px, 1.6vmax, 40px);
   --art-ground: #171b1e;
 
   --bar-height: 40px;

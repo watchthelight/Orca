@@ -6,9 +6,10 @@ import { untrack } from "svelte";
 import { prepare, type ArtSource } from "./art";
 import { showsArtwork, step, sunrise, type Environment, type EnvironmentEvent } from "./environment";
 import type { Item, PodView } from "./pod";
+import { SETTLED_MS } from "./tone";
 
-/** How long the fade back to Sunrise takes: the tone's duration (tokens.css), and a little. */
-const FADE_MS = 760;
+/** How long the artwork is kept on its way back to Sunrise: until the backdrop is still. */
+const FADE_MS = SETTLED_MS + 100;
 
 export class Surroundings {
   now = $state.raw<Environment>(sunrise);
@@ -87,7 +88,16 @@ export class Surroundings {
     const ready = url === null ? null : await prepare(url);
     if (stale()) return;
     if (url === null || ready === null) this.#feed({ type: "no_artwork", key });
-    else this.#feed({ type: "artwork", key, url, brightness: ready.brightness });
+    else {
+      // The backdrop draws the small blurred copy where there is one (lib/art.ts).
+      this.#feed({
+        type: "artwork",
+        key,
+        url: ready.soft ?? url,
+        brightness: ready.brightness,
+        saturation: ready.saturation,
+      });
+    }
   }
 
   /** Nothing plays any more. */

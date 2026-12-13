@@ -52,8 +52,10 @@ panel.
 
 ## Motion
 
-A press takes 120 ms, a move 180 ms, a change of cover 250 ms, a change of environment
-700 ms. Nothing moves while nothing happens. With reduced motion the changes are immediate.
+A press takes 120 ms, a move 180 ms, a change of cover 250 ms. A change of environment takes
+760 ms in three steps: the foreground out, the backdrop across, the foreground in, so text is
+never drawn over a ground on its way between light and dark. Nothing moves while nothing
+happens. With reduced motion the changes are immediate.
 
 ## Words
 
