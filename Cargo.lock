@@ -3659,6 +3659,7 @@ name = "orca-diag"
 version = "1.3.0"
 dependencies = [
  "log",
+ "orca-protocol",
  "regex",
  "reqwest",
  "rustls",

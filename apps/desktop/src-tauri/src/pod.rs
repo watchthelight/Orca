@@ -102,6 +102,8 @@ pub enum StartFailure {
     Busy,
     /// The text is neither a Pod code nor an invitation link.
     Invitation,
+    /// A short link that was used already or is older than a day.
+    LinkGone,
     /// The display name is empty or too long.
     Name,
     /// The player could not be watched.
@@ -287,9 +289,24 @@ impl Pods {
         }
         *slot = None;
         let invitation = match invitation {
-            Some(text) => {
-                Some(Invitation::parse(text.trim()).map_err(|_| StartFailure::Invitation)?)
-            }
+            Some(text) => Some(
+                match Invitation::parse(text.trim()).map_err(|_| StartFailure::Invitation)? {
+                    // A short link is opened first: the ticket it stands for is fetched, once.
+                    Invitation::Short(token) => match crate::short_link::open(&token).await {
+                        Ok(ticket) => Invitation::Ticket(ticket),
+                        Err(crate::short_link::OpenFailure::Gone) => {
+                            return Err(StartFailure::LinkGone);
+                        }
+                        Err(crate::short_link::OpenFailure::Damaged) => {
+                            return Err(StartFailure::Invitation);
+                        }
+                        Err(crate::short_link::OpenFailure::Network(detail)) => {
+                            return Err(StartFailure::Network { detail });
+                        }
+                    },
+                    other => other,
+                },
+            ),
             None => None,
         };
         let name = name.trim().to_owned();

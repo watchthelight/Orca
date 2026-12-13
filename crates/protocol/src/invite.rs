@@ -275,6 +275,146 @@ pub fn random_secret() -> Result<[u8; SECRET_LEN], RandomError> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Short links
+// ---------------------------------------------------------------------------------------------
+
+/// The 62 symbols of a short link's token.
+pub const SHORT_ALPHABET: &[u8; 62] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/// Symbols in a short link's token: 12 of 62, about 71 bits.
+pub const SHORT_LEN: usize = 12;
+/// What a sealed ticket starts with.
+pub const SEALED_VERSION: u8 = 1;
+const SEALED_NONCE: usize = 16;
+const SEALED_TAG: usize = 32;
+/// Longest sealed ticket.
+pub const MAX_SEALED_BYTES: usize = 1 + SEALED_NONCE + MAX_TICKET_BYTES + SEALED_TAG;
+/// BLAKE3 contexts for what a token derives.
+pub const SHORT_ID_CONTEXT: &str = "orca/1 short link id";
+pub const SHORT_CIPHER_CONTEXT: &str = "orca/1 short link cipher";
+pub const SHORT_MAC_CONTEXT: &str = "orca/1 short link mac";
+
+/// The token of a short link, `https://orca.watchthelight.org/j#<token>`
+/// (docs/decisions/0006-invitations-without-a-server.md, "Short links").
+///
+/// The token never leaves the two people. The report service keeps the ticket sealed under a
+/// key made from the token, at an address also made from it: it can neither read the ticket
+/// nor find it from anything but the token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ShortToken([u8; SHORT_LEN]);
+
+/// A sealed ticket that does not open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum SealError {
+    #[error("the invitation is damaged")]
+    Damaged,
+    #[error(transparent)]
+    Ticket(#[from] TicketError),
+}
+
+impl ShortToken {
+    /// A fresh token from the operating system's random generator.
+    pub fn random() -> Result<Self, RandomError> {
+        let mut symbols = [0u8; SHORT_LEN];
+        let mut have = 0;
+        for _ in 0..8 {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).map_err(|_| RandomError)?;
+            // 248 is four times 62, so every symbol is equally likely.
+            for byte in bytes.into_iter().filter(|b| *b < 248) {
+                if have < SHORT_LEN {
+                    symbols[have] = SHORT_ALPHABET[usize::from(byte % 62)];
+                    have += 1;
+                }
+            }
+            if have == SHORT_LEN {
+                return Ok(Self(symbols));
+            }
+        }
+        Err(RandomError)
+    }
+
+    /// Reads a token: exactly twelve letters and digits, case kept.
+    pub fn parse(text: &str) -> Option<Self> {
+        let bytes: [u8; SHORT_LEN] = text.as_bytes().try_into().ok()?;
+        bytes.iter().all(u8::is_ascii_alphanumeric).then_some(Self(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("????????????")
+    }
+
+    /// Where the service keeps the sealed ticket: 64 hexadecimal digits.
+    pub fn lookup_id(&self) -> String {
+        blake3::derive_key(SHORT_ID_CONTEXT, &self.0).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The ticket sealed under this token: version, nonce, ciphertext, tag. The cipher is
+    /// BLAKE3's keyed output stream, the tag BLAKE3 keyed over nonce and ciphertext
+    /// (encrypt then authenticate), each with its own key derived from the token.
+    pub fn seal(&self, ticket: &Ticket) -> Result<Vec<u8>, SealError> {
+        let mut nonce = [0u8; SEALED_NONCE];
+        getrandom::fill(&mut nonce).map_err(|_| SealError::Damaged)?;
+        self.seal_with(ticket, nonce)
+    }
+
+    fn seal_with(&self, ticket: &Ticket, nonce: [u8; SEALED_NONCE]) -> Result<Vec<u8>, SealError> {
+        let mut body = ticket.to_bytes()?;
+        self.stream(&nonce, &mut body);
+        let mut out = Vec::with_capacity(1 + SEALED_NONCE + body.len() + SEALED_TAG);
+        out.push(SEALED_VERSION);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&body);
+        let tag = self.tag(&out[1..]);
+        out.extend_from_slice(tag.as_bytes());
+        Ok(out)
+    }
+
+    /// Opens what `seal` made, refusing anything altered.
+    pub fn open(&self, sealed: &[u8]) -> Result<Ticket, SealError> {
+        if sealed.len() > MAX_SEALED_BYTES || sealed.len() < 1 + SEALED_NONCE + SEALED_TAG {
+            return Err(SealError::Damaged);
+        }
+        let (&version, rest) = sealed.split_first().ok_or(SealError::Damaged)?;
+        if version != SEALED_VERSION {
+            return Err(SealError::Damaged);
+        }
+        let (signed, tag) = rest.split_at(rest.len() - SEALED_TAG);
+        let tag: [u8; SEALED_TAG] = tag.try_into().map_err(|_| SealError::Damaged)?;
+        // blake3::Hash compares in constant time.
+        if self.tag(signed) != blake3::Hash::from(tag) {
+            return Err(SealError::Damaged);
+        }
+        let (nonce, body) = signed.split_at(SEALED_NONCE);
+        let nonce: [u8; SEALED_NONCE] = nonce.try_into().map_err(|_| SealError::Damaged)?;
+        let mut body = body.to_vec();
+        self.stream(&nonce, &mut body);
+        Ok(Ticket::from_bytes(&body)?)
+    }
+
+    fn stream(&self, nonce: &[u8; SEALED_NONCE], data: &mut [u8]) {
+        let key = blake3::derive_key(SHORT_CIPHER_CONTEXT, &self.0);
+        let mut pad = vec![0u8; data.len()];
+        blake3::Hasher::new_keyed(&key).update(nonce).finalize_xof().fill(&mut pad);
+        for (byte, mask) in data.iter_mut().zip(pad) {
+            *byte ^= mask;
+        }
+    }
+
+    fn tag(&self, signed: &[u8]) -> blake3::Hash {
+        let key = blake3::derive_key(SHORT_MAC_CONTEXT, &self.0);
+        blake3::keyed_hash(&key, signed)
+    }
+}
+
+impl fmt::Debug for ShortToken {
+    /// A token opens a Pod, so it stays out of logs.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ShortToken(..)")
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Links
 // ---------------------------------------------------------------------------------------------
 
@@ -290,6 +430,9 @@ pub enum Invitation {
     Code(Code),
     /// A ticket with a strong secret.
     Ticket(Ticket),
+    /// The token of a short link. The ticket it stands for is kept, sealed, by Orca's report
+    /// service, and has to be fetched before the Pod can be reached.
+    Short(ShortToken),
 }
 
 /// Input that is not an invitation.
@@ -314,8 +457,8 @@ pub enum InviteError {
 
 impl Invitation {
     /// Reads what a person pasted or typed, or what the operating system handed over when a
-    /// link was opened: a code, `orca://join/<code or ticket>`, a bare ticket, or
-    /// `https://<any host>/join#<ticket>`.
+    /// link was opened: a code, `orca://join/<code, token or ticket>`, a bare token or ticket,
+    /// `https://<any host>/join#<ticket or token>`, or `https://<any host>/j#<token>`.
     ///
     /// The input is untrusted. Nothing is looked up and nothing is contacted here.
     pub fn parse(input: &str) -> Result<Self, InviteError> {
@@ -339,7 +482,13 @@ impl Invitation {
                 && host
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'));
-            if !host_ok || path != "join" {
+            if !host_ok || !(path == "join" || path == "j") {
+                return Err(InviteError::Link);
+            }
+            if let Some(token) = ShortToken::parse(fragment) {
+                return Ok(Self::Short(token));
+            }
+            if path != "join" {
                 return Err(InviteError::Link);
             }
             return Ok(Self::Ticket(Ticket::decode(fragment)?));
@@ -349,6 +498,8 @@ impl Invitation {
         let symbols = input.chars().filter(|c| !matches!(c, ' ' | '-')).count();
         if symbols <= CODE_LEN + 2 {
             Ok(Self::Code(Code::parse(input)?))
+        } else if let Some(token) = ShortToken::parse(input) {
+            Ok(Self::Short(token))
         } else {
             Ok(Self::Ticket(Ticket::decode(input)?))
         }
@@ -362,6 +513,8 @@ impl Invitation {
         }
         if segment.len() == CODE_LEN {
             Ok(Self::Code(Code::parse(segment)?))
+        } else if let Some(token) = ShortToken::parse(segment) {
+            Ok(Self::Short(token))
         } else {
             Ok(Self::Ticket(Ticket::decode(segment)?))
         }
@@ -372,6 +525,7 @@ impl Invitation {
         Ok(match self {
             Self::Code(code) => format!("{LINK_PREFIX}{code}"),
             Self::Ticket(ticket) => format!("{LINK_PREFIX}{}", ticket.encode()?),
+            Self::Short(token) => format!("{LINK_PREFIX}{}", token.as_str()),
         })
     }
 }
@@ -845,5 +999,95 @@ mod tests {
         let a = random_secret().expect("random");
         let b = random_secret().expect("random");
         assert_ne!(a, b);
+    }
+
+    fn sample_ticket() -> Ticket {
+        Ticket {
+            host: [7u8; 32],
+            secret: [9u8; SECRET_LEN],
+            relay: Some("https://use1-1.relay.n0.iroh.link./".into()),
+        }
+    }
+
+    #[test]
+    fn a_sealed_ticket_opens_with_its_token_and_nothing_else() {
+        let token = ShortToken::random().expect("random");
+        let sealed = token.seal(&sample_ticket()).expect("seal");
+        assert_eq!(token.open(&sealed).expect("open"), sample_ticket());
+        assert!(sealed.len() <= MAX_SEALED_BYTES);
+
+        let other = ShortToken::random().expect("random");
+        assert_eq!(other.open(&sealed), Err(SealError::Damaged));
+
+        for at in [0, 1, 20, sealed.len() - 1] {
+            let mut altered = sealed.clone();
+            altered[at] ^= 1;
+            assert_eq!(token.open(&altered), Err(SealError::Damaged), "byte {at}");
+        }
+        assert_eq!(token.open(&sealed[..sealed.len() - 1]), Err(SealError::Damaged));
+    }
+
+    #[test]
+    fn the_same_ticket_seals_differently_each_time() {
+        let token = ShortToken::parse("Ab3dE9xYz012").expect("token");
+        let one = token.seal(&sample_ticket()).expect("seal");
+        let two = token.seal(&sample_ticket()).expect("seal");
+        assert_ne!(one, two);
+    }
+
+    #[test]
+    fn a_token_gives_one_lookup_id_that_does_not_show_it() {
+        let token = ShortToken::parse("Ab3dE9xYz012").expect("token");
+        let id = token.lookup_id();
+        assert_eq!(id.len(), 64);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(id, token.lookup_id());
+        assert!(!id.contains("Ab3dE9"));
+        assert_ne!(id, ShortToken::parse("Ab3dE9xYz013").expect("token").lookup_id());
+    }
+
+    #[test]
+    fn tokens_are_twelve_letters_and_digits() {
+        assert!(ShortToken::parse("Ab3dE9xYz012").is_some());
+        assert!(ShortToken::parse("Ab3dE9xYz01").is_none());
+        assert!(ShortToken::parse("Ab3dE9xYz0123").is_none());
+        assert!(ShortToken::parse("Ab3dE9xYz01-").is_none());
+        let token = ShortToken::random().expect("random");
+        assert!(token.as_str().bytes().all(|b| SHORT_ALPHABET.contains(&b)));
+        assert_eq!(format!("{token:?}"), "ShortToken(..)");
+    }
+
+    #[test]
+    fn short_links_read_in_every_form() {
+        let token = ShortToken::parse("Ab3dE9xYz012").expect("token");
+        for text in [
+            "https://orca.watchthelight.org/j#Ab3dE9xYz012",
+            "https://orca.watchthelight.org/join#Ab3dE9xYz012",
+            "orca://join/Ab3dE9xYz012",
+            "orca://join/Ab3dE9xYz012/",
+            "  Ab3dE9xYz012 ",
+        ] {
+            assert_eq!(Invitation::parse(text), Ok(Invitation::Short(token)), "{text}");
+        }
+        assert_eq!(Invitation::Short(token).link().expect("link"), "orca://join/Ab3dE9xYz012");
+        // A long ticket after /j is not a short link, and /j takes nothing else.
+        let long = sample_ticket().encode().expect("encode");
+        assert_eq!(
+            Invitation::parse(&format!("https://orca.watchthelight.org/j#{long}")),
+            Err(InviteError::Link)
+        );
+        // The long forms still read as they did.
+        assert!(matches!(
+            Invitation::parse(&format!("https://orca.watchthelight.org/join#{long}")),
+            Ok(Invitation::Ticket(_))
+        ));
+        assert!(matches!(Invitation::parse("K7V X4P"), Ok(Invitation::Code(_))));
+    }
+
+    #[test]
+    fn a_short_link_is_about_45_characters() {
+        let token = ShortToken::random().expect("random");
+        let link = format!("https://orca.watchthelight.org/j#{}", token.as_str());
+        assert_eq!(link.len(), 45);
     }
 }

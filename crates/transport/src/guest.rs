@@ -136,6 +136,11 @@ impl GuestEndpoint {
                 let ticket = self.ring(code).await?;
                 self.dial_ticket(&ticket).await
             }
+            // A short link stands for a ticket the report service keeps. The shell fetches it
+            // and dials the ticket; the transport itself contacts nothing but the Pod.
+            Invitation::Short(_) => {
+                Err(DialError::Local("a short link has to be opened before it is dialled".into()))
+            }
         }
     }
 

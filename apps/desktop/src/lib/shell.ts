@@ -306,3 +306,8 @@ export function usageSet(on: boolean): Promise<void> {
 export function openPage(page: "artist" | "support"): Promise<void> {
   return invoke("open_page", { page });
 }
+
+/** The short form of the Pod's invitation link. Rejects when the report service cannot keep it. */
+export function linkShorten(link: string): Promise<string> {
+  return invoke<string>("link_shorten", { link });
+}

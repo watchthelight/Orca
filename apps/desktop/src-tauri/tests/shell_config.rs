@@ -63,6 +63,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "usage_state",
     "usage_set",
     "open_page",
+    "link_shorten",
     "account_picture",
     "avatar_save",
     "avatar_get",

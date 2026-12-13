@@ -362,6 +362,8 @@ export const pod = {
         return "This window is in a Pod already.";
       case "invitation":
         return "Invalid code";
+      case "link_gone":
+        return "This link was used already or is more than a day old. Ask the host for a new one.";
       case "name":
         return "The name must have 1 to 40 characters.";
       case "player":

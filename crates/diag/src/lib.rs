@@ -15,6 +15,8 @@ pub mod crash;
 pub mod logfile;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod process;
 pub mod report;
 pub mod scrub;
 pub mod usage;
@@ -32,7 +34,23 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// shell, worked out here so that the log can start before Tauri does.
 pub fn data_dir() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(base).join(IDENTIFIER))
+    let folder = PathBuf::from(base).join(IDENTIFIER);
+    // A development build keeps its log, crash notes and usage counts apart, in `dev`: a test
+    // copy that fails must never put its crash note in front of the Orca the person uses.
+    Some(if cfg!(debug_assertions) { folder.join("dev") } else { folder })
+}
+
+/// Waits until the process `pid` has ended, for at most `limit`. True when it has, or when there
+/// is no such process. A copy of Orca started by an update waits for the copy it replaces, so
+/// the two never hold the window's browser at the same time.
+#[cfg(windows)]
+pub fn wait_for_exit(pid: u32, limit: std::time::Duration) -> bool {
+    process::wait_for_exit(pid, limit)
+}
+
+#[cfg(not(windows))]
+pub fn wait_for_exit(_pid: u32, _limit: std::time::Duration) -> bool {
+    true
 }
 
 /// Milliseconds since 1970, or 0 on a clock before it.

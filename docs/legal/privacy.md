@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 13 December 2026. This applies to Orca 1.2.0 and later.
+Last changed on 13 December 2026. This applies to Orca 1.3.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -12,7 +12,8 @@ orca@watchthelight.org.
 - Orca never records, sends or stores audio.
 - Most of what Orca knows about you stays on your computer.
 - Something leaves your computer only when you do something that needs it: start or join a
-  Pod, sign in to a music service, search, check for updates, or send us a report.
+  Pod, copy a short link, sign in to a music service, search, check for updates, or send us a
+  report.
 - Usage counts are off unless you switch them on.
 
 ## What stays on your computer
@@ -68,6 +69,13 @@ pasted links and the compact player, how many times Orca crashed, Orca's version
 Windows build number. A report carries no name, no account and no id, so two reports cannot be
 connected to each other or to you. We keep these numbers for about 13 months. Switching the
 counts off deletes any that were not sent yet.
+
+**Short invitation links.** When you press "Copy link" in a Pod, Orca leaves the invitation,
+encrypted, with Orca's report service, `api.orca.watchthelight.org`, so that the link can be
+short. The key to it is in the link and never reaches the service, so the service cannot read
+the invitation or use it. It is deleted the moment your friend joins with the link, and after a
+day at the latest. If the service cannot be reached, Orca copies the long link instead, which
+needs no service.
 
 **The invitation page**, `orca.watchthelight.org`, when somebody opens an invitation link in a
 browser. It is a plain page on GitHub Pages without analytics, and the invitation itself stays

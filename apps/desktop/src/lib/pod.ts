@@ -373,6 +373,7 @@ export type Refusal =
 export type StartFailure =
   | { kind: "busy" }
   | { kind: "invitation" }
+  | { kind: "link_gone" }
   | { kind: "name" }
   | { kind: "player"; detail: string }
   | { kind: "network"; detail: string };

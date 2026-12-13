@@ -23,6 +23,6 @@
   // secret NOTIFY_TO, so it is not in this public file.
   "send_email": [{ "name": "EMAIL" }],
   "vars": { "NOTIFY_FROM": "reports@watchthelight.org" }, // scan:allow, the public sender address
-  "triggers": { "crons": ["17 4 * * *"] },
+  "triggers": { "crons": ["17 * * * *"] },
   "observability": { "enabled": true, "head_sampling_rate": 1 }
 }

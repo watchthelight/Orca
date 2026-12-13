@@ -40,3 +40,7 @@ pnpm dlx wrangler@4 dev
 ```
 
 Locally the email is written to the console, and R2 and D1 live under `.wrangler/`.
+
+## Short links
+
+`PUT /v1/links/<64 hex>` keeps a sealed invitation (at most 512 bytes) for a day; `POST /v1/links/<64 hex>/take` hands it over once and deletes it in the same statement. The table is `links` in the `orca-usage` database (`migrations/0002_links.sql`); the hourly run deletes what is past its day. Neither route can read what it keeps: the id is a hash of the link's token and the bytes are sealed with a key made from it (docs/decisions/0006-invitations-without-a-server.md, "Short links").

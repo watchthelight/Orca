@@ -5,6 +5,8 @@
 //   POST /v1/logs   "Send logs": the end of Orca's log and what the listener typed.
 //   POST /v1/crash  a crash note from the crash window, with what the listener typed.
 //   POST /v1/usage  the usage counts, for a listener who switched them on (once a day at most).
+//   PUT  /v1/links/<id>       a short link's sealed invitation, kept for a day at most.
+//   POST /v1/links/<id>/take  hands it over once and deletes it.
 //
 // Logs and crash notes are kept in the R2 bucket for 90 days (a lifecycle rule on the bucket)
 // and announced by email to the owner. Usage counts go into D1 as plain numbers.
@@ -15,6 +17,9 @@ const MAX_BYTES = 512 * 1024;
 const MAX_NOTE = 4000;
 const MAX_TEXT = 300 * 1024;
 const KEEP_USAGE_DAYS = 400;
+const MAX_LINK_BYTES = 512;
+const LINK_LIFE_MS = 24 * 3600 * 1000;
+const LINK_PATH = /^\/v1\/links\/([0-9a-f]{64})(\/take)?$/;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -146,17 +151,51 @@ async function takeUsage(body, env) {
   return json({ reference: "" });
 }
 
-export default {
-  async fetch(request, env) {
+/**
+ * Short links. The id is a hash of the link's token and the body is sealed with a key made
+ * from the token, so this service can neither read an invitation nor find one without its link.
+ */
+async function links(request, env, id, take) {
+  const now = Date.now();
+  if (request.method === "PUT" && !take) {
+    const raw = await request.arrayBuffer();
+    if (raw.byteLength === 0 || raw.byteLength > MAX_LINK_BYTES) return json({ error: "not an invitation" }, 400);
+    const result = await env.USAGE.prepare(
+      "INSERT INTO links (id, sealed, expires_ms) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
+    )
+      .bind(id, raw, now + LINK_LIFE_MS)
+      .run();
+    return result.meta.changes === 1 ? new Response(null, { status: 201 }) : json({ error: "taken" }, 409);
+  }
+  if (request.method === "POST" && take) {
+    // Read and delete in one statement, so two people cannot both take it.
+    const row = await env.USAGE.prepare("DELETE FROM links WHERE id = ? AND expires_ms > ? RETURNING sealed")
+      .bind(id, now)
+      .first();
+    if (row === null) return json({ error: "gone" }, 404);
+    return new Response(new Uint8Array(row.sealed), {
+      headers: { "content-type": "application/octet-stream", "cache-control": "no-store" },
+    });
+  }
+  return json({ error: "not found" }, 404);
+}
+
+export default {  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
       return new Response("Orca's report service. Reports arrive only when a listener sends one.\n", {
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
+    const who = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const link = LINK_PATH.exec(url.pathname);
+    if (link !== null) {
+      const { success } = await env.LIMIT.limit({ key: `links:${who}` });
+      if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
+      return links(request, env, link[1], link[2] !== undefined);
+    }
     const kind = { "/v1/logs": "logs", "/v1/crash": "crash", "/v1/usage": "usage" }[url.pathname];
     if (request.method !== "POST" || kind === undefined) return json({ error: "not found" }, 404);
-    const who = request.headers.get("cf-connecting-ip") ?? "unknown";
     const { success } = await env.LIMIT.limit({ key: `${kind}:${who}` });
     if (!success) return json({ error: "too many reports, try again in a minute" }, 429);
     const { body, error } = await readBody(request);
@@ -164,12 +203,14 @@ export default {
     return kind === "usage" ? takeUsage(body, env) : takeReport(kind, body, env);
   },
 
-  /** Daily: usage rows older than KEEP_USAGE_DAYS go. Reports in R2 expire by the bucket rule. */
+  /** Daily: usage rows older than KEEP_USAGE_DAYS go, and short links past their day. Reports
+   * in R2 expire by the bucket rule. */
   async scheduled(_event, env) {
     const cutoff = new Date(Date.now() - KEEP_USAGE_DAYS * 86_400_000).toISOString().slice(0, 10);
     await env.USAGE.batch([
       env.USAGE.prepare("DELETE FROM pods WHERE report_id IN (SELECT id FROM reports WHERE day < ?)").bind(cutoff),
       env.USAGE.prepare("DELETE FROM reports WHERE day < ?").bind(cutoff),
+      env.USAGE.prepare("DELETE FROM links WHERE expires_ms <= ?").bind(Date.now()),
     ]);
   },
 };

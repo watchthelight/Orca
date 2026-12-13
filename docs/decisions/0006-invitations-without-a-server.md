@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/decisions/0006-invitations-without-a-server.md | author: watchthelight </wtl> -->
 # 0006: codes resolve through a doorbell endpoint, links carry a strong token
 
-- Status: accepted
+- Status: accepted, amended on 2026-12-13 by "Short links" below
 - Date: 2026-12-11
 - Gate: G1
 - Issue: #12
@@ -102,3 +102,43 @@ code to ticket in about half a second.
 - Guests who join by code wait for the host's click. The waiting screen shows a four-digit match
   number that both screens derive from the TLS session, for hosts who want to check that the
   request is from the person they are talking to.
+
+## Short links (amendment, 2026-12-13)
+
+A link that carries its ticket is about 150 characters, which reads as a mess in a chat. The
+owner asked for short ones (2026-12-13: "I'd like the invite links to be a lot shorter"), chose
+keeping the invitation on Orca's report service over a tighter offline format, asked for
+"even shorter than 60 chars", and approved this design: "Yes, build the short invite links
+into 1.3.0 the way you described".
+
+**What changes.** "Copy link" hands over `https://orca.watchthelight.org/j#<token>`, 45
+characters. The token is 12 letters and digits drawn from the operating system's random
+generator, about 71 bits. From it Orca derives, with BLAKE3:
+
+- a lookup id (`orca/1 short link id`), 64 hexadecimal digits;
+- a cipher key and a separate authentication key (`orca/1 short link cipher`, `... mac`).
+
+The ticket is sealed under those keys (BLAKE3's keyed output as the cipher, BLAKE3 keyed over
+nonce and ciphertext as the tag) and left with the report service at
+`PUT /v1/links/<lookup id>`. A guest who joins with the link takes it back with
+`POST /v1/links/<lookup id>/take`, which hands it over once and deletes it in the same
+statement, and opens it with the token. The service deletes anything not taken a day after it
+was made. Code: `crates/protocol/src/invite.rs` (`ShortToken`), `apps/desktop/src-tauri/src/
+short_link.rs`, `services/reports/src/index.js`.
+
+**What the service learns.** A lookup id it cannot turn back into the token, the sealed bytes it
+cannot open, when they were left and when they were taken, and the network addresses of the
+two requests, which serve as the key of a rate limit and are not stored. It does not see the
+token, the ticket, the Pod's key or its secret: the part of the link after `#` never leaves the
+two people's computers and browsers. Finding the token from a stored id means trying about
+2^71 BLAKE3 hashes, within the link's one day.
+
+**What stays as it was.** The principle of this record holds for the paths that need no server:
+the six-letter code still finds the host through the doorbell, and long links
+(`https://orca.watchthelight.org/join#<ticket>` and `orca://join/<ticket>`) are still read.
+When the service cannot be reached, "Copy link" hands over the long link instead. A short link
+is the one form that needs the service: when it is down, the link cannot be opened, and the
+code is the way in.
+
+**Costs.** A short link works once. A guest whose join fails after taking it needs a new link
+or the code. Orca 1.2 and older read a short link as no invitation at all.

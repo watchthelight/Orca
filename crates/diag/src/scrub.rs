@@ -67,6 +67,10 @@ mod tests {
             scrub("copied https://orca.watchthelight.org/join#endpointabc123"),
             "copied https://orca.watchthelight.org/join#[removed]"
         );
+        assert_eq!(
+            scrub("copied https://orca.watchthelight.org/j#Ab3dE9xYz012"),
+            "copied https://orca.watchthelight.org/j#[removed]"
+        );
     }
 
     #[test]

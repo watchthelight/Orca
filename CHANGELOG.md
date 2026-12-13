@@ -8,6 +8,15 @@ Protocol-breaking changes are called out under their own heading.
 
 ## 1.3.0 - 2026-12-13
 
+### Added
+
+- Short invitation links. "Copy link" now gives `https://orca.watchthelight.org/j#<12 letters>`,
+  45 characters instead of about 150. The invitation is left with Orca's report service, sealed
+  under a key that only the link carries, and is deleted when your friend joins or after a day.
+  A short link works once. When the service cannot be reached, "Copy link" gives the long link
+  as before. The six-letter code and long links still work and need no service (decision 0006,
+  "Short links"; privacy policy, "Short invitation links").
+
 ### Changed
 
 - Motion, throughout (docs/design/motion.md). One set of durations, curves and two springs
@@ -32,6 +41,12 @@ Protocol-breaking changes are called out under their own heading.
 - A cover that was slow to arrive left an empty frame on the stage; the cover before now fades
   out instead.
 - The title bar appeared ahead of the screen when the compact player became the full window.
+- A development copy of Orca keeps its log and crash notes in a folder of its own (`dev`
+  inside the data folder). A test copy that failed to start had left its crash note where the
+  installed Orca found it, so the installed Orca showed "Orca closed unexpectedly" after an
+  update although nothing of its own had stopped.
+- After installing an update, the new version waits for the old one to end before it opens its
+  window, so the two never hold the window's browser at once.
 
 ## 1.2.1 - 2026-12-13
 

@@ -26,6 +26,7 @@ mod diag;
 pub mod players;
 pub mod pod;
 mod scheme;
+mod short_link;
 pub mod startup;
 mod tray;
 mod update;
@@ -298,7 +299,34 @@ async fn update_install(
         return Err("in_pod".to_owned());
     }
     update::install(&app, &updates).await?;
-    app.restart()
+    restart_after_update(&app)
+}
+
+/// The argument that tells a new copy of Orca which copy it replaces after an update.
+const AFTER_UPDATE: &str = "--after-update=";
+
+/// Starts the new version and ends this one. The new copy is told this copy's process id and
+/// waits for it to end before it builds its window: two copies holding the window's browser at
+/// the same time made the new one fail to start (WebView2 0x8007139F).
+fn restart_after_update(app: &AppHandle) -> Result<(), String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    std::process::Command::new(program)
+        .arg(format!("{AFTER_UPDATE}{}", std::process::id()))
+        .spawn()
+        .map_err(|error| format!("the new version did not start: {error}"))?;
+    app.cleanup_before_exit();
+    std::process::exit(0)
+}
+
+/// When started by an update, waits for the copy it replaces to end, for ten seconds at most.
+fn wait_for_replaced_copy() {
+    let pid = std::env::args_os()
+        .filter_map(|argument| argument.into_string().ok())
+        .find_map(|argument| argument.strip_prefix(AFTER_UPDATE)?.parse::<u32>().ok());
+    if let Some(pid) = pid {
+        let ended = orca_diag::wait_for_exit(pid, Duration::from_secs(10));
+        log::info!(target: "orca::update", "started by an update; the copy before ended: {ended}");
+    }
 }
 
 /// The file with Orca's license and those of everything built into it. The installer puts it
@@ -478,6 +506,16 @@ fn open_page(page: String) -> Result<(), String> {
     let (_, address) =
         PAGES.iter().find(|(name, _)| *name == page).ok_or("not a page Orca opens")?;
     accounts::open_in_browser(address)
+}
+
+/// The short form of the Pod's invitation link, for `Copy link`. Leaves the sealed invitation
+/// with the report service (short_link.rs). The page falls back to the long link on an error.
+#[tauri::command]
+async fn link_shorten(
+    shortened: State<'_, short_link::Shortened>,
+    link: String,
+) -> Result<String, String> {
+    shortened.shorten(&link).await
 }
 
 #[tauri::command]
@@ -953,6 +991,7 @@ fn reveal(app: &AppHandle) {
 pub fn run(launched: Instant) -> ExitCode {
     // The log and the crash notes first, so that whatever happens next is written down.
     diag::start();
+    wait_for_replaced_copy();
     // What an update left beside the program, now that the old program no longer runs.
     update::clear_leftover();
     let shell =
@@ -977,6 +1016,7 @@ pub fn run(launched: Instant) -> ExitCode {
     let built = builder
         .manage(Arc::clone(&shell))
         .manage(Pods::default())
+        .manage(short_link::Shortened::default())
         .manage(opened)
         .manage(Seen::default())
         .manage(CloseAsked::default())
@@ -1025,6 +1065,7 @@ pub fn run(launched: Instant) -> ExitCode {
             usage_state,
             usage_set,
             open_page,
+            link_shorten,
             account_picture,
             avatar_save,
             avatar_get,

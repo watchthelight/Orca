@@ -30,7 +30,7 @@ no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 
 Orca's own process connects to the relays and the lookup service of the iroh project during a
 Pod, to the other member, and to the catalog and image hosts of TIDAL and Spotify. At the home
-screen it connects to nothing, except to `api.orca.watchthelight.org` when the listener sends logs or a crash report, or once a day when they switched the usage counts on. Only when the listener asks to use the picture of a signed-in
+screen it connects to nothing, except to `api.orca.watchthelight.org` when the listener sends logs or a crash report, once a day when they switched the usage counts on, and when a short invitation link is copied or joined with: the invitation is left there sealed under a key that only the link carries, and is deleted when it is taken or after a day (decision 0006, "Short links"). Only when the listener asks to use the picture of a signed-in
 account, it makes one more request to `api.spotify.com` (`/v1/me`) or to `openapi.tidal.com`
 (`/v2/users/me`, then `/v2/artists/{id}`) and fetches the file from `i.scdn.co` or
 `resources.tidal.com`. It reads the picture addresses and, for TIDAL, the artist id and the

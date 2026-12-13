@@ -31,9 +31,11 @@ windows = { workspace = true, features = [
     "Win32_System_IO",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]
+orca-protocol.workspace = true
 tokio = { workspace = true }
 
 # The workspace table with one change: unsafe code is denied, not forbidden, so that the one

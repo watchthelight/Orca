@@ -36,7 +36,7 @@ jobs:
       - name: collect the page
         run: |
           mkdir _site
-          cp services/invite-page/index.html services/invite-page/join.html _site/
+          cp services/invite-page/index.html services/invite-page/join.html services/invite-page/j.html _site/
           cp services/invite-page/join.js services/invite-page/page.css _site/
           cp apps/desktop/src/assets/mark.svg _site/mark.svg
           ls -l _site

@@ -3,6 +3,7 @@
      things to copy. When somebody asks to come in, the code makes room for the question. -->
 <script lang="ts">
   import { linkToCopy } from "../lib/invite";
+  import { linkShorten } from "../lib/shell";
   import { matchDigits, pictureOf, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
@@ -47,6 +48,20 @@
     } catch (error) {
       say(words.notCopied(error instanceof Error ? error.message : String(error)));
     }
+  }
+
+  /**
+   * Copies the short link (lib/shell.ts, short_link.rs), or the long one when the short one
+   * cannot be made: the long link works without the report service.
+   */
+  async function copyLink(long: string): Promise<void> {
+    let text = linkToCopy(long);
+    try {
+      text = await linkShorten(long);
+    } catch {
+      // The long link it is.
+    }
+    await copy(text);
   }
 
   function say(text: string): void {
@@ -123,7 +138,7 @@
             <button
               class="button button--solid corner invite__action"
               type="button"
-              onclick={() => void copy(address)}
+              onclick={() => void copyLink(invitation.link ?? address)}
             >
               {words.copyLink}
             </button>

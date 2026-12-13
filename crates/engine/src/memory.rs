@@ -359,6 +359,10 @@ impl Dialer for MemoryDialer {
                 }
                 Invitation::Ticket(ticket) if state.link == Some(ticket.secret) => Admission::Link,
                 Invitation::Ticket(_) => Admission::Invalid,
+                // The shell opens short links before it dials, as with the real transport.
+                Invitation::Short(_) => {
+                    return Err(DialError::Local("a short link has to be opened first".into()));
+                }
             }
         };
         let mut dialed = self.shared.connect(self.key, proven)?;
