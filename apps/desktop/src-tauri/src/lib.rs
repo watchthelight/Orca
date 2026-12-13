@@ -330,7 +330,7 @@ fn wait_for_replaced_copy() {
 }
 
 /// The file with Orca's license and those of everything built into it. The installer puts it
-/// next to the program.
+/// next to the program, and a release build also carries it inside.
 const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 
 /// More than the file can hold: it was 431 KB at version 0.1.0.
@@ -360,6 +360,11 @@ fn license_notices(app: AppHandle) -> Result<String, String> {
             return Ok(text);
         }
     }
+    // The copy built into the program (build.rs): the release's Orca.exe runs without an
+    // installer, and the update replaces only the program.
+    #[cfg(orca_notices)]
+    return Ok(include_str!(env!("ORCA_NOTICES_FILE")).to_owned());
+    #[cfg(not(orca_notices))]
     Err("missing".to_owned())
 }
 

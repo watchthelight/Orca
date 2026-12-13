@@ -45,6 +45,9 @@ Protocol-breaking changes are called out under their own heading.
   inside the data folder). A test copy that failed to start had left its crash note where the
   installed Orca found it, so the installed Orca showed "Orca closed unexpectedly" after an
   update although nothing of its own had stopped.
+- "Show licenses" in Settings works in the program downloaded on its own and in a copy that
+  was updated: the license notices are now built into the program. Before, they had to be in
+  a file beside it, and only the installer put one there.
 - After installing an update, the new version waits for the old one to end before it opens its
   window, so the two never hold the window's browser at once.
 

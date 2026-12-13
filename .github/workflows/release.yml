@@ -268,8 +268,11 @@ jobs:
 
       # The client ids of Orca's apps at Spotify and TIDAL are public values, kept as repository
       # variables. A build without them has no sign-in and says so in its settings.
+      # The license notices are built into the program (build.rs), so a program run without
+      # the installer still shows them. ORCA_REQUIRE_NOTICES makes their absence fail the build.
       - name: program and installer
         env:
+          ORCA_REQUIRE_NOTICES: "1"
           ORCA_SPOTIFY_CLIENT_ID: ${{ vars.ORCA_SPOTIFY_CLIENT_ID }}
           ORCA_TIDAL_CLIENT_ID: ${{ vars.ORCA_TIDAL_CLIENT_ID }}
         run: |
