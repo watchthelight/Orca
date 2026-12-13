@@ -97,8 +97,17 @@ fn exe_name(pid: u32) -> Option<String> {
     }
 }
 
-/// The sessions on the default playback device that belong to a process of this program, for
-/// example `Spotify.exe`.
+/// Whether a process of this name plays the program's sound. TIDAL 2.48 plays through a helper
+/// of its own, `TIDALPlayer.exe`, and has no session under `TIDAL.exe` any more. Found on
+/// 2026-12-13, when the mixer listed no session for TIDAL while it played.
+pub(super) fn plays_for(program: &str, name: &str) -> bool {
+    name.eq_ignore_ascii_case(program)
+        || (program.eq_ignore_ascii_case("TIDAL.exe")
+            && name.eq_ignore_ascii_case("TIDALPlayer.exe"))
+}
+
+/// The sessions on the default playback device that belong to a process that plays this
+/// program's sound, for example `Spotify.exe`.
 fn sessions_of(program: &str) -> windows::core::Result<Vec<Session>> {
     // SAFETY: every call below is made with COM initialized by the caller's `ComScope`. The
     // interfaces are reference counted by the `windows` crate and released on drop.
@@ -119,7 +128,7 @@ fn sessions_of(program: &str) -> windows::core::Result<Vec<Session>> {
                 continue;
             }
             let name = names.entry(pid).or_insert_with(|| exe_name(pid));
-            if !name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(program)) {
+            if !name.as_deref().is_some_and(|n| plays_for(program, n)) {
                 continue;
             }
             let Ok(volume) = control.cast::<ISimpleAudioVolume>() else { continue };

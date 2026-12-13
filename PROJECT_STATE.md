@@ -187,6 +187,11 @@ and comes back, and the question before quitting.
    release build, and the two same-service pairings. The 6.4 s until a new Pod showed its
    code were looked into: the first code is now drawn while the Pod finds its relay, which
    took 3.3 s off on the development machine. No Pod between two computers has run since.
+   On 2026-12-13 a Pod on one computer passed all 27 steps live with the players' own catalogs,
+   once with TIDAL hosting and once with Spotify hosting (docs/evidence/e2e/README.md, "The
+   players' own catalogs, live"). Three faults were found and fixed on the way: Spotify's two
+   lengths for one track, TIDAL's kept position, and TIDAL's own level in the mixer. Still not
+   run with these catalogs: two computers, a release program, a track played to its end.
 5. What the threat model leaves open in the code: a check in the shell for a page that has
    stopped answering (#25). A page that opens a WebRTC connection (#24) is closed: packets
    did leave, and the shell now takes the peer connection away in every frame. The sync panel

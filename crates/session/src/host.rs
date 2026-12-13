@@ -1067,6 +1067,12 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) {
         let generation = self.timeline.generation + 1;
+        // A development build says why the Pod changed track, where a test can read it.
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "orca: the Pod goes to generation {generation} because of {reason:?}; it was {:?} at {} ms",
+            self.timeline.state, self.timeline.position_ms
+        );
         let preparing = |item| Timeline {
             generation,
             item: Some(item),
