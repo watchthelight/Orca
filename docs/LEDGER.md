@@ -1233,3 +1233,11 @@ Measured with `crates/transport/tests/live_relay.rs`, one run before and one aft
 followed the Pod endpoint after 3.26 s before, and at once after
 (docs/evidence/e2e/two-machines.md). Also in this push: a pasted link of a service whose
 catalog cannot be asked is passed on as a link again, as before decision 0009.
+
+The first form of that change drew a code ahead on every listener, with or without relays. One
+pre-commit run then had one failing test in `crates/transport/tests/iroh_loopback.rs`. Its
+name was not kept, and eight later runs of that file and two of the whole suite passed. The
+form that landed draws ahead only where relays are in use, so the loopback tests run the code
+they ran before.
+
+Issues #2, #3, #7 and #8 were closed as done, each with the reason, and #6 got the host name.
