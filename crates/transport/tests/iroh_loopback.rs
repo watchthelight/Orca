@@ -34,6 +34,7 @@ fn hello(admit: Admit) -> Hello {
             avatar: Avatar { hue: 200 },
             provider: ProviderKind::Simulated,
             caps: Vec::new(),
+            orca_id: None,
         },
         admit,
     }

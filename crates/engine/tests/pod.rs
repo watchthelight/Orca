@@ -67,6 +67,7 @@ fn host_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> HostSe
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
         permissions: Permissions::default(),
+        orca_id: None,
     }
 }
 
@@ -83,6 +84,7 @@ fn guest_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> Guest
         first_start_delay_guess_ms: None,
         seek_lead_guess_ms: None,
         picture: None,
+        orca_id: None,
     }
 }
 

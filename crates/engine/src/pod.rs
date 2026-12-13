@@ -78,6 +78,9 @@ pub struct HostSetup {
     /// The host's picture: an encoded WebP file of at most 32 KiB. One that breaks the rules
     /// of the protocol is treated as no picture and not sent.
     pub picture: Option<Vec<u8>>,
+    /// This side's Orca id, told to the others in the Pod so they can offer friendship and
+    /// count time together (docs/decisions/0014-friends-presence-and-listed-pods.md).
+    pub orca_id: Option<String>,
 }
 
 /// What the guest's side is started with.
@@ -109,6 +112,9 @@ pub struct GuestSetup {
     /// The guest's picture: an encoded WebP file of at most 32 KiB. One that breaks the rules
     /// of the protocol is treated as no picture and not sent.
     pub picture: Option<Vec<u8>>,
+    /// This side's Orca id, told to the others in the Pod so they can offer friendship and
+    /// count time together (docs/decisions/0014-friends-presence-and-listed-pods.md).
+    pub orca_id: Option<String>,
 }
 
 /// One side of a Pod, running in its own task. Every clone is the same Pod. When the last one
@@ -120,9 +126,14 @@ pub struct Pod {
     telemetry: watch::Receiver<Telemetry>,
 }
 
-fn profile(name: String, avatar: Avatar, player: &Arc<dyn Player>) -> Result<Profile, StartError> {
+fn profile(
+    name: String,
+    avatar: Avatar,
+    player: &Arc<dyn Player>,
+    orca_id: Option<String>,
+) -> Result<Profile, StartError> {
     let profile =
-        Profile { name, avatar, provider: player.provider(), caps: player.capabilities() };
+        Profile { name, avatar, provider: player.provider(), caps: player.capabilities(), orca_id };
     profile.validate()?;
     Ok(profile)
 }
@@ -136,7 +147,7 @@ impl Pod {
     /// Creates a Pod and runs its host side. Call it inside a tokio runtime.
     pub fn host(setup: HostSetup) -> Result<Self, StartError> {
         same_service(&setup.player, &setup.resolver)?;
-        let profile = profile(setup.name, setup.avatar, &setup.player)?;
+        let profile = profile(setup.name, setup.avatar, &setup.player, setup.orca_id)?;
         let tuning = setup.tuning.clamped();
         let (sink, requests, inbox) = channels();
         let library = Library::new(setup.resolver, Arc::clone(&sink), false);
@@ -166,7 +177,7 @@ impl Pod {
     /// runtime. Whether the host was reached and let the guest in shows in the view.
     pub fn join(setup: GuestSetup, invitation: Invitation) -> Result<Self, StartError> {
         same_service(&setup.player, &setup.resolver)?;
-        let profile = profile(setup.name, setup.avatar, &setup.player)?;
+        let profile = profile(setup.name, setup.avatar, &setup.player, setup.orca_id)?;
         let tuning = setup.tuning.clamped();
         let (sink, requests, inbox) = channels();
         let library = Library::new(setup.resolver, Arc::clone(&sink), true);

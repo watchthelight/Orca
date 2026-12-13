@@ -131,6 +131,7 @@ async fn run(out: Out) {
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
         permissions: Permissions::default(),
+        orca_id: None,
     })
     .expect("host");
     let mut host_view = host.view();
@@ -155,6 +156,7 @@ async fn run(out: Out) {
             first_start_delay_guess_ms: None,
             seek_lead_guess_ms: None,
             picture: None,
+            orca_id: None,
         },
         Invitation::Code(Code::parse(&code).expect("the code reads")),
     )
@@ -258,6 +260,7 @@ async fn run(out: Out) {
             first_start_delay_guess_ms: None,
             seek_lead_guess_ms: None,
             picture: None,
+            orca_id: None,
         },
         Invitation::Code(Code::parse("222222").expect("six symbols read as a code")),
     )

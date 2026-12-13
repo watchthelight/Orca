@@ -52,6 +52,7 @@ async fn code_to_doorbell_to_ticket_to_admitted_link_over_the_public_relay() {
             avatar: Avatar { hue: 10 },
             provider: ProviderKind::Simulated,
             caps: Vec::new(),
+            orca_id: None,
         },
         admit: Admit::Invitation { proof },
     };

@@ -188,6 +188,11 @@ pub struct Profile {
     /// What their player can do.
     #[serde(default)]
     pub caps: Vec<Capability>,
+    /// Their Orca id, 64 lowercase hex characters, when they use friends
+    /// (docs/decisions/0014-friends-presence-and-listed-pods.md). A 1.4 copy leaves it out and
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orca_id: Option<String>,
 }
 
 /// What the guest may do in the Pod. The host can change it at any time.
@@ -1060,6 +1065,10 @@ impl Validate for Profile {
     fn validate(&self) -> Result<(), Invalid> {
         validate::display_name(&self.name, "name")?;
         self.avatar.validate()?;
+        let id_ok = self.orca_id.as_deref().is_none_or(|id| {
+            id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
+        ensure(id_ok, "orca_id", "not 64 lowercase hex characters")?;
         ensure(self.caps.len() <= MAX_CAPS, "caps", "too many")
     }
 }

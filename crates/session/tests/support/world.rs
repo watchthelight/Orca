@@ -180,6 +180,7 @@ impl World {
             avatar: Avatar { hue: 30 },
             provider: ProviderKind::Simulated,
             caps: Vec::new(),
+            orca_id: None,
         };
         let pod = PodId::from_u128(0x0009_000D);
         let config = HostConfig::new(pod, 1_700_000_000_000, profile("Host"), 7);

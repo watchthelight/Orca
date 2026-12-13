@@ -314,7 +314,7 @@ impl Pods {
         let folder = cache_folder(app);
         let player = media_player(player, folder.clone()).await?;
         let provider = player.provider();
-        Profile { name: name.clone(), avatar, provider, caps: Vec::new() }
+        Profile { name: name.clone(), avatar, provider, caps: Vec::new(), orca_id: None }
             .validate()
             .map_err(|_| StartFailure::Name)?;
         let shelf = Shelf::of(provider, folder.as_deref(), &app.state::<Accounts>());
@@ -344,6 +344,7 @@ impl Pods {
                     code_lifetime: CODE_LIFETIME,
                     confirm_everyone: false,
                     permissions: Permissions::default(),
+                    orca_id: None,
                 })
             }
             Some(invitation) => {
@@ -361,6 +362,7 @@ impl Pods {
                         first_start_delay_guess_ms: first_start_delay_guess(provider),
                         seek_lead_guess_ms: seek_lead_guess(provider),
                         picture: crate::avatar::saved_avatar(app),
+                        orca_id: None,
                     },
                     invitation,
                 )

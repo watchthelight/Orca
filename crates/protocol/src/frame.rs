@@ -395,6 +395,7 @@ mod tests {
             avatar: Avatar { hue: 359 },
             provider: ProviderKind::Simulated,
             caps: vec![Capability::ObserveQueue; MAX_CAPS],
+            orca_id: None,
         }
     }
 
