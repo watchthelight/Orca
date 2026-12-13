@@ -16,7 +16,9 @@ const MAX_LINK_BYTES: usize = 512;
 /// - `https://open.spotify.com/track/<id>`, also with an `intl-xx/` prefix and a query or fragment
 /// - `spotify:track:<id>`
 /// - `https://tidal.com/browse/track/<id>`, `https://tidal.com/track/<id>`,
-///   `https://listen.tidal.com/track/<id>` and `https://listen.tidal.com/album/<a>/track/<id>`
+///   `https://tidal.com/album/<a>/track/<id>`, the same under `listen.tidal.com` and
+///   `www.tidal.com`, each also with `/u` at the end (TIDAL's own share links), a trailing
+///   slash, a query or a fragment
 /// - `tidal://track/<id>`
 ///
 /// Spotify ids are 22 base62 characters and TIDAL ids are 1 to 12 digits. Anything else gives
@@ -47,14 +49,20 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
                 _ => None,
             }
         }
-        "tidal.com" => match segments.as_slice() {
-            ["browse", "track", id] | ["track", id] => tidal(id),
-            _ => None,
-        },
-        "listen.tidal.com" => match segments.as_slice() {
-            ["track", id] | ["album", _, "track", id] => tidal(id),
-            _ => None,
-        },
+        "tidal.com" | "www.tidal.com" | "listen.tidal.com" => {
+            // TIDAL's share button adds `/u` (`https://tidal.com/track/<id>/u`).
+            let segments = match segments.as_slice() {
+                [head @ .., "u"] => head,
+                all => all,
+            };
+            match segments {
+                ["browse", "track", id]
+                | ["track", id]
+                | ["album", _, "track", id]
+                | ["browse", "album", _, "track", id] => tidal(id),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -124,6 +132,12 @@ mod tests {
             format!("HTTPS://OPEN.SPOTIFY.COM/track/{SP}"),
             format!("spotify:track:{SP}"),
             format!("SPOTIFY:track:{SP}"),
+            format!("https://open.spotify.com/track/{SP}?si=4f1c2e9a0b8d4e7f"),
+            format!("https://open.spotify.com/track/{SP}/?si=4f1c2e9a0b8d4e7f"),
+            format!(
+                "https://open.spotify.com/track/{SP}?si=4f1c2e9a0b8d4e7f&context=spotify%3Aalbum%3Ax"
+            ),
+            format!("https://open.spotify.com/intl-fr/track/{SP}?si=abc"),
         ] {
             assert_eq!(parse_track_link(&link), spotify_ref(SP), "{link}");
         }
@@ -140,6 +154,22 @@ mod tests {
             "https://listen.tidal.com/album/488529240/track/488529245/",
             "tidal://track/488529245",
             "TIDAL://track/488529245",
+            // TIDAL's own share links end in /u.
+            "https://tidal.com/track/488529245/u",
+            "https://tidal.com/track/488529245/u/",
+            "https://tidal.com/browse/track/488529245/u",
+            "https://tidal.com/browse/track/488529245/u?u",
+            "https://listen.tidal.com/track/488529245/u",
+            "https://listen.tidal.com/browse/track/488529245",
+            "https://listen.tidal.com/album/488529240/track/488529245/u",
+            "https://tidal.com/album/488529240/track/488529245",
+            "https://www.tidal.com/track/488529245",
+            // Trailing slash and queries.
+            "https://tidal.com/track/488529245/",
+            "https://tidal.com/track/488529245?u",
+            "https://tidal.com/track/488529245/?u",
+            "https://listen.tidal.com/track/488529245?play=true",
+            "https://tidal.com/track/488529245#top",
         ] {
             assert_eq!(parse_track_link(link), tidal_ref("488529245"), "{link}");
         }
@@ -170,6 +200,12 @@ mod tests {
             "https://tidal.com/browse/track/12a",
             "https://tidal.com/browse/album/488529245",
             "https://tidal.com/track/488529245/extra",
+            "https://tidal.com/track/488529245/u/u",
+            "https://tidal.com/track/488529245/x",
+            "https://tidal.com/u/track/488529245",
+            "https://tidal.com/album/488529240/u",
+            "https://evil.tidal.com/track/488529245",
+            "https://tidal.com.evil.example/track/488529245",
             "https://listen.tidal.com/album/488529240",
             "https://listen.tidal.com/playlist/488529245",
             "tidal://album/488529245",

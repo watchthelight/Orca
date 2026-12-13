@@ -6,6 +6,11 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+### Fixed
+
+- Add tracks takes TIDAL's own share links, which end in `/u` (`https://tidal.com/track/<id>/u`),
+  and also `www.tidal.com`, `listen.tidal.com/browse/track/...` and album paths on both hosts.
+
 ## 1.3.1 - 2026-12-13
 
 ### License
