@@ -98,7 +98,9 @@ internet, changing DNS, spending money, using credentials that were not provided
 - A window that is minimized or in the tray has a page that calls itself hidden, and its timers
   slow down. A probe that reads such a page waits longer, or brings the window back first.
 - What the program connects to is on record in docs/evidence/network, and the README there says
-  how to take the records again. Do that after a change to `BROWSER_ARGUMENTS` in the shell, to
+  how to take the records again. `scripts/probes/webrtc-leave.mjs` shows whether a page can
+  send through WebRTC: run it after a WebView2 runtime update and before a release. Take the
+  records again after a change to `BROWSER_ARGUMENTS` in the shell, to
   the page addresses or to the transport's network settings, and before a release. A net log
   (`ORCA_DEV_NET_LOG`) and any file with network addresses in it stay outside the repository.
 - `scripts/e2e/two-instances.mjs` needs the debug build and a page server on port 1420: the vite

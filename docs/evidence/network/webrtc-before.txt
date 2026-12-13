@@ -1,0 +1,18 @@
+<wtl> project: orca | file: docs/evidence/network/webrtc-before.txt | author: watchthelight </wtl>
+taken: 2026-12-13T02:33:43Z
+program: target/debug/orca.exe
+build: development build, before any change for WebRTC
+page address: http://localhost:1420
+browser profile: a new one for this run
+the far ends stood on the loopback address of this computer
+the main window's page was asked to send through a peer connection
+  to a STUN server over UDP: gathered 1 candidate(s): host
+  to a peer it was told of, over UDP: told of the peer; the connection reads checking
+  to a TURN server over TCP: gathered 1 candidate(s): host
+  to a STUN server over UDP, with a peer connection out of a frame it made
+    an empty frame: gathered 1 candidate(s): host
+    a frame with a document of its own: gathered 1 candidate(s): host
+arrived at the STUN port: 5 packet(s), 100 bytes
+arrived at the peer's port: 62 packet(s), 6200 bytes
+arrived at the TURN port: 0 connection(s), 0 bytes
+arrived at the frames' port: 10 packet(s), 200 bytes

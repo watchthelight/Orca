@@ -187,8 +187,9 @@ and comes back, and the question before quitting.
    release build, and the two same-service pairings. The 6.4 s until a new Pod showed its
    code were looked into: the first code is now drawn while the Pod finds its relay, which
    took 3.3 s off on the development machine. No Pod between two computers has run since.
-5. What the threat model leaves open in the code: a page that opens a WebRTC connection
-   (#24), and a check in the shell for a page that has stopped answering (#25). The sync panel
+5. What the threat model leaves open in the code: a check in the shell for a page that has
+   stopped answering (#25). A page that opens a WebRTC connection (#24) is closed: packets
+   did leave, and the shell now takes the peer connection away in every frame. The sync panel
    says when a relay named in an invitation was left out. No run has shown that line: the
    transport's test covers the flag, nothing drives it through a window.
 6. G5 to G8 as the directive lists them.
@@ -487,6 +488,7 @@ Each other row names its own record.
 | the same through a Pod of two debug copies with simulated players, 100 s | `orca.exe` listened on no TCP port and connected out on port 443 to the lookup service and four relays only (docs/evidence/network/pod-sim.json) |
 | `scripts/probes/ipc-at-close.mjs`, a page's requests while the main window closes | no address found and no socket opened (docs/evidence/network/ipc-at-close.txt) |
 | `scripts/probes/leave-page.mjs`, a page that tries four ways of leaving | the window stayed on its page and 0 bytes went out (docs/evidence/network/leave-page.txt) |
+| `scripts/probes/webrtc-leave.mjs`, a page that tries to send through a peer connection | development build, 2026-12-13: nothing arrived at four loopback ports, where 77 packets arrived before the change (docs/evidence/network/webrtc.txt, webrtc-before.txt). TCP not shown. |
 
 The first three end-to-end runs were made at the source of commit `1e5c4f8`, before the commits
 after it, and the two on the built pages at `74250ed`. One earlier run on the built pages failed

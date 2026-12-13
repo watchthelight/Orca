@@ -307,6 +307,26 @@ rights, and whoever has those needs no trick.
 `no_shipped_window_opens_a_debugging_port_or_writes_a_net_log` holds that the two debug
 switches, which would open a door of their own, exist only in debug builds.
 
+### WebRTC, which neither rule covered (found and closed)
+
+A peer connection sends packets to a bare address. `connect-src` is about requests and does
+not apply to it, and the name rule does not either, because no name is looked up.
+`scripts/probes/webrtc-leave.mjs` showed it on WebView2 159: asked from Orca's page, packets
+arrived at a STUN port and at a peer's port on the loopback address
+(`docs/evidence/network/webrtc-before.txt`). Orca's pages make no peer connection, so this was
+a way out only for script that got into a page some other way.
+
+No setting turned it off: `webrtc 'block'` in the policy and two browser arguments were
+measured and changed nothing. The shell now runs a script in every document, the window's page
+and every frame inside it, before any script of the document: it sets `RTCPeerConnection` and
+its older name to nothing and locks them. With it, the page and two kinds of frame it made had
+no peer connection to make, and nothing arrived (`webrtc.txt`).
+
+What is left: the browser still has WebRTC, and this shuts the door to it that a page has.
+A later runtime could give a page another one. The probe is how to see that, and it belongs
+to the checks before a release. The probe's TURN way never connected, so TCP was not shown
+either way.
+
 ### A navigation that sent its request anyway (found and closed)
 
 `scripts/probes/leave-page.mjs` has the main window's page try four ways of leaving: set its

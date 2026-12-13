@@ -1241,3 +1241,13 @@ form that landed draws ahead only where relays are in use, so the loopback tests
 they ran before.
 
 Issues #2, #3, #7 and #8 were closed as done, each with the reason, and #6 got the host name.
+
+## 2026-12-13: WebRTC out of the pages (#24)
+
+Pull request #28 is in `main` (players' catalogs, HTTPS links, the earlier Pod code). Then
+issue #24. A new probe, `scripts/probes/webrtc-leave.mjs`, has the page send through a peer
+connection to ports on the loopback address. Packets arrived, from the page and from frames it
+made. `webrtc 'block'` in the policy and two browser arguments changed nothing, each measured.
+What works: the shell sets `RTCPeerConnection` to nothing in every frame before any script.
+Records in docs/evidence/network (`webrtc-before.txt`, `webrtc.txt`). Not shown: TCP through a
+TURN server, and the embedded and release builds.
