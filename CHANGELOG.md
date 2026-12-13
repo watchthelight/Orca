@@ -19,6 +19,11 @@ Protocol-breaking changes are called out under their own heading.
 - A release program registers itself for `orca:` links when it starts, for the person who runs
   it. Until now only an installer did.
 
+### Changed
+
+- A new Pod has its code about three seconds sooner. The first code is drawn while the Pod
+  finds its relay, and no longer after it.
+
 ### Fixed
 
 - A track lookup that could not be asked, because no catalog was reachable at that moment, is

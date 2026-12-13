@@ -123,6 +123,14 @@ move in the whole Pod was the guest's, after it joined the track that ran.
 - **A new Pod showed its code 6.4 s after the request**, 3.3 s after the shell had answered the
   request. What the remaining time is spent on was not looked into.
 
+  Looked into on 2026-12-13, on the development machine alone: the Pod endpoint waits until it
+  knows its relay, and only then was the code drawn, whose doorbell endpoint needs the same
+  again. `cargo test -p orca-transport --test live_relay -- --ignored --nocapture` printed
+  "host online: true after 4.2272437s" and "code opened (doorbell online) in 3.2603803s". The
+  listener now draws the first code while the Pod endpoint finds its relay, and the same test
+  printed "host online: true after 3.5488437s" and a code after 39.4 microseconds more.
+  One run each, and no Pod between two computers has run with the change.
+
 ## What the three files changed
 
 Before the first file, with no file kept: the host's TIDAL was loaded through its page and then

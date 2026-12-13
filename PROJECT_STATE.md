@@ -183,8 +183,10 @@ and comes back, and the question before quitting.
    invitation link. It waits for the invitation page to be on its host (item 5 of the owner's
    list), and it is the first chance to run the update from one published version to the next.
 4. A Pod between two machines ran on 2026-12-13 (docs/evidence/e2e/two-machines.md). Still
-   open from it: a signed-in guest, Spotify hosting, the link route, the release build, the
-   6.4 s until a new Pod shows its code, and the two same-service pairings.
+   open from it: a guest that finds its own tracks, Spotify hosting, the link route, the
+   release build, and the two same-service pairings. The 6.4 s until a new Pod showed its
+   code were looked into: the first code is now drawn while the Pod finds its relay, which
+   took 3.3 s off on the development machine. No Pod between two computers has run since.
 5. What the threat model leaves open in the code: a page that opens a WebRTC connection
    (#24), and a check in the shell for a page that has stopped answering (#25). The sync panel
    says when a relay named in an invitation was left out. No run has shown that line: the
