@@ -220,7 +220,7 @@ export const pod = {
   noResults: "No tracks found",
   searchOn: (service: string): string => `Search uses the ${service} catalog.`,
   noCatalog:
-    "Orca has no catalog to search. Sign in to your music service in Settings before the next Pod.",
+    "Orca cannot search yet. Restart your music player on the home screen, or sign in to your music service in Settings, before the next Pod.",
   searchFailed: (reason: string): string => `The search failed (${reason}).`,
   added: "Added",
   close: "Close",

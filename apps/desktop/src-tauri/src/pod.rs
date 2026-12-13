@@ -23,8 +23,8 @@ use std::{
 };
 
 use orca_catalog::{
-    Artwork, Catalog, CatalogError, Resolver, SimCatalog, SpotifyCatalog, TidalCatalog,
-    parse_track_link,
+    Artwork, AskPage, Catalog, CatalogError, Chain, PageCatalog, PageQuestion, Resolver,
+    SimCatalog, SpotifyCatalog, TidalCatalog, parse_track_link,
 };
 use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
@@ -471,7 +471,10 @@ struct Shelf {
 }
 
 impl Shelf {
-    /// A catalog on the listener's own sign-in comes before one on development credentials.
+    /// For each service the player's own catalog is asked first, through the player's page
+    /// (docs/decisions/0009-the-players-own-catalogs.md). Behind it stands the service's web
+    /// API, on the listener's own sign-in or else on development credentials, for a player
+    /// that does not run with its port.
     fn of(provider: ProviderKind, cache: Option<&Path>, accounts: &Accounts) -> Self {
         if provider == ProviderKind::Simulated {
             let catalog: Arc<dyn Catalog> = Arc::new(sim_catalog());
@@ -479,15 +482,21 @@ impl Shelf {
             return Self { resolver, search: Some(catalog), others: Vec::new() };
         }
         let mut reachable: Vec<Arc<dyn Catalog>> = Vec::new();
-        if let Some(tidal) = accounts.catalog(ProviderKind::Tidal) {
-            reachable.push(tidal);
-        } else if let Some(tidal) = TidalCatalog::from_env() {
-            reachable.push(Arc::new(tidal));
-        }
-        if let Some(spotify) = accounts.catalog(ProviderKind::Spotify) {
-            reachable.push(spotify);
-        } else if let Some(spotify) = SpotifyCatalog::from_env() {
-            reachable.push(Arc::new(spotify));
+        for kind in [ProviderKind::Tidal, ProviderKind::Spotify] {
+            let mut links: Vec<Arc<dyn Catalog>> = Vec::new();
+            if let Some(page) = PageCatalog::new(kind, ask_player(kind)) {
+                links.push(Arc::new(page));
+            }
+            if let Some(signed_in) = accounts.catalog(kind) {
+                links.push(signed_in);
+            } else if kind == ProviderKind::Tidal {
+                links.extend(TidalCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
+            } else {
+                links.extend(SpotifyCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
+            }
+            if let Some(chain) = Chain::new(links) {
+                reachable.push(Arc::new(chain));
+            }
         }
         let own = reachable.iter().find(|catalog| catalog.provider() == provider).cloned();
         let others: Vec<_> =
@@ -561,6 +570,24 @@ fn sim_delay(player: &Arc<dyn MediaPlayer>) -> Option<i32> {
     (player.provider() == ProviderKind::Simulated)
         .then(|| i32::try_from(SimConfig::default().start_latency.as_millis()).ok())
         .flatten()
+}
+
+/// Asks the player's own page for tracks. A player that does not run with its debugging port
+/// answers "not ready", and the next catalog in the chain is asked.
+fn ask_player(provider: ProviderKind) -> AskPage {
+    use orca_players::attach::{self, AttachError, Question};
+    Arc::new(move |question: PageQuestion| {
+        Box::pin(async move {
+            let asked = match &question {
+                PageQuestion::Search { text, limit } => Question::Search(text, *limit),
+                PageQuestion::Id(id) => Question::Id(id),
+            };
+            attach::lookup(provider, asked).await.map_err(|error| match error {
+                AttachError::Closed | AttachError::Wrong(_) => CatalogError::NotReady,
+                other => CatalogError::BadResponse(other.to_string().chars().take(200).collect()),
+            })
+        })
+    })
 }
 
 /// `ORCA_DEV_PLAYER=sim` puts a simulated player and a made-up catalog in place of the real
@@ -666,6 +693,47 @@ async fn pump_tray(
 #[cfg(test)]
 mod tests {
     use super::{CatalogError, FindFailure, MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};
+
+    /// Asks the players that run on this machine with their debugging ports, with no sign-in
+    /// and no development credentials: a search in each, and each side's version of the
+    /// other's first hit. Nothing is played.
+    /// `cargo test -p orca-desktop --lib live_players_catalogs -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "asks the Spotify and TIDAL that run on this machine"]
+    async fn live_players_catalogs() {
+        use std::sync::Arc;
+        use std::time::Instant;
+
+        use orca_catalog::{Catalog, PageCatalog, Resolver};
+        use orca_protocol::ProviderKind;
+
+        let page = |kind| -> Arc<dyn Catalog> {
+            Arc::new(PageCatalog::new(kind, super::ask_player(kind)).expect("a real provider"))
+        };
+        for (here, there) in [
+            (ProviderKind::Tidal, ProviderKind::Spotify),
+            (ProviderKind::Spotify, ProviderKind::Tidal),
+        ] {
+            let began = Instant::now();
+            let found = page(here).search("C418 Dog", 5).await.expect("the search");
+            let search_ms = began.elapsed().as_millis();
+            let first = found.first().expect("a hit");
+            let began = Instant::now();
+            let report = Resolver::new(page(there)).resolve_detailed(&first.track).await;
+            println!(
+                "LIVE {here:?}: {} hits in {search_ms} ms, first {:?} ({} ms, isrc {:?}); on \
+                 {there:?}: {:?} by {:?} id {:?} in {} ms",
+                found.len(),
+                first.track.title,
+                first.track.duration_ms,
+                first.track.isrc,
+                report.resolution.availability,
+                report.source,
+                report.resolution.found.as_ref().and_then(|t| t.id_in(there)),
+                began.elapsed().as_millis(),
+            );
+        }
+    }
 
     #[test]
     fn a_refusal_by_the_service_is_told_apart_from_a_failure() {

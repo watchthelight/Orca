@@ -1157,3 +1157,37 @@ Decisions and limits:
   the forward is set up outside it.
 - TIDAL's first-start guess was set to 330 ms after the last file. No Pod has run with it.
 - Not looked into: why a new Pod shows its code 6.4 s after the request.
+
+## 2026-12-13: the players' own catalogs
+
+The owner, 2026-12-12: "attach it to tidal and spotify so it uses their searches, their
+catalogues, their everything." Decision 0009 records what was built and its limits.
+
+What was done:
+
+- Looked at both players' pages through their debugging ports on the development machine.
+  TIDAL 2.48.0 keeps its search in the same store that loads a track: the action
+  `search/SEARCH_FOR` fills a track list in `content.trackLists`, and the entries in
+  `content.mediaItems` carry title, artists, album, length, ISRC and the cover's name.
+  Spotify 1.3.13 has a catalog function among its services (`GraphQLLoader`), called with the
+  name of a question and a code that belongs to the app's version. The codes for `searchTracks`
+  and `getTrack` stand in the app's own script files.
+- Two scripts in `crates/players/src/attach` ask those, `lookup` in the same module runs them,
+  `PageCatalog` in the catalog crate checks the rows, and `Chain` asks the page before the web
+  API. The shell builds one chain per service.
+- A lookup whose catalog could not be asked is no longer remembered as a failure.
+- Measured with no sign-in and no development credentials (`live_players_catalogs`): a TIDAL
+  hit found on Spotify by ISRC in 681 ms, a Spotify hit found on TIDAL by text in 187 ms. The
+  table is in docs/research/provider-capabilities.md.
+
+Decisions and limits:
+
+- Orca reads no token and sends no request to a private address itself. The player sends its
+  own search request. That is a wider use of the port than decision 0007 allowed, and CLAUDE.md
+  says so now.
+- Play, pause, seek, volume and watching the player were left on the Windows media controls.
+- Spotify's script ran on one install, which carries a theme tool that rewrites the app's
+  script files. An untouched install and a Spotify from the Microsoft Store were not run.
+- No Pod was driven with the new lookup in a window. The check above calls the same code the
+  window calls.
+- The work landed after the tag `v1.0.0` and is not in that release.

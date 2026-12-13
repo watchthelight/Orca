@@ -201,6 +201,17 @@ can reach, and asks the player's own page to load the track, paused
 running when Orca came up has no such port, so it is loaded through its link as before, and the
 music player choice offers "Restart TIDAL" or "Restart Spotify" with the reason.
 
+### Where does the search get its tracks?
+
+From the player itself, when Orca started it. Orca asks the player's page to run the search the
+player's own search field runs, and reads back the list: id, title, artists, album, length and
+cover, and from TIDAL the ISRC (`crates/players/src/attach/tidal-catalog.js` and
+`spotify-catalog.js`, checked in `crates/catalog/src/page.rs`). Nothing shows in the player while
+that happens, and Orca does not read the player's sign-in. The other side finds its own version
+of a track the same way: Spotify's search finds a track by its ISRC, TIDAL's does not, so on
+TIDAL the track is searched by title and artist and compared. A player without the port cannot
+be asked. Then the search uses the sign-in from Orca's settings, if there is one.
+
 ### How close do the two players get?
 
 By what the players report: 69 and 87 ms apart while a track played, in the two Pods that were

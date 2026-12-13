@@ -8,6 +8,20 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Added
 
+- Search and track lookup go through the player's own catalog when Orca started the player:
+  Orca asks the player's page to run its own search and reads back the tracks. A listener
+  needs no sign-in in Orca for it. The sign-in stays as the second way, for a player that runs
+  without its port (decision 0009).
+
+### Fixed
+
+- A track lookup that could not be asked, because no catalog was reachable at that moment, is
+  asked again at the next try. It used to be remembered as not found for five minutes.
+
+## 1.0.0 - 2026-12-13
+
+### Added
+
 - "Check for updates" in the settings: reads the newest published release, and at a second
   press downloads the program, checks the update key's signature and replaces the running
   program. Nothing asks by itself (decision 0008).

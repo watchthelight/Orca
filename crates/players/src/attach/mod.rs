@@ -1,19 +1,23 @@
 // <wtl> project: orca | file: crates/players/src/attach/mod.rs | author: watchthelight </wtl>
-//! Loading an exact track by asking the player's own page for it.
+//! Asking the player's own page: to load an exact track, and to look tracks up in its catalog.
 //!
 //! Spotify and TIDAL are browser applications. Started with a debugging port, each lets a
-//! program on the same machine run script in its page. Orca uses that for one thing: to make
-//! the player load one track, paused. TIDAL's link scheme cannot do that: it starts the track's
-//! album from its first item (docs/decisions/0007-attach-to-the-players.md).
+//! program on the same machine run script in its page. Orca uses that for two things. It makes
+//! the player load one track, paused: TIDAL's link scheme cannot do that, it starts the track's
+//! album from its first item (docs/decisions/0007-attach-to-the-players.md). And it asks the
+//! player's own catalog for tracks, the way the player's search field and track page do
+//! (docs/decisions/0009-the-players-own-catalogs.md), so a listener needs no sign-in in Orca.
 //!
 //! The port listens on the loopback address only and Orca opens it only when it starts the
 //! player itself. A player that runs without the port is driven as before, through its link.
-//! Nothing is read from the page except what the script returns: whether the load worked, the
-//! title and the length. No cookie, token or account detail is asked for.
+//! Nothing is read from the page except what the scripts return: whether a load worked, and
+//! for a track its id, title, artists, album, length, ISRC and cover. No cookie, token or
+//! account detail is asked for, and the scripts send nothing anywhere themselves.
 
 mod cdp;
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use orca_protocol::ProviderKind;
@@ -23,6 +27,14 @@ pub use cdp::AttachError;
 
 /// What the script may take: finding the track, loading it, the first seek.
 const SCRIPT_PATIENCE: Duration = Duration::from_secs(14);
+/// What a question to the catalog may take.
+const LOOKUP_PATIENCE: Duration = Duration::from_secs(9);
+/// Most rows one question brings back.
+pub const MOST_ROWS: usize = 20;
+
+/// The codes Spotify's page names its questions by, as the last answer reported them. They
+/// change with the player's version, and the script reads them again when one is refused.
+static SPOTIFY_CODES: Mutex<Option<Value>> = Mutex::new(None);
 
 struct Target {
     port: u16,
@@ -31,6 +43,17 @@ struct Target {
     /// Where the player's own page lives.
     page: &'static str,
     script: &'static str,
+    /// The script that asks the player's catalog.
+    catalog: &'static str,
+}
+
+/// A question to a player's own catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Question<'a> {
+    /// A text search, best hit first, at most this many rows.
+    Search(&'a str, usize),
+    /// One track by its id in this catalog. The caller has checked that it is a track id.
+    Id(&'a str),
 }
 
 fn target(provider: ProviderKind) -> Option<Target> {
@@ -40,12 +63,14 @@ fn target(provider: ProviderKind) -> Option<Target> {
             agent: "Spotify/",
             page: "https://xpui.app.spotify.com/",
             script: include_str!("spotify.js"),
+            catalog: include_str!("spotify-catalog.js"),
         }),
         ProviderKind::Tidal => Some(Target {
             port: 43121,
             agent: "TIDAL/",
             page: "https://desktop.tidal.com/",
             script: include_str!("tidal.js"),
+            catalog: include_str!("tidal-catalog.js"),
         }),
         _ => None,
     }
@@ -140,6 +165,58 @@ pub(crate) async fn load(
     Err(AttachError::Refused(why.chars().take(200).collect()))
 }
 
+/// Asks the player's own catalog, through its page. Each row is what the page said about one
+/// track and is not checked here: `id`, `title`, `version`, `artists`, `album`, `albumId`,
+/// `durationMs`, `isrc`, `explicit`, `year`, `cover`.
+pub async fn lookup(
+    provider: ProviderKind,
+    question: Question<'_>,
+) -> Result<Vec<Value>, AttachError> {
+    let target = target(provider).ok_or(AttachError::Closed)?;
+    let page = page_of(&target).await?;
+    let mut page = cdp::Page::open(target.port, &page).await?;
+    let (op, text, limit) = match question {
+        Question::Search(text, limit) => ("search", text, limit.clamp(1, MOST_ROWS)),
+        Question::Id(id) => ("id", id, 1),
+    };
+    let text = serde_json::to_string(text).map_err(|_| AttachError::Protocol("the text".into()))?;
+    let known = match provider {
+        ProviderKind::Spotify => SPOTIFY_CODES.lock().ok().and_then(|codes| codes.clone()),
+        _ => None,
+    }
+    .unwrap_or(Value::Null);
+    let expression =
+        format!("({})(\"{op}\", {text}, {limit}, {known})", script_body(target.catalog));
+    let answer = page.evaluate(&expression, LOOKUP_PATIENCE).await?;
+    if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+        let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
+        return Err(AttachError::Refused(why.chars().take(200).collect()));
+    }
+    if provider == ProviderKind::Spotify
+        && let Some(codes) = answer.get("known").filter(|codes| codes_are_plain(codes))
+        && let Ok(mut kept) = SPOTIFY_CODES.lock()
+    {
+        *kept = Some(codes.clone());
+    }
+    let rows = answer.get("tracks").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(rows.into_iter().take(MOST_ROWS).collect())
+}
+
+/// Whether what the page reported as its codes is safe to hand back into a script: a few
+/// names, each with 64 hexadecimal digits.
+fn codes_are_plain(codes: &Value) -> bool {
+    codes.as_object().is_some_and(|map| {
+        map.len() <= 8
+            && map.iter().all(|(name, code)| {
+                name.len() <= 40
+                    && name.bytes().all(|b| b.is_ascii_alphanumeric())
+                    && code.as_str().is_some_and(|code| {
+                        code.len() == 64 && code.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+            })
+    })
+}
+
 /// The script without the comment lines at its top, which an expression cannot start with
 /// inside the parentheses the call is built from.
 fn script_body(script: &str) -> &str {
@@ -159,8 +236,10 @@ mod tests {
     fn the_scripts_start_at_the_function() {
         for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
             let target = target(provider).expect("both players have a target");
-            assert!(script_body(target.script).starts_with("async ("), "{provider:?}");
-            assert!(script_body(target.script).ends_with('}'), "{provider:?}");
+            for script in [target.script, target.catalog] {
+                assert!(script_body(script).starts_with("async ("), "{provider:?}");
+                assert!(script_body(script).ends_with('}'), "{provider:?}");
+            }
         }
     }
 
@@ -168,6 +247,15 @@ mod tests {
     fn each_player_has_its_own_port_and_argument() {
         assert_ne!(port(ProviderKind::Spotify), port(ProviderKind::Tidal));
         assert_eq!(argument(ProviderKind::Tidal).as_deref(), Some("--remote-debugging-port=43121"));
+    }
+
+    #[test]
+    fn only_plain_codes_go_back_into_a_script() {
+        let code = "ab".repeat(32);
+        assert!(codes_are_plain(&serde_json::json!({ "searchTracks": code })));
+        assert!(!codes_are_plain(&serde_json::json!({ "searchTracks": "\"); alert(1); (\"" })));
+        assert!(!codes_are_plain(&serde_json::json!({ "a b": code })));
+        assert!(!codes_are_plain(&serde_json::json!([code])));
     }
 
     #[tokio::test]

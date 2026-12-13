@@ -261,7 +261,11 @@ impl Resolver {
                 report(Resolution::of(found.state, found.confidence, found.track), source, None)
             }
             None => {
-                self.remember_failure(&keys, cause.clone());
+                // A catalog that could not be asked has not said no. The player may be
+                // started a moment later, so this is asked again.
+                if cause != Some(CatalogError::NotReady) {
+                    self.remember_failure(&keys, cause.clone());
+                }
                 report(Resolution::unavailable(), Source::Search, cause)
             }
         }
