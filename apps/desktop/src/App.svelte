@@ -349,8 +349,7 @@
   const DAY_MS = 24 * 3600 * 1000;
 
   async function lookForUpdate(): Promise<void> {
-    // The development pages never ask: tests start many copies.
-    if (import.meta.env.DEV || !updateChecks()) return;
+    if (!updateChecks()) return;
     try {
       const found = await shell.updateCheck();
       available = found.latest !== null ? found : null;
@@ -430,7 +429,7 @@
 {/snippet}
 
 {#snippet actions()}
-  {#if available !== null && available.latest !== null && !podSettings && screen !== "settings"}
+  {#if available !== null && available.latest !== null && !showIntro && !podSettings && screen !== "settings"}
     <button
       class="button button--quiet corner app__update"
       type="button"

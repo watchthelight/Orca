@@ -114,6 +114,13 @@
         : { step: "idle" as const },
     ),
   );
+  // Opened from the update button in the title bar: show the install at once.
+  $effect(() => {
+    if (untrack(() => updates.found?.latest != null)) {
+      document.getElementById("settings-about")?.scrollIntoView({ block: "start" });
+    }
+  });
+
   /** Whether Orca looks for a new version by itself (lib/profile.ts). */
   let autoChecks = $state(updateChecks());
   let updateNotice = $state<string | null>(null);
