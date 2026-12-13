@@ -36,25 +36,52 @@ pub(crate) const MAX_RETRY_WAIT_SECS: u64 = 10;
 /// Pause before the single retry after a 5xx answer.
 const SERVER_RETRY_DELAY: Duration = Duration::from_millis(500);
 
+/// The HTTP methods this crate sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Method {
+    Get,
+    Post,
+    Put,
+    Delete,
+}
+
 /// A request, before it is sent.
 #[derive(Debug)]
 pub(crate) struct Request {
-    pub post: bool,
+    pub method: Method,
     pub url: Url,
     pub accept: &'static str,
     pub bearer: Option<Secret>,
     pub basic: Option<(String, Secret)>,
     /// Form fields. Sent as `application/x-www-form-urlencoded`.
     pub form: Vec<(&'static str, Secret)>,
+    /// A JSON body and its media type.
+    pub json: Option<(&'static str, Vec<u8>)>,
 }
 
 impl Request {
     pub(crate) fn get(url: Url, accept: &'static str) -> Self {
-        Self { post: false, url, accept, bearer: None, basic: None, form: Vec::new() }
+        Self {
+            method: Method::Get,
+            url,
+            accept,
+            bearer: None,
+            basic: None,
+            form: Vec::new(),
+            json: None,
+        }
     }
 
     pub(crate) fn post_form(url: Url, form: Vec<(&'static str, Secret)>) -> Self {
-        Self { post: true, url, accept: "application/json", bearer: None, basic: None, form }
+        Self {
+            method: Method::Post,
+            url,
+            accept: "application/json",
+            bearer: None,
+            basic: None,
+            form,
+            json: None,
+        }
     }
 }
 
@@ -158,10 +185,11 @@ impl Http {
 
     pub(crate) async fn send(&self, request: Request) -> Result<Response, CatalogError> {
         self.check(&request.url)?;
-        let mut builder = if request.post {
-            self.client.post(request.url.clone())
-        } else {
-            self.client.get(request.url.clone())
+        let mut builder = match request.method {
+            Method::Get => self.client.get(request.url.clone()),
+            Method::Post => self.client.post(request.url.clone()),
+            Method::Put => self.client.put(request.url.clone()),
+            Method::Delete => self.client.delete(request.url.clone()),
         };
         builder = builder
             .header(USER_AGENT, concat!("Orca/", env!("CARGO_PKG_VERSION")))
@@ -180,6 +208,9 @@ impl Http {
             builder = builder
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(body.finish());
+        }
+        if let Some((media, body)) = &request.json {
+            builder = builder.header(CONTENT_TYPE, *media).body(body.clone());
         }
         let mut response = builder.send().await.map_err(classify)?;
         let status = response.status().as_u16();
@@ -246,12 +277,37 @@ impl Api {
         url: &Url,
         accept: &'static str,
     ) -> Result<Response, CatalogError> {
+        self.send(Method::Get, url, accept, None).await
+    }
+
+    /// A change on the person's account: PUT, POST or DELETE with an optional JSON body, by the
+    /// same rules as `get`, except that a POST is not sent again after a server error, since
+    /// it may have been carried out.
+    pub(crate) async fn write(
+        &self,
+        method: Method,
+        url: &Url,
+        accept: &'static str,
+        json: Option<(&'static str, Vec<u8>)>,
+    ) -> Result<Response, CatalogError> {
+        self.send(method, url, accept, json).await
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        url: &Url,
+        accept: &'static str,
+        json: Option<(&'static str, Vec<u8>)>,
+    ) -> Result<Response, CatalogError> {
         let mut refreshed = false;
         let mut waited = false;
         let mut retried_server = false;
         loop {
             let token = self.tokens.access_token().await?;
             let mut request = Request::get(url.clone(), accept);
+            request.method = method;
+            request.json.clone_from(&json);
             request.bearer = Some(token);
             let response = self.http.send(request).await?;
             match response.status {
@@ -274,7 +330,7 @@ impl Api {
                         _ => return Err(CatalogError::RateLimited { retry_after_secs: secs }),
                     }
                 }
-                500..=599 if !retried_server => {
+                500..=599 if !retried_server && method != Method::Post => {
                     retried_server = true;
                     tokio::time::sleep(SERVER_RETRY_DELAY).await;
                 }

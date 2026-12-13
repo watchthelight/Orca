@@ -10,6 +10,8 @@
 //! - [`TokenSource`] hands out access tokens: [`ClientCredentials`] for development builds and
 //!   [`AuthCodeSource`] (authorization code with PKCE, loopback redirect) for listeners, with a
 //!   [`TokenStore`] for the refresh token.
+//! - [`Library`] is the listener's own library at a service: playlists, liked songs, albums,
+//!   artists, and the two changes Orca makes on request (a like, tracks added to a playlist).
 //! - [`matching`] scores one catalog entry against a wanted track.
 //! - [`Resolver`] finds this side's version of a track: own id, then ISRC, then text.
 //!
@@ -20,6 +22,7 @@ mod artwork;
 mod chain;
 mod error;
 mod http;
+mod library;
 mod link;
 mod loopback;
 pub mod matching;
@@ -47,6 +50,7 @@ pub use artwork::{ARTWORK_HOSTS, Artwork, MAX_ARTWORK_BYTES, looks_like_picture}
 pub use chain::Chain;
 pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;
+pub use library::{ArtistPage, ArtistRef, Found, Library, Page, Shelf, ShelfKind};
 pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
 pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
 pub use picture::{
@@ -63,7 +67,7 @@ pub use store::{MemoryTokenStore, TokenStore};
 pub use tidal::TidalCatalog;
 pub use token::{
     AuthCodeSource, AuthConfig, ClientCredentials, DEFAULT_SIGN_IN_WAIT, EXPIRY_MARGIN,
-    SPOTIFY_REDIRECT_PORT, SignIn, TIDAL_REDIRECT_PORT, TokenSource,
+    SPOTIFY_REDIRECT_PORT, SPOTIFY_SCOPES, SignIn, TIDAL_REDIRECT_PORT, TIDAL_SCOPES, TokenSource,
 };
 
 /// One track as a provider's catalog knows it.

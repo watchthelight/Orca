@@ -15,10 +15,14 @@ use serde_json::Value;
 use url::Url;
 
 use crate::error::CatalogError;
-use crate::http::{Api, Http};
+use crate::http::{Api, Http, Method};
+use crate::library::find_text;
 use crate::sanitize::{RawTrack, build_track, clean_text, normalize_isrc, safe_artwork, year_of};
 use crate::token::{ClientCredentials, TokenSource};
-use crate::{Catalog, CatalogTrack, is_spotify_id};
+use crate::{
+    ArtistPage, ArtistRef, Catalog, CatalogTrack, Found, Library, Page, Shelf, ShelfKind,
+    is_spotify_id,
+};
 
 const BASE: &str = "https://api.spotify.com/v1";
 const MEDIA_TYPE: &str = "application/json";
@@ -204,6 +208,344 @@ fn convert_track(item: &Value) -> Option<CatalogTrack> {
     Some(CatalogTrack { track, album_id, steps: None, artwork })
 }
 
+// ---------------------------------------------------------------------------------------------
+// The listener's library (crate::library). Paths and limits from the official reference as of
+// December 2026: playlist entries live under `/items` with the track in `item`; saving goes
+// through `/me/library` with URIs, 40 at most; `/artists/{id}/top-tracks` is not open to apps
+// in the Personal tier, so an artist page shows a search for the artist's tracks instead.
+// ---------------------------------------------------------------------------------------------
+
+/// Page size of the list endpoints.
+const LIST_LIMIT: usize = 50;
+/// Page size of a playlist's entries.
+const PLAYLIST_LIMIT: usize = 100;
+/// Largest number of URIs `/me/library` takes in one call.
+const LIBRARY_URIS: usize = 40;
+/// Largest number of URIs one call adds to a playlist.
+const PLAYLIST_URIS: usize = 100;
+/// Albums an artist page shows: the most `/artists/{id}/albums` gives at once.
+const ARTIST_ALBUMS: usize = 10;
+
+impl SpotifyCatalog {
+    async fn read(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Option<Value>, CatalogError> {
+        let url = self.url(path, query)?;
+        let response = self.api.get(&url, MEDIA_TYPE).await?;
+        if response.status == 404 {
+            return Ok(None);
+        }
+        parse(&response.body).map(Some)
+    }
+
+    async fn change(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        json: Option<Value>,
+    ) -> Result<(), CatalogError> {
+        let url = self.url(path, query)?;
+        let body = json.map(|value| (MEDIA_TYPE, value.to_string().into_bytes()));
+        let response = self.api.write(method, &url, MEDIA_TYPE, body).await?;
+        if response.status == 404 {
+            return Err(CatalogError::Status(404));
+        }
+        Ok(())
+    }
+}
+
+/// The offset a page asked with `from` starts at.
+fn offset_of(from: Option<&str>) -> Result<usize, CatalogError> {
+    from.map_or(Ok(0), |text| {
+        text.parse().map_err(|_| CatalogError::InvalidInput("not a place in the list".into()))
+    })
+}
+
+/// Where the page after this one starts, from a Spotify paging object.
+fn next_of(paging: &Value, offset: usize, got: usize) -> Option<String> {
+    let total = paging.get("total").and_then(Value::as_u64)?;
+    let next = offset + got;
+    (paging.get("next").is_some_and(|n| !n.is_null()) && (next as u64) < total && got > 0)
+        .then(|| next.to_string())
+}
+
+fn picture_of(item: &Value) -> Option<String> {
+    let images = item.get("images").and_then(Value::as_array)?;
+    let mut sized: Vec<(u32, &str)> = images
+        .iter()
+        .filter_map(|img| {
+            let url = img.get("url")?.as_str()?;
+            let width = img.get("width").and_then(Value::as_u64).map_or(0, |w| w as u32);
+            Some((width, url))
+        })
+        .collect();
+    sized.sort_by_key(|(width, _)| *width);
+    let pick = sized.iter().find(|(w, _)| *w >= 300).or_else(|| sized.last())?;
+    safe_artwork(pick.1, &ARTWORK_HOSTS)
+}
+
+fn names_of(list: Option<&Value>) -> Option<String> {
+    let names: Vec<&str> =
+        list?.as_array()?.iter().filter_map(|a| a.get("name").and_then(Value::as_str)).collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+fn playlist_shelf(item: &Value, me: Option<&str>) -> Option<Shelf> {
+    let id = item.get("id")?.as_str()?;
+    if !is_spotify_id(id) {
+        return None;
+    }
+    let owner = item.get("owner");
+    let owner_id = owner.and_then(|o| o.get("id")).and_then(Value::as_str);
+    let collaborative = item.get("collaborative").and_then(Value::as_bool).unwrap_or(false);
+    let count = item
+        .pointer("/items/total")
+        .or_else(|| item.pointer("/tracks/total"))
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
+    Some(Shelf {
+        kind: ShelfKind::Playlist,
+        id: id.to_owned(),
+        name: clean_text(item.get("name")?.as_str()?, 200)?,
+        by: owner
+            .and_then(|o| o.get("display_name"))
+            .and_then(Value::as_str)
+            .and_then(|n| clean_text(n, 100)),
+        count,
+        artwork: picture_of(item),
+        editable: collaborative || (me.is_some() && owner_id == me),
+    })
+}
+
+fn album_shelf(item: &Value) -> Option<Shelf> {
+    let id = item.get("id")?.as_str()?;
+    if !is_spotify_id(id) {
+        return None;
+    }
+    Some(Shelf {
+        kind: ShelfKind::Album,
+        id: id.to_owned(),
+        name: clean_text(item.get("name")?.as_str()?, 200)?,
+        by: names_of(item.get("artists")).and_then(|n| clean_text(&n, 200)),
+        count: item.get("total_tracks").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+        artwork: picture_of(item),
+        editable: false,
+    })
+}
+
+fn artist_ref(item: &Value) -> Option<ArtistRef> {
+    let id = item.get("id")?.as_str()?;
+    if !is_spotify_id(id) {
+        return None;
+    }
+    Some(ArtistRef {
+        id: id.to_owned(),
+        name: clean_text(item.get("name")?.as_str()?, 200)?,
+        artwork: picture_of(item),
+    })
+}
+
+/// Who the signed-in listener is, to tell their own playlists from ones they follow.
+async fn my_id(catalog: &SpotifyCatalog) -> Option<String> {
+    let me = catalog.read("/me", &[]).await.ok()??;
+    me.get("id").and_then(Value::as_str).map(str::to_owned)
+}
+
+fn track_uris(ids: &[String]) -> Result<Vec<String>, CatalogError> {
+    ids.iter()
+        .map(|id| {
+            is_spotify_id(id)
+                .then(|| format!("spotify:track:{id}"))
+                .ok_or_else(|| CatalogError::InvalidInput("not a Spotify track id".into()))
+        })
+        .collect()
+}
+
+#[async_trait]
+impl Library for SpotifyCatalog {
+    fn provider(&self) -> ProviderKind {
+        ProviderKind::Spotify
+    }
+
+    async fn playlists(&self, from: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
+        let offset = offset_of(from)?;
+        let (limit, at) = (LIST_LIMIT.to_string(), offset.to_string());
+        let Some(doc) = self.read("/me/playlists", &[("limit", &limit), ("offset", &at)]).await?
+        else {
+            return Ok(Page::last(Vec::new()));
+        };
+        let me = my_id(self).await;
+        let raw = doc.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+        let items: Vec<Shelf> =
+            raw.iter().filter_map(|item| playlist_shelf(item, me.as_deref())).collect();
+        Ok(Page { next: next_of(&doc, offset, raw.len()), items })
+    }
+
+    async fn albums(&self, from: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
+        let offset = offset_of(from)?;
+        let (limit, at) = (LIST_LIMIT.to_string(), offset.to_string());
+        let Some(doc) = self.read("/me/albums", &[("limit", &limit), ("offset", &at)]).await?
+        else {
+            return Ok(Page::last(Vec::new()));
+        };
+        let raw = doc.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+        let items = raw.iter().filter_map(|entry| album_shelf(entry.get("album")?)).collect();
+        Ok(Page { next: next_of(&doc, offset, raw.len()), items })
+    }
+
+    async fn tracks(
+        &self,
+        kind: ShelfKind,
+        id: &str,
+        from: Option<&str>,
+    ) -> Result<Page<CatalogTrack>, CatalogError> {
+        let offset = offset_of(from)?;
+        let at = offset.to_string();
+        if kind != ShelfKind::Liked && !is_spotify_id(id) {
+            return Err(CatalogError::InvalidInput("not a Spotify id".into()));
+        }
+        match kind {
+            ShelfKind::Liked => {
+                let limit = LIST_LIMIT.to_string();
+                let Some(doc) =
+                    self.read("/me/tracks", &[("limit", &limit), ("offset", &at)]).await?
+                else {
+                    return Ok(Page::last(Vec::new()));
+                };
+                let raw = doc.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                let items =
+                    raw.iter().filter_map(|entry| convert_track(entry.get("track")?)).collect();
+                Ok(Page { next: next_of(&doc, offset, raw.len()), items })
+            }
+            ShelfKind::Playlist => {
+                let limit = PLAYLIST_LIMIT.to_string();
+                let path = format!("/playlists/{id}/items");
+                let Some(doc) = self.read(&path, &[("limit", &limit), ("offset", &at)]).await?
+                else {
+                    return Ok(Page::last(Vec::new()));
+                };
+                let raw = doc.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                // Episodes and local files are left out: Orca plays catalog tracks.
+                let items = raw
+                    .iter()
+                    .filter_map(|entry| entry.get("item").or_else(|| entry.get("track")))
+                    .filter(|item| {
+                        item.get("type").and_then(Value::as_str).is_none_or(|t| t == "track")
+                    })
+                    .filter_map(convert_track)
+                    .collect();
+                Ok(Page { next: next_of(&doc, offset, raw.len()), items })
+            }
+            ShelfKind::Album => {
+                // The album's own tracks leave the album out; it is read once and put back in,
+                // so that each track carries its cover and year.
+                let Some(album) = self.read(&format!("/albums/{id}"), &[]).await? else {
+                    return Ok(Page::last(Vec::new()));
+                };
+                let limit = LIST_LIMIT.to_string();
+                let path = format!("/albums/{id}/tracks");
+                let Some(doc) = self.read(&path, &[("limit", &limit), ("offset", &at)]).await?
+                else {
+                    return Ok(Page::last(Vec::new()));
+                };
+                let mut bare = album.clone();
+                if let Some(object) = bare.as_object_mut() {
+                    object.remove("tracks");
+                }
+                let raw = doc.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                let items = raw
+                    .into_iter()
+                    .filter_map(|mut item| {
+                        item.as_object_mut()?.insert("album".into(), bare.clone());
+                        convert_track(&item)
+                    })
+                    .collect::<Vec<_>>();
+                let got = doc.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+                Ok(Page { next: next_of(&doc, offset, got), items })
+            }
+        }
+    }
+
+    async fn find(&self, query: &str) -> Result<Found, CatalogError> {
+        let text = find_text(query)?;
+        let limit = MAX_LIMIT.to_string();
+        let doc = self
+            .read("/search", &[("q", &text), ("type", "track,album,artist"), ("limit", &limit)])
+            .await?
+            .unwrap_or(Value::Null);
+        let list = |pointer: &str| {
+            doc.pointer(pointer).and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        Ok(Found {
+            tracks: list("/tracks/items").iter().filter_map(convert_track).collect(),
+            albums: list("/albums/items").iter().filter_map(album_shelf).collect(),
+            artists: list("/artists/items").iter().filter_map(artist_ref).collect(),
+        })
+    }
+
+    async fn artist(&self, id: &str) -> Result<ArtistPage, CatalogError> {
+        if !is_spotify_id(id) {
+            return Err(CatalogError::InvalidInput("not a Spotify id".into()));
+        }
+        let artist = self
+            .read(&format!("/artists/{id}"), &[])
+            .await?
+            .and_then(|doc| artist_ref(&doc))
+            .ok_or(CatalogError::Status(404))?;
+        let limit = ARTIST_ALBUMS.to_string();
+        let albums = self
+            .read(
+                &format!("/artists/{id}/albums"),
+                &[("include_groups", "album,single"), ("limit", &limit)],
+            )
+            .await?
+            .and_then(|doc| doc.get("items").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(album_shelf)
+            .collect();
+        // Top tracks are not open to this app; the artist's tracks by search stand in, kept to
+        // the ones that name this artist.
+        let quoted = format!("artist:\"{}\"", artist.name.replace('"', ""));
+        let mut top = self.run_search(&quoted, MAX_LIMIT).await.unwrap_or_default();
+        top.retain(|t| t.track.artists.iter().any(|name| name == &artist.name));
+        Ok(ArtistPage { artist, top, albums })
+    }
+
+    async fn liked(&self, ids: &[String]) -> Result<Vec<bool>, CatalogError> {
+        let mut answers = Vec::with_capacity(ids.len());
+        for chunk in track_uris(ids)?.chunks(LIBRARY_URIS) {
+            let uris = chunk.join(",");
+            let doc = self.read("/me/library/contains", &[("uris", &uris)]).await?;
+            let list = doc.as_ref().and_then(Value::as_array).cloned().unwrap_or_default();
+            answers.extend(
+                (0..chunk.len()).map(|at| list.get(at).and_then(Value::as_bool).unwrap_or(false)),
+            );
+        }
+        Ok(answers)
+    }
+
+    async fn like(&self, id: &str, on: bool) -> Result<(), CatalogError> {
+        let uris = track_uris(&[id.to_owned()])?.join(",");
+        let method = if on { Method::Put } else { Method::Delete };
+        self.change(method, "/me/library", &[("uris", &uris)], None).await
+    }
+
+    async fn add_to_playlist(&self, playlist: &str, ids: &[String]) -> Result<(), CatalogError> {
+        if !is_spotify_id(playlist) {
+            return Err(CatalogError::InvalidInput("not a Spotify playlist id".into()));
+        }
+        for chunk in track_uris(ids)?.chunks(PLAYLIST_URIS) {
+            let body = serde_json::json!({ "uris": chunk });
+            self.change(Method::Post, &format!("/playlists/{playlist}/items"), &[], Some(body))
+                .await?;
+        }
+        Ok(())
+    }
+}
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -211,7 +553,7 @@ mod tests {
     use orca_protocol::Validate;
 
     use super::*;
-    use crate::testutil::{MockReply, MockServer, StaticToken};
+    use crate::testutil::{MockReply, MockServer, Recorded, StaticToken};
 
     const LULLABY: &str = "2hLRXbh7TwezpksciMibG1";
     const OTHER: &str = "4cCoZML1dPIQxNjOwDmJGf";
@@ -420,6 +762,88 @@ mod tests {
     fn ready_follows_the_token_source() {
         let spotify = SpotifyCatalog::new(StaticToken::new("t")).expect("catalog");
         assert!(spotify.ready());
-        assert_eq!(spotify.provider(), ProviderKind::Spotify);
+        assert_eq!(Catalog::provider(&spotify), ProviderKind::Spotify);
+        assert_eq!(Library::provider(&spotify), ProviderKind::Spotify);
+    }
+    // --- the listener's library ---
+
+    const LIST: &str = "37i9dQZF1DXcBWIGoYBM5M";
+    const MINE: &str = "1A2B3C4D5E6F7G8H9I0J1K";
+
+    fn library_router(request: &Recorded) -> MockReply {
+        match request.path() {
+            "/v1/me" => MockReply::json(200, "{\"id\":\"me-user\"}"),
+            "/v1/me/playlists" => MockReply::json(
+                200,
+                &format!(
+                    "{{\"items\":[\
+                     {{\"id\":\"{MINE}\",\"name\":\"Mine\",\"collaborative\":false,\"owner\":{{\"id\":\"me-user\",\"display_name\":\"Me\"}},\"items\":{{\"total\":3}},\"images\":[]}},\
+                     {{\"id\":\"{LIST}\",\"name\":\"Followed\",\"collaborative\":false,\"owner\":{{\"id\":\"someone\",\"display_name\":\"Someone\"}},\"tracks\":{{\"total\":40}},\
+                     \"images\":[{{\"url\":\"https://i.scdn.co/image/p\",\"width\":300}}]}},\
+                     {{\"id\":\"../bad\",\"name\":\"Bad\"}}],\
+                     \"total\":120,\"next\":\"https://api.spotify.com/v1/me/playlists?offset=50\"}}"
+                ),
+            ),
+            path if path == format!("/v1/playlists/{LIST}/items") => MockReply::json(
+                200,
+                &format!(
+                    "{{\"items\":[{{\"item\":{}}},{{\"item\":{{\"type\":\"episode\",\"id\":\"{OTHER}\"}}}}],\"total\":2,\"next\":null}}",
+                    item(LULLABY, "Subwoofer Lullaby", Some("TCAAW1157071"), 208_562)
+                ),
+            ),
+            "/v1/me/library/contains" => MockReply::json(200, "[true,false]"),
+            _ => MockReply::json(200, "{\"snapshot_id\":\"s\"}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn playlists_tell_own_from_followed_and_page_by_offset() {
+        let server = MockServer::start(library_router).await;
+        let page = catalog(&server).playlists(None).await.expect("playlists");
+        assert_eq!(page.items.len(), 2);
+        assert_eq!((page.items[0].name.as_str(), page.items[0].editable), ("Mine", true));
+        assert_eq!(page.items[0].count, Some(3));
+        assert_eq!((page.items[1].name.as_str(), page.items[1].editable), ("Followed", false));
+        assert_eq!(page.items[1].count, Some(40));
+        assert_eq!(page.items[1].artwork.as_deref(), Some("https://i.scdn.co/image/p"));
+        assert_eq!(page.next.as_deref(), Some("3"));
+        let seen = server.requests();
+        assert_eq!(seen[0].query("limit").as_deref(), Some("50"));
+        assert_eq!(seen[0].query("offset").as_deref(), Some("0"));
+    }
+
+    #[tokio::test]
+    async fn playlist_entries_read_item_and_leave_out_episodes() {
+        let server = MockServer::start(library_router).await;
+        let page = catalog(&server).tracks(ShelfKind::Playlist, LIST, None).await.expect("tracks");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].track.title, "Subwoofer Lullaby");
+        assert_eq!(page.next, None);
+        assert!(catalog(&server).tracks(ShelfKind::Playlist, "../x", None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn likes_and_playlist_additions_send_uris() {
+        let server = MockServer::start(library_router).await;
+        let spotify = catalog(&server);
+        let ids = vec![LULLABY.to_owned(), OTHER.to_owned()];
+        assert_eq!(spotify.liked(&ids).await.expect("contains"), [true, false]);
+        spotify.like(LULLABY, true).await.expect("like");
+        spotify.like(LULLABY, false).await.expect("unlike");
+        spotify.add_to_playlist(MINE, &ids).await.expect("add");
+        let seen = server.requests();
+        let uris = format!("spotify:track:{LULLABY},spotify:track:{OTHER}");
+        assert_eq!(seen[0].query("uris").as_deref(), Some(uris.as_str()));
+        assert_eq!((seen[1].method.as_str(), seen[1].path()), ("PUT", "/v1/me/library"));
+        assert_eq!(seen[1].query("uris"), Some(format!("spotify:track:{LULLABY}")));
+        assert_eq!((seen[2].method.as_str(), seen[2].path()), ("DELETE", "/v1/me/library"));
+        assert_eq!(seen[3].method, "POST");
+        assert_eq!(seen[3].path(), format!("/v1/playlists/{MINE}/items"));
+        let body: Value = serde_json::from_str(&seen[3].body).expect("json body");
+        assert_eq!(body["uris"][1], format!("spotify:track:{OTHER}"));
+        // A bad id is refused before anything is sent.
+        let before = server.requests().len();
+        assert!(spotify.like("../x", true).await.is_err());
+        assert_eq!(server.requests().len(), before);
     }
 }

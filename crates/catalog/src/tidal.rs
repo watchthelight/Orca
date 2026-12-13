@@ -16,13 +16,14 @@ use serde_json::Value;
 use url::Url;
 
 use crate::error::CatalogError;
-use crate::http::{Api, Http, Response};
+use crate::http::{Api, Http, Method, Response};
+use crate::library::find_text;
 use crate::sanitize::{
     RawTrack, build_track, clean_text, normalize_isrc, parse_iso_duration_ms, safe_artwork,
     safe_id, year_of,
 };
 use crate::token::{ClientCredentials, TokenSource};
-use crate::{Catalog, CatalogTrack};
+use crate::{ArtistPage, ArtistRef, Catalog, CatalogTrack, Found, Library, Page, Shelf, ShelfKind};
 
 const BASE: &str = "https://openapi.tidal.com/v2";
 const MEDIA_TYPE: &str = "application/vnd.api+json";
@@ -133,6 +134,9 @@ impl TidalCatalog {
         let url = self.url("/tracks", &[("filter[id]", &joined), ("include", TRACK_INCLUDE)])?;
         let Some(doc) = self.get_doc(&url).await? else { return Ok(Vec::new()) };
         let mut found = convert_tracks(&doc);
+        // Only what was asked for, in the order asked.
+        found
+            .retain(|t| t.id_in(ProviderKind::Tidal).is_some_and(|id| ids.iter().any(|w| w == id)));
         found.sort_by_key(|t| {
             let id = t.id_in(ProviderKind::Tidal).unwrap_or_default();
             ids.iter().position(|wanted| wanted == id).unwrap_or(usize::MAX)
@@ -400,6 +404,320 @@ fn artwork_of(album: &Value, included: &Included<'_>) -> Option<String> {
     safe_artwork(pick.1, &ARTWORK_HOSTS)
 }
 
+// ---------------------------------------------------------------------------------------------
+// The listener's library (crate::library), from the official OpenAPI document of December 2026.
+// Lists come as relationship linkage (type and id only); the tracks are then read 20 at a time
+// through `/tracks`, the same way search reads them, so that every list carries artists,
+// album and cover alike. The collection endpoints take no `countryCode`.
+// ---------------------------------------------------------------------------------------------
+
+/// Largest number of resources one change sends.
+const CHANGE_BATCH: usize = 50;
+/// Pages of the favorites that are read to tell whether tracks are liked.
+const LIKED_PAGES: usize = 10;
+/// Tracks an artist page shows.
+const ARTIST_TRACKS: usize = 10;
+/// Albums an artist page shows.
+const ARTIST_ALBUMS: usize = 20;
+const ALBUM_INCLUDE: &str = "items,items.artists,items.coverArt";
+
+impl TidalCatalog {
+    /// An address on the API without the country, for the listener's own collection.
+    fn url_plain(&self, path: &str, query: &[(&str, &str)]) -> Result<Url, CatalogError> {
+        let mut url = Url::parse(&format!("{}{path}", self.base.as_str().trim_end_matches('/')))
+            .map_err(|_| CatalogError::InvalidInput("bad path".into()))?;
+        if !query.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in query {
+                pairs.append_pair(key, value);
+            }
+        }
+        Ok(url)
+    }
+
+    /// The page to read: the first one at `first`, or the one a cursor names.
+    fn page_url(&self, first: Url, from: Option<&str>) -> Result<Url, CatalogError> {
+        match from {
+            None => Ok(first),
+            Some(next) => self
+                .next_page(next)
+                .ok_or_else(|| CatalogError::InvalidInput("not a place in the list".into())),
+        }
+    }
+
+    /// One page of a relationship, as track ids in order, and the next page.
+    async fn track_ids(&self, url: &Url) -> Result<(Vec<String>, Option<String>), CatalogError> {
+        let Some(doc) = self.get_doc(url).await? else { return Ok((Vec::new(), None)) };
+        let ids = as_list(&doc.data)
+            .iter()
+            .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("tracks"))
+            .filter_map(|entry| entry.get("id").and_then(Value::as_str))
+            .filter_map(safe_id)
+            .collect();
+        let next = doc.links.and_then(|l| l.next).filter(|n| self.next_page(n).is_some());
+        Ok((ids, next))
+    }
+
+    /// Full tracks for ids, 20 at a time, in the order given.
+    async fn tracks_in_order(&self, ids: &[String]) -> Result<Vec<CatalogTrack>, CatalogError> {
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(MAX_IDS_PER_CALL) {
+            out.extend(self.tracks_by_ids(chunk).await?);
+        }
+        Ok(out)
+    }
+
+    async fn change(&self, post: bool, url: &Url, ids: &[String]) -> Result<(), CatalogError> {
+        let method = if post { Method::Post } else { Method::Delete };
+        for chunk in ids.chunks(CHANGE_BATCH) {
+            let data: Vec<Value> =
+                chunk.iter().map(|id| serde_json::json!({ "type": "tracks", "id": id })).collect();
+            let body = serde_json::json!({ "data": data }).to_string().into_bytes();
+            let response =
+                self.api.write(method, url, MEDIA_TYPE, Some((MEDIA_TYPE, body))).await?;
+            if response.status == 404 {
+                return Err(CatalogError::Status(404));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn checked_ids(ids: &[String]) -> Result<Vec<String>, CatalogError> {
+    ids.iter()
+        .map(|id| safe_id(id).ok_or_else(|| CatalogError::InvalidInput("not a TIDAL id".into())))
+        .collect()
+}
+
+/// A picture through a relationship to `artworks` (`coverArt` or `profileArt`).
+fn picture_through(
+    resource: &Value,
+    relationship: &str,
+    included: &Included<'_>,
+) -> Option<String> {
+    let art_id = linkage(resource, relationship).into_iter().next()?;
+    let art = included.get("artworks", &art_id)?;
+    let files = art.pointer("/attributes/files")?.as_array()?;
+    let mut sized: Vec<(u32, &str)> = files
+        .iter()
+        .filter_map(|file| {
+            let href = file.get("href")?.as_str()?;
+            let width = file.pointer("/meta/width").and_then(Value::as_u64).unwrap_or(0);
+            Some((u32::try_from(width).ok()?, href))
+        })
+        .collect();
+    sized.sort_by_key(|(width, _)| *width);
+    let pick = sized.iter().find(|(width, _)| *width >= 300).or_else(|| sized.last())?;
+    safe_artwork(pick.1, &ARTWORK_HOSTS)
+}
+
+fn count_of(attrs: &Value) -> Option<u32> {
+    attrs.get("numberOfItems").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+}
+
+fn album_shelf(resource: &Value, included: &Included<'_>) -> Option<Shelf> {
+    let id = safe_id(resource.get("id")?.as_str()?)?;
+    let attrs = resource.get("attributes")?;
+    let artists: Vec<&str> = linkage(resource, "artists")
+        .iter()
+        .filter_map(|artist| included.get("artists", artist))
+        .filter_map(|artist| artist.pointer("/attributes/name").and_then(Value::as_str))
+        .collect();
+    Some(Shelf {
+        kind: ShelfKind::Album,
+        id,
+        name: clean_text(attrs.get("title")?.as_str()?, 200)?,
+        by: (!artists.is_empty()).then(|| artists.join(", ")).and_then(|n| clean_text(&n, 200)),
+        count: count_of(attrs),
+        artwork: picture_through(resource, "coverArt", included),
+        editable: false,
+    })
+}
+
+fn playlist_shelf(resource: &Value, included: &Included<'_>) -> Option<Shelf> {
+    let id = safe_id(resource.get("id")?.as_str()?)?;
+    let attrs = resource.get("attributes")?;
+    Some(Shelf {
+        kind: ShelfKind::Playlist,
+        id,
+        name: clean_text(attrs.get("name")?.as_str()?, 200)?,
+        by: None,
+        count: count_of(attrs),
+        artwork: picture_through(resource, "coverArt", included),
+        // Only the listener's own playlists are listed.
+        editable: true,
+    })
+}
+
+fn artist_ref(resource: &Value, included: &Included<'_>) -> Option<ArtistRef> {
+    Some(ArtistRef {
+        id: safe_id(resource.get("id")?.as_str()?)?,
+        name: clean_text(resource.pointer("/attributes/name")?.as_str()?, 200)?,
+        artwork: picture_through(resource, "profileArt", included),
+    })
+}
+
+/// The resources of one type that a relationship of the first `data` entry names, in order.
+fn related<'a>(
+    doc: &'a Doc,
+    relationship: &str,
+    kind: &str,
+    included: &Included<'a>,
+) -> Vec<&'a Value> {
+    as_list(&doc.data)
+        .first()
+        .map(|first| linkage(first, relationship))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|id| included.get(kind, id))
+        .collect()
+}
+
+#[async_trait]
+impl Library for TidalCatalog {
+    fn provider(&self) -> ProviderKind {
+        ProviderKind::Tidal
+    }
+
+    async fn playlists(&self, from: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
+        let first =
+            self.url("/playlists", &[("filter[owners.id]", "me"), ("include", "coverArt")])?;
+        let Some(doc) = self.get_doc(&self.page_url(first, from)?).await? else {
+            return Ok(Page::last(Vec::new()));
+        };
+        let included = Included::new(&doc);
+        let items =
+            as_list(&doc.data).iter().filter_map(|r| playlist_shelf(r, &included)).collect();
+        let next =
+            doc.links.as_ref().and_then(|l| l.next.clone()).filter(|n| self.next_page(n).is_some());
+        Ok(Page { items, next })
+    }
+
+    async fn albums(&self, from: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
+        let first = self.url_plain(
+            "/userCollectionAlbums/me/relationships/items",
+            &[("include", ALBUM_INCLUDE)],
+        )?;
+        let Some(doc) = self.get_doc(&self.page_url(first, from)?).await? else {
+            return Ok(Page::last(Vec::new()));
+        };
+        let included = Included::new(&doc);
+        let items = as_list(&doc.data)
+            .iter()
+            .filter_map(|entry| included.get("albums", entry.get("id")?.as_str()?))
+            .filter_map(|album| album_shelf(album, &included))
+            .collect();
+        let next =
+            doc.links.as_ref().and_then(|l| l.next.clone()).filter(|n| self.next_page(n).is_some());
+        Ok(Page { items, next })
+    }
+
+    async fn tracks(
+        &self,
+        kind: ShelfKind,
+        id: &str,
+        from: Option<&str>,
+    ) -> Result<Page<CatalogTrack>, CatalogError> {
+        let first = match kind {
+            ShelfKind::Liked => {
+                self.url_plain("/userCollectionTracks/me/relationships/items", &[])?
+            }
+            ShelfKind::Playlist | ShelfKind::Album => {
+                let id = safe_id(id)
+                    .ok_or_else(|| CatalogError::InvalidInput("not a TIDAL id".into()))?;
+                let what = if kind == ShelfKind::Playlist { "playlists" } else { "albums" };
+                self.url(&format!("/{what}/{id}/relationships/items"), &[])?
+            }
+        };
+        let (ids, next) = self.track_ids(&self.page_url(first, from)?).await?;
+        Ok(Page { items: self.tracks_in_order(&ids).await?, next })
+    }
+
+    async fn find(&self, query: &str) -> Result<Found, CatalogError> {
+        let text: String = find_text(query)?.chars().take(MAX_QUERY_CHARS).collect();
+        let url = self.url(
+            "/searchResults",
+            &[("filter[query]", &text), ("include", "tracks,albums,artists")],
+        )?;
+        let Some(doc) = self.get_doc(&url).await? else { return Ok(Found::default()) };
+        let included = Included::new(&doc);
+        let ranked: Vec<String> = as_list(&doc.data)
+            .first()
+            .map(|hit| linkage(hit, "tracks"))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|id| safe_id(id))
+            .take(MAX_IDS_PER_CALL)
+            .collect();
+        let albums = related(&doc, "albums", "albums", &included)
+            .into_iter()
+            .filter_map(|album| album_shelf(album, &included))
+            .take(10)
+            .collect();
+        let artists = related(&doc, "artists", "artists", &included)
+            .into_iter()
+            .filter_map(|artist| artist_ref(artist, &included))
+            .take(10)
+            .collect();
+        Ok(Found { tracks: self.tracks_by_ids(&ranked).await?, albums, artists })
+    }
+
+    async fn artist(&self, id: &str) -> Result<ArtistPage, CatalogError> {
+        let id = safe_id(id).ok_or_else(|| CatalogError::InvalidInput("not a TIDAL id".into()))?;
+        let url = self.url(
+            &format!("/artists/{id}"),
+            &[("include", "profileArt,albums,albums.coverArt,albums.artists")],
+        )?;
+        let doc = self.get_doc(&url).await?.ok_or(CatalogError::Status(404))?;
+        let included = Included::new(&doc);
+        let resource = as_list(&doc.data).into_iter().next().ok_or(CatalogError::Status(404))?;
+        let artist = artist_ref(&resource, &included).ok_or(CatalogError::Status(404))?;
+        let albums = linkage(&resource, "albums")
+            .iter()
+            .filter_map(|album| included.get("albums", album))
+            .filter_map(|album| album_shelf(album, &included))
+            .take(ARTIST_ALBUMS)
+            .collect();
+        let tracks_url = self.url(
+            &format!("/artists/{id}/relationships/tracks"),
+            &[("collapseBy", "FINGERPRINT")],
+        )?;
+        let (mut ids, _) = self.track_ids(&tracks_url).await.unwrap_or_default();
+        ids.truncate(ARTIST_TRACKS);
+        let top = self.tracks_in_order(&ids).await.unwrap_or_default();
+        Ok(ArtistPage { artist, top, albums })
+    }
+
+    async fn liked(&self, ids: &[String]) -> Result<Vec<bool>, CatalogError> {
+        let wanted = checked_ids(ids)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut url = Some(self.url_plain("/userCollectionTracks/me/relationships/items", &[])?);
+        for _ in 0..LIKED_PAGES {
+            let Some(page) = url.take() else { break };
+            let (found, next) = self.track_ids(&page).await?;
+            seen.extend(found);
+            if wanted.iter().all(|id| seen.contains(id)) {
+                break;
+            }
+            url = next.and_then(|n| self.next_page(&n));
+        }
+        Ok(wanted.iter().map(|id| seen.contains(id)).collect())
+    }
+
+    async fn like(&self, id: &str, on: bool) -> Result<(), CatalogError> {
+        let ids = checked_ids(&[id.to_owned()])?;
+        let url = self.url_plain("/userCollectionTracks/me/relationships/items", &[])?;
+        self.change(on, &url, &ids).await
+    }
+
+    async fn add_to_playlist(&self, playlist: &str, ids: &[String]) -> Result<(), CatalogError> {
+        let playlist =
+            safe_id(playlist).ok_or_else(|| CatalogError::InvalidInput("not a TIDAL id".into()))?;
+        let ids = checked_ids(ids)?;
+        let url = self.url_plain(&format!("/playlists/{playlist}/relationships/items"), &[])?;
+        self.change(true, &url, &ids).await
+    }
+}
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -797,6 +1115,124 @@ mod tests {
     fn ready_follows_the_token_source() {
         let tidal = TidalCatalog::new(StaticToken::new("t")).expect("catalog");
         assert!(tidal.ready());
-        assert_eq!(tidal.provider(), ProviderKind::Tidal);
+        assert_eq!(Catalog::provider(&tidal), ProviderKind::Tidal);
+        assert_eq!(Library::provider(&tidal), ProviderKind::Tidal);
+    }
+    // --- the listener's library ---
+
+    fn library_router(request: &Recorded) -> MockReply {
+        match request.path() {
+            "/v2/userCollectionTracks/me/relationships/items" if request.method == "GET" => {
+                if request.query("page[cursor]").as_deref() == Some("two") {
+                    MockReply::json(200, &album_items(&[("488529245", 1, 1)], None))
+                } else {
+                    MockReply::json(
+                        200,
+                        &album_items(
+                            &[("488529246", 1, 1)],
+                            Some(
+                                "/v2/userCollectionTracks/me/relationships/items?page%5Bcursor%5D=two",
+                            ),
+                        ),
+                    )
+                }
+            }
+            "/v2/searchResults" => MockReply::json(
+                200,
+                r#"{"data":[{"id":"q","type":"searchResults","relationships":{
+                    "tracks":{"data":[{"id":"488529245","type":"tracks"}]},
+                    "albums":{"data":[{"id":"b1","type":"albums"}]},
+                    "artists":{"data":[{"id":"a1","type":"artists"}]}}}],
+                   "included":[
+                    {"id":"a1","type":"artists","attributes":{"name":"C418"}},
+                    {"id":"b1","type":"albums","attributes":{"title":"Minecraft - Volume Alpha","numberOfItems":24},
+                     "relationships":{"artists":{"data":[{"id":"a1","type":"artists"}]}}}]}"#,
+            ),
+            "/v2/playlists" => MockReply::json(
+                200,
+                r#"{"data":[{"id":"p-1","type":"playlists","attributes":{"name":"Mine","numberOfItems":7}}],
+                   "links":{"next":"/v2/playlists?page%5Bcursor%5D=p2"}}"#,
+            ),
+            _ => router(request),
+        }
+    }
+
+    #[tokio::test]
+    async fn favorites_are_read_page_by_page_until_every_track_is_found() {
+        let server = MockServer::start(library_router).await;
+        let ids = vec!["488529245".to_owned(), "488529246".to_owned(), "1".to_owned()];
+        assert_eq!(catalog(&server).liked(&ids).await.expect("liked"), [true, true, false]);
+        let seen = server.requests();
+        assert_eq!(seen.len(), 2);
+        // The collection takes no country.
+        assert_eq!(seen[0].query("countryCode"), None);
+    }
+
+    #[tokio::test]
+    async fn the_liked_shelf_reads_full_tracks_and_gives_the_next_cursor() {
+        let server = MockServer::start(library_router).await;
+        let tidal = catalog(&server);
+        let page = tidal.tracks(ShelfKind::Liked, "", None).await.expect("liked");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].track.title, "Wet Hands");
+        let next = page.next.expect("a second page");
+        let more = tidal.tracks(ShelfKind::Liked, "", Some(&next)).await.expect("page two");
+        assert_eq!(more.items[0].track.title, "Subwoofer Lullaby");
+        assert_eq!(more.next, None);
+        // A cursor that leaves the API is refused.
+        let away = tidal.tracks(ShelfKind::Liked, "", Some("https://evil.example/x")).await;
+        assert!(away.is_err());
+    }
+
+    #[tokio::test]
+    async fn find_returns_tracks_albums_and_artists() {
+        let server = MockServer::start(library_router).await;
+        let found = catalog(&server).find("c418").await.expect("find");
+        assert_eq!(found.tracks.len(), 1);
+        assert_eq!(found.albums.len(), 1);
+        assert_eq!(found.albums[0].name, "Minecraft - Volume Alpha");
+        assert_eq!(found.albums[0].by.as_deref(), Some("C418"));
+        assert_eq!(found.albums[0].count, Some(24));
+        assert_eq!(found.artists[0].name, "C418");
+        let seen = server.requests();
+        assert_eq!(seen[0].query("include").as_deref(), Some("tracks,albums,artists"));
+    }
+
+    #[tokio::test]
+    async fn own_playlists_are_asked_for_and_are_editable() {
+        let server = MockServer::start(library_router).await;
+        let page = catalog(&server).playlists(None).await.expect("playlists");
+        assert_eq!(page.items.len(), 1);
+        assert!(page.items[0].editable);
+        assert_eq!(page.items[0].count, Some(7));
+        assert!(page.next.is_some());
+        assert_eq!(server.requests()[0].query("filter[owners.id]").as_deref(), Some("me"));
+    }
+
+    #[tokio::test]
+    async fn likes_and_playlist_additions_send_json_api_bodies() {
+        let server = MockServer::start(|request| {
+            if request.method == "GET" {
+                MockReply::json(404, "{}")
+            } else {
+                MockReply::json(201, "")
+            }
+        })
+        .await;
+        let tidal = catalog(&server);
+        tidal.like("488529245", true).await.expect("like");
+        tidal.like("488529245", false).await.expect("unlike");
+        tidal.add_to_playlist("p-1", &["488529245".to_owned()]).await.expect("add");
+        let seen = server.requests();
+        assert_eq!(seen[0].method, "POST");
+        assert_eq!(seen[0].path(), "/v2/userCollectionTracks/me/relationships/items");
+        assert_eq!(seen[1].method, "DELETE");
+        assert_eq!(seen[2].path(), "/v2/playlists/p-1/relationships/items");
+        assert_eq!(seen[2].header("content-type").as_deref(), Some(MEDIA_TYPE));
+        let body: Value = serde_json::from_str(&seen[0].body).expect("json");
+        assert_eq!(body["data"][0]["type"], "tracks");
+        assert_eq!(body["data"][0]["id"], "488529245");
+        assert!(tidal.add_to_playlist("../x", &[]).await.is_err());
+        assert_eq!(server.requests().len(), 3);
     }
 }

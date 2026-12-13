@@ -95,11 +95,15 @@ struct TokenAnswer {
     expires_in: Option<u64>,
     #[serde(default)]
     refresh_token: Option<String>,
+    /// The scopes granted, separated by spaces. Both services send it with every token.
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 struct Granted {
     access: Cached,
     refresh: Option<Secret>,
+    scopes: Option<Vec<String>>,
 }
 
 fn read_answer(body: &[u8], now: Instant) -> Result<Granted, CatalogError> {
@@ -113,6 +117,7 @@ fn read_answer(body: &[u8], now: Instant) -> Result<Granted, CatalogError> {
     Ok(Granted {
         access: Cached { token: Secret::new(answer.access_token), expires_at: now + lifetime },
         refresh: answer.refresh_token.filter(|t| !t.is_empty()).map(Secret::new),
+        scopes: answer.scope.map(|scope| scope.split_whitespace().map(str::to_owned).collect()),
     })
 }
 
@@ -239,25 +244,46 @@ pub struct AuthConfig {
     pub redirect_port: u16,
 }
 
+/// What Orca asks Spotify for: the listener's playlists, also collaborative ones, their saved
+/// music, saving and removing a like, and adding tracks to their playlists.
+pub const SPOTIFY_SCOPES: [&str; 6] = [
+    "playlist-read-private",
+    "playlist-read-collaborative",
+    "user-library-read",
+    "user-library-modify",
+    "playlist-modify-private",
+    "playlist-modify-public",
+];
+
+/// What Orca asks TIDAL for: search, the profile picture, the favorites and the playlists.
+pub const TIDAL_SCOPES: [&str; 6] = [
+    "search.read",
+    "user.read",
+    "collection.read",
+    "collection.write",
+    "playlists.read",
+    "playlists.write",
+];
+
 impl AuthConfig {
-    /// Spotify, with no scopes (the catalog needs none) and port 43117. Callers that also control
-    /// playback add their scopes.
+    /// Spotify, with the scopes of the listener's library (`crate::library`) and port 43117:
+    /// reading their playlists and saved music, liking a track, adding tracks to a playlist.
     pub fn spotify(client_id: impl Into<String>) -> Self {
         Self {
             provider: ProviderKind::Spotify,
             client_id: client_id.into(),
-            scopes: Vec::new(),
+            scopes: SPOTIFY_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
             redirect_port: SPOTIFY_REDIRECT_PORT,
         }
     }
 
-    /// TIDAL, with the `search.read` and `user.read` scopes and port 43118. `user.read` is for
-    /// the profile picture; a sign-in kept from before it was asked for needs a new one.
+    /// TIDAL, with search, the profile picture (`user.read`) and the listener's library, and
+    /// port 43118. A sign-in kept from before a scope was added lacks it and needs a new one.
     pub fn tidal(client_id: impl Into<String>) -> Self {
         Self {
             provider: ProviderKind::Tidal,
             client_id: client_id.into(),
-            scopes: vec!["search.read".to_owned(), "user.read".to_owned()],
+            scopes: TIDAL_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
             redirect_port: TIDAL_REDIRECT_PORT,
         }
     }
@@ -267,6 +293,8 @@ impl AuthConfig {
 struct Tokens {
     access: Option<Cached>,
     refresh: Option<Secret>,
+    /// What the last token answer said was granted. `None` until one came.
+    scopes: Option<Vec<String>>,
 }
 
 struct Inner {
@@ -330,10 +358,25 @@ impl AuthCodeSource {
                 http,
                 clock,
                 store,
-                tokens: Mutex::new(Tokens { access: None, refresh }),
+                tokens: Mutex::new(Tokens { access: None, refresh, scopes: None }),
                 signed_in,
             }),
         })
+    }
+
+    /// The scopes this build asks for that the kept sign-in was not granted, once a token answer
+    /// said what was granted. A sign-in from an older build lacks the ones added since, and has
+    /// to be made again (the interface says so). Empty while nothing is known yet.
+    pub async fn missing_scopes(&self) -> Vec<String> {
+        let tokens = self.inner.tokens.lock().await;
+        let Some(granted) = &tokens.scopes else { return Vec::new() };
+        self.inner
+            .config
+            .scopes
+            .iter()
+            .filter(|wanted| !granted.contains(wanted))
+            .cloned()
+            .collect()
     }
 
     /// Whether a refresh token is held.
@@ -446,6 +489,7 @@ impl SignIn {
         let mut tokens = inner.tokens.lock().await;
         tokens.access = Some(granted.access);
         tokens.refresh = Some(refresh);
+        tokens.scopes = granted.scopes;
         inner.signed_in.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -497,6 +541,9 @@ impl TokenSource for AuthCodeSource {
         }
         let token = granted.access.token.clone();
         tokens.access = Some(granted.access);
+        if granted.scopes.is_some() {
+            tokens.scopes = granted.scopes;
+        }
         Ok(token)
     }
 
@@ -706,7 +753,12 @@ mod tests {
         assert_eq!(q("response_type").as_deref(), Some("code"));
         assert_eq!(q("client_id").as_deref(), Some("client-xyz"));
         assert_eq!(q("code_challenge_method").as_deref(), Some("S256"));
-        assert_eq!(q("scope").as_deref(), Some("search.read user.read"));
+        assert_eq!(
+            q("scope").as_deref(),
+            Some(
+                "search.read user.read collection.read collection.write playlists.read playlists.write"
+            )
+        );
         assert_eq!(q("code_challenge").expect("challenge").len(), 43);
         let redirect = q("redirect_uri").expect("redirect");
         assert!(redirect.starts_with("http://127.0.0.1:"));
