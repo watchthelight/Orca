@@ -4,7 +4,7 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## Unreleased
+## 1.4.0 - 2026-12-13
 
 ### Added
 
