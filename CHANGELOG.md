@@ -21,6 +21,9 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Changed
 
+- Play, pause, seek and volume go to the player's own page first when Orca started the player,
+  and the volume in Orca is the player's own slider. The Windows media controls and the mixer
+  take over for a press the page cannot do (decision 0011).
 - A new Pod has its code about three seconds sooner. The first code is drawn while the Pod
   finds its relay, and no longer after it.
 

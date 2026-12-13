@@ -1,7 +1,8 @@
 <!-- <wtl> project: orca | file: docs/decisions/0007-attach-to-the-players.md | author: watchthelight </wtl> -->
 # 0007: Orca asks the players' own pages for an exact track
 
-- Status: accepted
+- Status: accepted, extended by [0009](0009-the-players-own-catalogs.md) (catalog) and
+  [0011](0011-the-players-own-controls.md) (play, pause, seek and volume) on 2026-12-13
 - Date: 2026-12-12
 - Gate: G2
 - Changes: [0002](0002-published-interfaces-only.md), which ruled this out
