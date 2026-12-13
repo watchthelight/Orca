@@ -15,10 +15,10 @@
 
   // The glyphs Windows 11 draws in its own title bars, from the icon font it ships.
   const glyph = {
-    minimize: "",
-    maximize: "",
-    restore: "",
-    close: "",
+    minimize: "\ue921",
+    maximize: "\ue922",
+    restore: "\ue923",
+    close: "\ue8bb",
   } as const;
 
   onMount(() => {

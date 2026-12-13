@@ -114,6 +114,9 @@ def main():
     front = [p for p in staged if p.startswith(("apps/", "packages/"))]
     if py and run([PY, "-m", "compileall", "-q", *py]) != 0:
         return 1
+    lint_changed = any(p in ("scripts/slop_lint.py", "scripts/test_slop_lint.py") for p in staged)
+    if lint_changed and run([PY, "-I", str(ROOT / "scripts" / "test_slop_lint.py")]) != 0:
+        return 1
     # The fixture files are the reference encoding of the protocol. A fixture edited by hand, or a
     # source script changed without writing the files again, stops here.
     protocol = [p for p in staged if p.startswith(("crates/protocol/", "scripts/checks/"))]

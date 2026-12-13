@@ -52,6 +52,7 @@ jobs:
       - name: headers, prose lint, secret scan
         run: |
           python -I scripts/check_headers.py
+          python -I scripts/test_slop_lint.py
           python -I scripts/slop_lint.py
           python -I scripts/scan.py
       - name: scripts compile
