@@ -127,11 +127,21 @@
   --corner-k: 1.7;
   --corner-scale: 1.5;
 
-  /* Motion. */
+  /* Motion: lib/motion.ts has the same numbers and docs/design/motion.md the reasons.
+     motion.test.ts keeps the two equal. */
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --t-press: 120ms;
-  --t-move: 180ms;
-  --t-art: 250ms;
+  --ease-enter: cubic-bezier(0, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --ease-ambient: cubic-bezier(0.33, 0, 0.67, 1);
+  --t-press: 100ms;
+  --t-state: 150ms;
+  --t-enter: 220ms;
+  --t-exit: 150ms;
+  --t-menu-in: 167ms;
+  --t-menu-out: 83ms;
+  --t-screen: 200ms;
+  --t-move: 240ms;
+  --t-art: 400ms;
   /* The change of tone has its own three steps: lib/tone.ts. */
 
   /* The artwork environment: how far the enlarged, already blurred copy of the cover is

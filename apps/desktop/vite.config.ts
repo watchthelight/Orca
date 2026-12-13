@@ -1,4 +1,5 @@
 // <wtl> project: orca | file: apps/desktop/vite.config.ts | author: watchthelight </wtl>
+/// <reference types="vitest/config" />
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 
@@ -22,4 +23,6 @@ export default defineConfig({
     // WebView2 is Chromium and updates itself, so nothing older needs to be supported.
     target: "chrome120",
   },
+  // Tests read stylesheets as text (lib/motion.test.ts), which needs CSS to be processed.
+  test: { css: true },
 });

@@ -3,7 +3,8 @@
      on the same list. What it shows is the host's list as last reported. A row that was just
      dragged is shown in its new place until the host has answered. -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { Reflow } from "../lib/reflow";
   import type { ArtSource } from "../lib/art";
   import {
     clock,
@@ -42,8 +43,22 @@
   } = $props();
 
   let list = $state<HTMLElement | null>(null);
-  /** A row on its way: where it came from and the gap it is over, counted in rows. */
-  let drag = $state<{ id: string; from: number; to: number } | null>(null);
+  /**
+   * A row on its way: where it came from and the gap it is over, counted in rows, how far it
+   * has been carried in pixels, and its height, which is the room its neighbours make for it.
+   */
+  let drag = $state<{
+    id: string;
+    from: number;
+    to: number;
+    dy: number;
+    startY: number;
+    startScroll: number;
+    height: number;
+  } | null>(null);
+  /** For the one frame in which a drop lands, the rows take their places without a transition. */
+  let settling = $state(false);
+  const reflow = new Reflow(() => list);
   /** The order the person last made, kept until the host's list has moved on. */
   let made = $state<{ rev: number; order: string[] } | null>(null);
   let clearing = $state(false);
@@ -62,6 +77,19 @@
     const ordered = made.order.flatMap((id) => byId.get(id) ?? []);
     return ordered.length === rows.length ? ordered : rows;
   });
+  // Every change of order, from here, from the other side or from the host's answer, moves the
+  // rows to their places: where they were drawn is noted before the list changes, and the
+  // movement starts from there after it (lib/reflow.ts).
+  const order = $derived([current?.id ?? "", ...upcoming.map((row) => row.id)].join(" "));
+  $effect.pre(() => {
+    void order;
+    untrack(() => reflow.measure());
+  });
+  $effect(() => {
+    void order;
+    untrack(() => reflow.play());
+  });
+
   const myService = $derived(words.services[view.player.provider]);
   const friendName = $derived(friend(view)?.name ?? null);
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "queue", queue: "track", track: "off" };
@@ -124,46 +152,71 @@
     event.preventDefault();
     // The handle keeps the pointer for the length of the drag. When the system takes it away,
     // because another window came to the front, say, the drag is over and nothing is moved.
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    drag = { id: item.id, from: index, to: index };
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    const row = handle.closest<HTMLElement>("[data-upcoming]");
+    drag = {
+      id: item.id,
+      from: index,
+      to: index,
+      dy: 0,
+      startY: event.clientY,
+      startScroll: list?.scrollTop ?? 0,
+      height: row?.offsetHeight ?? 56,
+    };
   }
 
   function dragged(event: PointerEvent): void {
     if (drag === null || list === null) return;
+    // The gap is found from where the rows lie in the layout, not where they are drawn while
+    // they make room, so the answer does not flicker as they move.
     const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-upcoming]"));
+    const y = event.clientY - list.getBoundingClientRect().top + list.scrollTop;
     let to = rows.length;
     for (const [index, row] of rows.entries()) {
-      const box = row.getBoundingClientRect();
-      if (event.clientY < box.top + box.height / 2) {
+      if (y < row.offsetTop + row.offsetHeight / 2) {
         to = index;
         break;
       }
     }
-    drag = { ...drag, to };
+    // The row stays under the pointer, one to one.
+    const dy = event.clientY - drag.startY + (list.scrollTop - drag.startScroll);
+    drag = { ...drag, to, dy };
     // Near the upper or the lower edge the list moves along.
     const frame = list.getBoundingClientRect();
     if (event.clientY < frame.top + 28) list.scrollBy(0, -10);
     else if (event.clientY > frame.bottom - 28) list.scrollBy(0, 10);
   }
 
+  /**
+   * The row is let go. Where everything is drawn is noted first; then the rows take their new
+   * places in one step and travel there from where they were: the dropped row from under the
+   * pointer, its neighbours from the room they made, which is where they now belong.
+   */
   function dropped(): void {
     if (drag === null) return;
     const { id, from, to } = drag;
+    reflow.measure();
+    settling = true;
     drag = null;
     const index = to > from ? to - 1 : to;
     const item = upcoming[from];
-    if (index === from || item === undefined || item.id !== id) return;
-    void moveTo(item, index);
+    if (index !== from && item !== undefined && item.id === id) void moveTo(item, index);
+    void tick().then(() => {
+      reflow.play();
+      requestAnimationFrame(() => (settling = false));
+    });
   }
 
-  /** Whether the gap above row `index` is where the dragged row would land. */
-  function gapAbove(index: number): boolean {
-    return drag !== null && drag.to === index && index !== drag.from && index !== drag.from + 1;
+  /** Where a row is drawn during a drag: carried, making room, or where it is. */
+  function shift(id: string, index: number): string | undefined {
+    if (drag === null) return undefined;
+    if (id === drag.id) return `translateY(${drag.dy}px)`;
+    const { from, to, height } = drag;
+    if (to > from && index > from && index < to) return `translateY(${-height}px)`;
+    if (to < from && index >= to && index < from) return `translateY(${height}px)`;
+    return undefined;
   }
-
-  const gapAtEnd = $derived(
-    drag !== null && drag.to === upcoming.length && drag.from !== upcoming.length - 1,
-  );
 
   async function refocus(id: string): Promise<void> {
     await tick();
@@ -247,10 +300,10 @@
     class="row corner"
     class:row--current={isCurrent}
     class:row--dragged={drag?.id === item.id}
-    class:row--gap={!isCurrent && gapAbove(index)}
     class:row--troubled={troubled(item)}
     data-id={item.id}
     data-upcoming={isCurrent ? undefined : ""}
+    style:transform={isCurrent ? undefined : shift(item.id, index)}
   >
     <button
       class="row__main"
@@ -405,16 +458,18 @@
       {/if}
     </div>
   {:else}
-    <ol class="queue__rows" class:queue__rows--dragging={drag !== null} bind:this={list}>
+    <ol
+      class="queue__rows"
+      class:queue__rows--dragging={drag !== null}
+      class:queue__rows--settling={settling}
+      bind:this={list}
+    >
       {#if current !== null}
         {@render row(current, -1)}
       {/if}
       {#each upcoming as item, index (item.id)}
         {@render row(item, index)}
       {/each}
-      {#if gapAtEnd}
-        <li class="queue__end" aria-hidden="true"></li>
-      {/if}
     </ol>
   {/if}
 
@@ -503,6 +558,8 @@
   }
 
   .queue__rows {
+    /* Positioned: rows measure their place in it, and a leaving row's copy is placed in it. */
+    position: relative;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -530,6 +587,16 @@
     gap: var(--s2);
     height: 56px;
     padding: 0 var(--s2);
+    /* Rows make room for a dragged one on the shared curve. A move of the list itself is
+       played by lib/reflow.ts, which leaves this transition out of its way. */
+    transition:
+      background-color var(--t-press) var(--ease),
+      transform var(--t-move) var(--ease);
+  }
+
+  /* The frame a drop lands in: nothing transitions, the reflow takes it from there. */
+  .queue__rows--settling .row {
+    transition: none;
   }
 
   .row:hover,
@@ -543,24 +610,17 @@
     background: var(--wash-strong);
   }
 
-  .row--dragged {
-    opacity: 0.4;
-  }
-
-  /* Where a dragged row would land: a line in the gap above this row, or under the last. */
-  .row--gap::before,
-  .queue__end::before {
-    content: "";
-    position: absolute;
-    inset: -1px var(--s2) auto;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--fg);
-  }
-
-  .queue__end {
-    position: relative;
-    height: 0;
+  /* The row in the hand: lifted by a shadow above the others, not scaled, and drawn without a
+     transition so it stays under the pointer. Its neighbours show where it would land. */
+  .row--dragged,
+  .row--dragged:hover {
+    z-index: 2;
+    background: var(--panel);
+    backdrop-filter: var(--panel-blur);
+    box-shadow: 0 6px 18px var(--shadow);
+    transition:
+      background-color var(--t-press) var(--ease),
+      box-shadow var(--t-state) var(--ease);
   }
 
   .row__main {
@@ -613,6 +673,7 @@
     display: flex;
     align-items: center;
     opacity: 0;
+    transition: opacity var(--t-state) var(--ease);
   }
 
   .row:hover .row__actions,
@@ -736,6 +797,13 @@
     .row--current {
       outline: 1px solid Highlight;
       outline-offset: -1px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .row,
+    .row__actions {
+      transition: none;
     }
   }
 </style>
