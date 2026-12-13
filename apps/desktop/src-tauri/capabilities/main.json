@@ -18,6 +18,8 @@
     "allow-player-status",
     "allow-open-player",
     "allow-restart-player",
+    "allow-update-check",
+    "allow-update-install",
     "allow-pod-create",
     "allow-pod-join",
     "allow-pod-command",

@@ -121,6 +121,34 @@ export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
 }
 
+/** What a look at the release page found. */
+export interface UpdateState {
+  current: string;
+  /** A newer version that is published, or null. */
+  latest: string | null;
+  /** Whether this copy can replace itself. A development build cannot. */
+  installable: boolean;
+}
+
+/** Asks the release page for a newer version. Nothing asks it but this. */
+export async function updateCheck(): Promise<UpdateState> {
+  const found = await invoke<unknown>("update_check");
+  if (typeof found !== "object" || found === null) throw new Error(words.badFacts);
+  const { current, latest, installable } = found as Record<string, unknown>;
+  if (typeof current !== "string" || (latest !== null && typeof latest !== "string")) {
+    throw new Error(words.badFacts);
+  }
+  return { current, latest, installable: installable === true };
+}
+
+/**
+ * Downloads the version the last check found, checks its signature, puts it in place and
+ * starts Orca again. Fails with `in_pod` during a Pod.
+ */
+export function updateInstall(): Promise<void> {
+  return invoke("update_install");
+}
+
 /** The license texts that came with this copy. Rejects with "missing" when none did. */
 export function licenseNotices(): Promise<string> {
   return invoke<string>("license_notices");

@@ -2917,6 +2917,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 
 [[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3606,7 +3612,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "orca-catalog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -3626,7 +3632,7 @@ dependencies = [
 
 [[package]]
 name = "orca-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "orca-catalog",
  "orca-engine",
@@ -3634,6 +3640,8 @@ dependencies = [
  "orca-protocol",
  "orca-sync",
  "orca-transport",
+ "orca-update",
+ "semver",
  "serde",
  "serde_json",
  "tauri",
@@ -3645,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "orca-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "orca-catalog",
@@ -3663,7 +3671,7 @@ dependencies = [
 
 [[package]]
 name = "orca-players"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "orca-protocol",
@@ -3675,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "orca-protocol"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -3689,7 +3697,7 @@ dependencies = [
 
 [[package]]
 name = "orca-queue"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "orca-protocol",
  "proptest",
@@ -3698,7 +3706,7 @@ dependencies = [
 
 [[package]]
 name = "orca-session"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "orca-protocol",
  "orca-queue",
@@ -3709,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "orca-spike-link"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -3720,7 +3728,7 @@ dependencies = [
 
 [[package]]
 name = "orca-sync"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "orca-protocol",
  "serde",
@@ -3729,12 +3737,27 @@ dependencies = [
 
 [[package]]
 name = "orca-transport"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytes",
  "iroh",
  "n0-future",
  "orca-protocol",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "orca-update"
+version = "1.0.0"
+dependencies = [
+ "data-encoding",
+ "minisign-verify",
+ "reqwest",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
 ]

@@ -15,6 +15,8 @@ const COMMANDS: &[&str] = &[
     "player_status",
     "open_player",
     "restart_player",
+    "update_check",
+    "update_install",
     "pod_create",
     "pod_join",
     "pod_command",
