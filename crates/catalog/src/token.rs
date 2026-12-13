@@ -272,7 +272,8 @@ impl AuthConfig {
         Self {
             provider: ProviderKind::Spotify,
             client_id: client_id.into(),
-            scopes: SPOTIFY_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
+            // The library scopes are asked for once the screens that use them ship: SPOTIFY_SCOPES.
+            scopes: Vec::new(),
             redirect_port: SPOTIFY_REDIRECT_PORT,
         }
     }
@@ -283,7 +284,8 @@ impl AuthConfig {
         Self {
             provider: ProviderKind::Tidal,
             client_id: client_id.into(),
-            scopes: TIDAL_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
+            // The library scopes are asked for once the screens that use them ship: TIDAL_SCOPES.
+            scopes: vec!["search.read".to_owned(), "user.read".to_owned()],
             redirect_port: TIDAL_REDIRECT_PORT,
         }
     }
@@ -753,12 +755,7 @@ mod tests {
         assert_eq!(q("response_type").as_deref(), Some("code"));
         assert_eq!(q("client_id").as_deref(), Some("client-xyz"));
         assert_eq!(q("code_challenge_method").as_deref(), Some("S256"));
-        assert_eq!(
-            q("scope").as_deref(),
-            Some(
-                "search.read user.read collection.read collection.write playlists.read playlists.write"
-            )
-        );
+        assert_eq!(q("scope").as_deref(), Some("search.read user.read"));
         assert_eq!(q("code_challenge").expect("challenge").len(), 43);
         let redirect = q("redirect_uri").expect("redirect");
         assert!(redirect.starts_with("http://127.0.0.1:"));

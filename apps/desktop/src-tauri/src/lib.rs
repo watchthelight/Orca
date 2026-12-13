@@ -23,6 +23,7 @@ pub mod avatar;
 mod compact;
 pub mod cover;
 mod diag;
+pub mod library;
 pub mod players;
 pub mod pod;
 mod scheme;
@@ -368,6 +369,99 @@ fn license_notices(app: AppHandle) -> Result<String, String> {
     Err("missing".to_owned())
 }
 
+/// Whether a service's library can be shown, and whether a new sign-in is needed first.
+#[tauri::command]
+async fn library_state(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+) -> Result<library::LibraryState, ()> {
+    Ok(accounts.library_state(player).await)
+}
+
+/// The listener's playlists at a service, a page at a time.
+#[tauri::command]
+async fn library_playlists(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    from: Option<String>,
+) -> Result<library::ShelfPage, library::LibraryFailure> {
+    accounts.playlists(player, from).await
+}
+
+/// The albums the listener saved at a service, a page at a time.
+#[tauri::command]
+async fn library_albums(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    from: Option<String>,
+) -> Result<library::ShelfPage, library::LibraryFailure> {
+    accounts.albums(player, from).await
+}
+
+/// The tracks of a playlist, an album or the liked songs, a page at a time.
+#[tauri::command]
+async fn library_tracks(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    kind: orca_catalog::ShelfKind,
+    id: String,
+    from: Option<String>,
+) -> Result<library::TrackPage, library::LibraryFailure> {
+    accounts.shelf_tracks(player, kind, id, from).await
+}
+
+/// Tracks, albums and artists for a search text, on the listener's own sign-in.
+#[tauri::command]
+async fn library_find(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    query: String,
+) -> Result<library::Found, library::LibraryFailure> {
+    orca_diag::usage::count(|counts| counts.searches += 1);
+    accounts.find(player, query).await
+}
+
+/// An artist's page.
+#[tauri::command]
+async fn library_artist(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    id: String,
+) -> Result<library::Artist, library::LibraryFailure> {
+    accounts.artist(player, id).await
+}
+
+/// Which of these tracks the listener liked.
+#[tauri::command]
+async fn library_liked(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    ids: Vec<String>,
+) -> Result<Vec<bool>, library::LibraryFailure> {
+    accounts.liked(player, ids).await
+}
+
+/// Likes a track, or takes the like back. Only on the listener's press.
+#[tauri::command]
+async fn library_like(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    id: String,
+    on: bool,
+) -> Result<(), library::LibraryFailure> {
+    accounts.like(player, id, on).await
+}
+
+/// Adds tracks to one of the listener's playlists. Only on the listener's press.
+#[tauri::command]
+async fn library_add(
+    accounts: State<'_, Accounts>,
+    player: players::Player,
+    playlist: String,
+    ids: Vec<String>,
+) -> Result<(), library::LibraryFailure> {
+    accounts.add_to_playlist(player, playlist, ids).await
+}
 /// How the sign-in to each music service stands.
 #[tauri::command]
 fn accounts(accounts: State<'_, Accounts>) -> Vec<accounts::Account> {
@@ -1067,6 +1161,15 @@ pub fn run(launched: Instant) -> ExitCode {
             account_sign_in,
             account_cancel,
             account_sign_out,
+            library_state,
+            library_playlists,
+            library_albums,
+            library_tracks,
+            library_find,
+            library_artist,
+            library_liked,
+            library_like,
+            library_add,
             log_page,
             logs_preview,
             logs_send,

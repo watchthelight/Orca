@@ -7,6 +7,7 @@ import { settings as words } from "../strings/settings";
 import { parseAccounts, type Account } from "./accounts";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
+import type { Artist, Found, LibraryState, Paged, Shelf, ShelfKind } from "./library";
 import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
 
 /** What went wrong, as one line. The shell's commands fail with a plain string. */
@@ -310,4 +311,52 @@ export function openPage(page: "artist" | "support"): Promise<void> {
 /** The short form of the Pod's invitation link. Rejects when the report service cannot keep it. */
 export function linkShorten(link: string): Promise<string> {
   return invoke<string>("link_shorten", { link });
+}
+
+// --- The listener's library (lib/library.ts). Each fails with a `LibraryFailure`. ---
+
+type ShelfPage = Paged<Shelf>;
+type TrackPage = Paged<Hit>;
+
+export function libraryState(player: Player): Promise<LibraryState> {
+  return invoke<LibraryState>("library_state", { player });
+}
+
+export function libraryPlaylists(player: Player, from: string | null): Promise<ShelfPage> {
+  return invoke<ShelfPage>("library_playlists", { player, from });
+}
+
+export function libraryAlbums(player: Player, from: string | null): Promise<ShelfPage> {
+  return invoke<ShelfPage>("library_albums", { player, from });
+}
+
+export function libraryTracks(
+  player: Player,
+  kind: ShelfKind,
+  id: string,
+  from: string | null,
+): Promise<TrackPage> {
+  return invoke<TrackPage>("library_tracks", { player, kind, id, from });
+}
+
+export function libraryFind(player: Player, query: string): Promise<Found> {
+  return invoke<Found>("library_find", { player, query });
+}
+
+export function libraryArtist(player: Player, id: string): Promise<Artist> {
+  return invoke<Artist>("library_artist", { player, id });
+}
+
+export function libraryLiked(player: Player, ids: string[]): Promise<boolean[]> {
+  return invoke<boolean[]>("library_liked", { player, ids });
+}
+
+/** Likes a track or takes the like back: a change on the listener's account, on their press. */
+export function libraryLike(player: Player, id: string, on: boolean): Promise<void> {
+  return invoke("library_like", { player, id, on });
+}
+
+/** Adds tracks to one of the listener's playlists, on their press. */
+export function libraryAdd(player: Player, playlist: string, ids: string[]): Promise<void> {
+  return invoke("library_add", { player, playlist, ids });
 }

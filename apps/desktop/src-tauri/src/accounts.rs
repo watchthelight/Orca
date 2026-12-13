@@ -14,8 +14,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use orca_catalog::{
-    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, PictureError, SpotifyCatalog,
-    TidalCatalog, TokenSource, TokenStore, WindowsCredentialStore, fetch_picture,
+    AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, Library, PictureError,
+    SpotifyCatalog, TidalCatalog, TokenSource, TokenStore, WindowsCredentialStore, fetch_picture,
     spotify_picture_url, tidal_picture_url,
 };
 use orca_protocol::ProviderKind;
@@ -174,6 +174,21 @@ impl Accounts {
             Player::Tidal => tidal_picture_url(tokens).await?,
         };
         fetch_picture(&address).await
+    }
+
+    /// The sign-in of `player`, when the listener is signed in.
+    pub(crate) fn signed_in_source(&self, player: Player) -> Option<&AuthCodeSource> {
+        self.source(player).filter(|source| source.is_signed_in())
+    }
+
+    /// The listener's library at `player`, on their own sign-in.
+    pub(crate) fn library_of(&self, player: Player) -> Option<Arc<dyn Library>> {
+        let tokens: Arc<dyn TokenSource> = Arc::new(self.signed_in_source(player)?.clone());
+        let library: Arc<dyn Library> = match player {
+            Player::Spotify => Arc::new(SpotifyCatalog::new(tokens).ok()?),
+            Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
+        };
+        Some(library)
     }
 
     /// The catalog of `provider` on the listener's own sign-in, when there is one.
