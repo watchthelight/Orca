@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 13 December 2026. This applies to Orca 1.3.1 and later.
+Last changed on 13 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -16,6 +16,8 @@ orca@watchthelight.org.
   report. The one exception is the look for a new version, when Orca starts and once a day,
   which you can switch off.
 - Usage counts are off unless you switch them on.
+- Friends, showing friends when you are online, and listing your Pod under Join a Pod are off
+  unless you turn them on.
 
 ## What stays on your computer
 
@@ -28,28 +30,37 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 - a log of what Orca did, at most 2 MB, with links, codes, email addresses, network addresses
   and account names taken out before anything is written;
 - a short note when Orca closed unexpectedly, until you send it or throw it away;
-- the usage counts, if you switched them on, until they are sent.
+- the usage counts, if you switched them on, until they are sent;
+- if you use friends: what you chose in Settings, and how much time you spent in Pods with each
+  person who also uses friends (listening time, number of Pods and tracks, first and last
+  time), by their Orca id. This is counted on your computer and never sent.
+
+If you use friends, Orca also makes an Orca id for you: a key pair whose private half stays in
+the Windows Credential Manager and never leaves your computer. Its public half is your Orca id.
 
 When you sign in to Spotify or TIDAL, Orca keeps the sign-in (a refresh token, never your
 password) in the Windows Credential Manager. Signing out deletes it.
 
-Orca does not keep a history of your Pods, of who you listened with, or of what you played.
+Orca does not keep a history of your Pods or of what you played. It keeps time spent with other
+people only as described above, only when you use friends.
 
 ## What leaves your computer, and who gets it
 
-**The person in your Pod.** They see your name, your color or picture, your music service,
-your version of Orca, the queue (titles, artists, who added each track), and whether you are
-playing, paused, and in step. When your two computers connect directly, they also see your
-public IP address, the way any direct connection does.
+**The people in your Pod.** They see your name, your color or picture, your music service,
+your version of Orca, your Orca id if you use friends, the queue (titles, artists, who added each track), and whether you are
+playing, paused, and in step. When your computers connect directly, they also see your public IP address, the way any
+direct connection does.
 
 **The relay servers.** Pods connect through public relay servers run by n0, the makers of the
-networking library Orca uses. They see both computers' IP addresses, when you are connected and
-how much is sent. They cannot read what is sent: it is encrypted between the two of you.
+networking library Orca uses. They see the computers' IP addresses, when you are connected and
+how much is sent. They cannot read what is sent: it is encrypted between you.
 
 **Spotify and TIDAL**, when you sign in or Orca uses their catalogs: your searches, the tracks
 Orca looks up, the covers it shows, and, if you choose to use it, your profile picture. Their own
 privacy policies cover what they do with that. Orca only asks them for what it needs: no
-email, no playlists, no listening history.
+email and no listening history. When you sign in to Spotify, Orca also asks for your playlists
+and liked songs, so that the heart on the track that plays can add it to your liked songs. Orca
+changes your library only when you press it.
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
 "Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
@@ -73,6 +84,30 @@ Windows build number. A report carries no name, no account and no id, so two rep
 connected to each other or to you. We keep these numbers for about 13 months. Switching the
 counts off deletes any that were not sent yet.
 
+**Friends, online status and listed Pods**, only if you turn friends on in Settings. They use
+Orca's report service, `api.orca.watchthelight.org`, run for us by Cloudflare. Each request is
+signed with your Orca id, and the service keeps:
+
+- your Orca id, the name you chose, your color and your picture, so that your friends see who
+  you are;
+- your friend codes (each works for a day), the friend requests you send and receive, and your
+  friendships;
+- if "Show friends when I am online" is on: that Orca is running, renewed every minute and
+  forgotten two and a half minutes after it stops. Only your friends see it;
+- if "List my Pod under Join a Pod" is on and you host a Pod: the Pod's invitation, your music
+  service and how many people are in it. Anyone using Orca sees your name, color, picture,
+  service and the number of people under Join a Pod, and can ask to join; the invitation is
+  handed only to someone who asks, and Orca asks you before anyone comes in. The listing goes
+  when the Pod ends, or two and a half minutes after Orca last renewed it.
+
+Your friends see your name, color, picture, whether you are online (only if you show it) and
+whether you host a Pod. The service never learns what you listen to, and the time you spend
+together is counted only on your computer. The service also sees your IP address with each
+request, uses it to limit how many requests one address can make, and does not store it.
+"Forget my Orca id" in Settings deletes everything the service keeps about you, your friendships
+and requests included, and the counts on your computer. The service also deletes everything about
+an Orca id that has not been used for a year.
+
 **Short invitation links.** When you press "Copy link" in a Pod, Orca leaves the invitation,
 encrypted, with Orca's report service, `api.orca.watchthelight.org`, so that the link can be
 short. The key to it is in the link and never reaches the service, so the service cannot read
@@ -94,6 +129,8 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Sign out of Spotify or TIDAL in Settings at any time.
 - Remove your picture in Settings; Orca then uses your color again.
 - Switch usage counts off, or never switch them on.
+- Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
+  your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.
 - Ask us to delete a report you sent: write to orca@watchthelight.org with the reference Orca
   showed you after sending it.

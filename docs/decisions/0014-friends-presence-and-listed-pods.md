@@ -17,10 +17,10 @@ picture.
 ## Who someone is
 
 Orca has no accounts and keeps it that way. Each copy makes an Orca id the first time it needs
-one: an Ed25519 key pair, the private half in the Windows Credential Manager under
-`orca identity`, never leaving the computer. The public half, 64 hex characters, is the id.
-Signing out of nothing is needed; Settings can forget the id, which also deletes everything the
-service holds about it.
+one: an Ed25519 key pair, the private half in the Windows Credential Manager (entry `Orca`, user
+`orca-identity`), never leaving the computer. The public half, 64 hex characters, is the id.
+"Forget my Orca id" in Settings deletes it, everything the service holds about it and the
+counts of time together.
 
 In a Pod each side tells the others its id in its profile (`Profile::orca_id`, optional, so
 1.4 copies ignore it). That is how a friend request is offered in a Pod and how time together
@@ -68,7 +68,10 @@ with any link; the host sees the usual question with the four digits.
 
 A heart on the playing track and on queue rows likes the track on the person's own service
 through its web API (`crates/catalog/src/library.rs`), on their press only. It needs the library
-scopes of the sign-in.
+scopes of the sign-in. Spotify's sign-in asks for them from 1.5.0. TIDAL refuses a sign-in that
+asks for scopes its dashboard has not enabled for the app, so its sign-in keeps the old scopes and
+the heart says it cannot change TIDAL liked songs yet, until the owner enables
+`collection.read`, `collection.write`, `playlists.read` and `playlists.write` there.
 
 ## Updates during a Pod
 

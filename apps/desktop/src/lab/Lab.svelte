@@ -253,6 +253,7 @@
         : null}
       busy={screen === "join-busy"}
       onjoin={nothing}
+      onaskhost={nothing}
       onback={() => (screen = "home")}
     />
   {:else if screen === "starting"}
@@ -269,6 +270,7 @@
       onselect={(player) => (selected = player)}
       onopen={nothing}
       onsettings={() => (screen = "settings")}
+      onfriends={nothing}
       oncreate={() => (screen = "name")}
       onjoin={() => (screen = "join")}
     />

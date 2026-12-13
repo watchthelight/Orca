@@ -34,6 +34,8 @@
   import Home from "./screens/Home.svelte";
   import Intro from "./screens/Intro.svelte";
   import Join from "./screens/Join.svelte";
+  import Friends from "./screens/Friends.svelte";
+  import { friends as friendWords } from "./strings/friends";
   import Name from "./screens/Name.svelte";
   import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -56,7 +58,7 @@
   const surroundings = new Surroundings();
   const compact = new CompactPlayer();
 
-  let screen = $state<"home" | "settings" | "name" | "join">("home");
+  let screen = $state<"home" | "settings" | "name" | "join" | "friends">("home");
   /** What the name was asked for, and so what follows it. */
   let after = $state<"create" | "join">("create");
   let info = $state<AppInfo | null>(null);
@@ -148,12 +150,14 @@
     };
   });
 
-  // A Pod that is new to this window opens on the face that fits it.
+  // A Pod that is new to this window opens on the player, also for a host who is alone in it:
+  // they can add tracks and play before anyone joins. The invitation is one press away, in the
+  // title bar and in the empty seat of the people row.
   let inPod = false;
   $effect(() => {
     const now = view;
     if (now !== null && !inPod) {
-      face = now.role === "host" && now.guests.length === 0 ? "invite" : "player";
+      face = "player";
     }
     inPod = now !== null;
   });
@@ -274,6 +278,23 @@
     } else {
       after = "join";
       screen = "name";
+    }
+  }
+
+  /** Asks the host of a listed Pod, or a friend's, to let this person in. */
+  async function askHost(host: string): Promise<void> {
+    joinNotice = null;
+    if (!nameFits(name)) {
+      after = "join";
+      screen = "name";
+      return;
+    }
+    screen = "join";
+    try {
+      const invitation = await shell.listedAsk(host);
+      await start(invitation);
+    } catch (error) {
+      joinNotice = friendWords.failed(shell.reason(error));
     }
   }
 
@@ -532,7 +553,14 @@
       notice={joinNotice}
       busy={starting !== null || closing}
       onjoin={(invitation) => void start(invitation)}
+      onaskhost={(host) => void askHost(host)}
       onback={() => (screen = "home")}
+    />
+  {:else if screen === "friends"}
+    <Friends
+      onback={() => (screen = "home")}
+      onsettings={() => (screen = "settings")}
+      onjoinhost={(host) => void askHost(host)}
     />
   {:else}
     <Home
@@ -546,6 +574,7 @@
       onopen={open}
       onrestart={restart}
       onsettings={() => (screen = "settings")}
+      onfriends={() => (screen = "friends")}
       oncreate={wantCreate}
       onjoin={wantJoin}
     />

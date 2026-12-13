@@ -8,6 +8,7 @@ import { parseAccounts, type Account } from "./accounts";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
 import type { Artist, Found, LibraryState, Paged, Shelf, ShelfKind } from "./library";
+import type { FriendCode, FriendsPage, FriendsState, ListedPod } from "./friends";
 import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
 
 /** What went wrong, as one line. The shell's commands fail with a plain string. */
@@ -144,10 +145,11 @@ export async function updateCheck(): Promise<UpdateState> {
 
 /**
  * Downloads the version the last check found, checks its signature, puts it in place and
- * starts Orca again. Fails with `in_pod` during a Pod.
+ * starts Orca again. During a Pod it fails with `in_pod` unless `endPod` says the person agreed to
+ * end the Pod for it.
  */
-export function updateInstall(): Promise<void> {
-  return invoke("update_install");
+export function updateInstall(endPod = false): Promise<void> {
+  return invoke("update_install", { endPod });
 }
 
 /** The license texts that came with this copy. Rejects with "missing" when none did. */
@@ -359,4 +361,62 @@ export function libraryLike(player: Player, id: string, on: boolean): Promise<vo
 /** Adds tracks to one of the listener's playlists, on their press. */
 export function libraryAdd(player: Player, playlist: string, ids: string[]): Promise<void> {
   return invoke("library_add", { player, playlist, ids });
+}
+
+/** Whether friends are on, what is shown, and the Orca id. */
+export function friendsState(): Promise<FriendsState> {
+  return invoke<FriendsState>("friends_state");
+}
+
+/** Turns friends, online status and the Pod listing on or off. Tells the report service. */
+export function friendsSet(choice: {
+  on: boolean;
+  showOnline: boolean;
+  listPod: boolean;
+  name: string;
+  hue: number;
+}): Promise<FriendsState> {
+  return invoke<FriendsState>("friends_set", choice);
+}
+
+/** Deletes the Orca id and everything kept about it, on the service and here. */
+export function friendsForget(): Promise<void> {
+  return invoke("friends_forget");
+}
+
+export function friendsList(): Promise<FriendsPage> {
+  return invoke<FriendsPage>("friends_list");
+}
+
+export function friendsCode(): Promise<FriendCode> {
+  return invoke<FriendCode>("friends_code");
+}
+
+/** Asks to be friends, with a code someone gave or the id of someone in the Pod. */
+export function friendsAsk(by: { code?: string; id?: string }): Promise<void> {
+  return invoke("friends_ask", { code: by.code ?? null, id: by.id ?? null });
+}
+
+export function friendsAnswer(id: string, accept: boolean): Promise<void> {
+  return invoke("friends_answer", { id, accept });
+}
+
+/** Ends a friendship, or takes back a request. */
+export function friendsRemove(id: string): Promise<void> {
+  return invoke("friends_remove", { id });
+}
+
+/** A friend's picture, or a listed host's. Empty when there is none. */
+export function friendsPicture(id: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("friends_picture", { id });
+}
+
+/** The Pods their hosts listed under Join a Pod. */
+export function listedPods(): Promise<ListedPod[]> {
+  return invoke<ListedPod[]>("listed_pods");
+}
+
+/** The invitation of a listed Pod. Joining with it asks the host. */
+export function listedAsk(host: string): Promise<string> {
+  return invoke<string>("listed_ask", { host });
 }

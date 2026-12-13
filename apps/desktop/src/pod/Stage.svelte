@@ -9,6 +9,7 @@
   import { troubleOf } from "../lib/standing";
   import { pod as words } from "../strings/pod";
   import Artwork from "./Artwork.svelte";
+  import Like from "./Like.svelte";
 
   let {
     view,
@@ -65,7 +66,10 @@
           <span class="stage__version">{item.track.version}</span>
         {/if}
       </h1>
-      <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
+      <div class="stage__byline">
+        <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
+        <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
+      </div>
       {#if trouble !== null}
         <p class="stage__trouble" role="status">
           <span>{trouble}</span>
@@ -147,6 +151,14 @@
   }
 
   /* The strongest text on the screen while something plays. */
+  .stage__byline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
   .stage__title {
     font: 600 clamp(28px, 4.4cqi, 40px) / 1.25 var(--font-display);
     letter-spacing: -0.01em;

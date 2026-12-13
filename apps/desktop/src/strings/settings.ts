@@ -37,7 +37,10 @@ export const settings = {
   updateCheckFailed: (reason: string): string => `The check failed: ${reason}. Try again.`,
   updateFailed: (reason: string): string =>
     `The new version was not installed: ${reason}. This version keeps running.`,
-  updateInPod: "Leave the Pod first, then install the new version. Installing starts Orca again.",
+  updateEndsPodTitle: "Update now?",
+  updateEndsPod: "Updating will end the current Pod. Are you sure?",
+  updateEndsPodYes: "End the Pod and update",
+  updateEndsPodNo: "Not now",
   updateNotInDebug: "A development build does not replace itself.",
   runtime: "WebView2",
   runtimeUnknown: "Version not readable",

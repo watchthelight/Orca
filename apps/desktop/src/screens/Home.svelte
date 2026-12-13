@@ -6,6 +6,7 @@
   import type { Player, PlayerStatus } from "../lib/players";
   import { home as words } from "../strings/home";
   import Icon from "../ui/Icon.svelte";
+  import { friends as friendWords } from "../strings/friends";
   import PlayerSelect from "../ui/PlayerSelect.svelte";
 
   let {
@@ -17,6 +18,7 @@
     onopen,
     onrestart,
     onsettings,
+    onfriends,
     oncreate,
     onjoin,
     busy = false,
@@ -30,6 +32,7 @@
     onopen: (player: Player) => void;
     onrestart?: ((player: Player) => void) | undefined;
     onsettings: () => void;
+    onfriends: () => void;
     oncreate: () => void;
     onjoin: () => void;
     /** The last Pod is still being closed, so the next cannot begin yet. */
@@ -72,6 +75,10 @@
     <button class="button button--quiet corner" type="button" onclick={onsettings}>
       <Icon name="settings" size={18} />
       {words.settings}
+    </button>
+    <button class="button button--quiet corner" type="button" onclick={onfriends}>
+      <Icon name="people" size={18} />
+      {friendWords.open}
     </button>
     {#if version !== null}
       <span class="home__version">{version}</span>

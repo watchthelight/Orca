@@ -325,6 +325,7 @@ impl Pods {
         };
         let config = Config::default();
         let hosting = invitation.is_none();
+        let orca_id = app.state::<crate::friends::Friends>().pod_id();
         let started = match invitation {
             None => {
                 let listener = PodListener::bind(&config).await.map_err(network)?;
@@ -344,7 +345,7 @@ impl Pods {
                     code_lifetime: CODE_LIFETIME,
                     confirm_everyone: false,
                     permissions: Permissions::default(),
-                    orca_id: None,
+                    orca_id: orca_id.clone(),
                 })
             }
             Some(invitation) => {
@@ -362,7 +363,7 @@ impl Pods {
                         first_start_delay_guess_ms: first_start_delay_guess(provider),
                         seek_lead_guess_ms: seek_lead_guess(provider),
                         picture: crate::avatar::saved_avatar(app),
-                        orca_id: None,
+                        orca_id,
                     },
                     invitation,
                 )

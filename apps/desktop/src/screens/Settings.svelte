@@ -17,6 +17,9 @@
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
   import { reason as why, usageSet, usageState, type UsageState } from "../lib/shell";
+  import { friendsForget, friendsSet, friendsState } from "../lib/shell";
+  import type { FriendsState } from "../lib/friends";
+  import { friends as friendWords } from "../strings/friends";
   import { intro } from "../strings/intro";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
@@ -24,6 +27,7 @@
   import { storedHue } from "../lib/profile";
   import { picture as pictureWords } from "../strings/picture";
   import Icon from "../ui/Icon.svelte";
+  import Question from "../ui/Question.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
 
   let {
@@ -66,7 +70,8 @@
     /** The look at the release page and the install that may follow it. */
     updates: {
       check: () => Promise<UpdateState>;
-      install: () => Promise<void>;
+      /** `endPod`: the person agreed to end the Pod for the update. */
+    install: (endPod?: boolean) => Promise<void>;
       /** A newer version the automatic check already found, shown at once. */
       found?: UpdateState | null;
     };
@@ -92,8 +97,53 @@
     );
   });
 
-  async function switchUsage(on: boolean): Promise<void> {
-    usageError = null;
+  let friendsNow = $state<FriendsState | null>(null);
+  let friendsBusy = $state(false);
+  let friendsNotice = $state<string | null>(null);
+  let forgetAsked = $state(false);
+
+  $effect(() => {
+    friendsState().then(
+      (found) => (friendsNow = found),
+      () => (friendsNow = null),
+    );
+  });
+
+  /** Saves one change to the friends choices and tells the report service. */
+  async function switchFriends(change: Partial<{ on: boolean; showOnline: boolean; listPod: boolean }>): Promise<void> {
+    if (friendsNow === null) return;
+    friendsBusy = true;
+    friendsNotice = null;
+    try {
+      friendsNow = await friendsSet({
+        on: change.on ?? friendsNow.on,
+        showOnline: change.showOnline ?? friendsNow.show_online,
+        listPod: change.listPod ?? friendsNow.list_pod,
+        name,
+        hue: storedHue(),
+      });
+    } catch (error) {
+      friendsNotice = friendWords.failed(why(error));
+      friendsNow = await friendsState().catch(() => null);
+    }
+    friendsBusy = false;
+  }
+
+  async function forgetFriends(): Promise<void> {
+    forgetAsked = false;
+    friendsBusy = true;
+    friendsNotice = null;
+    try {
+      await friendsForget();
+      friendsNotice = friendWords.forgotten;
+    } catch (error) {
+      friendsNotice = friendWords.failed(why(error));
+    }
+    friendsNow = await friendsState().catch(() => null);
+    friendsBusy = false;
+  }
+
+  async function switchUsage(on: boolean): Promise<void> {    usageError = null;
     try {
       await usageSet(on);
     } catch (error) {
@@ -167,18 +217,22 @@
     }
   }
 
-  async function installUpdate(version: string, installable: boolean): Promise<void> {
+  /** The update waiting for a yes to ending the Pod, while the question shows. */
+  let endPodFor = $state<{ version: string; installable: boolean } | null>(null);
+
+  async function installUpdate(version: string, installable: boolean, endPod = false): Promise<void> {
     updateNotice = null;
     progress = null;
     update = { step: "installing", version };
     try {
       // Orca starts again when this works, so nothing follows it here.
-      await updates.install();
+      await updates.install(endPod);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       update = { step: "found", version, installable };
       progress = null;
-      updateNotice = reason === "in_pod" ? words.updateInPod : words.updateFailed(reason);
+      if (reason === "in_pod") endPodFor = { version, installable };
+      else updateNotice = words.updateFailed(reason);
     }
   }
 
@@ -459,8 +513,65 @@
       </div>
     </section>
 
-    <section class="settings__group" aria-labelledby="settings-privacy">
-      <h2 id="settings-privacy" class="settings__label">{help.privacyTitle}</h2>
+    <section class="settings__group" aria-labelledby="settings-friends">
+      <h2 id="settings-friends" class="settings__label">{friendWords.title}</h2>
+      <p class="settings__line">{friendWords.settingsLine}</p>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={friendsNow?.on ?? false}
+          disabled={friendsNow === null || friendsBusy}
+          onchange={(event) => void switchFriends({ on: event.currentTarget.checked })}
+        />
+        <span class="choice__name">{friendWords.turnOn}</span>
+      </label>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={friendsNow?.show_online ?? false}
+          disabled={friendsNow === null || !friendsNow.on || friendsBusy}
+          onchange={(event) => void switchFriends({ showOnline: event.currentTarget.checked })}
+        />
+        <span class="choice__name">{friendWords.showOnline}</span>
+      </label>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={friendsNow?.list_pod ?? false}
+          disabled={friendsNow === null || !friendsNow.on || friendsBusy}
+          onchange={(event) => void switchFriends({ listPod: event.currentTarget.checked })}
+        />
+        <span class="choice__name">{friendWords.listPod}</span>
+      </label>
+      <p class="settings__notice">{friendWords.listPodLine}</p>
+      {#if friendsNow?.id != null}
+        <div class="settings__act">
+          <button
+            class="button button--line corner"
+            type="button"
+            disabled={friendsBusy}
+            onclick={() => (forgetAsked = true)}
+          >
+            {friendWords.forget}
+          </button>
+        </div>
+      {/if}
+      {#if friendsNotice !== null}
+        <p class="settings__notice" role="status">{friendsNotice}</p>
+      {/if}
+      {#if forgetAsked}
+        <Question
+          title={friendWords.forgetTitle}
+          line={friendWords.forgetLine}
+          confirm={friendWords.forgetYes}
+          cancel={friendWords.forgetNo}
+          onconfirm={() => void forgetFriends()}
+          oncancel={() => (forgetAsked = false)}
+        />
+      {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-privacy">      <h2 id="settings-privacy" class="settings__label">{help.privacyTitle}</h2>
       <p class="settings__line">{help.privacyLine}</p>
       <div class="settings__act">
         <button class="button button--line corner" type="button" onclick={() => (legal = "privacy")}>
@@ -572,7 +683,21 @@
           <p class="settings__notice" role="status">{words.upToDate}</p>
         {/if}
       {/if}
-      {#if updateNotice !== null}
+      {#if endPodFor !== null}
+          <Question
+            title={words.updateEndsPodTitle}
+            line={words.updateEndsPod}
+            confirm={words.updateEndsPodYes}
+            cancel={words.updateEndsPodNo}
+            onconfirm={() => {
+              const wanted = endPodFor;
+              endPodFor = null;
+              if (wanted !== null) void installUpdate(wanted.version, wanted.installable, true);
+            }}
+            oncancel={() => (endPodFor = null)}
+          />
+        {/if}
+        {#if updateNotice !== null}
         <p class="settings__notice" role="status">{updateNotice}</p>
       {/if}
       <label class="settings__switch">

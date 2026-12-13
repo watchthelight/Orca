@@ -66,6 +66,8 @@ export interface Participant {
   provider: Provider;
   caps: string[];
   presence: Presence;
+  /** Their Orca id, when they use friends (docs/decisions/0014). */
+  orca_id?: string;
 }
 
 export interface ProviderRef {
@@ -107,6 +109,8 @@ export interface Mine {
   other: OtherRecording | null;
   /** Address of the cover on the service's image host. */
   artwork: string | null;
+  /** The track's id in this side's catalog, once it is found. */
+  id?: string | null;
 }
 
 export interface Item {

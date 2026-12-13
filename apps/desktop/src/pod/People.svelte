@@ -8,6 +8,9 @@
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { onMount } from "svelte";
+  import { friendsAsk, friendsList, friendsState, reason as why } from "../lib/shell";
+  import { friends as friendWords } from "../strings/friends";
 
   let {
     view,
@@ -40,6 +43,40 @@
   const otherNames = $derived(words.together(theOthers.map((person) => person.name)));
   /** The longest name the end question names in the row. */
   const ASK_NAME_CHARS = 16;
+
+  /** This person's Orca id while friends are on, and the ids already friends or asked. */
+  let myId = $state<string | null>(null);
+  let known = $state<Set<string>>(new Set());
+  let friendNotice = $state<string | null>(null);
+
+  onMount(() => {
+    void (async () => {
+      const mine = await friendsState().catch(() => null);
+      if (mine?.on !== true || mine.id === null) return;
+      myId = mine.id;
+      const page = await friendsList().catch(() => null);
+      if (page !== null) {
+        known = new Set([...page.friends, ...page.outgoing].map((person) => person.id));
+      }
+    })();
+  });
+
+  function canBefriend(person: Participant): boolean {
+    const id = person.orca_id;
+    return myId !== null && id !== undefined && id !== myId && person.id !== view.you && !known.has(id);
+  }
+
+  async function befriend(person: Participant): Promise<void> {
+    const id = person.orca_id;
+    if (id === undefined) return;
+    friendNotice = null;
+    try {
+      await friendsAsk({ id });
+      known = new Set([...known, id]);
+    } catch (error) {
+      friendNotice = friendWords.failed(why(error));
+    }
+  }
 
   function line(person: Participant): string {
     if (person.presence === "reconnecting") return words.reconnecting;
@@ -92,10 +129,23 @@
   </span>
 {/snippet}
 
-<div class="people">
-  <ul class="people__list">
+{#snippet addFriend(person: Participant)}
+  {#if canBefriend(person)}
+    <button
+      class="icon-button corner people__befriend"
+      type="button"
+      aria-label="{friendWords.addFriend}: {person.name}"
+      title="{friendWords.addFriend}: {person.name}"
+      onclick={() => void befriend(person)}
+    >
+      <Icon name="people" size={18} />
+    </button>
+  {/if}
+{/snippet}
+
+<div class="people">  <ul class="people__list">
     {#if view.host !== null}
-      <li class="person">{@render who(view.host)}</li>
+      <li class="person">{@render who(view.host)}{@render addFriend(view.host)}</li>
     {/if}
     {#each view.guests as guest (guest.id)}
       {#if hosting}
@@ -158,6 +208,20 @@
             </button>
             </div>
             <hr class="people__rule" />
+            {#if canBefriend(guest)}
+              <button
+                class="people__item corner"
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  menus[guest.id]?.hidePopover();
+                  void befriend(guest);
+                }}
+              >
+                <span class="people__check"></span>
+                {friendWords.addFriend}
+              </button>
+            {/if}
             <button
               class="people__item corner"
               type="button"
@@ -179,7 +243,7 @@
           </div>
         </li>
       {:else}
-        <li class="person">{@render who(guest)}</li>
+        <li class="person">{@render who(guest)}{@render addFriend(guest)}</li>
       {/if}
     {/each}
     {#if hosting && oninvite !== undefined && view.guests.length < 2}
@@ -188,7 +252,7 @@
           <Avatar />
           <span class="person__text">
             <span class="person__line">
-              {view.guests.length === 0 ? words.waitingForFriend : words.inviteAnother}
+              {view.guests.length === 0 ? words.inviteFirst : words.inviteAnother}
             </span>
           </span>
         </button>
@@ -197,8 +261,8 @@
   </ul>
 
   <div class="people__end">
-    <p class="note people__notice" class:people__notice--empty={notice === null} role="status">
-      {notice ?? ""}
+    <p class="note people__notice" class:people__notice--empty={notice === null && friendNotice === null} role="status">
+      {notice ?? friendNotice ?? ""}
     </p>
     {#if view.player.provider === "simulated"}
       <p class="note" title={words.simulated}>{words.services.simulated}</p>
@@ -282,6 +346,10 @@
 
   .person--menu :global(.icon) {
     color: var(--fg-soft);
+  }
+
+  .people__befriend {
+    flex: none;
   }
 
   .person__text {

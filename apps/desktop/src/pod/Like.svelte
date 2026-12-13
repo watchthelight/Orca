@@ -1,0 +1,103 @@
+<!-- <wtl> project: orca | file: apps/desktop/src/pod/Like.svelte | author: watchthelight </wtl> -->
+<!-- A heart for the track that plays: liking it puts it in the listener's own liked songs on
+     their own service, through its web API, on their press only. Where that cannot work the
+     heart stays, disabled, and says why. -->
+<script lang="ts">
+  import { isLibraryFailure, type LibraryFailure } from "../lib/library";
+  import type { Player } from "../lib/players";
+  import { libraryLike, libraryLiked, libraryState } from "../lib/shell";
+  import { like as words } from "../strings/like";
+  import Icon from "../ui/Icon.svelte";
+
+  let {
+    provider,
+    id,
+    title,
+  }: {
+    provider: string;
+    /** The track's id in the listener's catalog, or null while it is not found. */
+    id: string | null;
+    title: string;
+  } = $props();
+
+  const player = $derived<Player | null>(provider === "spotify" || provider === "tidal" ? provider : null);
+  let liked = $state(false);
+  /** Why the heart cannot be used, or null when it can. */
+  let blocked = $state<string | null>(null);
+  let busy = $state(false);
+  let notice = $state<string | null>(null);
+
+  function why(error: unknown): string {
+    const failure: LibraryFailure = isLibraryFailure(error) ? error : { kind: "failed", detail: String(error) };
+    return words.failure(failure, player ?? "spotify");
+  }
+
+  $effect(() => {
+    const wanted = player;
+    const track = id;
+    liked = false;
+    notice = null;
+    blocked = null;
+    if (wanted === null || track === null) return;
+    let stale = false;
+    void (async () => {
+      try {
+        const state = await libraryState(wanted);
+        if (stale) return;
+        if (!state.signed_in) blocked = words.notSignedIn(wanted);
+        else if (state.sign_in_again) blocked = words.signInAgain(wanted);
+        else {
+          const [on] = await libraryLiked(wanted, [track]);
+          if (!stale) liked = on === true;
+        }
+      } catch (error) {
+        if (!stale) blocked = why(error);
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  });
+
+  async function toggle(): Promise<void> {
+    if (player === null || id === null || blocked !== null || busy) return;
+    busy = true;
+    notice = null;
+    const want = !liked;
+    try {
+      await libraryLike(player, id, want);
+      liked = want;
+    } catch (error) {
+      notice = why(error);
+    }
+    busy = false;
+  }
+</script>
+
+{#if player !== null && id !== null}
+  <button
+    class="icon-button corner like"
+    class:like--on={liked}
+    type="button"
+    aria-pressed={liked}
+    aria-label={liked ? words.unlike(title) : words.like(title)}
+    title={blocked ?? notice ?? (liked ? words.unlike(title) : words.like(title))}
+    disabled={blocked !== null || busy}
+    onclick={() => void toggle()}
+  >
+    <Icon name={liked ? "heart-on" : "heart"} size={20} />
+  </button>
+  {#if notice !== null}
+    <span class="like__notice" role="status">{notice}</span>
+  {/if}
+{/if}
+
+<style>
+  .like {
+    flex: none;
+  }
+  .like__notice {
+    color: var(--fg-soft);
+    font: var(--text-meta);
+  }
+</style>

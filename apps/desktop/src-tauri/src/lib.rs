@@ -23,6 +23,7 @@ pub mod avatar;
 mod compact;
 pub mod cover;
 mod diag;
+pub mod friends;
 pub mod library;
 pub mod players;
 pub mod pod;
@@ -288,19 +289,121 @@ async fn update_check(updates: State<'_, update::Updates>) -> Result<update::Upd
     update::check(&updates).await
 }
 
-/// Installs the version the last check found and starts Orca again. Refused during a Pod, which
-/// the restart would end without a question.
+/// Installs the version the last check found and starts Orca again. During a Pod it is refused
+/// with `in_pod` until the person has said yes to ending the Pod (`end_pod`), which the page asks:
+/// "Updating will end the current Pod. Are you sure?"
 #[tauri::command]
 async fn update_install(
     app: AppHandle,
     updates: State<'_, update::Updates>,
     pods: State<'_, Pods>,
+    end_pod: Option<bool>,
 ) -> Result<(), String> {
     if pods.live() {
-        return Err("in_pod".to_owned());
+        if end_pod != Some(true) {
+            return Err("in_pod".to_owned());
+        }
+        log::info!(target: "orca::update", "ending the Pod to update, as asked");
+        pods.close().await;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            app.state::<friends::Friends>().pod_closed(&app),
+        )
+        .await;
     }
     update::install(&app, &updates).await?;
     restart_after_update(&app)
+}
+
+/// Whether friends are on, what is shown, and the Orca id.
+#[tauri::command]
+fn friends_state(friends: State<'_, friends::Friends>) -> friends::FriendsState {
+    friends.state()
+}
+
+/// Turns friends, online status and the Pod listing on or off, with the name and color to show.
+#[tauri::command]
+async fn friends_set(
+    app: AppHandle,
+    friends: State<'_, friends::Friends>,
+    on: bool,
+    show_online: bool,
+    list_pod: bool,
+    name: String,
+    hue: u16,
+) -> Result<friends::FriendsState, String> {
+    friends.set(&app, on, show_online, list_pod, name, hue).await
+}
+
+/// Deletes the Orca id and everything the service and this computer hold about it.
+#[tauri::command]
+async fn friends_forget(friends: State<'_, friends::Friends>) -> Result<(), String> {
+    friends.forget().await
+}
+
+/// Friends, with the time spent together, and requests both ways.
+#[tauri::command]
+async fn friends_list(
+    friends: State<'_, friends::Friends>,
+) -> Result<friends::FriendsPage, String> {
+    friends.list().await
+}
+
+/// A new friend code, good for a day.
+#[tauri::command]
+async fn friends_code(
+    friends: State<'_, friends::Friends>,
+) -> Result<orca_friends::FriendCode, String> {
+    friends.code().await
+}
+
+/// Asks to be friends, by a code someone gave or by the id of someone in the Pod.
+#[tauri::command]
+async fn friends_ask(
+    friends: State<'_, friends::Friends>,
+    code: Option<String>,
+    id: Option<String>,
+) -> Result<(), String> {
+    friends.ask(code, id).await
+}
+
+/// Accepts or declines a friend request.
+#[tauri::command]
+async fn friends_answer(
+    friends: State<'_, friends::Friends>,
+    id: String,
+    accept: bool,
+) -> Result<(), String> {
+    friends.answer(&id, accept).await
+}
+
+/// Ends a friendship, or takes back a request.
+#[tauri::command]
+async fn friends_remove(friends: State<'_, friends::Friends>, id: String) -> Result<(), String> {
+    friends.remove(&id).await
+}
+
+/// A friend's picture, or a listed host's. An empty answer means there is none.
+#[tauri::command]
+async fn friends_picture(
+    friends: State<'_, friends::Friends>,
+    id: String,
+) -> Result<Response, String> {
+    friends.picture(&id).await.map(Response::new)
+}
+
+/// The Pods their hosts listed under Join a Pod.
+#[tauri::command]
+async fn listed_pods(
+    friends: State<'_, friends::Friends>,
+) -> Result<Vec<orca_friends::ListedPod>, String> {
+    friends.listed().await
+}
+
+/// The invitation of a listed Pod. Joining with it asks the host.
+#[tauri::command]
+async fn listed_ask(friends: State<'_, friends::Friends>, host: String) -> Result<String, String> {
+    friends.ask_to_join(&host).await
 }
 
 /// The argument that tells a new copy of Orca which copy it replaces after an update.
@@ -624,8 +727,12 @@ fn sync_presets() -> pod::Presets {
 
 /// Leaves or ends the Pod and forgets it, so the window is free for another.
 #[tauri::command]
-async fn pod_close(pods: State<'_, Pods>) -> Result<(), ()> {
+async fn pod_close(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
     pods.close().await;
+    // The service is told on its own task, so leaving never waits for it.
+    tauri::async_runtime::spawn(
+        async move { app.state::<friends::Friends>().pod_closed(&app).await },
+    );
     Ok(())
 }
 
@@ -660,6 +767,8 @@ fn player_cover(player: players::Player, title: String) -> Result<Response, Stri
 #[tauri::command]
 async fn quit_orca(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
     pods.close().await;
+    let friends = app.state::<friends::Friends>();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), friends.pod_closed(&app)).await;
     app.exit(0);
     Ok(())
 }
@@ -1127,6 +1236,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(CloseAsked::default())
         .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
+        .manage(friends::Friends::default())
         .manage(update::Updates::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
@@ -1170,6 +1280,17 @@ pub fn run(launched: Instant) -> ExitCode {
             library_liked,
             library_like,
             library_add,
+            friends_state,
+            friends_set,
+            friends_forget,
+            friends_list,
+            friends_code,
+            friends_ask,
+            friends_answer,
+            friends_remove,
+            friends_picture,
+            listed_pods,
+            listed_ask,
             log_page,
             logs_preview,
             logs_send,
@@ -1234,6 +1355,8 @@ pub fn run(launched: Instant) -> ExitCode {
                 // handler above would strand a Pod. Better not to start.
                 return Err(format!("the tray icon could not be made: {error}").into());
             }
+            app.state::<friends::Friends>().open(app.handle());
+            tauri::async_runtime::spawn(friends::run(app.handle().clone()));
             let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("orca-startup".into())

@@ -6,7 +6,26 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+### Added
+
+- Friends. Turn them on in Settings, then add people with an eight-letter friend code or from
+  the people row of a Pod. Friends see each other's name, color and picture, whether the other
+  is online (only for those who show it) and whether they host a Pod. Each friend shows the time
+  spent listening together, counted on this computer only. Friends, online status and the Pod
+  listing use Orca's report service; requests are signed with an Orca id made on the computer
+  (docs/decisions/0014-friends-presence-and-listed-pods.md). The privacy policy says what is kept.
+- Join a Pod lists the Pods their hosts chose to list, for anyone using Orca. Asking to join
+  goes through the host's yes: a listed Pod always asks first.
+- A heart beside the artist likes the playing track on your own Spotify account. Spotify's
+  sign-in asks for the library permissions for it, so an older sign-in has to be made again.
+  TIDAL likes wait until TIDAL allows those permissions for Orca; until then the heart says so.
+
 ### Changed
+
+- Installing an update during a Pod asks first: "Updating will end the current Pod. Are you
+  sure?" A yes ends the Pod and installs.
+- A new Pod opens on the player, also for a host who is alone in it, so tracks can be added and
+  played before anyone joins. Invite is in the title bar and in the empty seat.
 
 - The permissions in a guest's menu sit under "All guests", since they hold for both guests.
   Removing someone names that person.
