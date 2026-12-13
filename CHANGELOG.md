@@ -6,6 +6,32 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-13
+
+### Added
+
+- An intro, shown once to everyone who has not seen it, also to people updating from 1.1.0:
+  who made Orca, what it does, the picture to use, and a plain account of privacy with the
+  switch for the usage counts. Settings can show it again.
+- A privacy policy and terms of use, in the app (Settings, Privacy) and in `docs/legal`.
+- A profile picture from Spotify or TIDAL can stand for the listener. With both signed in,
+  they choose which. The picture, a 96 pixel WebP of at most 32 KiB, goes to the other side of
+  the Pod (protocol minor version 1; an older Orca ignores it). TIDAL needs the scope
+  `user.read`, so a TIDAL sign-in from before 1.2.0 has to be done again for it.
+- Settings can be opened during a Pod, from the button next to the Pod's own controls.
+- Orca keeps a scrubbed log, writes a note when it ends by a panic or by a native fault, and
+  asks about it at the next start. "Send logs" and the crash window send a report only when
+  the listener presses Send, after showing what goes (decision 0012).
+- Usage counts, off unless the listener switches them on. No id of any kind.
+- The support address, orca@watchthelight.org, in Settings, Help.
+- A progress bar while an update downloads, is checked and installs.
+
+### Fixed
+
+- TIDAL could start a track loud for a moment before the volume settled. Orca now holds the
+  level TIDAL settles on for the first seconds of a track and writes in its log when it has to.
+  A muted test on 2026-12-13 did not show the loud start, so the fix is not confirmed yet.
+
 ## 1.1.0 - 2026-12-13
 
 ### Added
