@@ -8,6 +8,20 @@ export const settings = {
   version: "Version",
   versionOf: (version: string, debug: boolean): string =>
     debug ? `${version}, debug build` : version,
+  checkUpdates: "Check for updates",
+  checkingUpdates: "Checking for updates",
+  upToDate: "This is the newest version.",
+  updateFound: (version: string): string => `Version ${version} is available.`,
+  installUpdate: (version: string): string => `Install version ${version}`,
+  installUpdateLine:
+    "Orca downloads the new version from its release page on GitHub, checks its signature, " +
+    "replaces this program and starts again.",
+  installingUpdate: (version: string): string => `Downloading version ${version}`,
+  updateCheckFailed: (reason: string): string => `The check failed: ${reason}. Try again.`,
+  updateFailed: (reason: string): string =>
+    `The new version was not installed: ${reason}. This version keeps running.`,
+  updateInPod: "Leave the Pod first, then install the new version. Installing starts Orca again.",
+  updateNotInDebug: "A development build does not replace itself.",
   runtime: "WebView2",
   runtimeUnknown: "Version not readable",
   protocol: "Protocol",
@@ -17,7 +31,7 @@ export const settings = {
   licenses: "Licenses",
   showLicenses: "Show licenses",
   licensesMissing:
-    "This copy of Orca came without its license file. The file is on the release page, beside the installer.",
+    "This copy of Orca came without its license file. The file is on the release page, beside the program.",
   licensesFailed: (reason: string): string => `The license file could not be read (${reason}).`,
   accounts: "Sign-in",
   accountsLine:

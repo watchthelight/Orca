@@ -150,6 +150,10 @@
         signOut: () => Promise.resolve(),
       }}
       onclear={() => Promise.resolve(2)}
+      updates={{
+        check: () => Promise.resolve({ current: build.version, latest: "9.9.9", installable: false }),
+        install: () => Promise.reject(new Error("debug_build")),
+      }}
       onlicenses={() => Promise.reject(new Error("missing"))}
       onback={() => (screen = "home")}
     />

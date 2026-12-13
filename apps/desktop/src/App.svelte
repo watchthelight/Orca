@@ -395,6 +395,7 @@
         signOut: shell.accountSignOut,
       }}
       onclear={shell.clearMatches}
+      updates={{ check: shell.updateCheck, install: shell.updateInstall }}
       onlicenses={shell.licenseNotices}
       onback={() => (screen = "home")}
     />

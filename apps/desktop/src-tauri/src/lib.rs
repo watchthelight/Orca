@@ -25,6 +25,7 @@ pub mod players;
 pub mod pod;
 pub mod startup;
 mod tray;
+mod update;
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -274,6 +275,27 @@ fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
     }
     let folder = pod::cache_folder(&app).ok_or("Orca's data folder cannot be opened")?;
     pod::forget_matches(&folder).map_err(|error| error.to_string())
+}
+
+/// "Check for updates": asks the release page whether a newer version is published.
+#[tauri::command]
+async fn update_check(updates: State<'_, update::Updates>) -> Result<update::UpdateState, String> {
+    update::check(&updates).await
+}
+
+/// Installs the version the last check found and starts Orca again. Refused during a Pod, which
+/// the restart would end without a question.
+#[tauri::command]
+async fn update_install(
+    app: AppHandle,
+    updates: State<'_, update::Updates>,
+    pods: State<'_, Pods>,
+) -> Result<(), String> {
+    if pods.live() {
+        return Err("in_pod".to_owned());
+    }
+    update::install(&updates).await?;
+    app.restart()
 }
 
 /// The file with Orca's license and those of everything built into it. The installer puts it
@@ -773,6 +795,8 @@ fn reveal(app: &AppHandle) {
 /// Build the shell and run it until the last window closes. `launched` is the first thing
 /// `main` reads, so the startup times count from there.
 pub fn run(launched: Instant) -> ExitCode {
+    // What an update left beside the program, now that the old program no longer runs.
+    update::clear_leftover();
     let shell =
         Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
     let mut context = tauri::generate_context!();
@@ -800,6 +824,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(CloseAsked::default())
         .manage(Accounts::open(pod::dev_sim()))
         .manage(Compact::default())
+        .manage(update::Updates::default())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -810,6 +835,8 @@ pub fn run(launched: Instant) -> ExitCode {
             player_status,
             open_player,
             restart_player,
+            update_check,
+            update_install,
             pod_create,
             pod_join,
             pod_command,

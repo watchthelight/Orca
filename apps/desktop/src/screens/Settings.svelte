@@ -5,6 +5,7 @@
 <script lang="ts">
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
+  import type { UpdateState } from "../lib/shell";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits } from "../lib/profile";
   import { brand } from "../strings/brand";
@@ -27,6 +28,7 @@
     desk,
     onclear,
     onlicenses,
+    updates,
     onback,
   }: {
     info: BuildFacts | null;
@@ -47,8 +49,51 @@
     desk: AccountDesk;
     /** Removes the kept track matches. Resolves with how many files that was. */
     onclear: () => Promise<number>;
+    /** The look at the release page and the install that may follow it. */
+    updates: {
+      check: () => Promise<UpdateState>;
+      install: () => Promise<void>;
+    };
     onback: () => void;
   } = $props();
+
+  /** Where the update check stands. Nothing is asked until the button is pressed. */
+  let update = $state<
+    | { step: "idle" }
+    | { step: "checking" }
+    | { step: "newest" }
+    | { step: "found"; version: string; installable: boolean }
+    | { step: "installing"; version: string }
+  >({ step: "idle" });
+  let updateNotice = $state<string | null>(null);
+
+  async function checkUpdates(): Promise<void> {
+    updateNotice = null;
+    update = { step: "checking" };
+    try {
+      const found = await updates.check();
+      update =
+        found.latest === null
+          ? { step: "newest" }
+          : { step: "found", version: found.latest, installable: found.installable };
+    } catch (error) {
+      update = { step: "idle" };
+      updateNotice = words.updateCheckFailed(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function installUpdate(version: string, installable: boolean): Promise<void> {
+    updateNotice = null;
+    update = { step: "installing", version };
+    try {
+      // Orca starts again when this works, so nothing follows it here.
+      await updates.install();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      update = { step: "found", version, installable };
+      updateNotice = reason === "in_pod" ? words.updateInPod : words.updateFailed(reason);
+    }
+  }
 
   /** The license texts while they are shown in place of the settings. */
   let licenses = $state<string | null>(null);
@@ -319,6 +364,40 @@
         </dl>
       {:else if infoNotice !== null}
         <p class="settings__notice" role="status">{infoNotice}</p>
+      {/if}
+      {#if update.step === "found" || update.step === "installing"}
+        <p class="settings__notice" role="status">{words.updateFound(update.version)}</p>
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={update.step === "installing" || !update.installable}
+          onclick={() =>
+            update.step === "found" && void installUpdate(update.version, update.installable)}
+        >
+          {update.step === "installing"
+            ? words.installingUpdate(update.version)
+            : words.installUpdate(update.version)}
+        </button>
+        <p class="settings__notice">
+          {update.step === "found" && !update.installable
+            ? words.updateNotInDebug
+            : words.installUpdateLine}
+        </p>
+      {:else}
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={update.step === "checking"}
+          onclick={() => void checkUpdates()}
+        >
+          {update.step === "checking" ? words.checkingUpdates : words.checkUpdates}
+        </button>
+        {#if update.step === "newest"}
+          <p class="settings__notice" role="status">{words.upToDate}</p>
+        {/if}
+      {/if}
+      {#if updateNotice !== null}
+        <p class="settings__notice" role="status">{updateNotice}</p>
       {/if}
       <dl class="settings__facts">
         <dt>{words.license}</dt>
