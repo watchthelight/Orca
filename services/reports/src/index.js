@@ -1,0 +1,175 @@
+// <wtl> project: orca | file: services/reports/src/index.js | author: watchthelight </wtl>
+// Orca's report service at https://api.orca.watchthelight.org.
+//
+// It takes three kinds of report, each only when a listener chose to send it from Orca:
+//   POST /v1/logs   "Send logs": the end of Orca's log and what the listener typed.
+//   POST /v1/crash  a crash note from the crash window, with what the listener typed.
+//   POST /v1/usage  the usage counts, for a listener who switched them on (once a day at most).
+//
+// Logs and crash notes are kept in the R2 bucket for 90 days (a lifecycle rule on the bucket)
+// and announced by email to the owner. Usage counts go into D1 as plain numbers.
+// No IP address, cookie or header is stored. The address is used for the rate limit only, as
+// a key that is never written anywhere. Anything not described here gets a 404.
+
+const MAX_BYTES = 512 * 1024;
+const MAX_NOTE = 4000;
+const MAX_TEXT = 300 * 1024;
+const KEEP_USAGE_DAYS = 400;
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+function text(value, limit) {
+  return typeof value === "string" ? value.slice(0, limit) : "";
+}
+
+function count(value, limit = 1_000_000) {
+  return Number.isInteger(value) && value >= 0 ? Math.min(value, limit) : 0;
+}
+
+function word(value, limit = 40) {
+  return typeof value === "string" && /^[A-Za-z0-9._-]*$/.test(value) ? value.slice(0, limit) : "";
+}
+
+/** A short reference the listener can quote in an email. */
+function reference() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+/** An address the listener typed for a reply, when it looks like one. */
+function replyTo(value) {
+  const typed = text(value, 254).trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) ? typed : null;
+}
+
+async function readBody(request) {
+  const length = Number(request.headers.get("content-length") ?? "0");
+  if (length > MAX_BYTES) return { error: 413 };
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > MAX_BYTES) return { error: 413 };
+  try {
+    const body = JSON.parse(new TextDecoder().decode(raw));
+    return typeof body === "object" && body !== null ? { body } : { error: 400 };
+  } catch {
+    return { error: 400 };
+  }
+}
+
+async function announce(env, subject, lines) {
+  if (!env.NOTIFY_TO || !env.NOTIFY_FROM) return;
+  try {
+    await env.EMAIL.send({
+      from: { email: env.NOTIFY_FROM, name: "Orca reports" },
+      to: env.NOTIFY_TO,
+      subject,
+      text: lines.join("\n"),
+    });
+  } catch (error) {
+    console.log(`email not sent: ${error?.message ?? error}`);
+  }
+}
+
+async function takeReport(kind, body, env) {
+  const ref = reference();
+  const day = new Date().toISOString().slice(0, 10);
+  const kept = {
+    kind,
+    reference: ref,
+    received: new Date().toISOString(),
+    version: word(body.version),
+    windows_build: word(body.windows_build),
+    note: text(body.note, MAX_NOTE),
+    reply_to: replyTo(body.reply_to),
+    log: text(body.log, MAX_TEXT),
+  };
+  if (kind === "crash") {
+    kept.crash = text(body.crash, 64 * 1024);
+    kept.crash_kind = word(body.kind);
+    kept.when = word(body.when);
+  }
+  await env.REPORTS.put(`${kind}/${day}/${ref}.json`, JSON.stringify(kept), {
+    httpMetadata: { contentType: "application/json" },
+  });
+  const head = kind === "crash" ? kept.crash.split("\n").slice(0, 6) : [];
+  await announce(env, `Orca ${kind === "crash" ? "crash report" : "logs"} ${ref} (${kept.version})`, [
+    `Reference: ${ref}`,
+    `Version: ${kept.version}, Windows build ${kept.windows_build}`,
+    `Reply to: ${kept.reply_to ?? "(none given)"}`,
+    "",
+    "What they wrote:",
+    kept.note || "(nothing)",
+    "",
+    ...head,
+    "",
+    `Stored as ${kind}/${day}/${ref}.json in the orca-reports bucket for 90 days.`,
+  ]);
+  return json({ reference: ref });
+}
+
+async function takeUsage(body, env) {
+  const pods = Array.isArray(body.pods) ? body.pods.slice(0, 200) : [];
+  const id = reference();
+  const day = new Date().toISOString().slice(0, 10);
+  const statements = [
+    env.USAGE.prepare(
+      "INSERT INTO reports (id, day, version, windows_build, searches, links_pasted, compact_player, crashes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(
+      id,
+      day,
+      word(body.version),
+      word(body.windows_build),
+      count(body.searches),
+      count(body.links_pasted),
+      count(body.compact_player),
+      count(body.crashes, 1000),
+    ),
+    ...pods.map((pod) =>
+      env.USAGE.prepare(
+        "INSERT INTO pods (report_id, role, services, minutes, corrections, median_drift_ms) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(
+        id,
+        word(pod?.role, 8),
+        word(pod?.services, 40),
+        count(pod?.minutes, 100_000),
+        count(pod?.corrections),
+        count(pod?.median_drift_ms, 60_000),
+      ),
+    ),
+  ];
+  await env.USAGE.batch(statements);
+  return json({ reference: "" });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response("Orca's report service. Reports arrive only when a listener sends one.\n", {
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+    const kind = { "/v1/logs": "logs", "/v1/crash": "crash", "/v1/usage": "usage" }[url.pathname];
+    if (request.method !== "POST" || kind === undefined) return json({ error: "not found" }, 404);
+    const who = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await env.LIMIT.limit({ key: `${kind}:${who}` });
+    if (!success) return json({ error: "too many reports, try again in a minute" }, 429);
+    const { body, error } = await readBody(request);
+    if (error) return json({ error: error === 413 ? "too large" : "not a report" }, error);
+    return kind === "usage" ? takeUsage(body, env) : takeReport(kind, body, env);
+  },
+
+  /** Daily: usage rows older than KEEP_USAGE_DAYS go. Reports in R2 expire by the bucket rule. */
+  async scheduled(_event, env) {
+    const cutoff = new Date(Date.now() - KEEP_USAGE_DAYS * 86_400_000).toISOString().slice(0, 10);
+    await env.USAGE.batch([
+      env.USAGE.prepare("DELETE FROM pods WHERE report_id IN (SELECT id FROM reports WHERE day < ?)").bind(cutoff),
+      env.USAGE.prepare("DELETE FROM reports WHERE day < ?").bind(cutoff),
+    ]);
+  },
+};
