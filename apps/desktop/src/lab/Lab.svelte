@@ -22,6 +22,7 @@
   import Faces from "../pod/Faces.svelte";
   import Home from "../screens/Home.svelte";
   import Intro from "../screens/Intro.svelte";
+  import madeBy from "../assets/made-by.webp?inline";
   import CrashReport from "../ui/CrashReport.svelte";
   import SendLogs from "../ui/SendLogs.svelte";
   import Join from "../screens/Join.svelte";
@@ -82,6 +83,10 @@
   });
 
   onMount(() => {
+    // The host's picture, as a chosen one travels in a Pod: `picture=1` in the address.
+    if (wishes.get("picture") !== null && pod !== null) {
+      pod.view = { ...pod.view, pictures: [{ of: 0, webp_base64: madeBy.slice(madeBy.indexOf(",") + 1) }] };
+    }
     if (name === "home-tidal") selected = "tidal";
     if (name === "home-closed") {
       statuses = [

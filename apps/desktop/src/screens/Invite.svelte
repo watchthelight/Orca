@@ -3,7 +3,7 @@
      things to copy. When somebody asks to come in, the code makes room for the question. -->
 <script lang="ts">
   import { linkToCopy } from "../lib/invite";
-  import { matchDigits, type PodView, type Refusal } from "../lib/pod";
+  import { matchDigits, pictureOf, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -63,7 +63,7 @@
     <div class="invite__people">
       {#if host !== null}
         <div class="invite__person">
-          <Avatar name={host.name} hue={host.avatar.hue} size={56} />
+          <Avatar name={host.name} hue={host.avatar.hue} picture={pictureOf(view, host.id)} size={56} />
           <span class="invite__name">{host.name}</span>
           <span class="invite__line">{words.roleLine(words.services[host.provider], "host")}</span>
         </div>
@@ -71,7 +71,7 @@
       <span class="invite__between" aria-hidden="true"></span>
       <div class="invite__person">
         {#if guest !== null}
-          <Avatar name={guest.name} hue={guest.avatar.hue} size={56} />
+          <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(view, guest.id)} size={56} />
           <span class="invite__name">{guest.name}</span>
           <span class="invite__line">{words.services[guest.provider]}</span>
         {:else if asking !== null}

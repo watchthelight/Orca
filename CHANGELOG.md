@@ -6,6 +6,14 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.2.1 - 2026-12-13
+
+### Fixed
+
+- The screen with the Pod code showed the host's color and letter instead of the picture they
+  chose. It shows the picture now, as the rest of the Pod does. A test reads every screen for
+  an avatar of a Pod member without its picture.
+
 ## 1.2.0 - 2026-12-13
 
 ### Added
