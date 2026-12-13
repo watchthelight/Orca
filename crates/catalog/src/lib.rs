@@ -5,6 +5,8 @@
 //! - [`parse_track_link`] reads a pasted Spotify or TIDAL track link. It never fetches anything.
 //! - [`Catalog`] is the lookup trait. [`TidalCatalog`] and [`SpotifyCatalog`] implement it against
 //!   the providers' official web APIs, [`SimCatalog`] is the in-memory stand-in for tests.
+//!   [`PageCatalog`] asks the listener's own player through its page, and [`Chain`] asks
+//!   several catalogs of one provider in order.
 //! - [`TokenSource`] hands out access tokens: [`ClientCredentials`] for development builds and
 //!   [`AuthCodeSource`] (authorization code with PKCE, loopback redirect) for listeners, with a
 //!   [`TokenStore`] for the refresh token.
@@ -15,11 +17,13 @@
 //! protocol's own validation, artwork only from the providers' image hosts.
 
 mod artwork;
+mod chain;
 mod error;
 mod http;
 mod link;
 mod loopback;
 pub mod matching;
+mod page;
 mod pkce;
 mod resolver;
 mod sanitize;
@@ -39,9 +43,11 @@ use async_trait::async_trait;
 use orca_protocol::{ProviderKind, Track};
 
 pub use artwork::{ARTWORK_HOSTS, Artwork, MAX_ARTWORK_BYTES, looks_like_picture};
+pub use chain::Chain;
 pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;
 pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
+pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
 pub use resolver::{FAILURE_TTL, Resolution, ResolveReport, Resolver, Source};
 pub use sanitize::normalize_isrc;
 pub use secret::Secret;
@@ -82,7 +88,8 @@ impl CatalogTrack {
 pub trait Catalog: Send + Sync + std::fmt::Debug {
     /// Which provider this catalog belongs to.
     fn provider(&self) -> ProviderKind;
-    /// Whether lookups can work right now: signed in, or development credentials present.
+    /// Whether lookups can work right now: signed in, or development credentials present. A
+    /// catalog behind the player's page always says yes and answers `NotReady` when asked.
     fn ready(&self) -> bool;
     /// Text search, best hit first.
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<CatalogTrack>, CatalogError>;

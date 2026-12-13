@@ -169,8 +169,11 @@ and comes back, and the question before quitting.
 1. The design correction on the real window: the audit's open problems, the states it did not
    reach, and the comparison of two compositions if the owner still wants it
    (docs/design/visual-audit.md).
-2. Sign-in to the listener's own service is in Settings since 2026-12-12. The owner signed
-   in to both services on 2026-12-12. Next: a search on each sign-in
+2. Since 2026-12-13 search and lookup ask the player's own catalog first, through the player's
+   page (decision 0009), measured with no sign-in in both directions. Not done: a Pod driven in
+   a window with it, an untouched Spotify install, a Spotify from the Microsoft Store.
+   Sign-in to the listener's own service is in Settings since 2026-12-12, now the second way.
+   The owner signed in to both services on 2026-12-12. Next: a search on each sign-in
    (`cargo test -p orca-desktop --lib live_search -- --ignored --nocapture`, with both client
    ids set and no Orca running), then a Pod without development credentials. The release
    workflow has not built with the two client ids yet; a local build has.
@@ -208,6 +211,7 @@ Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 | 0005 | The peer link is QUIC through iroh, relay first and then a direct path. iroh's port mapper is compiled out, so no router is ever reconfigured. |
 | 0006 | A six-character code works without a server of our own: a doorbell endpoint derived from the code gives out a one-time pass. Links carry a token. |
 | 0007 | On the owner's word of 2026-12-12, 0002 is changed in one point: Orca starts Spotify and TIDAL with a debugging port on the loopback address and asks the player's own page to load an exact track, paused. A player without the port is loaded through its link as before. |
+| 0009 | On the owner's word of 2026-12-12 ("attach it to tidal and spotify so it uses their searches, their catalogues, their everything") Orca asks the player's own page for a text search and for one track by id, before the web API. A listener whose player Orca started needs no sign-in in Orca to search or to have the other side's track found. Play, pause, seek and volume stay on the Windows media controls. |
 | 0008 | On the owner's word of 2026-12-12 Orca can update itself: a button in the settings reads the newest published release, and a second press downloads the program, checks the update key's signature over it and replaces the running program. Nothing asks by itself. The release is the portable program `Orca.exe`. |
 
 Fixed rules and the component map are in ARCHITECTURE.md. What each crate offers the others is in

@@ -25,6 +25,10 @@ supported, Not tested, Failed, Unsupported through permitted interfaces.
   ([decision 0007](../decisions/0007-attach-to-the-players.md)). That passed live on both: under a
   second, nothing audible, no album walk. The numbers are under "Loading through the player's
   page" below.
+- Since 2026-12-13 Orca also asks the player's own catalog through that page: text search and one
+  track by id on both, and on Spotify a search by ISRC
+  ([decision 0009](../decisions/0009-the-players-own-catalogs.md)). Passed live on both with no
+  sign-in in Orca. The numbers are under "The players' own catalogs" below.
 - The TIDAL catalog API works with the registered third-party app, and passed live for search,
   lookup by ISRC and cover art.
 - The Spotify Web API has not been tried, because no Spotify developer app exists yet.
@@ -271,6 +275,30 @@ Not tested: Orca's own restart of a Spotify from the Microsoft Store (it was sta
 with the argument), a Spotify free account with an advertisement
 playing (the script refuses then), a TIDAL that is casting to another device (the script refuses
 a queue that is not local), and any version of either player but the two named.
+
+## The players' own catalogs
+
+Measured on 2026-12-13 on the development machine with TIDAL 2.48.0 and Spotify 1.3.13, both
+started with their debugging ports, no Pod, nothing playing. The scripts are
+`crates/players/src/attach/tidal-catalog.js` and `spotify-catalog.js`. Times are for one call of
+the script, read by a scratch runner outside the repository, except the last two rows.
+
+| Question | TIDAL | Spotify |
+| --- | --- | --- |
+| Text search, first time for that text | about 190 ms, rows carry the ISRC | 330 to 540 ms, rows carry no ISRC |
+| The same text again | 6 ms, from the list the app keeps | the same as the first time |
+| A text with no hit | an empty list after about 120 ms | an empty list |
+| Search for an ISRC | finds unrelated tracks, so Orca does not ask | exact: 1 hit for a code on one album, 2 for a code on two, 0 for a code Spotify does not have, 150 to 470 ms |
+| One track by id | 3 ms when the app holds it already | 85 to 480 ms |
+| An id the service does not have | no answer, the script gives up after 5 s | "not found" at once |
+| A search hit of TIDAL found on Spotify (`live_players_catalogs`) | | by ISRC, 681 ms |
+| A search hit of Spotify found on TIDAL (`live_players_catalogs`) | by title, artist and length, 187 ms | |
+
+What the search leaves alone in TIDAL: the text in the search field, the list of recent searches
+and the page on show were the same before and after. Spotify's page names its questions by codes
+that belong to its version. The script reads them from the app's script files, and a call with a
+wrong code read the right one and answered in 328 ms. This Spotify install carries a third-party
+theme tool that rewrites the app's script files. An untouched install was not run.
 
 ## What is still unknown
 

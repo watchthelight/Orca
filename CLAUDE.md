@@ -41,9 +41,12 @@ covers the work at hand before changing anything, and quote it when a requiremen
   schemes, the Core Audio session API and the providers' official web APIs
   (docs/decisions/0002-published-interfaces-only.md). One thing more, on the owner's word of
   2026-12-12: Orca starts the players with a debugging port on the loopback address and asks the
-  player's own page to load an exact track (docs/decisions/0007-attach-to-the-players.md). The
-  port is used for that and nothing else: no cookie, token or account detail is read through
-  it, no private endpoint is called, nothing is scraped.
+  player's own page to load an exact track (docs/decisions/0007-attach-to-the-players.md) and,
+  on his word of the same day, to search the player's own catalog and read one track's details
+  (docs/decisions/0009-the-players-own-catalogs.md). The port is used for those two things and
+  nothing else. No cookie, token or account detail is read through it, and Orca itself sends no
+  request to a private address: the player asks its own service, as it does for its search
+  field. A new use of the port needs the owner's word and a decision record first.
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.
