@@ -432,21 +432,22 @@ impl Pods {
             let running = slot.as_ref().ok_or(FindFailure::NoPod)?;
             (Arc::clone(&running.resolver), running.others.clone())
         };
-        let entry = if link.provider == resolver.provider() {
-            match resolver.entry(&link.id).await {
-                Ok(Some(entry)) => Some(entry),
-                Ok(None) => return Err(FindFailure::NoSuchTrack),
-                Err(CatalogError::NotReady) => None,
-                Err(other) => return Err(other.into()),
-            }
+        let looked = if link.provider == resolver.provider() {
+            resolver.entry(&link.id).await
         } else {
             match others.iter().find(|catalog| catalog.provider() == link.provider) {
-                Some(catalog) => match catalog.by_id(&link.id).await? {
-                    Some(entry) => Some(entry),
-                    None => return Err(FindFailure::NoSuchTrack),
-                },
-                None => None,
+                Some(catalog) => catalog.by_id(&link.id).await,
+                None => Err(CatalogError::NotReady),
             }
+        };
+        // A catalog that cannot be asked is no refusal of the link. The other service's player
+        // need not run on this computer: the link still names the track, and whoever is on that
+        // service plays it.
+        let entry = match looked {
+            Ok(Some(entry)) => Some(entry),
+            Ok(None) => return Err(FindFailure::NoSuchTrack),
+            Err(CatalogError::NotReady) => None,
+            Err(other) => return Err(other.into()),
         };
         let found = entry.map(|entry| Hit { track: entry.track, artwork: entry.artwork });
         Ok(Linked { link, found })

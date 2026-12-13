@@ -229,7 +229,8 @@ export const pod = {
   trackUnavailable: "Track unavailable",
   unavailableOn: (service: string): string => `Track unavailable on ${service}`,
   unavailableFor: (name: string): string => `Track unavailable for ${name}`,
-  linkNeedsCatalog: "This build has no catalog that can read that link.",
+  linkNeedsCatalog:
+    "Orca cannot read that link yet. Restart your music player on the home screen, or sign in to your music service in Settings.",
   looking: "Looking up\u2026",
   otherRecording: (title: string): string => `Another recording was found: ${title}`,
   useIt: "Use it",
