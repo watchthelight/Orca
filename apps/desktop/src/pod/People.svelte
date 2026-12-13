@@ -38,6 +38,8 @@
   const hosting = $derived(view.role === "host");
   const theOthers = $derived(others(view));
   const otherNames = $derived(words.together(theOthers.map((person) => person.name)));
+  /** The longest name the end question names in the row. */
+  const ASK_NAME_CHARS = 16;
 
   function line(person: Participant): string {
     if (person.presence === "reconnecting") return words.reconnecting;
@@ -202,7 +204,12 @@
       <p class="note" title={words.simulated}>{words.services.simulated}</p>
     {/if}
     {#if asking && theOthers.length > 0}
-      <span class="people__ask">{words.endQuestion(otherNames)}</span>
+      <!-- Names only when they fit: with two guests or a long name the question asks about everyone. -->
+      <span class="people__ask" title={words.endQuestion(otherNames)}>
+        {theOthers.length === 1 && otherNames.length <= ASK_NAME_CHARS
+          ? words.endQuestion(otherNames)
+          : words.endQuestionAll}
+      </span>
       <button class="button button--line corner people__word" type="button" onclick={leave}>
         {words.endPod}
       </button>
@@ -229,6 +236,9 @@
     gap: var(--s4);
     height: 56px;
     padding: 0 var(--s4) 0 var(--s6);
+    /* Never wider than the window: the names give way. */
+    min-width: 0;
+    max-width: 100%;
   }
 
   .people__list {
@@ -236,6 +246,14 @@
     align-items: center;
     gap: var(--s6);
     min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  /* Names give way first: the end of the row keeps its buttons whole. */
+  .people__list > li {
+    min-width: 0;
+    flex-shrink: 1;
   }
 
   .person {
@@ -268,7 +286,8 @@
 
   .person__text {
     min-width: 0;
-    display: grid;
+    display: flex;
+    flex-direction: column;
   }
 
   .person__name {
@@ -283,6 +302,19 @@
     font: var(--text-meta);
     color: var(--fg-soft);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A person never reaches into the next one: the text ends in an ellipsis, the picture stays. */
+  .person,
+  .people__list > li > .person--menu {
+    max-width: 100%;
+  }
+
+  .person :global(.avatar),
+  .person--menu :global(.icon) {
+    flex-shrink: 0;
   }
 
   .people__menu {
@@ -343,6 +375,8 @@
     align-items: center;
     gap: var(--s3);
     min-width: 0;
+    flex-shrink: 0;
+    max-width: 70%;
   }
 
   .people__notice {
@@ -358,10 +392,14 @@
   .people__ask {
     font: var(--text-body);
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .people__word {
     font: var(--text-body);
+    flex-shrink: 0;
   }
 
   @media (prefers-reduced-motion: reduce) {

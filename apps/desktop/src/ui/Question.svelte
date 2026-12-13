@@ -67,10 +67,13 @@
   .question__line {
     margin-top: var(--s2);
     color: var(--fg-soft);
+    /* A long name without spaces breaks rather than widening the dialog. */
+    overflow-wrap: anywhere;
   }
 
   .question__actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--s2);
     margin-top: var(--s6);

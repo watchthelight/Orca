@@ -103,6 +103,25 @@
         player: { ...view.player, provider: "spotify" },
       };
     }
+    // A full Pod, `three=1`, and with `long=1` every name 40 characters long: for checking that
+    // the row of people and the end question fit.
+    if (wishes.get("three") !== null && pod !== null) {
+      const view = pod.view;
+      const first = view.guests[0] ?? view.host;
+      if (first !== null && view.guests.length < 2) {
+        const second = { ...first, id: 2 as const, name: "Ren", provider: "tidal" as const, presence: "here" as const };
+        pod.view = { ...view, guests: [...view.guests.filter((guest) => guest.id === 1), second] };
+      }
+    }
+    if (wishes.get("long") !== null && pod !== null) {
+      const long = (stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
+      const view = pod.view;
+      pod.view = {
+        ...view,
+        host: view.host === null ? null : { ...view.host, name: long("Robin") },
+        guests: view.guests.map((guest) => ({ ...guest, name: long(guest.id === 1 ? "Kai" : "Ren") })),
+      };
+    }
     // The app gets a new view about once a second, with new objects for the same tracks:
     // `tick=1` does the same, so that what an update redraws can be seen.
     let ticking: ReturnType<typeof setInterval> | undefined;

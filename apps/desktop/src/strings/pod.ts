@@ -171,6 +171,8 @@ export const pod = {
   endPod: "End Pod",
   leavePod: "Leave Pod",
   endQuestion: (name: string): string => `End the Pod for ${name} too?`,
+  /** The same question when the names do not fit. */
+  endQuestionAll: "End the Pod for everyone?",
   guestMenu: (name: string): string => `What ${name} can do`,
   inSync: "In sync",
   reconnecting: "Reconnecting\u2026",
