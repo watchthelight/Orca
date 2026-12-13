@@ -393,42 +393,27 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 
 ## Latest release
 
-`v1.1.0`, published on 2026-12-13 on the owner's word: "Please build and publish a new Orca
-release from current main ... It needs to be a published release, not a draft, so 1.0.0's
-updater can see it." It is the tag at `610d274`, built by run 49137326112. The first try of
-that run stopped before the build, when curl on GitHub's machine could not reach a revocation
-server (`CRYPT_E_REVOCATION_OFFLINE`) while fetching cargo-about; the failed jobs were run again
-and passed.
+`v1.2.0`, published on 2026-12-13 on the owner's word: "Yes, you can publish 1.2.0." It is the
+tag at `7f6dd58`, built by run 49145891883.
 
 | File | SHA-256 |
 | --- | --- |
-| `Orca.exe` | `d65ef957de137e5bb5c3431fef20c99723a9b151074d295689364320e4091ea0` |
-| `latest.json` | `472b0a17c54845058d04ccf09109209b210eced07652df598ff45e91995137d7` |
-| `Orca-v1.1.0-THIRD-PARTY-NOTICES.txt` | `3290850bafc29fcb067041c4b63d45cf244911cff95194ee84f0e6f245a838b0` |
+| `Orca.exe` | `37e97734e6f88371077ca4a9f3e5b34f3a7a53a3e24913ada429714b2eb2899a` |
+| `latest.json` | `11b0f2a05dd55ee776a45925410f81303f81c00a9b9e490834930debb3046920` |
+| `Orca-v1.2.0-THIRD-PARTY-NOTICES.txt` | `42a883706d2dec2d87ad857b039b8be6bab690a4478d6ccf45a596fd33082526` |
 
-Checked before publishing: the sums, the Authenticode signature of `Orca.exe` (valid, with a
-time stamp), the version written into it (1.1.0), the provenance attestations of `Orca.exe`
-and `latest.json` (`gh attestation verify`), and the update signature (`update verify`). The
-program was started once in the Hyper-V test machine of `scripts/vm/new-test-vm.ps1`: it ran
-for 20 s and listened on no TCP port. After publishing,
-`cargo run -p orca-update --example update -- fetch 1.0.0 <folder>` was offered 1.1.0 and the
+Checked before publishing: the sums, the Authenticode signature of `Orca.exe` (valid), the
+provenance attestation of `Orca.exe` (`gh attestation verify`, exit 0), and the update
+signature (`update verify`). The program was started once in the Hyper-V test machine: version
+1.2.0, interface ready after 568 ms, no TCP port listened on, log written. After publishing,
+`cargo run -p orca-update --example update -- fetch 1.1.0 <folder>` was offered 1.2.0 and the
 download held, byte for byte the released `Orca.exe`.
 
-`v1.0.0` (tag at `5ccc4f3`, run 49052439031) stays published as the version before it.
-
-What the release was not shown to do:
-
-- No Pod has been driven in a release program.
-- The button "Check for updates" in a real 1.0.0 window has not been pressed yet. The owner
-  asked for this release to try exactly that.
-- Updating happens only when the button is pressed. Nothing checks at start.
-- The network records were not taken again before the tag, as CLAUDE.md asks, and
-  `scripts/probes/webrtc-leave.mjs` was not run for it.
-- TIDAL's first-start delay of 330 ms, the same-service pairings, a guest with its own
-  catalog between two computers and audible alignment are as "Known limitations" says.
-- Without an installer, `v1.0.0` is not registered for `orca:` links. `v1.1.0` registers
-  itself when it starts.
-
+The report service (`services/reports`) was deployed the same day on the owner's word, with a
+token made for Orca alone (vault entry `cloudflare-orca`). At the time of publishing,
+`https://api.orca.watchthelight.org/` did not yet complete a TLS handshake (schannel
+`SEC_E_ILLEGAL_MESSAGE`) while Cloudflare issued its certificate; until it does, "Send logs",
+crash reports and usage counts fail with a message and nothing is lost.
 ## The draft of `v0.1.0`
 
 `v0.1.0` exists as a draft prerelease that only the owner can see. It was never published.
