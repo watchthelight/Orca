@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep, timeout};
 use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Session;
 
 use super::discover::open_link;
-use super::watch::{Shared, Wake, run};
+use super::watch::{PageTrack, Shared, Wake, run};
 use super::{held, program, raw};
 use crate::attach;
 use crate::matching::{Verdict, valid_track_id, verify};
@@ -206,6 +206,7 @@ impl WinMediaPlayer {
             session: Mutex::new(None),
             caps: Mutex::new(Vec::new()),
             wake: Arc::new(Wake::default()),
+            page_track: Mutex::new(None),
         });
         let (ready_tx, ready_rx) = oneshot::channel();
         let task = tokio::spawn(run(Arc::clone(&shared), ready_tx));
@@ -444,6 +445,15 @@ impl WinMediaPlayer {
             return None;
         };
         if let Some(ms) = length {
+            // The media controls go on showing the old length for a while. What is published
+            // of this track from here on carries the page's length, like the answer does.
+            self.shared.set_page_track(Some(PageTrack {
+                title: landed.title.clone(),
+                artists: landed.artists.clone(),
+                shown_ms: landed.duration_ms,
+                ms,
+                old_position: None,
+            }));
             landed.duration_ms = ms;
         }
         self.shared.wake.page_loads.fetch_add(1, Ordering::Relaxed);
@@ -480,6 +490,7 @@ impl WinMediaPlayer {
             )
             .await;
         }
+        self.shared.set_page_track(None);
         let base = rx.borrow_and_update().clone();
 
         // First choice: the player's own page loads the track, paused. Nothing plays on the way

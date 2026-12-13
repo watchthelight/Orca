@@ -61,19 +61,26 @@ pub fn argument(provider: ProviderKind) -> Option<String> {
     port(provider).map(|port| format!("--remote-debugging-port={port}"))
 }
 
-/// Where the player's program is installed for this user, when it is the kind of install that
-/// takes arguments. A Microsoft Store install is not found here and is started by its link.
+/// Where the player's program is for this user: the installed program, or for a Spotify from the
+/// Microsoft Store the name Windows keeps for it among the user's app aliases. A start through
+/// that name passes the argument on, as measured with Spotify 1.3.13 from the Store.
 pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
-    let path = match provider {
-        ProviderKind::Spotify => {
-            PathBuf::from(std::env::var_os("APPDATA")?).join("Spotify").join("Spotify.exe")
-        }
+    let places = match provider {
+        ProviderKind::Spotify => vec![
+            PathBuf::from(std::env::var_os("APPDATA")?).join("Spotify").join("Spotify.exe"),
+            PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("Spotify.exe"),
+        ],
         ProviderKind::Tidal => {
-            PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TIDAL").join("TIDAL.exe")
+            vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TIDAL").join("TIDAL.exe")]
         }
         _ => return None,
     };
-    path.is_file().then_some(path)
+    // An app alias is a link of a kind that cannot be opened as a file, so its entry is asked
+    // for, not the file behind it.
+    places.into_iter().find(|path| std::fs::symlink_metadata(path).is_ok())
 }
 
 /// Checks that the port is the player's, and returns the id of the player's own page.
