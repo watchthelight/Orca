@@ -11,9 +11,10 @@ use std::collections::HashSet;
 use orca_protocol::{
     Ack, Action, Admit, Check, EndReason, Ended, Event, EventEnvelope, GuestMessage, Hello,
     HostMessage, HostMicros, Intent, ItemId, LoadFailure, MINOR, OpId, Outcome, Participant,
-    ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Place, PlayState, PodId,
-    Presence, Profile, Readiness, Ready, ReadyOutcome, RefuseReason, RejectReason, RepeatMode,
-    Snapshot, Timeline, TimelineCause, TransitionReason, Validate, Welcome, close,
+    ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Picture, PictureBytes,
+    Place, PlayState, PodId, Presence, Profile, Readiness, Ready, ReadyOutcome, RefuseReason,
+    RejectReason, RepeatMode, Snapshot, Timeline, TimelineCause, TransitionReason, Validate,
+    Welcome, close,
 };
 use orca_queue::{Edit, Position, Queue};
 
@@ -70,6 +71,8 @@ pub struct HostConfig {
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,
+    /// The host's profile picture, sent to a guest that speaks minor version 1 or later.
+    pub picture: Option<PictureBytes>,
 }
 
 impl HostConfig {
@@ -88,6 +91,7 @@ impl HostConfig {
             previous_restart_ms: PREVIOUS_RESTART_MS,
             confirm_everyone: false,
             permissions: Permissions::default(),
+            picture: None,
         }
     }
 }
@@ -195,6 +199,10 @@ pub struct HostSession {
     bucket: Bucket,
     rng: Rng,
     guest_status: Option<PeerStatus>,
+    /// The host's own picture.
+    picture: Option<PictureBytes>,
+    /// The picture the guest in the seat sent.
+    guest_picture: Option<PictureBytes>,
     unknown: u64,
     over: Option<EndReason>,
 }
@@ -228,9 +236,38 @@ impl HostSession {
             bucket: Bucket::new(now),
             rng: Rng::new(config.seed),
             guest_status: None,
+            picture: config.picture,
+            guest_picture: None,
             unknown: 0,
             over: None,
         }
+    }
+
+    /// The host's own picture.
+    pub const fn picture(&self) -> Option<&PictureBytes> {
+        self.picture.as_ref()
+    }
+
+    /// The picture of the guest in the seat, when it sent one.
+    pub const fn guest_picture(&self) -> Option<&PictureBytes> {
+        if self.guest.is_some() { self.guest_picture.as_ref() } else { None }
+    }
+
+    /// Change the host's own picture. A guest that is here and speaks minor version 1 is told.
+    pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<HostOutput> {
+        self.picture = picture;
+        if self.over.is_none() && self.guest_here() && self.guest_minor().is_some_and(|m| m >= 1) {
+            vec![self.picture_message()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn picture_message(&self) -> HostOutput {
+        HostOutput::Send(HostMessage::Picture(Picture {
+            of: ParticipantId::Host,
+            image: self.picture.clone(),
+        }))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -420,6 +457,7 @@ impl HostSession {
             self.ops = OpMemory::default();
             self.bucket = Bucket::new(now);
             self.guest_status = None;
+            self.guest_picture = None;
         }
         // The seat counts as away while the event is made, so that the event is not sent ahead
         // of `welcome`. The guest reads it out of the snapshot.
@@ -452,6 +490,11 @@ impl HostSession {
             permissions: self.permissions,
         })));
         out.push(HostOutput::Send(HostMessage::Snapshot(Box::new(self.snapshot()))));
+        // The picture follows the snapshot, so the guest is in the Pod when it arrives. A guest
+        // of minor version 0 does not know the message, and one with no picture needs none.
+        if self.picture.is_some() && agreed_minor(hello.minor) >= 1 {
+            out.push(self.picture_message());
+        }
         out
     }
 
@@ -482,6 +525,13 @@ impl HostSession {
             GuestMessage::Leave => {
                 out.push(HostOutput::Close(close::NORMAL));
                 self.free_seat(now, &mut out);
+            }
+            // A guest may only speak for its own seat.
+            GuestMessage::Picture(picture) => {
+                if picture.of != ParticipantId::Guest {
+                    return self.violation(now);
+                }
+                self.guest_picture = picture.image;
             }
             GuestMessage::Unknown => self.unknown += 1,
         }
@@ -1195,9 +1245,6 @@ fn micros(ms: u32) -> u64 {
 }
 
 /// The minor version two builds speak with each other: the lower of the two.
-// `MINOR` is 0 in this build, so the answer is always 0 today and the lint calls the comparison
-// needless. It stops being needless with the first minor step.
-#[allow(clippy::unnecessary_min_or_max)]
 fn agreed_minor(theirs: u16) -> u16 {
     theirs.min(MINOR)
 }

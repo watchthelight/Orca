@@ -42,6 +42,7 @@
   import CrashReport from "./ui/CrashReport.svelte";
   import Icon from "./ui/Icon.svelte";
   import Question from "./ui/Question.svelte";
+  import PictureChoice from "./ui/PictureChoice.svelte";
   import SendLogs from "./ui/SendLogs.svelte";
 
   /** How often the players are looked for while the window is on screen. */
@@ -87,6 +88,19 @@
   $effect(() => {
     if (view === null) podSettings = false;
   });
+
+  const desk = {
+    list: shell.accounts,
+    signIn: shell.accountSignIn,
+    cancel: shell.accountCancel,
+    signOut: shell.accountSignOut,
+  };
+
+  /** A new picture goes to the other side of a running Pod at once. */
+  function pictureChanged(bytes: Uint8Array | null): void {
+    if (view === null || view.stage === "over") return;
+    void session.send({ do: "set_picture", image: bytes === null ? null : Array.from(bytes) });
+  }
 
   function introDone(): void {
     storeIntroSeen();
@@ -402,12 +416,7 @@
     onname={named}
     onselect={select}
     onopen={open}
-    desk={{
-      list: shell.accounts,
-      signIn: shell.accountSignIn,
-      cancel: shell.accountCancel,
-      signOut: shell.accountSignOut,
-    }}
+    {desk}
     onclear={shell.clearMatches}
     updates={{ check: shell.updateCheck, install: shell.updateInstall }}
     onlicenses={shell.licenseNotices}
@@ -417,8 +426,13 @@
       screen = "home";
       showIntro = true;
     }}
+    onpicture={pictureChanged}
     onback={back}
   />
+{/snippet}
+
+{#snippet introPicture()}
+  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} />
 {/snippet}
 
 <Frame
@@ -446,7 +460,7 @@
       onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
     />
   {:else if showIntro}
-    <Intro ondone={introDone} />
+    <Intro picture={introPicture} ondone={introDone} />
   {:else if starting === "create"}
     <Standby view={null} />
   {:else if screen === "settings"}

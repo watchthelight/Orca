@@ -275,6 +275,16 @@ pub struct PlayerView {
     pub showing: Option<Showing>,
 }
 
+/// One participant's picture, ready to put in an `img` element as
+/// `data:image/webp;base64,` followed by `webp_base64`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PictureView {
+    /// Whose picture.
+    pub of: ParticipantId,
+    /// The WebP file in standard base64.
+    pub webp_base64: String,
+}
+
 /// Everything about the Pod that does not change by time passing alone.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PodState {
@@ -303,6 +313,9 @@ pub struct PodState {
     pub permissions: Permissions,
     /// Host: a join by link also needs the host's yes.
     pub confirm_everyone: bool,
+    /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
+    /// is not in the list.
+    pub pictures: Vec<PictureView>,
     /// The queue.
     pub queue: QueueView,
     /// What plays.
@@ -347,6 +360,7 @@ impl PodView {
                 away_until_ms: None,
                 permissions: Permissions::default(),
                 confirm_everyone: false,
+                pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {
                     timeline: Timeline::idle(0, 0),

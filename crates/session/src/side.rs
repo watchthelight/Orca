@@ -402,6 +402,16 @@ impl HostSide {
         self.after(now, out)
     }
 
+    /// Change the host's own picture. A guest that is here is told.
+    pub fn set_picture(
+        &mut self,
+        now: HostMicros,
+        picture: Option<orca_protocol::PictureBytes>,
+    ) -> Vec<HostEffect> {
+        let out = self.session.set_picture(picture);
+        self.after(now, out)
+    }
+
     /// Whether a join by link also needs the host's yes.
     pub const fn set_confirm_everyone(&mut self, on: bool) {
         self.session.set_confirm_everyone(on);
@@ -684,6 +694,16 @@ impl GuestSide {
     /// Leave the Pod. The player is left as it is.
     pub fn leave(&mut self, now: u64) -> Vec<GuestEffect> {
         let out = self.session.leave();
+        self.after(now, out)
+    }
+
+    /// Change the guest's own picture. The host is told.
+    pub fn set_picture(
+        &mut self,
+        now: u64,
+        picture: Option<orca_protocol::PictureBytes>,
+    ) -> Vec<GuestEffect> {
+        let out = self.session.set_picture(picture);
         self.after(now, out)
     }
 

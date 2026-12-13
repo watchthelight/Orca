@@ -20,8 +20,8 @@ use crate::ids::{ItemId, OpId, ParticipantId, PerPeer, PodId};
 use crate::track::{Availability, AvailabilityState, ProviderKind, QueueItem, Track};
 use crate::validate::{
     self, Invalid, MAX_ADD_ITEMS, MAX_APP_BYTES, MAX_ARTIST_BYTES, MAX_ARTISTS, MAX_CAPS,
-    MAX_DURATION_MS, MAX_QUEUE_ITEMS, MAX_REFS, MAX_TITLE_BYTES, MAX_VERSION_BYTES, Validate,
-    ensure, safe_integer,
+    MAX_DURATION_MS, MAX_PICTURE_BYTES, MAX_QUEUE_ITEMS, MAX_REFS, MAX_TITLE_BYTES,
+    MAX_VERSION_BYTES, Validate, ensure, safe_integer,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -68,11 +68,77 @@ impl<'de> Deserialize<'de> for Proof {
     }
 }
 
-/// A participant's picture. Version 1 draws it from a color, so no image crosses the link.
+/// A participant's color, a hue every build draws. An image, when there is one, comes later in a
+/// `picture` message (minor version 1), never in the profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Avatar {
     /// Hue in degrees, 0 to 359.
     pub hue: u16,
+}
+
+/// A small WebP image. On the wire: standard base64 with padding. At most `MAX_PICTURE_BYTES`
+/// decoded, and the bytes start with a WebP RIFF header.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PictureBytes(Vec<u8>);
+
+impl PictureBytes {
+    /// Takes the bytes when they pass the picture rules.
+    pub fn new(bytes: Vec<u8>) -> Result<Self, Invalid> {
+        check_picture(&bytes)?;
+        Ok(Self(bytes))
+    }
+
+    /// The WebP file.
+    pub fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// The WebP file, given up.
+    pub fn into_vec(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+impl fmt::Debug for PictureBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PictureBytes({} bytes)", self.0.len())
+    }
+}
+
+impl Serialize for PictureBytes {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&data_encoding::BASE64.encode(&self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for PictureBytes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        // Refuse before decoding what could never fit.
+        if text.len() > MAX_PICTURE_BYTES.div_ceil(3) * 4 {
+            return Err(serde::de::Error::custom("a picture is at most 32 KiB"));
+        }
+        let bytes = data_encoding::BASE64
+            .decode(text.as_bytes())
+            .map_err(|_| serde::de::Error::custom("a picture is standard base64"))?;
+        Self::new(bytes).map_err(serde::de::Error::custom)
+    }
+}
+
+/// The picture rules for raw bytes: at most 32 KiB and a WebP RIFF header.
+pub fn check_picture(bytes: &[u8]) -> Result<(), Invalid> {
+    ensure(bytes.len() <= MAX_PICTURE_BYTES, "picture.image", "larger than 32 KiB")?;
+    let webp = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+    ensure(webp, "picture.image", "not a WebP file")
+}
+
+/// A participant's profile picture, sent once after admission (minor version 1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    /// Whose picture. The sender's own seat and nobody else's.
+    pub of: ParticipantId,
+    /// The image, or `null` for no picture or a removed one.
+    pub image: Option<PictureBytes>,
 }
 
 /// Something a participant's player can do through permitted interfaces right now.
@@ -939,6 +1005,8 @@ pub enum GuestMessage {
     Resync,
     /// I am leaving. Free my seat.
     Leave,
+    /// My profile picture (minor version 1 and later).
+    Picture(Picture),
     /// A message this build does not know. It is counted and ignored.
     #[serde(other)]
     Unknown,
@@ -964,6 +1032,8 @@ pub enum HostMessage {
     Status(PeerStatus),
     /// The Pod is over.
     Ended(Ended),
+    /// The host's profile picture (minor version 1 and later).
+    Picture(Picture),
     /// A message this build does not know. It is counted and ignored.
     #[serde(other)]
     Unknown,
@@ -976,6 +1046,13 @@ pub enum HostMessage {
 impl Validate for Avatar {
     fn validate(&self) -> Result<(), Invalid> {
         ensure(self.hue < 360, "avatar.hue", "not below 360")
+    }
+}
+
+impl Validate for Picture {
+    fn validate(&self) -> Result<(), Invalid> {
+        // The bytes were checked when they were made. A `PictureBytes` cannot break the rules.
+        Ok(())
     }
 }
 
@@ -1301,6 +1378,7 @@ impl Validate for GuestMessage {
             Self::Intent(intent) => intent.validate(),
             Self::Ready(ready) => ready.validate(),
             Self::Status(status) => status.validate(),
+            Self::Picture(picture) => picture.validate(),
             Self::Resync | Self::Leave | Self::Unknown => Ok(()),
         }
     }
@@ -1314,6 +1392,7 @@ impl Validate for HostMessage {
             Self::Event(event) => event.validate(),
             Self::Ack(ack) => ack.validate(),
             Self::Status(status) => status.validate(),
+            Self::Picture(picture) => picture.validate(),
             Self::Pending(_) | Self::Refused(_) | Self::Ended(_) | Self::Unknown => Ok(()),
         }
     }

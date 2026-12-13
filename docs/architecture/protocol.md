@@ -27,6 +27,7 @@ JSON holding one object. The payload starts with `{` and ends with `}`.
 | --- | --- | --- |
 | Guest to host, before admission | 4 KiB | `hello`, 903 bytes |
 | Guest to host, after admission | 256 KiB | `add` with 50 items, 220,172 bytes |
+| Either way, after admission | the limit of the direction | `picture` at 32 KiB, 43,729 bytes |
 | Host to guest | 4 MiB | `snapshot` with 500 items, 2,276,854 bytes |
 
 The sizes in the last column are measured by the test `frame::tests::largest_messages_fit`, which
@@ -58,7 +59,9 @@ A field that may be `null` may also be left out. The reference implementation al
 - A receiver ignores a message whose `t` it does not know, and counts it for the inspector.
 - `hello.minor` is the highest minor version the guest speaks. `welcome.minor` is the lower of
   the two sides' values. A feature added in a later minor version is used only when the agreed
-  minor allows it.
+  minor allows it. Minor version 1 added the `picture` message: a side sends it only to a peer
+  whose agreed minor is 1 or more. A minor 0 peer (Orca 1.1) reads it as an unknown type and
+  ignores it, and the test `an_unknown_message_type_is_not_an_error` holds that.
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -110,7 +113,7 @@ Text direction marks are U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to 
 make a name read as something else. Track text may contain them, because real titles do, and the
 interface isolates every piece of remote text when it draws it.
 
-Other limits: a track lasts 1 ms to 24 hours, a year is 1 to 9999, an avatar hue is 0 to 359, a
+Other limits: a track lasts 1 ms to 24 hours, a year is 1 to 9999, an avatar hue is 0 to 359, a picture is at most 32 KiB, a
 profile names at most 32 capabilities, an `add` carries 1 to 50 items, and a Pod queue holds at
 most 500 items counting history, the current item and the upcoming ones.
 
@@ -349,6 +352,33 @@ inspector. The hash guards against mistakes, not against the host, which is the 
 queue anyway.
 
 A guest drops an event whose `seq` it has already seen, and treats a gap as a reason to `resync`.
+
+## Pictures
+
+Since minor version 1 a participant may have a picture, a small WebP image. The profile still
+carries only the avatar hue, because `hello` may not be larger than 4 KiB before admission. The
+picture follows in its own message, once each way, after the sender is in the Pod.
+
+```json
+{"t":"picture","of":1,"image":"UklGRh...base64..."}
+{"t":"picture","of":0,"image":null}
+```
+
+- `of` is the sender's own seat: 0 in a message from the host, 1 in a message from the guest.
+- `image` is the WebP file in standard base64 with padding, or `null` for no picture or a removed
+  one. At most 32 KiB (32,768 bytes) before encoding, and the bytes start with a WebP RIFF
+  header: `RIFF`, four length bytes, `WEBP`. Anything else is a protocol violation at decode. The
+  protocol checks the header and the size. Decoding the image is the interface's business.
+- The host sends its picture right after `snapshot`, on every admission and on every return of a
+  guest, when it has one. The guest sends its picture when it has joined or returned and has one.
+  Either side sends a new `picture` when the person changes it during the Pod.
+- A guest whose `of` is not 1, or a host whose `of` is not 0, speaks for a seat that is not its
+  own. That is a protocol violation: the receiver closes the connection with code 1, as for any
+  other message that breaks a rule. In a Pod of two, a relay of somebody else's picture never
+  has a meaning.
+- A side that never sent a picture, or sent `null`, has none. The receiver shows the avatar hue.
+- A side sends `picture` only when the agreed minor is 1 or more. The host holds a guest's
+  picture for the guest's seat only: when a new guest takes the seat, the old picture is gone.
 
 ## Reports from each side
 

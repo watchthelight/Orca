@@ -7,7 +7,7 @@
 <script lang="ts">
   import * as frame from "../chrome/window";
   import type { ArtSource } from "../lib/art";
-  import { friend, matchDigits, type PodView, type Refusal, type Telemetry } from "../lib/pod";
+  import { friend, pictureOf, matchDigits, type PodView, type Refusal, type Telemetry } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { overReason, standing, steerOff } from "../lib/standing";
   import { chrome } from "../strings/chrome";
@@ -164,6 +164,7 @@
             <Avatar
               name={other.name}
               hue={other.avatar.hue}
+              picture={pictureOf(view, other.id)}
               size={24}
               away={other.presence !== "here"}
             />

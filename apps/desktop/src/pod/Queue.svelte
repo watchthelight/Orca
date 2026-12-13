@@ -10,6 +10,7 @@
     friend,
     mine,
     minutes,
+    pictureOf,
     theirs,
     type Item,
     type Place,
@@ -65,9 +66,11 @@
   const friendName = $derived(friend(view)?.name ?? null);
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "queue", queue: "track", track: "off" };
 
-  function person(id: 0 | 1): { name: string; hue: number } | null {
+  function person(id: 0 | 1): { name: string; hue: number; picture: string | null } | null {
     const who = id === 0 ? view.host : view.guest;
-    return who === null ? null : { name: who.name, hue: who.avatar.hue };
+    return who === null
+      ? null
+      : { name: who.name, hue: who.avatar.hue, picture: pictureOf(view, id) };
   }
 
   async function ask(command: Parameters<PodLink["send"]>[0]): Promise<boolean> {
@@ -311,7 +314,7 @@
     <span class="row__time">{clock(item.track.duration_ms)}</span>
     {#if adder !== null}
       <span class="row__adder" title={words.addedBy(adder.name)}>
-        <Avatar name={adder.name} hue={adder.hue} size={18} />
+        <Avatar name={adder.name} hue={adder.hue} picture={adder.picture} size={18} />
         <span class="sr">{words.addedBy(adder.name)}</span>
       </span>
     {/if}

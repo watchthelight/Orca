@@ -209,6 +209,14 @@ export interface PodView {
   queue: Queue;
   playback: Playback;
   player: PlayerView;
+  /** The pictures the two people chose, host first. Someone without one is not listed. */
+  pictures?: PictureView[];
+}
+
+export interface PictureView {
+  of: ParticipantId;
+  /** A WebP file in standard base64. */
+  webp_base64: string;
 }
 
 export interface Tuning {
@@ -329,6 +337,7 @@ export type Command =
   | { do: "jump"; item: string }
   | { do: "resync" }
   | { do: "reset_clock" }
+  | { do: "set_picture"; image: number[] | null }
   | { do: "tuning"; tuning: Tuning }
   | { do: "follow"; on: boolean }
   | { do: "answer"; admit: boolean }
@@ -411,6 +420,12 @@ export function theirs<T>(view: Pick<PodView, "role">, both: PerPeer<T>): T {
 
 export function me(view: PodView): Participant | null {
   return view.role === "host" ? view.host : view.guest;
+}
+
+/** The picture of one of the two, as an image address, or null when they chose none. */
+export function pictureOf(view: Pick<PodView, "pictures">, of: ParticipantId): string | null {
+  const found = view.pictures?.find((picture) => picture.of === of);
+  return found === undefined ? null : `data:image/webp;base64,${found.webp_base64}`;
 }
 
 export function friend(view: PodView): Participant | null {

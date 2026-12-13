@@ -71,6 +71,12 @@ pub enum Command {
         /// `true` to follow.
         on: bool,
     },
+    /// Change this side's own picture: an encoded WebP file of at most 32 KiB, or `None` for
+    /// no picture. The other side is told, and the view's `pictures` follows.
+    SetPicture {
+        /// The WebP bytes. One that breaks the rules is refused with [`Refusal::Invalid`].
+        image: Option<Vec<u8>>,
+    },
     /// Host: let the person who is waiting in, or not.
     Answer {
         /// `true` to let them in.

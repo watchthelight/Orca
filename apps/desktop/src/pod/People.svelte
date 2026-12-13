@@ -3,7 +3,7 @@
      The host reaches what the guest may do from the guest's name. The way out of the Pod is at
      the end of the row. -->
 <script lang="ts">
-  import { friend, type Participant, type PodView, type Refusal } from "../lib/pod";
+  import { friend, pictureOf, type Participant, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -76,7 +76,12 @@
 </script>
 
 {#snippet who(person: Participant)}
-  <Avatar name={person.name} hue={person.avatar.hue} away={person.presence !== "here"} />
+  <Avatar
+    name={person.name}
+    hue={person.avatar.hue}
+    picture={pictureOf(view, person.id)}
+    away={person.presence !== "here"}
+  />
   <span class="person__text">
     <span class="person__name">{person.name}</span>
     <span class="person__line">{line(person)}</span>

@@ -18,6 +18,9 @@
   import { usageSet, usageState, type UsageState } from "../lib/shell";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
+  import PictureChoice from "../ui/PictureChoice.svelte";
+  import { storedHue } from "../lib/profile";
+  import { picture as pictureWords } from "../strings/picture";
   import Icon from "../ui/Icon.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
 
@@ -37,6 +40,7 @@
     updates,
     onlogs,
     onintro,
+    onpicture,
     onback,
   }: {
     info: BuildFacts | null;
@@ -66,6 +70,8 @@
     onlogs: () => void;
     /** Shows the intro again. */
     onintro: () => void;
+    /** The kept picture changed: its bytes, or null for the color. */
+    onpicture?: ((bytes: Uint8Array | null) => void) | undefined;
     onback: () => void;
   } = $props();
 
@@ -309,6 +315,12 @@
       <p id="settings-name-hint" class="settings__notice">
         {tooLong ? podWords.nameTooLong : podWords.nameHint}
       </p>
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-picture">
+      <h2 id="settings-picture" class="settings__label">{pictureWords.title}</h2>
+      <p class="settings__line">{pictureWords.line}</p>
+      <PictureChoice {desk} {name} hue={storedHue()} onchanged={onpicture} />
     </section>
 
     <section class="settings__group" aria-labelledby="settings-player">

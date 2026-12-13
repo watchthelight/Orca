@@ -322,6 +322,7 @@ impl Pods {
                     start_delay_guess_ms: guess,
                     first_start_delay_guess_ms: first_start_delay_guess(provider),
                     seek_lead_guess_ms: seek_lead_guess(provider),
+                    picture: crate::avatar::saved_avatar(app),
                     seed: std::collections::hash_map::RandomState::new().build_hasher().finish(),
                     code_lifetime: CODE_LIFETIME,
                     confirm_everyone: false,
@@ -342,6 +343,7 @@ impl Pods {
                         start_delay_guess_ms: guess,
                         first_start_delay_guess_ms: first_start_delay_guess(provider),
                         seek_lead_guess_ms: seek_lead_guess(provider),
+                        picture: crate::avatar::saved_avatar(app),
                     },
                     invitation,
                 )
