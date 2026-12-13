@@ -52,9 +52,13 @@
   // `lateart=1`: like the shell, a row has a cover only once it has an address, and the addresses
   // come two seconds after the Pod opens, as when this side's lookup is still running.
   const late = wishes.get("lateart") !== null;
-  // `reach=spotify`: this side's service is Spotify, so Add tracks reaches the Spotify app the
-  // shell can attach to, with its library, through the real commands.
-  const spotifyReach = { provider: "spotify", search: "spotify", lookup: true } as const;
+  // `reach=spotify` or `reach=tidal`: this side's service is that one, so Add tracks reaches the
+  // listener's real library (the Spotify app, or the TIDAL sign-in) through the real commands.
+  const reachWish = wishes.get("reach");
+  const ownReach =
+    reachWish === "spotify" || reachWish === "tidal"
+      ? ({ provider: reachWish, search: reachWish, lookup: true } as const)
+      : null;
   const art: ArtSource =
     wishes.get("art") === "none"
       ? { ...labArt, current: () => Promise.resolve(null) }
@@ -226,7 +230,7 @@
       view={pod.view}
       viewAt={pod.viewAt}
       telemetry={pod.telemetry}
-      reach={wishes.get("reach") === "spotify" ? spotifyReach : pod.reach}
+      reach={ownReach ?? pod.reach}
       presets={pod.presets}
       {art}
       link={pod}

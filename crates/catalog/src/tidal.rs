@@ -420,6 +420,7 @@ const ARTIST_TRACKS: usize = 10;
 /// Albums an artist page shows.
 const ARTIST_ALBUMS: usize = 20;
 const ALBUM_INCLUDE: &str = "items,items.artists,items.coverArt";
+const FIND_INCLUDE: &str = "tracks,albums,albums.coverArt,artists,artists.profileArt";
 
 impl TidalCatalog {
     /// An address on the API without the country, for the listener's own collection.
@@ -637,7 +638,11 @@ impl Library for TidalCatalog {
         let text: String = find_text(query)?.chars().take(MAX_QUERY_CHARS).collect();
         let url = self.url(
             "/searchResults",
-            &[("filter[query]", &text), ("include", "tracks,albums,artists")],
+            &[
+                ("filter[query]", &text),
+                // The covers and pictures come along, or albums and artists show without them.
+                ("include", FIND_INCLUDE),
+            ],
         )?;
         let Some(doc) = self.get_doc(&url).await? else { return Ok(Found::default()) };
         let included = Included::new(&doc);
@@ -1195,7 +1200,7 @@ mod tests {
         assert_eq!(found.albums[0].count, Some(24));
         assert_eq!(found.artists[0].name, "C418");
         let seen = server.requests();
-        assert_eq!(seen[0].query("include").as_deref(), Some("tracks,albums,artists"));
+        assert_eq!(seen[0].query("include").as_deref(), Some(FIND_INCLUDE));
     }
 
     #[tokio::test]

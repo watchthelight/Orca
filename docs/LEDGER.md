@@ -1333,3 +1333,17 @@ and an album's tracks, `library_find`, `library_artist` and the account picture 
 Spotify like, Passed live: "Blind Spots" by C418 liked through the heart and read back; the owner
 kept it. Spotify add to playlist, Passed live: on the owner's word, the same track added to his
 playlist "masterpieces" through `library_add`; 49 tracks before, 50 after, the new one last.
+
+## 2026-12-13: search and library screens against the real TIDAL account
+
+The Add tracks panel in the lab (`reach=tidal`), test copy of the build at edfc5b1 plus the two
+fixes below, signed in to the owner's TIDAL account, nothing playing. Search for "C418 Blind
+Spots" gave tracks, artists and albums, with "Blind Spots" by C418 marked liked. Your library:
+Liked Songs (one track, "Blind Spots"), no playlists and no saved albums; the raw commands
+`library_playlists` and `library_albums` answered the same. The C418 artist page gave 10 popular
+tracks and 20 albums. "Minecraft - Volume Alpha" opened with 20 of its 24 tracks.
+Two faults found and fixed. Add all added only the 20 tracks on show: TIDAL sends an album 20 at
+a time, and Add all now reads the list to its end first (24 added, the lab queue went from 5 to
+29). Albums and artists in TIDAL search had no pictures: the search now includes
+`albums.coverArt` and `artists.profileArt` (10 of 10 albums and 10 of 10 artists with a picture).
+Opening a TIDAL playlist is Not tested: the account has none.

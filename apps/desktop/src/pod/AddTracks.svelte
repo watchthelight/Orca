@@ -380,9 +380,21 @@
   }
 
   let addAllSaid = $state<string | null>(null);
-  async function addAll(list: Hit[]): Promise<void> {
+  /** Adds a whole list. An open album, playlist or Liked Songs is read to its end first: the
+   * service sends it a page at a time, and Add all means every track, not the ones on show. */
+  async function addAll(list: Hit[], whole = false): Promise<void> {
     if (off !== null) return;
     addAllSaid = libWords.addingAll;
+    const now = opened;
+    if (whole && now !== null && now.kind === "shelf") {
+      while (now.next !== null && opened === now && openNotice === null) {
+        const before = now.tracks.length;
+        await moreTracks();
+        if (now.tracks.length === before) break;
+      }
+      if (opened !== now || openNotice !== null) return;
+      list = now.tracks;
+    }
     const count = await add(list, { at: "end" });
     addAllSaid =
       count === list.length ? libWords.addedAll(count) : libWords.addAllPartly(count, list.length);
@@ -484,13 +496,13 @@
   </ul>
 {/snippet}
 
-{#snippet allButton(list: Hit[])}
+{#snippet allButton(list: Hit[], whole: boolean)}
   <button
     class="button button--line corner add__all"
     type="button"
     aria-disabled={off !== null}
     title={off ?? undefined}
-    onclick={() => void addAll(list)}
+    onclick={() => void addAll(list, whole)}
   >
     {libWords.addAll}
   </button>
@@ -597,7 +609,7 @@
                 : ""}
             {/if}
           </span>
-          {#if list.length > 0}{@render allButton(list)}{/if}
+          {#if list.length > 0}{@render allButton(list, true)}{/if}
         </div>
         {#if addAllSaid !== null}
           <p class="note add__line" role="status">{addAllSaid}</p>
@@ -625,7 +637,7 @@
         {#if page.top.length > 0}
           <div class="add__bar">
             <h3 class="add__group">{libWords.popular}</h3>
-            {@render allButton(page.top)}
+            {@render allButton(page.top, false)}
           </div>
           {#if addAllSaid !== null}
             <p class="note add__line" role="status">{addAllSaid}</p>
