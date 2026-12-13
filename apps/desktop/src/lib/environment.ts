@@ -26,6 +26,8 @@ export interface Buffer {
   url: string;
   /** How far the blurred copy is darkened so pale text stays readable on it, 0 to 1. */
   brightness: number;
+  /** How far its colors are strengthened (lib/art.ts). Left out: the usual 1.15. */
+  saturation?: number;
 }
 
 export interface Environment {
@@ -41,7 +43,7 @@ export type EnvironmentEvent =
   /** The player confirmed that this recording plays. */
   | { type: "began"; key: string }
   /** The artwork of a recording is decoded and ready to be shown. */
-  | { type: "artwork"; key: string; url: string; brightness: number }
+  | { type: "artwork"; key: string; url: string; brightness: number; saturation?: number }
   /** No artwork could be had for a recording within the time allowed. */
   | { type: "no_artwork"; key: string }
   /** Nothing plays any more: the queue ran out or the Pod is over. */
@@ -83,7 +85,8 @@ export function step(now: Environment, event: EnvironmentEvent): Environment {
       if (now.phase !== "to_luminous" && now.phase !== "track_transition") return now;
       // The buffer that is not on screen, or not fading off it.
       const back = now.buffers[now.front] !== null ? ((1 - now.front) as 0 | 1) : now.front;
-      const buffer = { key: event.key, url: event.url, brightness: event.brightness };
+      const buffer: Buffer = { key: event.key, url: event.url, brightness: event.brightness };
+      if (event.saturation !== undefined) buffer.saturation = event.saturation;
       const buffers: [Buffer | null, Buffer | null] = [now.buffers[0], now.buffers[1]];
       buffers[back] = buffer;
       return { phase: "luminous", wanted: now.wanted, buffers, front: back };

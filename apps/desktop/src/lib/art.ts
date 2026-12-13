@@ -115,13 +115,62 @@ export const noArt: ArtSource = {
   release: () => {},
 };
 
+/** What the backdrop needs of a cover, measured once when it is decoded. */
+export interface Prepared {
+  /** How far the blurred copy is darkened so pale text stays readable on it. */
+  brightness: number;
+  /** How far its colors are strengthened: less for a cover that is already vivid. */
+  saturation: number;
+  /**
+   * The cover already blurred, small: a picture that is drawn larger with the window and so
+   * stays as soft at every size. Null where the page could not draw it.
+   */
+  soft: string | null;
+}
+
+/** The sides of the small blurred copy, and the blur in its own pixels: a tenth of the side. */
+const SOFT_SIDE = 40;
+const SOFT_BLUR = 4;
+
+const linear = (value: number): number => {
+  const part = value / 255;
+  return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+};
+
 /**
- * Loads and decodes a picture, and says how far its blurred copy has to be darkened for pale
- * text to stay readable on it. The measure is the relative luminance of the picture's lightest
- * parts and not its mean: a dark cover with a sun in it is light where the sun is, and a line
- * of the queue can stand right there.
+ * Brightness and saturation from the RGBA pixels of a small copy. Brightness follows the
+ * relative luminance of the picture's lightest parts and not its mean: a dark cover with a sun
+ * in it is light where the sun is, and a line of the queue can stand right there. Saturation
+ * follows the mean chroma, so a vivid cover is not made louder still.
  */
-export async function prepare(url: string): Promise<{ brightness: number } | null> {
+export function measure(pixels: Uint8ClampedArray): { brightness: number; saturation: number } {
+  // One value for each cell. A cell is wider than the blur, so a light cell stays about as
+  // light on the screen as it is here.
+  const cells: number[] = [];
+  let chroma = 0;
+  for (let at = 0; at < pixels.length; at += 4) {
+    const r = pixels[at] ?? 0;
+    const g = pixels[at + 1] ?? 0;
+    const b = pixels[at + 2] ?? 0;
+    cells.push(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b));
+    chroma += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+  }
+  if (cells.length === 0) return { brightness: BASE_BRIGHTNESS, saturation: 1 };
+  cells.sort((a, b) => b - a);
+  const top = cells.slice(0, Math.max(1, Math.round(cells.length * LIGHTEST)));
+  const light = top.reduce((sum, value) => sum + value, 0) / top.length;
+  // Brightness scales the encoded values, so the factor that reaches the target luminance is
+  // its ratio to the measure, brought back through the display curve.
+  const wanted = light <= 0 ? 1 : (BACKDROP_LUMINANCE / light) ** (1 / 2.2);
+  const meanChroma = chroma / cells.length;
+  return {
+    brightness: Math.min(BASE_BRIGHTNESS, Math.max(0.3, wanted)),
+    saturation: Math.min(1.15, Math.max(0.85, 1.2 - 0.7 * meanChroma)),
+  };
+}
+
+/** Loads and decodes a picture and measures it for the backdrop (see `measure`). */
+export async function prepare(url: string): Promise<Prepared | null> {
   const image = new Image();
   image.decoding = "async";
   image.src = url;
@@ -135,33 +184,34 @@ export async function prepare(url: string): Promise<{ brightness: number } | nul
   canvas.width = side;
   canvas.height = side;
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (context === null) return { brightness: BASE_BRIGHTNESS };
+  const plain: Prepared = { brightness: BASE_BRIGHTNESS, saturation: 1, soft: null };
+  if (context === null) return plain;
   let pixels: Uint8ClampedArray;
   try {
     context.drawImage(image, 0, 0, side, side);
     pixels = context.getImageData(0, 0, side, side).data;
   } catch {
-    return { brightness: BASE_BRIGHTNESS };
+    return plain;
   }
-  const linear = (value: number): number => {
-    const part = value / 255;
-    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-  };
-  // One value for each of 576 cells. A cell is wider than the blur, so a light cell stays
-  // about as light on the screen as it is here.
-  const cells: number[] = [];
-  for (let at = 0; at < pixels.length; at += 4) {
-    cells.push(
-      0.2126 * linear(pixels[at] ?? 0) +
-        0.7152 * linear(pixels[at + 1] ?? 0) +
-        0.0722 * linear(pixels[at + 2] ?? 0),
-    );
+  return { ...measure(pixels), soft: softCopy(image) };
+}
+
+/**
+ * The cover blurred on a small canvas. It is drawn with a margin and the middle kept, so the
+ * blur does not pull the edges toward transparent.
+ */
+function softCopy(image: HTMLImageElement): string | null {
+  const margin = SOFT_BLUR * 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = SOFT_SIDE;
+  canvas.height = SOFT_SIDE;
+  const context = canvas.getContext("2d");
+  if (context === null) return null;
+  try {
+    context.filter = `blur(${SOFT_BLUR}px)`;
+    context.drawImage(image, -margin, -margin, SOFT_SIDE + 2 * margin, SOFT_SIDE + 2 * margin);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
   }
-  cells.sort((a, b) => b - a);
-  const top = cells.slice(0, Math.max(1, Math.round(cells.length * LIGHTEST)));
-  const light = top.reduce((sum, value) => sum + value, 0) / top.length;
-  // Brightness scales the encoded values, so the factor that reaches the target luminance is
-  // its ratio to the measure, brought back through the display curve.
-  const wanted = light <= 0 ? 1 : (BACKDROP_LUMINANCE / light) ** (1 / 2.2);
-  return { brightness: Math.min(BASE_BRIGHTNESS, Math.max(0.3, wanted)) };
 }
