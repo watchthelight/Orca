@@ -63,6 +63,10 @@ const MAIN_COMMANDS: &[&str] = &[
     "usage_state",
     "usage_set",
     "open_page",
+    "account_picture",
+    "avatar_save",
+    "avatar_get",
+    "avatar_clear",
 ];
 
 /// What each window may ask of Tauri itself. Neither window has a title bar from Windows, so

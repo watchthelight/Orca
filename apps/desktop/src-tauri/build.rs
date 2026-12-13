@@ -47,6 +47,10 @@ const COMMANDS: &[&str] = &[
     "usage_state",
     "usage_set",
     "open_page",
+    "account_picture",
+    "avatar_save",
+    "avatar_get",
+    "avatar_clear",
 ];
 
 fn main() {

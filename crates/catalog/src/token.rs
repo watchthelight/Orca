@@ -251,12 +251,13 @@ impl AuthConfig {
         }
     }
 
-    /// TIDAL, with the `search.read` scope and port 43118.
+    /// TIDAL, with the `search.read` and `user.read` scopes and port 43118. `user.read` is for
+    /// the profile picture; a sign-in kept from before it was asked for needs a new one.
     pub fn tidal(client_id: impl Into<String>) -> Self {
         Self {
             provider: ProviderKind::Tidal,
             client_id: client_id.into(),
-            scopes: vec!["search.read".to_owned()],
+            scopes: vec!["search.read".to_owned(), "user.read".to_owned()],
             redirect_port: TIDAL_REDIRECT_PORT,
         }
     }
@@ -705,7 +706,7 @@ mod tests {
         assert_eq!(q("response_type").as_deref(), Some("code"));
         assert_eq!(q("client_id").as_deref(), Some("client-xyz"));
         assert_eq!(q("code_challenge_method").as_deref(), Some("S256"));
-        assert_eq!(q("scope").as_deref(), Some("search.read"));
+        assert_eq!(q("scope").as_deref(), Some("search.read user.read"));
         assert_eq!(q("code_challenge").expect("challenge").len(), 43);
         let redirect = q("redirect_uri").expect("redirect");
         assert!(redirect.starts_with("http://127.0.0.1:"));

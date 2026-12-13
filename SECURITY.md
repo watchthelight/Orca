@@ -14,7 +14,8 @@ Do not open a public issue for anything that could be used against a user.
 | Pod state: track identity (ISRC, text, the services' track ids), playhead, queue | memory of both programs | sent between the two members, encrypted |
 | Invitation code and link | memory of the host, and the clipboard when the listener copies one | shared by the host on a channel the host picks |
 | Which track of one service matches which of the other. For each track that was found: its recording code, its title and artists in a simplified spelling, its length in seconds and the service's track id | one file per service in Orca's folder under `%LOCALAPPDATA%`, at most 20,000 entries each. Nothing in the app clears them yet. | never |
-| Sign-in tokens of a music service | nowhere yet, because no screen offers a sign-in. The store written for them uses the Windows Credential Manager. | they would go to that service's own API only |
+| Sign-in tokens of a music service | the Windows Credential Manager, once the listener signs in in Settings. TIDAL's sign-in asks for the scopes `search.read` and `user.read`; `user.read` is there for the profile picture only. Spotify's asks for none. | to that service's own API only |
+| The picture chosen as the listener's own, and which service it came from (`avatar.webp`, `avatar.json`) | Orca's folder under `%LOCALAPPDATA%`, at most 32 KiB, removed by the `avatar_clear` command (Tested on a scratch folder). | never from this machine by itself. When the listener takes the picture of a service, Orca asks that service for it (below). |
 | Audio | never touched | never |
 | Covers | fetched by each program from its own service's image host, held in memory | never sent to the other member |
 | Diagnostics | in memory, bounded. Copied to the clipboard only when the listener asks: numbers and states, with no name, title, id or address | only if the listener shares it |
@@ -26,7 +27,13 @@ no cookies, caches or tokens that belong to the Spotify or TIDAL clients.
 
 Orca's own process connects to the relays and the lookup service of the iroh project during a
 Pod, to the other member, and to the catalog and image hosts of TIDAL and Spotify. At the home
-screen it connects to nothing. Every host, its purpose and what it learns is listed in the
+screen it connects to nothing. Only when the listener asks to use the picture of a signed-in
+account, it makes one more request to `api.spotify.com` (`/v1/me`) or to `openapi.tidal.com`
+(`/v2/users/me`, then `/v2/artists/{id}`) and fetches the file from `i.scdn.co` or
+`resources.tidal.com`. It reads the picture addresses and, for TIDAL, the artist id and the
+country, and no email, name or id of the person. A picture on any other host, such as the
+Facebook hosts of a Spotify account linked to Facebook, is not fetched. Read, not yet measured.
+Every host, its purpose and what it learns is listed in the
 [threat model](docs/architecture/threat-model.md#every-destination-orca-contacts).
 
 One connection is not Orca's and could not be stopped. The WebView2 runtime that draws the

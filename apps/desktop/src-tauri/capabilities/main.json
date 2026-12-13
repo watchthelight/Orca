@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The main window: hear startup progress and what its Pod shows, report that the interface is ready, read build facts and which music players are open, open a player, create, join, steer and leave a Pod, look tracks up, read covers, take an invitation link that was opened outside Orca, become the compact player and the full window again, clear the track matches Orca keeps, read the license texts that came with Orca, start, cancel and undo the sign-in to a music service, write to Orca's log, read and send the log and crash notes the listener chooses to send, switch the usage counts on and off, open the artist's page and a mail to support, and work its own title bar.",
+  "description": "The main window: hear startup progress and what its Pod shows, report that the interface is ready, read build facts and which music players are open, open a player, create, join, steer and leave a Pod, look tracks up, read covers, take an invitation link that was opened outside Orca, become the compact player and the full window again, clear the track matches Orca keeps, read the license texts that came with Orca, start, cancel and undo the sign-in to a music service, read the profile picture of a signed-in music account, keep, read and remove the picture chosen as its own, write to Orca's log, read and send the log and crash notes the listener chooses to send, switch the usage counts on and off, open the artist's page and a mail to support, and work its own title bar.",
   "windows": [
     "main"
   ],
@@ -49,6 +49,10 @@
     "allow-crash-forget",
     "allow-usage-state",
     "allow-usage-set",
-    "allow-open-page"
+    "allow-open-page",
+    "allow-account-picture",
+    "allow-avatar-save",
+    "allow-avatar-get",
+    "allow-avatar-clear"
   ]
 }
