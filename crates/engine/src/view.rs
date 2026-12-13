@@ -196,6 +196,8 @@ pub struct Mine {
     pub other: Option<OtherRecording>,
     /// The address of the cover in this side's catalog.
     pub artwork: Option<String>,
+    /// The track's id in this side's catalog, for liking it on the listener's own account.
+    pub id: Option<String>,
 }
 
 /// One queue item.

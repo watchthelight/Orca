@@ -272,8 +272,9 @@ impl AuthConfig {
         Self {
             provider: ProviderKind::Spotify,
             client_id: client_id.into(),
-            // The library scopes are asked for once the screens that use them ship: SPOTIFY_SCOPES.
-            scopes: Vec::new(),
+            // Spotify takes any of its scopes without a change on the app's dashboard. The heart on
+            // the track that plays (1.5.0) is the first thing that needs them.
+            scopes: SPOTIFY_SCOPES.iter().map(|scope| (*scope).to_owned()).collect(),
             redirect_port: SPOTIFY_REDIRECT_PORT,
         }
     }
@@ -284,7 +285,8 @@ impl AuthConfig {
         Self {
             provider: ProviderKind::Tidal,
             client_id: client_id.into(),
-            // The library scopes are asked for once the screens that use them ship: TIDAL_SCOPES.
+            // TIDAL refuses a sign-in that asks for a scope its dashboard has not enabled for the
+            // app, so TIDAL_SCOPES waits until the owner has enabled collection.* and playlists.*.
             scopes: vec!["search.read".to_owned(), "user.read".to_owned()],
             redirect_port: TIDAL_REDIRECT_PORT,
         }

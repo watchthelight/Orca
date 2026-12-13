@@ -488,7 +488,8 @@ impl Library {
 
     /// What the interface is shown about an item.
     pub(crate) fn mine(&self, item: ItemId) -> Mine {
-        let looking = Mine { lookup: Lookup::Looking, by_hand: false, other: None, artwork: None };
+        let looking =
+            Mine { lookup: Lookup::Looking, by_hand: false, other: None, artwork: None, id: None };
         let Some(entry) = self.entries.get(&item) else { return looking };
         let Some(found) = &entry.found else { return looking };
         let lookup = match (found.availability.state, entry.playable()) {
@@ -513,6 +514,12 @@ impl Library {
             by_hand: found.by_hand,
             other,
             artwork: found.track.as_ref().and_then(|track| track.artwork.clone()),
+            id: found
+                .track
+                .as_ref()
+                .filter(|_| lookup == Lookup::Ready)
+                .and_then(|track| track.id_in(self.provider))
+                .map(str::to_owned),
         }
     }
 }
