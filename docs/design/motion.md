@@ -1,0 +1,174 @@
+<!-- <wtl> project: orca | file: docs/design/motion.md | author: watchthelight </wtl> -->
+# Motion
+
+Orca moves things to explain a change: where a row went, which screen took over, that somebody
+arrived, that the music changed. Nothing moves to decorate. This page is the reference for every
+animation in the interface, written for 1.3.0, and the place to look before adding one.
+
+## Principles
+
+1. **Motion carries a relationship.** A row slides because it changed places; a cover crosses
+   because the track changed. If a change has no spatial meaning, it fades where it stands or
+   happens at once.
+2. **Nothing waits for an animation.** Every input is taken the moment it comes. A screen that
+   is replaced goes at once; the new one fades in. Apple's guideline: "Don't make people wait for
+   an animation to complete before they can do anything."
+3. **Interruptible and reversible.** A movement that is still running when the next change
+   comes bends toward the new target from where it is drawn now; it never restarts or jumps.
+4. **Things leave faster than they arrive.** Exits are about two thirds of an entrance.
+5. **No overshoot, no bounce.** Springs are critically damped (Apple, WWDC 2018 "Designing
+   Fluid Interfaces": start at 100 percent damping). UI chrome never wobbles.
+6. **Compositor only.** Animations change `transform` and `opacity`. Layout properties are not
+   animated, so movement does not cost layout per frame (web.dev, "Stick to compositor-only
+   properties").
+7. **Less motion when asked.** With Windows' Animation effects off
+   (`prefers-reduced-motion: reduce`) every movement becomes an instant change; slow ambient
+   crossfades become cuts too.
+
+What Orca does not do, on purpose: staggered entrances, hover lifting or growing, decorative
+pulsing or looping, scaling on arrival, springs that overshoot, animations that hold the next
+input. `src/motion-rules.test.ts` reads every stylesheet and fails if one of those appears, if a
+duration is written as a number instead of a token, or if a file that moves has no
+reduced-motion rule.
+
+## Tokens
+
+The values live in `apps/desktop/src/styles/tokens.css` and, for script, in
+`apps/desktop/src/lib/motion.ts`. `src/lib/motion.test.ts` holds the two equal.
+
+| Token | Value | Used for | Source |
+| --- | --- | --- | --- |
+| `--t-press` | 100 ms | hover, press, focus | Fluent `durationFaster` 100; Material `short2` 100 |
+| `--t-state` | 150 ms | switches, a row's actions showing, a selection | Fluent `durationFast` 150; Material `short3` |
+| `--t-enter` | 220 ms | something arriving: a panel, a seat, a dialog | WinUI ControlNormal 250 and Material `short4` 200, between the two |
+| `--t-exit` | 150 ms | something leaving | about two thirds of an entrance (Material, Fluent) |
+| `--t-menu-in` / `--t-menu-out` | 167 / 83 ms | menus and popovers | WinUI ControlFast / ControlFaster |
+| `--t-screen` | 200 ms | a screen taking the place of another | Fluent: top-level navigation is a quick fade |
+| `--t-move` | 240 ms | rows making room for a dragged one | Material `short4` to `medium1` |
+| `--t-art` | 400 ms | covers crossing, on the stage and behind the window | Fluent `durationSlower` 400 |
+| `--ease` | cubic-bezier(0.2, 0, 0, 1) | most movement | Material `standard` |
+| `--ease-enter` | cubic-bezier(0, 0, 0, 1) | arrivals | WinUI "fast out, slow in"; Fluent `curveDecelerateMid` |
+| `--ease-exit` | cubic-bezier(0.3, 0, 1, 1) | departures | Material `standard-accelerate` |
+| `--ease-ambient` | cubic-bezier(0.33, 0, 0.67, 1) | light and color, where no edge moves | Fluent `curveEasyEase` |
+| `SPRING_SMOOTH` | response 0.42 s, damping 1 (settles in 618 ms) | rows moving to new places, a drop settling | Apple's spring model; critically damped |
+| `SPRING_SNAPPY` | response 0.30 s, damping 1 (442 ms) | small settles | the same |
+
+The change of tone between Sunrise and Luminous keeps its own three steps (120 ms out, 420 ms
+across, 220 ms in) in `lib/tone.ts`, for the contrast reason written there.
+
+Springs run on the compositor like any curve: `springEasing` samples the critically damped
+spring into a CSS `linear()` function of 41 points.
+
+## Surfaces
+
+### The queue
+
+- **Reordering by drag.** The row in the hand is lifted by a shadow and a raised surface, not
+  scaled, and stays under the pointer one to one. Its neighbours move aside on `--t-move` to show
+  exactly the order the drop will make (`lib/drag.ts`, tested in `drag.test.ts` for every pair of
+  places). Where the row would land is read from the rows' places in the layout, not where they
+  are drawn, so it does not flicker while they move. On release the row settles from under the
+  pointer into its place on `SPRING_SMOOTH`; the neighbours are already where they belong.
+- **Every other change of order** (Alt with the arrow keys, Move to top, the other person's edit,
+  the host's answer, a refused move going back, the next track coming up) goes through
+  `lib/reflow.ts`: where each row is drawn is noted before the list changes and the row travels
+  from there after it (the FLIP technique with the Web Animations API). Because the place is read
+  as drawn, a change that comes while rows are still moving bends their path instead of
+  restarting it. New rows fade in where they land; a removed row fades out where it was, as a
+  copy that takes no space, so its neighbours close the gap at once.
+- The queue's own order stays the host's: the animation only plays what the list became.
+  Scroll position and focus are untouched, and the keyboard keeps working during a movement.
+
+### Screens
+
+A new screen fades in over the light behind the window in `--t-screen` (`lib/enter.ts`). The
+screen it replaces goes at once, so two screens are never on top of each other and nothing
+waits. Screens do not slide: they have no spatial order between them (Material "fade through";
+Fluent: quick fade for top-level navigation). A change inside a screen, a new view of the Pod
+say, does not count as a screen change.
+
+### Sunrise, Luminous and covers
+
+- The change of tone follows `lib/tone.ts`: the foreground fades out on the old ground, the
+  ground changes while nothing is drawn on it, the foreground fades in on the new ground. Text
+  never sits on a ground it is not legible on.
+- Two cover buffers take turns behind the window. The new cover fades in over the old on
+  `--t-art` with `--ease-ambient`. The picture behind holds full opacity until it is covered and
+  then drops out, also when it was still fading in itself: a third cover that comes quickly
+  crosses over a full picture, never over the dark ground (fixed in 1.3.0: a quick second change
+  used to darken the window for a moment).
+- On the stage, a cover that takes longer than 600 ms to arrive no longer leaves an empty frame
+  at once: the cover before fades out on `--t-exit`, and the new one fades in when it comes.
+- Small covers in rows fade in as they arrive instead of appearing in one frame.
+
+### Dialogs and menus
+
+Dialogs, the player menu and the guest menu fade in where they open (`--t-enter` for a dialog,
+`--t-menu-in` for a menu). A menu fades out faster than it came; a dialog that its own answer
+closes goes at once, so the answer is never held up. The dim behind a dialog follows the
+dialog. They do not grow or slide: where they appear is the relationship. Done in CSS with
+`@starting-style` and `allow-discrete` transitions, so the browser's own `<dialog>` and
+`popover` keep their focus handling.
+
+### Panels, people, controls
+
+- The panel beside the cover (queue, Add tracks, Sync) fades in where it stands when it changes,
+  and replaces the one before at once.
+- Somebody arriving in the Pod, or the empty seat coming back after they left, fades in in
+  place. Going away and coming back dims and restores the avatar on `--t-move`.
+- The playhead moves with every frame the screen draws while the Pod plays, instead of stepping
+  every 250 ms. A window nobody sees is given no frames and computes nothing.
+- Hover and press answer on `--t-press` everywhere: buttons, rows in the queue and in search
+  results, menu items. A row's actions fade in on `--t-state`.
+- The title bar fades in with the screen when the compact player becomes the full window again,
+  instead of appearing ahead of it.
+
+## Measurements
+
+Every number here comes from the scripts named with it, run on 2026-12-13.
+
+**Pacing in the laboratory in a browser** (`scripts/motion/record-queue.js` and
+`record-scenes.js`, headless Chromium through the Playwright tool, 60 Hz):
+
+| Scene | Before 1.3.0 | 1.3.0 |
+| --- | --- | --- |
+| Queue drag, then a keyboard move during the settle | median 16.7 ms, 1 frame over 25 ms | median 16.7 ms, the same single early frame |
+| Three keyboard moves 70 ms apart | not recorded | median 16.7 ms, worst 16.8 ms |
+| Two track changes 150 ms apart | not recorded | median 16.7 ms, worst 16.8 ms |
+| Start screen to Settings and back | not recorded | median 16.7 ms, worst 16.8 ms |
+
+**Pacing in the real program** (`scripts/motion/pace.mjs`: the laboratory build of Orca, driven
+through its debugging port with synthetic input):
+
+| Display | Scene | Frames | Median | Worst | Frames over 1.5 refreshes |
+| --- | --- | --- | --- | --- | --- |
+| side display, 60 Hz, 100 % | queue drag (6 runs) | 174 to 176 | 16.7 ms | 16.9 ms | 0 |
+| side display, 60 Hz, 100 % | two track changes | 75 | 16.7 ms | 16.8 ms | 0 |
+| side display, 60 Hz, 100 % | screen change | 85 | 16.7 ms | 33.3 ms | 1, as Settings mounts |
+| laptop panel, 165 Hz, 150 % | queue drag | 174 | 16.7 ms | 66.8 ms | 1, at the first press of a cold start |
+| laptop panel, 165 Hz, 150 % | two track changes | 73 | 16.7 ms | 33.4 ms | 1 |
+| laptop panel, 165 Hz, 150 % | screen change | 84 | 16.7 ms | 33.4 ms | 1 |
+
+What the numbers say:
+
+- Movement itself keeps every frame. The single long frames come where something new is built:
+  the first input of a freshly started program, and a screen mounting. Three further warm runs of
+  the drag had no long frame at all, with and without the lifted row's background blur.
+- **WebView2 draws at 60 Hz on the 165 Hz panel.** The page's animation frames come every
+  16.7 ms there too. The primary display of that computer runs at 60 Hz, and the WebView's
+  compositor follows it; Orca has no setting that changes this. Motion is timed in milliseconds,
+  not frames, so it runs at the same speed either way.
+
+**Recordings.** `record-queue.js` and `record-scenes.js` write every frame the browser painted
+to `target/motion/<scene>-<before|after>/` through `scripts/motion/frame-sink.mjs`. The queue
+drag before and after is in `docs/design/motion/queue-before.mp4` and `queue-after.mp4`.
+
+## Taking the measurements again
+
+1. `pnpm -C apps/desktop exec vite --port 1420` for the laboratory, and
+   `node scripts/motion/frame-sink.mjs target/motion 8791`.
+2. Run `scripts/motion/record-queue.js` and `record-scenes.js` through the Playwright tool's
+   `browser_run_code_unsafe` with the file; set their `RUN` or `LABEL`.
+3. Build the laboratory program and run `node scripts/motion/pace.mjs <label> <x,y> [port]`
+   with a place on each display to be measured (see CLAUDE.md for `ORCA_DEV_AT` units). Each run
+   shows a window for about fifteen seconds; the person's own pointer does not move.

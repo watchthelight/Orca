@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HEADER = re.compile(r"<wtl> project: orca \| file: (?P<file>[^|]+?) \| author: watchthelight </wtl>")
 EXEMPT_NAMES = {"LICENSE", "Cargo.lock", "pnpm-lock.yaml", "package-lock.json"}
 EXEMPT_SUFFIXES = {".json", ".jsonl", ".lock", ".svg", ".png", ".ico", ".icns", ".ttf", ".otf", ".woff",
-                   ".woff2", ".gif", ".jpg", ".jpeg", ".webp", ".pdf", ".zip", ".bin"}
+                   ".woff2", ".gif", ".jpg", ".jpeg", ".webp", ".pdf", ".zip", ".bin", ".mp4"}
 EXEMPT_DIRS = {"fixtures", "node_modules", "target", "dist", ".git", "vendor"}
 EXEMPT_PREFIXES = ("assets/fonts/",)
 

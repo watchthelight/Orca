@@ -464,7 +464,10 @@
       bind:this={list}
     >
       {#if current !== null}
-        {@render row(current, -1)}
+        <!-- Its own row for each track, so the row of the track before can leave as itself. -->
+        {#key current.id}
+          {@render row(current, -1)}
+        {/key}
       {/if}
       {#each upcoming as item, index (item.id)}
         {@render row(item, index)}

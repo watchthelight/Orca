@@ -93,7 +93,9 @@ export class Reflow {
     if (!reduced) {
       const origin = root.getBoundingClientRect();
       for (const [id, before] of this.seen) {
-        if (present.has(id)) continue;
+        // A row whose element now stands for another row was reused, not removed: its copy
+        // would show the wrong row.
+        if (present.has(id) || before.element.isConnected) continue;
         this.leave(root, origin, before);
       }
     }

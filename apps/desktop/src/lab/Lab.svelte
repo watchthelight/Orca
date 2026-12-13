@@ -22,6 +22,7 @@
   import Faces from "../pod/Faces.svelte";
   import Home from "../screens/Home.svelte";
   import Intro from "../screens/Intro.svelte";
+  import { screenIn } from "../lib/enter";
   import madeBy from "../assets/made-by.webp?inline";
   import CrashReport from "../ui/CrashReport.svelte";
   import SendLogs from "../ui/SendLogs.svelte";
@@ -119,6 +120,8 @@
   {actions}
   {backdrop}
 >
+  {#key pod === null ? screen : "pod"}
+  <div class="lab-screen" in:screenIn>
   {#if pod !== null}
     <Pod
       view={pod.view}
@@ -199,6 +202,8 @@
       onjoin={() => (screen = "join")}
     />
   {/if}
+  </div>
+  {/key}
 
   {#if quitAsked}
     {@const role = pod?.view.role ?? "host"}
@@ -235,3 +240,10 @@
     <SendLogs onclose={nothing} />
   {/if}
 </Frame>
+
+<style>
+  .lab-screen {
+    position: relative;
+    height: 100%;
+  }
+</style>
