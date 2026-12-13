@@ -24,7 +24,7 @@ use tokio::{
 
 use crate::{
     command::{Command, Refusal},
-    core::{Core, Facts, Inbox, Numbers, current},
+    core::{Core, Facts, Inbox, Numbers, current, picture, pictures},
     event::{Local, Reply, Request},
     library::Step,
     net::{Caller, Entrance},
@@ -254,6 +254,7 @@ impl Host {
             away_until_ms: None,
             permissions: session.permissions(),
             confirm_everyone: session.confirm_everyone(),
+            pictures: pictures(session.picture(), session.guest_picture()),
             queue: Some(session.queue()),
             timeline: session.timeline(),
             position_ms: session.position(now),
@@ -643,6 +644,14 @@ impl Host {
                 self.carry(now, effects);
                 Ok(())
             }
+            Command::SetPicture { image } => match picture(image) {
+                Ok(image) => {
+                    let effects = self.side.set_picture(now, image);
+                    self.carry(now, effects);
+                    Ok(())
+                }
+                Err(refusal) => Err(refusal),
+            },
             Command::Answer { admit } => self.answer(now, admit),
             Command::Permissions { permissions } => {
                 let effects = self.side.set_permissions(now, permissions);

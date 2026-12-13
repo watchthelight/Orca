@@ -6,7 +6,8 @@ use std::{sync::Arc, time::Duration};
 use orca_catalog::Resolver;
 use orca_players::Player;
 use orca_protocol::{
-    Avatar, Invalid, Permissions, PodId, Profile, ProviderKind, Validate, invite::Invitation,
+    Avatar, Invalid, Permissions, PictureBytes, PodId, Profile, ProviderKind, Validate,
+    invite::Invitation,
 };
 use orca_session::{GuestConfig, GuestSide, HostConfig, HostSide};
 use orca_sync::{ClockConfig, Tuning};
@@ -74,6 +75,9 @@ pub struct HostSetup {
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,
+    /// The host's picture: an encoded WebP file of at most 32 KiB. One that breaks the rules
+    /// of the protocol is treated as no picture and not sent.
+    pub picture: Option<Vec<u8>>,
 }
 
 /// What the guest's side is started with.
@@ -102,6 +106,9 @@ pub struct GuestSetup {
     /// The time this player takes to act on a seek while it plays, in milliseconds, until a
     /// seek has been judged in this Pod.
     pub seek_lead_guess_ms: Option<i32>,
+    /// The guest's picture: an encoded WebP file of at most 32 KiB. One that breaks the rules
+    /// of the protocol is treated as no picture and not sent.
+    pub picture: Option<Vec<u8>>,
 }
 
 /// One side of a Pod, running in its own task. Every clone is the same Pod. When the last one
@@ -139,6 +146,7 @@ impl Pod {
         let mut config = HostConfig::new(PodId::random(), created, profile, setup.seed);
         config.confirm_everyone = setup.confirm_everyone;
         config.permissions = setup.permissions;
+        config.picture = setup.picture.and_then(|bytes| PictureBytes::new(bytes).ok());
         let now = core.now();
         let mut side = HostSide::new(config, tuning, now);
         if let Some(guess) = setup.start_delay_guess_ms {
@@ -169,6 +177,7 @@ impl Pod {
             profile,
             clock: ClockConfig::default(),
             started_unix_ms: core.clock.started_unix_ms(),
+            picture: setup.picture.and_then(|bytes| PictureBytes::new(bytes).ok()),
         };
         let mut side = GuestSide::new(config, tuning);
         if let Some(guess) = setup.start_delay_guess_ms {

@@ -6,8 +6,8 @@ use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use orca_players::{Observation, Player};
 use orca_protocol::{
-    Capability, FollowMode, ItemId, LoadFailure, Participant, PeerStatus, PerPeer, Permissions,
-    PlayerState, PodId, Profile, Readiness, Timeline,
+    Capability, FollowMode, ItemId, LoadFailure, Participant, ParticipantId, PeerStatus, PerPeer,
+    Permissions, PictureBytes, PlayerState, PodId, Profile, Readiness, Timeline,
 };
 use orca_queue::Queue;
 use orca_session::{Answer, Command as PlayerCommand, FollowStatus, Order};
@@ -26,8 +26,8 @@ use crate::{
     library::Library,
     view::{
         AskingView, ClockView, FollowView, Happening, HistoryEntry, InvitationView, ItemView, Over,
-        PathView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView, Role, Showing,
-        Stage, Telemetry,
+        PathView, PictureView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView,
+        Role, Showing, Stage, Telemetry,
     },
     wire::Farewell,
 };
@@ -57,6 +57,7 @@ pub(crate) struct Facts<'a> {
     pub(crate) away_until_ms: Option<u64>,
     pub(crate) permissions: Permissions,
     pub(crate) confirm_everyone: bool,
+    pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     pub(crate) timeline: Timeline,
     pub(crate) position_ms: u32,
@@ -354,6 +355,7 @@ impl Core {
             away_until_ms: facts.away_until_ms,
             permissions: facts.permissions,
             confirm_everyone: facts.confirm_everyone,
+            pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue)).unwrap_or_default(),
             playback: PlaybackView {
                 timeline: facts.timeline,
@@ -418,4 +420,28 @@ pub(crate) async fn until(wake: Option<Instant>) {
 /// The id of the item at the mark, for requests that are about it.
 pub(crate) fn current(queue: Option<&Queue>) -> Result<ItemId, Refusal> {
     queue.and_then(Queue::current).map(|item| item.id).ok_or(Refusal::NothingCurrent)
+}
+
+/// The bytes of a picture as the interface gave them, checked against the protocol rules.
+pub(crate) fn picture(image: Option<Vec<u8>>) -> Result<Option<PictureBytes>, Refusal> {
+    image
+        .map(PictureBytes::new)
+        .transpose()
+        .map_err(|invalid| Refusal::Invalid { what: invalid.to_string() })
+}
+
+/// The list the interface shows: the host picture, then the guest picture, for those that have one.
+pub(crate) fn pictures(
+    host: Option<&PictureBytes>,
+    guest: Option<&PictureBytes>,
+) -> Vec<PictureView> {
+    [(ParticipantId::Host, host), (ParticipantId::Guest, guest)]
+        .into_iter()
+        .filter_map(|(of, image)| {
+            image.map(|image| PictureView {
+                of,
+                webp_base64: data_encoding::BASE64.encode(image.as_slice()),
+            })
+        })
+        .collect()
 }

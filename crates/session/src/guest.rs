@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 use orca_protocol::{
     Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
     Intent, MINOR, OpId, Outcome, Participant, ParticipantId, PeerStatus, PerPeer, Permissions,
-    PodId, Presence, Profile, Proof, Readiness, Ready, RefuseReason, RejectReason, RepeatMode,
-    Snapshot, Timeline, Validate,
+    Picture, PictureBytes, PodId, Presence, Profile, Proof, Readiness, Ready, RefuseReason,
+    RejectReason, RepeatMode, Snapshot, Timeline, Validate,
     clock::{ClockPacket, PING_LEN},
     close,
 };
@@ -42,6 +42,8 @@ pub struct GuestConfig {
     /// The guest's wall clock at guest time zero, in milliseconds since 1970. It is used only to
     /// say the clock offset in familiar terms. Nothing is scheduled by it.
     pub started_unix_ms: u64,
+    /// The guest's own profile picture, sent once it is in the Pod.
+    pub picture: Option<PictureBytes>,
 }
 
 /// How the Pod ended for this guest.
@@ -166,6 +168,8 @@ pub struct GuestSession {
     started_unix_ms: u64,
     next_ping: u64,
     host_status: Option<PeerStatus>,
+    picture: Option<PictureBytes>,
+    host_picture: Option<PictureBytes>,
     resyncs: u64,
     unknown: u64,
 }
@@ -188,6 +192,8 @@ impl GuestSession {
             started_unix_ms: config.started_unix_ms,
             next_ping: 0,
             host_status: None,
+            picture: config.picture,
+            host_picture: None,
             resyncs: 0,
             unknown: 0,
         }
@@ -215,6 +221,37 @@ impl GuestSession {
             Phase::Over(finish) => Some(finish),
             _ => None,
         }
+    }
+
+    /// The guest's own picture.
+    pub const fn picture(&self) -> Option<&PictureBytes> {
+        self.picture.as_ref()
+    }
+
+    /// The host's picture, once the host sent one.
+    pub const fn host_picture(&self) -> Option<&PictureBytes> {
+        self.host_picture.as_ref()
+    }
+
+    /// Change the guest's own picture. A host that speaks minor version 1 is told.
+    pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<GuestOutput> {
+        self.picture = picture;
+        if self.phase == Phase::Joined && self.speaks_pictures() {
+            vec![self.picture_message()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn speaks_pictures(&self) -> bool {
+        self.seat.as_ref().is_some_and(|seat| seat.minor >= 1)
+    }
+
+    fn picture_message(&self) -> GuestOutput {
+        GuestOutput::Send(GuestMessage::Picture(Picture {
+            of: ParticipantId::Guest,
+            image: self.picture.clone(),
+        }))
     }
 
     /// What `welcome` said, once it came.
@@ -472,6 +509,14 @@ impl GuestSession {
                 self.host_status = Some(status);
                 Vec::new()
             }
+            // The host may only speak for its own seat.
+            (Phase::Joined, HostMessage::Picture(picture)) => {
+                if picture.of != ParticipantId::Host {
+                    return self.violation();
+                }
+                self.host_picture = picture.image;
+                Vec::new()
+            }
             // Anything else is out of order: an answer to `hello` that was not asked for, or
             // Pod state ahead of `welcome`.
             _ => self.violation(),
@@ -497,11 +542,15 @@ impl GuestSession {
         });
         self.resyncing = false;
         self.away_until = None;
+        let mut out = Vec::new();
         if self.phase != Phase::Joined {
             self.phase = Phase::Joined;
             self.next_ping = now;
+            // In the Pod now, and again after every return: say what this side looks like.
+            if self.picture.is_some() && self.speaks_pictures() {
+                out.push(self.picture_message());
+            }
         }
-        let mut out = Vec::new();
         if std::mem::take(&mut self.returning) {
             // The host forgot nothing it answered, so an intent it already has changes nothing
             // the second time.

@@ -314,6 +314,41 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_message_round_trips_and_is_checked() {
+        let mut bytes = b"RIFF\x04\x00\x00\x00WEBPVP8 ".to_vec();
+        bytes.extend_from_slice(&[1, 2, 3, 4]);
+        let message = GuestMessage::Picture(crate::message::Picture {
+            of: ParticipantId::Guest,
+            image: Some(crate::message::PictureBytes::new(bytes).expect("valid")),
+        });
+        let frame = encode(&message, MAX_FRAME_GUEST).expect("encode");
+        let json = std::str::from_utf8(&frame[HEADER_LEN..]).expect("utf8");
+        assert!(
+            json.starts_with(r#"{"t":"picture","of":1,"image":"UklGRgQAAABXRUJQVlA4IAECAwQ=""#)
+        );
+        assert_eq!(decode::<GuestMessage>(&frame[HEADER_LEN..]).expect("decode"), message);
+        let none =
+            HostMessage::Picture(crate::message::Picture { of: ParticipantId::Host, image: None });
+        let frame = encode(&none, MAX_FRAME_HOST).expect("encode");
+        assert_eq!(&frame[HEADER_LEN..], br#"{"t":"picture","of":0,"image":null}"#);
+        assert_eq!(decode::<HostMessage>(&frame[HEADER_LEN..]).expect("decode"), none);
+
+        // Wrong magic, too big, not base64.
+        let b64 = |bytes: &[u8]| data_encoding::BASE64.encode(bytes);
+        let json = |image: String| format!(r#"{{"t":"picture","of":1,"image":"{image}"}}"#);
+        assert!(decode::<GuestMessage>(json(b64(b"RIFF....WAVEfmt ")).as_bytes()).is_err());
+        assert!(decode::<GuestMessage>(json(b64(b"GIF89a......")).as_bytes()).is_err());
+        assert!(decode::<GuestMessage>(json(b64(b"RIFF")).as_bytes()).is_err());
+        let mut big = b"RIFF\x00\x00\x00\x00WEBP".to_vec();
+        big.resize(crate::validate::MAX_PICTURE_BYTES + 1, 0);
+        assert!(decode::<GuestMessage>(json(b64(&big)).as_bytes()).is_err());
+        big.truncate(crate::validate::MAX_PICTURE_BYTES);
+        assert!(decode::<GuestMessage>(json(b64(&big)).as_bytes()).is_ok());
+        assert!(decode::<GuestMessage>(json("not base64!".to_owned()).as_bytes()).is_err());
+        assert!(crate::message::PictureBytes::new(big).is_ok());
+    }
+
+    #[test]
     fn sending_checks_the_rules_too() {
         let intent = GuestMessage::Intent(Intent {
             op: OpId::from_u128(1),
@@ -421,12 +456,32 @@ mod tests {
         }));
         let snapshot = encode(&snapshot, MAX_FRAME_HOST).expect("the largest snapshot fits");
 
+        let webp = || {
+            let mut bytes = b"RIFF\x00\x00\x00\x00WEBP".to_vec();
+            bytes.resize(crate::validate::MAX_PICTURE_BYTES, 0xff);
+            crate::message::PictureBytes::new(bytes).expect("a picture at the limit")
+        };
+        let picture = crate::message::Picture { of: ParticipantId::Guest, image: Some(webp()) };
+        let picture = encode(&GuestMessage::Picture(picture), MAX_FRAME_GUEST)
+            .expect("the largest picture fits from a guest");
+        assert!(picture.len() < MAX_FRAME_GUEST / 2, "picture is {} bytes", picture.len());
+        let host_picture = crate::message::Picture { of: ParticipantId::Host, image: Some(webp()) };
+        encode(&HostMessage::Picture(host_picture), MAX_FRAME_HOST).expect("fits from the host");
+        // A picture must not fit in a frame from a peer that is not admitted.
+        let hello_sized = crate::message::Picture { of: ParticipantId::Guest, image: Some(webp()) };
+        assert!(
+            encode(&GuestMessage::Picture(hello_sized), MAX_FRAME_UNADMITTED).is_err(),
+            "a picture is an admitted-only message"
+        );
+
         // Shown with `--nocapture`. docs/architecture/protocol.md quotes these numbers.
         println!(
-            "largest hello {} bytes, largest add {} bytes, largest snapshot {} bytes",
+            "largest hello {} bytes, largest add {} bytes, largest snapshot {} bytes, \
+             largest picture {} bytes",
             hello.len(),
             add.len(),
-            snapshot.len()
+            snapshot.len(),
+            picture.len()
         );
         // Leave room, so that a field added in a later minor version does not break the limit.
         assert!(add.len() < MAX_FRAME_GUEST * 9 / 10, "add is {} bytes", add.len());

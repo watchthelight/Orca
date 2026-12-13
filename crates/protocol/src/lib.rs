@@ -21,10 +21,10 @@ pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId};
 pub use message::{
     Ack, Action, Admit, Avatar, Capability, EndReason, Ended, Event, EventEnvelope, FollowMode,
     GuestMessage, Hello, HostMessage, Intent, LoadFailure, LockState, NewItem, Outcome,
-    Participant, ParticipantChange, PeerStatus, Pending, Permissions, Place, PlayState,
-    PlayerState, Presence, Profile, Proof, QueueSnapshot, Readiness, Ready, ReadyOutcome,
-    RefuseReason, Refused, RejectReason, RepeatMode, Snapshot, Timeline, TimelineCause,
-    TransitionReason, Welcome,
+    Participant, ParticipantChange, PeerStatus, Pending, Permissions, Picture, PictureBytes, Place,
+    PlayState, PlayerState, Presence, Profile, Proof, QueueSnapshot, Readiness, Ready,
+    ReadyOutcome, RefuseReason, Refused, RejectReason, RepeatMode, Snapshot, Timeline,
+    TimelineCause, TransitionReason, Welcome,
 };
 pub use track::{Availability, AvailabilityState, ProviderKind, ProviderRef, QueueItem, Track};
 pub use validate::{Invalid, Validate};
@@ -36,7 +36,7 @@ pub const ALPN_DOORBELL: &[u8] = b"orca/doorbell/1";
 /// The major protocol version: the number at the end of the two ALPNs.
 pub const MAJOR: u8 = 1;
 /// Highest minor version this build speaks within major version 1.
-pub const MINOR: u16 = 0;
+pub const MINOR: u16 = 1;
 
 /// Close codes for the QUIC connection.
 pub mod close {

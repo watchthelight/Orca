@@ -126,6 +126,7 @@ async fn run(out: Out) {
         start_delay_guess_ms: delay(&host_player),
         first_start_delay_guess_ms: None,
         seek_lead_guess_ms: None,
+        picture: None,
         seed: 7,
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
@@ -153,6 +154,7 @@ async fn run(out: Out) {
             start_delay_guess_ms: delay(&guest_player),
             first_start_delay_guess_ms: None,
             seek_lead_guess_ms: None,
+            picture: None,
         },
         Invitation::Code(Code::parse(&code).expect("the code reads")),
     )
@@ -255,6 +257,7 @@ async fn run(out: Out) {
             start_delay_guess_ms: delay(&guest_player),
             first_start_delay_guess_ms: None,
             seek_lead_guess_ms: None,
+            picture: None,
         },
         Invitation::Code(Code::parse("222222").expect("six symbols read as a code")),
     )

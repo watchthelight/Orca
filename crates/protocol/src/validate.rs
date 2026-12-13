@@ -35,6 +35,8 @@ pub const MAX_DURATION_MS: u32 = 86_400_000;
 pub const MAX_ADD_ITEMS: usize = 50;
 /// Items in a Pod queue: history, current and upcoming together.
 pub const MAX_QUEUE_ITEMS: usize = 500;
+/// A profile picture: decoded bytes of WebP.
+pub const MAX_PICTURE_BYTES: usize = 32 * 1024;
 /// Capabilities named in one profile.
 pub const MAX_CAPS: usize = 32;
 

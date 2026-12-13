@@ -27,7 +27,7 @@ use tokio::{
 
 use crate::{
     command::{Command, Refusal},
-    core::{Core, Facts, Inbox, Numbers, current, until},
+    core::{Core, Facts, Inbox, Numbers, current, picture, pictures, until},
     event::{Local, Reply, Request},
     library::Step,
     net::Dialer,
@@ -365,6 +365,7 @@ impl Guest {
             away_until_ms: session.away_until().map(|until| until / 1000),
             permissions: session.permissions().unwrap_or_default(),
             confirm_everyone: false,
+            pictures: pictures(session.host_picture(), session.picture()),
             queue: queue.as_ref(),
             timeline,
             position_ms: self.position(now),
@@ -564,6 +565,7 @@ impl Guest {
                 Vec::new()
             }
             Command::Follow { on } => self.side.set_following(now, on),
+            Command::SetPicture { image } => self.side.set_picture(now, picture(image)?),
             Command::Leave => self.side.leave(now),
             Command::Answer { .. }
             | Command::Permissions { .. }

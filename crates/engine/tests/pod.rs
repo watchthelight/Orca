@@ -62,6 +62,7 @@ fn host_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> HostSe
         start_delay_guess_ms: guess(player),
         first_start_delay_guess_ms: None,
         seek_lead_guess_ms: None,
+        picture: None,
         seed: 7,
         code_lifetime: CODE_LIFETIME,
         confirm_everyone: false,
@@ -81,6 +82,7 @@ fn guest_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> Guest
         start_delay_guess_ms: guess(player),
         first_start_delay_guess_ms: None,
         seek_lead_guess_ms: None,
+        picture: None,
     }
 }
 
@@ -338,4 +340,119 @@ async fn a_side_without_a_catalog_names_its_track_by_hand() {
     sleep(Duration::from_secs(10)).await;
     assert!(host_player.is_sounding() && guest_player.is_sounding());
     assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+}
+
+/// A tiny file that passes the picture rules: a WebP RIFF header and some payload.
+fn webp(fill: u8) -> Vec<u8> {
+    let mut bytes = b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec();
+    bytes.extend_from_slice(&[fill; 8]);
+    bytes
+}
+
+fn base64(bytes: &[u8]) -> String {
+    data_encoding::BASE64.encode(bytes)
+}
+
+fn pictures(view: &PodView) -> Vec<(ParticipantId, String)> {
+    view.state.pictures.iter().map(|p| (p.of, p.webp_base64.clone())).collect()
+}
+
+/// A Pod with the given pictures: the host's setup, the guest's, and both engines.
+async fn open_with_pictures(
+    net: &MemoryNet,
+    host_picture: Option<Vec<u8>>,
+    guest_picture: Option<Vec<u8>>,
+) -> (Pod, Pod) {
+    let (host_player, guest_player) =
+        (SimPlayer::new(SimConfig::default()), SimPlayer::new(SimConfig::default()));
+    let mut setup = host_setup(net, &host_player, Resolver::new(catalog()));
+    setup.picture = host_picture;
+    let host = Pod::host(setup).expect("host");
+    let mut host_view = host.view();
+    let invited = see(&mut host_view, "a link", |view| {
+        view.state.invitation.as_ref().is_some_and(|invitation| invitation.link.is_some())
+    })
+    .await;
+    let link = invited.state.invitation.and_then(|invitation| invitation.link).expect("a link");
+    let invitation = Invitation::parse(&link).expect("the link reads as an invitation");
+    let mut setup = guest_setup(net, &guest_player, Resolver::new(catalog()));
+    setup.picture = guest_picture;
+    let guest = Pod::join(setup, invitation).expect("guest");
+    see(&mut guest.view(), "the guest in the Pod", |view| view.state.stage == Stage::Open).await;
+    see(&mut host_view, "the guest at the host", |view| view.state.guest.is_some()).await;
+    (host, guest)
+}
+
+#[tokio::test(start_paused = true)]
+async fn both_sides_see_both_pictures() {
+    let net = net();
+    let (host_image, guest_image) = (webp(1), webp(2));
+    let (host, guest) =
+        open_with_pictures(&net, Some(host_image.clone()), Some(guest_image.clone())).await;
+    let want = vec![
+        (ParticipantId::Host, base64(&host_image)),
+        (ParticipantId::Guest, base64(&guest_image)),
+    ];
+    let seen =
+        see(&mut host.view(), "both pictures at the host", |v| v.state.pictures.len() == 2).await;
+    assert_eq!(pictures(&seen), want);
+    let seen =
+        see(&mut guest.view(), "both pictures at the guest", |v| v.state.pictures.len() == 2).await;
+    assert_eq!(pictures(&seen), want);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guest_without_a_picture_shows_only_the_hosts() {
+    let net = net();
+    let host_image = webp(1);
+    let (host, guest) = open_with_pictures(&net, Some(host_image.clone()), None).await;
+    let want = vec![(ParticipantId::Host, base64(&host_image))];
+    let seen =
+        see(&mut guest.view(), "the host picture at the guest", |v| !v.state.pictures.is_empty())
+            .await;
+    assert_eq!(pictures(&seen), want);
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(pictures(&host.view().borrow()), want);
+    assert_eq!(pictures(&guest.view().borrow()), want);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_can_be_changed_and_removed_in_the_pod() {
+    let net = net();
+    let (host, guest) = open_with_pictures(&net, None, None).await;
+    assert!(host.view().borrow().state.pictures.is_empty());
+
+    guest.command(Command::SetPicture { image: Some(webp(5)) }).await.expect("set");
+    let seen =
+        see(&mut host.view(), "the guest picture at the host", |v| !v.state.pictures.is_empty())
+            .await;
+    assert_eq!(pictures(&seen), vec![(ParticipantId::Guest, base64(&webp(5)))]);
+    // The setter's own view shows it too.
+    see(&mut guest.view(), "the own picture", |v| v.state.pictures.len() == 1).await;
+
+    host.command(Command::SetPicture { image: Some(webp(6)) }).await.expect("set");
+    let seen =
+        see(&mut guest.view(), "the host picture at the guest", |v| v.state.pictures.len() == 2)
+            .await;
+    assert_eq!(seen.state.pictures[0].of, ParticipantId::Host);
+
+    guest.command(Command::SetPicture { image: None }).await.expect("remove");
+    see(&mut host.view(), "the guest picture gone", |v| v.state.pictures.len() == 1).await;
+
+    // What breaks the rules is refused and changes nothing.
+    let refused = guest.command(Command::SetPicture { image: Some(b"GIF89a...........".to_vec()) });
+    assert!(matches!(refused.await, Err(Refusal::Invalid { .. })));
+    let too_big = host.command(Command::SetPicture { image: Some(vec![0; 40_000]) }).await;
+    assert!(matches!(too_big, Err(Refusal::Invalid { .. })));
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(host.view().borrow().state.pictures.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_that_breaks_the_rules_in_a_setup_is_not_sent() {
+    let net = net();
+    let (host, guest) = open_with_pictures(&net, Some(b"not a webp file".to_vec()), None).await;
+    sleep(Duration::from_secs(2)).await;
+    assert!(host.view().borrow().state.pictures.is_empty());
+    assert!(guest.view().borrow().state.pictures.is_empty());
 }
