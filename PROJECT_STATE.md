@@ -54,16 +54,16 @@ went on. The cause was not established (#25).
 
 ## Waiting on the owner
 
-None of these stops work on the code. Items 1 to 4 have to be settled before G4 can finish.
+None of these stops work on the code. Items 1 and 4 have to be settled before G4 can finish.
 
 | # | What | Issue |
 | --- | --- | --- |
 | 1 | Decide on the terms risk of connecting Spotify and TIDAL. Both providers' developer terms have clauses against combining services. | #1 |
-| 2 | The Spotify developer app exists since 2026-12-12 and Spotify knows its client id. The owner read the dashboard on 2026-12-12: the redirect address `http://127.0.0.1:43117/callback` is saved, and the user list holds 1 of 5 accounts, his own. Every other listener has to be added there by the e-mail address of their Spotify account before their sign-in can search. Left: sign in once in Settings. | #2 |
-| 3 | The TIDAL app has the redirect address `http://127.0.0.1:43118/callback` since 2026-12-12, by the owner's word. Sign in once in Settings to show it works. | #3 |
+| 2 | Done: the Spotify developer app exists and the owner signed in on 2026-12-12. Its user list holds 1 of 5 accounts, his own. Another listener searches through their own player (decision 0009) and needs no place on that list. | #2, closed |
+| 3 | Done: the TIDAL app has its redirect address and the owner signed in on 2026-12-12. | #3, closed |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
 | 5 | The owner named the host for HTTPS invitation links on 2026-12-12: `orca.watchthelight.org` (decision 0010). Still his to say: add the DNS record (a CNAME `orca` to `watchthelight.github.io`), and run the workflow that puts the page there. Until then a copied link does not answer in a browser. | #6 |
-| 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12. A first identity check failed on the address, and he made a second request the same day after correcting it. By the owner's notes of the same evening the second check passed and a Public Trust certificate profile is active; nothing in this repository has read that back. Since the same evening `release.yml` has a signing path (docs/RELEASING.md): it signs when the repository variables `ORCA_SIGNING_CLIENT_ID` and `ORCA_SIGNING_TENANT_ID` are set, with an identity made in Azure for the `signing` environment of this repository. The owner set the two variables and started a trial the same evening. Run 49043237439 signed the installer, the uninstaller and both programs, and `verify` found the four signatures valid on a second machine (docs/LEDGER.md). Not tried: Smart App Control on another PC, and a signed build from a tag. The draft release of v0.1.0 holds unsigned files. No signing tool is set up on the development machine. | #7 |
+| 6 | Done: the release workflow signs with Azure Artifact Signing, and `v1.0.0` went out signed. | #7, closed |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
@@ -255,7 +255,9 @@ docs/architecture/synchronization.md.
 
 ## Known limitations
 
-- TIDAL has no link that loads an exact track. The workaround breaks under shuffle (#8).
+- TIDAL has no link that loads an exact track. Orca loads it through TIDAL's own page when it
+  started the player (decision 0007). Without that port the album walk is what is left, and it
+  breaks under shuffle (#8, closed).
 - The media controls give no track id, so a track started by hand has to be identified by search (#9).
 - Opening a track link takes window focus and replaces the player's own queue (#10).
 - TIDAL ignores a seek to exactly 0 ms and loses a seek sent right after a track change.
@@ -315,7 +317,7 @@ docs/architecture/synchronization.md.
   itself.
 - chrono is no longer maintained and stays in the tree through iroh. The audit sets that one
   advisory aside by its id (`deny.toml`).
-- No released build is signed (#7). One trial build is, and the draft of v0.1.0 is not.
+- `v1.0.0` is signed (#7, closed). The unpublished draft of `v0.1.0` is not.
 - "Check for updates" in the settings (decision 0008) replaces the program with the newest
   published release at the listener's press. Checked without the network by the tests of
   `crates/update`. Not tested: a real update from one published version to the next, which
