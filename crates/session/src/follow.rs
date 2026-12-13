@@ -66,6 +66,8 @@ const MOST_WAIT_US: i128 = 4_000_000;
 const MOST_TRIES: u8 = 3;
 /// Time after a start before the start is judged, in microseconds.
 const JUDGE_US: u64 = 1_500_000;
+/// A player that stands further into its track than this was not loaded to start the track.
+const INSIDE_MS: u32 = 2_000;
 /// A start that was further off than this says nothing about how long play takes, in
 /// milliseconds.
 const JUDGE_MOST_MS: i64 = 1_000;
@@ -330,6 +332,12 @@ pub struct Follower {
     jumped: bool,
     /// A start to judge: when play was pressed.
     started: Option<u64>,
+    /// The loaded track has not run yet: the next start is its first.
+    fresh: bool,
+    /// Whether the start to judge was the first of its track.
+    started_fresh: bool,
+    /// Whether play was last pressed with the player standing past the beginning of the track.
+    pressed_inside: bool,
     /// How long after the right moment play was pressed, in milliseconds.
     pressed_late_ms: i64,
     /// The listener asked for the player to be put in place, whatever it reports.
@@ -340,7 +348,10 @@ pub struct Follower {
     failed: Option<(ItemId, u64)>,
     load_ms: Option<u32>,
     load_unreported: bool,
+    /// From play being pressed until the player runs, for a track it stopped in.
     play_latency: StartDelay,
+    /// The same for a track it has only just loaded.
+    first_latency: StartDelay,
     seek_cost: Latency,
     load_time: Latency,
     wake: Option<u64>,
@@ -382,6 +393,9 @@ impl Follower {
             last_running: None,
             jumped: false,
             started: None,
+            fresh: false,
+            started_fresh: false,
+            pressed_inside: false,
             pressed_late_ms: 0,
             realign: false,
             next_reading: 0,
@@ -391,6 +405,7 @@ impl Follower {
             load_unreported: false,
             // Play took 38 ms to show on Spotify and 305 ms on TIDAL in the G0 measurements.
             play_latency: StartDelay::new(150),
+            first_latency: StartDelay::new(150),
             // A seek is answered once the player has published the new position: 21 to 129 ms.
             seek_cost: Latency::new(200, 20, 3_000),
             // A link load took 0.6 to 1.0 s before the track played, plus the hold.
@@ -419,6 +434,19 @@ impl Follower {
     /// Pod learned about the same player.
     pub fn set_start_delay_guess(&mut self, ms: i32) {
         self.play_latency.guess_ms = ms.clamp(StartDelay::LEAST_MS, StartDelay::MOST_MS);
+        self.first_latency.guess_ms = self.play_latency.guess_ms;
+    }
+
+    /// The same for the first start of a track after it was loaded, where that differs: a
+    /// player that has only just taken a track can need longer to bring it to sound than one
+    /// that goes on with a track it stopped in.
+    pub fn set_first_start_delay_guess(&mut self, ms: i32) {
+        self.first_latency.guess_ms = ms.clamp(StartDelay::LEAST_MS, StartDelay::MOST_MS);
+    }
+
+    /// The start delay that counts for the next start.
+    fn start_delay_ms(&self) -> i32 {
+        if self.fresh { self.first_latency.ms() } else { self.play_latency.ms() }
     }
 
     /// How long this player is expected to take to act on a seek while it plays, in
@@ -533,6 +561,7 @@ impl Follower {
                 self.failed = None;
                 self.finished = false;
                 self.load_ms = Some(took_ms);
+                self.fresh = true;
                 self.load_unreported = true;
                 self.load_time.record(i32::try_from(took_ms).unwrap_or(i32::MAX));
                 // The load left the player paused on the track. What was seen on the way there
@@ -561,6 +590,7 @@ impl Follower {
                 self.last_played = None;
                 self.last_running = None;
                 self.started = Some(now);
+                self.started_fresh = std::mem::take(&mut self.fresh);
                 self.controller.restart(now);
                 self.next_reading = now;
             }
@@ -713,7 +743,7 @@ impl Follower {
             limited: self.controller.limited(),
             preview: self.preview && on_track,
             parked: self.parked,
-            play_latency_ms: self.play_latency.ms(),
+            play_latency_ms: self.start_delay_ms(),
             seek_lead_ms: self.controller.lead_ms(),
             load_ms: self.load_ms,
         }
@@ -1072,7 +1102,7 @@ impl Follower {
             // timeline reaches the place where it stands. Negative: that time has passed.
             let wait = i128::from(held) * 1000
                 - i128::from(expected_us)
-                - i128::from(self.play_latency.ms()) * 1000;
+                - i128::from(self.start_delay_ms()) * 1000;
             let patient = self.tries >= MOST_TRIES;
             let in_time = wait >= 0 && (wait <= MOST_WAIT_US || patient);
             let late_but_close =
@@ -1090,6 +1120,7 @@ impl Follower {
                 self.wake_at(u64::try_from(press).unwrap_or(u64::MAX));
             } else if in_time || late_but_close {
                 self.pressed_late_ms = i64::try_from(-wait / 1000).unwrap_or(0).max(0);
+                self.pressed_inside = held > INSIDE_MS;
                 self.issue(now, Command::Play, Purpose::Place, generation, out);
             } else {
                 // Too late for where the player stands, or much too early. Move it to where
@@ -1097,7 +1128,7 @@ impl Follower {
                 // paused, so the move is not heard.
                 self.tries += 1;
                 let ahead_ms =
-                    i64::from(self.seek_cost.ms()) + i64::from(self.play_latency.ms()) + MARGIN_MS;
+                    i64::from(self.seek_cost.ms()) + i64::from(self.start_delay_ms()) + MARGIN_MS;
                 let command = Command::Seek { position_ms: clamp(expected_ms + ahead_ms) };
                 self.issue(now, command, Purpose::Place, generation, out);
             }
@@ -1138,8 +1169,22 @@ impl Follower {
             // player.
             self.started = None;
             let fair_ms = error_ms + self.pressed_late_ms;
-            if fair_ms.abs() <= JUDGE_MOST_MS {
-                self.play_latency.record(i64::from(self.play_latency.ms()) - fair_ms);
+            // A player that joins a track that runs is loaded inside the track and started
+            // at once. That start says little about the others: in the same measurement
+            // Spotify came in 185 ms behind on it, and the start of the next track, which
+            // had learned from it, came in 201 ms ahead.
+            let joined = self.started_fresh && self.pressed_inside;
+            if fair_ms.abs() <= JUDGE_MOST_MS && !joined {
+                // A first start and a later one are learned apart. Measured between two
+                // computers on 2026-12-13 (docs/evidence/e2e/two-machines.md): TIDAL took 310
+                // to 551 ms to bring a track it had just loaded to sound and 21 to 46 ms to go
+                // on with it after a pause. One number for both was wrong for each in turn.
+                let delay = if self.started_fresh {
+                    &mut self.first_latency
+                } else {
+                    &mut self.play_latency
+                };
+                delay.record(i64::from(delay.ms()) - fair_ms);
             }
         }
         if now >= self.next_reading {

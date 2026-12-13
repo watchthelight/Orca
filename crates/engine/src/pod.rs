@@ -60,6 +60,9 @@ pub struct HostSetup {
     /// The time this player takes from play to sound, in milliseconds, until it has been
     /// measured in this Pod.
     pub start_delay_guess_ms: Option<i32>,
+    /// The same for the first start of a track the player has only just loaded, where that is
+    /// known to differ.
+    pub first_start_delay_guess_ms: Option<i32>,
     /// The time this player takes to act on a seek while it plays, in milliseconds, until a
     /// seek has been judged in this Pod.
     pub seek_lead_guess_ms: Option<i32>,
@@ -93,6 +96,9 @@ pub struct GuestSetup {
     /// The time this player takes from play to sound, in milliseconds, until it has been
     /// measured in this Pod.
     pub start_delay_guess_ms: Option<i32>,
+    /// The same for the first start of a track the player has only just loaded, where that is
+    /// known to differ.
+    pub first_start_delay_guess_ms: Option<i32>,
     /// The time this player takes to act on a seek while it plays, in milliseconds, until a
     /// seek has been judged in this Pod.
     pub seek_lead_guess_ms: Option<i32>,
@@ -138,6 +144,9 @@ impl Pod {
         if let Some(guess) = setup.start_delay_guess_ms {
             side.set_start_delay_guess(guess);
         }
+        if let Some(guess) = setup.first_start_delay_guess_ms {
+            side.set_first_start_delay_guess(guess);
+        }
         if let Some(guess) = setup.seek_lead_guess_ms {
             side.set_seek_lead_guess(guess);
         }
@@ -164,6 +173,9 @@ impl Pod {
         let mut side = GuestSide::new(config, tuning);
         if let Some(guess) = setup.start_delay_guess_ms {
             side.set_start_delay_guess(guess);
+        }
+        if let Some(guess) = setup.first_start_delay_guess_ms {
+            side.set_first_start_delay_guess(guess);
         }
         if let Some(guess) = setup.seek_lead_guess_ms {
             side.set_seek_lead_guess(guess);

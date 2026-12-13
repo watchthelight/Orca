@@ -62,12 +62,23 @@ const HITS: usize = 24;
 /// The longest search text that is passed on.
 const MAX_QUERY_CHARS: usize = 120;
 
-/// The time each kind of player takes from play to sound, in milliseconds, until a Pod has
-/// measured it. From the G0 probes (docs/architecture/synchronization.md).
+/// The time each kind of player takes from play to sound when it goes on with a track it
+/// stopped in, in milliseconds, until a Pod has measured it. Spotify's is from the G0 probes
+/// (docs/architecture/synchronization.md). TIDAL's is from three Pods between two computers on
+/// 2026-12-13, where it took 21, 46 and 33 ms (docs/evidence/e2e/two-machines.md).
 const fn start_delay_guess(provider: ProviderKind) -> Option<i32> {
     match provider {
-        ProviderKind::Spotify => Some(40),
-        ProviderKind::Tidal => Some(300),
+        ProviderKind::Spotify | ProviderKind::Tidal => Some(40),
+        _ => None,
+    }
+}
+
+/// The same for the first start of a track the player has only just loaded, where that was
+/// measured to differ. TIDAL took 310 to 551 ms in nine starts of the same Pods, 330 in the
+/// middle. Spotify took 22 to 42 ms in four, which its other guess covers.
+const fn first_start_delay_guess(provider: ProviderKind) -> Option<i32> {
+    match provider {
+        ProviderKind::Tidal => Some(330),
         _ => None,
     }
 }
@@ -305,6 +316,7 @@ impl Pods {
                     entrance: Arc::new(listener),
                     tuning,
                     start_delay_guess_ms: guess,
+                    first_start_delay_guess_ms: first_start_delay_guess(provider),
                     seek_lead_guess_ms: seek_lead_guess(provider),
                     seed: std::collections::hash_map::RandomState::new().build_hasher().finish(),
                     code_lifetime: CODE_LIFETIME,
@@ -324,6 +336,7 @@ impl Pods {
                         dialer: Arc::new(endpoint),
                         tuning,
                         start_delay_guess_ms: guess,
+                        first_start_delay_guess_ms: first_start_delay_guess(provider),
                         seek_lead_guess_ms: seek_lead_guess(provider),
                     },
                     invitation,
@@ -560,6 +573,20 @@ pub fn dev_sim() -> bool {
 
 #[cfg(not(debug_assertions))]
 pub fn dev_sim() -> bool {
+    false
+}
+
+/// Whether this run leaves the kept sign-ins alone. A run with the stand-in players does, and
+/// so does a debug build started with `ORCA_DEV_ACCOUNTS=off`: a second copy that refreshed a
+/// sign-in would end it for the copy that already runs, because a service hands out a new
+/// refresh token and stops taking the old one.
+#[cfg(debug_assertions)]
+pub fn dev_quiet_accounts() -> bool {
+    dev_sim() || std::env::var("ORCA_DEV_ACCOUNTS").is_ok_and(|value| value == "off")
+}
+
+#[cfg(not(debug_assertions))]
+pub fn dev_quiet_accounts() -> bool {
     false
 }
 
