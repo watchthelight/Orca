@@ -6,6 +6,33 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-13
+
+### Changed
+
+- Motion, throughout (docs/design/motion.md). One set of durations, curves and two springs
+  without overshoot, taken from Fluent, WinUI, Material and Apple's guidance, in
+  `styles/tokens.css` and `lib/motion.ts`, held equal by a test.
+- The queue moves rows instead of letting them jump. A dragged row is lifted and stays under
+  the pointer, its neighbours make room to show where it will land, and it settles into place
+  when let go. Moves from the keyboard, the other person's edits, a refused move, a new track
+  coming up: every change of order travels from where the rows were drawn, also when it comes
+  while the last one is still moving. New rows fade in, removed rows fade out without leaving a
+  gap behind.
+- A new screen fades in; the screen before goes at once, so nothing waits for an animation.
+- Dialogs and menus fade in where they open. Panels beside the cover, a person arriving in the
+  Pod, and covers in rows fade in where they stand.
+- The playhead glides with the screen's frames instead of stepping four times a second.
+- Hover and press answer on the same short timing everywhere, rows and menu items included.
+- Every movement is left out when Windows' Animation effects are off.
+
+### Fixed
+
+- Two track changes in quick succession could darken the whole window for a moment.
+- A cover that was slow to arrive left an empty frame on the stage; the cover before now fades
+  out instead.
+- The title bar appeared ahead of the screen when the compact player became the full window.
+
 ## 1.2.1 - 2026-12-13
 
 ### Fixed
