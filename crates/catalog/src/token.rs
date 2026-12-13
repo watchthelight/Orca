@@ -286,8 +286,8 @@ impl AuthConfig {
             provider: ProviderKind::Tidal,
             client_id: client_id.into(),
             // TIDAL refuses a sign-in that asks for a scope its dashboard has not enabled for the
-            // app, so TIDAL_SCOPES waits until the owner has enabled collection.* and playlists.*.
-            scopes: vec!["search.read".to_owned(), "user.read".to_owned()],
+            // app. All six are enabled for Orca (checked by the owner 2026-12-13).
+            scopes: TIDAL_SCOPES.iter().map(|scope| (*scope).to_owned()).collect(),
             redirect_port: TIDAL_REDIRECT_PORT,
         }
     }
@@ -757,7 +757,12 @@ mod tests {
         assert_eq!(q("response_type").as_deref(), Some("code"));
         assert_eq!(q("client_id").as_deref(), Some("client-xyz"));
         assert_eq!(q("code_challenge_method").as_deref(), Some("S256"));
-        assert_eq!(q("scope").as_deref(), Some("search.read user.read"));
+        assert_eq!(
+            q("scope").as_deref(),
+            Some(
+                "search.read user.read collection.read collection.write playlists.read playlists.write"
+            )
+        );
         assert_eq!(q("code_challenge").expect("challenge").len(), 43);
         let redirect = q("redirect_uri").expect("redirect");
         assert!(redirect.starts_with("http://127.0.0.1:"));

@@ -66,12 +66,11 @@ with any link; the host sees the usual question with the four digits.
 
 ## Likes
 
-A heart on the playing track and on queue rows likes the track on the person's own service
+A heart beside the artist of the playing track likes it on the person's own service
 through its web API (`crates/catalog/src/library.rs`), on their press only. It needs the library
-scopes of the sign-in. Spotify's sign-in asks for them from 1.5.0. TIDAL refuses a sign-in that
-asks for scopes its dashboard has not enabled for the app, so its sign-in keeps the old scopes and
-the heart says it cannot change TIDAL liked songs yet, until the owner enables
-`collection.read`, `collection.write`, `playlists.read` and `playlists.write` there.
+scopes of the sign-in. From 1.5.0 both sign-ins ask for them: Spotify takes any of its scopes, and the
+owner checked on 2026-12-13 that TIDAL's dashboard allows `collection.read`, `collection.write`,
+`playlists.read` and `playlists.write` for Orca. A sign-in kept from before has to be made again.
 
 ## Updates during a Pod
 
