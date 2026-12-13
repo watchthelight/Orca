@@ -28,6 +28,7 @@ use orca_protocol::{
 };
 use tokio::{
     sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot, watch},
+    task::JoinHandle,
     time::{Instant, sleep_until, timeout},
 };
 
@@ -47,6 +48,8 @@ pub use crate::invites::{Admission, Notice};
 
 /// How long `open_code` waits for the doorbell to reach its relay before it hands out the code.
 const DOORBELL_ONLINE_WAIT: Duration = Duration::from_secs(5);
+/// How long a code that was drawn ahead is kept for the first `open_code`.
+const DRAWN_AHEAD_KEEP: Duration = Duration::from_secs(10 * 60);
 /// How long a refusal is given to arrive before the connection is closed.
 const REFUSE_FLUSH: Duration = Duration::from_secs(2);
 
@@ -170,6 +173,41 @@ impl fmt::Debug for Shared {
 pub struct PodListener {
     shared: Arc<Shared>,
     queue: AsyncMutex<mpsc::Receiver<Incoming>>,
+    /// The first code, drawn while the Pod endpoint finds its relay.
+    ahead: Mutex<Option<JoinHandle<Result<Drawn, TransportError>>>>,
+}
+
+/// A code whose doorbell endpoint is bound and, where there are relays, has had its time to
+/// reach one. Nobody answers at that endpoint until the code is opened.
+struct Drawn {
+    code: Code,
+    code_key: [u8; 32],
+    bell: Endpoint,
+    at: Instant,
+}
+
+/// Draws a code and brings its doorbell endpoint up.
+async fn draw(shared: Arc<Shared>) -> Result<Drawn, TransportError> {
+    let code = Code::random().map_err(|_| TransportError::Random)?;
+    let day = orca_protocol::invite::utc_day(net::unix_now());
+    // About 75 ms of CPU and 64 MiB: not on the async threads.
+    let stretched = tokio::task::spawn_blocking(move || stretch(&code, day))
+        .await
+        .map_err(|e| TransportError::Stretch(e.to_string()))?
+        .map_err(|e| TransportError::Stretch(e.to_string()))?;
+    let bell = net::bind(Spec {
+        config: &shared.config,
+        allow: &shared.allow,
+        secret: SecretKey::from_bytes(&stretched.doorbell_secret),
+        alpn: Some(ALPN_DOORBELL),
+        publish: true,
+    })
+    .await?;
+    if !shared.allow.is_disabled() {
+        // Give the doorbell a moment to reach its relay and publish itself.
+        let _ = timeout(DOORBELL_ONLINE_WAIT, bell.online()).await;
+    }
+    Ok(Drawn { code, code_key: stretched.code_key, bell, at: Instant::now() })
 }
 
 impl fmt::Debug for PodListener {
@@ -213,7 +251,11 @@ impl PodListener {
         });
         tokio::spawn(accept_loop(Arc::clone(&shared), queue_tx));
         tokio::spawn(maintenance(Arc::clone(&shared)));
-        Ok(Self { shared, queue: AsyncMutex::new(queue_rx) })
+        // A host asks for a code as soon as the Pod stands. The doorbell needs as long to
+        // reach its relay as the Pod endpoint does, so it starts now and not after it. Without
+        // relays there is nothing to wait for and nothing to gain.
+        let ahead = (!shared.allow.is_disabled()).then(|| tokio::spawn(draw(Arc::clone(&shared))));
+        Ok(Self { shared, queue: AsyncMutex::new(queue_rx), ahead: Mutex::new(ahead) })
     }
 
     /// The public key of the Pod endpoint.
@@ -265,27 +307,24 @@ impl PodListener {
                 return Err(TransportError::SeatTaken);
             }
         }
-        let code = Code::random().map_err(|_| TransportError::Random)?;
-        let day = orca_protocol::invite::utc_day(net::unix_now());
-        // About 75 ms of CPU and 64 MiB: not on the async threads.
-        let stretched = tokio::task::spawn_blocking(move || stretch(&code, day))
-            .await
-            .map_err(|e| TransportError::Stretch(e.to_string()))?
-            .map_err(|e| TransportError::Stretch(e.to_string()))?;
-
+        // The first call takes the code that was drawn when the Pod endpoint was bound.
+        let ahead = lock(&self.ahead).take();
+        let kept = match ahead {
+            Some(task) => match task.await {
+                Ok(Ok(drawn)) if drawn.at.elapsed() <= DRAWN_AHEAD_KEEP => Some(drawn),
+                Ok(Ok(old)) => {
+                    old.bell.close().await;
+                    None
+                }
+                _ => None,
+            },
+            None => None,
+        };
+        let Drawn { code, code_key, bell, .. } = match kept {
+            Some(drawn) => drawn,
+            None => draw(Arc::clone(&self.shared)).await?,
+        };
         let id = lock(&self.shared.state).fresh_id();
-        let bell = net::bind(Spec {
-            config: &self.shared.config,
-            allow: &self.shared.allow,
-            secret: SecretKey::from_bytes(&stretched.doorbell_secret),
-            alpn: Some(ALPN_DOORBELL),
-            publish: true,
-        })
-        .await?;
-        if !self.shared.allow.is_disabled() {
-            // Give the doorbell a moment to reach its relay and publish itself.
-            let _ = timeout(DOORBELL_ONLINE_WAIT, bell.online()).await;
-        }
 
         let (stop_tx, stop_rx) = oneshot::channel();
         let handle = doorbell::Handle::new(
@@ -317,13 +356,7 @@ impl PodListener {
         if let Some(mut old) = previous {
             old.stop();
         }
-        tokio::spawn(doorbell::run(
-            Arc::clone(&self.shared),
-            bell,
-            id,
-            stretched.code_key,
-            stop_rx,
-        ));
+        tokio::spawn(doorbell::run(Arc::clone(&self.shared), bell, id, code_key, stop_rx));
         self.shared.poke();
         Ok(code)
     }
@@ -416,6 +449,19 @@ impl PodListener {
             handle.stop();
         }
         self.shared.shutdown.send_replace(true);
+        // A code that was drawn ahead and never asked for: its endpoint is closed, too.
+        if let Some(task) = lock(&self.ahead).take() {
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    runtime.spawn(async move {
+                        if let Ok(Ok(drawn)) = task.await {
+                            drawn.bell.close().await;
+                        }
+                    });
+                }
+                Err(_) => task.abort(),
+            }
+        }
     }
 }
 

@@ -1222,3 +1222,14 @@ Decisions and limits:
   did not say either of those, and the key for his DNS zone was not given for this project.
 - The page was not opened in a browser, and the registry write was not run: a development
   build does not write, and no release program was started on the development machine.
+
+## 2026-12-13: the Pod code comes sooner
+
+The two-computer record left open why a new Pod shows its code 6.4 s after the request. The
+Pod endpoint waited for its relay, and the code's doorbell endpoint then did the same. The
+listener now draws the first code when the Pod endpoint is bound, and `open_code` takes it.
+A code drawn ahead is kept ten minutes, and closing the listener closes its endpoint.
+Measured with `crates/transport/tests/live_relay.rs`, one run before and one after: the code
+followed the Pod endpoint after 3.26 s before, and at once after
+(docs/evidence/e2e/two-machines.md). Also in this push: a pasted link of a service whose
+catalog cannot be asked is passed on as a link again, as before decision 0009.
