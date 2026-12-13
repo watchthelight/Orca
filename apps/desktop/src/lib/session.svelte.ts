@@ -54,6 +54,8 @@ export class Session implements PodLink {
   #stops: (() => void)[] = [];
   /** False between leaving one Pod and starting the next, when a late report must not land. */
   #open = false;
+  /** Counts starts and closes, so a start that was overtaken by a close knows it. */
+  #turn = 0;
   #refusals = new Set<(refusal: Refusal) => void>();
 
   /** Starts listening to the shell, and picks up a Pod that is already running. */
@@ -110,6 +112,7 @@ export class Session implements PodLink {
 
   /** Creates a Pod, or joins the one `invitation` names. Resolves to why not, or to null. */
   async start(who: shell.Identity, invitation: string | null): Promise<StartFailure | null> {
+    const turn = ++this.#turn;
     this.view = null;
     this.telemetry = null;
     this.reach = null;
@@ -117,15 +120,36 @@ export class Session implements PodLink {
     try {
       if (invitation === null) await shell.podCreate(who);
       else await shell.podJoin(who, invitation);
-      const view = await shell.podView();
-      if (view !== null && this.view === null) this.#take(view);
-      await this.#facts();
-      return null;
     } catch (error) {
-      this.#open = false;
-      this.view = null;
+      if (turn === this.#turn) {
+        this.#open = false;
+        this.view = null;
+      }
       if (hasKind<StartFailure>(error)) return error;
       return { kind: "network", detail: shell.reason(error) };
+    }
+    if (turn !== this.#turn) {
+      // Left while the shell was making the Pod: it was made after the page let go of it.
+      if (!this.#open) await this.#closeShell();
+      return null;
+    }
+    // The Pod runs from here. A reading that fails now is logged and does not undo it; the
+    // next view from the shell brings the page up to date.
+    try {
+      const view = await shell.podView();
+      if (turn === this.#turn && view !== null && this.view === null) this.#take(view);
+      if (turn === this.#turn) await this.#facts();
+    } catch (error) {
+      console.error("could not read the new Pod", error);
+    }
+    return null;
+  }
+
+  async #closeShell(): Promise<void> {
+    try {
+      await shell.podClose();
+    } catch (error) {
+      console.error("could not close the Pod", error);
     }
   }
 
@@ -156,16 +180,13 @@ export class Session implements PodLink {
 
   /** Leaves or ends the Pod and forgets it. */
   async close(): Promise<void> {
+    this.#turn += 1;
     this.#open = false;
     this.view = null;
     this.telemetry = null;
     this.reach = null;
     this.quitAsked = false;
     this.closeAsked = false;
-    try {
-      await shell.podClose();
-    } catch (error) {
-      console.error("could not close the Pod", error);
-    }
+    await this.#closeShell();
   }
 }
