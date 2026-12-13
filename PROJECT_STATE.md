@@ -393,27 +393,34 @@ Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 
 ## Latest release
 
-`v1.2.0`, published on 2026-12-13 on the owner's word: "Yes, you can publish 1.2.0." It is the
-tag at `7f6dd58`, built by run 49145891883.
+`v1.2.1`, published on 2026-12-13 on the owner's word: "When I go to create a Pod, I don't
+see my profile picture correctly. Fix this as 1.2.1." The screen with the Pod code drew the
+host's color and letter instead of the chosen picture; `src/ui/avatar-pictures.test.ts` now
+reads every screen for an avatar of a Pod member without its picture. It is the tag at
+`a896601`, built by run 49148624419.
 
 | File | SHA-256 |
 | --- | --- |
-| `Orca.exe` | `37e97734e6f88371077ca4a9f3e5b34f3a7a53a3e24913ada429714b2eb2899a` |
-| `latest.json` | `11b0f2a05dd55ee776a45925410f81303f81c00a9b9e490834930debb3046920` |
-| `Orca-v1.2.0-THIRD-PARTY-NOTICES.txt` | `42a883706d2dec2d87ad857b039b8be6bab690a4478d6ccf45a596fd33082526` |
+| `Orca.exe` | `07f6a98418d3cba92029a07aaab652dbfb379a7a820cca0301f6e4e7a182a05f` |
+| `latest.json` | `acbb26a13948937e03571a8bf6b94c8bef709dd2c688c7aa8585921a961f45ce` |
+| `Orca-v1.2.1-THIRD-PARTY-NOTICES.txt` | `96366e03dab331de16331f6e4c0de119eb62de0f38b10782a74c82c177bc506c` |
 
-Checked before publishing: the sums, the Authenticode signature of `Orca.exe` (valid), the
-provenance attestation of `Orca.exe` (`gh attestation verify`, exit 0), and the update
-signature (`update verify`). The program was started once in the Hyper-V test machine: version
-1.2.0, interface ready after 568 ms, no TCP port listened on, log written. After publishing,
-`cargo run -p orca-update --example update -- fetch 1.1.0 <folder>` was offered 1.2.0 and the
+Checked before publishing: the sums, the Authenticode signature (valid), the version written
+into `Orca.exe` (1.2.1), the provenance attestation (`gh attestation verify`, exit 0) and the
+update signature (`update verify`). The fix was seen in the test machine on the laboratory's
+`hosting&picture=1` before the tag. After publishing,
+`cargo run -p orca-update --example update -- fetch 1.2.0 <folder>` was offered 1.2.1 and the
 download held, byte for byte the released `Orca.exe`.
 
+`v1.2.0` came before it the same day (tag `7f6dd58`, run 49145891883, `Orca.exe`
+`37e97734e6f88371077ca4a9f3e5b34f3a7a53a3e24913ada429714b2eb2899a`).
+
 The report service (`services/reports`) was deployed the same day on the owner's word, with a
-token made for Orca alone (vault entry `cloudflare-orca`). At the time of publishing,
-`https://api.orca.watchthelight.org/` did not yet complete a TLS handshake (schannel
-`SEC_E_ILLEGAL_MESSAGE`) while Cloudflare issued its certificate; until it does, "Send logs",
-crash reports and usage counts fail with a message and nothing is lost.
+token made for Orca alone (vault entry `cloudflare-orca`). Its certificate was held back: the
+CAA check for `api.orca.watchthelight.org` falls through to `orca.watchthelight.org`, a CNAME to
+GitHub Pages, whose CAA allows only DigiCert, Let's Encrypt and Sectigo, and Cloudflare had
+asked Google. With the owner's yes, two CAA records were added on `api.orca.watchthelight.org`
+(`issue "pki.goog"`, `issue "letsencrypt.org"`).
 ## The draft of `v0.1.0`
 
 `v0.1.0` exists as a draft prerelease that only the owner can see. It was never published.
