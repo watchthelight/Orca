@@ -99,13 +99,15 @@
 </section>
 
 <style>
-  /* The names keep the same room under the cover whatever they say, so a long title or a
-     line about trouble moves nothing. */
+  /* The names keep at least their room under the cover, so a short title moves nothing, and
+     grow at the cover's expense when a larger window sets them larger or a trouble line wraps.
+     The type scales with the stage's width (cqi), between the Windows type ramp's Title and
+     Title large. */
   .stage {
+    container-type: inline-size;
     height: 100%;
     min-height: 0;
     display: grid;
-    /* The names keep their room and grow when a trouble line wraps, at the cover's expense. */
     grid-template-rows: minmax(0, 1fr) minmax(98px, auto);
     gap: var(--s5);
   }
@@ -146,7 +148,7 @@
 
   /* The strongest text on the screen while something plays. */
   .stage__title {
-    font: 350 30px/36px var(--font-display);
+    font: 600 clamp(28px, 4.4cqi, 40px) / 1.25 var(--font-display);
     letter-spacing: -0.01em;
     overflow: hidden;
     display: -webkit-box;
@@ -169,7 +171,7 @@
   }
 
   .stage__by {
-    font: 400 15px/22px var(--font-ui);
+    font: 400 clamp(15px, 2cqi, 20px) / 1.45 var(--font-ui);
     color: var(--fg-soft);
     overflow: hidden;
     text-overflow: ellipsis;
