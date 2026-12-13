@@ -1054,3 +1054,42 @@ build has been made from `main` since.
 Not tested: Smart App Control or SmartScreen on any PC with these files, a signed build from a
 tag and its draft, a build with `ORCA_SIGNING_CLIENT_ID` removed since this change, and a
 signature that needs a second try.
+
+## 2026-12-12: the owner changes the rule, and Orca loads tracks through the players' pages
+
+The entry above on the album walk ended with "Not done": attaching to a player was ruled out by
+decision 0002. The owner was told what attaching costs and answered: "You can change orca's rule
+in order to create a better app. Attach to the client, for both Spotify AND TIDAL." Decision
+0007 records it and says what stays as it was.
+
+Built on the branch `attach-players`:
+
+- `crates/players/src/attach`: a small client for the debugging port (HTTP and WebSocket on the
+  loopback address, written by hand, no new crate), and one script per player. TIDAL's sets the
+  play queue to one track and seeks. Spotify's marks the player's own play call as initially
+  paused.
+- The load in `crates/players/src/win/player.rs` asks the page first and takes the link when
+  the player has no port or the page cannot do it.
+- `launch` starts a player's program with the argument, through a call that hands the player
+  none of Orca's open files, and `restart` closes a running player and starts it that way. The
+  music player choice shows "Restart TIDAL" or "Restart Spotify" for a player that runs without
+  the port, with the reason.
+
+Measured with `live load`, `live restart` and `live attached` of
+`crates/players/examples/live.rs` on the development machine; the table is in
+docs/research/provider-capabilities.md. TIDAL: 800, 536, 464 and 148 ms for four loads through
+the page. Spotify: 734 ms for one. Nothing audible in any of them. One fault found on the way:
+TIDAL left the length of the track before in the media controls, the adapter rejected its own
+load and took the link (7.3 s and 7.0 s). The adapter now takes the length from the page.
+
+The first start of a player through Rust's own process call kept the pipe of the test that
+started it open for as long as the player ran. The start now goes through `CreateProcessW` with
+no inherited handles (`start_program` in `crates/players/src/win/raw.rs`).
+
+Done to the owner's machine for this: TIDAL was closed and started again three times and now
+runs with its port, Spotify was started with its port, and both loaded other tracks for a few
+seconds at their lowest volume. Their volumes were put back, and TIDAL holds the track it held
+before, paused near its end.
+
+Not tested: a Pod in the app on this route, the restart button in a real window, a Spotify from
+the Microsoft Store, an advertisement in Spotify, and a second PC.

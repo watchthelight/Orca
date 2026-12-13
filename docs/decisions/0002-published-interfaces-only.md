@@ -1,7 +1,8 @@
 <!-- <wtl> project: orca | file: docs/decisions/0002-published-interfaces-only.md | author: watchthelight </wtl> -->
 # 0002: players are driven through published interfaces only
 
-- Status: accepted
+- Status: accepted, changed in one point by [0007](0007-attach-to-the-players.md) on 2026-12-12:
+  an exact track is loaded through the player's own page
 - Date: 2026-12-11
 - Gate: G0
 

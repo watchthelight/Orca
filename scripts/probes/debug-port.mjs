@@ -2,9 +2,9 @@
 //
 // What the probes share for working in one of Orca's own windows. A debug build opens the
 // WebView's debugging port on the loopback address when ORCA_DEV_DEBUG_PORT is set, and these
-// helpers find the main window's page behind it and run a function there. Only Orca's own
-// windows are driven this way, never a music player
-// (docs/decisions/0002-published-interfaces-only.md).
+// helpers find the main window's page behind it and run a function there. These helpers drive
+// Orca's own windows only. What Orca itself asks of a music player's page is in
+// crates/players/src/attach (docs/decisions/0007-attach-to-the-players.md).
 
 import { setTimeout as sleep } from "node:timers/promises";
 

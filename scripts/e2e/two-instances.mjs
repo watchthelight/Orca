@@ -11,8 +11,8 @@
 // The windows are the debug build (target/debug/orca.exe), each with its own engine, joined by
 // the real link. Each window gets its own WebView2 profile and, through the debug build's
 // ORCA_DEV_DEBUG_PORT switch, a debugging port on the loopback address. This script clicks
-// and types through that port. Only Orca's own windows are driven this way, never a music
-// player (docs/decisions/0002-published-interfaces-only.md). The tray menus are read and
+// and types through that port. This script drives Orca's own windows only, never a music
+// player. The tray menus are read and
 // used through scripts/probes/tray-menu.ps1, which says how. Each reading puts the menu on
 // screen at the pointer for a moment.
 //
