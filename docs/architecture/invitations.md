@@ -12,7 +12,7 @@ come from [spikes/link](../../spikes/link/README.md).
 | Code | `K7VX4P` | 29.7 bits. The host confirms the guest by hand. |
 | Code link | `orca://join/K7VX4P` | Same as the code. |
 | Invitation link | `orca://join/AQ3k...` (about 114 characters) | 128-bit secret. No prompt unless the host asks to confirm everyone. |
-| HTTPS link | `https://<invite host>/join#AQ3k...` | Same ticket. Only offered when an invite host is configured. Not deployed (issue #6). |
+| HTTPS link | `https://orca.watchthelight.org/join#AQ3k...` | Same ticket. It is what "Copy link" hands over (decision 0010). The page is not on the host yet. |
 
 The join field in Orca accepts any of the four, pasted or typed, and a bare ticket as well. The
 parsers are in `crates/protocol/src/invite.rs`. They look nothing up and contact nobody.
@@ -215,8 +215,20 @@ A single static file with no script from elsewhere, no analytics and no server l
 
 Its content security policy allows only its own script and style. Because the ticket is in the
 fragment, it is not part of the request and does not reach the server or its logs. The page lives
-in `services/invite-page/` once it is built, and can be put on any static host. Deployment waits
-for the owner's approval of a host name.
+in `services/invite-page/`. The host is `orca.watchthelight.org` (decision 0010), served by
+GitHub Pages through `.github/workflows/invite-page.yml`, which starts by hand. The owner has
+named the host. The DNS record and the first run of the workflow wait for his word.
+
+Orca does not contact that host. "Copy link" builds the address as text
+(`apps/desktop/src/lib/invite.ts`), and the join field reads it as text.
+
+## Who opens an `orca:` link
+
+Windows keeps one program per link scheme. An installer writes Orca in for the account it
+installs for. A release program without installer writes itself in when it starts
+(`apps/desktop/src-tauri/src/scheme.rs`): four values under `Software\Classes\orca` of the
+person who runs it, with the program's own path. The copy that was started last is the one
+Windows opens. A development build and a copy that runs next to others write nothing.
 
 ## Status
 
@@ -230,4 +242,6 @@ for the owner's approval of a host name.
 | Relay allow-list for tickets and lookups | Passed live over iroh on loopback (`a_relay_that_is_not_on_the_list_is_ignored_and_said_so`) |
 | A code or link between two networks | Not tested |
 | Deep link registration and handling | Not built. A code or link is pasted into the join field |
-| HTTPS page | Not built |
+| HTTPS link made by "Copy link" | Passed simulation (`apps/desktop/src/lib/invite.test.ts`). The address read back by the join field: Passed simulation (`cargo test -p orca-protocol`) |
+| HTTPS page | Built (`services/invite-page`). Not on the host, and Not tested in a browser |
+| A release program registering itself for `orca:` links | Passed simulation: the four values (`cargo test -p orca-desktop --lib scheme`). The write to the registry: Not tested |

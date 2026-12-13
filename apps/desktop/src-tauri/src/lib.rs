@@ -23,6 +23,7 @@ mod compact;
 pub mod cover;
 pub mod players;
 pub mod pod;
+mod scheme;
 pub mod startup;
 mod tray;
 mod update;
@@ -901,6 +902,8 @@ pub fn run(launched: Instant) -> ExitCode {
             _ => {}
         })
         .setup(|app| {
+            // Only a first start gets here: a second one ended in the plugin above.
+            scheme::register();
             if let Err(error) = tray::build(app) {
                 // Without the icon a hidden window could not be reached again, and the close
                 // handler above would strand a Pod. Better not to start.

@@ -101,9 +101,9 @@ keeps no state of its own about the Pod.
 
 Two windows on one computer have been through a whole Pod with the real players, Spotify on one
 side and TIDAL on the other (docs/evidence/e2e). Not done yet: a Pod between two computers.
-Settings has a sign-in to your own service, and nobody has been through it yet. Invitation
-links open Orca, but so far only
-a test has opened one, never a click in a browser or a chat.
+Settings has a sign-in to your own service. Invitation links open Orca, but so far only
+a test has opened one, never a click in a browser or a chat. "Copy link" gives an address on
+`orca.watchthelight.org`, and the page for it is written and not on that host yet.
 PROJECT_STATE.md has the list.
 
 ## Questions people ask

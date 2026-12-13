@@ -12,6 +12,12 @@ Protocol-breaking changes are called out under their own heading.
   Orca asks the player's page to run its own search and reads back the tracks. A listener
   needs no sign-in in Orca for it. The sign-in stays as the second way, for a player that runs
   without its port (decision 0009).
+- "Copy link" hands over an HTTPS address, `https://orca.watchthelight.org/join#<invitation>`,
+  which a chat program turns into a link. The page there passes the invitation to Orca and
+  says how to get Orca where it is missing. The page is in `services/invite-page` and is not
+  on the host yet (decision 0010).
+- A release program registers itself for `orca:` links when it starts, for the person who runs
+  it. Until now only an installer did.
 
 ### Fixed
 

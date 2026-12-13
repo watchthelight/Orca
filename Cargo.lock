@@ -3649,6 +3649,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "windows",
+ "windows-registry",
 ]
 
 [[package]]

@@ -1191,3 +1191,34 @@ Decisions and limits:
 - No Pod was driven with the new lookup in a window. The check above calls the same code the
   window calls.
 - The work landed after the tag `v1.0.0` and is not in that release.
+
+## 2026-12-13: version 1, and the invitation host
+
+The owner, 2026-12-12: "Where is my version 1? Also, use hostname orca.watchthelight.org."
+
+What was done:
+
+- `main` went forward to `5ccc4f3` (pull requests #26 and #27) and the tag `v1.0.0` was pushed
+  there. Run 49052439031 built and signed `Orca.exe` and left a draft. The draft's files were
+  read on the development machine (sums, Authenticode, update signature, attestation), the
+  release was published, and the update example then found and fetched it from the published
+  address. The record is in docs/evidence/release/README.md.
+- "Copy link" now gives `https://orca.watchthelight.org/join#<ticket>`
+  (`apps/desktop/src/lib/invite.ts`). The page for that address is in `services/invite-page`,
+  with a workflow that publishes it through GitHub Pages when it is started by hand.
+- A release program writes the `orca:` scheme into the registry of the person who runs it
+  (`apps/desktop/src-tauri/src/scheme.rs`), because version 1 has no installer.
+- Decision 0010 records the host, what it can see and what it could do.
+
+Decisions and limits:
+
+- The release went out as `1.0.0` without the checks the directive wants before that number.
+  The owner asked for it by name. PROJECT_STATE.md lists what was not shown.
+- "auto updating" was read as: the program can replace itself from its settings. Nothing
+  checks for a new version by itself (decision 0008).
+- The network records were not taken again before the tag. The owner's copy of Orca ran, and
+  one copy runs at a time.
+- The DNS record and the page's first publication were not done. The owner named the host and
+  did not say either of those, and the key for his DNS zone was not given for this project.
+- The page was not opened in a browser, and the registry write was not run: a development
+  build does not write, and no release program was started on the development machine.
