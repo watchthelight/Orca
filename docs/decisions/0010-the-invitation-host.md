@@ -62,7 +62,13 @@ The owner, 2026-12-12: "use hostname orca.watchthelight.org".
 - A person who starts `Orca.exe` gets four values under `Software\Classes\orca` in their own
   part of the registry. The program has no uninstaller that would take them out again.
 - The owner's word named the host. It did not say to change DNS or to publish the page, and
-  CLAUDE.md asks for his word on each. Until then the address in a copied link does not
-  answer, and no release is made from this state.
-- Not done: the page in a browser on the host, a link clicked in a chat program, and the
-  registration in a release program on a clean account.
+  CLAUDE.md asks for his word on each. He gave it on 2026-12-13 ("All keys are in
+  Watchthelight MCP", in answer to the question about the DNS record).
+- The page is on its host since 2026-12-13: a CNAME for `orca` to `watchthelight.github.io`
+  in the owner's zone, answered by DNS only, and GitHub Pages from the workflow with HTTPS
+  enforced. `https://orca.watchthelight.org/join` answered 200 and an address without a
+  ticket showed "Invalid link", looked at in a browser.
+- `v1.0.0` does not register the `orca:` scheme and copies an `orca://` link. The page's
+  "Open in Orca" works from the next release on.
+- Not done: a real link clicked in a chat program, and the registration in a release program
+  on a clean account.

@@ -1275,3 +1275,15 @@ CLAUDE.md say so now. During the first tests of the night TIDAL played for about
 own level and not at 1 percent, because the level set from outside did not hold. The players
 were put back on the tracks and positions they had, and Spotify's volume. TIDAL's level in the
 mixer is the one TIDAL wrote itself.
+
+## 2026-12-13: the invitation page is online
+
+The owner answered the question about the DNS record with "All keys are in Watchthelight MCP".
+With his Cloudflare key from the vault: a CNAME `orca` to `watchthelight.github.io` in the
+`watchthelight.org` zone, DNS only, as `labs` is done. In the repository: Pages with the
+workflow as its source, the custom domain, the first run of `invite page`, HTTPS enforced once
+the certificate was there. `https://orca.watchthelight.org/join` answers 200, `http://` is sent
+on to `https://`, and an address without a ticket shows "Invalid link" with no console
+message (one look in a browser). The page's download line points at the newest release, which
+is still `v1.0.0`: that one neither registers the scheme nor copies an HTTPS link. Issue #6
+is done except for a click on a real link.

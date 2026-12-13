@@ -62,7 +62,7 @@ None of these stops work on the code. Items 1 and 4 have to be settled before G4
 | 2 | Done: the Spotify developer app exists and the owner signed in on 2026-12-12. Its user list holds 1 of 5 accounts, his own. Another listener searches through their own player (decision 0009) and needs no place on that list. | #2, closed |
 | 3 | Done: the TIDAL app has its redirect address and the owner signed in on 2026-12-12. | #3, closed |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
-| 5 | The owner named the host for HTTPS invitation links on 2026-12-12: `orca.watchthelight.org` (decision 0010). Still his to say: add the DNS record (a CNAME `orca` to `watchthelight.github.io`), and run the workflow that puts the page there. Until then a copied link does not answer in a browser. | #6 |
+| 5 | Done on 2026-12-13: the owner named the host on 2026-12-12 (`orca.watchthelight.org`, decision 0010) and gave his word for the DNS record and the page on 2026-12-13. The CNAME is in his zone and the page answers over HTTPS. A changed page is published by starting the `invite page` workflow by hand. | #6 |
 | 6 | Done: the release workflow signs with Azure Artifact Signing, and `v1.0.0` went out signed. | #7, closed |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
@@ -180,8 +180,10 @@ and comes back, and the question before quitting.
    ids set and no Orca running), then a Pod without development credentials. The release
    workflow has not built with the two client ids yet; a local build has.
 3. The next release, for what landed after `v1.0.0`: the players' own catalogs and the HTTPS
-   invitation link. It waits for the invitation page to be on its host (item 5 of the owner's
-   list), and it is the first chance to run the update from one published version to the next.
+   invitation link. The invitation page is on its host since 2026-12-13
+   (`https://orca.watchthelight.org/join`, decision 0010). Publishing the release needs the
+   owner's word. It is the first chance to run the update from one published version to the
+   next.
 4. A Pod between two machines ran on 2026-12-13 (docs/evidence/e2e/two-machines.md). Still
    open from it: a guest that finds its own tracks, Spotify hosting, the link route, the
    release build, and the two same-service pairings. The 6.4 s until a new Pod showed its
@@ -208,7 +210,8 @@ Nothing blocks items 1, 2, 4 and 6 above. For the rest:
   Spotify account that is not on the user list of Orca's app (1 of 5 used, the owner's) is
   expected to be refused. The players' own catalogs (decision 0009) need neither, and no Pod
   has run on them yet either.
-- HTTPS invitation links need the DNS record and the page on its host (item 5 above).
+- HTTPS invitation links open Orca from the next release on. `v1.0.0` copies an `orca://` link
+  and does not register the scheme (item 5 above).
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
 - A Pod between two homes needs a second machine again (item 10 above).

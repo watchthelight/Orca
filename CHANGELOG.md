@@ -14,8 +14,8 @@ Protocol-breaking changes are called out under their own heading.
   without its port (decision 0009).
 - "Copy link" hands over an HTTPS address, `https://orca.watchthelight.org/join#<invitation>`,
   which a chat program turns into a link. The page there passes the invitation to Orca and
-  says how to get Orca where it is missing. The page is in `services/invite-page` and is not
-  on the host yet (decision 0010).
+  says how to get Orca where it is missing. The page is in `services/invite-page` and
+  online since 2026-12-13 (decision 0010).
 - A release program registers itself for `orca:` links when it starts, for the person who runs
   it. Until now only an installer did.
 
