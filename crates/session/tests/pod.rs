@@ -127,7 +127,13 @@ fn a_third_person_gets_the_second_seat_and_a_fourth_does_not_get_in() {
     assert!(welcomed, "{effects:?}");
     // The first guest is told who came in.
     let told = effects.iter().any(|effect| {
-        matches!(effect, HostEffect::Session(HostOutput::Send(To::Everyone, HostMessage::Event(_))))
+        matches!(
+            effect,
+            HostEffect::Session(HostOutput::Send(
+                To::One(ParticipantId::Guest),
+                HostMessage::Event(_)
+            ))
+        )
     });
     assert!(told, "{effects:?}");
     assert_eq!(world.host.session().guests().len(), 2);

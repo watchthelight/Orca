@@ -172,11 +172,8 @@ impl Host {
         while let Some(effect) = todo.pop_front() {
             match effect {
                 HostEffect::Session(HostOutput::Send(to, message)) => {
-                    let whom: Vec<ParticipantId> = match to {
-                        To::One(who) => vec![who],
-                        To::Everyone => self.lines.keys().copied().collect(),
-                    };
-                    for who in whom {
+                    let To::One(who) = to;
+                    {
                         let Some(line) = self.lines.get(&who) else { continue };
                         match say(line, &message) {
                             Some(true) => {}

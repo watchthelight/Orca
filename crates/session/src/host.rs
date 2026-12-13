@@ -133,13 +133,12 @@ pub enum Verdict {
     },
 }
 
-/// Who a message is for.
+/// Who a message is for. A message for every guest goes out once per guest who is here when it
+/// is made, so that a guest who is being let in gets nothing ahead of `welcome`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum To {
     /// One guest.
     One(ParticipantId),
-    /// Every guest who is here.
-    Everyone,
 }
 
 /// Something the engine has to do for the session.
@@ -268,7 +267,7 @@ impl HostSession {
     pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<HostOutput> {
         self.picture = picture;
         if self.over.is_none() && self.anyone_here() {
-            vec![HostOutput::Send(To::Everyone, self.picture_message(ParticipantId::Host))]
+            self.to_everyone(&self.picture_message(ParticipantId::Host))
         } else {
             Vec::new()
         }
@@ -756,7 +755,7 @@ impl HostSession {
     /// The host's report about its own side, for the guests' inspectors.
     pub fn report(&self, status: PeerStatus) -> Vec<HostOutput> {
         if self.over.is_none() && self.anyone_here() {
-            vec![HostOutput::Send(To::Everyone, HostMessage::Status(status))]
+            self.to_everyone(&HostMessage::Status(status))
         } else {
             Vec::new()
         }
@@ -1311,6 +1310,14 @@ impl HostSession {
         self.number(now, by, op, ev, rev, check, out);
     }
 
+    /// The message once for every guest who is here.
+    fn to_everyone(&self, message: &HostMessage) -> Vec<HostOutput> {
+        self.here_now()
+            .into_iter()
+            .map(|who| HostOutput::Send(To::One(who), message.clone()))
+            .collect()
+    }
+
     /// Give an event its number. It goes to every guest who is connected, and it counts either
     /// way, so that a guest who comes back can tell from the snapshot what it missed.
     #[allow(clippy::too_many_arguments)]
@@ -1327,7 +1334,7 @@ impl HostSession {
         self.seq += 1;
         if self.anyone_here() {
             let envelope = EventEnvelope { seq: self.seq, at: now, by, op, rev, check, ev };
-            out.push(HostOutput::Send(To::Everyone, HostMessage::Event(Box::new(envelope))));
+            out.extend(self.to_everyone(&HostMessage::Event(Box::new(envelope))));
         }
     }
 }
