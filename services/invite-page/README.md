@@ -14,10 +14,11 @@ docs/architecture/invitations.md.
 ## Putting it on the host
 
 `.github/workflows/invite-page.yml` copies these files and the app's mark into one folder and
-publishes it with GitHub Pages. It starts by hand only. Before its first run the repository's
-Pages source has to be "GitHub Actions", the custom domain `orca.watchthelight.org`, and the
-DNS zone needs a CNAME record `orca` that points to `watchthelight.github.io`. Each of those is
-the owner's to approve (CLAUDE.md, "Limits on what a session may do").
+publishes it with GitHub Pages. It starts by hand only, so a changed page goes out when
+somebody decides it does. The repository's Pages source is "GitHub Actions", the custom domain
+is `orca.watchthelight.org` with HTTPS enforced, and the owner's DNS zone has a CNAME record
+`orca` that points to `watchthelight.github.io`, answered by DNS only. All three were set on
+2026-12-13 on the owner's word.
 
 ## Looking at it on the development machine
 

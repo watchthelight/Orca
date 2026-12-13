@@ -111,3 +111,34 @@ on the hand-corrected orca.
 The second came while a display for the test windows was being looked for. Read as: a live run
 may interrupt what he is playing, on any display and with any track. Both players still go to
 1 percent first, and what he was playing is put back as far as a link can do that.
+
+## 2026-12-12 and 2026-12-13, kept short
+
+This file fell behind on 2026-12-12. The messages that changed a rule are in the decision
+records that quote them (0007 to 0010), in CLAUDE.md and in `docs/LEDGER.md`. The ones from
+the night of 2026-12-13:
+
+> Mute testing please keep it quiet
+
+Came during a live run. Both players are muted in the mixer before a test makes them play
+(CLAUDE.md, `scripts/e2e/two-instances.mjs`).
+
+> See instructions
+
+Came after he stopped the eighth live run of the night. Read as his earlier words: fewer
+tests, faster work, and quiet. No further live run was started that night without a reason
+that a new feature gave.
+
+> All keys are in Watchthelight MCP
+
+His answer to the question whether the DNS record for the invitation host may be made with
+his Cloudflare key. The record and the page went online (decision 0010).
+
+> 3: move them.
+
+Question 3 was whether play, pause, seek and volume should go through the players' own pages
+too. Decision 0011.
+
+> I'm going AFK overnight loop work and give me an amazing product in the morning
+
+Then the design audit directive, kept whole in [design-audit.md](design-audit.md).
