@@ -130,10 +130,10 @@
     box-shadow: 0 18px 48px var(--shadow);
   }
 
-  /* Nothing is on: the place of the cover is kept, as an outline and no more. */
+  /* Nothing is on: the place of the cover is kept as a faint, flat tint. No border: an outline
+     read as something to press, and the action is Add tracks in the queue. */
   .stage__art--empty {
-    background: none;
-    border: 1px dashed var(--rule);
+    background: var(--wash);
     box-shadow: none;
   }
 

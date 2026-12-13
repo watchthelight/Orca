@@ -454,7 +454,7 @@
     <div class="queue__empty">
       <p>{words.queueEmpty}</p>
       {#if allowed}
-        <button class="button button--line corner" type="button" onclick={onadd}>
+        <button class="button button--solid corner" type="button" onclick={onadd}>
           {words.addTracks}
         </button>
       {/if}
@@ -666,6 +666,12 @@
   .row__by {
     font: var(--text-meta);
     color: var(--fg-soft);
+  }
+
+  /* The playing row sits on a tint over the cover: its second line takes the full text color,
+     since the soft one fell to 4.4:1 on bright art. */
+  .row--current .row__by {
+    color: var(--fg);
   }
 
   .row--troubled .row__title {
