@@ -67,8 +67,9 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 ALLOW = re.compile(r"slop-lint: allow (.+?) -- \S")
 SCISSORS = re.compile(r"^# -+ >8 -+$")
 ESCAPED = re.compile(r"\\u(?:\{([0-9a-fA-F]{4,6})\}|([0-9a-fA-F]{4}))")
-STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`')
-SHOWN_ATTRIBUTE = re.compile(r'\b(?:aria-label|title|alt|placeholder)="([^"{]*)"')
+# String literals of every quote, and comments, so that an apostrophe in a comment opens no string.
+TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|`(?:[^`\\]|\\.)*`|//[^\n]*|/\*.*?\*/', re.S)
+SHOWN_ATTRIBUTE = re.compile(r'\b(?:aria-label|title|alt|placeholder)=(?:"([^"{]*)"|\'([^\'{]*)\')')
 
 
 def compile_phrase(phrase: str) -> re.Pattern:
@@ -117,14 +118,41 @@ def shown_text(source: str) -> str:
     hears. Scripts, styles, comments and {expressions} become blanks; line numbers are kept."""
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", blank, source, flags=re.S)
     text = re.sub(r"<!--.*?-->", blank, text, flags=re.S)
+    in_braces = expression_literals(text)
     text = without_expressions(text)
     shown = []
-    for line in text.split("\n"):
-        values = SHOWN_ATTRIBUTE.findall(line)
+    for n, line in enumerate(text.split("\n")):
+        values = [a or b for a, b in SHOWN_ATTRIBUTE.findall(line)] + in_braces.get(n, [])
         line = re.sub(r"<[^>]*>?", " ", line)
         line = re.sub(r"^[^<]*>", " ", line)  # the end of a tag that began on an earlier line
         shown.append(" ".join([line.strip(), *values]).strip())
     return "\n".join(shown)
+
+
+def string_bodies(code: str):
+    """(offset, body) of every string literal in a piece of code, comments left out."""
+    for m in TOKEN.finditer(code):
+        token = m.group(0)
+        if token[0] in "\"'`":
+            yield m.start(), re.sub(r"\$\{[^}]*\}", " ", token[1:-1]).replace("\n", " ")
+
+
+def expression_literals(text: str) -> dict:
+    """The string literals inside {expressions} of markup, by the line they start on: a literal in
+    braces is put on screen as much as text is."""
+    found, depth, start = {}, 0, 0
+    for at, ch in enumerate(text):
+        if ch == "{":
+            if depth == 0:
+                start = at
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                for offset, body in string_bodies(text[start + 1:at]):
+                    line = text.count("\n", 0, start + 1 + offset)
+                    found.setdefault(line, []).append(body)
+    return found
 
 
 def without_expressions(text: str) -> str:
@@ -145,10 +173,9 @@ def without_expressions(text: str) -> str:
 def literals(source: str) -> str:
     """The string literals of a catalog file, each on the line it starts on."""
     out = [""] * (source.count("\n") + 1)
-    for m in STRING_LITERAL.finditer(source):
-        line = source.count("\n", 0, m.start())
-        body = re.sub(r"\$\{[^}]*\}", " ", m.group(0)[1:-1])
-        out[line] = (out[line] + " " + body.replace("\n", " ")).strip()
+    for offset, body in string_bodies(source):
+        line = source.count("\n", 0, offset)
+        out[line] = (out[line] + " " + body).strip()
     return "\n".join(out)
 
 

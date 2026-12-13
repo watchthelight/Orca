@@ -96,6 +96,26 @@ class Interface(unittest.TestCase):
         self.assertNotIn("ellipsis", messages)
         self.assertNotIn("exclamation", messages)
 
+    def test_single_quoted_catalog_values(self):
+        hard, _ = self.lint("x.ts", "export const s = {\n  a: 'Join the party',\n  b: 'Done!',\n};\n")
+        messages = " ".join(hard)
+        self.assertIn("'party'", messages)
+        self.assertIn("exclamation", messages)
+
+    def test_apostrophes_in_catalog_comments_open_no_string(self):
+        hard, _ = self.lint("x.ts", "// the listener's party line, a comment!\nexport const s = { a: \"Fine\" };\n")
+        self.assertEqual(hard, [])
+
+    def test_literals_in_braces_are_on_screen(self):
+        hard, _ = self.lint("X.svelte", "<p>{open ? 'Join the room' : \"Done!\"}</p>\n")
+        messages = " ".join(hard)
+        self.assertIn("'room'", messages)
+        self.assertIn("exclamation", messages)
+
+    def test_single_quoted_attributes_are_read(self):
+        hard, _ = self.lint("X.svelte", "<button title='Leave the lobby'>x</button>\n")
+        self.assertIn("'lobby'", " ".join(hard))
+
 
 class Commits(unittest.TestCase):
     def commit(self, text: str):
