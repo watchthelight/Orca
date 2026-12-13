@@ -4,6 +4,30 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## Unreleased
+
+### Changed
+
+- The permissions in a guest's menu sit under "All guests", since they hold for both guests.
+  Removing someone names that person.
+- The compact player says the Pod is in sync only when every other person is here and in sync,
+  and names whoever is reconnecting.
+- When the window changes between Sunrise and a cover, the title bar and the player stay on
+  screen. A backing of the new tone keeps the text legible while the cover crosses under it.
+- An empty cover is a flat tint instead of a dashed outline, and Add tracks in an empty queue is
+  the solid button.
+- The intro speaks of up to three people and of the automatic update checks.
+
+### Fixed
+
+- With three long names at 880 by 600, the End Pod question no longer pushes Cancel out of the
+  window. When the names do not fit it asks "End the Pod for everyone?".
+- In Add tracks, a result of an earlier search text can no longer be added once the text changed.
+- The intro shows the usage-count choice as it was saved, saves it on and off at once, keeps it on
+  Skip, and says when it cannot be saved. Settings says so too.
+- The artist on the playing row in the queue is legible on bright covers.
+- The invite screen no longer says it waits for a friend while somebody asks to join.
+
 ## 1.4.0 - 2026-12-13
 
 ### Added
