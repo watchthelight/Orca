@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- <wtl> project: orca | file: services/invite-page/join.html | author: watchthelight </wtl> -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Join a Pod - Orca</title>
+    <link rel="stylesheet" href="page.css" />
+    <script src="join.js" defer></script>
+  </head>
+  <body>
+    <main class="sheet">
+      <p class="name"><span class="mark" aria-hidden="true"></span>Orca</p>
+
+      <section id="invited" hidden>
+        <h1>Join a Pod</h1>
+        <p>This link is an invitation to a Pod in Orca.</p>
+        <p><a id="open" class="button" href="orca://join/">Open in Orca</a></p>
+        <p class="quiet">
+          Or copy the address of this page and paste it in Orca under Join a Pod.
+        </p>
+      </section>
+
+      <section id="broken" hidden>
+        <h1>Invalid link</h1>
+        <p>
+          This address holds no Pod invitation. The link may have been cut short when it was
+          copied. Ask for a new link, or for the Pod code.
+        </p>
+      </section>
+
+      <noscript>
+        <h1>Join a Pod</h1>
+        <p>
+          This page needs its script to hand the invitation to Orca. Without it, copy the
+          address of this page and paste it in Orca under Join a Pod.
+        </p>
+      </noscript>
+
+      <section class="install">
+        <h2>If Orca does not open</h2>
+        <ol>
+          <li>
+            Download
+            <a href="https://github.com/watchthelight/Orca/releases/latest/download/Orca.exe"
+              >Orca.exe</a
+            >
+            for Windows 11. It needs no installation.
+          </li>
+          <li>Start it once. From then on Windows opens invitation links with it.</li>
+          <li>Come back to this page and choose Open in Orca.</li>
+        </ol>
+      </section>
+
+      <p class="foot">
+        The invitation is the part of the address after the # sign. A browser does not send
+        that part to this site, and this page sends nothing anywhere.
+        <a href="https://github.com/watchthelight/Orca">Source</a>
+      </p>
+    </main>
+  </body>
+</html>

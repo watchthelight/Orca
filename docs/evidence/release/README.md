@@ -100,10 +100,39 @@ installed program of this run was started on GitHub's second machine only.
 
 Publishing the draft is the owner's step (docs/RELEASING.md, step 6).
 
+## The tag `v1.0.0`
+
+Pushed on 2026-12-13 at `5ccc4f3`, after CI had passed there on the pull request (#27). Run
+49052439031 went from 01:41:42 to 01:54:11 UTC: `build`, `verify` and `draft` all ended in
+success. The build signed `Orca.exe` with Azure Artifact Signing and wrote `latest.json` with
+the update key's signature. The draft held four files and the notes "Initial Release".
+
+Read from the draft on the development machine, in a new folder, before it was published:
+
+| Check | Result |
+| --- | --- |
+| `sha256sum` of the three files against `Orca-v1.0.0-SHA256SUMS.txt` | the same, `Orca.exe` is `a79126a6028148aa242bf7301b03dbbaf3b4796e032eee45a859b3817a7fe242` |
+| `Get-AuthenticodeSignature Orca.exe` | `Valid`, issuer "Microsoft ID Verified CS AOC CA 03", with a time stamp |
+| file version and product name | 1.0.0, Orca |
+| `cargo run -p orca-update --example update -- verify latest.json Orca.exe` | "the signature holds for these 17505040 bytes" |
+| `gh attestation verify Orca.exe --repo watchthelight/Orca` | accepted (exit code 0) |
+
+The release was published at 01:55:22 UTC, not as a prerelease, and GitHub names it the latest.
+After that, from the published address:
+
+| Check | Result |
+| --- | --- |
+| `cargo run -p orca-update --example update -- fetch 0.9.0 <new folder>` | "offered: 1.0.0 after 555 ms", "downloaded and checked 17505040 bytes after 1448 ms", and the file it placed has the sum above |
+
+The second machine of the `verify` job checks an installer, and this release has none. What it
+did with the program alone is in the run's log and was not copied here. `Orca.exe` of this
+release was not started on the development machine: the owner's own copy ran there.
+
 ## Not tried
 
 - A Pod in the installed program, and anything with a music player. The machine has none.
 - A machine without the WebView2 runtime, Windows 10, and an install over an older version.
 - A link clicked in a browser or a chat program.
-- A download of the published release by somebody who is not signed in. Nothing is published.
+- A download of the published release in a browser by somebody who is not signed in. The
+  update example fetched `latest.json` and `Orca.exe` without a token.
 - A build that gives the same file twice.

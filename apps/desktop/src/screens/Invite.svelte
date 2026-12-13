@@ -2,6 +2,7 @@
 <!-- Hosting, before the friend is there: who is in the Pod, the code to read out, and the two
      things to copy. When somebody asks to come in, the code makes room for the question. -->
 <script lang="ts">
+  import { linkToCopy } from "../lib/invite";
   import { matchDigits, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
@@ -118,7 +119,7 @@
         {/if}
         <div class="invite__pair">
           {#if invitation.link !== null}
-            {@const address = invitation.link}
+            {@const address = linkToCopy(invitation.link)}
             <button
               class="button button--solid corner invite__action"
               type="button"

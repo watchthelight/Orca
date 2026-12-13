@@ -1,0 +1,48 @@
+# <wtl> project: orca | file: .github/workflows/invite-page.yml | author: watchthelight </wtl>
+#
+# Publishes the invitation page (services/invite-page) with GitHub Pages.
+#
+# It starts by hand only: putting a page on the internet is the owner's decision each time
+# (CLAUDE.md). The page is static. Nothing is built, no secret is read, and the only token is
+# the one GitHub hands this run for the Pages deployment.
+
+name: invite page
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invite-page
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: collect the page
+        run: |
+          mkdir _site
+          cp services/invite-page/index.html services/invite-page/join.html _site/
+          cp services/invite-page/join.js services/invite-page/page.css _site/
+          cp apps/desktop/src/assets/mark.svg _site/mark.svg
+          ls -l _site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

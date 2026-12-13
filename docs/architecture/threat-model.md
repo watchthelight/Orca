@@ -152,6 +152,10 @@ is attacker G with better options already.
 The players are not on this list. Orca hands Windows a `spotify:` or `tidal:` link and the
 player does its own talking to its own service.
 
+The invitation host, `orca.watchthelight.org`, is not on this list either. Orca writes that
+name into the link it copies and never connects to it. The browser of whoever opens the link
+does (decision 0010).
+
 ### The WebView2 runtime
 
 Orca's pages are inside the program and load nothing from the network. The browser under them
@@ -400,8 +404,9 @@ making it easier, and about other users of a shared machine.
 | Threat | What answers it | Held by | Left open |
 | --- | --- | --- | --- |
 | A code or link built to do something | The join field parses with a fixed grammar, at most 300 characters, and contacts nobody until the listener presses Join | `the_join_field_takes_every_form`, `the_join_field_refuses_everything_else`, `tickets_refuse_damaged_bytes`, `tickets_refuse_bad_text` | |
-| An `orca://` link clicked somewhere, on a web page or in a chat | The installer registers the scheme for the account. Windows starts Orca with the address as one quoted argument, and the address goes through the grammar above, 300 characters at most. A link that passes is put into the code field and nobody is contacted until Join is pressed. In a Pod the window asks first, and Cancel keeps the Pod. The address is not written to any log. | `only_a_whole_invitation_link_counts_among_the_arguments`, `the_installer_registers_the_orca_scheme_and_no_other`, measured in a debug build (docs/evidence/links) | A page can make the window come up and fill the field with a link of its choosing, as often as the browser lets it. A link leads to whoever made it, so pressing Join on a stranger's link joins the stranger's Pod, and that host then learns what any host learns: the name, the service and the address (see "The other member of the Pod"). No link was clicked in a real browser or chat program. |
+| An `orca://` link clicked somewhere, on a web page or in a chat | The installer registers the scheme for the account, and a release program without installer registers itself when it starts, under the person's own `Software\Classes\orca` (decision 0010). Windows starts Orca with the address as one quoted argument, and the address goes through the grammar above, 300 characters at most. A link that passes is put into the code field and nobody is contacted until Join is pressed. In a Pod the window asks first, and Cancel keeps the Pod. The address is not written to any log. | `only_a_whole_invitation_link_counts_among_the_arguments`, `the_installer_registers_the_orca_scheme_and_no_other`, measured in a debug build (docs/evidence/links) | A page can make the window come up and fill the field with a link of its choosing, as often as the browser lets it. A link leads to whoever made it, so pressing Join on a stranger's link joins the stranger's Pod, and that host then learns what any host learns: the name, the service and the address (see "The other member of the Pod"). No link was clicked in a real browser or chat program. |
 | A link or a file dropped on a window | The guard: the window stays on its page | `a_window_stays_on_the_pages_that_came_with_its_build`, and the four ways measured above | A drop itself was not tried. |
+| The invitation page on `orca.watchthelight.org` hands a ticket to Orca | The ticket is in the address fragment, which a browser does not send. The page is three static files from this repository, loads nothing from elsewhere, sends nothing, and its policy allows only its own script, style sheet and mark. What it hands over goes through the link grammar like any other link, and Join still has to be pressed. | `services/invite-page`, decision 0010. Nothing measured: the page is not on the host | Whoever controls the host or the DNS record can serve another page, which could send the fragment away or hand over a ticket of its own. A browser extension can read the fragment as well. The host name in a pasted link is not checked, so a look-alike host works the same way. |
 
 ### The supply chain
 

@@ -31,15 +31,17 @@ until both players ran, and they stood within 80 ms of the Pod's position withou
 
 What that does not cover: the Pod between two computers ran in debug builds with a guest that
 had no sign-in, and nothing listened to the sound. The two same-service pairings are untested,
-no Pod has been driven in the release program itself, and a build without development
-credentials in its environment cannot look a track up, so it cannot add one (see Blockers).
+and no Pod has been driven in the release program itself. Since decision 0009 a copy of Orca
+finds tracks through the player it started, without a sign-in or development credentials.
+That was measured by a test that calls the shell's lookup, not in a Pod.
 
 One copy of Orca runs at a time, and an `orca://` link that is opened outside it lands in the
 code field of the copy that runs (docs/evidence/links/README.md). GitHub Actions builds the
 program and a per-user installer, tries the installed program on a second machine and leaves
 a release draft for a tag (docs/RELEASING.md). The tag `v0.1.0` was pushed on 2026-12-12. Its
-run left a draft prerelease with the attested files, and the draft waits for the owner. Nothing
-is published.
+run left a draft prerelease with the attested files. On 2026-12-13 the owner asked for version
+1, and `v1.0.0` is published: one signed program, `Orca.exe`, that can replace itself with a
+newer release from its settings (see "Latest release").
 
 What the program connects to was measured from outside the code (docs/evidence/network). At the
 home screen Orca's own process holds no socket. In a Pod it listens on no TCP port and connects
@@ -60,14 +62,14 @@ None of these stops work on the code. Items 1 to 4 have to be settled before G4 
 | 2 | The Spotify developer app exists since 2026-12-12 and Spotify knows its client id. The owner read the dashboard on 2026-12-12: the redirect address `http://127.0.0.1:43117/callback` is saved, and the user list holds 1 of 5 accounts, his own. Every other listener has to be added there by the e-mail address of their Spotify account before their sign-in can search. Left: sign in once in Settings. | #2 |
 | 3 | The TIDAL app has the redirect address `http://127.0.0.1:43118/callback` since 2026-12-12, by the owner's word. Sign in once in Settings to show it works. | #3 |
 | 4 | The TIDAL account on the development machine plays previews only. A subscribed account is needed for real tests. | #4 |
-| 5 | Approve a hostname and a static page for https invitation links, or leave them out. | #6 |
+| 5 | The owner named the host for HTTPS invitation links on 2026-12-12: `orca.watchthelight.org` (decision 0010). Still his to say: add the DNS record (a CNAME `orca` to `watchthelight.github.io`), and run the workflow that puts the page there. Until then a copied link does not answer in a browser. | #6 |
 | 6 | Code signing: the owner chose Azure Artifact Signing on 2026-12-12. A first identity check failed on the address, and he made a second request the same day after correcting it. By the owner's notes of the same evening the second check passed and a Public Trust certificate profile is active; nothing in this repository has read that back. Since the same evening `release.yml` has a signing path (docs/RELEASING.md): it signs when the repository variables `ORCA_SIGNING_CLIENT_ID` and `ORCA_SIGNING_TENANT_ID` are set, with an identity made in Azure for the `signing` environment of this repository. The owner set the two variables and started a trial the same evening. Run 49043237439 signed the installer, the uninstaller and both programs, and `verify` found the four signatures valid on a second machine (docs/LEDGER.md). Not tried: Smart App Control on another PC, and a signed build from a tag. The draft release of v0.1.0 holds unsigned files. No signing tool is set up on the development machine. | #7 |
 | 7 | Say whether NotchPixel's source exists somewhere this machine cannot see. Only the installed Store package was found. | docs/research/notchpixel.md |
 | 8 | Say whether Attune's live path (restart both players and inject script) should be run once for comparison. Default: not run. | docs/research/attune.md |
 | 9 | Which of the two listeners is on which service, and is the Spotify account Premium? It decides which pairings get tested first. | |
-| 10 | A second Windows machine on another network, for a Pod between two homes. | |
+| 10 | A second Windows machine was lent for the test of 2026-12-13 (docs/evidence/e2e/two-machines.md). It is not a standing test machine. | |
 | 11 | Where the orca picture comes from, and whether the Spotify and TIDAL marks may be shown. The repository is public, so this comes first. | docs/LICENSING.md |
-| 12 | Read the release draft of `v0.1.0` and publish it, or say what has to change first. Only the owner publishes. | docs/RELEASING.md, step 6 |
+| 12 | `v1.0.0` is published on the owner's word. The older draft of `v0.1.0` is still there, unpublished: delete it or leave it. | docs/RELEASING.md |
 | 13 | Rely on the iroh project's public relays and lookup service, or run our own. Every Pod between two networks goes through them, and Orca has no agreement with the project. | #22 |
 | 14 | Say whether the Tauri project and Microsoft should be told about what the measurements found in the WebView: a page's request reaches the network while its window closes, a refused navigation sends its request first, and once the browser stood still for twelve minutes after a start (#25). Orca works around the first two. Nobody has been told. | docs/architecture/threat-model.md |
 | 15 | Turn on Dependabot version updates, or keep moving the dependencies and the action pins on by hand. The audit only says when something is known to be wrong. | docs/RELEASING.md |
@@ -177,8 +179,9 @@ and comes back, and the question before quitting.
    (`cargo test -p orca-desktop --lib live_search -- --ignored --nocapture`, with both client
    ids set and no Orca running), then a Pod without development credentials. The release
    workflow has not built with the two client ids yet; a local build has.
-3. The draft of `v0.1.0` waits for the owner (item 12 of his list). What changes after it goes
-   out as a later version: a pushed tag is never moved.
+3. The next release, for what landed after `v1.0.0`: the players' own catalogs and the HTTPS
+   invitation link. It waits for the invitation page to be on its host (item 5 of the owner's
+   list), and it is the first chance to run the update from one published version to the next.
 4. A Pod between two machines ran on 2026-12-13 (docs/evidence/e2e/two-machines.md). Still
    open from it: a signed-in guest, Spotify hosting, the link route, the release build, the
    6.4 s until a new Pod shows its code, and the two same-service pairings.
@@ -192,13 +195,15 @@ and comes back, and the question before quitting.
 
 Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 
-- No Pod has run on the listeners' own sign-ins yet (#2, #3), and no call to Spotify's catalog
-  has been made at all. The end-to-end runs searched TIDAL on development credentials and
-  pasted a Spotify link for every track by hand. A Spotify account that is not on the user
-  list of Orca's app (1 of 5 used, the owner's) is expected to be refused.
+- No Pod has run on the listeners' own sign-ins yet (#2, #3). The end-to-end runs searched
+  TIDAL on development credentials and pasted a Spotify link for every track by hand. A
+  Spotify account that is not on the user list of Orca's app (1 of 5 used, the owner's) is
+  expected to be refused. The players' own catalogs (decision 0009) need neither, and no Pod
+  has run on them yet either.
+- HTTPS invitation links need the DNS record and the page on its host (item 5 above).
 - TIDAL plays previews only on the development machine (#4).
 - The terms question is open (#1).
-- A Pod between two homes needs a second machine (item 10 above).
+- A Pod between two homes needs a second machine again (item 10 above).
 
 ## Architectural decisions
 
@@ -211,6 +216,7 @@ Nothing blocks items 1, 2, 4 and 6 above. For the rest:
 | 0005 | The peer link is QUIC through iroh, relay first and then a direct path. iroh's port mapper is compiled out, so no router is ever reconfigured. |
 | 0006 | A six-character code works without a server of our own: a doorbell endpoint derived from the code gives out a one-time pass. Links carry a token. |
 | 0007 | On the owner's word of 2026-12-12, 0002 is changed in one point: Orca starts Spotify and TIDAL with a debugging port on the loopback address and asks the player's own page to load an exact track, paused. A player without the port is loaded through its link as before. |
+| 0010 | On the owner's word of 2026-12-12 ("use hostname orca.watchthelight.org") "Copy link" hands over `https://orca.watchthelight.org/join#<ticket>`, a static page there passes the ticket to Orca, and a release program registers itself for `orca:` links. The DNS record and the page's publication wait for his word. | [0010](docs/decisions/0010-the-invitation-host.md) |
 | 0009 | On the owner's word of 2026-12-12 ("attach it to tidal and spotify so it uses their searches, their catalogues, their everything") Orca asks the player's own page for a text search and for one track by id, before the web API. A listener whose player Orca started needs no sign-in in Orca to search or to have the other side's track found. Play, pause, seek and volume stay on the Windows media controls. |
 | 0008 | On the owner's word of 2026-12-12 Orca can update itself: a button in the settings reads the newest published release, and a second press downloads the program, checks the update key's signature over it and replaces the running program. Nothing asks by itself. The release is the portable program `Orca.exe`. |
 
@@ -365,14 +371,48 @@ docs/architecture/synchronization.md.
 | `a6c610e`, `f4290e9` | the probe that reads the tray menu, and the tray steps of the end-to-end script |
 | `65c5893`, `bcb5ade`, `eeffa32` | the compact player: the shell's command for the window, the wording rules the screens share with it, and the page's part |
 | `fa6b27f` | the probe that reads how the window stands, and the compact player's step of the end-to-end script |
+| `5ccc4f3` | `main` after the attach route (decision 0007), the fixes from the Pod between two computers and "Check for updates" (decision 0008). The tag `v1.0.0` points here |
+| `b063020` | search and lookup through the players' own catalogs (decision 0009) |
 
 Upstream references: Attune `021aa7c0cdd87f92ff14d7da34c7584098fd9222`, Luminous
 `8b3730fc1bb42343a06e51d9b2e6a8e39773bf3e`, Liquify `c103c1473ad14b0b5646663d0d1f6a850584667b`.
 
 ## Latest release
 
-None is published. `v0.1.0` exists as a draft prerelease that only the owner can see and
-publish.
+`v1.0.0`, published on 2026-12-13 on the owner's word: "make a codesigned auto updating release
+tag on Github with "Orca.exe" (the portable not installer), Version 1. No fluff in the release
+notes, just "Initial Release"." It is the tag at `5ccc4f3`, built by run 49052439031
+(docs/evidence/release/README.md, "The tag `v1.0.0`").
+
+| File | SHA-256 |
+| --- | --- |
+| `Orca.exe` | `a79126a6028148aa242bf7301b03dbbaf3b4796e032eee45a859b3817a7fe242` |
+| `latest.json` | `d67f6374bb54bb0dd54e9f59cad9f7f2e9a94ee422d742a0f73f4e9645734598` |
+| `Orca-v1.0.0-THIRD-PARTY-NOTICES.txt` | `f38ef5f0789d8df4aae49c7e3f1194f0e0c4f273e3ef0dfb6e46efb9115de54d` |
+
+`Orca.exe` carries an Authenticode signature from Azure Artifact Signing with a time stamp, and
+Windows reads it as valid. `latest.json` carries the update key's signature over the same
+bytes. There is no installer in this release, on the owner's word, and it is not a prerelease.
+
+What the release was not shown to do, although the directive asks for it before a `1.0.0`:
+
+- No Pod has been driven in a release program, this one included.
+- The update has not run from one published version to the next, because there is only one.
+  The check finds this release from a made-up older version and the download holds
+  (`cargo run -p orca-update --example update -- fetch 0.9.0 <folder>`). The button in the
+  settings has not been pressed in a real window.
+- Updating happens only when the button is pressed. Nothing checks at start.
+- The network records were not taken again before the tag, as CLAUDE.md asks. The owner's own
+  copy of Orca ran on the development machine, and one copy runs at a time.
+- TIDAL's first-start delay of 330 ms, the same-service pairings, a guest with its own
+  catalog between two computers and audible alignment are as "Known limitations" says.
+- The release does not hold what landed after the tag: the players' own catalogs (decision
+  0009), the HTTPS invitation link and the registration for `orca:` links (decision 0010).
+  Without an installer, this release's program is not registered for `orca:` links at all.
+
+## The draft of `v0.1.0`
+
+`v0.1.0` exists as a draft prerelease that only the owner can see. It was never published.
 
 The tag `v0.1.0` was pushed on 2026-12-12 at `b0a2650`. Run 49014450873 built the installer and
 the portable program on GitHub's machines, a second machine installed the build for one

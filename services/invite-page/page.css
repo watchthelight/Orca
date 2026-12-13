@@ -1,0 +1,133 @@
+/* <wtl> project: orca | file: services/invite-page/page.css | author: watchthelight </wtl> */
+/* The invitation page. The colours are the Sunrise ones of the app (docs/design). */
+
+:root {
+  --sun: #fff7d9;
+  --ivory: #fff1d2;
+  --apricot: #ffe8bf;
+  --peach: #f8d4ac;
+  --ink: #49372d;
+  --ink-soft: #786455;
+  --line: #a98b72;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: linear-gradient(168deg, var(--sun) 0%, var(--apricot) 62%, var(--peach) 100%)
+    fixed;
+  color: var(--ink);
+  font: 400 17px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.sheet {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 3.5rem 1.5rem 3rem;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 4.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mark {
+  flex: none;
+  height: 22px;
+  aspect-ratio: 187 / 198;
+  background: currentColor;
+  mask: url("mark.svg") center / contain no-repeat;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font: 600 2.1rem/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.18em;
+}
+
+.button {
+  display: inline-block;
+  margin: 0.75rem 0 0.5rem;
+  padding: 0.7rem 1.4rem;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--sun);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: #3a2b23;
+}
+
+.button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.quiet,
+.foot {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.install {
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.install ol {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+
+.install li {
+  margin-bottom: 0.4rem;
+}
+
+.foot {
+  margin-top: 3rem;
+}
+
+[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .button {
+    border: 1px solid ButtonText;
+  }
+}
