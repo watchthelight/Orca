@@ -41,7 +41,7 @@ is seen at its next publication and not before. A TIDAL player that stalls witho
 state is not seen at all.
 
 **The only correction is a seek.** The media controls have a call for the playback rate. Orca
-does not use it, whether the players accept it was not tested, and nothing here depends on it. A
+does not use it (nor the players' own pages, which seek since decision 0011), whether the players accept it was not tested, and nothing here depends on it. A
 seek can be heard, so most of the design is about making few of them.
 
 **Nothing can be scheduled.** The media controls take no start time and the players' link

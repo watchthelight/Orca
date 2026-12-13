@@ -6,6 +6,7 @@
 //! order: Spotify updates the duration before the title, and TIDAL publishes a blank title for a
 //! moment.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -39,9 +40,51 @@ pub(super) struct Wake {
     pub page_loads: AtomicU64,
     /// Why the page last could not load a track, when it was open and still could not.
     pub page_miss: Mutex<Option<String>>,
-    /// The level the listener last chose through Orca. TIDAL writes its own level into the
-    /// mixer whenever it loads a track, and this one is put back after a load.
+    /// Whether the player's own page could be reached when it was last asked.
+    pub page: PageGate,
+    /// Presses of play, pause, seek and volume that went through the player's own page.
+    pub page_presses: AtomicU64,
+    /// The level the listener last chose through Orca in the Windows mixer, for a player that
+    /// runs without its page. TIDAL writes its own level into the mixer whenever it loads a
+    /// track, and this one is put back after a load.
     pub volume: Mutex<Option<f32>>,
+}
+
+/// How long a page that could not be reached is left alone before it is asked again. A player
+/// started without its debugging port refuses the connection at once, but a press should not
+/// pay even that each time.
+pub(super) const PAGE_RETRY_MS: u64 = 15_000;
+
+/// Milliseconds on a clock that only moves forward, counted from the first look at it.
+pub(super) fn now_ms() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis())
+        .unwrap_or(u64::MAX)
+}
+
+/// Remembers that the player's page could not be reached, and for how long that holds.
+/// Only a refused connection counts: a page that was slow or said no to one press is asked
+/// again at the next.
+#[derive(Debug, Default)]
+pub(super) struct PageGate {
+    /// When the page was last found closed, in `now_ms`, or 0 while it is not.
+    closed_at: AtomicU64,
+}
+
+impl PageGate {
+    /// Whether a press at `now` goes straight to the Windows routes.
+    pub fn closed(&self, now: u64) -> bool {
+        let at = self.closed_at.load(Ordering::Relaxed);
+        at != 0 && now.saturating_sub(at) < PAGE_RETRY_MS
+    }
+
+    pub fn close(&self, now: u64) {
+        self.closed_at.store(now.max(1), Ordering::Relaxed);
+    }
+
+    pub fn open(&self) {
+        self.closed_at.store(0, Ordering::Relaxed);
+    }
 }
 
 /// What the player object and the watcher share.
@@ -559,6 +602,20 @@ pub(super) async fn run(shared: Arc<Shared>, ready: oneshot::Sender<()>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_closed_page_is_left_alone_for_a_while_then_asked_again() {
+        let gate = super::PageGate::default();
+        assert!(!gate.closed(0));
+        gate.close(1_000);
+        assert!(gate.closed(1_000));
+        assert!(gate.closed(1_000 + super::PAGE_RETRY_MS - 1));
+        assert!(!gate.closed(1_000 + super::PAGE_RETRY_MS));
+        gate.close(0);
+        assert!(gate.closed(5), "a page closed at the clock's start still counts");
+        gate.open();
+        assert!(!gate.closed(5));
+    }
+
     use super::*;
 
     #[test]

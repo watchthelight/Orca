@@ -284,7 +284,8 @@ pub trait Player: Send + Sync + std::fmt::Debug {
     async fn play(&self) -> Result<(), CommandError>;
     async fn pause(&self) -> Result<(), CommandError>;
     async fn seek(&self, position_ms: u32) -> Result<(), CommandError>;
-    /// The player's own volume in the Windows mixer, 0.0 to 1.0.
+    /// The player's volume, 0.0 to 1.0: its own slider through its page, or else its level in
+    /// the Windows mixer.
     async fn volume(&self) -> Option<f32>;
     async fn set_volume(&self, level: f32) -> Result<(), CommandError>;
 }
@@ -295,7 +296,9 @@ pub trait Player: Send + Sync + std::fmt::Debug {
 [decision 0002](../decisions/0002-published-interfaces-only.md): media controls, link schemes, the
 audio session. A load first asks the player's own page for the track
 ([decision 0007](../decisions/0007-attach-to-the-players.md)) and takes the link when the player
-runs without its debugging port or the page cannot do it.
+runs without its debugging port or the page cannot do it. Play, pause, seek and volume do the same
+([decision 0011](../decisions/0011-the-players-own-controls.md)): the page first, the media
+controls and the mixer for a press the page cannot do.
 
 ## Catalog contract
 
