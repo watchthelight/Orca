@@ -3,9 +3,11 @@
 //! step puts them there. By default it copies them through unchanged, so a plain `cargo build`
 //! needs nothing but Rust and the scripts stay readable while you work on them. When
 //! `ORCA_OBFUSCATE=1` is set (the release build sets it), it runs `scripts/obfuscate.mjs` over
-//! each one with Node, which tangles the shipped copy. That script verifies the result is
-//! equivalent to the source before it writes it, and exits non-zero otherwise, so a bad
-//! obfuscation fails the build instead of shipping.
+//! each one with Node, which tangles the shipped copy. That script checks its result before it
+//! writes it: the external names are all still there, the result is one expression that parses
+//! inside the call `src/attach/mod.rs` builds, and it evaluates to an async function of the same
+//! arity. It exits non-zero otherwise, so a bad obfuscation fails the build instead of shipping.
+//! It does not prove the two behave alike in a player: only a run against the player does.
 
 use std::env;
 use std::fs;

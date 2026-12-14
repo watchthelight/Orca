@@ -315,6 +315,12 @@ jobs:
             pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
           fi
 
+      # The scripts inside the program that was just built: all seven are there, and each is one
+      # expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
+      # statements, and every call into the players failed in a released program.
+      - name: the embedded player scripts can be called
+        run: node scripts/probes/embedded-scripts.mjs target/release/orca.exe
+
       # The bundler signs the program it packs and then puts the file back as the compiler left
       # it. That file is the portable program, so it is signed here.
       - name: signature on the portable program

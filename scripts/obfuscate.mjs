@@ -5,10 +5,19 @@
 // Safety comes from the configuration, not from guesswork: global names and object property
 // names are NEVER renamed, so every call into the Spotify or TIDAL page keeps the exact name it
 // had. Only local variables are renamed, and string literals are moved into an array that decodes
-// to identical values at run time. After obfuscating, this script parses the result to confirm it
-// is valid JavaScript and checks that every external name used by the source still appears in the
-// output. If anything is off, it exits non-zero so the build fails instead of shipping a broken
-// script.
+// to identical values at run time.
+//
+// The shape matters as much as the names. Orca calls a script as `(<script>)(arguments)`
+// (crates/players/src/attach/mod.rs), so a script is one function expression and nothing else.
+// The obfuscator turns a file into several statements: the function, a table of strings and the
+// code that reads it. Left like that, the call is a syntax error in the player's page, and every
+// release from 1.5.5 to 1.8.0 shipped that way. So the function is given a name first, and the
+// statements are wrapped into one expression that hands the function back.
+//
+// After obfuscating, this script checks three things and exits non-zero when one fails, so the
+// build fails instead of shipping a broken script: every external name used by the source still
+// appears in the output, the output is one expression that parses inside the very call Orca
+// builds, and evaluating it gives an async function taking as many arguments as the source's.
 //
 // Limits (see docs/LICENSING.md and the 1.5.5 notes): the scripts still ship inside Orca.exe and
 // can be extracted and de-obfuscated by a determined person. This raises the effort to read them;
@@ -71,7 +80,22 @@ function externalNames(ast) {
 const srcAst = parse(source, "source");
 const wanted = externalNames(srcAst);
 
-const result = JavaScriptObfuscator.obfuscate(source, {
+// The source is one function expression, after its comment lines.
+const [only, ...rest] = srcAst.body;
+const entry = only?.type === "ExpressionStatement" ? only.expression : null;
+if (rest.length > 0 || entry === null || !/FunctionExpression$/.test(entry.type) || !entry.async) {
+  console.error(`obfuscate: ${name}: the source has to be one async function expression`);
+  process.exit(1);
+}
+// A name at the top level is never renamed (renameGlobals is off), so the wrapper can hand it back.
+const ENTRY = "orcaAttachEntry";
+if (source.includes(ENTRY)) {
+  console.error(`obfuscate: ${name}: the source uses the name ${ENTRY}, which this script needs`);
+  process.exit(1);
+}
+const named = `var ${ENTRY} = ${source.slice(entry.start, entry.end)};`;
+
+const result = JavaScriptObfuscator.obfuscate(named, {
   // Preserve every external reference: do not rename globals, and do not touch property names.
   renameGlobals: false,
   transformObjectKeys: false,
@@ -101,8 +125,31 @@ const result = JavaScriptObfuscator.obfuscate(source, {
   target: "browser",
 });
 
-const code = result.getObfuscatedCode();
-parse(code, "obfuscated output");
+const statements = result.getObfuscatedCode();
+parse(statements, "obfuscated output");
+// One expression: a function that runs the statements and returns the script's function.
+const code = `(()=>{${statements};return ${ENTRY};})()`;
+
+// The call as Orca builds it has to parse, with one statement in it.
+const call = parse(`(${code})("op", {}, [])`, "the call Orca builds from the output");
+if (call.body.length !== 1 || call.body[0].type !== "ExpressionStatement") {
+  console.error(`obfuscate: ${name}: the output is not one expression`);
+  process.exit(1);
+}
+// Evaluating the output runs the string table's own setup and nothing of the player: the
+// script's function is made, not called. It has to be an async function of the same arity.
+let made;
+try {
+  made = new Function(`return (${code});`)();
+} catch (e) {
+  console.error(`obfuscate: ${name}: the output throws when it is evaluated: ${e.message}`);
+  process.exit(1);
+}
+const wantedArity = new Function(`return (${source.slice(entry.start, entry.end)});`)().length;
+if (typeof made !== "function" || made.constructor.name !== "AsyncFunction" || made.length !== wantedArity) {
+  console.error(`obfuscate: ${name}: the output does not evaluate to the script's async function`);
+  process.exit(1);
+}
 
 const missing = [];
 for (const want of wanted) {
@@ -118,7 +165,7 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-if (code.length === 0 || code === source) {
+if (statements.length === 0 || code === source) {
   console.error(`obfuscate: ${name}: output is empty or unchanged`);
   process.exit(1);
 }

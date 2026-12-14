@@ -141,7 +141,7 @@ workflow of this repository built it.
 
 | Job | Machine | What it does |
 | --- | --- | --- |
-| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, signs them when signing is switched on, signs `Orca.exe` with the update key and writes the update list, and writes the sums. |
+| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices, builds the program and the installer, checks that the seven player scripts inside the built program are each one expression Orca can call (`scripts/probes/embedded-scripts.mjs`), signs them when signing is switched on, signs `Orca.exe` with the update key and writes the update list, and writes the sums. |
 | `verify` | a second Windows machine that built nothing | Checks the sums, the signature status and the version written into both programs. Installs with `/S` and checks the signature status of the installed program and the uninstaller, that the installed program is the portable one apart from the package mark and what signing adds, that the list entry and the link scheme are the account's own and that nothing went into the machine-wide lists. Starts the installed program and checks after 25 s that it still runs, has a window named Orca and listens on no TCP port. Starts it a second time with a link, once directly and once through Windows, and checks that the second start ends by itself and one copy is left. Takes a picture of the screen. Uninstalls with `/S` and waits until the program folder, the list entry and the link scheme are gone. |
 | `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` and nothing else, except the line "The files are not signed." under the notes of an unsigned build. The draft holds `Orca.exe`, the update list, the notices and the sums. Fails when the notes say "the files are not signed" and the build is signed. A version below 1.0 is marked as a prerelease. |
 
@@ -149,6 +149,12 @@ Only `draft` may write to the repository, and it runs nothing but GitHub's own a
 `gh` command. With signing switched on, `build` also runs Microsoft's `azure/login` action, may
 ask Azure for signatures (see "Signing") and is given the update key (see "Updates"). No other
 job is given a secret, and the workflow starts for a tag or by hand, never for a pull request.
+
+From 1.5.5 to 1.8.0 the obfuscated player scripts were several statements where Orca's call
+needs one function, so nothing Orca asked of the Spotify and TIDAL apps themselves worked in a
+released program, and no check looked. The build step (`scripts/obfuscate.mjs`) now refuses such
+a result, and the probe above reads the built program. Neither shows that a player answers:
+only a run with the player does, and a draft is tried with a real player before it is published.
 
 What it does not try: a Pod, a music player, a start on a machine without the WebView2 runtime,
 Windows 10, and an install over an older version. It cannot read the window of a release build.
