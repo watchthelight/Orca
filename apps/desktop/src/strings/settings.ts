@@ -14,6 +14,20 @@ export const settings = {
     "When Orca starts and once a day, it asks its release page on GitHub whether there is a " +
     "newer version, and shows a button in the title bar when there is. Nothing is installed " +
     "until you press it.",
+  skyTitle: "Sky",
+  skyLiveName: "Follow the sun",
+  skyLiveLine:
+    "The warm light behind the window tracks the real sun: bright through the day, hard orange " +
+    "and red near the horizon, and deep blue at night. It needs the place below to put the sun.",
+  skyUseLocation: "Use my location",
+  skyLocating: "Finding you\u2026",
+  skyFound: "Found your place.",
+  skyLocateFailed: "Could not read the location. Turn on Windows location, or set a place by hand.",
+  skyLat: "Latitude",
+  skyLon: "Longitude",
+  skyPlaceLine:
+    "Your latitude and longitude, from Windows or by hand. They stay on this computer and are " +
+    "never sent anywhere; Orca uses them only to place the sun.",
   updateAvailable: (version: string): string => `Version ${version} is available`,
   checkingUpdates: "Checking for updates",
   upToDate: "This is the newest version.",

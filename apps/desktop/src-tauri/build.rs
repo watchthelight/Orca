@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "webcontrol_start",
     "webcontrol_stop",
     "webcontrol_opened",
+    "sky_locate",
     "track_search",
     "track_link",
     "cover",

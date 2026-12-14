@@ -772,6 +772,40 @@ async fn webcontrol_opened(
     Ok(control.opened().await)
 }
 
+/// The computer's own latitude and longitude from the Windows location service, for the live sky
+/// (docs/design/live-sky.md). It is read here and handed to the interface, which keeps it on this
+/// computer and never sends it. Fails with a reason the interface shows when location is off or
+/// not allowed for apps, so the listener can set a place by hand instead.
+#[tauri::command]
+async fn sky_locate() -> Result<[f64; 2], String> {
+    use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
+
+    let access = Geolocator::RequestAccessAsync()
+        .map_err(|_| "could not ask Windows for the location".to_string())?
+        .await
+        .map_err(|_| "could not ask Windows for the location".to_string())?;
+    if access != GeolocationAccessStatus::Allowed {
+        return Err(
+            "Windows location is off or not allowed for apps. Turn it on in Windows Settings, \
+             or set a place by hand."
+                .to_string(),
+        );
+    }
+    let locator =
+        Geolocator::new().map_err(|_| "could not reach the location service".to_string())?;
+    let position = locator
+        .GetGeopositionAsync()
+        .map_err(|_| "could not read the location".to_string())?
+        .await
+        .map_err(|_| "could not read the location".to_string())?;
+    let point = position
+        .Coordinate()
+        .and_then(|c| c.Point())
+        .and_then(|p| p.Position())
+        .map_err(|_| "the location had no coordinates".to_string())?;
+    Ok([point.Latitude, point.Longitude])
+}
+
 #[tauri::command]
 async fn track_search(
     pods: State<'_, Pods>,
@@ -1297,6 +1331,7 @@ pub fn run(launched: Instant) -> ExitCode {
             webcontrol_start,
             webcontrol_stop,
             webcontrol_opened,
+            sky_locate,
             track_search,
             track_link,
             cover,

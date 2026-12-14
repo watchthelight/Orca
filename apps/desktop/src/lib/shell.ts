@@ -88,6 +88,12 @@ export function webControlOpened(): Promise<WebControlOpened | null> {
   return invoke<WebControlOpened | null>("webcontrol_opened");
 }
 
+/** The computer's latitude and longitude from the Windows location service, for the live sky.
+ * Rejects with a reason to show when location is off or not allowed. Kept on this computer. */
+export function skyLocate(): Promise<[number, number]> {
+  return invoke<[number, number]>("sky_locate");
+}
+
 /** The Pod as it stands, or null when this window is in none. Changes arrive as events. */
 export function podView(): Promise<PodView | null> {
   return invoke<PodView | null>("pod_view");

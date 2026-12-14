@@ -220,3 +220,27 @@
   --spotify: #f7f2e9;
   --tidal: #f7f2e9;
 }
+
+/* Night sky: when the live sky is dark and no artwork covers it, the foreground turns pale so it
+   stays legible, the way it does over bright artwork. Artwork, when it plays, sets these on the
+   app element and wins there, so this only reaches the Sunrise foreground. */
+:root[data-sky="night"] {
+  --fg: #ece7df;
+  --fg-soft: rgb(236 231 223 / 0.78);
+  --rule: rgb(255 255 255 / 0.2);
+  --rule-soft: rgb(255 255 255 / 0.11);
+  --solid: #ece7dd;
+  --solid-hover: #fffaf0;
+  --solid-press: #d9d4ca;
+  --on-solid: #1a1826;
+  --wash: rgb(255 255 255 / 0.07);
+  --wash-strong: rgb(255 255 255 / 0.14);
+  --lift: rgb(255 255 255 / 0.06);
+  --lift-hover: rgb(255 255 255 / 0.12);
+  --panel: rgb(20 20 40 / 0.5);
+  --panel-blur: blur(16px);
+  --shadow: rgb(0 0 0 / 0.32);
+  --presence: #b9c4a6;
+  --spotify: #ece7df;
+  --tidal: #ece7df;
+}

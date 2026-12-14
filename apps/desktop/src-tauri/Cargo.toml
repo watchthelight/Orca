@@ -50,7 +50,7 @@ rustls.workspace = true
 # Writes the `orca:` link scheme for the person who runs a release program without installer.
 windows-registry = "0.101"
 # Storage_Streams reads the cover a player hands to the system media controls.
-windows = { workspace = true, features = ["Storage_Streams"] }
+windows = { workspace = true, features = ["Storage_Streams", "Foundation", "Devices_Geolocation"] }
 
 [lints]
 workspace = true

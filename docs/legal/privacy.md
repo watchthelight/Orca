@@ -27,6 +27,10 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
 - which track on Spotify is which track on TIDAL, so it does not have to look again (at most
   20,000 entries; "Clear matches" in Settings deletes them);
+- your latitude and longitude, if you turn on the live sky (from version 1.7) and give a place.
+  Orca uses it only to work out where the sun is, so the window's light can follow it. Whether
+  you type the place or take it from the Windows location service, it stays on your computer and
+  is never sent anywhere. The live sky is off until you turn it on;
 - a log of what Orca did, at most 2 MB, with links, codes, email addresses, network addresses
   and account names taken out before anything is written;
 - a short note when Orca closed unexpectedly, until you send it or throw it away;
@@ -149,6 +153,8 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Remove your picture in Settings; Orca then uses your color again.
 - Switch usage counts off, or never switch them on.
 - Turn Web Control off in a Pod, or leave it off; it is off until you turn it on.
+- Turn the live sky off in Settings, or leave it off; it is off until you turn it on. Clearing the
+  place stops it using one.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.

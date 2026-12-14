@@ -98,3 +98,37 @@ export function updateChecks(): boolean {
 export function storeUpdateChecks(on: boolean): void {
   localStorage.setItem(UPDATE_CHECKS, on ? "1" : "0");
 }
+
+// The live sky (lib/sky.ts, docs/design/live-sky.md): whether it is on, and the place it uses to
+// put the sun. Both are kept on this computer only and never sent anywhere. Off until turned on.
+const SKY_LIVE = "sky.live";
+const SKY_LAT = "sky.lat";
+const SKY_LON = "sky.lon";
+
+/** Whether the sky follows the sun. Off unless the listener turned it on. */
+export function skyLive(): boolean {
+  return localStorage.getItem(SKY_LIVE) === "1";
+}
+
+export function storeSkyLive(on: boolean): void {
+  localStorage.setItem(SKY_LIVE, on ? "1" : "0");
+}
+
+/** The place the sky uses, or null when none is set. */
+export function skyPlace(): { lat: number; lon: number } | null {
+  const lat = Number.parseFloat(localStorage.getItem(SKY_LAT) ?? "");
+  const lon = Number.parseFloat(localStorage.getItem(SKY_LON) ?? "");
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+export function storeSkyPlace(lat: number, lon: number): void {
+  localStorage.setItem(SKY_LAT, String(lat));
+  localStorage.setItem(SKY_LON, String(lon));
+}
+
+export function clearSkyPlace(): void {
+  localStorage.removeItem(SKY_LAT);
+  localStorage.removeItem(SKY_LON);
+}
