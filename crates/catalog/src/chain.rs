@@ -109,6 +109,7 @@ mod tests {
 
     fn track(id: &str, title: &str) -> CatalogTrack {
         let track = Track {
+            artwork: None,
             isrc: Some("TCAAW1157089".into()),
             title: title.into(),
             artists: vec!["C418".into()],

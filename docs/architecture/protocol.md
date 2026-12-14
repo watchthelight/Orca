@@ -26,9 +26,9 @@ JSON holding one object. The payload starts with `{` and ends with `}`.
 | Direction | Largest frame | Largest message the rules allow |
 | --- | --- | --- |
 | Guest to host, before admission | 4 KiB | `hello`, 903 bytes |
-| Guest to host, after admission | 256 KiB | `add` with 50 items, 220,172 bytes |
+| Guest to host, after admission | 256 KiB | `add` with 50 items, 233,622 bytes |
 | Either way, after admission | the limit of the direction | `picture` at 32 KiB, 43,729 bytes |
-| Host to guest | 4 MiB | `snapshot` with 500 items, 2,276,854 bytes |
+| Host to guest | 4 MiB | `snapshot` with 500 items, 2,422,349 bytes |
 
 The sizes in the last column are measured by the test `frame::tests::largest_messages_fit`, which
 builds those messages with every text at its limit.
@@ -107,6 +107,7 @@ a message that breaks one is a protocol violation.
 | ISRC | 12 characters: two letters, three letters or digits, seven digits, upper case |
 | Provider track id | 1 to 64 bytes from `A-Z a-z 0-9 _ - : .` |
 | Provider ids per track | 4 at most |
+| Cover address (`artwork`, from 1.5.2) | `https://` and at most 256 bytes of printable ASCII without quotes or backslashes |
 | Any of the above | No control characters, no line or paragraph separators |
 
 Text direction marks are U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069. They can
@@ -224,6 +225,10 @@ The example is a real recording, measured in G0
 
 - `isrc`, `album`, `version`, `explicit` and `year` may be `null`.
 - `refs` are the provider ids the adding side knows. The other side finds its own.
+- `artwork`, from 1.5.2, is the cover the adding side shows, left out when it has none. The
+  other sides show it at once where it is on a host they fetch covers from (Spotify's and
+  TIDAL's image hosts), and their own catalog's cover only where none came. Earlier versions
+  ignore it.
 - `availability.state` is `pending`, `matched` (same recording), `alternative` (a different
   release of the same song, offered, never substituted silently) or `unavailable`. `confidence`
   is 0 to 100 and is required for `matched` and `alternative`.

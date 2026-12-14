@@ -85,6 +85,8 @@ export interface Track {
   explicit: boolean | null;
   year: number | null;
   refs: ProviderRef[];
+  /** The cover the adding side shows, sent along so the others show it at once (1.5.2). */
+  artwork?: string | null;
 }
 
 /** One value per seat, by seat number: host, first guest, second guest. */

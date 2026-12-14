@@ -187,6 +187,7 @@ async fn run(out: Out) {
     guest.command(Command::Add { tracks: more, place: Place::End }).await.expect("the guest adds");
     // A track only another service knows: this side cannot find it.
     let foreign = Track {
+        artwork: None,
         isrc: None,
         title: "Harbour lights".into(),
         artists: vec!["Afterglow".into()],

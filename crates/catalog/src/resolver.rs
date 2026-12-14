@@ -480,6 +480,7 @@ mod tests {
 
     fn wanted(title: &str, artist: &str, ms: u32) -> Track {
         Track {
+            artwork: None,
             isrc: None,
             title: title.to_owned(),
             artists: vec![artist.to_owned()],

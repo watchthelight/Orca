@@ -715,6 +715,7 @@ mod tests {
 
     fn track(title: &str, artists: &[&str], duration_ms: u32) -> Track {
         Track {
+            artwork: None,
             isrc: None,
             title: title.to_owned(),
             artists: artists.iter().map(|a| (*a).to_owned()).collect(),

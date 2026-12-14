@@ -60,6 +60,11 @@ pub struct Track {
     pub year: Option<u16>,
     /// Ids in the catalogs the adding side knows.
     pub refs: Vec<ProviderRef>,
+    /// The cover the adding side shows for it. The other sides show it, where it is on a host they
+    /// fetch covers from, until their own catalog has been asked, so a row is never a blank tile
+    /// while that runs. Left out when unknown; versions before 1.5.2 neither send nor read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
 }
 
 /// What one side's provider can do with a queue item.

@@ -135,6 +135,7 @@ pub(crate) fn build_track(raw: RawTrack, provider: ProviderKind, id: &str) -> Op
         .collect();
     let duration_ms = raw.duration_ms.filter(|ms| (1..=MAX_DURATION_MS).contains(ms))?;
     let track = Track {
+        artwork: None,
         isrc: raw.isrc.as_deref().and_then(normalize_isrc),
         title,
         artists,

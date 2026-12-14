@@ -273,7 +273,15 @@
     let count = 0;
     for (let at = 0; at < list.length; at += ADD_BATCH) {
       const part = list.slice(at, at + ADD_BATCH);
-      const refusal = await link.send({ do: "add", tracks: part.map((hit) => hit.track), place });
+      // Each track carries the cover shown here, so the others show it before their own catalog
+      // has answered.
+      // A cover the protocol would refuse is left out, so it can never stop the add.
+      const sendable = (url: string | null): url is string =>
+        url !== null && url.length <= 256 && /^https:\/\/[!#-[\]-~]+$/.test(url);
+      const tracks = part.map((hit) =>
+        sendable(hit.artwork) ? { ...hit.track, artwork: hit.artwork } : hit.track,
+      );
+      const refusal = await link.send({ do: "add", tracks, place });
       if (refusal !== null) {
         onrefused(refusal);
         break;

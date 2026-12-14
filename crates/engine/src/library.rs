@@ -491,7 +491,10 @@ impl Library {
         let looking =
             Mine { lookup: Lookup::Looking, by_hand: false, other: None, artwork: None, id: None };
         let Some(entry) = self.entries.get(&item) else { return looking };
-        let Some(found) = &entry.found else { return looking };
+        // The cover the adding side sent shows from the start, and stays: this side's own catalog
+        // only gives one where none came, so a row never changes its picture along the way.
+        let sent = entry.wanted.artwork.as_deref().and_then(orca_catalog::cover_address);
+        let Some(found) = &entry.found else { return Mine { artwork: sent, ..looking } };
         let lookup = match (found.availability.state, entry.playable()) {
             (AvailabilityState::Alternative, Playable::No) if found.track.is_some() => {
                 Lookup::Offered
@@ -513,7 +516,7 @@ impl Library {
             lookup,
             by_hand: found.by_hand,
             other,
-            artwork: found.track.as_ref().and_then(|track| track.artwork.clone()),
+            artwork: sent.or_else(|| found.track.as_ref().and_then(|track| track.artwork.clone())),
             id: found
                 .track
                 .as_ref()

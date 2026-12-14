@@ -1115,6 +1115,13 @@ impl Validate for Track {
         if let Some(year) = self.year {
             ensure((1..=9999).contains(&year), "track.year", "not a year")?;
         }
+        if let Some(artwork) = &self.artwork {
+            ensure(artwork.len() <= validate::MAX_ARTWORK_BYTES, "track.artwork", "too long")?;
+            ensure(artwork.starts_with("https://"), "track.artwork", "not https")?;
+            // Printable ASCII that JSON writes as it is, so an address never grows on the wire.
+            let plain = |c: char| c.is_ascii_graphic() && c != '"' && c != '\\';
+            ensure(artwork.chars().all(plain), "track.artwork", "not a plain address")?;
+        }
         ensure(self.refs.len() <= MAX_REFS, "track.refs", "too many")?;
         for reference in &self.refs {
             ensure(reference.provider != ProviderKind::None, "track.refs", "no provider")?;
@@ -1410,6 +1417,44 @@ impl Validate for HostMessage {
 mod tests {
     use super::*;
 
+    fn plain_track() -> Track {
+        Track {
+            isrc: None,
+            title: "Blind Spots".into(),
+            artists: vec!["C418".into()],
+            album: None,
+            version: None,
+            duration_ms: 332_500,
+            explicit: None,
+            year: None,
+            refs: Vec::new(),
+            artwork: None,
+        }
+    }
+
+    #[test]
+    fn a_track_without_a_cover_reads_and_writes_as_before() {
+        let written = serde_json::to_string(&plain_track()).expect("write");
+        assert!(!written.contains("artwork"), "an unknown cover is left out: {written}");
+        let old = r#"{"title":"Blind Spots","artists":["C418"],"duration_ms":332500,"refs":[]}"#;
+        let read: Track = serde_json::from_str(old).expect("a track from before 1.5.2 reads");
+        assert_eq!(read.artwork, None);
+    }
+
+    #[test]
+    fn a_cover_is_an_https_address_of_a_bounded_length() {
+        let mut track = plain_track();
+        track.artwork = Some("https://i.scdn.co/image/ab67616d0000b273".into());
+        assert!(track.validate().is_ok());
+        track.artwork = Some("http://i.scdn.co/image/x".into());
+        assert!(track.validate().is_err());
+        track.artwork = Some(format!("https://i.scdn.co/{}", "a".repeat(400)));
+        assert!(track.validate().is_err());
+        track.artwork = Some("https://i.scdn.co/image/\"x".into());
+        assert!(track.validate().is_err());
+        track.artwork = Some("https://i.scdn.co/image/a b".into());
+        assert!(track.validate().is_err());
+    }
     fn timeline(state: PlayState, position_ms: u32, at: HostMicros) -> Timeline {
         let item = (state != PlayState::Idle).then(|| ItemId::from_u128(1));
         Timeline { generation: 1, item, state, position_ms, at }

@@ -371,6 +371,12 @@ mod tests {
 
     fn largest_track() -> Track {
         Track {
+            // The longest cover address the rules allow. It is plain ASCII, so nothing in it is
+            // escaped on the wire.
+            artwork: Some(format!(
+                "https://{}",
+                "a".repeat(crate::validate::MAX_ARTWORK_BYTES - 8)
+            )),
             isrc: Some("USRC17607839".to_owned()),
             title: longest(MAX_TITLE_BYTES),
             artists: vec![longest(MAX_ARTIST_BYTES); MAX_ARTISTS],

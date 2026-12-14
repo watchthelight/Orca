@@ -37,6 +37,8 @@ pub const MAX_ADD_ITEMS: usize = 50;
 pub const MAX_QUEUE_ITEMS: usize = 500;
 /// A profile picture: decoded bytes of WebP.
 pub const MAX_PICTURE_BYTES: usize = 32 * 1024;
+/// The longest cover address a track carries. Covers of Spotify and TIDAL take under 100.
+pub const MAX_ARTWORK_BYTES: usize = 256;
 /// Capabilities named in one profile.
 pub const MAX_CAPS: usize = 32;
 

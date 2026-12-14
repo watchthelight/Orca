@@ -111,6 +111,7 @@ async fn live_by_isrc_second_track() {
 async fn live_resolver_finds_the_reference_track_by_text() {
     let resolver = Resolver::new(Arc::new(tidal()));
     let wanted = Track {
+        artwork: None,
         isrc: None,
         title: "Subwoofer Lullaby".to_owned(),
         artists: vec!["C418".to_owned()],

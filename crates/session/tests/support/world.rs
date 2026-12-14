@@ -68,6 +68,7 @@ struct Sent {
 /// A track for the queue.
 pub fn track(title: &str, duration_ms: u32) -> Track {
     Track {
+        artwork: None,
         isrc: None,
         title: title.to_owned(),
         artists: vec!["Somebody".to_owned()],

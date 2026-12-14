@@ -47,7 +47,7 @@ mod testutil;
 use async_trait::async_trait;
 use orca_protocol::{ProviderKind, Track};
 
-pub use artwork::{ARTWORK_HOSTS, Artwork, MAX_ARTWORK_BYTES, looks_like_picture};
+pub use artwork::{ARTWORK_HOSTS, Artwork, MAX_ARTWORK_BYTES, cover_address, looks_like_picture};
 pub use chain::Chain;
 pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;

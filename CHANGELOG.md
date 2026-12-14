@@ -12,6 +12,10 @@ Protocol-breaking changes are called out under their own heading.
 - Spotify playlists in Your library show their covers: the square of four covers Spotify makes
   for a playlist without its own picture, and the covers of the playlists Spotify makes (Top
   Songs, daylist, mixes, Blends). They were blank tiles.
+- A track someone else added shows its cover in the queue at once. Each side looked up every
+  added track in its own service before it had a cover, three at a time, so a batch (Add all)
+  stayed gray for a while. A track now carries the cover the adding side shows (protocol field
+  `artwork`); everyone needs 1.5.2 for it, and an older copy simply goes on as before.
 
 ## 1.5.1 - 2026-12-14
 

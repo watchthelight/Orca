@@ -99,6 +99,7 @@ impl SimCatalogBuilder {
         isrc: Option<&str>,
     ) -> Self {
         let track = Track {
+            artwork: None,
             isrc: isrc.and_then(normalize_isrc),
             title: title.to_owned(),
             artists: artists.iter().map(|a| (*a).to_owned()).collect(),

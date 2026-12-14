@@ -20,6 +20,7 @@ fn new(number: u128) -> NewItem {
     NewItem {
         id: id(number),
         track: Track {
+            artwork: None,
             isrc: None,
             title: format!("Track {number}"),
             artists: vec!["Artist".to_owned()],

@@ -22,6 +22,12 @@ pub const ARTWORK_HOSTS: [&str; 8] = [
     "blend-playlist-covers.spotifycdn.com",
     "lexicon-assets.spotifycdn.com",
 ];
+/// A cover address another side sent, kept when it is a plain https address on one of the hosts
+/// covers are fetched from, and refused otherwise.
+pub fn cover_address(raw: &str) -> Option<String> {
+    crate::sanitize::safe_artwork(raw, &ARTWORK_HOSTS)
+}
+
 /// The largest cover that is read.
 pub const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
 
@@ -62,6 +68,16 @@ impl Artwork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sent_cover_is_kept_only_on_a_cover_host() {
+        let spotify = "https://i.scdn.co/image/ab67616d0000b273";
+        assert_eq!(cover_address(spotify).as_deref(), Some(spotify));
+        let tidal = "https://resources.tidal.com/images/a/b/c/d/e/320x320.jpg";
+        assert_eq!(cover_address(tidal).as_deref(), Some(tidal));
+        assert_eq!(cover_address("https://evil.example/a.jpg"), None);
+        assert_eq!(cover_address("http://i.scdn.co/image/x"), None);
+    }
 
     #[tokio::test]
     async fn only_the_image_hosts_are_called() {
