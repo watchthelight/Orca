@@ -15,8 +15,8 @@ A WIP.
 
 ## Install it
 
-The installer on the releases page is for Windows 11, and from 1.5.0 also for Windows 10 version
-1809 or later, where it has not been tried yet. It installs for your account only, without administrator rights. Orca draws its windows with
+Orca runs on Windows 11, and from 1.5.1 on Windows 10 version 1809 or later: a Pod of three with
+the host on Windows 10 worked on 14 December 2026. The installer on the releases page installs for your account only, without administrator rights. Orca draws its windows with
 Microsoft's WebView2 runtime, which comes with Windows 11 and with most Windows 10 PCs; where it
 is missing, the installer starts Microsoft's own WebView2 setup, which downloads it.
 
