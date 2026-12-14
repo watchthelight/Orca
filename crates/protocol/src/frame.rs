@@ -318,7 +318,7 @@ mod tests {
         let mut bytes = b"RIFF\x04\x00\x00\x00WEBPVP8 ".to_vec();
         bytes.extend_from_slice(&[1, 2, 3, 4]);
         let message = GuestMessage::Picture(crate::message::Picture {
-            of: ParticipantId::Guest,
+            of: ParticipantId::GUEST,
             image: Some(crate::message::PictureBytes::new(bytes).expect("valid")),
         });
         let frame = encode(&message, MAX_FRAME_GUEST).expect("encode");
@@ -328,7 +328,7 @@ mod tests {
         );
         assert_eq!(decode::<GuestMessage>(&frame[HEADER_LEN..]).expect("decode"), message);
         let none =
-            HostMessage::Picture(crate::message::Picture { of: ParticipantId::Host, image: None });
+            HostMessage::Picture(crate::message::Picture { of: ParticipantId::HOST, image: None });
         let frame = encode(&none, MAX_FRAME_HOST).expect("encode");
         assert_eq!(&frame[HEADER_LEN..], br#"{"t":"picture","of":0,"image":null}"#);
         assert_eq!(decode::<HostMessage>(&frame[HEADER_LEN..]).expect("decode"), none);
@@ -434,7 +434,7 @@ mod tests {
 
         let item = |i: usize| QueueItem {
             id: ItemId::from_u128(i as u128),
-            added_by: ParticipantId::Guest,
+            added_by: ParticipantId::GUEST,
             added_unix_ms: crate::validate::MAX_SAFE_INTEGER,
             track: largest_track(),
             availability: PerPeer::both(Availability::CERTAIN),
@@ -443,7 +443,8 @@ mod tests {
             |id| Participant { id, profile: largest_profile(), presence: Presence::Reconnecting };
         let snapshot = HostMessage::Snapshot(Box::new(Snapshot {
             seq: crate::validate::MAX_SAFE_INTEGER,
-            participants: vec![participant(ParticipantId::Host), participant(ParticipantId::Guest)],
+            // A full Pod: every seat taken (docs/decisions/0019-eight-person-pods.md).
+            participants: ParticipantId::ALL.into_iter().map(participant).collect(),
             queue: QueueSnapshot {
                 rev: crate::validate::MAX_SAFE_INTEGER,
                 repeat: RepeatMode::Queue,
@@ -468,14 +469,14 @@ mod tests {
             bytes.resize(crate::validate::MAX_PICTURE_BYTES, 0xff);
             crate::message::PictureBytes::new(bytes).expect("a picture at the limit")
         };
-        let picture = crate::message::Picture { of: ParticipantId::Guest, image: Some(webp()) };
+        let picture = crate::message::Picture { of: ParticipantId::GUEST, image: Some(webp()) };
         let picture = encode(&GuestMessage::Picture(picture), MAX_FRAME_GUEST)
             .expect("the largest picture fits from a guest");
         assert!(picture.len() < MAX_FRAME_GUEST / 2, "picture is {} bytes", picture.len());
-        let host_picture = crate::message::Picture { of: ParticipantId::Host, image: Some(webp()) };
+        let host_picture = crate::message::Picture { of: ParticipantId::HOST, image: Some(webp()) };
         encode(&HostMessage::Picture(host_picture), MAX_FRAME_HOST).expect("fits from the host");
         // A picture must not fit in a frame from a peer that is not admitted.
-        let hello_sized = crate::message::Picture { of: ParticipantId::Guest, image: Some(webp()) };
+        let hello_sized = crate::message::Picture { of: ParticipantId::GUEST, image: Some(webp()) };
         assert!(
             encode(&GuestMessage::Picture(hello_sized), MAX_FRAME_UNADMITTED).is_err(),
             "a picture is an admitted-only message"

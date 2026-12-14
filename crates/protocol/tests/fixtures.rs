@@ -388,7 +388,7 @@ fn a_newer_host_does_not_break_an_older_guest() {
         panic!("not a snapshot");
     };
     assert_eq!(
-        snapshot.queue.upcoming[0].availability.get(orca_protocol::ParticipantId::Host).state,
+        snapshot.queue.upcoming[0].availability.get(orca_protocol::ParticipantId::HOST).state,
         AvailabilityState::Other
     );
 

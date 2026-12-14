@@ -18,6 +18,9 @@
 //   GET    /v1/listed                the listed Pods
 //   POST   /v1/listed/<id>/ask       the invitation of a listed Pod, to ask its host to join
 
+/** The most people a listed Pod can say it holds: eight from Orca 2.0
+ *  (docs/decisions/0019-eight-person-pods.md). Older versions send three. */
+const MAX_SEATS = 8;
 const MAX_BODY = 160 * 1024;
 const MAX_PICTURE = 64 * 1024;
 const MAX_INVITATION = 600;
@@ -161,8 +164,8 @@ async function here(db, me, body, now) {
   if (listed && typeof listed === "object") {
     const invitation = typeof listed.invitation === "string" ? listed.invitation : "";
     const provider = PROVIDERS.has(listed.provider) ? listed.provider : "other";
-    const people = Number.isInteger(listed.people) ? Math.min(Math.max(listed.people, 1), 3) : 1;
-    const seats = Number.isInteger(listed.seats) ? Math.min(Math.max(listed.seats, 1), 3) : 3;
+    const people = Number.isInteger(listed.people) ? Math.min(Math.max(listed.people, 1), MAX_SEATS) : 1;
+    const seats = Number.isInteger(listed.seats) ? Math.min(Math.max(listed.seats, 1), MAX_SEATS) : 3;
     if (invitation.length === 0 || invitation.length > MAX_INVITATION || !/^[\x21-\x7e]+$/.test(invitation)) {
       return refuse(400, "not an invitation");
     }

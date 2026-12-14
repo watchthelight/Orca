@@ -105,6 +105,19 @@ await call(ren, "POST", "/v1/me/here", {});
 check("unlisted, the Pod is gone", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 404);
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 3, seats: 3 } });
 check("a full Pod cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
+// A Pod of eight (docs/decisions/0019-eight-person-pods.md): four of eight can be asked, eight
+// of eight cannot, and a claim of more than eight is held to eight.
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 4, seats: 8 } });
+check("four of eight can be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 200);
+kaiList = await call(kai, "GET", "/v1/friends");
+const eight = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
+check("friends see four of eight", eight?.people === 4 && eight?.seats === 8, eight);
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
+check("eight of eight cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 9, seats: 20 } });
+kaiList = await call(kai, "GET", "/v1/friends");
+const held = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
+check("more than eight is held to eight", held?.people === 8 && held?.seats === 8, held);
 
 check("Kai ends the friendship with Sam", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
 check("Sam no longer has Kai", (await call(sam, "GET", "/v1/friends")).data.friends.length === 0);

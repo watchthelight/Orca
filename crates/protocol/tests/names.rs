@@ -187,16 +187,26 @@ fn open_enumerations() {
 }
 
 #[test]
-fn seats_are_zero_one_and_two() {
-    for (id, wire) in
-        [(ParticipantId::Host, 0), (ParticipantId::Guest, 1), (ParticipantId::SecondGuest, 2)]
-    {
-        assert_eq!(serde_json::to_value(id).expect("serialize"), json!(wire));
-        assert_eq!(serde_json::from_value::<ParticipantId>(json!(wire)).expect("parse"), id);
+fn seats_are_zero_to_seven() {
+    // The host is 0 and the guests 1 to 7 (docs/decisions/0019-eight-person-pods.md).
+    for (at, id) in ParticipantId::ALL.into_iter().enumerate() {
+        assert_eq!(serde_json::to_value(id).expect("serialize"), json!(at));
+        assert_eq!(serde_json::from_value::<ParticipantId>(json!(at)).expect("parse"), id);
     }
-    for bad in [json!(3), json!(-1), json!("host"), json!(0.5), Value::Null] {
+    assert_eq!(ParticipantId::ALL.len(), 8);
+    assert_eq!(ParticipantId::GUESTS.len(), 7);
+    assert_eq!(serde_json::to_value(ParticipantId::SECOND_GUEST).expect("serialize"), json!(2));
+    for bad in [json!(8), json!(255), json!(-1), json!("host"), json!(0.5), Value::Null] {
         assert!(serde_json::from_value::<ParticipantId>(bad.clone()).is_err(), "{bad}");
     }
-    assert!(!ParticipantId::Host.is_guest());
+    assert!(!ParticipantId::HOST.is_guest());
     assert!(ParticipantId::GUESTS.iter().all(|seat| seat.is_guest()));
+}
+
+#[test]
+fn per_seat_values_are_an_array_of_eight() {
+    let readiness = serde_json::to_value(orca_protocol::PerPeer::both(0u8)).expect("serialize");
+    assert_eq!(readiness, json!([0, 0, 0, 0, 0, 0, 0, 0]));
+    // A minor 2 array of three is not read as a Pod of eight.
+    assert!(serde_json::from_value::<orca_protocol::PerPeer<u8>>(json!([0, 0, 0])).is_err());
 }

@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use crate::{ADMISSION_FAILURES, DOORBELL_FAILURES, LINK_LIFETIME, PASS_LIFETIME};
 
 /// Guests a Pod takes besides its host.
-const GUEST_SEATS: usize = 2;
+const GUEST_SEATS: usize = orca_protocol::SEATS - 1;
 
 /// A 16-byte invitation secret or one-time pass.
 pub(crate) type Secret = [u8; SECRET_LEN];
@@ -488,28 +488,32 @@ mod tests {
     }
 
     #[test]
-    fn admitting_uses_up_the_invitation_and_two_guests_block_new_ones_until_release() {
+    fn admitting_uses_up_the_invitation_and_seven_guests_block_new_ones_until_release() {
         let t = now();
         let mut invites = Invites::default();
         invites.open_link([1; 16], t).expect("open");
         invites.open_code(1, t + Duration::from_secs(600)).expect("code");
         invites.admit([3; 32]);
-        // The invitation that let the first guest in is gone; one for the second seat opens.
+        // The invitation that let the first guest in is gone; one for the next seat opens.
         assert!(!invites.any_open());
         assert_eq!(invites.admitted(), &[[3; 32]]);
-        invites.open_link([2; 16], t).expect("a link for the second seat");
-        invites.admit([4; 32]);
-        assert!(!invites.any_open());
-        assert_eq!(invites.admitted(), &[[3; 32], [4; 32]]);
-        // Both seats taken: nothing new opens.
-        assert_eq!(invites.open_link([5; 16], t), Err(SeatTaken));
+        // Six more guests, each with a link of its own (docs/decisions/0019-eight-person-pods.md).
+        for guest in 4..10u8 {
+            invites.open_link([guest; 16], t).expect("a link for the next seat");
+            invites.admit([guest; 32]);
+            assert!(!invites.any_open());
+        }
+        assert_eq!(invites.admitted().len(), GUEST_SEATS);
+        // Every seat taken: nothing new opens.
+        assert_eq!(invites.open_link([20; 16], t), Err(SeatTaken));
         assert_eq!(invites.open_code(2, t + Duration::from_secs(60)), Err(SeatTaken));
         // A guest coming back again changes nothing.
         invites.admit([3; 32]);
-        assert_eq!(invites.admitted().len(), 2);
+        assert_eq!(invites.admitted().len(), GUEST_SEATS);
         invites.release([3; 32]);
-        assert_eq!(invites.admitted(), &[[4; 32]]);
-        assert!(invites.open_link([6; 16], t).is_ok());
+        assert_eq!(invites.admitted().len(), GUEST_SEATS - 1);
+        assert!(!invites.admitted().contains(&[3; 32]));
+        assert!(invites.open_link([21; 16], t).is_ok());
     }
 
     #[test]

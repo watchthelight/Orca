@@ -17,7 +17,7 @@ pub mod track;
 pub mod validate;
 
 pub use check::Check;
-pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId};
+pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId, SEATS};
 pub use message::{
     Ack, Action, Admit, Avatar, Capability, EndReason, Ended, Event, EventEnvelope, FollowMode,
     GuestMessage, Hello, HostMessage, Intent, LoadFailure, LockState, NewItem, Outcome,
@@ -35,8 +35,10 @@ pub const ALPN_POD: &[u8] = b"orca/pod/1";
 pub const ALPN_DOORBELL: &[u8] = b"orca/doorbell/1";
 /// The major protocol version: the number at the end of the two ALPNs.
 pub const MAJOR: u8 = 1;
-/// Highest minor version this build speaks within major version 1.
-pub const MINOR: u16 = 2;
+/// Highest minor version this build speaks within major version 1. Minor 3 is the Pod of eight
+/// (docs/decisions/0019-eight-person-pods.md): its seats and per-seat arrays are not the ones a
+/// minor 2 side reads, so the two refuse each other with `version`.
+pub const MINOR: u16 = 3;
 
 /// Close codes for the QUIC connection.
 pub mod close {

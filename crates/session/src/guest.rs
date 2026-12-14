@@ -8,7 +8,7 @@
 //! Times passed in are the guest's own monotonic clock in microseconds. Host time appears only
 //! inside the copied state, and [`GuestSession::host_time`] converts.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use orca_protocol::{
     Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
@@ -146,8 +146,9 @@ struct Replica {
     readiness: PerPeer<Readiness>,
     host: Participant,
     me: Participant,
-    /// The other guest, while there is one (docs/decisions/0013-three-person-pods.md).
-    other: Option<Participant>,
+    /// The other guests, by seat (docs/decisions/0013-three-person-pods.md and
+    /// docs/decisions/0019-eight-person-pods.md).
+    others: BTreeMap<ParticipantId, Participant>,
     permissions: Permissions,
 }
 
@@ -174,8 +175,8 @@ pub struct GuestSession {
     host_status: Option<PeerStatus>,
     picture: Option<PictureBytes>,
     host_picture: Option<PictureBytes>,
-    /// The other guest's picture, and whose seat it is for.
-    other_picture: Option<(ParticipantId, PictureBytes)>,
+    /// The other guests' pictures, by seat.
+    others_pictures: BTreeMap<ParticipantId, PictureBytes>,
     resyncs: u64,
     unknown: u64,
 }
@@ -200,7 +201,7 @@ impl GuestSession {
             host_status: None,
             picture: config.picture,
             host_picture: None,
-            other_picture: None,
+            others_pictures: BTreeMap::new(),
             resyncs: 0,
             unknown: 0,
         }
@@ -240,20 +241,24 @@ impl GuestSession {
         self.host_picture.as_ref()
     }
 
-    /// The other guest's picture and seat, once the host passed one on.
-    pub fn other_picture(&self) -> Option<(ParticipantId, &PictureBytes)> {
-        let other = self.other()?.id;
-        self.other_picture.as_ref().filter(|(of, _)| *of == other).map(|(of, image)| (*of, image))
+    /// The other guests' pictures with their seats, for those the host passed one on and who
+    /// are still in the Pod.
+    pub fn others_pictures(&self) -> impl Iterator<Item = (ParticipantId, &PictureBytes)> {
+        let others = self.replica.as_ref().map(|replica| &replica.others);
+        self.others_pictures
+            .iter()
+            .filter(move |(of, _)| others.is_some_and(|others| others.contains_key(of)))
+            .map(|(of, image)| (*of, image))
     }
 
     /// The seat this guest holds, once `welcome` said it.
     pub fn you(&self) -> ParticipantId {
-        self.seat.as_ref().map_or(ParticipantId::Guest, |seat| seat.you)
+        self.seat.as_ref().map_or(ParticipantId::GUEST, |seat| seat.you)
     }
 
-    /// The other guest, while there is one.
-    pub fn other(&self) -> Option<&Participant> {
-        self.replica.as_ref().and_then(|replica| replica.other.as_ref())
+    /// The other guests, in the order of their seats.
+    pub fn others(&self) -> impl Iterator<Item = &Participant> {
+        self.replica.iter().flat_map(|replica| replica.others.values())
     }
 
     /// Change the guest's own picture. A host that speaks minor version 1 is told.
@@ -511,7 +516,7 @@ impl GuestSession {
                 if !welcome.you.is_guest() || welcome.minor > MINOR {
                     return self.violation();
                 }
-                // A host of an older minor version knows two seats only (decision 0013).
+                // A host of an older minor version knows fewer seats (decisions 0013 and 0019).
                 if welcome.minor < MINOR {
                     return self.finish(Finish::Refused(RefuseReason::Version));
                 }
@@ -553,10 +558,12 @@ impl GuestSession {
                 if picture.of == self.you() {
                     return self.violation();
                 }
-                if picture.of == ParticipantId::Host {
+                if picture.of == ParticipantId::HOST {
                     self.host_picture = picture.image;
+                } else if let Some(image) = picture.image {
+                    self.others_pictures.insert(picture.of, image);
                 } else {
-                    self.other_picture = picture.image.map(|image| (picture.of, image));
+                    self.others_pictures.remove(&picture.of);
                 }
                 Vec::new()
             }
@@ -572,14 +579,15 @@ impl GuestSession {
         };
         let you = self.you();
         let find = |id| snapshot.participants.iter().find(|participant| participant.id == id);
-        let (Some(host), Some(me)) = (find(ParticipantId::Host), find(you)) else {
+        let (Some(host), Some(me)) = (find(ParticipantId::HOST), find(you)) else {
             return self.violation();
         };
-        let other = snapshot
+        let others = snapshot
             .participants
             .iter()
-            .find(|participant| participant.id.is_guest() && participant.id != you)
-            .cloned();
+            .filter(|participant| participant.id.is_guest() && participant.id != you)
+            .map(|participant| (participant.id, participant.clone()))
+            .collect();
         self.replica = Some(Replica {
             seq: snapshot.seq,
             queue,
@@ -587,7 +595,7 @@ impl GuestSession {
             readiness: snapshot.readiness,
             host: host.clone(),
             me: me.clone(),
-            other,
+            others,
             permissions: snapshot.permissions,
         });
         self.resyncing = false;
@@ -649,16 +657,17 @@ impl GuestSession {
                 }
             }
             Event::Participant { participant, change } => {
-                let you = self.seat.as_ref().map_or(ParticipantId::Guest, |seat| seat.you);
-                if participant.id == ParticipantId::Host {
+                let you = self.seat.as_ref().map_or(ParticipantId::GUEST, |seat| seat.you);
+                if participant.id == ParticipantId::HOST {
                     replica.host = participant.clone();
                 } else if participant.id == you {
                     replica.me = participant.clone();
                 } else if *change == ParticipantChange::Left {
-                    // The other guest's seat is free again.
-                    replica.other = None;
+                    // That guest's seat is free again.
+                    replica.others.remove(&participant.id);
+                    self.others_pictures.remove(&participant.id);
                 } else {
-                    replica.other = Some(participant.clone());
+                    replica.others.insert(participant.id, participant.clone());
                 }
             }
             Event::Permissions { permissions } => replica.permissions = *permissions,

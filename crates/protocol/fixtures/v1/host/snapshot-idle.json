@@ -42,6 +42,11 @@
   "readiness": [
     "waiting",
     "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
     "waiting"
   ],
   "permissions": {

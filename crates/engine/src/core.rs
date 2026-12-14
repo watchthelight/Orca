@@ -446,7 +446,7 @@ pub(crate) fn pictures<'a>(
     host: Option<&'a PictureBytes>,
     guests: impl IntoIterator<Item = (ParticipantId, Option<&'a PictureBytes>)>,
 ) -> Vec<PictureView> {
-    std::iter::once((ParticipantId::Host, host))
+    std::iter::once((ParticipantId::HOST, host))
         .chain(guests)
         .filter_map(|(of, image)| {
             image.map(|image| PictureView {

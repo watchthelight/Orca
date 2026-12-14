@@ -18,7 +18,7 @@
   import { applySky } from "../lib/sky";
   import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
-  import { friend, type Item } from "../lib/pod";
+  import { friend, SEATS, type Item, type ParticipantId } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
   import Backdrop from "../pod/Backdrop.svelte";
@@ -240,14 +240,27 @@
         player: { ...view.player, provider: "spotify" },
       };
     }
-    // A full Pod, `three=1`, and with `long=1` every name 40 characters long: for checking that
-    // the row of people and the end question fit.
-    if (wishes.get("three") !== null && pod !== null) {
+    // A Pod of three, `three=1`, or of any size up to eight, `people=<n>`, and with `long=1`
+    // every name 40 characters long: for checking that the row of people and the end question
+    // fit.
+    const people = wishes.get("three") !== null ? 3 : Number(wishes.get("people") ?? 0);
+    if (people > 2 && pod !== null) {
       const view = pod.view;
       const first = view.guests[0] ?? view.host;
-      if (first !== null && view.guests.length < 2) {
-        const second = { ...first, id: 2 as const, name: "Ren", provider: "tidal" as const, presence: "here" as const };
-        pod.view = { ...view, guests: [...view.guests.filter((guest) => guest.id === 1), second] };
+      const names = ["Kai", "Ren", "Ash", "Kit", "Lee", "Max", "Ivy"];
+      if (first !== null) {
+        const guests = view.guests.filter((guest) => guest.id === 1);
+        for (let at = guests.length; at < Math.min(people, SEATS) - 1; at += 1) {
+          guests.push({
+            ...first,
+            id: (at + 1) as ParticipantId,
+            name: names[at] ?? first.name,
+            provider: at % 2 === 0 ? ("spotify" as const) : ("tidal" as const),
+            avatar: { hue: (40 + 47 * at) % 360 },
+            presence: "here" as const,
+          });
+        }
+        pod.view = { ...view, guests };
       }
     }
     if (wishes.get("long") !== null && pod !== null) {
@@ -256,7 +269,7 @@
       pod.view = {
         ...view,
         host: view.host === null ? null : { ...view.host, name: long("Robin") },
-        guests: view.guests.map((guest) => ({ ...guest, name: long(guest.id === 1 ? "Kai" : "Ren") })),
+        guests: view.guests.map((guest) => ({ ...guest, name: long(guest.name) })),
       };
     }
     // `like=<id>&likeon=<spotify|tidal>&liketitle=<title>&likeby=<artist>`: the playing track is

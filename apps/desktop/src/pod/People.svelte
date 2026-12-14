@@ -3,7 +3,7 @@
      The host reaches what the guests may do from each guest's name. The way out of the Pod is at
      the end of the row. -->
 <script lang="ts">
-  import { others, pictureOf, type Participant, type PodView, type Refusal } from "../lib/pod";
+  import { CROWDED_FROM, others, pictureOf, podIsFull, type Participant, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -39,6 +39,10 @@
   let removing = $state<number | null>(null);
 
   const hosting = $derived(view.role === "host");
+  const crowded = $derived(1 + view.guests.length >= CROWDED_FROM);
+  /** Name and line on pointing, where a crowded row shows only the picture. */
+  const hint = (person: Participant): string | undefined =>
+    crowded ? `${person.name}, ${line(person)}` : undefined;
   const theOthers = $derived(others(view));
   const otherNames = $derived(words.together(theOthers.map((person) => person.name)));
   /** The longest name the end question names in the row. */
@@ -125,6 +129,8 @@
 </script>
 
 {#snippet who(person: Participant)}
+  <!-- In a crowded row the picture stands alone: the name and line are kept for a screen reader
+       and shown on pointing. -->
   <Avatar
     name={person.name}
     hue={person.avatar.hue}
@@ -151,9 +157,9 @@
   {/if}
 {/snippet}
 
-<div class="people">  <ul class="people__list">
+<div class="people" class:people--crowded={crowded}>  <ul class="people__list">
     {#if view.host !== null}
-      <li class="person">{@render who(view.host)}{@render addFriend(view.host)}</li>
+      <li class="person" title={hint(view.host)}>{@render who(view.host)}{@render addFriend(view.host)}</li>
     {/if}
     {#each view.guests as guest (guest.id)}
       {#if hosting}
@@ -166,7 +172,7 @@
             aria-haspopup="menu"
             aria-expanded={menuOpen === guest.id}
             aria-label={words.guestMenuOf(guest.name)}
-            title={words.guestMenu}
+            title={hint(guest) ?? words.guestMenu}
           >
             {@render who(guest)}
             <Icon name="chevron-down" size={16} />
@@ -252,10 +258,10 @@
           </div>
         </li>
       {:else}
-        <li class="person">{@render who(guest)}{@render addFriend(guest)}</li>
+        <li class="person" title={hint(guest)}>{@render who(guest)}{@render addFriend(guest)}</li>
       {/if}
     {/each}
-    {#if hosting && oninvite !== undefined && view.guests.length < 2}
+    {#if hosting && oninvite !== undefined && !podIsFull(view.guests)}
       <li>
         <button class="person person--menu corner" type="button" title={words.invite} onclick={oninvite}>
           <Avatar />
@@ -324,6 +330,21 @@
   }
 
   /* Names give way first: the end of the row keeps its buttons whole. */
+  /* More than three people: pictures only, closer together. The words stay for a screen
+     reader (lib/pod.ts, CROWDED_FROM). */
+  .people--crowded .people__list {
+    gap: var(--s3);
+  }
+
+  .people--crowded .person__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .people__list > li {
     min-width: 0;
     flex-shrink: 1;

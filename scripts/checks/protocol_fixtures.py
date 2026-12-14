@@ -101,7 +101,7 @@ def av(state: str, confidence: int | None = None) -> dict:
 
 def qi(n: int, track: dict, by: int, host: dict, guest: dict, ms: int) -> dict:
     return {"id": I[n], "added_by": by, "added_unix_ms": CREATED_UNIX_MS + ms,
-            "track": copy.deepcopy(track), "availability": [host, guest, av("pending")]}
+            "track": copy.deepcopy(track), "availability": [host, guest] + [av("pending")] * 6}
 
 
 # The last number is the time the host accepted the item, in ms after the Pod was created. Items
@@ -222,7 +222,8 @@ SNAPSHOT = {
     "participants": [{"id": 0, **HOST, "presence": "here"}, {"id": 1, **GUEST, "presence": "here"}],
     "queue": {"rev": 41, "repeat": "off", "history": [Q1], "current": Q2, "upcoming": [Q3, Q4]},
     "timeline": tl(7, I[2], "playing", 0, 90000000),
-    "readiness": ["ready", "ready", "waiting"],
+    # One value per seat, eight seats since minor 3 (docs/decisions/0019-eight-person-pods.md).
+    "readiness": ["ready", "ready"] + ["waiting"] * 6,
     "permissions": {"queue": True, "playback": True},
 }
 SNAPSHOT_IDLE = {
@@ -230,7 +231,7 @@ SNAPSHOT_IDLE = {
     "participants": [{"id": 0, **HOST, "presence": "here"}],
     "queue": {"rev": 0, "repeat": "off", "history": [], "current": None, "upcoming": []},
     "timeline": tl(0, None, "idle", 0, 0),
-    "readiness": ["waiting", "waiting", "waiting"],
+    "readiness": ["waiting"] * 8,
     "permissions": {"queue": True, "playback": True},
 }
 
@@ -453,16 +454,18 @@ IDLE_WITH_ITEM = "timeline.item: idle with an item, or an item without a state"
 
 HOST_BAD = {
     "welcome-pod-missing": (change(WELCOME, ["pod"], DROP), "missing field `pod`"),
-    "welcome-seat-3": (change(WELCOME, ["you"], 3), "a Pod has seats 0, 1 and 2, not 3"),
+    "welcome-seat-8": (change(WELCOME, ["you"], 8), "a Pod has seats 0 to 7, not 8"),
     "welcome-created-too-large": (change(WELCOME, ["created_unix_ms"], MAX_SAFE + 1),
                                   "created_unix_ms: " + TOO_LARGE),
     "welcome-host-name-empty": (change(WELCOME, ["host", "name"], ""), "name: empty"),
     "snapshot-queue-missing": (change(SNAP, ["queue"], DROP), "missing field `queue`"),
     "snapshot-no-participants": (change(SNAP, ["participants"], []), "participants: empty"),
-    "snapshot-four-participants": (
-        change(SNAP, ["participants"], SNAP["participants"] + [dict(SNAP["participants"][1], id=2),
-                                                             SNAP["participants"][1]]),
-        "participants: more than three"),
+    # Nine people where a Pod holds eight (docs/decisions/0019-eight-person-pods.md).
+    "snapshot-nine-participants": (
+        change(SNAP, ["participants"], SNAP["participants"]
+               + [dict(SNAP["participants"][1], id=seat) for seat in range(2, 8)]
+               + [SNAP["participants"][1]]),
+        "participants: more than a Pod holds"),
     "snapshot-same-seat-twice": (change(SNAP, ["participants", 1, "id"], 0),
                                  "participants: the same seat twice"),
     "snapshot-no-host": (change(SNAP, ["participants"], [SNAP["participants"][1]]),
@@ -491,13 +494,13 @@ HOST_BAD = {
     "snapshot-item-artist-too-long": (
         change(SNAP, ["queue", "history", 0, "track", "artists"], ["x" * 151]),
         "track.artists: too long"),
-    "snapshot-added-by-seat-3": (change(SNAP, ["queue", "history", 0, "added_by"], 3),
-                                 "a Pod has seats 0, 1 and 2, not 3"),
+    "snapshot-added-by-seat-8": (change(SNAP, ["queue", "history", 0, "added_by"], 8),
+                                 "a Pod has seats 0 to 7, not 8"),
     "event-seq-missing": (change(ADDED, ["seq"], DROP), "missing field `seq`"),
     "event-seq-too-large": (change(ADDED, ["seq"], MAX_SAFE + 1), "seq: " + TOO_LARGE),
     "event-at-too-large": (change(ADDED, ["at"], MAX_SAFE + 1), "at: " + TOO_LARGE),
     "event-rev-too-large": (change(ADDED, ["rev"], MAX_SAFE + 1), "rev: " + TOO_LARGE),
-    "event-by-seat-3": (change(ADDED, ["by"], 3), "a Pod has seats 0, 1 and 2, not 3"),
+    "event-by-seat-8": (change(ADDED, ["by"], 8), "a Pod has seats 0 to 7, not 8"),
     "event-check-upper": (change(ADDED, ["check"], "ABCDEF0123456789"),
                           "a check is 16 lower-case hex characters"),
     "event-check-short": (change(ADDED, ["check"], "9f3c"),

@@ -101,7 +101,7 @@
     "event-added-twice": "ev.items: the same item id twice",
     "event-at-too-large": "at: larger than 2^53 - 1",
     "event-availability-over-100": "availability.confidence: over 100",
-    "event-by-seat-3": "a Pod has seats 0, 1 and 2, not 3",
+    "event-by-seat-8": "a Pod has seats 0 to 7, not 8",
     "event-check-short": "a check is 16 lower-case hex characters",
     "event-check-upper": "a check is 16 lower-case hex characters",
     "event-moved-after-itself": "ev.after: names the moved item",
@@ -117,10 +117,10 @@
     "event-transition-item-missing": "timeline.item: idle with an item, or an item without a state",
     "pending-wait-missing": "missing field `wait_ms`",
     "refused-reason-missing": "missing field `reason`",
-    "snapshot-added-by-seat-3": "a Pod has seats 0, 1 and 2, not 3",
-    "snapshot-four-participants": "participants: more than three",
+    "snapshot-added-by-seat-8": "a Pod has seats 0 to 7, not 8",
     "snapshot-idle-with-item": "timeline.item: idle with an item, or an item without a state",
     "snapshot-item-artist-too-long": "track.artists: too long",
+    "snapshot-nine-participants": "participants: more than a Pod holds",
     "snapshot-no-host": "participants: no host",
     "snapshot-no-participants": "participants: empty",
     "snapshot-queue-missing": "missing field `queue`",
@@ -137,6 +137,6 @@
     "welcome-created-too-large": "created_unix_ms: larger than 2^53 - 1",
     "welcome-host-name-empty": "name: empty",
     "welcome-pod-missing": "missing field `pod`",
-    "welcome-seat-3": "a Pod has seats 0, 1 and 2, not 3"
+    "welcome-seat-8": "a Pod has seats 0 to 7, not 8"
   }
 }

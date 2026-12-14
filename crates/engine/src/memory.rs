@@ -4,7 +4,7 @@
 //!
 //! It keeps the rules the real transport keeps, as far as the engine can see them: one link
 //! secret and one code are open at a time, a code is used up by the join it lets through, a wrong
-//! code reaches nobody, and once both guest seats are taken only the guests' keys get through. Nothing here is
+//! code reaches nobody, and once every guest seat is taken only the guests' keys get through. Nothing here is
 //! encrypted or proven. A result obtained with it is a simulation.
 
 use std::{
@@ -30,7 +30,7 @@ use tokio::{
 use crate::net::{Caller, Dialer, Entrance};
 
 /// Guests a Pod takes besides its host.
-const GUEST_SEATS: usize = 2;
+const GUEST_SEATS: usize = orca_protocol::SEATS - 1;
 
 /// The key of the host in a memory network.
 pub const MEMORY_HOST_KEY: [u8; 32] = [0x48; 32];

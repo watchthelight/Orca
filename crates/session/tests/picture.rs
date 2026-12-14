@@ -28,29 +28,29 @@ fn closes_with_violation(effects: &[HostEffect]) -> bool {
 #[test]
 fn a_guest_picture_is_kept_by_the_host_and_can_be_removed() {
     let mut world = joined();
-    let picture = Picture { of: ParticipantId::Guest, image: Some(image(3)) };
-    world.host.receive(world.now, ParticipantId::Guest, GuestMessage::Picture(picture));
-    assert_eq!(world.host.session().picture_of(ParticipantId::Guest), Some(&image(3)));
-    let empty = Picture { of: ParticipantId::Guest, image: None };
-    world.host.receive(world.now, ParticipantId::Guest, GuestMessage::Picture(empty));
-    assert_eq!(world.host.session().picture_of(ParticipantId::Guest), None);
+    let picture = Picture { of: ParticipantId::GUEST, image: Some(image(3)) };
+    world.host.receive(world.now, ParticipantId::GUEST, GuestMessage::Picture(picture));
+    assert_eq!(world.host.session().picture_of(ParticipantId::GUEST), Some(&image(3)));
+    let empty = Picture { of: ParticipantId::GUEST, image: None };
+    world.host.receive(world.now, ParticipantId::GUEST, GuestMessage::Picture(empty));
+    assert_eq!(world.host.session().picture_of(ParticipantId::GUEST), None);
 }
 
 #[test]
 fn a_guest_that_speaks_for_the_host_breaks_the_protocol() {
     let mut world = joined();
-    let picture = Picture { of: ParticipantId::Host, image: Some(image(3)) };
+    let picture = Picture { of: ParticipantId::HOST, image: Some(image(3)) };
     let effects =
-        world.host.receive(world.now, ParticipantId::Guest, GuestMessage::Picture(picture));
+        world.host.receive(world.now, ParticipantId::GUEST, GuestMessage::Picture(picture));
     assert!(closes_with_violation(&effects), "{effects:?}");
-    assert!(!world.host.session().here(ParticipantId::Guest));
-    assert_eq!(world.host.session().picture_of(ParticipantId::Guest), None);
+    assert!(!world.host.session().here(ParticipantId::GUEST));
+    assert_eq!(world.host.session().picture_of(ParticipantId::GUEST), None);
 }
 
 #[test]
 fn a_host_that_speaks_for_the_guest_breaks_the_protocol() {
     let mut world = joined();
-    let picture = Picture { of: ParticipantId::Guest, image: Some(image(4)) };
+    let picture = Picture { of: ParticipantId::GUEST, image: Some(image(4)) };
     world.guest.receive(world.guest_now(), HostMessage::Picture(picture));
     assert_eq!(world.guest.session().stage(), Stage::Over(Finish::Violation));
     assert_eq!(world.guest.session().host_picture(), None);
@@ -59,7 +59,7 @@ fn a_host_that_speaks_for_the_guest_breaks_the_protocol() {
 #[test]
 fn a_guest_stores_the_host_picture() {
     let mut world = joined();
-    let picture = Picture { of: ParticipantId::Host, image: Some(image(9)) };
+    let picture = Picture { of: ParticipantId::HOST, image: Some(image(9)) };
     world.guest.receive(world.guest_now(), HostMessage::Picture(picture));
     assert_eq!(world.guest.session().host_picture(), Some(&image(9)));
 }

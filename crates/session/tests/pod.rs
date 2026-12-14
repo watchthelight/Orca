@@ -50,7 +50,7 @@ fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     world.run(3_000);
     world.join();
     assert_eq!(world.guest.session().stage(), Stage::Joined);
-    assert!(world.host.session().here(ParticipantId::Guest));
+    assert!(world.host.session().here(ParticipantId::GUEST));
     // The guest came into a Pod that was already playing and has all of it.
     assert!(same_queue(&world));
     assert_eq!(world.guest.session().timeline(), Some(world.timeline()));
@@ -99,7 +99,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
 }
 
 #[test]
-fn a_third_person_gets_the_second_seat_and_a_fourth_does_not_get_in() {
+fn every_seat_fills_in_order_and_a_ninth_person_does_not_get_in() {
     let mut world = pod();
     let hello = world
         .sent_up
@@ -109,37 +109,39 @@ fn a_third_person_gets_the_second_seat_and_a_fourth_does_not_get_in() {
             _ => None,
         })
         .expect("the guest said hello");
-    // The third person, with an invitation that is good, is let in to the second guest seat.
-    let third = [8; 32];
-    let (door, _) = world.host.knock(world.now, third, &hello);
-    assert_eq!(door, Door::Proof);
-    let (door, effects) = world.host.proof(world.now, third, &hello, Proven::Link);
-    assert_eq!(door, Door::Open);
-    let welcomed = effects.iter().any(|effect| {
-        matches!(
-            effect,
-            HostEffect::Session(HostOutput::Send(
-                To::One(ParticipantId::SecondGuest),
-                HostMessage::Welcome(welcome)
-            )) if welcome.you == ParticipantId::SecondGuest
-        )
-    });
-    assert!(welcomed, "{effects:?}");
-    // The first guest is told who came in.
-    let told = effects.iter().any(|effect| {
-        matches!(
-            effect,
-            HostEffect::Session(HostOutput::Send(
-                To::One(ParticipantId::Guest),
-                HostMessage::Event(_)
-            ))
-        )
-    });
-    assert!(told, "{effects:?}");
-    assert_eq!(world.host.session().guests().len(), 2);
+    // Six more people, each with an invitation that is good, take the guest seats 2 to 7 in
+    // order (docs/decisions/0019-eight-person-pods.md).
+    for (at, seat) in ParticipantId::GUESTS.into_iter().enumerate().skip(1) {
+        let key = [8 + at as u8; 32];
+        let (door, _) = world.host.knock(world.now, key, &hello);
+        assert_eq!(door, Door::Proof);
+        let (door, effects) = world.host.proof(world.now, key, &hello, Proven::Link);
+        assert_eq!(door, Door::Open);
+        let welcomed = effects.iter().any(|effect| {
+            matches!(
+                effect,
+                HostEffect::Session(HostOutput::Send(To::One(to), HostMessage::Welcome(welcome)))
+                    if *to == seat && welcome.you == seat
+            )
+        });
+        assert!(welcomed, "{effects:?}");
+        // The first guest is told who came in.
+        let told = effects.iter().any(|effect| {
+            matches!(
+                effect,
+                HostEffect::Session(HostOutput::Send(
+                    To::One(ParticipantId::GUEST),
+                    HostMessage::Event(_)
+                ))
+            )
+        });
+        assert!(told, "{effects:?}");
+        assert_eq!(world.host.session().guests().len(), at + 1);
+    }
+    assert_eq!(world.host.session().guests().len(), 7);
 
-    // A fourth does not get in, with an invitation or claiming a seat.
-    let stranger = [9; 32];
+    // A ninth does not get in, with an invitation or claiming a seat.
+    let stranger = [99; 32];
     let (door, effects) = world.host.knock(world.now, stranger, &hello);
     assert_eq!((door, effects.len()), (Door::Refuse(RefuseReason::Full), 0));
     let mut claim = hello.clone();
@@ -153,7 +155,7 @@ fn a_third_person_gets_the_second_seat_and_a_fourth_does_not_get_in() {
     assert_eq!(door, Door::Refuse(RefuseReason::Expired));
     let (door, _) = world.host.knock(world.now, stranger, &hello);
     assert_eq!(door, Door::Refuse(RefuseReason::Full));
-    assert_eq!(world.host.session().guests().len(), 2);
+    assert_eq!(world.host.session().guests().len(), 7);
 }
 
 #[test]
@@ -253,7 +255,7 @@ fn the_same_intent_twice_is_carried_out_once() {
         .expect("the intent went out");
     let before = (world.host.session().queue().rev(), world.host.session().seq());
     let effects =
-        world.host.receive(world.now, ParticipantId::Guest, GuestMessage::Intent(intent.clone()));
+        world.host.receive(world.now, ParticipantId::GUEST, GuestMessage::Intent(intent.clone()));
     let acks: Vec<_> = effects
         .iter()
         .filter_map(|effect| match effect {

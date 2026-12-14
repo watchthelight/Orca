@@ -5,7 +5,7 @@
   import { soft } from "../lib/enter";
   import { linkToCopy } from "../lib/invite";
   import { linkShorten } from "../lib/shell";
-  import { matchDigits, pictureOf, type PodView, type Refusal } from "../lib/pod";
+  import { matchDigits, pictureOf, podIsFull, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -29,6 +29,9 @@
 
   const host = $derived(view.host);
   const guests = $derived(view.guests);
+  /** More than three places in the row: they go into a grid of four, without the lines. */
+  const crowded = $derived(1 + guests.length + (podIsFull(guests) ? 0 : 1) > 3);
+  const size = $derived(crowded ? 40 : 56);
   const asking = $derived(view.asking);
   const invitation = $derived(view.invitation);
   const notice = $derived(
@@ -76,10 +79,10 @@
 
 <div class="middle">
   <div class="invite" transition:soft|global>
-    <div class="invite__people">
+    <div class="invite__people" class:invite__people--many={crowded}>
       {#if host !== null}
         <div class="invite__person">
-          <Avatar name={host.name} hue={host.avatar.hue} picture={pictureOf(view, host.id)} size={56} />
+          <Avatar name={host.name} hue={host.avatar.hue} picture={pictureOf(view, host.id)} {size} />
           <span class="invite__name">{host.name}</span>
           <span class="invite__line">{words.roleLine(words.services[host.provider], "host")}</span>
         </div>
@@ -87,20 +90,20 @@
       {#each guests as guest (guest.id)}
         <span class="invite__between" aria-hidden="true"></span>
         <div class="invite__person">
-          <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(view, guest.id)} size={56} />
+          <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(view, guest.id)} {size} />
           <span class="invite__name">{guest.name}</span>
           <span class="invite__line">{words.services[guest.provider]}</span>
         </div>
       {/each}
-      {#if guests.length < 2}
+      {#if !podIsFull(guests)}
         <span class="invite__between" aria-hidden="true"></span>
         <div class="invite__person">
           {#if asking !== null}
-            <Avatar name={asking.name} hue={asking.avatar.hue} size={56} away />
+            <Avatar name={asking.name} hue={asking.avatar.hue} {size} away />
             <span class="invite__name">{asking.name}</span>
             <span class="invite__line">{words.services[asking.provider]}</span>
           {:else}
-            <Avatar size={56} />
+            <Avatar {size} />
             <span class="invite__line invite__line--alone">{words.emptySeat}</span>
           {/if}
         </div>
@@ -129,7 +132,7 @@
           </button>
         </div>
       </div>
-    {:else if guests.length >= 2}
+    {:else if podIsFull(guests)}
       <p class="invite__label">{words.podIsFull}</p>
     {:else if invitation !== null}
       <div class="invite__block">
@@ -199,7 +202,7 @@
     <button class="button button--quiet corner" type="button" onclick={onleave}>
       {words.endPod}
     </button>
-    {#if guests.length < 2 && asking === null}
+    {#if !podIsFull(guests) && asking === null}
       <span class="invite__state">
         <span class="invite__dot" aria-hidden="true"></span>
         {words.waitingForFriend}
@@ -216,9 +219,9 @@
     gap: var(--s10);
   }
 
-  /* The two seats of a Pod, side by side. The short dotted line between them does not move:
-     it only says that the second seat belongs to the first. */
-  /* Host, then each guest, then the free seat while there is one, joined by dotted lines. */
+  /* Host, then each guest, then the free seat while there is one, joined by dotted lines. With
+     more than three places they stand in rows of four and the lines go: a line that breaks with
+     the row would join two people who are not next to each other. */
   .invite__people {
     display: flex;
     width: 100%;
@@ -230,6 +233,16 @@
     justify-items: center;
     align-content: start;
     min-width: 0;
+  }
+
+  .invite__people--many {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: var(--s4);
+  }
+
+  .invite__people--many .invite__between {
+    display: none;
   }
 
   .invite__between {

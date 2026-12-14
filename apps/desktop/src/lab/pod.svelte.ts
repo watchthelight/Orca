@@ -108,7 +108,7 @@ function itemFor(track: Track, by: ParticipantId): Item {
     id: `lab-item-${items}`,
     added_by: by,
     track,
-    availability: [matched, matched, matched],
+    availability: [matched, matched, matched, matched, matched, matched, matched, matched],
     mine: { lookup: "ready", by_hand: false, other: null, artwork: null },
   };
 }
@@ -287,7 +287,7 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
         guests: [
           ...view.guests,
           {
-            id: view.guests.some((guest) => guest.id === 1) ? 2 : 1,
+            id: ([1, 2, 3, 4, 5, 6, 7] as const).find((seat) => !view.guests.some((guest) => guest.id === seat)) ?? 1,
             name: asking.name,
           avatar: asking.avatar,
           provider: asking.provider,

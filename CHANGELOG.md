@@ -10,12 +10,18 @@ For 2.0.
 
 ### Changed
 
+- A Pod holds eight people, up from three (docs/decisions/0019-eight-person-pods.md). With
+  four or more the row of people shows pictures only. Orca 1.9 and 2.0 do not share Pods: the
+  older copy is offered the update.
 - The sun dial has one switch between the sky and the cover of the track that plays, named by
   what the next press does: "Hide the sky" or "Show the sky". The picture button in the dial's
   corner is gone.
 - The phone panel, once Web Control runs, shows only the code, the address for a phone that
   cannot scan, and Stop. What each way of connecting sends is still said before it starts.
 
+- A window on a fast display that is not the main one draws at that display's rate: 165
+  pictures a second where it drew 60, measured on a 165 Hz display beside a 60 Hz main one
+  (docs/design/sun-dial-frames.md).
 - The sun follows the hand on the dial with a little give, and comes to rest where it is let
   go.
 

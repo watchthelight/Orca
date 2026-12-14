@@ -399,9 +399,12 @@ async fn admitted_keys_may_come_back_and_strangers_are_closed_once_the_pod_is_fu
 
     // One guest seat is still free: the host can invite somebody else.
     assert!(listener.open_link().is_ok());
-    // With both seats taken (the second key stands for a second guest), nothing new opens.
-    let second = [7; 32];
-    listener.admitted(second);
+    // With every seat taken (six more keys stand for guests 2 to 7), nothing new opens.
+    let others: Vec<[u8; 32]> = (2..8u8).map(|seat| [seat; 32]).collect();
+    for key in &others {
+        listener.admitted(*key);
+    }
+    let second = others[0];
     assert!(matches!(listener.open_link(), Err(TransportError::SeatTaken)));
     assert!(matches!(
         listener.open_code(Duration::from_secs(60)).await,

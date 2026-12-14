@@ -5,7 +5,19 @@
 
 export type Provider = "spotify" | "tidal" | "simulated" | "none" | "other";
 /** 0 is the host, 1 the first guest, 2 the second (docs/decisions/0013-three-person-pods.md). */
-export type ParticipantId = 0 | 1 | 2;
+/** A seat: 0 is the host's, 1 to 7 the guests' (docs/decisions/0019-eight-person-pods.md). */
+export type ParticipantId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** How many people a Pod holds, the host included. The engine's `orca_protocol::SEATS`. */
+export const SEATS = 8;
+
+/** From this many people on, the row of people shows pictures only (pod/People.svelte). */
+export const CROWDED_FROM = 4;
+
+/** Whether every guest seat is taken. */
+export function podIsFull(guests: readonly unknown[]): boolean {
+  return guests.length >= SEATS - 1;
+}
 export type Role = "host" | "guest";
 export type Stage = "connecting" | "waiting" | "open" | "away" | "over";
 export type Presence = "here" | "reconnecting" | "gone";
@@ -89,8 +101,8 @@ export interface Track {
   artwork?: string | null;
 }
 
-/** One value per seat, by seat number: host, first guest, second guest. */
-export type PerPeer<T> = [T, T, T];
+/** One value per seat, by seat number: the host, then the seven guest seats (lib/pod.ts SEATS). */
+export type PerPeer<T> = [T, T, T, T, T, T, T, T];
 
 export interface Availability {
   state: AvailabilityState;
@@ -206,7 +218,7 @@ export interface PodView {
   over: Over | null;
   pod: string | null;
   host: Participant | null;
-  /** The guests in the order of their seats, two at most. */
+  /** The guests in the order of their seats, seven at most. */
   guests: Participant[];
   /** The seat this side holds. */
   you: ParticipantId;

@@ -24,7 +24,7 @@ const TICK: Duration = Duration::from_secs(15);
 /// How often the service hears that this person is still here: well inside its 150 s.
 const HERE_EVERY: Duration = Duration::from_secs(60);
 /// Seats in a Pod.
-const SEATS: u8 = 3;
+const SEATS: u8 = orca_protocol::SEATS as u8;
 
 /// What the person chose, kept in `friends.json` in Orca's data folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

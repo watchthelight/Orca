@@ -243,7 +243,7 @@ fn a_dropped_link_is_not_heard_and_the_guest_comes_back() {
     assert_eq!(world.guest.session().stage(), Stage::Away);
     world.run(5_000);
     assert_eq!(world.guest.session().stage(), Stage::Joined);
-    assert!(world.host.session().here(ParticipantId::Guest));
+    assert!(world.host.session().here(ParticipantId::GUEST));
     // The guest's player was left alone the whole time.
     assert!(world.guest_deck.given.is_empty(), "{:?}", world.guest_deck.given);
     let apart = world.watch(20_000, 250);
@@ -271,8 +271,8 @@ fn a_track_that_one_side_lacks_plays_on_the_other_and_one_that_nobody_has_is_pas
     assert_eq!(world.host_deck.on(), Some(On::Item(A)));
     assert_eq!(world.guest_deck.on(), None);
     let readiness = world.host.session().readiness();
-    assert_eq!(*readiness.get(ParticipantId::Guest), Readiness::Failed);
-    assert_eq!(world.host.session().failure(ParticipantId::Guest), Some(LoadFailure::Unavailable));
+    assert_eq!(*readiness.get(ParticipantId::GUEST), Readiness::Failed);
+    assert_eq!(world.host.session().failure(ParticipantId::GUEST), Some(LoadFailure::Unavailable));
     world.run(30_000);
     // B was passed over without anybody doing anything, and C plays on both.
     assert_eq!(

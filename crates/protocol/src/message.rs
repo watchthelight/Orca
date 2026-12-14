@@ -1367,11 +1367,16 @@ impl Validate for Snapshot {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         ensure(!self.participants.is_empty(), "participants", "empty")?;
-        ensure(self.participants.len() <= 3, "participants", "more than three")?;
-        if let [first, second] = self.participants.as_slice() {
-            ensure(first.id != second.id, "participants", "the same seat twice")?;
+        ensure(
+            self.participants.len() <= crate::ids::SEATS,
+            "participants",
+            "more than a Pod holds",
+        )?;
+        for (at, seat) in self.participants.iter().enumerate() {
+            let twice = self.participants[..at].iter().any(|earlier| earlier.id == seat.id);
+            ensure(!twice, "participants", "the same seat twice")?;
         }
-        let host = self.participants.iter().any(|seat| seat.id == ParticipantId::Host);
+        let host = self.participants.iter().any(|seat| seat.id == ParticipantId::HOST);
         ensure(host, "participants", "no host")?;
         for participant in &self.participants {
             participant.validate()?;

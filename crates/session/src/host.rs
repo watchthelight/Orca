@@ -211,7 +211,7 @@ pub struct HostSession {
     unplayable: HashSet<ItemId>,
     seq: u64,
 
-    /// The guests' seats, at most two (docs/decisions/0013-three-person-pods.md).
+    /// The guests' seats, at most seven (docs/decisions/0019-eight-person-pods.md).
     guests: BTreeMap<ParticipantId, Seat>,
     waiting: Option<Waiting>,
     rng: Rng,
@@ -267,7 +267,7 @@ impl HostSession {
     pub fn set_picture(&mut self, picture: Option<PictureBytes>) -> Vec<HostOutput> {
         self.picture = picture;
         if self.over.is_none() && self.anyone_here() {
-            self.to_everyone(&self.picture_message(ParticipantId::Host))
+            self.to_everyone(&self.picture_message(ParticipantId::HOST))
         } else {
             Vec::new()
         }
@@ -275,7 +275,7 @@ impl HostSession {
 
     /// The picture of one seat, as a message.
     fn picture_message(&self, of: ParticipantId) -> HostMessage {
-        let image = if of == ParticipantId::Host {
+        let image = if of == ParticipantId::HOST {
             self.picture.clone()
         } else {
             self.guests.get(&of).and_then(|seat| seat.picture.clone())
@@ -320,7 +320,7 @@ impl HostSession {
     /// The host's seat.
     pub fn host(&self) -> Participant {
         Participant {
-            id: ParticipantId::Host,
+            id: ParticipantId::HOST,
             profile: self.profile.clone(),
             presence: Presence::Here,
         }
@@ -357,7 +357,7 @@ impl HostSession {
             .collect()
     }
 
-    /// Whether both guest seats are taken.
+    /// Whether every guest seat is taken.
     pub fn full(&self) -> bool {
         self.guests.len() >= ParticipantId::GUESTS.len()
     }
@@ -428,7 +428,7 @@ impl HostSession {
         if self.over.is_some() {
             return Knock::Refuse(RefuseReason::Closed);
         }
-        // A Pod of three needs every side to know three seats (decision 0013).
+        // Every side has to know every seat a Pod holds (decisions 0013 and 0019).
         if hello.minor < MINOR {
             return Knock::Refuse(RefuseReason::Version);
         }
@@ -555,7 +555,7 @@ impl HostSession {
         // The pictures follow the snapshot, so the guest is in the Pod when they arrive: the
         // host's, and the other guest's.
         if self.picture.is_some() {
-            out.push(HostOutput::Send(to, self.picture_message(ParticipantId::Host)));
+            out.push(HostOutput::Send(to, self.picture_message(ParticipantId::HOST)));
         }
         let others: Vec<ParticipantId> = self
             .guests
@@ -738,7 +738,7 @@ impl HostSession {
             return (Err(RejectReason::Other), out);
         }
         let (base_rev, generation) = (self.queue.rev(), self.timeline.generation);
-        let who = ParticipantId::Host;
+        let who = ParticipantId::HOST;
         let result = self.apply(now, who, None, base_rev, generation, action, &mut out);
         (result, out)
     }
@@ -747,7 +747,7 @@ impl HostSession {
     pub fn ready(&mut self, now: HostMicros, ready: Ready) -> Vec<HostOutput> {
         let mut out = Vec::new();
         if self.over.is_none() {
-            self.note_ready(now, ParticipantId::Host, ready, &mut out);
+            self.note_ready(now, ParticipantId::HOST, ready, &mut out);
         }
         out
     }
@@ -1040,14 +1040,14 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) -> Outcome {
         let presence = match who {
-            ParticipantId::Host => {
+            ParticipantId::HOST => {
                 if self.profile == profile {
                     return Outcome::Noop;
                 }
                 self.profile = profile.clone();
                 Presence::Here
             }
-            ParticipantId::Guest | ParticipantId::SecondGuest => {
+            _ => {
                 let Some(seat) = self.guests.get_mut(&who) else {
                     return Outcome::Noop;
                 };
@@ -1086,7 +1086,7 @@ impl HostSession {
 
     /// The sides whose reports an item waits for: the host, and every guest who is connected.
     fn needed(&self) -> Vec<ParticipantId> {
-        std::iter::once(ParticipantId::Host).chain(self.here_now()).collect()
+        std::iter::once(ParticipantId::HOST).chain(self.here_now()).collect()
     }
 
     fn note_ready(

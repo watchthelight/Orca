@@ -552,7 +552,7 @@ impl World {
                 let message: GuestMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the guest sent reads back");
                 if self.admitted {
-                    let effects = self.host.receive(self.now, ParticipantId::Guest, message);
+                    let effects = self.host.receive(self.now, ParticipantId::GUEST, message);
                     self.host_effects(effects);
                 } else if let GuestMessage::Hello(hello) = message {
                     self.knock(&hello);
@@ -593,7 +593,7 @@ impl World {
 
     fn host_lost(&mut self, was_admitted: bool) {
         if was_admitted {
-            let effects = self.host.link_lost(self.now, ParticipantId::Guest);
+            let effects = self.host.link_lost(self.now, ParticipantId::GUEST);
             self.host_effects(effects);
         } else if std::mem::take(&mut self.asking) {
             self.host.knock_gone();

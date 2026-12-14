@@ -12,8 +12,8 @@ use std::{
 };
 
 use orca_protocol::{
-    Action, Capability, HostMessage, ItemId, NewItem, OpId, Outcome, ParticipantId, PlayState,
-    ReadyOutcome, RejectReason, Timeline, Validate, close,
+    Action, Capability, HostMessage, ItemId, NewItem, OpId, Outcome, PlayState, ReadyOutcome,
+    RejectReason, Timeline, Validate, close,
     frame::{self, MAX_FRAME_GUEST},
     invite::Invitation,
 };
@@ -289,7 +289,7 @@ impl Guest {
             let session = self.side.session();
             let Some(queue) = session.queue() else { break };
             let reporting = session.stage() == Standing::Joined;
-            let steps = self.core.library.steps(now, queue, ParticipantId::Guest, reporting);
+            let steps = self.core.library.steps(now, queue, session.you(), reporting);
             if steps.is_empty() {
                 break;
             }
@@ -356,10 +356,10 @@ impl Guest {
             over,
             pod: session.seat().map(|seat| seat.pod),
             host: session.host().cloned(),
-            // This guest and the other one, in the order of their seats.
+            // This guest and the others, in the order of their seats.
             guests: {
                 let mut guests: Vec<_> =
-                    session.me().into_iter().chain(session.other()).cloned().collect();
+                    session.me().into_iter().chain(session.others()).cloned().collect();
                 guests.sort_by_key(|participant| participant.id);
                 guests
             },
@@ -376,7 +376,7 @@ impl Guest {
                 session.host_picture(),
                 [(session.you(), session.picture())]
                     .into_iter()
-                    .chain(session.other_picture().map(|(of, image)| (of, Some(image)))),
+                    .chain(session.others_pictures().map(|(of, image)| (of, Some(image)))),
             ),
             queue: queue.as_ref(),
             unanswered: session.drawn_intents(),

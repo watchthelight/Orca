@@ -40,6 +40,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ]
       }
@@ -83,6 +103,26 @@
         {
           "state": "pending",
           "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
         }
       ]
     },
@@ -117,6 +157,26 @@
           {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           },
           {
             "state": "pending",
@@ -158,6 +218,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ]
       }
@@ -173,6 +253,11 @@
   "readiness": [
     "ready",
     "ready",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
     "waiting"
   ],
   "permissions": {

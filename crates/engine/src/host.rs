@@ -217,7 +217,7 @@ impl Host {
         }
         for _ in 0..SETTLE_ROUNDS {
             let queue = self.side.session().queue();
-            let steps = self.core.library.steps(now, queue, ParticipantId::Host, true);
+            let steps = self.core.library.steps(now, queue, ParticipantId::HOST, true);
             if steps.is_empty() {
                 break;
             }
@@ -258,7 +258,7 @@ impl Host {
             pod: Some(session.pod()),
             host: Some(session.host()),
             guests: session.guests(),
-            you: ParticipantId::Host,
+            you: ParticipantId::HOST,
             invitation: over.is_none().then(|| self.invitation.clone()),
             asking,
             match_number: None,
@@ -275,7 +275,7 @@ impl Host {
             timeline: session.timeline(),
             position_ms: session.position(now),
             readiness: session.readiness(),
-            failure: session.failure(ParticipantId::Host),
+            failure: session.failure(ParticipantId::HOST),
             status: self.side.status(now),
         };
         self.core.publish(facts, again);

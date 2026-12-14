@@ -376,7 +376,7 @@ impl PodListener {
     }
 
     /// A guest was let in: close the doorbell and forget the secrets, which brought that guest.
-    /// The key may connect again at any time. Once both guest seats are taken, connections from
+    /// The key may connect again at any time. Once every guest seat is taken, connections from
     /// any other key are closed at once; until then the host may invite somebody else.
     pub fn admitted(&self, key: [u8; 32]) {
         let mut state = lock(&self.shared.state);

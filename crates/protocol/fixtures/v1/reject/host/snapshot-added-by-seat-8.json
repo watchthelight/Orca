@@ -44,48 +44,6 @@
         "search"
       ],
       "presence": "here"
-    },
-    {
-      "id": 2,
-      "name": "Sam",
-      "avatar": {
-        "hue": 212
-      },
-      "provider": "tidal",
-      "caps": [
-        "observe_track",
-        "artwork",
-        "position",
-        "play",
-        "pause",
-        "seek",
-        "next",
-        "previous",
-        "load_track",
-        "search"
-      ],
-      "presence": "here"
-    },
-    {
-      "id": 1,
-      "name": "Sam",
-      "avatar": {
-        "hue": 212
-      },
-      "provider": "tidal",
-      "caps": [
-        "observe_track",
-        "artwork",
-        "position",
-        "play",
-        "pause",
-        "seek",
-        "next",
-        "previous",
-        "load_track",
-        "search"
-      ],
-      "presence": "here"
     }
   ],
   "queue": {
@@ -94,7 +52,7 @@
     "history": [
       {
         "id": "00000000-0000-4000-8000-000000000001",
-        "added_by": 0,
+        "added_by": 8,
         "added_unix_ms": 1797033620000,
         "track": {
           "isrc": "ZZORC2600001",
@@ -122,6 +80,26 @@
           {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           },
           {
             "state": "pending",
@@ -169,6 +147,26 @@
         {
           "state": "pending",
           "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
         }
       ]
     },
@@ -203,6 +201,26 @@
           {
             "state": "matched",
             "confidence": 100
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           },
           {
             "state": "pending",
@@ -244,6 +262,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ]
       }
@@ -259,6 +297,11 @@
   "readiness": [
     "ready",
     "ready",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
+    "waiting",
     "waiting"
   ],
   "permissions": {

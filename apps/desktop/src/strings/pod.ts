@@ -153,10 +153,10 @@ export const pod = {
   newLink: "New link",
   emptySeat: "Your friend",
   waitingForFriend: "Waiting for your friend",
-  /** The empty seat once one guest is in: a Pod takes three people. */
+  /** The empty seat once one guest is in: a Pod takes eight people. */
   inviteAnother: "Invite one more",
   inviteFirst: "Invite someone",
-  /** Two or three names as a sentence says them. */
+  /** Names as a sentence says them. */
   together: (names: string[]): string =>
     names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`,
   podIsFull: "Pod is full",

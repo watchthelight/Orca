@@ -259,7 +259,7 @@ async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
 
     // What only the host may do is refused on the guest's side, with the reason.
     assert_eq!(
-        guest.command(Command::RemoveGuest { who: ParticipantId::Guest }).await,
+        guest.command(Command::RemoveGuest { who: ParticipantId::GUEST }).await,
         Err(Refusal::HostOnly)
     );
     assert_eq!(host.command(Command::ResetClock).await, Err(Refusal::GuestOnly));
@@ -326,7 +326,7 @@ async fn a_side_without_a_catalog_names_its_track_by_hand() {
     let item = missing.state.queue.current.expect("a current item").id;
     see(&mut host_view, "the host told", |view| {
         view.state.queue.current.as_ref().is_some_and(|item| {
-            item.availability.get(ParticipantId::Guest).state == AvailabilityState::Unavailable
+            item.availability.get(ParticipantId::GUEST).state == AvailabilityState::Unavailable
         })
     })
     .await;
@@ -345,7 +345,7 @@ async fn a_side_without_a_catalog_names_its_track_by_hand() {
     assert!(named.state.queue.current.expect("a current item").mine.by_hand);
     see(&mut host_view, "the host told again", |view| {
         view.state.queue.current.as_ref().is_some_and(|item| {
-            item.availability.get(ParticipantId::Guest).state == AvailabilityState::Alternative
+            item.availability.get(ParticipantId::GUEST).state == AvailabilityState::Alternative
         })
     })
     .await;
@@ -403,8 +403,8 @@ async fn both_sides_see_both_pictures() {
     let (host, guest) =
         open_with_pictures(&net, Some(host_image.clone()), Some(guest_image.clone())).await;
     let want = vec![
-        (ParticipantId::Host, base64(&host_image)),
-        (ParticipantId::Guest, base64(&guest_image)),
+        (ParticipantId::HOST, base64(&host_image)),
+        (ParticipantId::GUEST, base64(&guest_image)),
     ];
     let seen =
         see(&mut host.view(), "both pictures at the host", |v| v.state.pictures.len() == 2).await;
@@ -419,7 +419,7 @@ async fn a_guest_without_a_picture_shows_only_the_hosts() {
     let net = net();
     let host_image = webp(1);
     let (host, guest) = open_with_pictures(&net, Some(host_image.clone()), None).await;
-    let want = vec![(ParticipantId::Host, base64(&host_image))];
+    let want = vec![(ParticipantId::HOST, base64(&host_image))];
     let seen =
         see(&mut guest.view(), "the host picture at the guest", |v| !v.state.pictures.is_empty())
             .await;
@@ -439,7 +439,7 @@ async fn a_picture_can_be_changed_and_removed_in_the_pod() {
     let seen =
         see(&mut host.view(), "the guest picture at the host", |v| !v.state.pictures.is_empty())
             .await;
-    assert_eq!(pictures(&seen), vec![(ParticipantId::Guest, base64(&webp(5)))]);
+    assert_eq!(pictures(&seen), vec![(ParticipantId::GUEST, base64(&webp(5)))]);
     // The setter's own view shows it too.
     see(&mut guest.view(), "the own picture", |v| v.state.pictures.len() == 1).await;
 
@@ -447,7 +447,7 @@ async fn a_picture_can_be_changed_and_removed_in_the_pod() {
     let seen =
         see(&mut guest.view(), "the host picture at the guest", |v| v.state.pictures.len() == 2)
             .await;
-    assert_eq!(seen.state.pictures[0].of, ParticipantId::Host);
+    assert_eq!(seen.state.pictures[0].of, ParticipantId::HOST);
 
     guest.command(Command::SetPicture { image: None }).await.expect("remove");
     see(&mut host.view(), "the guest picture gone", |v| v.state.pictures.len() == 1).await;
@@ -471,86 +471,109 @@ async fn a_picture_that_breaks_the_rules_in_a_setup_is_not_sent() {
 }
 
 /// A Pod of three: the host lets two guests in, one after the other, through the links it opens.
-/// What one guest adds plays on all three players; when one guest leaves, the other stays and
-/// the free seat gets a new link (docs/decisions/0013-three-person-pods.md).
+/// A Pod of eight (docs/decisions/0019-eight-person-pods.md): seven guests take a seat one after
+/// another, each on a player of its own speed and clock error. What the last guest adds plays on
+/// all eight players, and they stay together for a minute. When the Pod is full no invitation is
+/// open; when one guest leaves the others stay and the free seat gets a new link.
 #[tokio::test(start_paused = true)]
-async fn three_people_hold_one_queue_and_a_free_seat_opens_again() {
+async fn eight_people_hold_one_queue_in_time_and_a_free_seat_opens_again() {
     let net = net();
     let tracks = catalog();
     let host_player = SimPlayer::new(SimConfig::default());
-    let first_player = SimPlayer::new(SimConfig { seed: 2, ..SimConfig::default() });
-    let second_player = SimPlayer::new(SimConfig {
-        start_latency: Duration::from_millis(250),
-        load_time: Duration::from_millis(700),
-        seed: 3,
-        ..SimConfig::default()
-    });
-    let (host, first) = open_pod(&net, &host_player, &first_player, Resolver::new(catalog())).await;
+    // Players that differ the way real ones do: slow and fast to start and to load, with clocks
+    // that run fast or slow by up to 200 parts per million.
+    let players: Vec<SimPlayer> = (0..7u64)
+        .map(|at| {
+            SimPlayer::new(SimConfig {
+                start_latency: Duration::from_millis(40 + 50 * at),
+                load_time: Duration::from_millis(200 + 120 * at),
+                rate_error_ppm: [0, 120, -150, 200, -200, 60, -80][at as usize],
+                seed: 2 + at,
+                ..SimConfig::default()
+            })
+        })
+        .collect();
+    let names = ["Sam", "Ren", "Ash", "Kit", "Lee", "Max", "Ivy"];
+    let (host, first) = open_pod(&net, &host_player, &players[0], Resolver::new(catalog())).await;
     let mut host_view = host.view();
-
-    // A seat is free, so the host has a new link open.
-    let invited = see(&mut host_view, "a link for the second seat", |view| {
-        view.state.invitation.as_ref().is_some_and(|invitation| invitation.link.is_some())
-    })
-    .await;
-    let link = invited.state.invitation.and_then(|invitation| invitation.link).expect("a link");
-    let mut setup = guest_setup(&net, &second_player, Resolver::new(catalog()));
-    setup.name = "Ren".into();
-    setup.dialer = Arc::new(net.dialer([0x52; 32]));
-    let second =
-        Pod::join(setup, Invitation::parse(&link).expect("the link reads")).expect("second guest");
-    let mut second_view = second.view();
-    let joined = see(&mut second_view, "the second guest in the Pod", |view| {
-        view.state.stage == Stage::Open && view.state.guests.len() == 2
-    })
-    .await;
-    assert_eq!(joined.state.you, ParticipantId::SecondGuest);
-    let full =
-        see(&mut host_view, "both guests at the host", |view| view.state.guests.len() == 2).await;
-    let names: Vec<_> = full.state.guests.iter().map(|guest| guest.profile.name.as_str()).collect();
-    assert_eq!(names, ["Sam", "Ren"]);
-    let mut first_view = first.view();
-    see(&mut first_view, "the first guest sees the second", |view| view.state.guests.len() == 2)
+    let mut guests = vec![first];
+    for at in 1..7 {
+        let invited = see(&mut host_view, "a link for the next seat", |view| {
+            view.state.invitation.as_ref().is_some_and(|invitation| invitation.link.is_some())
+        })
         .await;
-    // Both seats are taken: no invitation is open.
+        let link = invited.state.invitation.and_then(|invitation| invitation.link).expect("a link");
+        let mut setup = guest_setup(&net, &players[at], Resolver::new(catalog()));
+        setup.name = names[at].into();
+        setup.dialer = Arc::new(net.dialer([0x50 + at as u8; 32]));
+        let guest =
+            Pod::join(setup, Invitation::parse(&link).expect("the link reads")).expect("a guest");
+        let mut view = guest.view();
+        let joined = see(&mut view, "the guest in the Pod", |view| {
+            view.state.stage == Stage::Open && view.state.guests.len() == at + 1
+        })
+        .await;
+        assert_eq!(joined.state.you, ParticipantId::GUESTS[at]);
+        guests.push(guest);
+    }
+    let full =
+        see(&mut host_view, "seven guests at the host", |view| view.state.guests.len() == 7).await;
+    let seen: Vec<_> = full.state.guests.iter().map(|guest| guest.profile.name.as_str()).collect();
+    assert_eq!(seen, names);
+    // Every guest sees all the others, and the pictures list would be in seat order.
+    for guest in &guests {
+        let mut view = guest.view();
+        see(&mut view, "a guest sees all seven", |view| view.state.guests.len() == 7).await;
+    }
+    // Every seat is taken: no invitation is open.
     let closed = see(&mut host_view, "no invitation while full", |view| {
         view.state.invitation.as_ref().is_none_or(|invitation| invitation.link.is_none())
     })
     .await;
-    assert_eq!(closed.state.guests.len(), 2);
+    assert_eq!(closed.state.guests.len(), 7);
 
-    // The second guest adds a track. It plays on all three players, close together.
+    // The last guest adds a track. It plays on all eight players, close together, for a minute.
     let one = vec![track(&tracks, "blue-hour").await];
-    second.command(Command::Add { tracks: one, place: Place::End }).await.expect("added");
+    let last = guests.last().expect("a last guest");
+    last.command(Command::Add { tracks: one, place: Place::End }).await.expect("added");
     see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
-    see(&mut first_view, "the first guest playing", |view| playing(view, "Blue hour")).await;
-    let shown =
-        see(&mut second_view, "the second guest playing", |view| playing(view, "Blue hour")).await;
-    let current = shown.state.queue.current.expect("a current item");
-    assert_eq!(current.added_by, ParticipantId::SecondGuest);
-    sleep(Duration::from_secs(10)).await;
-    for (who, player) in [("first", &first_player), ("second", &second_player)] {
-        let gap = apart(&host_player, player);
-        assert!(gap < 60.0, "the {who} guest is {gap} ms from the host");
+    for guest in &guests {
+        let mut view = guest.view();
+        let shown = see(&mut view, "a guest playing", |view| playing(view, "Blue hour")).await;
+        let current = shown.state.queue.current.expect("a current item");
+        assert_eq!(current.added_by, ParticipantId::GUESTS[6]);
     }
+    let mut widest = 0.0f64;
+    for _ in 0..12 {
+        sleep(Duration::from_secs(5)).await;
+        for (at, player) in players.iter().enumerate() {
+            let gap = apart(&host_player, player);
+            assert!(gap < 60.0, "{} is {gap} ms from the host", names[at]);
+            widest = widest.max(gap);
+        }
+    }
+    // Shown with `--nocapture`. docs/decisions/0019-eight-person-pods.md quotes it.
+    println!("eight players: the widest gap to the host over a minute was {widest:.1} ms");
 
-    // The first guest leaves. The second stays, and the free seat gets a link again.
-    first.command(Command::Leave).await.expect("the first guest leaves");
-    let after = see(&mut host_view, "one guest left and a new link", |view| {
-        view.state.guests.len() == 1
+    // The first guest leaves. The others stay, and the free seat gets a link again.
+    guests.remove(0).command(Command::Leave).await.expect("the first guest leaves");
+    let after = see(&mut host_view, "six guests left and a new link", |view| {
+        view.state.guests.len() == 6
             && view.state.invitation.as_ref().is_some_and(|invitation| invitation.link.is_some())
     })
     .await;
-    assert_eq!(after.state.guests[0].id, ParticipantId::SecondGuest);
-    let alone = see(&mut second_view, "the second guest sees the first go", |view| {
-        view.state.guests.len() == 1
-    })
-    .await;
-    assert_eq!(alone.state.stage, Stage::Open);
-    assert!(playing(&alone, "Blue hour"));
+    assert!(after.state.guests.iter().all(|guest| guest.id != ParticipantId::GUEST));
+    for guest in &guests {
+        let mut view = guest.view();
+        let stays =
+            see(&mut view, "a guest sees the first go", |view| view.state.guests.len() == 6).await;
+        assert_eq!(stays.state.stage, Stage::Open);
+        assert!(playing(&stays, "Blue hour"));
+    }
 
-    // The host takes the second guest out too.
-    host.command(Command::RemoveGuest { who: ParticipantId::SecondGuest }).await.expect("removed");
-    see(&mut second_view, "the second guest out", |view| view.state.over.is_some()).await;
-    see(&mut host_view, "the host alone", |view| view.state.guests.is_empty()).await;
+    // The host takes the last guest out too.
+    host.command(Command::RemoveGuest { who: ParticipantId::GUESTS[6] }).await.expect("removed");
+    let mut last_view = guests.last().expect("a last guest").view();
+    see(&mut last_view, "the last guest out", |view| view.state.over.is_some()).await;
+    see(&mut host_view, "five guests at the host", |view| view.state.guests.len() == 5).await;
 }

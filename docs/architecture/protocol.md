@@ -28,7 +28,7 @@ JSON holding one object. The payload starts with `{` and ends with `}`.
 | Guest to host, before admission | 4 KiB | `hello`, 903 bytes |
 | Guest to host, after admission | 256 KiB | `add` with 50 items, 233,622 bytes |
 | Either way, after admission | the limit of the direction | `picture` at 32 KiB, 43,729 bytes |
-| Host to guest | 4 MiB | `snapshot` with 500 items, 2,422,349 bytes |
+| Host to guest | 4 MiB | `snapshot` with 500 items and all eight seats taken, 2,519,279 bytes |
 
 The sizes in the last column are measured by the test `frame::tests::largest_messages_fit`, which
 builds those messages with every text at its limit.
@@ -62,6 +62,12 @@ A field that may be `null` may also be left out. The reference implementation al
   minor allows it. Minor version 1 added the `picture` message: a side sends it only to a peer
   whose agreed minor is 1 or more. A minor 0 peer (Orca 1.1) reads it as an unknown type and
   ignores it, and the test `an_unknown_message_type_is_not_an_error` holds that.
+- Minor versions 2 and 3 changed the seats, and a seat count is not something a side can
+  ignore. Minor 2 (Orca 1.4 to 1.9) has three seats (docs/decisions/0013-three-person-pods.md);
+  minor 3 (Orca 2.0) has eight, numbered 0 for the host and 1 to 7 for the guests, and every
+  per-seat value (`availability`, `readiness`) is an array of eight
+  (docs/decisions/0019-eight-person-pods.md). A host refuses a guest of a lower minor with
+  `version`, and a guest leaves a host of a lower minor the same way.
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -185,7 +191,7 @@ The whole session state at one event number. The guest replaces what it has with
 | `participants` | The occupied seats, the host's always among them: `id`, the profile fields, `presence` (`here`, `reconnecting`, `gone`) |
 | `queue` | `rev`, `repeat`, `history`, `current`, `upcoming` as full items |
 | `timeline` | See below; its `item` is the id of `queue.current` |
-| `readiness` | `host` and `guest`, each `waiting`, `ready` or `failed` for the current generation |
+| `readiness` | One value per seat, an array of eight in seat order: `waiting`, `ready` or `failed` for the current generation |
 | `permissions` | What the guest may do |
 
 A snapshot is sent after `welcome`, after every reconnect, and whenever the guest asks with
@@ -216,11 +222,12 @@ every edit are in [queue.md](queue.md).
           "explicit":false,"year":2011,
           "refs":[{"provider":"tidal","id":"488529245"},
                   {"provider":"spotify","id":"2hLRXbh7TwezpksciMibG1"}]},
- "availability":{"host":{"state":"matched","confidence":100},
-                 "guest":{"state":"pending","confidence":null}}}
+ "availability":[{"state":"matched","confidence":100},
+                 {"state":"pending","confidence":null},
+                 ...six more, one per seat, in seat order]}
 ```
 
-The example is a real recording, measured in G0
+The example is a real recording, measured in G0 (the array of eight is shortened here)
 ([provider-capabilities.md](../research/provider-capabilities.md)).
 
 - `isrc`, `album`, `version`, `explicit` and `year` may be `null`.
@@ -369,7 +376,8 @@ picture follows in its own message, once each way, after the sender is in the Po
 {"t":"picture","of":0,"image":null}
 ```
 
-- `of` is the sender's own seat: 0 in a message from the host, 1 in a message from the guest.
+- `of` is a seat: 0 in the host's own picture, the guest's own seat in a guest's. The host also
+  passes each guest's picture on to the other guests, with that guest's seat.
 - `image` is the WebP file in standard base64 with padding, or `null` for no picture or a removed
   one. At most 32 KiB (32,768 bytes) before encoding, and the bytes start with a WebP RIFF
   header: `RIFF`, four length bytes, `WEBP`. Anything else is a protocol violation at decode. The
@@ -377,10 +385,9 @@ picture follows in its own message, once each way, after the sender is in the Po
 - The host sends its picture right after `snapshot`, on every admission and on every return of a
   guest, when it has one. The guest sends its picture when it has joined or returned and has one.
   Either side sends a new `picture` when the person changes it during the Pod.
-- A guest whose `of` is not 1, or a host whose `of` is not 0, speaks for a seat that is not its
-  own. That is a protocol violation: the receiver closes the connection with code 1, as for any
-  other message that breaks a rule. In a Pod of two, a relay of somebody else's picture never
-  has a meaning.
+- A guest whose `of` is not its own seat speaks for somebody else, and a host that sends a
+  guest that guest's own seat as `of` does too. Both are protocol violations: the receiver closes
+  the connection with code 1, as for any other message that breaks a rule.
 - A side that never sent a picture, or sent `null`, has none. The receiver shows the avatar hue.
 - A side sends `picture` only when the agreed minor is 1 or more. The host holds a guest's
   picture for the guest's seat only: when a new guest takes the seat, the old picture is gone.
