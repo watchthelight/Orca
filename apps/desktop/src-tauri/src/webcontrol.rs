@@ -16,7 +16,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, sleep, timeout};
 
@@ -24,8 +24,8 @@ use crate::accounts::Accounts;
 use crate::players::Player;
 use crate::pod::Pods;
 use orca_catalog::ShelfKind;
-use orca_engine::Command;
-use orca_protocol::{ItemId, Place, ProviderKind, RepeatMode, Track};
+use orca_engine::{Command, Refusal};
+use orca_protocol::{ItemId, Place, ProviderKind, RejectReason, RepeatMode, Track};
 
 /// The longest search text accepted from the phone.
 const MAX_QUERY: usize = 200;
@@ -34,8 +34,23 @@ const MAX_QUERY: usize = 200;
 const MAX_HEAD: usize = 16 * 1024;
 /// The longest request body that is read.
 const MAX_BODY: usize = 64 * 1024;
-/// How long one request has to arrive in full.
+/// How long one request has to arrive in full. The work it asks for is not under this limit:
+/// a search or a long playlist may take longer, and the page gives up by itself after a while.
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
+/// The longest one request may take in all, so that no connection is held for ever.
+const REQUEST_LIMIT: Duration = Duration::from_secs(30);
+
+/// The most a Pod's state may weigh on its way through the relay, in bytes. The relay takes no
+/// larger answer (services/reports/src/control.js, MAX_BODY), and a state that it refuses
+/// never reaches the phone, which then shows a Pod that stands still.
+const RELAY_STATE_LIMIT: usize = 60 * 1024;
+
+/// How many of the phone's requests are worked on at once. A search that takes its time does
+/// not hold a pause behind it.
+const RELAY_AT_ONCE: usize = 4;
+
+/// Where the page's script carries the nonce of the response it is sent in.
+const NONCE_MARK: &str = "__orca_nonce__";
 
 /// Web Control's state: the running server, when it is on.
 #[derive(Default)]
@@ -182,6 +197,7 @@ async fn open_room(client: &reqwest::Client) -> Result<(String, String, String),
 async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_key: String) {
     let pull = format!("{RELAY_BASE}/v1/control/{room}/pull");
     let reply = format!("{RELAY_BASE}/v1/control/{room}/reply");
+    let turns = Arc::new(Semaphore::new(RELAY_AT_ONCE));
     loop {
         let answer = client.post(&pull).header("x-orca-host-key", &host_key).send().await;
         let call = match answer {
@@ -197,31 +213,41 @@ async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_k
             continue;
         };
         let id = call.get("id").cloned().unwrap_or(Value::Null);
-        let kind = call.get("kind").and_then(Value::as_str).unwrap_or("");
+        let kind = call.get("kind").and_then(Value::as_str).unwrap_or("").to_owned();
         let payload = call.get("payload").cloned().unwrap_or(Value::Null);
-        let result = match kind {
-            "state" => state_value(&app).await,
-            "command" => command_value(&app, &payload).await,
-            "search" => {
-                search_value(&app, payload.get("q").and_then(Value::as_str).unwrap_or("")).await
-            }
-            "library" => library_value(&app).await,
-            "shelf" => {
-                shelf_value(
-                    &app,
-                    payload.get("kind").and_then(Value::as_str).unwrap_or(""),
-                    payload.get("id").and_then(Value::as_str).unwrap_or(""),
-                )
-                .await
-            }
-            _ => serde_json::json!({ "error": "unknown" }),
+        // Each request is answered by itself, a few at a time. One after the other, a search
+        // that took seconds held every play and pause behind it until the relay gave them up.
+        let Ok(turn) = Arc::clone(&turns).acquire_owned().await else {
+            return;
         };
-        let _ = client
-            .post(&reply)
-            .header("x-orca-host-key", &host_key)
-            .json(&serde_json::json!({ "id": id, "result": result }))
-            .send()
-            .await;
+        let (app, client, reply, host_key) =
+            (app.clone(), client.clone(), reply.clone(), host_key.clone());
+        tokio::spawn(async move {
+            let result = relay_value(&app, &kind, &payload).await;
+            let _ = client
+                .post(&reply)
+                .header("x-orca-host-key", &host_key)
+                .json(&serde_json::json!({ "id": id, "result": result }))
+                .send()
+                .await;
+            drop(turn);
+        });
+    }
+}
+
+/// The answer to one request that came through the relay.
+async fn relay_value(app: &AppHandle, kind: &str, payload: &Value) -> Value {
+    let text = |name: &str| payload.get(name).and_then(Value::as_str).unwrap_or("");
+    match kind {
+        "state" => state_value(app, RELAY_STATE_LIMIT).await,
+        "command" => command_value(app, payload).await,
+        "search" => search_value(app, text("q")).await,
+        "library" => library_value(app).await,
+        "shelf" => {
+            let from = payload.get("from").and_then(Value::as_str).map(str::to_owned);
+            shelf_value(app, text("kind"), text("id"), from).await
+        }
+        _ => serde_json::json!({ "error": "unknown" }),
     }
 }
 
@@ -235,14 +261,19 @@ async fn serve(listener: TcpListener, token: String, app: AppHandle) {
         let token = Arc::clone(&token);
         let app = app.clone();
         tokio::spawn(async move {
-            let _ = timeout(REQUEST_PATIENCE, handle(sock, &token, &app)).await;
+            let _ = timeout(REQUEST_LIMIT, handle(sock, &token, &app)).await;
         });
     }
 }
 
 /// Reads one request and writes one response. One request per connection; it is then closed.
 async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::Result<()> {
-    let Some((head, body)) = read_request(&mut sock).await? else {
+    // Only the reading is short of patience. Under one limit for the whole request, a search
+    // that took longer than that was cut off without an answer.
+    let Ok(read) = timeout(REQUEST_PATIENCE, read_request(&mut sock)).await else {
+        return Ok(());
+    };
+    let Some((head, body)) = read? else {
         return respond(&mut sock, 400, "text/plain", b"bad request").await;
     };
     let (method, raw_path, headers) = parse_head(&head);
@@ -250,7 +281,11 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
 
     // The page carries the token in its fragment, which is not sent, so the page itself is open.
     if method == "GET" && (path == "/" || path == "/index.html") {
-        return respond(&mut sock, 200, "text/html; charset=utf-8", PAGE.as_bytes()).await;
+        let nonce = fresh_nonce();
+        let page = page_with(&nonce);
+        let policy = page_policy(&nonce);
+        return respond_with(&mut sock, 200, "text/html; charset=utf-8", page.as_bytes(), &policy)
+            .await;
     }
 
     // Everything else needs the token.
@@ -260,8 +295,8 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
     }
 
     if method == "GET" && path == "/state" {
-        let view = app.state::<Pods>().view().await;
-        let json = serde_json::to_vec(&view).unwrap_or_else(|_| b"null".to_vec());
+        let state = state_value(app, usize::MAX).await;
+        let json = serde_json::to_vec(&state).unwrap_or_else(|_| b"null".to_vec());
         return respond(&mut sock, 200, "application/json", &json).await;
     }
 
@@ -278,7 +313,8 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
     if method == "GET" && path == "/shelf" {
         let kind = query_param(&raw_path, "kind").unwrap_or_default();
         let id = query_param(&raw_path, "id").unwrap_or_default();
-        let out = shelf_value(app, &kind, &id).await;
+        let from = query_param(&raw_path, "from").filter(|from| !from.is_empty());
+        let out = shelf_value(app, &kind, &id, from).await;
         let bytes = serde_json::to_vec(&out).unwrap_or_default();
         return respond(&mut sock, 200, "application/json", &bytes).await;
     }
@@ -339,7 +375,19 @@ async fn command_value(app: &AppHandle, value: &Value) -> Value {
     };
     match app.state::<Pods>().command(command).await {
         Ok(()) => serde_json::json!({"ok": true}),
-        Err(_) => serde_json::json!({"ok": false, "why": "refused"}),
+        Err(refusal) => serde_json::json!({"ok": false, "why": why_of(&refusal)}),
+    }
+}
+
+/// Why the Pod did not do it, as the one word the page has a sentence for. "refused" is every
+/// reason it has no sentence of its own for.
+fn why_of(refusal: &Refusal) -> &'static str {
+    match refusal {
+        Refusal::Over => "no_pod",
+        Refusal::NoItem
+        | Refusal::Rejected { reason: RejectReason::Gone | RejectReason::AnchorGone } => "item",
+        Refusal::Rejected { reason: RejectReason::Full } => "full",
+        _ => "refused",
     }
 }
 
@@ -393,9 +441,65 @@ fn repeat_mode(mode: Value) -> Option<RepeatMode> {
     serde_json::from_value::<RepeatMode>(mode).ok()
 }
 
-/// The Pod state as a JSON value, shared by both transports.
-async fn state_value(app: &AppHandle) -> Value {
-    serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null)
+/// The Pod's state for the phone, shared by both transports, of at most `limit` bytes.
+async fn state_value(app: &AppHandle, limit: usize) -> Value {
+    let view = serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null);
+    phone_state(&view, limit)
+}
+
+/// What the phone's page reads of a Pod, and nothing else: the track that plays, the tracks to
+/// come, the repeat mode, whether it plays and where. The view of the interface also carries
+/// what was played, everybody's picture and the rest of the Pod, and with a long queue that
+/// was more than the relay takes.
+///
+/// `queue.upcoming_total` counts every track to come. When all of them do not fit in `limit`
+/// bytes, `queue.upcoming` holds the first ones that do, so the page can say that it shows a
+/// part and how much of it.
+fn phone_state(view: &Value, limit: usize) -> Value {
+    if view.is_null() {
+        return Value::Null;
+    }
+    let item = |item: &Value| -> Value {
+        let track = &item["track"];
+        serde_json::json!({
+            "id": item["id"],
+            "track": {
+                "title": track["title"],
+                "artists": track["artists"],
+                "artwork": track["artwork"],
+                "duration_ms": track["duration_ms"],
+            },
+        })
+    };
+    let queue = &view["queue"];
+    let upcoming: Vec<Value> = queue["upcoming"]
+        .as_array()
+        .map(|rows| rows.iter().map(item).collect())
+        .unwrap_or_default();
+    let current = if queue["current"].is_null() { Value::Null } else { item(&queue["current"]) };
+    let state = |rows: &[Value]| -> Value {
+        serde_json::json!({
+            "position_ms": view["position_ms"],
+            "playback": { "timeline": { "state": view["playback"]["timeline"]["state"] } },
+            "queue": {
+                "repeat": queue["repeat"],
+                "current": current,
+                "upcoming": rows,
+                "upcoming_total": upcoming.len(),
+            },
+        })
+    };
+    let weight = |rows: &[Value]| serde_json::to_vec(&state(rows)).map_or(usize::MAX, |b| b.len());
+    if weight(&upcoming) <= limit {
+        return state(&upcoming);
+    }
+    // The most rows that fit: fewer rows weigh less, so the limit is found by halving.
+    let (mut fits, mut too_many) = (0, upcoming.len());
+    while too_many - fits > 1 {
+        let middle = fits + (too_many - fits) / 2;
+        if weight(&upcoming[..middle]) <= limit { fits = middle } else { too_many = middle }
+    }
+    state(&upcoming[..fits])
 }
 
 /// The player this side hosts the Pod with, so the library is the host's own. None without a Pod.
@@ -435,17 +539,24 @@ async fn library_value(app: &AppHandle) -> Value {
         "kind": liked_kind, "id": "", "name": "Liked Songs",
         "by": null, "count": null, "artwork": null, "editable": false,
     })];
-    if let Ok(page) = accounts.playlists(player, None).await {
-        shelves.extend(page.items.into_iter().filter_map(|s| serde_json::to_value(s).ok()));
+    // What the page cannot see by itself: a list that did not load, and lists beyond the
+    // first page. Without these two words it showed a part as if it were the whole library.
+    let (mut failed, mut more) = (false, false);
+    for page in [accounts.playlists(player, None).await, accounts.albums(player, None).await] {
+        match page {
+            Ok(page) => {
+                more |= page.next.is_some();
+                shelves.extend(page.items.into_iter().filter_map(|s| serde_json::to_value(s).ok()));
+            }
+            Err(_) => failed = true,
+        }
     }
-    if let Ok(page) = accounts.albums(player, None).await {
-        shelves.extend(page.items.into_iter().filter_map(|s| serde_json::to_value(s).ok()));
-    }
-    serde_json::json!({ "signed_in": true, "shelves": shelves })
+    serde_json::json!({ "signed_in": true, "shelves": shelves, "failed": failed, "more": more })
 }
 
-/// The tracks of one shelf (a playlist, an album, or the liked songs) for the phone.
-async fn shelf_value(app: &AppHandle, kind: &str, id: &str) -> Value {
+/// The tracks of one shelf (a playlist, an album, or the liked songs) for the phone, a page at
+/// a time: `from` is the `next` of the page before, and `next` is null on the last one.
+async fn shelf_value(app: &AppHandle, kind: &str, id: &str, from: Option<String>) -> Value {
     let Some(player) = host_player(app).await else {
         return serde_json::json!({ "hits": [] });
     };
@@ -453,10 +564,11 @@ async fn shelf_value(app: &AppHandle, kind: &str, id: &str) -> Value {
         return serde_json::json!({ "hits": [], "error": true });
     };
     let accounts = app.state::<Accounts>();
-    match accounts.shelf_tracks(player, kind, id.to_owned(), None).await {
+    match accounts.shelf_tracks(player, kind, id.to_owned(), from).await {
         Ok(page) => {
+            let next = page.next;
             let hits: Vec<Value> = page.items.into_iter().map(hit_value).collect();
-            serde_json::json!({ "hits": hits })
+            serde_json::json!({ "hits": hits, "next": next })
         }
         Err(_) => serde_json::json!({ "hits": [], "error": true }),
     }
@@ -572,12 +684,49 @@ fn content_length(head: &[u8]) -> Option<usize> {
     header(&headers, "content-length").and_then(|v| v.parse().ok())
 }
 
-/// Writes a complete response and closes the connection.
+/// The policy of every answer that is not the page: data, which runs and loads nothing.
+const DATA_POLICY: &str = "default-src 'none'; frame-ancestors 'none'";
+
+/// The policy of the page. Its one script runs by the nonce of this response, so a script or
+/// a handler that reached the page by any other way does not run. No picture address is
+/// allowed: on the home network nothing goes to the internet (docs/legal/privacy.md), and the
+/// page asks for no covers there. Nothing is framed and no form goes anywhere.
+fn page_policy(nonce: &str) -> String {
+    format!(
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; \
+         connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+}
+
+/// The page with the nonce of this response on its script.
+fn page_with(nonce: &str) -> String {
+    PAGE.replace(NONCE_MARK, nonce)
+}
+
+/// A nonce for one response: 128 random bits.
+fn fresh_nonce() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the operating system's randomness");
+    data_encoding::BASE64URL_NOPAD.encode(&bytes)
+}
+
+/// Writes a complete response of data and closes the connection.
 async fn respond(
     sock: &mut TcpStream,
     status: u16,
     content_type: &str,
     body: &[u8],
+) -> std::io::Result<()> {
+    respond_with(sock, status, content_type, body, DATA_POLICY).await
+}
+
+/// Writes a complete response under a policy and closes the connection.
+async fn respond_with(
+    sock: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    policy: &str,
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
@@ -586,12 +735,12 @@ async fn respond(
         404 => "Not Found",
         _ => "Error",
     };
-    // A tight policy: no outside resources, nothing framed, nothing cached.
+    // No outside resources, nothing framed, nothing cached.
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n\
+         Content-Security-Policy: {policy}\r\n\
          X-Content-Type-Options: nosniff\r\n\
          Referrer-Policy: no-referrer\r\n\
          Cache-Control: no-store\r\n\
@@ -668,6 +817,141 @@ mod tests {
         assert_eq!(query_param("/search?q=a+b&n=2", "q").as_deref(), Some("a b"));
         assert_eq!(query_param("/search", "q"), None);
         assert_eq!(percent_decode("C418%20-%20Sweden"), "C418 - Sweden");
+    }
+
+    /// A Pod with `rows` tracks to come, as the interface's view is written out.
+    fn view_with(rows: usize) -> Value {
+        let item = |n: usize| {
+            serde_json::json!({
+                "id": format!("0b5f6c1e-7d2a-4c3b-9e8f-{n:012}"),
+                "added_by": 1,
+                "track": {
+                    "title": format!("A track with a title of the usual length {n}"),
+                    "artists": ["An artist", "Another artist"],
+                    "album": "An album",
+                    "duration_ms": 215_000,
+                    "artwork": "https://i.scdn.co/image/ab67616d0000b2730123456789abcdef01234567",
+                    "refs": [{ "provider": "spotify", "id": "4uLU6hMCjMI75M1A2tKUQC" }],
+                },
+                "availability": [{ "state": "matched", "confidence": 100 }],
+                "mine": { "lookup": "ready", "by_hand": false, "other": null, "artwork": null },
+            })
+        };
+        serde_json::json!({
+            "role": "host",
+            "position_ms": 12_000,
+            "pictures": [{ "of": 0, "image": "A".repeat(40_000) }],
+            "playback": { "timeline": { "state": "playing", "generation": 3 }, "duration_ms": 215_000 },
+            "queue": {
+                "rev": 9,
+                "repeat": "off",
+                "history": (0..40).map(item).collect::<Vec<_>>(),
+                "current": item(1000),
+                "upcoming": (0..rows).map(|n| item(2000 + n)).collect::<Vec<_>>(),
+                "upcoming_ms": 0,
+                "unanswered": 0,
+            },
+        })
+    }
+
+    #[test]
+    fn the_phone_is_sent_what_its_page_reads_and_nothing_else() {
+        let state = phone_state(&view_with(3), usize::MAX);
+        assert_eq!(state["playback"]["timeline"]["state"], "playing");
+        assert_eq!(state["position_ms"], 12_000);
+        assert_eq!(state["queue"]["repeat"], "off");
+        assert_eq!(state["queue"]["upcoming"].as_array().map(Vec::len), Some(3));
+        assert_eq!(state["queue"]["upcoming_total"], 3);
+        let row = &state["queue"]["upcoming"][0];
+        assert_eq!(row["track"]["title"], "A track with a title of the usual length 2000");
+        assert_eq!(row["track"]["artists"][1], "Another artist");
+        assert!(row["track"]["artwork"].is_string());
+        assert_eq!(row["track"]["duration_ms"], 215_000);
+        assert!(state["queue"]["current"]["id"].is_string());
+        // Not what was played, not the pictures of the people, not the rest of the Pod.
+        let text = state.to_string();
+        for absent in ["history", "pictures", "availability", "refs", "role"] {
+            assert!(!text.contains(absent), "{absent} is not for the phone");
+        }
+        assert!(phone_state(&Value::Null, usize::MAX).is_null());
+    }
+
+    #[test]
+    fn a_long_queue_is_cut_to_what_the_relay_takes_and_says_how_long_it_is() {
+        // The longest queue the protocol allows.
+        let view = view_with(500);
+        let whole = phone_state(&view, usize::MAX);
+        assert_eq!(whole["queue"]["upcoming"].as_array().map(Vec::len), Some(500));
+        assert!(
+            whole.to_string().len() > RELAY_STATE_LIMIT,
+            "this queue is too long for the relay"
+        );
+
+        let cut = phone_state(&view, RELAY_STATE_LIMIT);
+        let shown = cut["queue"]["upcoming"].as_array().map(Vec::len).unwrap_or(0);
+        assert!(serde_json::to_vec(&cut).expect("json").len() <= RELAY_STATE_LIMIT);
+        assert!(shown > 100 && shown < 500, "{shown} rows fit");
+        assert_eq!(cut["queue"]["upcoming_total"], 500);
+        // It is as many as fit: one more row would be too much.
+        let one_more = RELAY_STATE_LIMIT + whole.to_string().len() / 500 + 64;
+        let more = phone_state(&view, one_more);
+        assert!(more["queue"]["upcoming"].as_array().map(Vec::len).unwrap_or(0) > shown);
+        // The rows that are kept are the next ones, in their order.
+        assert_eq!(cut["queue"]["upcoming"][0]["id"], whole["queue"]["upcoming"][0]["id"]);
+        assert_eq!(
+            cut["queue"]["upcoming"][shown - 1]["id"],
+            whole["queue"]["upcoming"][shown - 1]["id"]
+        );
+    }
+
+    #[test]
+    fn the_page_runs_one_script_and_only_by_the_nonce_of_its_response() {
+        assert_eq!(PAGE.matches("<script").count(), 1, "one script");
+        assert_eq!(PAGE.matches(NONCE_MARK).count(), 1, "the nonce stands on the script only");
+        let nonce = fresh_nonce();
+        assert!(nonce.len() >= 22 && nonce != fresh_nonce());
+        let page = page_with(&nonce);
+        assert!(page.contains(&format!("<script nonce=\"{nonce}\">")));
+        assert!(!page.contains(NONCE_MARK));
+
+        let policy = page_policy(&nonce);
+        assert!(policy.contains(&format!("script-src 'nonce-{nonce}'")));
+        // No script but that one: no handler written into the markup can run.
+        let scripts = policy.split(';').find(|part| part.trim().starts_with("script-src"));
+        assert!(!scripts.unwrap_or("").contains("unsafe-inline"));
+        // On the home network the page loads nothing from the internet, covers included.
+        assert!(!policy.contains("img-src") && policy.starts_with("default-src 'none'"));
+        assert!(policy.contains("frame-ancestors 'none'") && policy.contains("base-uri 'none'"));
+        assert!(
+            !DATA_POLICY.contains("script-src") && DATA_POLICY.starts_with("default-src 'none'")
+        );
+    }
+
+    #[test]
+    fn the_page_writes_no_handler_into_its_markup() {
+        // An attribute such as onload="..." runs as a script. Under the nonce it would not run
+        // at all, and before it, text from outside could add one.
+        let mut rest = PAGE;
+        while let Some(at) = rest.find(" on") {
+            let word: String =
+                rest[at + 3..].chars().take_while(char::is_ascii_lowercase).collect();
+            let after = &rest[at + 3 + word.len()..];
+            assert!(
+                word.is_empty() || !(after.starts_with("=\"") || after.starts_with("='")),
+                "a handler attribute: on{word}"
+            );
+            rest = &rest[at + 3..];
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_named_by_what_the_page_can_say_about_it() {
+        assert_eq!(why_of(&Refusal::Over), "no_pod");
+        assert_eq!(why_of(&Refusal::NoItem), "item");
+        assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::Gone }), "item");
+        assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::Full }), "full");
+        assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::NotAllowed }), "refused");
+        assert_eq!(why_of(&Refusal::HostOnly), "refused");
     }
 
     #[test]

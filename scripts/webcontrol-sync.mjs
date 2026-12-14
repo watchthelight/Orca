@@ -31,9 +31,14 @@ let differs = false;
 for (const marks of MARKS) {
   const at = between(source, marks, home);
   const part = source.slice(at.from, at.to);
-  // The relay keeps the text in a template literal.
-  if (part.includes("`") || part.includes("${") || /\\(?!u[0-9a-fA-F]{4})/.test(part)) {
-    throw new Error(`${marks[0]}: a backtick, a dollar sign before a brace or a backslash other than a \\u escape`);
+  // The relay keeps the text in a template literal, which reads an escape before the page's
+  // script does. So \\u2026 is the character itself by the time the phone has it, and an
+  // escape for a quotation mark, a backslash or a line end would break the script there and
+  // nowhere else. Only escapes of characters from U+00A0 on are let through.
+  const escapes = [...part.matchAll(/\\(u[0-9a-fA-F]{4})?/g)];
+  const unsafe = escapes.some((found) => found[1] === undefined || Number.parseInt(found[1].slice(1), 16) < 0xa0);
+  if (part.includes("`") || part.includes("${") || unsafe) {
+    throw new Error(`${marks[0]}: a backtick, a dollar sign before a brace, or a backslash that is not a \\u escape of a character from U+00A0 on`);
   }
   const there = between(target, marks, relay);
   if (target.slice(there.from, there.to) !== part) differs = true;
