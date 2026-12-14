@@ -164,17 +164,19 @@ document.getElementById("prev").onclick=function(){fire(this,{do:"previous"})};
 document.getElementById("next").onclick=function(){fire(this,{do:"next"})};
 document.getElementById("shuffle").onclick=function(){fire(this,{do:"shuffle"})};
 document.getElementById("clear").onclick=function(){if(confirm("Clear the upcoming queue?"))fire(this,{do:"clear"})};
-var playing=false;document.getElementById("play").onclick=function(){playing=!playing;document.getElementById("play").innerHTML=playing?IC.pause:IC.play;fire(this,{do:playing?"play":"pause"})};
+var playing=false;document.getElementById("play").onclick=function(){playing=!playing;lastPlay=playing;document.getElementById("play").innerHTML=playing?IC.pause:IC.play;fire(this,{do:playing?"play":"pause"})};
 var repeatMode="off",repeatOrder=["off","track","queue"];
 document.getElementById("repeat").onclick=function(){var i=repeatOrder.indexOf(repeatMode);fire(this,{do:"repeat",mode:repeatOrder[(i+1)%3]})};
 document.getElementById("queue").addEventListener("click",function(e){var rm=e.target.closest("[data-remove]");if(rm){e.stopPropagation();fire(rm,{do:"remove",item:rm.getAttribute("data-remove")});return}var jp=e.target.closest("[data-jump]");if(jp)fire(jp,{do:"jump",item:jp.getAttribute("data-jump")})});
 function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");var id=it.id||"";return '<div class="item" data-jump="'+esc(id)+'"><div class="thumb">'+cover(get(it,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+'</div></div><button class="rm" data-remove="'+esc(id)+'" aria-label="Remove">'+IC.x+'</button></div>'}
-function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("art").innerHTML=IC.note;document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
-var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");document.getElementById("art").innerHTML=cover(get(cur,"track.artwork"));
-var st=get(v,"playback.timeline.state");playing=st==="Playing";document.getElementById("play").innerHTML=playing?IC.pause:IC.play;
-repeatMode=get(v,"queue.repeat")||"off";document.getElementById("repeat").textContent="Repeat: "+repeatMode;
+var lastArt,lastPlay,lastRep,lastQ;function setText(id,t){var el=document.getElementById(id);if(el.textContent!==t)el.textContent=t}
+function render(v){if(!v){if(lastArt!=="__none"){setText("title","No Pod");setText("artist","Start or join a Pod in Orca.");document.getElementById("art").innerHTML=IC.note;document.getElementById("queue").innerHTML="";lastArt="__none";lastPlay=null;lastRep=null;lastQ=null}document.getElementById("fill").style.width="0";return}
+var cur=get(v,"queue.current");setText("title",get(cur,"track.title")||"Nothing playing");setText("artist",(get(cur,"track.artists")||[]).join(", "));
+var art=get(cur,"track.artwork")||"";if(art!==lastArt){document.getElementById("art").innerHTML=cover(art);lastArt=art}
+var st=get(v,"playback.timeline.state");playing=st==="Playing";if(playing!==lastPlay){document.getElementById("play").innerHTML=playing?IC.pause:IC.play;lastPlay=playing}
+repeatMode=get(v,"queue.repeat")||"off";if(repeatMode!==lastRep){setText("repeat","Repeat: "+repeatMode);lastRep=repeatMode}
 var dur=get(cur,"track.duration_ms")||0;var pos=v.position_ms||0;document.getElementById("fill").style.width=dur>0?Math.min(100,(pos/dur)*100)+"%":"0";
-var up=get(v,"queue.upcoming")||[];document.getElementById("queue").innerHTML=(up.length?'<h2>Up next</h2>'+up.slice(0,50).map(trackLine).join(""):"")}
+var up=get(v,"queue.upcoming")||[];var sig=(get(v,"queue.rev")||0)+"|"+(get(cur,"id")||"")+"|"+up.length;if(sig!==lastQ){document.getElementById("queue").innerHTML=(up.length?'<h2>Up next</h2>'+up.slice(0,50).map(trackLine).join(""):"");lastQ=sig}}
 var searchTimer=0,searchSeq=0;
 function renderResults(hits,seq){if(seq!==searchSeq)return;var box=document.getElementById("results");if(!hits||!hits.length){box.innerHTML="";return}box.innerHTML="";hits.slice(0,25).forEach(function(hit,i){var row=document.createElement("div");row.className="result";row.style.animationDelay=Math.min(i*28,260)+"ms";row.innerHTML='<div class="thumb">'+cover(get(hit,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+"</div></div>";var b=document.createElement("button");b.textContent="Add";b.onclick=function(){b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};row.appendChild(b);box.appendChild(row)})}
 function runSearch(q){var seq=++searchSeq;if(!q.trim()){renderResults([],seq);return}call("search",{q:q}).then(function(d){renderResults(get(d,"result.hits"),seq)}).catch(function(){})}
