@@ -110,6 +110,11 @@ button svg{display:block;width:24px;height:24px}.mini svg{width:20px;height:20px
 .item{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid rgb(169 139 114 / 0.26);cursor:pointer}.item .meta{flex:1;min-width:0}.item .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item .a{color:#6b5749;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .rm{flex:0 0 auto;border:1px solid rgb(169 139 114 / 0.45);border-radius:8px;background:rgb(255 255 255 / 0.30);color:#c42b1c;font-size:20px;line-height:1;padding:6px 13px;cursor:pointer}.item:active{background:rgb(73 55 45 / 0.06)}
 .lost{color:#c42b1c;text-align:center;padding:20px}.foot{color:#6b5749;font-size:12px;text-align:center;margin-top:auto}
+.libbtn{width:100%}.dim{color:#6b5749;padding:14px 2px;font-size:14px}
+.lib{display:flex;flex-direction:column;gap:0}
+.libhead{display:flex;align-items:center;gap:10px;padding:2px 0 6px}
+.libback{flex:0 0 auto;width:auto;padding:8px 12px}.libname{font:600 15px/20px "Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:#49372d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shelf{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid rgb(169 139 114 / 0.26);cursor:pointer;animation:rowin 220ms cubic-bezier(0,0,0,1) both}.shelf .meta{flex:1;min-width:0}.shelf .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf .a{color:#6b5749;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf:active{background:rgb(73 55 45 / 0.06)}
 </style></head><body>
 <h1>ORCA &middot; control</h1>
 <div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div></div>
@@ -117,7 +122,10 @@ button svg{display:block;width:24px;height:24px}.mini svg{width:20px;height:20px
 <div class="row"><button id="prev" aria-label="Previous"></button><button id="play" class="play wide" aria-label="Play or pause"></button><button id="next" aria-label="Next"></button></div>
 <div class="row"><button class="mini" id="repeat">Repeat: off</button><button class="mini" id="shuffle">Shuffle</button><button class="mini" id="clear">Clear queue</button></div>
 <input id="search" class="search" type="search" inputmode="search" autocomplete="off" placeholder="Search for a track to add" />
-<div class="results" id="results"></div><div class="queue" id="queue"></div>
+<div class="results" id="results"></div>
+<button class="mini libbtn" id="libbtn">My library</button>
+<div class="lib" id="lib" hidden><div class="libhead"><button class="libback" id="libback" aria-label="Back"></button><span class="libname" id="libname">My library</span></div><div id="libbody"></div></div>
+<div class="queue" id="queue"></div>
 <div class="foot">Controlling Orca over the internet.</div>
 <script>
 var parts=location.pathname.split("/");var room=parts[2]||"";
@@ -134,7 +142,8 @@ next:svgIcon('<path '+FILL+' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 
 play:svgIcon('<path '+FILL+' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
 pause:svgIcon('<path '+FILL+' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
 x:svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
-note:svgIcon('<circle cx="6.5" cy="14.5" r="2" '+FILL+'/><circle cx="14" cy="12.5" r="2" '+FILL+'/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>')};
+note:svgIcon('<circle cx="6.5" cy="14.5" r="2" '+FILL+'/><circle cx="14" cy="12.5" r="2" '+FILL+'/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
+back:svgIcon('<path d="M12 5l-5 5 5 5"/>')};
 function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML=IC.note">':IC.note}
 document.getElementById("prev").innerHTML=IC.prev;document.getElementById("next").innerHTML=IC.next;document.getElementById("play").innerHTML=IC.play;
 document.getElementById("prev").onclick=function(){cmd({do:"previous"})};
@@ -156,6 +165,33 @@ var searchTimer=0,searchSeq=0;
 function renderResults(hits,seq){if(seq!==searchSeq)return;var box=document.getElementById("results");if(!hits||!hits.length){box.innerHTML="";return}box.innerHTML="";hits.slice(0,25).forEach(function(hit,i){var row=document.createElement("div");row.className="result";row.style.animationDelay=Math.min(i*28,260)+"ms";row.innerHTML='<div class="thumb">'+cover(get(hit,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+"</div></div>";var b=document.createElement("button");b.textContent="Add";b.onclick=function(){b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};row.appendChild(b);box.appendChild(row)})}
 function runSearch(q){var seq=++searchSeq;if(!q.trim()){renderResults([],seq);return}call("search",{q:q}).then(function(d){renderResults(get(d,"result.hits"),seq)}).catch(function(){})}
 document.getElementById("search").addEventListener("input",function(e){var q=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(function(){runSearch(q)},140)});
+document.getElementById("libback").innerHTML=IC.back;
+var libMode=null;
+function closeLibrary(){document.getElementById("lib").hidden=true;libMode=null}
+function openLibrary(){
+  libMode="shelves";var lib=document.getElementById("lib");lib.hidden=false;
+  document.getElementById("libname").textContent="My library";
+  var body=document.getElementById("libbody");body.innerHTML='<div class="dim">Loading\u2026</div>';
+  call("library").then(function(d){var r=d.result||{};
+    if(!r.signed_in){body.innerHTML='<div class="dim">Sign in to your music app on the computer to see your library.</div>';return}
+    var shelves=r.shelves||[];if(!shelves.length){body.innerHTML='<div class="dim">Your library is empty.</div>';return}
+    body.innerHTML="";shelves.forEach(function(s,i){var row=document.createElement("div");row.className="shelf";row.style.animationDelay=Math.min(i*24,260)+"ms";
+      var sub=s.by||(s.count!=null?s.count+" tracks":"");
+      row.innerHTML='<div class="thumb">'+cover(s.artwork)+'</div><div class="meta"><div class="t">'+esc(s.name)+'</div><div class="a">'+esc(sub)+'</div></div>';
+      row.onclick=function(){openShelf(s.kind,s.id,s.name)};body.appendChild(row)});
+  }).catch(function(){body.innerHTML='<div class="dim">Could not load the library.</div>'})}
+function openShelf(kind,id,name){libMode="tracks";document.getElementById("lib").hidden=false;
+  document.getElementById("libname").textContent=name||"Tracks";
+  var body=document.getElementById("libbody");body.innerHTML='<div class="dim">Loading\u2026</div>';
+  call("shelf",{kind:kind,id:id}).then(function(d){var hits=get(d,"result.hits")||[];
+    if(!hits.length){body.innerHTML='<div class="dim">No tracks here.</div>';return}
+    body.innerHTML="";hits.forEach(function(hit,i){var row=document.createElement("div");row.className="result";row.style.animationDelay=Math.min(i*24,260)+"ms";
+      row.innerHTML='<div class="thumb">'+cover(get(hit,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+'</div></div>';
+      var b=document.createElement("button");b.textContent="Add";b.onclick=function(e){e.stopPropagation();b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};
+      row.appendChild(b);body.appendChild(row)});
+  }).catch(function(){body.innerHTML='<div class="dim">Could not load.</div>'})}
+document.getElementById("libbtn").onclick=function(){if(document.getElementById("lib").hidden)openLibrary();else closeLibrary()};
+document.getElementById("libback").onclick=function(){if(libMode==="tracks")openLibrary();else closeLibrary()};
 function poll(){call("state").then(function(d){render(d.result)}).catch(function(e){if(e.message==="token")document.body.innerHTML='<div class="lost">This link has expired. Open Web Control in Orca again.</div>'})}
 if(!room||!token){document.body.innerHTML='<div class="lost">Open this from the QR code in Orca.</div>'}else{poll();setInterval(poll,1000)}
 </script></body></html>`;

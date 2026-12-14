@@ -20,9 +20,12 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, sleep, timeout};
 
+use crate::accounts::Accounts;
+use crate::players::Player;
 use crate::pod::Pods;
+use orca_catalog::ShelfKind;
 use orca_engine::Command;
-use orca_protocol::{ItemId, Place, RepeatMode, Track};
+use orca_protocol::{ItemId, Place, ProviderKind, RepeatMode, Track};
 
 /// The longest search text accepted from the phone.
 const MAX_QUERY: usize = 200;
@@ -202,6 +205,15 @@ async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_k
             "search" => {
                 search_value(&app, payload.get("q").and_then(Value::as_str).unwrap_or("")).await
             }
+            "library" => library_value(&app).await,
+            "shelf" => {
+                shelf_value(
+                    &app,
+                    payload.get("kind").and_then(Value::as_str).unwrap_or(""),
+                    payload.get("id").and_then(Value::as_str).unwrap_or(""),
+                )
+                .await
+            }
             _ => serde_json::json!({ "error": "unknown" }),
         };
         let _ = client
@@ -255,6 +267,20 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
 
     if method == "GET" && path == "/search" {
         return search(&mut sock, &raw_path, app).await;
+    }
+
+    if method == "GET" && path == "/library" {
+        let out = library_value(app).await;
+        let bytes = serde_json::to_vec(&out).unwrap_or_default();
+        return respond(&mut sock, 200, "application/json", &bytes).await;
+    }
+
+    if method == "GET" && path == "/shelf" {
+        let kind = query_param(&raw_path, "kind").unwrap_or_default();
+        let id = query_param(&raw_path, "id").unwrap_or_default();
+        let out = shelf_value(app, &kind, &id).await;
+        let bytes = serde_json::to_vec(&out).unwrap_or_default();
+        return respond(&mut sock, 200, "application/json", &bytes).await;
     }
 
     if method == "POST" && path == "/command" {
@@ -370,6 +396,70 @@ fn repeat_mode(mode: Value) -> Option<RepeatMode> {
 /// The Pod state as a JSON value, shared by both transports.
 async fn state_value(app: &AppHandle) -> Value {
     serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null)
+}
+
+/// The player this side hosts the Pod with, so the library is the host's own. None without a Pod.
+async fn host_player(app: &AppHandle) -> Option<Player> {
+    let view = app.state::<Pods>().view().await?;
+    match view.state.player.provider {
+        ProviderKind::Spotify => Some(Player::Spotify),
+        ProviderKind::Tidal => Some(Player::Tidal),
+        _ => None,
+    }
+}
+
+/// Maps a hit to the `{title, artists, track}` the phone shows, carrying an allowed cover.
+fn hit_value(hit: crate::pod::Hit) -> Value {
+    let mut track = hit.track;
+    if track.artwork.is_none()
+        && let Some(address) = hit.artwork.filter(|a| allowed_artwork(a))
+    {
+        track.artwork = Some(address);
+    }
+    serde_json::json!({ "title": track.title, "artists": track.artists, "track": track })
+}
+
+/// The host player's library for the phone: the liked songs, then playlists, then saved albums,
+/// each as a shelf with its cover. `{signed_in, shelves:[...]}`.
+async fn library_value(app: &AppHandle) -> Value {
+    let Some(player) = host_player(app).await else {
+        return serde_json::json!({ "signed_in": false, "shelves": [] });
+    };
+    let accounts = app.state::<Accounts>();
+    let state = accounts.library_state(player).await;
+    if !state.signed_in {
+        return serde_json::json!({ "signed_in": false, "shelves": [] });
+    }
+    let liked_kind = serde_json::to_value(ShelfKind::Liked).unwrap_or(Value::Null);
+    let mut shelves = vec![serde_json::json!({
+        "kind": liked_kind, "id": "", "name": "Liked Songs",
+        "by": null, "count": null, "artwork": null, "editable": false,
+    })];
+    if let Ok(page) = accounts.playlists(player, None).await {
+        shelves.extend(page.items.into_iter().filter_map(|s| serde_json::to_value(s).ok()));
+    }
+    if let Ok(page) = accounts.albums(player, None).await {
+        shelves.extend(page.items.into_iter().filter_map(|s| serde_json::to_value(s).ok()));
+    }
+    serde_json::json!({ "signed_in": true, "shelves": shelves })
+}
+
+/// The tracks of one shelf (a playlist, an album, or the liked songs) for the phone.
+async fn shelf_value(app: &AppHandle, kind: &str, id: &str) -> Value {
+    let Some(player) = host_player(app).await else {
+        return serde_json::json!({ "hits": [] });
+    };
+    let Ok(kind) = serde_json::from_value::<ShelfKind>(Value::String(kind.to_owned())) else {
+        return serde_json::json!({ "hits": [], "error": true });
+    };
+    let accounts = app.state::<Accounts>();
+    match accounts.shelf_tracks(player, kind, id.to_owned(), None).await {
+        Ok(page) => {
+            let hits: Vec<Value> = page.items.into_iter().map(hit_value).collect();
+            serde_json::json!({ "hits": hits })
+        }
+        Err(_) => serde_json::json!({ "hits": [], "error": true }),
+    }
 }
 
 /// The value of one query-string field, percent-decoded.
