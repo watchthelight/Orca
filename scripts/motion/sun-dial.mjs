@@ -9,7 +9,7 @@
 // The port is the one of a debug build of Orca (scripts/vm/vm-open.ps1 prints it for the test
 // machine) or of a browser that has the development pages open. The pointer is the page's
 // own, sent through the port: no pointer moves on any desktop. Cases: stills, morph, turn,
-// drag, keys. Without one, all of them.
+// drag, keys, dusk, fade. Without one, all of them.
 //
 // Each moving case reads, on every animation frame, how far the panel is open, where the sun
 // is drawn, and the sky's colours, and it records the pictures the browser presents (its
@@ -22,7 +22,7 @@ if (at === undefined || out === undefined) {
   console.error("usage: node scripts/motion/sun-dial.mjs <address:port> <folder> [case ...]");
   process.exit(2);
 }
-const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys"] : asked;
+const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys", "dusk", "fade"] : asked;
 mkdirSync(out, { recursive: true });
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -394,6 +394,132 @@ if (cases.includes("keys")) {
     focusWhenClosed: await value(`document.activeElement?.className ?? null`),
     expanded: await value(`document.querySelector(".sundial__button").getAttribute("aria-expanded")`),
     panelInert: await value(`document.querySelector(".sundial__panel").inert`),
+  };
+  await fresh();
+}
+
+// What the two cases below read on every frame: the sky's middle colour, which foreground the
+// page wears, and how well ink can be read on its ground (the contrast ratio of WCAG 2: 1 is
+// none, 21 is black on white). `onSky` is the page's ink on the sky's middle colour. `onPlate`
+// is the dial's clock on its panel, the panel's colour laid over the sky where it lets it through.
+const READ = `(() => {
+  cancelAnimationFrame(window.__reading);
+  window.__read = [];
+  const began = performance.now();
+  const numbers = (text) => (text.match(/[\\d.]+/g) ?? []).map(Number);
+  const light = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const ratio = (a, b) => Math.round(((Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)) * 10) / 10;
+  const plate = document.querySelector(".sundial__plate");
+  const clock = document.querySelector(".sundial__clock");
+  const read = () => {
+    const stops = getComputedStyle(document.body).backgroundImage.match(/rgba?\\([^)]*\\)/g) ?? [];
+    const sky = numbers(stops[Math.floor(stops.length / 2)] ?? "rgb(0, 0, 0)");
+    const ink = numbers(getComputedStyle(document.documentElement).getPropertyValue("--fg"));
+    const ground = numbers(getComputedStyle(plate).backgroundColor);
+    const through = ground[3] ?? 1;
+    const under = [0, 1, 2].map((i) => ground[i] * through + sky[i] * (1 - through));
+    window.__read.push({
+      at: Math.round(performance.now() - began),
+      sky: sky.slice(0, 3).map(Math.round).join(" "),
+      wears: document.documentElement.dataset.sky ?? null,
+      onSky: ratio(ink, sky),
+      onPlate: ratio(numbers(getComputedStyle(clock).color), under),
+    });
+    window.__reading = requestAnimationFrame(read);
+  };
+  read();
+  return true;
+})()`;
+const readings = () => value(`(() => { cancelAnimationFrame(window.__reading); return window.__read; })()`);
+const lowest = (read, what) => read.reduce((least, frame) => (frame[what] < least[what] ? frame : least));
+
+if (cases.includes("dusk")) {
+  // The sun taken at five in the afternoon and turned to nine at night in about half a second:
+  // through the place where the page changes its dark ink for the pale one. Nothing may be
+  // unreadable on the way.
+  await fresh(17 * 60);
+  await openPanel();
+  await wait(200);
+  const face = await middleOf(".sundial__face");
+  const sun = await middleOf(".sundial__sun");
+  const radius = Math.hypot(sun.x - face.x, sun.y - face.y);
+  const start = Math.atan2(sun.x - face.x, -(sun.y - face.y));
+  await value(READ);
+  await cast("dusk");
+  await wait(150);
+  await mouse("mouseMoved", sun.x, sun.y, 0);
+  await mouse("mousePressed", sun.x, sun.y, 1);
+  const began = Date.now();
+  let angle = start;
+  for (;;) {
+    const t = Math.min(1, (Date.now() - began) / 550);
+    angle = start + t * (Math.PI / 3);
+    await mouse("mouseMoved", face.x + radius * Math.sin(angle), face.y - radius * Math.cos(angle), 1);
+    if (t >= 1) break;
+    await wait(4);
+  }
+  await wait(500);
+  await mouse("mouseReleased", face.x + radius * Math.sin(angle), face.y - radius * Math.cos(angle), 0);
+  await wait(500);
+  const read = await readings();
+  const pictures = await uncast();
+  const changed = read.findIndex((frame) => frame.wears === "night");
+  results.dusk = {
+    framesRead: read.length,
+    woreBefore: read[0].wears,
+    woreAfter: read[read.length - 1].wears,
+    clockOnPanelLowest: lowest(read, "onPlate"),
+    clockOnPanelFirstAndLast: [read[0].onPlate, read[read.length - 1].onPlate],
+    pageInkOnSkyLowest: lowest(read, "onSky"),
+    pageInkOnSkyInTheFrameBeforeTheChange: changed > 0 ? read[changed - 1].onSky : null,
+    pictures,
+  };
+  await pressButton();
+  await wait(700);
+}
+
+if (cases.includes("fade")) {
+  // The slow fade, with no hand on the dial: the static Sunrise, then midnight held, as the
+  // switch in Settings changes the sky. The page hears of it the way it hears that its window
+  // is shown again.
+  await fresh();
+  await value(READ);
+  await value(`localStorage.setItem("sky.held", "0"); document.dispatchEvent(new Event("visibilitychange")); true`);
+  await wait(3000);
+  const read = await readings();
+  const near = (ms) => read.find((frame) => frame.at >= ms) ?? read[read.length - 1];
+  const changed = read.find((frame) => frame.wears === "night");
+  results.fade = {
+    framesRead: read.length,
+    skyMiddleAtMs: Object.fromEntries([0, 500, 1000, 1500, 2500].map((ms) => [ms, near(ms).sky])),
+    differentSkies: new Set(read.map((frame) => frame.sky)).size,
+    foregroundChangedAtMs: changed?.at ?? null,
+    pageInkOnSkyLowest: lowest(read, "onSky"),
+  };
+
+  // A start in the dark: the sky that is held is there at once, not faded down from Sunrise.
+  const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `addEventListener("DOMContentLoaded", () => {
+      window.__start = []; const began = performance.now();
+      const read = () => {
+        const stops = getComputedStyle(document.body).backgroundImage.match(/rgba?\\([^)]*\\)/g) ?? [];
+        window.__start.push([stops[Math.floor(stops.length / 2)] ?? "", document.documentElement.dataset.sky ?? null]);
+        if (performance.now() - began < 3000) requestAnimationFrame(read);
+      };
+      read();
+    });`,
+  });
+  await fresh(0);
+  await wait(2600);
+  const started = await value(`window.__start`);
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  results.startInTheDark = {
+    framesRead: started.length,
+    differentSkies: new Set(started.map((frame) => frame[0])).size,
+    woreAtTheEnd: started[started.length - 1][1],
   };
   await fresh();
 }
