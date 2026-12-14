@@ -8,13 +8,28 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- Version 1.8.3 is prepared on `main` and is not published. It holds the live sky with a page
-  for it in the intro (shown alone, once, to whoever saw an earlier intro), Web Control for
-  guests, the way into a Pod as one movement (docs/design/motion.md, "Screens" and
-  Measurements), and Orca's own type (docs/design/typography.md). Every result is Passed
+- The latest published release is `v1.8.3`, published on 2026-12-14 on the owner's word. It is
+  the tag at `f687e7b`, built by run 49368896460, after a trial run (49366118941). It holds the
+  live sky with a page for it in the intro (shown alone, once, to whoever saw an earlier
+  intro), Web Control for guests, the way into a Pod as one movement (docs/design/motion.md,
+  "Screens" and Measurements) and Orca's own type (docs/design/typography.md). Before
+  publishing: the sums held, the Authenticode signature was valid, the version read 1.8.3,
+  `gh attestation verify` ended with 0, `update verify` said the signature holds for the
+  20122384 bytes, all 7 scripts were callable, the notices hold the three font licenses, and
+  the program started in the test machine. After publishing, `latest.json` read 1.8.3 and
+  `update -- fetch 1.8.2 <folder>` was offered 1.8.3 and got the released `Orca.exe`, SHA-256
+  `31157f8d8fc33d199a0451dbc9735d236fe4472bf57ea9a21d17b56acbdb0038`. Every result is Passed
   simulation; not tested: Windows' location service, a real phone, real players, two
-  computers. Its publication waits on the owner's word.
-- The latest published release is `v1.8.2`, published on 2026-12-14 on the owner's word
+  computers. The relay Worker was deployed the same day on the owner's word (version
+  20a6a85a-3ee8-432d-af53-c039dbd8ca6c), so phones over the relay get the page of 1.8.3;
+  `scripts/probes/relay-local.mjs` against it: page 200, a nonce new for every answer, a lost
+  call 504 after 10 s and never handed over, wrong token and host key 401. It counts two
+  scripts there where the local Worker serves one: Cloudflare's edge adds its own
+  bot-detection script and gives it the page's nonce. That is a setting of the zone, left as
+  it is until the owner decides. docs/legal/privacy.md had three facts corrected on the
+  owner's word (the sky's version, guests' Web Control, the update setting's name); the copy
+  shown inside the program changes with the next release.
+- Before it, `v1.8.2`, published on 2026-12-14 on the owner's word
   ("Release the current 1.8.2 work"), which also took the place of his reading of
   docs/design/wording-1.8.2.md before the tag. It is the tag at `c123b5e`, built by run
   49355186086, after a trial run (49352388242). It holds the corrections after a review of
@@ -76,11 +91,10 @@ Waiting on the owner:
 
 | What | Why it waits |
 | --- | --- |
-| Deploying the Worker with the phone page of 1.8.2 | Anything reachable from the internet is his word each time |
 | Covers on the Same Wi-Fi phone page | The page asks for none, because docs/legal/privacy.md says nothing goes over the internet in that mode. Allowing them changes that sentence |
-| A live run of 1.8.1 and 1.8.2 | No release since 1.5.5 was run against a real player before publishing |
+| Cloudflare's bot-detection script on the relay's phone page | A setting of the zone watchthelight.org; the edge gives it the page's nonce, so it runs on the phone |
+| A live run of 1.8.1 to 1.8.3 | No release since 1.5.5 was run against a real player before publishing |
 | How the live sky is numbered and released | 1.8.0 went ahead of it |
-| The wording in docs/legal/privacy.md | It names the setting "Look for updates by itself"; the interface says "Check for updates automatically". Legal text is his |
 | A live run of 1.8.0 | Two listeners with real players, and Web Control from a real phone, on both ways of connecting |
 
 ## Current gate

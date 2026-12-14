@@ -103,6 +103,6 @@ with the existing host flow") a guest can turn Web Control on too.
 The shell needed no new command for this: `Pods::command` was already the same call for a host
 and a guest. What was host-only was the button.
 
-docs/legal/privacy.md says of Web Control "when you, as host, turn it on". That sentence is
-the owner's to change.
+docs/legal/privacy.md said of Web Control "when you, as host, turn it on". On the owner's word
+of 2026-12-14 ("Correct the three lines") it reads "as host or guest" since 1.8.3.
 

@@ -27,7 +27,7 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
 - which track on Spotify is which track on TIDAL, so it does not have to look again (at most
   20,000 entries; "Clear matches" in Settings deletes them);
-- your latitude and longitude, if you turn on the live sky (from version 1.7) and give a place.
+- your latitude and longitude, if you turn on the live sky (from version 1.8.3) and give a place.
   Orca uses it only to work out where the sun is, so the window's light can follow it. Whether
   you type the place or take it from the Windows location service, it stays on your computer and
   is never sent anywhere. The live sky is off until you turn it on;
@@ -71,7 +71,7 @@ with that. Orca never asks for your email or listening history, and it changes y
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
 "Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
-Orca sends nothing about itself. Switch off "Look for updates by itself" in Settings and Orca
+Orca sends nothing about itself. Switch off "Check for updates automatically" in Settings and Orca
 asks only when you press the button.
 
 **Orca's report service**, `api.orca.watchthelight.org`, only when you send something:
@@ -115,7 +115,7 @@ request, uses it to limit how many requests one address can make, and does not s
 and requests included, and the counts on your computer. The service also deletes everything about
 an Orca id that has not been used for a year.
 
-**Web Control** (from version 1.6.0), when you, as host, turn it on for a Pod so a phone can
+**Web Control** (from version 1.6.0), when you, as host or guest, turn it on for a Pod so a phone can
 control it. There are two ways to reach the phone:
 
 - Same Wi-Fi: Orca runs a small server on your home network, and the phone on the same network

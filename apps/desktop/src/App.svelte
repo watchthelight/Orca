@@ -413,7 +413,7 @@
     else void leave("home");
   }
 
-  /** A newer version the automatic check found (Settings, "Look for updates by itself"). */
+  /** A newer version the automatic check found (Settings, "Check for updates automatically"). */
   let available = $state<shell.UpdateState | null>(null);
   const DAY_MS = 24 * 3600 * 1000;
 
