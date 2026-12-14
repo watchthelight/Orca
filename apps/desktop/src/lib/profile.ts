@@ -4,6 +4,7 @@
 // the intro. It is kept in the
 // window's own storage on this computer and goes nowhere except, name and color, to the other
 // side of a Pod.
+import { introOwed, type IntroOwed } from "./intro";
 import { isPlayer, type Player } from "./players";
 
 const PLAYER = "orca.player";
@@ -78,10 +79,10 @@ const INTRO_SEEN = "orca.intro-seen";
 /** The version whose intro was last shown. A version that brings a new intro raises it. */
 export const INTRO_VERSION = "1.8.3";
 
-/** Whether this listener has seen the intro of this version. Somebody who ran Orca before
- * 1.8.3 has not, so they see it once too: it has a page for the sky. */
-export function introSeen(): boolean {
-  return localStorage.getItem(INTRO_SEEN) === INTRO_VERSION;
+/** What of the intro this listener still has to see (lib/intro.ts). Somebody who finished an
+ * earlier intro sees the page for the sky once, on the first start of 1.8.3 or later. */
+export function introStillOwed(): IntroOwed {
+  return introOwed(localStorage.getItem(INTRO_SEEN), INTRO_VERSION);
 }
 
 export function storeIntroSeen(): void {

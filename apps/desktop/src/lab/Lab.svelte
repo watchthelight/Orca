@@ -357,7 +357,7 @@
   {:else if screen === "type"}
     <Type />
   {:else if screen === "intro"}
-    <Intro ondone={nothing} />
+    <Intro pages={wishes.has("returning") ? "new" : "all"} ondone={nothing} />
   {:else if screen === "settings"}
     <Settings
       info={build}

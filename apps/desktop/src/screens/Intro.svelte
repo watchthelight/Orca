@@ -9,6 +9,7 @@
   import termsText from "../../../../docs/legal/terms.md?raw";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
+  import { introSteps } from "../lib/intro";
   import { refreshLiveSky } from "../lib/livesky";
   import { skyLive, skyPlace, storeSkyLive, storeSkyPlace } from "../lib/profile";
   import { openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
@@ -19,20 +20,18 @@
   import Icon from "../ui/Icon.svelte";
 
   let {
+    pages = "all",
     picture = undefined,
     ondone,
   }: {
+    /** All of the intro, or only the pages that are new to somebody who saw an earlier one. */
+    pages?: "all" | "new";
     /** The step about the listener's picture, when this build can offer one. */
     picture?: Snippet | undefined;
     ondone: () => void;
   } = $props();
 
-  type Step = "welcome" | "about" | "picture" | "sky" | "privacy";
-  const steps = $derived<Step[]>(
-    picture === undefined
-      ? ["welcome", "about", "sky", "privacy"]
-      : ["welcome", "about", "picture", "sky", "privacy"],
-  );
+  const steps = $derived(introSteps(pages, picture !== undefined));
   let at = $state(0);
   const step = $derived(steps[Math.min(at, steps.length - 1)] ?? "welcome");
   /** The saved choice, read when the intro opens. Null until it is known. */
@@ -191,17 +190,20 @@
   </div>
 
   <div class="intro__bar" class:intro__bar--away={reading !== null} inert={reading !== null}>
+    <!-- One page has no place among others to show, and nothing to skip to. -->
     <div class="intro__dots" aria-hidden="true">
-      {#each steps as one, index (one)}
-        <span class="intro__dot" class:intro__dot--on={index === at}></span>
-      {/each}
+      {#if steps.length > 1}
+        {#each steps as one, index (one)}
+          <span class="intro__dot" class:intro__dot--on={index === at}></span>
+        {/each}
+      {/if}
     </div>
     <div class="intro__actions">
       {#if at > 0}
         <button class="button button--quiet corner" type="button" onclick={() => go(-1)}>
           <span class="intro__word">{words.back}</span>
         </button>
-      {:else}
+      {:else if steps.length > 1}
         <button class="button button--quiet corner" type="button" onclick={finish}>
           <span class="intro__word">{words.skip}</span>
         </button>

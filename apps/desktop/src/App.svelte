@@ -22,7 +22,7 @@
     storedPlayer,
     storeName,
     storePlayer,
-    introSeen,
+    introStillOwed,
     storeIntroSeen,
     storeTrayTold,
     trayTold,
@@ -84,8 +84,9 @@
   let leaveAsked = $state(false);
   let face = $state<"invite" | "player">("invite");
   let art = $state.raw<ArtSource>(noArt);
-  /** The intro, for whoever has not seen this version's. */
-  let showIntro = $state(!introSeen());
+  /** The intro: all of it for somebody new, its new pages for somebody who saw an earlier one. */
+  let introOwes = $state(introStillOwed());
+  const showIntro = $derived(introOwes !== "none");
   /** Settings opened from inside a Pod, over the Pod screen. */
   let podSettings = $state(false);
   let sendingLogs = $state(false);
@@ -112,7 +113,7 @@
 
   function introDone(): void {
     storeIntroSeen();
-    showIntro = false;
+    introOwes = "none";
   }
 
   const selected = $derived(choose(statuses, picked));
@@ -558,7 +559,7 @@
     onintro={() => {
       podSettings = false;
       screen = "home";
-      showIntro = true;
+      introOwes = "all";
     }}
     onpicture={pictureChanged}
     podRole={view === null ? null : view.role}
@@ -596,7 +597,7 @@
       onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
     />
   {:else if showIntro && !connecting}
-    <Intro picture={introPicture} ondone={introDone} />
+    <Intro pages={introOwes === "new" ? "new" : "all"} picture={introPicture} ondone={introDone} />
   {:else if screen === "settings" && !connecting}
     {@render settings(() => (screen = "home"))}
   {:else if screen === "name" && !connecting}
