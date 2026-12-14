@@ -31,6 +31,11 @@ export const intro = {
     "The light behind Orca's window can follow the real sun, from daylight through sunset to night. For that, Orca needs to know where you are.",
   skyOn: "On. The sky follows the sun where you are.",
   skyOff: "Turn off",
+  // This page has no field for a place: the way on from a failure is Settings, which has one.
+  skyFailed: (reason: string): string =>
+    reason === "off"
+      ? "Windows location is off, or off for desktop apps. Turn it on in Windows Settings and try again, or enter a place in Orca's Settings."
+      : "Couldn't read your location. You can enter a place in Settings.",
   skyNote:
     "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.",
   privacyTitle: "Your privacy",

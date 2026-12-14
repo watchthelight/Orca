@@ -7,6 +7,7 @@ import ids from "../../fixtures/startup-ids.json";
 import indexPage from "../../index.html?raw";
 import splashPage from "../../splash.html?raw";
 import { brand } from "./brand";
+import { intro } from "./intro";
 import licenseFile from "../../../../LICENSE?raw";
 import { players } from "./players";
 import { pod } from "./pod";
@@ -118,5 +119,23 @@ describe("the question before an update during a Pod", () => {
     expect(settings.updateLeavesPodYes).toMatch(/^Leave Pod/);
     expect(settings.updateEndsPod).toContain("everyone");
     expect(settings.updateLeavesPod).toContain("goes on without you");
+  });
+});
+
+describe("the intro's page for the sky", () => {
+  it("does not point at a field the page does not have", () => {
+    // Settings has a field for a place under its button. This page has none.
+    for (const reason of ["off", "unavailable", "anything else"]) {
+      expect(intro.skyFailed(reason)).not.toMatch(/below/i);
+      expect(intro.skyFailed(reason)).toMatch(/Settings/);
+    }
+    expect(settings.skyLocateFailed("off")).toMatch(/below/);
+  });
+
+  it("says what is read, when, where it stays and that it goes nowhere", () => {
+    expect(intro.skyNote).toMatch(/latitude and longitude/);
+    expect(intro.skyNote).toMatch(/once, when you press the button/);
+    expect(intro.skyNote).toMatch(/stay on this computer/);
+    expect(intro.skyNote).toMatch(/never sent anywhere/);
   });
 });

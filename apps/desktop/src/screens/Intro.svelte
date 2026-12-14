@@ -98,7 +98,7 @@
       skyOn = true;
       refreshLiveSky();
     } catch (error) {
-      skyNotice = settingsWords.skyLocateFailed(reason(error));
+      skyNotice = words.skyFailed(reason(error));
     }
     locating = false;
   }
@@ -262,7 +262,7 @@
   }
 
   .intro__title {
-    font: 600 26px/34px var(--font-display);
+    font: 500 36px/40px var(--font-display);
     letter-spacing: -0.01em;
   }
 
