@@ -193,7 +193,8 @@ export function watchSky(report: (state: SkyState) => void): () => void {
  */
 export function moveSky(minutes: number): void {
   hand = minutes;
-  document.documentElement.dataset.skyHand = "";
+  const root = document.documentElement;
+  if (!("skyHand" in root.dataset)) root.dataset.skyHand = "";
   paint();
 }
 

@@ -6,10 +6,13 @@ import {
   COAST_S,
   dayOf,
   EVEN_DAY,
+  follow,
+  FOLLOW_S,
   minutesOf,
   phaseOf,
   ringOf,
   shortest,
+  slowAt,
   springStep,
   sunShape,
   wrapMinutes,
@@ -196,6 +199,40 @@ describe("the spring, stepped", () => {
       expect(at).toBeLessThanOrEqual(1);
     }
     expect(at).toBeCloseTo(1, 6);
+  });
+});
+
+describe("a sun that follows the hand", () => {
+  it("goes part of the way in a frame and never past the hand", () => {
+    const go = follow(100, 1 / 60);
+    expect(go).toBeGreaterThan(0);
+    expect(go).toBeLessThan(100);
+    expect(follow(-100, 1 / 60)).toBeCloseTo(-go, 10);
+  });
+
+  it("has two thirds of the way behind it after the time it is given", () => {
+    expect(follow(100, FOLLOW_S)).toBeCloseTo(100 * (1 - Math.exp(-1)), 10);
+  });
+
+  it("goes the same way in two short frames as in one long one", () => {
+    const first = follow(100, 1 / 120);
+    const two = first + follow(100 - first, 1 / 120);
+    expect(two).toBeCloseTo(follow(100, 1 / 60), 10);
+  });
+
+  it("closes the last twentieth of a minute in one step", () => {
+    expect(follow(0.04, 1 / 60)).toBe(0.04);
+    expect(follow(-0.04, 1 / 60)).toBe(-0.04);
+    expect(follow(0, 1 / 60)).toBe(0);
+  });
+
+  it("takes its time in the measure the hand is nearer the middle, up to four times", () => {
+    expect(slowAt(106, 106)).toBe(1);
+    expect(slowAt(200, 106)).toBe(1);
+    expect(slowAt(53, 106)).toBe(2);
+    expect(slowAt(14, 106)).toBe(4);
+    expect(slowAt(0, 106)).toBe(4);
+    expect(follow(100, 1 / 60, 2)).toBeCloseTo(follow(100, 1 / 120), 10);
   });
 });
 

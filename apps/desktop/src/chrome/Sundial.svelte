@@ -16,11 +16,14 @@
     angleOf,
     coast,
     DAY_MIN,
+    follow,
+    FOLLOW_S,
     minutesNow,
     minutesOf,
     phaseOf,
     ringOf,
     shortest,
+    slowAt,
     springStep,
     sunShape,
     wrapMinutes,
@@ -67,8 +70,9 @@
   /** The time of day the sun stands at on the dial. With no sky to follow and nothing held it
    * is the time of the morning whose sky is the static Sunrise (lib/dial.ts). */
   let minutes = $state(untrack(() => sky.minutes ?? sky.day.still));
-  /** What moves the sun: nothing, the hand, the speed it was let go with, or a way it was sent. */
-  let moving = $state<"rest" | "hand" | "coast" | "travel">("rest");
+  /** What moves the sun: nothing, the hand, the last of the way to where the hand left it, the
+   * speed it was let go with, or a way it was sent. */
+  let moving = $state<"rest" | "hand" | "settle" | "coast" | "travel">("rest");
 
   // The spring behind `p` may run a hair past its ends in the numbers. What is drawn does not.
   let at = 0;
@@ -79,10 +83,18 @@
   let way = 0;
   let goal = 0;
   let arrived: (() => void) | null = null;
-  /** The last moves of the hand, for the speed the sun is let go with. */
-  let trail: { t: number; d: number }[] = [];
+  /** Where the hand has the sun, counted on without wrapping like `way`. The sun is not put
+   * there: it follows on every frame (`follow`, lib/dial.ts). */
+  let aim = 0;
+  /** How much longer the sun takes to follow, for a hand nearer the middle than the ring. */
+  let slow = 1;
   /** How far round the hand took hold of the sun from its middle, in degrees. */
   let grip = 0;
+  /** The middle of the face in the window and how large it is drawn, read when a press
+   * begins. A hand that turns the sun does not ask the page for it again: that would make the
+   * page work out its styles a second time in the frame. `p` is how far the panel was open
+   * then: a face that is still growing is read again. */
+  let dial = { x: 0, y: 0, k: 1, p: 0 };
   let frame = 0;
   let last = 0;
 
@@ -164,7 +176,13 @@
       p = Math.min(1, Math.max(0, at));
     }
 
-    if (moving === "coast") {
+    if (moving === "hand" || moving === "settle") {
+      const go = follow(aim - way, dt, slow);
+      way = go === aim - way ? aim : way + go;
+      if (go !== 0) turn(go);
+      if (way !== aim) busy = true;
+      else if (moving === "settle") rest();
+    } else if (moving === "coast") {
       const [travel, left] = coast(speed, dt);
       speed = left;
       turn(travel);
@@ -225,20 +243,26 @@
     run();
   }
 
-  /** Where the pointer is on the dial, in degrees clockwise from the top. Null in the very
-   * middle, where a hair's breadth would be half a day. */
-  function angleAt(event: PointerEvent): { angle: number; radius: number } | null {
-    if (face === undefined) return null;
+  /** Reads where the face is in the window. Once for a press, not for every move after it. */
+  function measure(): boolean {
+    if (face === undefined) return false;
     const box = face.getBoundingClientRect();
-    const dx = event.clientX - (box.left + box.width / 2);
-    const dy = event.clientY - (box.top + box.height / 2);
-    const radius = (Math.hypot(dx, dy) * SIZE) / box.width;
+    dial = { x: box.left + box.width / 2, y: box.top + box.height / 2, k: SIZE / box.width, p };
+    return true;
+  }
+
+  /** Where the pointer is on the dial as it was last measured, in degrees clockwise from the
+   * top. Null in the very middle, where a hair's breadth would be half a day. */
+  function angleAt(event: PointerEvent): { angle: number; radius: number } | null {
+    const dx = event.clientX - dial.x;
+    const dy = event.clientY - dial.y;
+    const radius = Math.hypot(dx, dy) * dial.k;
     if (radius < 14) return null;
     return { angle: Math.atan2(dx, -dy) / RAD, radius };
   }
 
   function take(event: PointerEvent): void {
-    if (event.button !== 0 || !open || covered) return;
+    if (event.button !== 0 || !open || covered || !measure()) return;
     const here = angleAt(event);
     if (here === null) return;
     event.preventDefault();
@@ -249,31 +273,39 @@
     speed = 0;
     moving = "hand";
     grip = here.angle - angleOf(minutes);
-    trail = [];
+    way = minutes;
+    aim = minutes;
+    slow = 1;
   }
 
+  /** The hand moved: where it has the sun now. The sun goes there on the frames that follow
+   * (`step`), so the sky changes once a frame however often the pointer reports. */
   function drag(event: PointerEvent): void {
     if (moving !== "hand") return;
+    if (p !== dial.p) measure();
     const here = angleAt(event);
     if (here === null) return;
-    const by = shortest(minutes, minutesOf(here.angle - grip));
-    if (by === 0) return;
-    trail.push({ t: event.timeStamp, d: by });
-    turn(by);
+    aim += shortest(aim, minutesOf(here.angle - grip));
+    slow = slowAt(here.radius, RING);
+    if (reducedMotion()) {
+      // With less motion asked for the sun is where the hand is, with no way between.
+      const by = aim - way;
+      way = aim;
+      if (by !== 0) turn(by);
+    } else run();
   }
 
-  function letGo(event: PointerEvent): void {
+  function letGo(): void {
     if (moving !== "hand") return;
-    // The speed of the last tenth of a second, in minutes of the day per second.
-    const recent = trail.filter((move) => event.timeStamp - move.t < 100);
-    const first = recent[0];
-    const span = first === undefined ? 0 : (event.timeStamp - first.t) / 1000;
-    const thrown = span < 0.016 ? 0 : recent.reduce((sum, move) => sum + move.d, 0) / span;
-    trail = [];
-    // Slower than 10 degrees a second it was put down, not thrown. Never faster than twice
-    // round in a second.
-    if (Math.abs(thrown) < 40 || reducedMotion()) rest();
-    else {
+    // The speed the sun has on its way to the hand, in minutes of the day per second: at a
+    // steady turn it is the hand's own.
+    const thrown = (aim - way) / (FOLLOW_S * slow);
+    // Slower than 10 degrees a second it was put down, not thrown: the sun goes the rest of
+    // the way to where the hand left it and stays. Never faster than twice round in a second.
+    if (Math.abs(thrown) < 40 || reducedMotion()) {
+      moving = "settle";
+      run();
+    } else {
       speed = Math.max(-2 * DAY_MIN, Math.min(2 * DAY_MIN, thrown));
       moving = "coast";
       run();
@@ -282,7 +314,7 @@
 
   /** A press on the ring away from the sun sends the sun there. */
   function pressRing(event: PointerEvent): void {
-    if (event.button !== 0 || !open || covered) return;
+    if (event.button !== 0 || !open || covered || !measure()) return;
     const here = angleAt(event);
     if (here === null || here.radius < 90 || here.radius > 122) return;
     event.preventDefault();
@@ -646,6 +678,8 @@
   }
 
   .sundial__read {
+    /* The clock's text changes while the sun turns. What that lays out again ends here. */
+    contain: layout style;
     position: absolute;
     left: 50%;
     /* Clock, kind of light, the sun's way back and the sky's switch: the two buttons keep their

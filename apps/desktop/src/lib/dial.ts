@@ -180,6 +180,34 @@ export function springStep(
  * which the speed falls to 37 percent. */
 export const COAST_S = 0.28;
 
+/**
+ * How closely the sun keeps to the hand that turns it, in seconds: the time in which what lies
+ * between them falls to about a third. The sun is not put under the pointer on the frame the
+ * pointer moves. It goes toward it, so a hand that trembles or stops and starts does not make
+ * the sun and the sky do the same. At a steady turn the sun is this far behind in time: 20
+ * pixels at 250 pixels a second.
+ */
+export const FOLLOW_S = 0.08;
+
+/**
+ * How much longer the sun takes to follow a hand that is nearer the middle than the ring is.
+ * There the same travel of the hand is a larger turn, so the sun takes its time over it in
+ * the same measure, up to four times.
+ */
+export function slowAt(radius: number, ring: number): number {
+  return Math.min(4, Math.max(1, ring / Math.max(radius, 1)));
+}
+
+/**
+ * A sun that follows the hand: how far it goes in `dt` seconds toward a place `left` minutes of
+ * the day away. The same way is gone in two short frames as in one long one. The last twentieth
+ * of a minute is closed in one step.
+ */
+export function follow(left: number, dt: number, slow = 1): number {
+  if (Math.abs(left) < 0.05) return left;
+  return left * (1 - Math.exp(-dt / (FOLLOW_S * slow)));
+}
+
 /** A sun let go at `speed`, `dt` seconds on: how far it went and the speed it has left. */
 export function coast(speed: number, dt: number): [travel: number, speed: number] {
   const left = Math.exp(-dt / COAST_S);
