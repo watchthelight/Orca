@@ -1,7 +1,35 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-14.
+
+## State on 2026-12-14
+
+The sections below this one were written for the first releases and are kept as the record of
+that time. What holds today:
+
+- The latest published release is `v1.6.2` (2026-12-14), Web Control from a phone. Every release
+  since `v1.2.1` is in CHANGELOG.md with its date.
+- Version 1.8.0 is prepared on `main`: an audit of the path from search to playback with two
+  listeners changing the queue at once, and of the writing and the visual hierarchy. No
+  features were added. The table of findings, with what was measured before and after, is
+  docs/design/audit-1.8.0.md. Every result in it is Passed simulation. Nothing in 1.8.0 was run
+  with Spotify, TIDAL, a real phone or two computers.
+- A live sky that follows the sun's real position (meant as 1.7) is on the branch `sky`,
+  committed and not merged. Version 1.8.0 is built from `main` without it.
+- The phone page of Web Control exists twice with one text: `apps/desktop/src-tauri/src/webcontrol.html`
+  for the home network and `services/reports/src/control.js` for the relay.
+  `node scripts/webcontrol-sync.mjs` copies the marked parts from the first to the second, and
+  `apps/desktop/src/webcontrol-pages.test.ts` fails when they differ.
+
+Waiting on the owner for 1.8.0:
+
+| What | Why it waits |
+| --- | --- |
+| Publishing `v1.8.0` | Only the owner publishes, or a session on his word for that release |
+| Deploying the report service with the new relay page | Anything reachable from the internet is deployed on his word. Until then "Any network" serves the earlier phone page |
+| How the live sky is numbered and released | 1.8.0 went ahead of it |
+| The wording in docs/legal/privacy.md | It names the setting "Look for updates by itself"; the interface says "Check for updates automatically". Legal text is his |
 
 ## Current gate
 

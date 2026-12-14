@@ -45,6 +45,10 @@ try {
             shutdown.exe /r /t 0 | Out-Null
         } -ArgumentList $dpi
         Remove-PSSession $session
+        # The machine takes a moment to go down. A session opened before it did breaks under
+        # the next command, so wait until its uptime has started again from nothing.
+        $down = (Get-Date).AddMinutes(3)
+        do { Start-Sleep -Seconds 3 } while ((Get-VM -Name $Name).Uptime.TotalSeconds -gt 90 -and (Get-Date) -lt $down)
         Start-Sleep -Seconds 20
         $until = (Get-Date).AddMinutes(5)
         do {

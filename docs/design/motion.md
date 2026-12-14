@@ -80,6 +80,19 @@ spring into a CSS `linear()` function of 41 points.
   copy that takes no space, so its neighbours close the gap at once.
 - The queue's own order stays the host's: the animation only plays what the list became.
   Scroll position and focus are untouched, and the keyboard keeps working during a movement.
+- **Two listeners at once (1.8.0).** What is drawn is the host's list with this side's
+  unanswered changes replayed on top, each by the id of its row (`replay` in `lib/queue.ts`).
+  The row in the hand is placed from the layout on every frame, so it stays under the pointer
+  when someone else's track arrives above it or the list scrolls. A row held within 36 pixels
+  of an edge scrolls the list. The travel of `lib/reflow.ts` is added to a row's own transform
+  (`composite: "add"`), and the row in the hand is left out of it.
+- **Waiting, accepted, refused.** A change the host has not answered shows nothing for
+  `WAIT_MS` (180 ms, `lib/motion.ts`). After that its row dims to half and carries "Waiting for
+  host". The delay is timed in script: a row that the list moved starts its styles again, which
+  would restart a delay written in CSS. An accepted change shows the visible confirmation it
+  had before. A refused one travels back through the same reflow and its reason is said.
+  A row another listener added or moved gets a wash for 1.4 s and a line in the live region.
+  `scripts/motion/queue-stress.js` runs eleven such cases against the laboratory.
 
 ### Screens
 
