@@ -24,7 +24,15 @@ use crate::{CatalogTrack, is_spotify_id};
 
 /// Where Spotify's pictures may come from. Anything else is left out: the shell fetches only
 /// these hosts.
-const ARTWORK_HOSTS: [&str; 1] = ["i.scdn.co"];
+const ARTWORK_HOSTS: [&str; 7] = [
+    "i.scdn.co",
+    "mosaic.scdn.co",
+    "pickasso.spotifycdn.com",
+    "daylist.spotifycdn.com",
+    "seed-mix-image.spotifycdn.com",
+    "blend-playlist-covers.spotifycdn.com",
+    "lexicon-assets.spotifycdn.com",
+];
 /// Rows one page asks for.
 const PAGE_SIZE: u32 = 50;
 /// Most ids one call reads or changes.
@@ -302,12 +310,19 @@ mod tests {
     async fn a_cover_off_spotifys_image_host_is_left_out() {
         let answer = json!({ "items": [
             { "id": LIST, "name": "Mine", "editable": true, "cover": "https://evil.example/a.jpg" },
-            { "id": LIST, "name": "Theirs", "editable": false, "cover": "https://i.scdn.co/image/x" }] });
+            { "id": LIST, "name": "Theirs", "editable": false, "cover": "https://i.scdn.co/image/x" },
+            { "id": LIST, "name": "Square", "editable": true, "cover": "https://mosaic.scdn.co/300/ab" },
+            { "id": LIST, "name": "Made", "editable": false, "cover": "https://pickasso.spotifycdn.com/image/x" }] });
         let (lib, _) = library(answer);
         let page = lib.playlists(None).await.expect("playlists");
         assert_eq!(page.items[0].artwork, None);
         assert!(page.items[0].editable);
         assert_eq!(page.items[1].artwork.as_deref(), Some("https://i.scdn.co/image/x"));
+        assert_eq!(page.items[2].artwork.as_deref(), Some("https://mosaic.scdn.co/300/ab"));
+        assert_eq!(
+            page.items[3].artwork.as_deref(),
+            Some("https://pickasso.spotifycdn.com/image/x")
+        );
     }
 
     #[tokio::test]

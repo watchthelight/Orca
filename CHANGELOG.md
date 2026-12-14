@@ -9,6 +9,9 @@ Protocol-breaking changes are called out under their own heading.
 ### Fixed
 
 - The back arrow on the Friends screen is no longer cut off at its left edge.
+- Spotify playlists in Your library show their covers: the square of four covers Spotify makes
+  for a playlist without its own picture, and the covers of the playlists Spotify makes (Top
+  Songs, daylist, mixes, Blends). They were blank tiles.
 
 ## 1.5.1 - 2026-12-14
 

@@ -9,8 +9,19 @@ use url::Url;
 use crate::error::CatalogError;
 use crate::http::{Http, Request};
 
-/// The hosts covers are fetched from: TIDAL's and Spotify's image hosts.
-pub const ARTWORK_HOSTS: [&str; 2] = ["resources.tidal.com", "i.scdn.co"];
+/// The hosts covers are fetched from: TIDAL's and Spotify's image hosts. Spotify draws the
+/// square of four covers of a playlist without its own picture at mosaic.scdn.co, and the covers
+/// of the playlists it makes (Top Songs, daylist, mixes, Blends) on hosts of spotifycdn.com.
+pub const ARTWORK_HOSTS: [&str; 8] = [
+    "resources.tidal.com",
+    "i.scdn.co",
+    "mosaic.scdn.co",
+    "pickasso.spotifycdn.com",
+    "daylist.spotifycdn.com",
+    "seed-mix-image.spotifycdn.com",
+    "blend-playlist-covers.spotifycdn.com",
+    "lexicon-assets.spotifycdn.com",
+];
 /// The largest cover that is read.
 pub const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
 
