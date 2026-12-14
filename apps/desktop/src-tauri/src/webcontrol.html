@@ -51,7 +51,9 @@
         font-size: 16px; padding: 14px 16px;
       }
       .search::placeholder { color: #6b5749; }
+      @keyframes rowin { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
       .results { display: flex; flex-direction: column; gap: 0; }
+      .result { animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
       .result { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid rgb(169 139 114 / 0.26); }
       .result .meta { flex: 1; min-width: 0; }
       .result .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -169,9 +171,10 @@
         var box = document.getElementById("results");
         if (!hits || !hits.length) { box.innerHTML = ""; return; }
         box.innerHTML = "";
-        hits.slice(0, 25).forEach(function (hit) {
+        hits.slice(0, 25).forEach(function (hit, i) {
           var row = document.createElement("div");
           row.className = "result";
+          row.style.animationDelay = Math.min(i * 28, 260) + "ms";
           row.innerHTML =
             '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) +
             '</div><div class="a">' + esc((hit.artists || []).join(", ")) + "</div></div>";
@@ -198,7 +201,7 @@
       document.getElementById("search").addEventListener("input", function (e) {
         var q = e.target.value;
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () { runSearch(q); }, 300);
+        searchTimer = setTimeout(function () { runSearch(q); }, 140);
       });
 
       function poll() {
