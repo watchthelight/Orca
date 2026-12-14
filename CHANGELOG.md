@@ -6,6 +6,56 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.8.2 - 2026-12-14
+
+Corrections after a review of 1.8.0 that set out to break it. Every defect it named was there.
+No new features. docs/design/audit-1.8.2.md has the table and what was measured.
+
+### Fixed
+
+- Phone page: an add whose answer was lost turned into "Added" as soon as anyone's copy of
+  that track showed in the queue. "Added" is now said only on the Pod's yes to that request.
+  A lost answer says "No response. Check the queue before retrying." and stays.
+- Phone page and desktop: a second press on a button whose add was unanswered, or that still
+  showed "Added", sent the track again. It sends nothing now. The same holds for Remove on the
+  phone and for "Add all".
+- Desktop queue: after two quick moves of one track, the place asked for last was announced
+  even when the host refused that move. A move is said once, when nothing of yours is
+  unanswered, with the place the host's list gives. The engine's view now counts this side's
+  unanswered queue changes for that.
+- Desktop queue: when two neighbours changed places, the wrong one could be named as moved.
+  It says "Low tide and Night drive changed places" and marks both rows.
+- Desktop queue: your own "Clear queue" was announced as tracks removed by someone, and
+  another listener's shuffle went unsaid for a moment after your own.
+- Phone page: results of an earlier search stayed usable after a later search failed. A failed
+  search clears them, keeps what you typed and offers "Try again".
+- Phone page: a title with a quotation mark cut the names of its buttons short. Rows are built
+  without writing a title into markup, and the page's one script runs by a nonce that is new
+  for every response, so nothing a title carries can run (decision 0016).
+- Phone page: only the first 50 upcoming tracks were shown, with no word about the rest. All
+  are shown and the heading counts them. When a queue is too long for one answer through the
+  relay, the page says how many of its tracks it shows.
+- Phone page: the play button flipped back and forth when a state arrived before the answer
+  to its own command.
+- Relay: a command the phone was told got no answer could still be carried out later. It is
+  dropped when the wait runs out. This reaches phones when the relay is deployed.
+- Friends: "Request sent" was said when the service answered that the two are friends.
+  "Cancel request" on a list older than their yes ended the new friendship: the list is read
+  first, and the page says "Sam accepted your request. You're friends now."
+- Settings: a switch stayed flipped when its save failed, and a usage choice that could not be
+  saved gave no reason.
+- The focus ring of a queue row is the row's own size and corner.
+
+### Changed
+
+- Settings lists a service under Sign-in only if it has a sign-in. Spotify's row is gone. Its
+  state and its Open button are under Music player.
+- Wording across the app and the phone page: what happened, then the next step.
+  docs/design/wording-1.8.2.md lists every sentence before and after.
+- A queue row's Remove and Move to top buttons are named with their track for screen readers.
+- The phone page is tested on every commit (`apps/desktop/src/webcontrol-page.test.js`, the
+  page as shipped against a made-up Pod). Before, only a probe run by hand looked at it.
+
 ## 1.8.1 - 2026-12-14
 
 ### Fixed

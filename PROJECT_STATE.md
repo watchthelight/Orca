@@ -8,7 +8,30 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- The latest published release is `v1.8.0`, published on 2026-12-14 on the owner's word at the
+- The latest published release is `v1.8.1`, published on 2026-12-14 on the owner's word. It is
+  the tag at `b0299bf`, built by run 49338336098 (its bundling step failed once on a 504 from
+  GitHub while fetching an installer part, and the failed job was run again), after a trial run
+  (49334482662). It fixes one fault: in every release from 1.5.5 to 1.8.0 the player scripts
+  could not be called, so nothing Orca asks of the Spotify and TIDAL apps themselves worked
+  (docs/releases/v1.8.1.md). The release build tangled each script into several statements
+  where Orca's call needs one function; no development build does that step, so no test saw
+  it. Before publishing: the sums held, the Authenticode signature was valid, the version
+  read 1.8.1, `gh attestation verify` ended with 0, `update verify` said the signature holds
+  for the 19793680 bytes, `scripts/probes/embedded-scripts.mjs` found all 7 scripts callable
+  in the signed program (the same probe finds 0 of 7 in the 1.8.0 program), and the program
+  started in the test machine. After publishing, `update -- fetch 1.8.0 <folder>` was offered
+  1.8.1 and the download was the released `Orca.exe`, SHA-256
+  `78f5c740fa892f20ee4333134f067e831a8720d2e5091fceb4b934eb267f992c`. Not tested: a real
+  Spotify or TIDAL. A trial run started by mistake before the fix (49331051480) failed on a
+  network reset and released nothing.
+- Version 1.8.2 is prepared on `main` and is not tagged. It holds the corrections after a
+  review of 1.8.0 that set out to break it: seven defects, all of them there, and more of the
+  same kind found beside them (docs/design/audit-1.8.2.md, every result Passed simulation),
+  and an editorial pass over every sentence of the app and the phone page
+  (docs/design/wording-1.8.2.md lists each one before and after). The owner reads that list
+  before the tag. The relay's part of 1.8.2 (the phone page, its policy, a timed-out call
+  taken back) reaches phones only when the Worker is deployed, on the owner's word.
+- Before it, `v1.8.0` was published on 2026-12-14 on the owner's word at the
   verified draft. It is the tag at `371e069`, built by run 49325681973, after a trial run
   (49320661316). Before publishing: the sums held, the Authenticode signature was valid, the
   version in `Orca.exe` read 1.8.0, `gh attestation verify` ended with 0, `update verify` said
@@ -36,6 +59,10 @@ Waiting on the owner:
 
 | What | Why it waits |
 | --- | --- |
+| The tag for 1.8.2 | He reads docs/design/wording-1.8.2.md first, as agreed |
+| Deploying the Worker with the phone page of 1.8.2 | Anything reachable from the internet is his word each time |
+| Covers on the Same Wi-Fi phone page | The page asks for none, because docs/legal/privacy.md says nothing goes over the internet in that mode. Allowing them changes that sentence |
+| A live run of 1.8.1 and 1.8.2 | No release since 1.5.5 was run against a real player before publishing |
 | How the live sky is numbered and released | 1.8.0 went ahead of it |
 | The wording in docs/legal/privacy.md | It names the setting "Look for updates by itself"; the interface says "Check for updates automatically". Legal text is his |
 | A live run of 1.8.0 | Two listeners with real players, and Web Control from a real phone, on both ways of connecting |
