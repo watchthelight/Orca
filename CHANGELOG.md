@@ -6,6 +6,8 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-14
+
 ### Added
 
 - Friends. Turn them on in Settings, then add people with an eight-letter friend code or from
@@ -62,6 +64,9 @@ Protocol-breaking changes are called out under their own heading.
   Skip, and says when it cannot be saved. Settings says so too.
 - The artist on the playing row in the queue is legible on bright covers.
 - The invite screen no longer says it waits for a friend while somebody asks to join.
+- Pausing right after a Pod starts no longer makes Spotify show that it did not answer in time.
+- Add all in Add tracks adds the whole album or playlist, not only the tracks on show, and TIDAL
+  search shows the pictures of albums and artists.
 
 ## 1.4.0 - 2026-12-13
 
