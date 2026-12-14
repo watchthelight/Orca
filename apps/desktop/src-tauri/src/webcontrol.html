@@ -1,322 +1,466 @@
 <!doctype html>
 <!-- <wtl> project: orca | file: apps/desktop/src-tauri/src/webcontrol.html | author: watchthelight </wtl> -->
+<!-- The page a phone opens to control a Pod over the home network. The parts between the
+     control:style, control:body and control:core marks are the same text in the page the relay
+     serves (services/reports/src/control.js); src/webcontrol-pages.test.ts holds the two
+     together. Only the transport above control:core differs. Inside the marks: no backtick, no
+     dollar sign before a brace, and no backslash other than a \u escape, so the text can sit
+     in a template literal there. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="dark" />
-    <title>Orca control</title>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#fff7d9" />
+    <title>Orca</title>
     <style>
-      :root { color-scheme: light; }
-      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-      body {
-        margin: 0; min-height: 100dvh; color: #49372d;
-        font: 400 16px/22px "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-        background: #fff1d2;
-        background: linear-gradient(in oklab 128deg, #fffbe9 0%, #fff7d9 20%, #fff1d2 40%, #ffe8bf 60%, #f8d4ac 82%, #f2c8ae 100%) fixed;
-        display: flex; flex-direction: column; gap: 18px; padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
-      }
-      h1 { font: 600 12px/16px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #6b5749; margin: 0; }
-      .now { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 52px; justify-content: center; }
-      .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .title { font: 600 22px/26px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; }
-      .artist { color: #6b5749; }
-      .np { display: flex; gap: 14px; align-items: center; }
-      .art, .thumb { flex: 0 0 auto; overflow: hidden; background: rgb(73 55 45 / 0.06); border: 1px solid rgb(169 139 114 / 0.26); display: flex; align-items: center; justify-content: center; }
-      .art { width: 76px; height: 76px; border-radius: 12px; }
-      .thumb { width: 44px; height: 44px; border-radius: 8px; }
-      .art img, .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-      .art svg { width: 30px; height: 30px; color: #6b5749; }
-      .thumb svg { width: 20px; height: 20px; color: #6b5749; }
-      .bar { height: 6px; border-radius: 999px; background: rgb(169 139 114 / 0.26); overflow: hidden; }
-      .bar > i { display: block; height: 100%; width: 0; background: #4a3a30; transition: width .5s linear; }
-      .row { display: flex; gap: 10px; }
-      button {
-        flex: 1; display: flex; align-items: center; justify-content: center;
-        border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.28);
-        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
-        font: 500 17px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 16px 0; cursor: pointer;
-        transition: background 150ms cubic-bezier(.2, 0, 0, 1), transform 100ms cubic-bezier(.2, 0, 0, 1);
-      }
-      button:active { transform: scale(0.98); background: rgb(73 55 45 / 0.14); }
-      button.wide { flex: 2; }
-      button.play { background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; }
-      button.play:active { background: rgb(53 41 34 / 0.82); }
-      button svg { display: block; width: 24px; height: 24px; }
-      .mini { font-size: 14px; color: #6b5749; padding: 12px 0; }
-      .search {
-        width: 100%; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.42);
-        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
-        font-size: 16px; padding: 14px 16px;
-      }
-      .search::placeholder { color: #6b5749; }
-      @keyframes rowin { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
-      .results { display: flex; flex-direction: column; gap: 0; }
-      .result { animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
-      .result { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid rgb(169 139 114 / 0.26); }
-      .result .meta { flex: 1; min-width: 0; }
-      .result .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .result .a { color: #6b5749; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .result button { flex: 0 0 auto; padding: 10px 16px; border-radius: 8px; background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; font-size: 15px; }
-      .result button:disabled { background: rgb(73 55 45 / 0.1); border-color: transparent; color: #6b5749; }
-      .queue { display: flex; flex-direction: column; gap: 0; margin-top: 4px; }
-      .queue h2 { font: 600 12px/16px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #6b5749; margin: 10px 0 2px; }
-      .item { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid rgb(169 139 114 / 0.26); cursor: pointer; }
-      .item .meta { flex: 1; min-width: 0; }
-      .item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .item .a { color: #6b5749; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .item .rm { flex: 0 0 auto; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 8px; background: rgb(255 255 255 / 0.30); color: #c42b1c; line-height: 1; padding: 8px 12px; cursor: pointer; }
-      .item .rm svg { width: 18px; height: 18px; }
-      .item:active { background: rgb(73 55 45 / 0.06); }
-      .lost { color: #c42b1c; text-align: center; padding: 20px; }
-      .foot { color: #6b5749; font-size: 12px; text-align: center; margin-top: auto; }
-      .queue .item { animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
-      .art img, .thumb img { opacity: 0; transition: opacity 400ms cubic-bezier(.33, 0, .67, 1); }
-      .art img.on, .thumb img.on { opacity: 1; }
-      button[aria-busy="true"] { opacity: .72; }
-      @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
-      .shake { animation: shake 300ms cubic-bezier(.36, .07, .19, .97); }
-      body.off { opacity: .5; filter: saturate(.72); transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), filter 150ms cubic-bezier(.2, 0, 0, 1); }
-      .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; max-width: 86%; padding: 12px 18px; border-radius: 12px; background: rgb(74 58 48 / 0.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #fff6df; font-size: 14px; box-shadow: 0 8px 24px rgb(73 55 45 / 0.3); pointer-events: none; z-index: 50; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), transform 220ms cubic-bezier(0, 0, 0, 1); }
-      .toast.show { opacity: 1; transform: translate(-50%, 0); }
-      .toast.bad { background: rgb(176 39 26 / 0.94); color: #fff; }
-      .libbtn { width: 100%; }
-      .dim { color: #6b5749; padding: 14px 2px; font-size: 14px; }
-      .lib { display: flex; flex-direction: column; gap: 0; }
-      .libhead { display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; }
-      .libback { flex: 0 0 auto; width: auto; padding: 8px 12px; }
-      .libname { font: 600 15px/20px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .shelf { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid rgb(169 139 114 / 0.26); cursor: pointer; animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
-      .shelf .meta { flex: 1; min-width: 0; }
-      .shelf .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .shelf .a { color: #6b5749; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .shelf:active { background: rgb(73 55 45 / 0.06); }
+/* control:style */
+:root { color-scheme: light; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; min-height: 100dvh; color: #49372d;
+  font: 400 16px/22px "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  background: #fff1d2;
+  background: linear-gradient(in oklab 128deg, #fffbe9 0%, #fff7d9 20%, #fff1d2 40%, #ffe8bf 60%, #f8d4ac 82%, #f2c8ae 100%) fixed;
+  display: flex; flex-direction: column; gap: 18px;
+  padding: calc(22px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
+}
+h1 { font: 600 15px/20px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; margin: 0; }
+.now { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 52px; justify-content: center; }
+.title, .artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title { font: 600 22px/26px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; }
+.artist { color: #6b5749; }
+.np { display: flex; gap: 14px; align-items: center; }
+.art, .thumb { flex: 0 0 auto; overflow: hidden; background: rgb(73 55 45 / 0.06); border: 1px solid rgb(169 139 114 / 0.26); display: flex; align-items: center; justify-content: center; }
+.art { width: 76px; height: 76px; border-radius: 12px; }
+.thumb { width: 44px; height: 44px; border-radius: 8px; }
+.art img, .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 400ms cubic-bezier(.33, 0, .67, 1); }
+.art img.on, .thumb img.on { opacity: 1; }
+.art svg { width: 30px; height: 30px; color: #6b5749; }
+.thumb svg { width: 20px; height: 20px; color: #6b5749; }
+.bar { height: 6px; border-radius: 999px; background: rgb(169 139 114 / 0.26); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: #4a3a30; transition: width .5s linear; }
+.row { display: flex; gap: 10px; }
+button {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.28);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
+  font: 500 17px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 16px 0; cursor: pointer;
+  transition: background 150ms cubic-bezier(.2, 0, 0, 1), transform 100ms cubic-bezier(.2, 0, 0, 1), opacity 150ms cubic-bezier(.2, 0, 0, 1);
+}
+button:active { transform: scale(0.97); background: rgb(73 55 45 / 0.14); }
+button:focus-visible, .search:focus-visible { outline: 2px solid #4a3a30; outline-offset: 2px; }
+button.wide { flex: 2; }
+button.play { background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; }
+button.play:active { background: rgb(53 41 34 / 0.82); }
+button svg { display: block; width: 24px; height: 24px; }
+button[aria-busy="true"] { opacity: .72; }
+.mini { font-size: 14px; color: #6b5749; padding: 12px 0; }
+.search {
+  width: 100%; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.42);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
+  font-size: 16px; padding: 14px 16px;
+}
+.search::placeholder { color: #6b5749; }
+.said { margin: -8px 2px 0; color: #6b5749; font-size: 14px; }
+.said:empty { display: none; }
+@keyframes rowin { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+.results, .queue, .lib { display: flex; flex-direction: column; gap: 0; }
+.queue { margin-top: 4px; }
+.queue h2 { font: 600 12px/16px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #6b5749; margin: 10px 0 2px; }
+.result, .shelf, .item { display: flex; align-items: center; gap: 10px; border-top: 1px solid rgb(169 139 114 / 0.26); }
+.result, .shelf { padding: 10px 2px; }
+.result, .shelf, .item.new { animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
+.meta { flex: 1; min-width: 0; text-align: left; }
+.t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a { color: #6b5749; font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result button { flex: 0 0 auto; min-width: 84px; padding: 13px 16px; border-radius: 8px; background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; font-size: 15px; }
+.result button.done { background: rgb(73 55 45 / 0.1); border-color: transparent; color: #49372d; }
+/* A row of the queue: playing it now and removing it are two targets side by side, each at
+   least 44 pixels, and neither inside the other. */
+.item .jump { flex: 1; min-width: 0; min-height: 64px; gap: 10px; justify-content: flex-start; padding: 10px 2px; border: 0; border-radius: 8px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; font: inherit; color: inherit; }
+.item .jump:active { transform: none; background: rgb(73 55 45 / 0.06); }
+.item .rm { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; margin-left: 6px; border-radius: 8px; background: rgb(255 255 255 / 0.30); color: #6b5749; }
+.item .rm svg { width: 18px; height: 18px; }
+.shelf { cursor: pointer; }
+.shelf:active { background: rgb(73 55 45 / 0.06); }
+.lost { color: #49372d; text-align: center; padding: 20px; }
+.foot { color: #6b5749; font-size: 12px; text-align: center; margin-top: auto; }
+@keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+.shake { animation: shake 300ms cubic-bezier(.36, .07, .19, .97); }
+body.off > :not(.toast) { opacity: .5; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1); }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; max-width: 86%; padding: 12px 18px; border-radius: 12px; background: rgb(74 58 48 / 0.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #fff6df; font-size: 14px; box-shadow: 0 8px 24px rgb(73 55 45 / 0.3); pointer-events: none; z-index: 50; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), transform 220ms cubic-bezier(0, 0, 0, 1); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { background: rgb(176 39 26 / 0.94); color: #fff; }
+.libbtn { width: 100%; }
+.dim { color: #6b5749; padding: 14px 2px; font-size: 14px; }
+.libhead { display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; }
+.libback { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; }
+.libname { font: 600 15px/20px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Less motion when the phone asks for it: what happened is still shown, nothing travels. */
+@media (prefers-reduced-motion: reduce) {
+  .result, .shelf, .item.new, .shake { animation: none; }
+  button, .toast, .bar > i, .art img, .thumb img { transition: none; }
+  button:active { transform: none; }
+  .toast { transform: translate(-50%, 0); }
+}
+/* /control:style */
     </style>
   </head>
   <body>
-    <h1>ORCA &middot; control</h1>
-    <div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div></div>
-    <div class="bar"><i id="fill"></i></div>
-    <div class="row">
-      <button id="prev" aria-label="previous"></button>
-      <button id="play" class="play wide" aria-label="play or pause"></button>
-      <button id="next" aria-label="next"></button>
-    </div>
-    <div class="row">
-      <button class="mini" id="repeat">Repeat: off</button>
-      <button class="mini" id="shuffle">Shuffle</button>
-      <button class="mini" id="clear">Clear queue</button>
-    </div>
-    <input id="search" class="search" type="search" inputmode="search" autocomplete="off"
-      placeholder="Search for a track to add" aria-label="Search for a track to add" />
-    <div class="results" id="results"></div>
-    <button class="mini libbtn" id="libbtn">My library</button>
-    <div class="lib" id="lib" hidden><div class="libhead"><button class="libback" id="libback" aria-label="Back"></button><span class="libname" id="libname">My library</span></div><div id="libbody"></div></div>
-    <div class="queue" id="queue"></div>
+<!-- control:body -->
+<h1>Orca</h1>
+<div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title"></div><div class="artist" id="artist"></div></div></div>
+<div class="bar"><i id="fill"></i></div>
+<div class="row">
+  <button id="prev" aria-label="Previous"></button>
+  <button id="play" class="play wide" aria-label="Play"></button>
+  <button id="next" aria-label="Next"></button>
+</div>
+<div class="row">
+  <button class="mini" id="repeat">Repeat: off</button>
+  <button class="mini" id="shuffle">Shuffle</button>
+  <button class="mini" id="clear">Clear queue</button>
+</div>
+<input id="search" class="search" type="search" inputmode="search" autocomplete="off" placeholder="Search for a track to add" aria-label="Search for a track to add" />
+<p class="said" id="searchsaid" role="status"></p>
+<div class="results" id="results"></div>
+<button class="mini libbtn" id="libbtn">My library</button>
+<div class="lib" id="lib" hidden><div class="libhead"><button class="libback" id="libback" aria-label="Back"></button><span class="libname" id="libname">My library</span></div><div id="libbody"></div></div>
+<div class="queue" id="queue"></div>
+<!-- /control:body -->
     <div class="foot" id="foot">Same Wi-Fi as the computer running Orca.</div>
 
     <script>
+      // The transport of the home network: Orca's own server on this address.
       var token = new URLSearchParams(location.hash.slice(1)).get("t") || "";
-      function get(o, path) { return path.split(".").reduce(function (v, k) { return v == null ? v : v[k]; }, o); }
-      function svgIcon(inner) { return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; }
-      var FILL = 'fill="currentColor" stroke="none"';
-      var IC = {
-        prev: svgIcon('<path ' + FILL + ' d="M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 0 1 0-.84l7.2-4.8a.5.5 0 0 1 .78.42z"/><path d="M5 5v10"/>'),
-        next: svgIcon('<path ' + FILL + ' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
-        play: svgIcon('<path ' + FILL + ' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
-        pause: svgIcon('<path ' + FILL + ' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
-        x: svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
-        note: svgIcon('<circle cx="6.5" cy="14.5" r="2" ' + FILL + '/><circle cx="14" cy="12.5" r="2" ' + FILL + '/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
-        back: svgIcon('<path d="M12 5l-5 5 5 5"/>')
-      };
-      function imgOn(e) { e.classList.add("on"); }
-      function imgErr(e) { e.outerHTML = IC.note; }
-      function cover(url) { return url ? '<img src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onload="imgOn(this)" onerror="imgErr(this)">' : IC.note; }
-      document.getElementById("prev").innerHTML = IC.prev;
-      document.getElementById("next").innerHTML = IC.next;
-      document.getElementById("play").innerHTML = IC.play;
-      function send(body) {
-        return fetch("/command", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-orca-token": token },
-          body: JSON.stringify(body),
-        });
-      }
-      var toastEl;
-      function toast(msg, bad) { if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "toast"; document.body.appendChild(toastEl); } toastEl.textContent = msg; toastEl.classList.toggle("bad", !!bad); toastEl.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove("show"); }, 2200); }
-      function shake(el) { if (!el) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
-      var wasOff = false;
-      function offline(on) { if (on === wasOff) return; wasOff = on; document.body.classList.toggle("off", on); if (on) toast("Reconnecting to Orca\u2026", true); }
-      function fire(el, body) {
-        if (el) el.setAttribute("aria-busy", "true");
-        return send(body).then(function (res) { if (el) el.removeAttribute("aria-busy"); return res.json().catch(function () { return {}; }); })
-          .then(function (r) { if (!r || r.ok === false) { toast(r && r.why === "refused" ? "Orca would not do that" : "That did not work", true); shake(el); } return r || {}; })
-          .catch(function () { if (el) el.removeAttribute("aria-busy"); offline(true); shake(el); return {}; });
-      }
-      document.getElementById("prev").onclick = function () { fire(this, { do: "previous" }); };
-      document.getElementById("next").onclick = function () { fire(this, { do: "next" }); };
-      document.getElementById("shuffle").onclick = function () { fire(this, { do: "shuffle" }); };
-      document.getElementById("clear").onclick = function () { if (confirm("Clear the upcoming queue?")) fire(this, { do: "clear" }); };
-      var playing = false;
-      document.getElementById("play").onclick = function () { playing = !playing; lastPlay = playing; document.getElementById("play").innerHTML = playing ? IC.pause : IC.play; fire(this, { do: playing ? "play" : "pause" }); };
-      var repeatMode = "off", repeatOrder = ["off", "track", "queue"];
-      document.getElementById("repeat").onclick = function () { var i = repeatOrder.indexOf(repeatMode); fire(this, { do: "repeat", mode: repeatOrder[(i + 1) % 3] }); };
-      document.getElementById("queue").addEventListener("click", function (e) {
-        var rm = e.target.closest("[data-remove]");
-        if (rm) { e.stopPropagation(); fire(rm, { do: "remove", item: rm.getAttribute("data-remove") }); return; }
-        var jp = e.target.closest("[data-jump]");
-        if (jp) fire(jp, { do: "jump", item: jp.getAttribute("data-jump") });
-      });
-
-      function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
-      function trackLine(it) {
-        var t = get(it, "track.title") || "Unknown";
-        var a = (get(it, "track.artists") || []).join(", ");
-        var id = it.id || "";
-        return '<div class="item" data-jump="' + esc(id) + '"><div class="thumb">' + cover(get(it, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(t) + '</div><div class="a">' + esc(a) + '</div></div><button class="rm" data-remove="' + esc(id) + '" aria-label="Remove">'+IC.x+'</button></div>';
-      }
-      var lastArt, lastPlay, lastRep, lastQ;
-      function setText(id, t) { var el = document.getElementById(id); if (el.textContent !== t) el.textContent = t; }
-      function render(v) {
-        if (!v) {
-          if (lastArt !== "__none") {
-            setText("title", "No Pod");
-            setText("artist", "Start or join a Pod in Orca.");
-            document.getElementById("art").innerHTML = IC.note;
-            document.getElementById("queue").innerHTML = "";
-            lastArt = "__none"; lastPlay = null; lastRep = null; lastQ = null;
-          }
-          document.getElementById("fill").style.width = "0";
-          return;
+      function asked(path, body) {
+        var options = { headers: { "x-orca-token": token } };
+        if (body !== undefined) {
+          options.method = "POST";
+          options.headers["content-type"] = "application/json";
+          options.body = JSON.stringify(body);
         }
-        var cur = get(v, "queue.current");
-        setText("title", get(cur, "track.title") || "Nothing playing");
-        setText("artist", (get(cur, "track.artists") || []).join(", "));
-        var art = get(cur, "track.artwork") || "";
-        if (art !== lastArt) { document.getElementById("art").innerHTML = cover(art); lastArt = art; }
-        var state = get(v, "playback.timeline.state");
-        playing = state === "Playing";
-        if (playing !== lastPlay) { document.getElementById("play").innerHTML = playing ? IC.pause : IC.play; lastPlay = playing; }
-        repeatMode = get(v, "queue.repeat") || "off";
-        if (repeatMode !== lastRep) { setText("repeat", "Repeat: " + repeatMode); lastRep = repeatMode; }
-        var dur = get(cur, "track.duration_ms") || 0;
-        var pos = v.position_ms || 0;
-        document.getElementById("fill").style.width = dur > 0 ? Math.min(100, (pos / dur) * 100) + "%" : "0";
-        var up = get(v, "queue.upcoming") || [];
-        var sig = (get(v, "queue.rev") || 0) + "|" + (get(cur, "id") || "") + "|" + up.length;
-        if (sig === lastQ) return;
-        lastQ = sig;
-        document.getElementById("queue").innerHTML =
-          (up.length ? '<h2>Up next</h2>' + up.slice(0, 50).map(trackLine).join("") : "");
+        return fetch(path, options).then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); });
       }
-      var searchTimer = 0;
-      var searchSeq = 0;
-      function renderResults(hits, seq) {
-        if (seq !== searchSeq) return;
-        var box = document.getElementById("results");
-        if (!hits || !hits.length) { box.innerHTML = ""; return; }
-        box.innerHTML = "";
-        hits.slice(0, 25).forEach(function (hit, i) {
-          var row = document.createElement("div");
-          row.className = "result";
-          row.style.animationDelay = Math.min(i * 28, 260) + "ms";
-          row.innerHTML =
-            '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) +
-            '</div><div class="a">' + esc((hit.artists || []).join(", ")) + "</div></div>";
-          var b = document.createElement("button");
-          b.textContent = "Add";
-          b.onclick = function () {
-            b.disabled = true; b.textContent = "Added";
-            send({ do: "add", track: hit.track }).then(function (r) {
-              if (!r.ok) { b.disabled = false; b.textContent = "Add"; }
-            });
-          };
-          row.appendChild(b);
-          box.appendChild(row);
-        });
-      }
-      function runSearch(q) {
-        var seq = ++searchSeq;
-        if (!q.trim()) { renderResults([], seq); return; }
-        fetch("/search?q=" + encodeURIComponent(q), { headers: { "x-orca-token": token } })
-          .then(function (r) { return r.json(); })
-          .then(function (d) { renderResults(d.hits, seq); })
-          .catch(function () {});
-      }
-      document.getElementById("search").addEventListener("input", function (e) {
-        var q = e.target.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () { runSearch(q); }, 140);
-      });
-      document.getElementById("libback").innerHTML = IC.back;
-      var libMode = null;
-      function libFetch(path) { return fetch(path, { headers: { "x-orca-token": token } }).then(function (r) { return r.json(); }); }
-      function closeLibrary() { document.getElementById("lib").hidden = true; libMode = null; }
-      function openLibrary() {
-        libMode = "shelves";
-        document.getElementById("lib").hidden = false;
-        document.getElementById("libname").textContent = "My library";
-        var body = document.getElementById("libbody");
-        body.innerHTML = '<div class="dim">Loading\u2026</div>';
-        libFetch("/library").then(function (r) {
-          if (!r || !r.signed_in) { body.innerHTML = '<div class="dim">Sign in to your music app on the computer to see your library.</div>'; return; }
-          var shelves = r.shelves || [];
-          if (!shelves.length) { body.innerHTML = '<div class="dim">Your library is empty.</div>'; return; }
-          body.innerHTML = "";
-          shelves.forEach(function (sh, i) {
-            var row = document.createElement("div");
-            row.className = "shelf";
-            row.style.animationDelay = Math.min(i * 24, 260) + "ms";
-            var sub = sh.by || (sh.count != null ? sh.count + " tracks" : "");
-            row.innerHTML = '<div class="thumb">' + cover(sh.artwork) + '</div><div class="meta"><div class="t">' + esc(sh.name) + '</div><div class="a">' + esc(sub) + '</div></div>';
-            row.onclick = function () { openShelf(sh.kind, sh.id, sh.name); };
-            body.appendChild(row);
-          });
-        }).catch(function () { body.innerHTML = '<div class="dim">Could not load the library.</div>'; });
-      }
-      function openShelf(kind, id, name) {
-        libMode = "tracks";
-        document.getElementById("lib").hidden = false;
-        document.getElementById("libname").textContent = name || "Tracks";
-        var body = document.getElementById("libbody");
-        body.innerHTML = '<div class="dim">Loading\u2026</div>';
-        libFetch("/shelf?kind=" + encodeURIComponent(kind) + "&id=" + encodeURIComponent(id)).then(function (d) {
-          var hits = (d && d.hits) || [];
-          if (!hits.length) { body.innerHTML = '<div class="dim">No tracks here.</div>'; return; }
-          body.innerHTML = "";
-          hits.forEach(function (hit, i) {
-            var row = document.createElement("div");
-            row.className = "result";
-            row.style.animationDelay = Math.min(i * 24, 260) + "ms";
-            row.innerHTML = '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) + '</div><div class="a">' + esc((hit.artists || []).join(", ")) + '</div></div>';
-            var b = document.createElement("button");
-            b.textContent = "Add";
-            b.onclick = function (e) { e.stopPropagation(); b.disabled = true; b.textContent = "Added"; send({ do: "add", track: hit.track }).then(function (r) { if (!r.ok) { b.disabled = false; b.textContent = "Add"; } }); };
-            row.appendChild(b);
-            body.appendChild(row);
-          });
-        }).catch(function () { body.innerHTML = '<div class="dim">Could not load.</div>'; });
-      }
-      document.getElementById("libbtn").onclick = function () { if (document.getElementById("lib").hidden) openLibrary(); else closeLibrary(); };
-      document.getElementById("libback").onclick = function () { if (libMode === "tracks") openLibrary(); else closeLibrary(); };
+      var api = {
+        ready: token !== "",
+        state: function () { return asked("/state"); },
+        command: function (body) { return asked("/command", body); },
+        search: function (q) { return asked("/search?q=" + encodeURIComponent(q)); },
+        library: function () { return asked("/library"); },
+        shelf: function (kind, id) { return asked("/shelf?kind=" + encodeURIComponent(kind) + "&id=" + encodeURIComponent(id)); },
+        unopened: "Open this page by scanning the QR code in Orca.",
+        expired: "This link has expired. Scan the QR code in Orca again.",
+        unreachable: "Check that this phone is on the same Wi-Fi as the computer running Orca."
+      };
+// control:core
+function byId(id) { return document.getElementById(id); }
+function get(o, path) { return path.split(".").reduce(function (v, k) { return v == null ? v : v[k]; }, o); }
+function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+function svgIcon(inner) { return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; }
+var FILL = 'fill="currentColor" stroke="none"';
+var IC = {
+  prev: svgIcon('<path ' + FILL + ' d="M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 0 1 0-.84l7.2-4.8a.5.5 0 0 1 .78.42z"/><path d="M5 5v10"/>'),
+  next: svgIcon('<path ' + FILL + ' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
+  play: svgIcon('<path ' + FILL + ' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
+  pause: svgIcon('<path ' + FILL + ' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
+  x: svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
+  note: svgIcon('<circle cx="6.5" cy="14.5" r="2" ' + FILL + '/><circle cx="14" cy="12.5" r="2" ' + FILL + '/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
+  back: svgIcon('<path d="M12 5l-5 5 5 5"/>')
+};
+function imgOn(e) { e.classList.add("on"); }
+function imgErr(e) { e.outerHTML = IC.note; }
+function cover(url) { return url ? '<img src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onload="imgOn(this)" onerror="imgErr(this)">' : IC.note; }
 
-      function poll() {
-        fetch("/state", { headers: { "x-orca-token": token } })
-          .then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); })
-          .then(function (v) { offline(false); render(v); })
-          .catch(function (e) {
-            if (e.message === "token") {
-              document.body.innerHTML = '<div class="lost">This link has expired. Scan the QR code in Orca again.</div>';
-            } else { offline(true); }
-          });
-      }
-      if (!token) {
-        document.body.innerHTML = '<div class="lost">Open this by scanning the QR code in Orca.</div>';
-      } else {
-        poll();
-        setInterval(poll, 1000);
-      }
+// How long a request may wait before the page shows that it is waiting, in milliseconds. An
+// answer that comes sooner shows nothing.
+var WAIT_MS = 180;
+// How long "Added" stands on a button before the track can be added again.
+var HOLD_MS = 1600;
+
+var toastEl;
+function toast(msg, bad) {
+  if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "toast"; toastEl.setAttribute("role", "status"); document.body.appendChild(toastEl); }
+  toastEl.textContent = msg; toastEl.classList.toggle("bad", !!bad); toastEl.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove("show"); }, 3200);
+}
+function shake(el) { if (!el) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+var wasOff = false;
+function offline(on) {
+  if (on === wasOff) return;
+  wasOff = on; document.body.classList.toggle("off", on);
+  if (on) toast("Orca is not answering. " + api.unreachable, true);
+  else toast("Connected again");
+}
+// Why the Pod did not do what was asked, in words.
+function whyNot(r) {
+  var why = r && r.why;
+  if (why === "refused") return "The Pod did not accept that. The host may have locked it.";
+  if (why === "item") return "That track is no longer in the queue.";
+  if (why === "no_pod" || why === "host") return "No Pod is running in Orca.";
+  return "That did not work. Try again.";
+}
+// Sends a command. The button shows that it waits, and says so when the Pod refused. Resolves
+// to true only when the Pod carried the command out.
+function fire(el, body) {
+  if (el) el.setAttribute("aria-busy", "true");
+  return api.command(body).then(function (r) {
+    if (el) el.removeAttribute("aria-busy");
+    if (r && r.ok === true) return true;
+    toast(whyNot(r), true); shake(el);
+    return false;
+  }, function (e) {
+    if (el) el.removeAttribute("aria-busy");
+    if (e && e.message === "token") expired(); else offline(true);
+    shake(el);
+    return false;
+  });
+}
+function expired() { document.body.innerHTML = '<div class="lost">' + esc(api.expired) + '</div>'; }
+
+byId("prev").innerHTML = IC.prev;
+byId("next").innerHTML = IC.next;
+byId("libback").innerHTML = IC.back;
+byId("prev").onclick = function () { fire(this, { do: "previous" }); };
+byId("next").onclick = function () { fire(this, { do: "next" }); };
+byId("shuffle").onclick = function () { fire(this, { do: "shuffle" }); };
+byId("clear").onclick = function () { if (confirm("Clear the upcoming queue?")) fire(this, { do: "clear" }); };
+
+var lastView = null;
+var playing = false;
+var lastArt, lastPlay, lastRep;
+function showPlay(on) {
+  var b = byId("play");
+  b.innerHTML = on ? IC.pause : IC.play;
+  b.setAttribute("aria-label", on ? "Pause" : "Play");
+  lastPlay = on;
+}
+showPlay(false);
+// The button changes under the finger. When the Pod says no, it goes back to what the Pod does.
+byId("play").onclick = function () {
+  var want = !playing;
+  playing = want; showPlay(want);
+  fire(this, { do: want ? "play" : "pause" }).then(function (ok) {
+    if (!ok) { lastPlay = null; render(lastView); }
+  });
+};
+var repeatMode = "off", repeatOrder = ["off", "track", "queue"];
+byId("repeat").onclick = function () { var i = repeatOrder.indexOf(repeatMode); fire(this, { do: "repeat", mode: repeatOrder[(i + 1) % 3] }); };
+
+// A button that adds one track. Nothing is called added before the Pod has said so.
+function addButton(track) {
+  var b = document.createElement("button");
+  var busy = false;
+  b.textContent = "Add";
+  b.onclick = function (e) {
+    e.stopPropagation();
+    if (busy) return;
+    busy = true;
+    b.setAttribute("aria-busy", "true");
+    var slow = setTimeout(function () { b.textContent = "Adding\u2026"; }, WAIT_MS);
+    var settle = function (ok) {
+      clearTimeout(slow); busy = false; b.removeAttribute("aria-busy");
+      if (!ok) { b.textContent = "Add"; shake(b); return; }
+      b.textContent = "Added"; b.classList.add("done");
+      setTimeout(function () { b.textContent = "Add"; b.classList.remove("done"); }, HOLD_MS);
+    };
+    api.command({ do: "add", track: track }).then(function (r) {
+      if (r && r.ok === true) { settle(true); return; }
+      toast(whyNot(r), true); settle(false);
+    }, function (e) {
+      if (e && e.message === "token") expired(); else offline(true);
+      settle(false);
+    });
+  };
+  return b;
+}
+function hitRow(hit, i) {
+  var row = document.createElement("div");
+  row.className = "result";
+  row.style.animationDelay = Math.min(i * 28, 260) + "ms";
+  row.innerHTML = '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) + '</div><div class="a">' + esc((hit.artists || []).join(", ")) + '</div></div>';
+  row.appendChild(addButton(hit.track));
+  return row;
+}
+
+// The queue. Each row is kept by the id of its item, so a change touches only the rows it is
+// about: a finger that is on its way to a row still finds that row, the keyboard focus stays,
+// and only a new row arrives.
+var rowsById = {};
+function rowSig(it) { return (get(it, "track.title") || "") + "|" + (get(it, "track.artists") || []).join(",") + "|" + (get(it, "track.artwork") || ""); }
+function fillRow(row, it) {
+  var title = get(it, "track.title") || "Unknown";
+  var artists = (get(it, "track.artists") || []).join(", ");
+  row.sig = rowSig(it);
+  row.innerHTML =
+    '<button class="jump" data-jump="' + esc(it.id) + '" aria-label="Play ' + esc(title) + ' now"><div class="thumb">' + cover(get(it, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(title) + '</div><div class="a">' + esc(artists) + '</div></div></button>' +
+    '<button class="rm" data-remove="' + esc(it.id) + '" aria-label="Remove ' + esc(title) + '">' + IC.x + '</button>';
+}
+function renderQueue(up) {
+  var box = byId("queue");
+  var head = box.firstElementChild;
+  if (!up.length) { box.innerHTML = ""; rowsById = {}; return; }
+  if (!head || head.tagName !== "H2") { head = document.createElement("h2"); head.textContent = "Up next"; box.insertBefore(head, box.firstChild); }
+  var held = document.activeElement;
+  var heldKey = held && box.contains(held) ? (held.getAttribute("data-jump") ? "j" + held.getAttribute("data-jump") : "r" + held.getAttribute("data-remove")) : null;
+  var seen = {};
+  var prev = head;
+  up.slice(0, 50).forEach(function (it) {
+    var id = String(it.id || "");
+    seen[id] = true;
+    var row = rowsById[id];
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "item new";
+      row.addEventListener("animationend", function () { row.classList.remove("new"); });
+      fillRow(row, it);
+      rowsById[id] = row;
+    } else if (row.sig !== rowSig(it)) {
+      fillRow(row, it);
+    }
+    if (prev.nextSibling !== row) box.insertBefore(row, prev.nextSibling);
+    prev = row;
+  });
+  Object.keys(rowsById).forEach(function (id) { if (!seen[id]) { rowsById[id].remove(); delete rowsById[id]; } });
+  // A row that was moved in the page lost the focus by that alone.
+  if (heldKey && document.activeElement === document.body) {
+    var again = box.querySelector(heldKey.charAt(0) === "j" ? '[data-jump="' + heldKey.slice(1) + '"]' : '[data-remove="' + heldKey.slice(1) + '"]');
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+byId("queue").addEventListener("click", function (e) {
+  var rm = e.target.closest("[data-remove]");
+  if (rm) { fire(rm, { do: "remove", item: rm.getAttribute("data-remove") }); return; }
+  var jp = e.target.closest("[data-jump]");
+  if (jp) fire(jp, { do: "jump", item: jp.getAttribute("data-jump") });
+});
+
+function setText(id, t) { var el = byId(id); if (el.textContent !== t) el.textContent = t; }
+function render(v) {
+  lastView = v;
+  if (!v) {
+    if (lastArt !== "__none") {
+      setText("title", "No Pod");
+      setText("artist", "Start or join a Pod in Orca.");
+      byId("art").innerHTML = IC.note;
+      renderQueue([]);
+      lastArt = "__none"; lastRep = null;
+    }
+    if (lastPlay !== false) showPlay(false);
+    byId("fill").style.width = "0";
+    return;
+  }
+  var cur = get(v, "queue.current");
+  setText("title", get(cur, "track.title") || "Nothing is playing");
+  setText("artist", (get(cur, "track.artists") || []).join(", "));
+  var art = get(cur, "track.artwork") || "";
+  if (art !== lastArt) { byId("art").innerHTML = cover(art); lastArt = art; }
+  playing = String(get(v, "playback.timeline.state") || "").toLowerCase() === "playing";
+  if (playing !== lastPlay) showPlay(playing);
+  repeatMode = get(v, "queue.repeat") || "off";
+  if (repeatMode !== lastRep) { setText("repeat", "Repeat: " + repeatMode); lastRep = repeatMode; }
+  var dur = get(cur, "track.duration_ms") || 0;
+  var pos = v.position_ms || 0;
+  byId("fill").style.width = dur > 0 ? Math.min(100, (pos / dur) * 100) + "%" : "0";
+  renderQueue(get(v, "queue.upcoming") || []);
+}
+
+// Search. An answer for an older text is dropped, and a search that failed says so and is
+// not shown as a search that found nothing.
+var searchTimer = 0;
+var searchSeq = 0;
+function runSearch(q) {
+  var seq = ++searchSeq;
+  var box = byId("results");
+  if (!q.trim()) { box.innerHTML = ""; setText("searchsaid", ""); return; }
+  var slow = setTimeout(function () { if (seq === searchSeq) setText("searchsaid", "Searching\u2026"); }, WAIT_MS);
+  api.search(q).then(function (d) {
+    clearTimeout(slow);
+    if (seq !== searchSeq) return;
+    var hits = (d && d.hits) || [];
+    box.innerHTML = "";
+    if (d && d.error) { setText("searchsaid", "The search did not work. Check that your music app is open on the computer."); return; }
+    setText("searchsaid", hits.length ? "" : "No tracks found.");
+    hits.slice(0, 25).forEach(function (hit, i) { box.appendChild(hitRow(hit, i)); });
+  }, function (e) {
+    clearTimeout(slow);
+    if (seq !== searchSeq) return;
+    if (e && e.message === "token") { expired(); return; }
+    setText("searchsaid", "The search did not reach Orca. " + api.unreachable);
+  });
+}
+byId("search").addEventListener("input", function (e) {
+  var q = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function () { runSearch(q); }, 140);
+});
+
+// The listener's own library, by shelf.
+var libMode = null;
+var libSeq = 0;
+function closeLibrary() { byId("lib").hidden = true; libMode = null; libSeq += 1; }
+function libFailed(body, e) {
+  if (e && e.message === "token") { expired(); return; }
+  body.innerHTML = '<div class="dim">' + esc("The library did not load. " + api.unreachable) + '</div>';
+}
+function openLibrary() {
+  var seq = ++libSeq;
+  libMode = "shelves";
+  byId("lib").hidden = false;
+  byId("libname").textContent = "My library";
+  var body = byId("libbody");
+  body.innerHTML = '<div class="dim">Loading\u2026</div>';
+  api.library().then(function (r) {
+    if (seq !== libSeq) return;
+    if (!r || !r.signed_in) { body.innerHTML = '<div class="dim">Sign in to your music app on the computer to see your library.</div>'; return; }
+    var shelves = r.shelves || [];
+    if (!shelves.length) { body.innerHTML = '<div class="dim">Your library is empty.</div>'; return; }
+    body.innerHTML = "";
+    shelves.forEach(function (sh, i) {
+      var row = document.createElement("div");
+      row.className = "shelf";
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      row.style.animationDelay = Math.min(i * 24, 260) + "ms";
+      var sub = sh.by || (sh.count != null ? sh.count + " tracks" : "");
+      row.innerHTML = '<div class="thumb">' + cover(sh.artwork) + '</div><div class="meta"><div class="t">' + esc(sh.name) + '</div><div class="a">' + esc(sub) + '</div></div>';
+      row.onclick = function () { openShelf(sh.kind, sh.id, sh.name); };
+      row.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openShelf(sh.kind, sh.id, sh.name); } };
+      body.appendChild(row);
+    });
+  }, function (e) { if (seq === libSeq) libFailed(body, e); });
+}
+function openShelf(kind, id, name) {
+  var seq = ++libSeq;
+  libMode = "tracks";
+  byId("lib").hidden = false;
+  byId("libname").textContent = name || "Tracks";
+  var body = byId("libbody");
+  body.innerHTML = '<div class="dim">Loading\u2026</div>';
+  api.shelf(kind, id).then(function (d) {
+    if (seq !== libSeq) return;
+    var hits = (d && d.hits) || [];
+    if (d && d.error) { body.innerHTML = '<div class="dim">These tracks did not load. Go back and open the list again.</div>'; return; }
+    if (!hits.length) { body.innerHTML = '<div class="dim">No tracks here.</div>'; return; }
+    body.innerHTML = "";
+    hits.forEach(function (hit, i) { body.appendChild(hitRow(hit, Math.min(i, 10))); });
+  }, function (e) { if (seq === libSeq) libFailed(body, e); });
+}
+byId("libbtn").onclick = function () { if (byId("lib").hidden) openLibrary(); else closeLibrary(); };
+byId("libback").onclick = function () { if (libMode === "tracks") openLibrary(); else closeLibrary(); };
+
+// The state, asked for again a second after each answer, so answers cannot pile up or arrive
+// out of order when the way to Orca is slow.
+var stopped = false;
+function poll() {
+  api.state().then(function (v) { offline(false); render(v); }, function (e) {
+    if (e && e.message === "token") { stopped = true; expired(); } else offline(true);
+  }).then(function () { if (!stopped) setTimeout(poll, 1000); });
+}
+if (!api.ready) document.body.innerHTML = '<div class="lost">' + esc(api.unopened) + '</div>';
+else poll();
+// /control:core
     </script>
   </body>
 </html>
