@@ -9,7 +9,8 @@
 // The port is the one of a debug build of Orca (scripts/vm/vm-open.ps1 prints it for the test
 // machine) or of a browser that has the development pages open. The pointer is the page's
 // own, sent through the port: no pointer moves on any desktop. Cases: stills, morph, turn,
-// drag, keys, dusk, fade. Without one, all of them.
+// drag, keys, dusk, fade. Without one, all of them. With `less-motion` among them the page is
+// told that Windows was asked for less motion, and the cases run like that.
 //
 // Each moving case reads, on every animation frame, how far the panel is open, where the sun
 // is drawn, and the sky's colours, and it records the pictures the browser presents (its
@@ -17,7 +18,9 @@
 // Pod is made: this measures drawing only.
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const [at, out, ...asked] = process.argv.slice(2);
+const [at, out, ...named] = process.argv.slice(2);
+const lessMotion = named.includes("less-motion");
+const asked = named.filter((name) => name !== "less-motion");
 if (at === undefined || out === undefined) {
   console.error("usage: node scripts/motion/sun-dial.mjs <address:port> <folder> [case ...]");
   process.exit(2);
@@ -59,6 +62,9 @@ async function value(expression) {
 }
 
 await send("Page.enable");
+if (lessMotion) {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+}
 
 /** Starts the page again with nothing held, so every case begins from the same sky. */
 async function fresh(held = null) {
@@ -199,7 +205,7 @@ function opening(read) {
   };
 }
 
-const results = {};
+const results = lessMotion ? { lessMotion: true } : {};
 
 if (cases.includes("stills")) {
   await fresh();
