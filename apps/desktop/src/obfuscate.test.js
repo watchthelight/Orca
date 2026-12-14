@@ -69,7 +69,9 @@ describe("the obfuscated player scripts", () => {
       const out = obfuscated(name, source);
       expect(await call(out, '"any", {}, []'), name).toEqual(await call(source, '"any", {}, []'));
     }
-  });
+    // Seven scripts take about five seconds on a quiet machine, and the checks before a commit
+    // run beside the Rust ones.
+  }, 30_000);
 
   it("refuse a source that is not one async function, instead of shipping it", () => {
     expect(() => obfuscated("two.js", "const a = 1;\nasync () => a")).toThrow();
