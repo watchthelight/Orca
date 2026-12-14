@@ -6,6 +6,62 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-14
+
+Two people can change the queue at once and each sees what happened to their change. No new
+features.
+
+### Changed
+
+- The queue draws the host's list with your unanswered changes replayed on top, by the id of
+  each row. A track you drag stays under the pointer while someone else adds, removes or moves
+  tracks, the list scrolls when you hold a track at its edge, and Escape cancels a drag from
+  anywhere in the window.
+- A change you make is not called done before the host answered. A row that waits longer than
+  180 ms dims and says "Waiting for host". "Added" stands on a track only after the host took
+  it, and a slow add says "Adding" first. A refused change goes back and says why.
+- The queue says who did what: "Kai added Weightless", a removal, a move, a shuffle. A row that
+  just arrived or moved is marked for a moment. Screen readers hear the same lines.
+- A refusal names a lock only when the Pod shows one. "The host has locked the queue" or
+  "playback" is said when that is the case, and "The host did not allow that" otherwise.
+- Friends: "Send request", "Request sent" and "Cancel request" replace "Ask", "Asked" and "Take
+  back". "Ask to join" still asks a host for a place in a Pod. A request that was sent stays
+  sent when the list cannot be read again afterwards, and the screen offers Refresh.
+- The menu on a guest is called "Guest options". Its two permissions stand under "All guests",
+  and removing names the guest.
+- Web Control in the app: the panel uses the app's own type and buttons, and what each way of
+  connecting costs stands under its button before you choose.
+- Web Control on the phone: one page text for both ways of connecting. The heading is "Orca".
+  A change by someone else touches only its own rows, so a tap or the keyboard focus is not
+  lost. Playing a row now and removing it are two targets of at least 44 pixels. The page
+  keeps clear of a phone's notch and home bar on every side.
+- Words: lines that repeated their control are gone from Settings, the intro and Web Control.
+  Track matches reads "Orca saves matches between Spotify and TIDAL tracks on this computer."
+  The question before an update during a Pod says who is affected: a host ends the Pod for
+  everyone, a guest leaves it.
+
+### Fixed
+
+- A guest's line in the host's view was cut 16 pixels short ("Reconnect...", "Invite one ...").
+- A drop was lost, with rows left pushed aside, when the host locked the queue or the carried
+  track was removed during a drag.
+- A move was announced as done before the host answered, and again when it was refused.
+- The phone page called a track "Added" at the tap, also when the Pod refused it. On the home
+  network it went by the HTTP status, which is 200 for a refusal too. It now reads the Pod's
+  answer. A refused add says "Not added" beside its button. An add whose answer was lost says
+  to look at the queue first, and turns to "Added" by itself when the queue shows the track.
+- The phone page rebuilt the whole queue on every change and played every row's entrance again.
+- A search that failed on the phone looked like a search with no matches.
+- A request from the phone that got no answer left its button waiting for ever.
+- "Copied" was shown after a copy that Windows refused, in Friends and in Settings. A refused
+  copy now says so and selects the text, so that Ctrl+C takes it.
+- About named PolyForm Noncommercial 1.0.0 as the license. This version is under the Orca
+  Source License 1.0, and a test now holds the line to the LICENSE file.
+- A search the service refused told Spotify listeners that their account must be on the user
+  list of Orca's app. That requirement went away with the search through the Spotify app.
+- The Friends form went by the English text of its own notice to decide whether to clear the
+  code field.
+
 ## 1.6.2 - 2026-12-14
 
 Control a Pod from your phone.
