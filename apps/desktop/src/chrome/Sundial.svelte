@@ -516,10 +516,13 @@
     --r: var(--r-row);
     /* The corner the button shares with the plate has the plate's own curve at every moment
        of the way (see the plate below), so the ground under a pointer lies in the panel's
-       corner exactly. */
+       corner exactly. The two corners that come to lie on the plate's straight edges lose
+       their rounding as the panel opens, so the ground meets the edge flat and leaves no
+       sliver of the plate between them. The fourth, inside the plate, stays round. */
     --r-shared: calc(8px + 4px * var(--p));
+    --r-edge: calc(var(--r) * (1 - var(--p)));
     --k: 1;
-    border-radius: calc(var(--r) * var(--k)) calc(var(--r-shared) * var(--k)) calc(var(--r) * var(--k))
+    border-radius: calc(var(--r-edge) * var(--k)) calc(var(--r-shared) * var(--k)) calc(var(--r-edge) * var(--k))
       calc(var(--r) * var(--k));
     position: relative;
     display: grid;
@@ -649,7 +652,7 @@
   }
 
   .sundial__clock {
-    font: var(--text-code-small);
+    font: var(--text-heading);
     font-variant-numeric: tabular-nums;
   }
 
