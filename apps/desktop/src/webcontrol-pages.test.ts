@@ -43,13 +43,25 @@ describe("the two Web Control pages", () => {
     }
   });
 
-  it("call a track added only in the branch that has read the Pod's answer", () => {
+  it("call a track added only on the Pod's yes, or when the queue shows it after a lost answer", () => {
     const core = between(home, MARKS[2]!);
     const button = core.slice(core.indexOf("function addButton"), core.indexOf("function hitRow"));
-    // The word is set once, behind the check of the answer, never beside the request.
-    expect(button.match(/"Added"/g)).toHaveLength(1);
-    expect(button.indexOf('"Added"')).toBeGreaterThan(button.indexOf("if (!ok)"));
-    expect(button).toContain("r.ok === true");
+    // The word is set in one place, and that place is reached from the checked answer alone.
+    expect(core.match(/textContent = "Added"/g)).toHaveLength(1);
+    expect(button.match(/added\(\)/g)).toHaveLength(2); // its definition and one call
+    expect(button).toContain("if (r && r.ok === true) { added(); return; }");
+    // The other way in is the queue itself: a lost answer is settled by what the Pod holds.
+    expect(button).toContain("took: added");
+    expect(core).toContain("if (countOf(w.key) <= w.before) return true;");
+  });
+
+  it("tell a refused add from a lost answer, beside the button", () => {
+    const core = between(home, MARKS[2]!);
+    const button = core.slice(core.indexOf("function addButton"), core.indexOf("function hitRow"));
+    expect(button).toContain('"Not added. "');
+    expect(button).toContain("Look at the queue before you add it again.");
+    // Neither goes to the line at the foot of the page, which disappears.
+    expect(button).not.toContain("toast(");
   });
 
   it("keep playing a row now and removing it as two targets, neither inside the other", () => {

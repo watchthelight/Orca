@@ -76,6 +76,10 @@ button[aria-busy="true"] { opacity: .72; }
 .a { color: #6b5749; font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result button { flex: 0 0 auto; min-width: 84px; padding: 13px 16px; border-radius: 8px; background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; font-size: 15px; }
 .result button.done { background: rgb(73 55 45 / 0.1); border-color: transparent; color: #49372d; }
+/* What became of an add, under the row it belongs to. It stays until the next press. */
+.result { flex-wrap: wrap; }
+.outcome { flex: 0 0 100%; padding: 0 2px 2px 56px; color: #8a2f1f; font-size: 14px; line-height: 20px; }
+.outcome:empty { display: none; }
 /* A row of the queue: playing it now and removing it are two targets side by side, each at
    least 44 pixels, and neither inside the other. */
 .item .jump { flex: 1; min-width: 0; min-height: 64px; gap: 10px; justify-content: flex-start; padding: 10px 2px; border: 0; border-radius: 8px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; font: inherit; color: inherit; }
@@ -141,7 +145,13 @@ body.off > :not(.toast) { opacity: .5; transition: opacity 150ms cubic-bezier(.2
           options.headers["content-type"] = "application/json";
           options.body = JSON.stringify(body);
         }
-        return fetch(path, options).then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); });
+        // A request that gets no answer is given up after a while, so no button waits for ever.
+        var stop = new AbortController();
+        var timer = setTimeout(function () { stop.abort(); }, 12000);
+        options.signal = stop.signal;
+        return fetch(path, options)
+          .then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); })
+          .finally(function () { clearTimeout(timer); });
       }
       var api = {
         ready: token !== "",
@@ -196,7 +206,7 @@ function offline(on) {
 // Why the Pod did not do what was asked, in words.
 function whyNot(r) {
   var why = r && r.why;
-  if (why === "refused") return "The Pod did not accept that. The host may have locked it.";
+  if (why === "refused") return "The Pod did not accept that.";
   if (why === "item") return "That track is no longer in the queue.";
   if (why === "no_pod" || why === "host") return "No Pod is running in Orca.";
   return "That did not work. Try again.";
@@ -248,39 +258,75 @@ byId("play").onclick = function () {
 var repeatMode = "off", repeatOrder = ["off", "track", "queue"];
 byId("repeat").onclick = function () { var i = repeatOrder.indexOf(repeatMode); fire(this, { do: "repeat", mode: repeatOrder[(i + 1) % 3] }); };
 
-// A button that adds one track. Nothing is called added before the Pod has said so.
-function addButton(track) {
+// How many times a track stands in the Pod's queue, the playing one counted. An add whose
+// answer was lost is settled by this: one more than before means the Pod took it.
+var lastQueue = [];
+var unsettled = [];
+function trackKey(track) {
+  var ref = get(track, "refs.0");
+  return ref ? ref.provider + ":" + ref.id : (get(track, "title") || "") + "|" + (get(track, "artists") || []).join(",");
+}
+function countOf(key) {
+  var n = 0;
+  lastQueue.forEach(function (it) { if (trackKey(it.track) === key) n += 1; });
+  return n;
+}
+function settleLost() {
+  unsettled = unsettled.filter(function (w) {
+    if (countOf(w.key) <= w.before) return true;
+    w.took();
+    return false;
+  });
+}
+// Adds a track. The button claims nothing before the Pod answered: it waits, says so when the
+// wait is long, and says "Added" only on the Pod's yes. A refusal and a lost answer are said
+// beside the button and stay there, and they are told apart: after a refusal nothing was added,
+// after a lost answer the track may be in the queue, so the line sends the listener there first.
+function addButton(track, row) {
   var b = document.createElement("button");
+  var said = document.createElement("div");
   var busy = false;
+  var key = trackKey(track);
+  said.className = "outcome";
+  said.setAttribute("role", "status");
   b.textContent = "Add";
+  function added() {
+    said.textContent = "";
+    b.textContent = "Added"; b.classList.add("done");
+    setTimeout(function () { b.textContent = "Add"; b.classList.remove("done"); }, HOLD_MS);
+  }
   b.onclick = function (e) {
     e.stopPropagation();
     if (busy) return;
     busy = true;
+    said.textContent = "";
+    unsettled = unsettled.filter(function (w) { return w.button !== b; });
     b.setAttribute("aria-busy", "true");
+    var before = countOf(key);
     var slow = setTimeout(function () { b.textContent = "Adding\u2026"; }, WAIT_MS);
-    var settle = function (ok) {
-      clearTimeout(slow); busy = false; b.removeAttribute("aria-busy");
-      if (!ok) { b.textContent = "Add"; shake(b); return; }
-      b.textContent = "Added"; b.classList.add("done");
-      setTimeout(function () { b.textContent = "Add"; b.classList.remove("done"); }, HOLD_MS);
-    };
+    var rest = function () { clearTimeout(slow); busy = false; b.removeAttribute("aria-busy"); b.textContent = "Add"; };
     api.command({ do: "add", track: track }).then(function (r) {
-      if (r && r.ok === true) { settle(true); return; }
-      toast(whyNot(r), true); settle(false);
+      rest();
+      if (r && r.ok === true) { added(); return; }
+      said.textContent = "Not added. " + whyNot(r);
+      shake(b);
     }, function (e) {
-      if (e && e.message === "token") expired(); else offline(true);
-      settle(false);
+      rest();
+      if (e && e.message === "token") { expired(); return; }
+      said.textContent = "No answer from Orca. Look at the queue before you add it again.";
+      unsettled.push({ button: b, key: key, before: before, took: added });
+      shake(b);
     });
   };
-  return b;
+  row.appendChild(b);
+  row.appendChild(said);
 }
 function hitRow(hit, i) {
   var row = document.createElement("div");
   row.className = "result";
   row.style.animationDelay = Math.min(i * 28, 260) + "ms";
   row.innerHTML = '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) + '</div><div class="a">' + esc((hit.artists || []).join(", ")) + '</div></div>';
-  row.appendChild(addButton(hit.track));
+  addButton(hit.track, row);
   return row;
 }
 
@@ -360,6 +406,8 @@ function render(v) {
   if (playing !== lastPlay) showPlay(playing);
   repeatMode = get(v, "queue.repeat") || "off";
   if (repeatMode !== lastRep) { setText("repeat", "Repeat: " + repeatMode); lastRep = repeatMode; }
+  lastQueue = (cur ? [cur] : []).concat(get(v, "queue.upcoming") || []);
+  settleLost();
   var dur = get(cur, "track.duration_ms") || 0;
   var pos = v.position_ms || 0;
   byId("fill").style.width = dur > 0 ? Math.min(100, (pos / dur) * 100) + "%" : "0";
@@ -413,7 +461,7 @@ function openLibrary() {
   body.innerHTML = '<div class="dim">Loading\u2026</div>';
   api.library().then(function (r) {
     if (seq !== libSeq) return;
-    if (!r || !r.signed_in) { body.innerHTML = '<div class="dim">Sign in to your music app on the computer to see your library.</div>'; return; }
+    if (!r || !r.signed_in) { body.innerHTML = '<div class="dim">Orca cannot reach your library. On the computer, open Spotify from Orca, or sign in to TIDAL in Settings.</div>'; return; }
     var shelves = r.shelves || [];
     if (!shelves.length) { body.innerHTML = '<div class="dim">Your library is empty.</div>'; return; }
     body.innerHTML = "";
