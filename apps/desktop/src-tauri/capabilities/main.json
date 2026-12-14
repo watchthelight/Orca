@@ -30,6 +30,7 @@
     "allow-webcontrol-start",
     "allow-webcontrol-stop",
     "allow-webcontrol-opened",
+    "allow-sky-locate",
     "allow-track-search",
     "allow-track-link",
     "allow-cover",

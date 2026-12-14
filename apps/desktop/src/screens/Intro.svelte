@@ -1,6 +1,6 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Intro.svelte | author: watchthelight </wtl> -->
-<!-- The intro: who made Orca, what it does, the picture the listener may use, and what Orca does
-     with their data. Shown once to everyone who has not seen this version's intro, and again
+<!-- The intro: who made Orca, what it does, the picture the listener may use, the sky that can
+     follow the sun where they are, and what Orca does with their data. Shown once to everyone who has not seen this version's intro, and again
      from Settings. Every step can be skipped, and nothing here is sent anywhere: the usage
      switch only takes effect from now on, and only when it is turned on. -->
 <script lang="ts">
@@ -9,7 +9,10 @@
   import termsText from "../../../../docs/legal/terms.md?raw";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
-  import { openPage, reason, usageSet, usageState } from "../lib/shell";
+  import { refreshLiveSky } from "../lib/livesky";
+  import { skyLive, skyPlace, storeSkyLive, storeSkyPlace } from "../lib/profile";
+  import { openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
+  import { settings as settingsWords } from "../strings/settings";
   import { intro as words } from "../strings/intro";
   import { arrive, pageOut } from "../lib/pages";
   import Doc from "../ui/Doc.svelte";
@@ -24,9 +27,11 @@
     ondone: () => void;
   } = $props();
 
-  type Step = "welcome" | "about" | "picture" | "privacy";
+  type Step = "welcome" | "about" | "picture" | "sky" | "privacy";
   const steps = $derived<Step[]>(
-    picture === undefined ? ["welcome", "about", "privacy"] : ["welcome", "about", "picture", "privacy"],
+    picture === undefined
+      ? ["welcome", "about", "sky", "privacy"]
+      : ["welcome", "about", "picture", "sky", "privacy"],
   );
   let at = $state(0);
   const step = $derived(steps[Math.min(at, steps.length - 1)] ?? "welcome");
@@ -74,6 +79,38 @@
     }
   }
 
+  /** Whether the sky follows the sun with a place to put it, as the page shows it. */
+  let skyOn = $state(skyLive() && skyPlace() !== null);
+  let locating = $state(false);
+  let skyNotice = $state<string | null>(null);
+
+  /**
+   * Asks Windows where this computer is, on the listener's press and not before. With a place,
+   * the sky is turned on. Without one nothing changes, and the line says why.
+   */
+  async function useLocation(): Promise<void> {
+    locating = true;
+    skyNotice = null;
+    try {
+      const [lat, lon] = await skyLocate();
+      storeSkyPlace(lat, lon);
+      storeSkyLive(true);
+      skyOn = true;
+      refreshLiveSky();
+    } catch (error) {
+      skyNotice = settingsWords.skyLocateFailed(reason(error));
+    }
+    locating = false;
+  }
+
+  /** Takes the yes back. The place stays kept, as in Settings, where it can be cleared. */
+  function skyOff(): void {
+    storeSkyLive(false);
+    skyOn = false;
+    skyNotice = null;
+    refreshLiveSky();
+  }
+
   function finish(): void {
     ondone();
   }
@@ -110,6 +147,22 @@
             <p class="intro__line">{words.pictureLine}</p>
             <div class="intro__picture">{@render picture()}</div>
             <p class="intro__small">{words.pictureLater}</p>
+          {:else if step === "sky"}
+            <h1 class="intro__title">{words.skyTitle}</h1>
+            <p class="intro__line">{words.skyLine}</p>
+            <div class="intro__picture">
+              {#if skyOn}
+                <button class="button button--line corner" type="button" onclick={skyOff}>
+                  {words.skyOff}
+                </button>
+              {:else}
+                <button class="button button--line corner" type="button" disabled={locating} onclick={() => void useLocation()}>
+                  {locating ? settingsWords.skyLocating : settingsWords.skyUseLocation}
+                </button>
+              {/if}
+            </div>
+            <p class="intro__small" role="status">{skyOn ? words.skyOn : (skyNotice ?? "")}</p>
+            <p class="intro__small">{words.skyNote}</p>
           {:else}
             <h1 class="intro__title">{words.privacyTitle}</h1>
             {#each words.privacyLines as line, index (index)}

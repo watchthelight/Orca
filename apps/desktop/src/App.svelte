@@ -28,6 +28,7 @@
   import { Session } from "./lib/session.svelte";
   import * as shell from "./lib/shell";
   import { updateChecks } from "./lib/profile";
+  import { startLiveSky, stopLiveSky } from "./lib/livesky";
   import { Surroundings } from "./lib/surroundings.svelte";
   import Backdrop from "./pod/Backdrop.svelte";
   import Faces from "./pod/Faces.svelte";
@@ -389,6 +390,12 @@
     if (view !== null) podSettings = true;
     else screen = "settings";
   }
+
+  // The live sky follows the sun while the app runs (lib/livesky.ts).
+  onMount(() => {
+    startLiveSky();
+    return stopLiveSky;
+  });
 
   onMount(() => {
     // The window is shown once this screen has its first facts, so it does not open half

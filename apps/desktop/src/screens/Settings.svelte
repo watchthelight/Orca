@@ -11,6 +11,14 @@
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits, storeUpdateChecks, updateChecks } from "../lib/profile";
   import { copyText, selectText, type Copied } from "../lib/copy";
+  import {
+    skyLive,
+    storeSkyLive,
+    skyPlace,
+    storeSkyPlace,
+    clearSkyPlace,
+  } from "../lib/profile";
+  import { refreshLiveSky } from "../lib/livesky";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
@@ -19,7 +27,7 @@
   import Confirm from "../ui/Confirm.svelte";
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
-  import { reason as why, usageSet, usageState, type UsageState } from "../lib/shell";
+  import { reason as why, usageSet, usageState, skyLocate, type UsageState } from "../lib/shell";
   import { friendsForget, friendsSet, friendsState } from "../lib/shell";
   import type { FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
@@ -200,6 +208,41 @@
 
   /** Whether Orca looks for a new version by itself (lib/profile.ts). */
   let autoChecks = $state(updateChecks());
+
+  const startPlace = skyPlace();
+  let skyOn = $state(skyLive());
+  let latField = $state(startPlace === null ? "" : String(startPlace.lat));
+  let lonField = $state(startPlace === null ? "" : String(startPlace.lon));
+  let skyNotice = $state<string | null>(null);
+  let locating = $state(false);
+
+  function savePlace(): void {
+    const lat = Number.parseFloat(latField);
+    const lon = Number.parseFloat(lonField);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      clearSkyPlace();
+    } else {
+      storeSkyPlace(lat, lon);
+    }
+    refreshLiveSky();
+  }
+
+  async function useMyLocation(): Promise<void> {
+    locating = true;
+    skyNotice = null;
+    try {
+      const [lat, lon] = await skyLocate();
+      latField = lat.toFixed(4);
+      lonField = lon.toFixed(4);
+      storeSkyPlace(lat, lon);
+      refreshLiveSky();
+      skyNotice = words.skyFound;
+    } catch (error) {
+      skyNotice = words.skyLocateFailed(why(error));
+    } finally {
+      locating = false;
+    }
+  }
   let updateNotice = $state<string | null>(null);
   /** The last step the shell told while an install runs. */
   let progress = $state<UpdateProgress | null>(null);
@@ -491,6 +534,61 @@
       </div>
       {#if notice !== null}
         <p class="settings__notice" role="status">{notice}</p>
+      {/if}
+    </section>
+
+    <section class="settings__group" aria-labelledby="settings-sky">
+      <h2 id="settings-sky" class="settings__label">{words.skyTitle}</h2>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={skyOn}
+          onchange={(event) => {
+            skyOn = event.currentTarget.checked;
+            storeSkyLive(skyOn);
+            refreshLiveSky();
+          }}
+        />
+        <span class="choice__name">{words.skyLiveName}</span>
+      </label>
+      <p class="settings__notice">{words.skyLiveLine}</p>
+      {#if skyOn}
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={locating}
+          onclick={() => void useMyLocation()}
+        >
+          {locating ? words.skyLocating : words.skyUseLocation}
+        </button>
+        <div class="settings__place">
+          <input
+            class="field corner"
+            type="text"
+            inputmode="decimal"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={words.skyLat}
+            placeholder={words.skyLat}
+            bind:value={latField}
+            onchange={savePlace}
+          />
+          <input
+            class="field corner"
+            type="text"
+            inputmode="decimal"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={words.skyLon}
+            placeholder={words.skyLon}
+            bind:value={lonField}
+            onchange={savePlace}
+          />
+        </div>
+        <p class="settings__notice">{words.skyPlaceLine}</p>
+        {#if skyNotice !== null}
+          <p class="settings__notice" role="status">{skyNotice}</p>
+        {/if}
       {/if}
     </section>
 
@@ -1016,6 +1114,17 @@
     align-items: center;
     gap: var(--s3);
     margin-top: var(--s3);
+  }
+
+  .settings__place {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+
+  .settings__place .field {
+    flex: 1;
+    min-width: 0;
   }
 
   .settings__details summary {

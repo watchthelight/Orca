@@ -117,7 +117,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: var(--sun-pale);
+    background: var(--sky-backing);
     opacity: 0;
     transition: opacity var(--t-in) var(--ease);
   }

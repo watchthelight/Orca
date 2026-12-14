@@ -24,6 +24,15 @@ export const intro = {
   pictureFrom: (service: string): string => `Use my ${service} picture`,
   pictureSignIn: (service: string): string => `Sign in to ${service}`,
   pictureLater: "You can change this in Settings.",
+  // The sky that follows the sun. The second line is the consent: what is read, when, where it
+  // is kept and that it goes nowhere. Nothing is asked of Windows before the button is pressed.
+  skyTitle: "Follow the sun",
+  skyLine:
+    "The light behind Orca's window can follow the real sun, from daylight through sunset to night. For that, Orca needs to know where you are.",
+  skyOn: "On. The sky follows the sun where you are.",
+  skyOff: "Turn off",
+  skyNote:
+    "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.",
   privacyTitle: "Your privacy",
   // The same three things as the short version of the privacy policy, in its order.
   privacyLines: [
