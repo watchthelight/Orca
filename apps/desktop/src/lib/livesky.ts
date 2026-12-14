@@ -14,7 +14,7 @@
 
 import { angleOf, dayOf, minutesNow, type Day } from "./dial";
 import { skyHeld, skyLive, skyPlace, storeSkyHeld } from "./profile";
-import { applySky } from "./sky";
+import { applySky, msOf } from "./sky";
 
 const VARS = [
   "--sun-light",
@@ -83,8 +83,7 @@ export function skyNow(): SkyState {
 function fadeMs(): number {
   if (hand !== null || "skyCut" in document.documentElement.dataset) return 0;
   if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
-  const ms = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--t-sky"));
-  return Number.isFinite(ms) ? ms : 0;
+  return msOf(getComputedStyle(document.documentElement).getPropertyValue("--t-sky"));
 }
 
 /**

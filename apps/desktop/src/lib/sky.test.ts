@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { skyAt, skyVars, SUNRISE_ELEVATION } from "./sky";
+import { msOf, skyAt, skyVars, SUNRISE_ELEVATION } from "./sky";
 
 /** A rough lightness of a #rrggbb colour, 0 to 255. */
 function lightness(hex: string): number {
@@ -83,5 +83,18 @@ describe("sky", () => {
     const vars = skyVars(skyAt(0));
     expect(vars["--sun-light"]).toMatch(/^#[0-9a-f]{6}$/);
     expect(vars["--sky-backing"]).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("a time out of a stylesheet", () => {
+  it("is the same in either unit", () => {
+    expect(msOf("2000ms")).toBe(2000);
+    expect(msOf("2s")).toBe(2000);
+    expect(msOf(" .15s ")).toBe(150);
+  });
+
+  it("is nothing where there is no time", () => {
+    expect(msOf("")).toBe(0);
+    expect(msOf("var(--t-sky)")).toBe(0);
   });
 });

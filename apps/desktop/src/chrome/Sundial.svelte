@@ -570,7 +570,7 @@
      corner. Its corner is kept at a design radius while it grows: 8 pixels as the button, 12
      as the panel. It is not there at all at rest, where the button has no ground. The colours
      under it are the foreground's, which turn when the sky goes dark; they cross here over a
-     moment instead of in one frame. */
+     moment instead of in one frame, and the ink on them changes halfway (styles/base.css). */
   .sundial__plate {
     --r: calc((8px + 4px * var(--p)) / var(--grown));
     position: absolute;
@@ -666,8 +666,7 @@
     transition:
       opacity var(--t-exit) var(--ease-exit),
       visibility 0s linear var(--t-exit),
-      background-color var(--t-press) var(--ease),
-      color var(--t-press) var(--ease);
+      background-color var(--t-press) var(--ease);
   }
 
   .sundial__back[data-shown="true"] {
@@ -676,8 +675,7 @@
     transition:
       opacity var(--t-enter) var(--ease-enter),
       visibility 0s,
-      background-color var(--t-press) var(--ease),
-      color var(--t-press) var(--ease);
+      background-color var(--t-press) var(--ease);
   }
 
   /* The sun. One element for the button's sun and the ring's: script puts it where it is
@@ -727,9 +725,9 @@
     border: 0;
     background: none;
     color: var(--fg-soft);
-    transition:
-      background-color var(--t-press) var(--ease),
-      color var(--t-press) var(--ease);
+    /* The ground eases under a pointer. The ink does not: it changes with the page's, in one
+       step, and an ease of its own would run on after that. */
+    transition: background-color var(--t-press) var(--ease);
   }
 
   .sundial__cover:hover {

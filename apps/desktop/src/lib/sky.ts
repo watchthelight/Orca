@@ -50,6 +50,16 @@ const stops = (a: string, b: string, c: string, d: string, e: string, f: string)
  * The dial rests the sun there while Sunrise shows (lib/dial.ts). */
 export const SUNRISE_ELEVATION = 7;
 
+/**
+ * A time as a stylesheet gives it back, in milliseconds: "2000ms" and "2s" are the same time,
+ * and a built stylesheet writes the shorter. Nothing that is a time gives 0.
+ */
+export function msOf(text: string): number {
+  const found = /^\s*(\d*\.?\d+)(ms|s)\s*$/.exec(text);
+  if (found === null) return 0;
+  return Number(found[1]) * (found[2] === "s" ? 1000 : 1);
+}
+
 /** The stars begin to come out once the sun is this far under the horizon, where the sky is all
  * but black, and are all out at the second. */
 const STARS_FROM = -15.5;
