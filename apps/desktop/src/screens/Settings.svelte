@@ -151,7 +151,8 @@
     friendsBusy = false;
   }
 
-  async function switchUsage(on: boolean): Promise<void> {    usageError = null;
+  async function switchUsage(on: boolean): Promise<void> {
+    usageError = null;
     try {
       await usageSet(on);
       feel("privacy", felt.saved);
@@ -664,6 +665,10 @@
         />
         <span class="choice__name">{help.usage}</span>
       </label>
+      {#if usageError !== null}
+        <!-- A save that failed says so: the box alone going back would look like a dead control. -->
+        <p class="settings__notice" role="status">{usageError}</p>
+      {/if}
       <p class="settings__notice">{help.usageLine}</p>
       {#if usage !== null}
         <details class="settings__details">

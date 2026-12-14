@@ -601,5 +601,26 @@ async (page) => {
     out[`aheadOfTheHost_answer_${answer}`] = seen;
   }
 
+  // This side's own shuffle needs no telling. Another listener's, right after it, does: one
+  // answered shuffle of this side covers one new order, and a refused one covers none.
+  for (const [name, refuse] of [["shuffleThenTheOthers", ""], ["refusedShuffleThenTheOthers", "&refuse=shuffle"]]) {
+    await open(`lab=playing&queue=8&lag=200${refuse}`);
+    const before = (await ids()).join();
+    await listen();
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    await page.waitForTimeout(700);
+    const mine = (await ids()).join();
+    const first = await heard();
+    await listen();
+    await page.evaluate(() => window.__lab.other({ do: "shuffle" }, 1));
+    await page.waitForTimeout(500);
+    out[name] = {
+      mineChangedTheOrder: mine !== before,
+      saidAfterMine: first.everySaid,
+      theirsChangedTheOrder: (await ids()).join() !== mine,
+      saidAfterTheirs: (await heard()).everySaid,
+    };
+  }
+
   return out;
 }
