@@ -998,8 +998,17 @@
   }
 
   .row__grip {
+    position: relative;
     cursor: grab;
     touch-action: none;
+  }
+
+  /* The grip is drawn 24 by 32 and takes a press on 40 by 56: the whole height of its row and
+     the gaps on both sides of it, which belong to nothing else. */
+  .row__grip::after {
+    content: "";
+    position: absolute;
+    inset: -12px calc(-1 * var(--s2));
   }
 
   .row__grip:hover {
