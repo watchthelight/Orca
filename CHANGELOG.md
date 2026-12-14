@@ -6,18 +6,24 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
-## 1.6.0 - 2026-12-14
+## 1.6.2 - 2026-12-14
 
 Control a Pod from your phone.
 
 ### Added
 
 - Web Control: a host can turn on a page that controls the Pod from a phone, opened by a QR code.
-  Play, pause, skip, seek, shuffle, repeat, clear the queue, search the player's catalog and add
-  tracks, tap an upcoming track to play it now, and remove a track from the queue.
+  Play, pause, skip, seek, shuffle, repeat, clear the queue, tap an upcoming track to play it now,
+  and remove a track.
+- Search the player's catalog from the phone, with results that come in as you type and show their
+  covers.
+- Browse your own library from the phone: your liked songs, playlists and saved albums, each with
+  its cover, and add any track.
 - Two ways to reach it. "Same Wi-Fi" runs a small server on your home network and nothing leaves
   it. "Any network" reaches the phone through Orca's relay, so a phone on cellular or another
   network can control the Pod; the controls and searches pass through the relay, never any audio.
+- The phone page follows Orca's look: the album cover, the real controls, and the same motion, so
+  a tap answers at once and a problem is clear.
 - The page needs the token in the QR code, serves one phone, and stops when you turn Web Control
   off or close the Pod.
 
