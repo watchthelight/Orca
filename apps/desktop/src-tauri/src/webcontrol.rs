@@ -22,7 +22,7 @@ use tokio::time::{Duration, sleep, timeout};
 
 use crate::pod::Pods;
 use orca_engine::Command;
-use orca_protocol::{Place, Track};
+use orca_protocol::{ItemId, Place, RepeatMode, Track};
 
 /// The longest search text accepted from the phone.
 const MAX_QUERY: usize = 200;
@@ -297,6 +297,18 @@ async fn command_value(app: &AppHandle, value: &Value) -> Value {
             Some(ms) if ms <= u64::from(u32::MAX) => Command::Seek { position_ms: ms as u32 },
             _ => return serde_json::json!({"ok": false, "why": "position"}),
         },
+        "jump" => match item_id(value) {
+            Some(item) => Command::Jump { item },
+            None => return serde_json::json!({"ok": false, "why": "item"}),
+        },
+        "remove" => match item_id(value) {
+            Some(item) => Command::Remove { item },
+            None => return serde_json::json!({"ok": false, "why": "item"}),
+        },
+        "repeat" => match value.get("mode").cloned().and_then(repeat_mode) {
+            Some(mode) => Command::Repeat { mode },
+            None => return serde_json::json!({"ok": false, "why": "mode"}),
+        },
         _ => return serde_json::json!({"ok": false, "why": "unknown"}),
     };
     match app.state::<Pods>().command(command).await {
@@ -343,6 +355,16 @@ async fn search_value(app: &AppHandle, query: &str) -> Value {
         })
         .collect();
     serde_json::json!({ "hits": out })
+}
+
+/// Reads an item id (a UUID string) from the `item` field of a request.
+fn item_id(value: &Value) -> Option<ItemId> {
+    serde_json::from_value::<ItemId>(value.get("item")?.clone()).ok()
+}
+
+/// Reads a repeat mode (off, track, or queue) from a request's `mode` value.
+fn repeat_mode(mode: Value) -> Option<RepeatMode> {
+    serde_json::from_value::<RepeatMode>(mode).ok()
 }
 
 /// The Pod state as a JSON value, shared by both transports.

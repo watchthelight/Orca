@@ -100,14 +100,15 @@ button:active{transform:scale(.97);background:#232832}button.wide{flex:2}button.
 .result .meta{flex:1;min-width:0}.result .t{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.result .a{color:#9aa0a6;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .result button{flex:0 0 auto;padding:10px 16px;border-radius:12px;background:#2b5fd0;font-size:15px}.result button:disabled{background:#2a2f38;color:#9aa0a6}
 .queue{display:flex;flex-direction:column;gap:2px;margin-top:4px}.queue h2{font-size:13px;color:#9aa0a6;font-weight:600;margin:8px 0 4px}
-.item{display:flex;gap:10px;padding:9px 2px;border-top:1px solid #191d24}.item .t{font-weight:550}.item .a{color:#9aa0a6;font-size:14px}
+.item{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid #191d24;cursor:pointer}.item .meta{flex:1;min-width:0}.item .t{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item .a{color:#9aa0a6;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .rm{flex:0 0 auto;border:0;border-radius:10px;background:#2a2f38;color:#e0785a;font-size:20px;line-height:1;padding:6px 13px;cursor:pointer}.item:active{background:#14171d}
 .lost{color:#e0785a;text-align:center;padding:20px}.foot{color:#585e66;font-size:12px;text-align:center;margin-top:auto}
 </style></head><body>
 <h1>ORCA &middot; control</h1>
 <div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div>
 <div class="bar"><i id="fill"></i></div>
 <div class="row"><button id="prev">&#9198;</button><button id="play" class="play wide">&#9208;</button><button id="next">&#9197;</button></div>
-<div class="row"><button class="mini" id="shuffle">Shuffle</button><button class="mini" id="clear">Clear queue</button></div>
+<div class="row"><button class="mini" id="repeat">Repeat: off</button><button class="mini" id="shuffle">Shuffle</button><button class="mini" id="clear">Clear queue</button></div>
 <input id="search" class="search" type="search" inputmode="search" autocomplete="off" placeholder="Search for a track to add" />
 <div class="results" id="results"></div><div class="queue" id="queue"></div>
 <div class="foot">Controlling Orca over the internet.</div>
@@ -123,10 +124,14 @@ document.getElementById("next").onclick=function(){cmd({do:"next"})};
 document.getElementById("shuffle").onclick=function(){cmd({do:"shuffle"})};
 document.getElementById("clear").onclick=function(){if(confirm("Clear the upcoming queue?"))cmd({do:"clear"})};
 var playing=false;document.getElementById("play").onclick=function(){cmd({do:playing?"pause":"play"})};
-function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");return '<div class="item"><div><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+"</div></div></div>"}
+var repeatMode="off",repeatOrder=["off","track","queue"];
+document.getElementById("repeat").onclick=function(){var i=repeatOrder.indexOf(repeatMode);cmd({do:"repeat",mode:repeatOrder[(i+1)%3]})};
+document.getElementById("queue").addEventListener("click",function(e){var rm=e.target.closest("[data-remove]");if(rm){e.stopPropagation();cmd({do:"remove",item:rm.getAttribute("data-remove")});return}var jp=e.target.closest("[data-jump]");if(jp)cmd({do:"jump",item:jp.getAttribute("data-jump")})});
+function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");var id=it.id||"";return '<div class="item" data-jump="'+esc(id)+'"><div class="meta"><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+'</div></div><button class="rm" data-remove="'+esc(id)+'" aria-label="Remove">&times;</button></div>'}
 function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
 var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");
 var st=get(v,"playback.timeline.state");playing=st==="Playing";document.getElementById("play").innerHTML=playing?"&#9208;":"&#9205;";
+repeatMode=get(v,"queue.repeat")||"off";document.getElementById("repeat").textContent="Repeat: "+repeatMode;
 var dur=get(cur,"track.duration_ms")||0;var pos=v.position_ms||0;document.getElementById("fill").style.width=dur>0?Math.min(100,(pos/dur)*100)+"%":"0";
 var up=get(v,"queue.upcoming")||[];document.getElementById("queue").innerHTML=(up.length?'<h2>Up next</h2>'+up.slice(0,50).map(trackLine).join(""):"")}
 var searchTimer=0,searchSeq=0;
