@@ -15,6 +15,14 @@
 //   { "lose": ["add"] }       the Pod carries those commands out, but the answer never arrives
 //   { "other": "add" }        another listener adds a track at the top ("remove", "move" too)
 //   { "pod": false }          no Pod is running
+//   { "cut": ["search"] }     requests of those kinds get no answer at all ("state", "command" too)
+//   { "queue": 500 }          the Pod has that many tracks to come
+//   { "total": 500 }          the Pod says its queue is that long, and sends the part it has
+//   { "hostile": true }       the next track has a title with quotation marks and markup in it
+//
+// Both pages are sent under the policies Orca and the relay send them under, each with a fresh
+// nonce on its script, so a browser holds the page to them here as it does on a phone.
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,6 +32,8 @@ const page =
   process.argv[3] ??
   fileURLToPath(new URL("../../apps/desktop/src-tauri/src/webcontrol.html", import.meta.url));
 const TOKEN = "test";
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const catalog = [
   ["A distant horizon", "Northern Lights", 258],
@@ -39,9 +49,14 @@ const catalog = [
   title,
   artists: [artist],
   duration_ms: seconds * 1000,
-  artwork: null,
+  // A cover that needs no network: one pixel, written out in the address itself.
+  artwork: at % 2 === 0 ? PIXEL : null,
   refs: [{ provider: "simulated", id: `sim-${at}` }],
 }));
+
+/** A title as somebody could give a track: a quotation mark that would end an attribute, a
+ *  handler, and markup. On the page it has to be these characters and nothing else. */
+const HOSTILE = `He said "hi" <img src=x onerror="window.hacked=1"> " onfocus="window.hacked=2`;
 
 let items = 0;
 const item = (track) => ({ id: `item-${++items}`, track });
@@ -54,7 +69,7 @@ const pod = {
   current: item(catalog[0]),
   upcoming: [item(catalog[1]), item(catalog[2]), item(catalog[3]), item(catalog[4])],
 };
-const knobs = { lag: 0, refuse: [], lose: [], down: false };
+const knobs = { lag: 0, refuse: [], lose: [], cut: [], down: false, total: null };
 
 /** The page of the relay, as the Worker holds it: the text of one template literal. */
 function relayPage() {
@@ -67,11 +82,29 @@ function relayPage() {
   return new Function(`return \`${source.slice(from, to)}\`;`)();
 }
 
+/** A page with a fresh nonce on its script, and the policy it is sent under: Orca's own for the
+ *  home network (apps/desktop/src-tauri/src/webcontrol.rs, page_policy), the relay's for the
+ *  other (services/reports/src/control.js, pagePolicy). */
+function sent(html, relay) {
+  const nonce = randomBytes(16).toString("base64url");
+  const policy =
+    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; ` +
+    (relay ? "img-src https: data:; " : "") +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  return { body: String(html).replace("__orca_nonce__", nonce), policy };
+}
+
 function view() {
   if (!pod.on) return null;
   return {
     position_ms: pod.position_ms,
-    queue: { rev: pod.rev, repeat: pod.repeat, current: pod.current, upcoming: pod.upcoming },
+    queue: {
+      rev: pod.rev,
+      repeat: pod.repeat,
+      current: pod.current,
+      upcoming: pod.upcoming,
+      upcoming_total: knobs.total ?? pod.upcoming.length,
+    },
     playback: { timeline: { state: pod.state } },
   };
 }
@@ -128,6 +161,19 @@ function mock(body) {
   if (Array.isArray(body.refuse)) knobs.refuse = body.refuse;
   if (Array.isArray(body.lose)) knobs.lose = body.lose;
   if (typeof body.down === "boolean") knobs.down = body.down;
+  if (Array.isArray(body.cut)) knobs.cut = body.cut;
+  if (body.total === null || typeof body.total === "number") knobs.total = body.total;
+  if (typeof body.queue === "number") {
+    pod.upcoming = Array.from({ length: body.queue }, (_, at) => {
+      const track = catalog[at % catalog.length];
+      return item({ ...track, title: `${track.title} ${at + 1}` });
+    });
+    pod.rev += 1;
+  }
+  if (body.hostile === true) {
+    pod.upcoming.unshift(item({ ...catalog[1], title: HOSTILE }));
+    pod.rev += 1;
+  }
   if (typeof body.pod === "boolean") pod.on = body.pod;
   if (body.other === "add") pod.upcoming.unshift(item(catalog[(items + 3) % catalog.length]));
   if (body.other === "remove") pod.upcoming.shift();
@@ -141,6 +187,7 @@ const hit = (track) => ({ title: track.title, artists: track.artists, track });
 function search(asked) {
   const q = asked.trim().toLowerCase();
   if (q === "fail") return { hits: [], error: true };
+  if (q === "hostile") return { hits: [hit({ ...catalog[1], title: HOSTILE })] };
   return { hits: catalog.filter((track) => `${track.title} ${track.artists}`.toLowerCase().includes(q)).map(hit) };
 }
 
@@ -154,9 +201,22 @@ function library() {
   };
 }
 
-function answer(response, status, type, body) {
-  response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+function answer(response, status, type, body, policy = "default-src 'none'; frame-ancestors 'none'") {
+  response.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "content-security-policy": policy,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  });
   response.end(body);
+}
+
+/** The tracks of a shelf, three at a time, as the players' libraries send a long list. */
+function shelf(from) {
+  const at = Number(from ?? 0) || 0;
+  const hits = catalog.slice(at, at + 3).map(hit);
+  return { hits, next: at + 3 < catalog.length ? String(at + 3) : null };
 }
 
 createServer((request, response) => {
@@ -171,14 +231,20 @@ createServer((request, response) => {
       body = {};
     }
     if (url.pathname === "/mock") return answer(response, 200, "application/json", JSON.stringify(mock(body)));
-    if (url.pathname === "/") return answer(response, 200, "text/html; charset=utf-8", readFileSync(page));
-    if (url.pathname.startsWith("/c/")) return answer(response, 200, "text/html; charset=utf-8", relayPage());
+    if (url.pathname === "/" || url.pathname.startsWith("/c/")) {
+      const relay = url.pathname !== "/";
+      const page_ = sent(relay ? relayPage() : readFileSync(page, "utf8"), relay);
+      return answer(response, 200, "text/html; charset=utf-8", page_.body, page_.policy);
+    }
     // The computer is out of reach: the request is left without an answer.
     if (knobs.down) return request.socket.destroy();
     const json = (value, status = 200) =>
       setTimeout(() => answer(response, status, "application/json", JSON.stringify(value)), knobs.lag);
     if (request.headers["x-orca-token"] !== TOKEN) return json({ ok: false, why: "token" }, 401);
     // The relay: one address, the kind of call in the body, the host's answer under "result".
+    const kind = /\/call$/.test(url.pathname) ? String(body.kind) : url.pathname.slice(1);
+    // No answer at all for this kind of request: the connection is closed without one.
+    if (knobs.cut.includes(kind)) return request.socket.destroy();
     if (/^\/v1\/control\/[^/]+\/call$/.test(url.pathname)) {
       const payload = body.payload ?? {};
       const lost = () => json({ error: "the computer did not answer" }, 504);
@@ -189,7 +255,7 @@ createServer((request, response) => {
       }
       if (body.kind === "search") return json({ result: search(String(payload.q ?? "")) });
       if (body.kind === "library") return json({ result: library() });
-      if (body.kind === "shelf") return json({ result: { hits: catalog.slice(0, 3).map(hit) } });
+      if (body.kind === "shelf") return json({ result: shelf(payload.from) });
       return json({ error: "bad call" }, 400);
     }
     if (url.pathname === "/state") return json(view());
@@ -207,7 +273,7 @@ createServer((request, response) => {
     }
     if (url.pathname === "/search") return json(search(url.searchParams.get("q") ?? ""));
     if (url.pathname === "/library") return json(library());
-    if (url.pathname === "/shelf") return json({ hits: catalog.slice(0, 3).map(hit) });
+    if (url.pathname === "/shelf") return json(shelf(url.searchParams.get("from")));
     return json({ ok: false, why: "unknown" }, 404);
   });
 }).listen(port, "127.0.0.1", () => console.log(`the made-up Pod answers on http://127.0.0.1:${port}/#t=${TOKEN}`));
