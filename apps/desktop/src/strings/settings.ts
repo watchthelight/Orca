@@ -58,13 +58,9 @@ export const settings = {
     "This copy of Orca came without its license file. The licenses are on the release page, beside the program.",
   licensesFailed: (reason: string): string => `The license file could not be read (${reason}).`,
   accounts: "Sign-in",
-  // What Spotify needs stands in its own row below. This line is about the one sign-in there is.
+  // Only services with a sign-in stand here. Spotify has none and stands under Music player.
   accountsLine:
-    "Sign in to TIDAL so Orca can reach your TIDAL library. The sign-in opens in your browser, " +
-    "and Orca does not see your password.",
-  throughApp: "Through the Spotify app, no sign-in needed",
-  openTheApp: "Open Spotify from Orca to use your library",
-  openApp: (service: string) => `Open ${service}`,
+    "Sign in to use your TIDAL library. Sign-in opens in your browser, and Orca never sees your password.",
   signIn: "Sign in",
   signOut: "Sign out",
   cancelSignIn: "Cancel",

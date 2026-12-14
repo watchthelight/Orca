@@ -161,6 +161,15 @@
     usage = await usageState().catch(() => null);
   }
 
+  /**
+   * Puts a box at what is saved, once the save has come back. The box follows its value only
+   * when the value changes, and after a save that failed the value is what it was while the
+   * box is as it was pressed: it showed a setting as on that was off, or the other way round.
+   */
+  function settle(box: HTMLInputElement, saved: boolean | undefined): void {
+    box.checked = saved ?? false;
+  }
+
   /** Copies the address and says what happened. A copy Windows refused leaves it selected. */
   async function copyEmail(): Promise<void> {
     copied = (await copyText(SUPPORT_EMAIL)) ? "copied" : "failed";
@@ -315,8 +324,17 @@
     await readAccounts();
   }
 
+  /** The services that have a sign-in. Spotify has none: Orca reaches it through its app, so
+   *  it stands under Music player, with the button that opens it, and not here. */
+  const signIns = $derived(accounts?.filter((account) => !account.throughPlayer) ?? null);
+
+  /** A player Orca reaches through its app, whose library is out of reach until Orca opens
+   *  the app itself. */
+  function wantsOpening(player: Player): boolean {
+    return accounts?.some((a) => a.player === player && a.throughPlayer && !a.signedIn) ?? false;
+  }
+
   function accountState(account: Account): string {
-    if (account.throughPlayer) return account.signedIn ? words.throughApp : words.openTheApp;
     if (!account.available) return words.noSignIn;
     if (account.waiting) return words.waitingForBrowser;
     return account.signedIn ? words.signedIn : words.notSignedIn;
@@ -462,7 +480,7 @@
               <span class="choice__name">{playerWords.names[player]}</span>
               <span class="choice__state">{stateOf(player)}</span>
             </button>
-            {#if presenceOf(statuses, player) === "not_running"}
+            {#if presenceOf(statuses, player) === "not_running" || wantsOpening(player)}
               <button class="button button--line corner" type="button" onclick={() => onopen(player)}>
                 {playerWords.open(playerWords.names[player])}
               </button>
@@ -475,24 +493,19 @@
       {/if}
     </section>
 
+    {#if signIns === null || signIns.length > 0}
     <section class="settings__group" aria-labelledby="settings-accounts">
       {@render heading("settings-accounts", words.accounts, "accounts")}
       <p class="settings__line">{words.accountsLine}</p>
-      {#if accounts !== null}
+      {#if signIns !== null}
         <div class="settings__rows">
-          {#each accounts as account (account.player)}
+          {#each signIns as account (account.player)}
             {@const service = playerWords.names[account.player]}
             <div class="settings__row settings__account">
               <ProviderMark player={account.player} size={22} />
               <span class="settings__service">{service}</span>
               <span class="settings__state">{accountState(account)}</span>
-              {#if account.throughPlayer}
-                {#if !account.signedIn}
-                  <button class="button button--line corner" type="button" onclick={() => onopen(account.player)}>
-                    {words.openApp(service)}
-                  </button>
-                {/if}
-              {:else if !account.available}
+              {#if !account.available}
                 <button
                   class="button button--line corner"
                   type="button"
@@ -532,17 +545,18 @@
       {/if}
       {#if accountNotice !== null}
         <p class="settings__notice" role="status">{accountNotice}</p>
-      {:else if accounts?.some((account) => !account.available && !account.throughPlayer)}
+      {:else if signIns?.some((account) => !account.available)}
         <p class="settings__notice">
           {words.noSignInWhy(
-            accounts
-              .filter((account) => !account.available && !account.throughPlayer)
+            signIns
+              .filter((account) => !account.available)
               .map((account) => playerWords.names[account.player])
               .join(" and "),
           )}
         </p>
       {/if}
     </section>
+    {/if}
 
     <section class="settings__group" aria-labelledby="settings-matches">
       {@render heading("settings-matches", words.matches, "matches")}
@@ -570,7 +584,10 @@
           type="checkbox"
           checked={friendsNow?.on ?? false}
           disabled={friendsNow === null || friendsBusy}
-          onchange={(event) => void switchFriends({ on: event.currentTarget.checked })}
+          onchange={(event) => {
+            const box = event.currentTarget;
+            void switchFriends({ on: box.checked }).then(() => settle(box, friendsNow?.on));
+          }}
         />
         <span class="choice__name">{friendWords.turnOn}</span>
       </label>
@@ -579,7 +596,10 @@
           type="checkbox"
           checked={friendsNow?.show_online ?? false}
           disabled={friendsNow === null || !friendsNow.on || friendsBusy}
-          onchange={(event) => void switchFriends({ showOnline: event.currentTarget.checked })}
+          onchange={(event) => {
+            const box = event.currentTarget;
+            void switchFriends({ showOnline: box.checked }).then(() => settle(box, friendsNow?.show_online));
+          }}
         />
         <span class="choice__name">{friendWords.showOnline}</span>
       </label>
@@ -588,7 +608,10 @@
           type="checkbox"
           checked={friendsNow?.list_pod ?? false}
           disabled={friendsNow === null || !friendsNow.on || friendsBusy}
-          onchange={(event) => void switchFriends({ listPod: event.currentTarget.checked })}
+          onchange={(event) => {
+            const box = event.currentTarget;
+            void switchFriends({ listPod: box.checked }).then(() => settle(box, friendsNow?.list_pod));
+          }}
         />
         <span class="choice__name">{friendWords.listPod}</span>
       </label>
@@ -634,7 +657,10 @@
           type="checkbox"
           checked={usage?.enabled ?? false}
           disabled={usage === null}
-          onchange={(event) => void switchUsage(event.currentTarget.checked)}
+          onchange={(event) => {
+            const box = event.currentTarget;
+            void switchUsage(box.checked).then(() => settle(box, usage?.enabled));
+          }}
         />
         <span class="choice__name">{help.usage}</span>
       </label>
