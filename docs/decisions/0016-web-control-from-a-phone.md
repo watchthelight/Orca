@@ -59,3 +59,23 @@ so it is left for a later decision if people ask for control from outside the ho
   commands the desktop does, nothing new reaches a provider.
 - The network evidence (docs/evidence/network) gains a new local listener; its record is updated when
   this ships.
+
+## The page's policy, since 1.8.2
+
+A review of 1.8.0 found that a track title with a quotation mark in it cut a button's name
+short. The cause was wider than the name: the page put titles into markup it wrote as text, and
+its policy let any inline script and handler run, so a crafted title could have carried one.
+
+- The page builds its rows with DOM calls. A title is text and an attribute value, never markup.
+- The page has one script, and it runs by a nonce that is made new for every response
+  (`script-src 'nonce-...'`, `page_policy` in `apps/desktop/src-tauri/src/webcontrol.rs`).
+  A script or a handler that reached the page any other way does not run. There are no handler
+  attributes in the page; a test holds that.
+- Data answers carry `default-src 'none'; frame-ancestors 'none'`.
+- On Same Wi-Fi the page asks for no covers. The policy has no `img-src`, and the privacy
+  policy says of this mode that nothing goes over the internet. Covers there would be a change
+  to that sentence, which is the owner's to make.
+
+Checked in a headless browser under the policy as sent (`scripts/probes/webcontrol-page.js`): a
+handler written into markup did not run, a hostile title was shown as text, and nothing of the
+page's own was refused. Passed simulation.

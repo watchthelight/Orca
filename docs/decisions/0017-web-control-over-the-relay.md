@@ -57,3 +57,20 @@ Cloudflare Worker at api.orca.watchthelight.org), alongside the home-network mod
   evidence (docs/evidence/network) gains the relay path; its record is updated when this ships.
 - The home-network mode stays the private default; "any network" is a choice the host makes when the
   phone is not on the same network.
+
+## Changes in 1.8.2
+
+- The relay's page has the same policy as the home-network page (decision 0016), with
+  `img-src https: data:` for covers. The nonce is made new for every response by the Worker.
+- A call the host did not take within 10 seconds is answered 504 and is now taken out of the
+  room. Before, it stayed queued, and a host that asked later still carried out a command the
+  phone had been told got no answer.
+- A call the host had already taken when the 10 seconds ran out is still carried out. The page
+  does not claim otherwise: after a lost answer it says "No response. Check the queue before
+  retrying." and never turns that into "Added" by itself.
+- The host answers up to four of the phone's requests at once, so a slow search does not hold a
+  pause behind it, and cuts the queue it sends to what fits in 60 KiB. The page then says how
+  many tracks it shows of how many.
+- The room takes a host reply of up to 512 KiB (a library page), where it took 64 KiB.
+
+These reach phones only when the Worker is deployed, which is the owner's word each time.

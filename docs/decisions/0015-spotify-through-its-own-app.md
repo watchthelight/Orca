@@ -41,7 +41,9 @@ from `i.scdn.co`, a place in a list only an offset. The app rounds track lengths
 in its library answers; a track put into a Pod is looked up again by id, which gives the exact
 length.
 
-Spotify's sign-in is gone from Orca: Settings shows Spotify as "Through the Spotify app", and a
+Spotify's sign-in is gone from Orca: Settings showed Spotify as "Through the Spotify app" until
+1.8.1 and, since 1.8.2, lists a service under Sign-in only if it has a sign-in, so Spotify has
+no row there (its state and its Open button are under Music player). A
 Spotify sign-in kept by an earlier version is deleted from the Windows Credential Manager when
 Orca starts. Search and the Pod's track lookup already went through the app (decision 0009).
 
