@@ -6,6 +6,8 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.5.2 - 2026-12-14
+
 ### Fixed
 
 - The back arrow on the Friends screen is no longer cut off at its left edge.
