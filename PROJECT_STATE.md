@@ -12,6 +12,15 @@ that time. What holds today:
   the next build fully"): the sun dial, a blue day, stars, the cover as a choice, Orca's own
   window buttons, and the fix of the sky fade that did not fade in 1.8.3
   (docs/design/sun-dial.md, docs/design/live-sky.md).
+  Known in 1.9.0, Failed: with "Light the window with the cover" turned off (it is on unless
+  turned off), the Pod screen at the horizon hours stands on the magenta side of the sky, and
+  its track title, people row and telemetry line cannot be read in the dark ink there. Worked
+  out from the colours in lib/sky.ts with the WCAG formula, not read from a capture: the dark
+  ink on the six stops of the horizon sky is 8.4, 6.0, 4.2, 3.0, 2.1 and 1.3 to 1, and the pale
+  ink 1.1 to 7.0, so no one ink reads on the whole of it. On a real day it lasts while the sun
+  is within a few degrees of the horizon; the dial can hold that hour. A fix is a change to
+  the horizon's far colours or to where the dark end may lie. Partially supported for the
+  start screen at those hours (docs/design/sun-dial.md, "Known").
 - The latest published release is `v1.8.3`, published on 2026-12-14 on the owner's word. It is
   the tag at `f687e7b`, built by run 49368896460, after a trial run (49366118941). It holds the
   live sky with a page for it in the intro (shown alone, once, to whoever saw an earlier
