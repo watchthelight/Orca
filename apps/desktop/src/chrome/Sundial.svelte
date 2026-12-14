@@ -678,8 +678,6 @@
   }
 
   .sundial__read {
-    /* The clock's text changes while the sun turns. What that lays out again ends here. */
-    contain: layout style;
     position: absolute;
     left: 50%;
     /* Clock, kind of light, the sun's way back and the sky's switch: the two buttons keep their
