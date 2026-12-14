@@ -59,7 +59,8 @@ numbers in that note are that machine's and say little about a computer with a c
 
 ## The frame rate
 
-The browser draws 60 frames a second on the 165 Hz display: the time between two frames it
+Left to itself the browser draws 60 frames a second on the 165 Hz display: the time between
+two frames it
 offers the page is 16.7 ms (`refreshMs` of `dial-profile.mjs`, the median of 120), and its
 compositor's own interval is 16667 microseconds (`Scheduler::BeginFrame` in the traces). 60 Hz
 is the rate of the main display. Windows' own compositor reports 165 Hz
@@ -67,15 +68,21 @@ is the rate of the main display. Windows' own compositor reports 165 Hz
 display and not from the display its window is on, and a 165 Hz display that is not the main
 one gets 60 pictures a second, each shown for two or three of its refreshes in turn.
 
-An experiment, not committed: a build whose shell adds
-`--enable-features=UseCompositorClockVSyncInterval` to the browser's arguments. With it the
-interval is 6.06 ms, 165 Hz, and the drag of the table below puts out 744 frames of 748
-possible, with a median of 1.2 ms of the page's main thread in each (`dial-profile.mjs idle
-drag`, `dial-frames.mjs`). The switch is one of the browser's own features and not a
-documented one. It changes `BROWSER_ARGUMENTS`, so it wants the owner's word, and the
-network records of docs/evidence/network taken again. Not tested: the same switch with a
-165 Hz display as the main one, on a computer with one display, on battery, and over a longer
-time.
+Since commit 2b98e8c the shell adds `--enable-features=UseCompositorClockVSyncInterval` to
+the browser's arguments (`BROWSER_ARGUMENTS`), on the owner's word of 2026-12-14. With it the
+browser takes its interval from Windows' compositor: 6.06 ms, 165 Hz, on the same display
+(`refreshMs` 6.1 and `Scheduler::BeginFrame` in the traces of two runs of a debug build of
+that commit, with the argument read on the browser process's command line). "At 165 frames a
+second", below, has those runs. A first try with a throwaway build gave the same interval
+and 744 frames of 748 in the drag.
+
+The switch is one of the browser's own features. Its name was found in the runtime's own
+files, and Microsoft's list of WebView2 browser flags does not have it (the source of that
+page, read on 2026-12-14). If a later runtime drops it, the rate falls back to the main
+display's and nothing else changes: `dial-profile.mjs <port> <folder> idle` shows the rate.
+The network records were taken again with it (docs/evidence/network). Not tested: the switch
+with a 165 Hz display as the main one, on a computer with one display, on battery, in a
+release build, on Windows 10, and over a longer time.
 
 ## What every frame cost before
 
@@ -167,6 +174,44 @@ The dusk run counts one frame without a new picture, before and after. After, it
 very start, where the eased hand moves the sun by less than can be drawn: the page ran on
 time in that frame and had nothing to paint.
 
+### At 165 frames a second
+
+Two runs, g and h, of a debug build of commit 2b98e8c on the same display
+(`dial-profile.mjs gpu idle open close drag dusk throw hand reach`, then `dial-frames.mjs`).
+The interval is 6.06 ms in every trace. A frame "shown" is one the browser put on the
+display, with or without a new picture from the page.
+
+| | g | h |
+| --- | --- | --- |
+| Drag, frames shown of those possible | 747 of 747 | 749 of 749 |
+| Drag, longest time between two frames shown | 6.4 ms | 6.2 ms |
+| Drag, new pictures missed | 3 | 4 |
+| Drag, longest time between two new pictures | 21.2 ms | 24.4 ms |
+| Drag, main thread per frame, median | 0.96 ms | 0.90 ms |
+| Drag, the same at the 95th of a hundred | 2.71 ms | 2.61 ms |
+| Drag, longest task | 16.2 ms | 21.2 ms |
+| Dusk, frames shown of those possible | 681 of 681 | 681 of 681 |
+| Dusk, times a frame was shown one interval late | 3 | 1 |
+| Dusk, new pictures missed | 3 | 3 |
+| Dusk, longest task | 5.9 ms | 5.0 ms |
+| Thrown, new pictures missed | 2 | 0 |
+| Thrown, longest task | 10.5 ms | 5.0 ms |
+| Opening, frames shown, new pictures missed | 111 of 111, 0 | 110 of 110, 0 |
+| Opening, main thread per frame, median | 0.97 ms | 0.90 ms |
+| Closing, frames shown, new pictures missed | 78 of 78, 0 | 78 of 78, 0 |
+
+The same drag had 271 frames at 60 a second. Each drag has one frame with a garbage
+collection in it, of 14.6 ms in g and 17.1 ms in h (`MajorGC` in the traces): two and three
+of the missed pictures. The other one of each drag is in its first 25 ms and was not looked
+into. One of the two in the thrown run g is a collection of 7.8 ms. The late frames of the
+dusk runs were not looked into.
+
+The trembling hand at this rate: the hand is rough by 3.5 to 3.8 px and the sun by 0.16 px
+in the slow turn and 0.36 and 0.30 px in the fast one, it runs 83 ms behind, and the sky
+changed in every frame in which the sun moved (483 of 483 and 406 of 406 in g, 482 of 482
+and 411 of 411 in h). The sky's colours reach 21 of 21 readers (`reach`), and the card draws
+everything as before (`gpu`).
+
 What is left:
 
 - A frame in every 20 or so of a long drag still styles all 270 elements: the 150 ms in which
@@ -174,11 +219,12 @@ What is left:
   everything, so they are inherited by right. Such frames are the dearest of the drag now:
 3.1 ms at the 95th of a hundred and 3.5 at the worst.
 - The garbage collector is not gone, it has less to do. No collection fell into a frame in
-  the three runs at 60 frames a second. In the 165 Hz experiment, with almost three times
-  the frames in the same four seconds, one of 21 ms did.
+  the three runs at 60 frames a second. At 165, with almost three times the frames in the
+  same four seconds, one does in each drag: 14.6 and 17.1 ms.
 - The compile of the graphics card's programs on the very first use of a browser profile is
   not touched: 204 ms once, at the first opening after an install.
-- The browser's 60 frames a second on a 165 Hz display that is not the main one (above).
+- The 165 frames a second rest on a switch of the browser that Microsoft does not list
+  (above).
 
 ## The sun follows the hand
 
@@ -247,13 +293,16 @@ read in the pointer handler, and a sun tied one to one to a hand. Those are chan
 Tauri and WebView2, and the drag now misses no picture at 60 frames a second in three runs.
 
 Two things are the browser's and not the page's. It compiles the card's programs the first
-time, once per browser profile. And it draws 60 frames a second on a fast display that is
-not the main one, which one of its own switches lifts to 165 in the experiment above, with
-the page's work at a fifth of the shorter frame. Nothing measured here is a ceiling that
+time, once per browser profile. And it drew 60 frames a second on a fast display that is
+not the main one. One of its own switches, now among the shell's arguments, lifts that to
+165: in two runs every frame of the display is shown during a drag, the page's work is a
+sixth of the shorter frame at the median, and one garbage collection of 15 to 17 ms falls
+into a drag of four seconds. Nothing measured here is a ceiling that
 another way of drawing would be needed to get over.
 
 Not tested: the window on the 60 Hz main display, a computer with one display, battery
-power, a Pod screen with a cover behind it, and a hand on a real mouse.
+power, a Pod screen with a cover behind it, a hand on a real mouse, and the switch in a
+release build or on Windows 10.
 
 The traces are not in the repository: a trace names every process and path of the computer
 it was taken on.
