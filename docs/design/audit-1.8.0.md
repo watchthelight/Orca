@@ -52,6 +52,8 @@ row says otherwise.
 | 27 | The update question during a Pod | Inconsistent | "End the Pod and update" for host and guest alike | A guest is told the Pod ends | Host: "End Pod and update". Guest: "Leave Pod and update" | Test in `strings.test.ts` |
 | 28 | Intro: privacy lines | Inconsistent | "only when you do something" followed by a line about automatic update checks | The two lines contradict each other | The order and the words of the policy's short version | Read from the screen |
 | 29 | The queue grip | Missing | 24 by 32 | A small target for the most frequent drag | Take a press on 40 by 56, the row's own height and gaps | Probed: no overlap with the next row or the cover |
+| 30 | Group headings in Friends and Join | Inconsistent | They carried a class that only Settings styles, so they fell back to the browser's heading: 22 px bold under a 16 px screen title | "Hosted Pods" and "Your friend code" outweigh the screen they are part of and the action beside them | Two alternatives were set against the baseline at 880 by 600: (A) the label Settings uses, 12 px semibold in the soft color; (B) 14 px semibold in the main color. A was taken: one kind of group label in the whole app, the title leads, and two more rows fit | Captured; names and actions now carry the weight |
+| 31 | Buttons with the same name in Friends | Inconsistent | Two "Remove" buttons, told apart only by position | A screen reader user cannot tell whom a button removes | The visible word first, then the person: "Remove: Kai" | Read from the page: no control without a name on Friends, the Pod screen or the phone page |
 
 ## What works and stayed
 

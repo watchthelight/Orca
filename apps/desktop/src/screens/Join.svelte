@@ -99,7 +99,7 @@
   </form>
   <section class="middle__column hosted" aria-labelledby="hosted-title">
     <div class="hosted__head">
-      <h2 id="hosted-title" class="settings__label">{friendWords.hostedTitle}</h2>
+      <h2 id="hosted-title" class="join__label">{friendWords.hostedTitle}</h2>
       {#if friendsOn}
         <button class="button button--quiet corner" type="button" onclick={() => void loadListed()}>
           {friendWords.refresh}
@@ -141,6 +141,13 @@
 </div>
 
 <style>
+  /* A group's label stands under the screen's title in weight and size, as in Settings. */
+  .join__label {
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+
   .join__notice {
     color: var(--fg);
     user-select: text;

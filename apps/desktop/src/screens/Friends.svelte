@@ -140,7 +140,7 @@
       <button class="button button--solid corner" type="button" onclick={onsettings}>{words.toSettings}</button>
     {:else if standing !== null}
       <section class="friends__group" aria-labelledby="friends-code">
-        <h2 id="friends-code" class="settings__label">{words.yourCode}</h2>
+        <h2 id="friends-code" class="friends__label">{words.yourCode}</h2>
         <p class="friends__line">{words.codeLine}</p>
         <div class="friends__row">
           {#if code !== null}
@@ -171,7 +171,7 @@
           }
         }}
       >
-        <h2 id="friends-add" class="settings__label">{words.addTitle}</h2>
+        <h2 id="friends-add" class="friends__label">{words.addTitle}</h2>
         <div class="friends__row">
           <input
             class="field corner friends__field"
@@ -205,16 +205,16 @@
       {#if page !== null}
         {#if page.incoming.length > 0}
           <section class="friends__group" aria-labelledby="friends-in">
-            <h2 id="friends-in" class="settings__label">{words.incoming}</h2>
+            <h2 id="friends-in" class="friends__label">{words.incoming}</h2>
             <ul class="friends__list">
               {#each page.incoming as person (person.id)}
                 <li class="friends__person">
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
-                  <button class="button button--solid corner" type="button" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
+                  <button class="button button--solid corner" type="button" aria-label="{words.accept}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
                     {words.accept}
                   </button>
-                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => desk.answer(person.id, false))}>
+                  <button class="button button--line corner" type="button" aria-label="{words.decline}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, false))}>
                     {words.decline}
                   </button>
                 </li>
@@ -224,7 +224,7 @@
         {/if}
 
         <section class="friends__group" aria-labelledby="friends-all">
-          <h2 id="friends-all" class="settings__label">{words.title}</h2>
+          <h2 id="friends-all" class="friends__label">{words.title}</h2>
           {#if page.friends.length === 0}
             <p class="friends__line">{words.none}</p>
           {:else}
@@ -246,11 +246,11 @@
                     </span>
                   </span>
                   {#if friend.hosting !== null && friend.hosting.people < friend.hosting.seats}
-                    <button class="button button--solid corner" type="button" onclick={() => onjoinhost(friend.id)}>
+                    <button class="button button--solid corner" type="button" aria-label="{words.join}: {friend.name}" onclick={() => onjoinhost(friend.id)}>
                       {words.join}
                     </button>
                   {/if}
-                  <button class="button button--quiet corner" type="button" disabled={busy} onclick={() => (removing = { id: friend.id, name: friend.name })}>
+                  <button class="button button--quiet corner" type="button" aria-label="{words.remove}: {friend.name}" disabled={busy} onclick={() => (removing = { id: friend.id, name: friend.name })}>
                     {words.remove}
                   </button>
                 </li>
@@ -261,13 +261,13 @@
 
         {#if page.outgoing.length > 0}
           <section class="friends__group" aria-labelledby="friends-out">
-            <h2 id="friends-out" class="settings__label">{words.outgoing}</h2>
+            <h2 id="friends-out" class="friends__label">{words.outgoing}</h2>
             <ul class="friends__list">
               {#each page.outgoing as person (person.id)}
                 <li class="friends__person">
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
-                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => desk.remove(person.id))}>
+                  <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void act(() => desk.remove(person.id))}>
                     {words.cancelRequest}
                   </button>
                 </li>
@@ -296,6 +296,13 @@
 </div>
 
 <style>
+  /* A group's label stands under the screen's title in weight and size, as in Settings. */
+  .friends__label {
+    font: var(--text-meta);
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+
   .friends {
     height: 100%;
     overflow-y: auto;
