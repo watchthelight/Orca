@@ -6,7 +6,30 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
-## 1.5.2 - 2026-12-14
+## 1.5.5 - 2026-12-14
+
+An intellectual-property and source-protection release. No code behavior changes for players; no
+security vulnerability was found or fixed.
+
+### Licensing
+
+- Orca is now under the Orca Source License 1.0 (see LICENSE), replacing PolyForm Noncommercial
+  1.0.0. It is source-available, not open source, and is not OSI-approved. It grants reading,
+  building for personal use, and changing for personal use, and it does not grant redistribution
+  or commercial use. Earlier versions keep the license they shipped under; those rights cannot be
+  taken back (docs/LICENSING.md has the version-by-version history and the limits of the license).
+- The Orca name, logo and artwork are reserved under a new branding policy (BRANDING.md).
+- Contributions are governed by a Contributor License Agreement (CLA.md), checked on every pull
+  request.
+
+### Open-core
+
+- The player attach layer (the scripts that drive the Spotify and TIDAL desktop apps) is now closed
+  source and is not in the public repository, which carries a placeholder for each script. A build
+  from the public source runs but cannot drive the two apps; the simulated player works fully. The
+  signed release build pulls the real scripts from a private repository and obfuscates them before
+  embedding them. The obfuscation raises the effort to read the shipped scripts; it does not make
+  them secret, since they ship inside the binary.
 
 ### Fixed
 

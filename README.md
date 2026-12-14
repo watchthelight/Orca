@@ -31,9 +31,22 @@ pnpm desktop tauri dev
 
 ## License
 
-PolyForm Noncommercial 1.0.0, from version 1.3.1 on. You may use, copy, change and share Orca
-for any noncommercial purpose: personal use, study, hobby projects, and use by charities,
-schools and public bodies. Selling it, or using it in a commercial product or service, needs
-watchthelight's permission. See [LICENSE](LICENSE).
+The Orca Source License 1.0, from version 1.5.5 on. It is source-available, not open source, and
+is not OSI-approved: do not call Orca free or open-source software. You may read the source, build
+it and run your build for your own personal use, change it for your own use, and send changes back
+as contributions. You may not redistribute Orca, use it commercially, operate its integrated
+services, or reuse its protected parts. See [LICENSE](LICENSE).
 
-Versions 1.0.0 to 1.2.1 were published under the MIT license, and those copies stay under it.
+The Orca name, logo and artwork are reserved and are not covered by that license: see
+[BRANDING.md](BRANDING.md). Contributions are covered by the [Contributor License
+Agreement](CLA.md).
+
+Orca is open-core. One layer is closed source and is not in this repository: the player attach
+scripts that drive the Spotify and TIDAL desktop apps. The public source carries a placeholder in
+their place, so it builds and runs, but a build from the public source alone cannot drive the two
+apps; the simulated player works fully. See [Closed parts](CONTRIBUTING.md#closed-parts).
+
+A license change binds only later versions. Earlier copies keep the license they were published
+under, and those rights cannot be taken back: 1.0.0 to 1.2.1 under MIT, and 1.3.1 to 1.5.2 under
+PolyForm Noncommercial 1.0.0. The full history and the limits of this license are in
+[docs/LICENSING.md](docs/LICENSING.md).

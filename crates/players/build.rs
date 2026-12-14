@@ -1,0 +1,67 @@
+// <wtl> project: orca | file: crates/players/build.rs | author: watchthelight </wtl>
+//! The attach scripts are embedded into the binary with `include_str!` from OUT_DIR. This build
+//! step puts them there. By default it copies them through unchanged, so a plain `cargo build`
+//! needs nothing but Rust and the scripts stay readable while you work on them. When
+//! `ORCA_OBFUSCATE=1` is set (the release build sets it), it runs `scripts/obfuscate.mjs` over
+//! each one with Node, which tangles the shipped copy. That script verifies the result is
+//! equivalent to the source before it writes it, and exits non-zero otherwise, so a bad
+//! obfuscation fails the build instead of shipping.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The scripts, by file name, that are embedded and so must be placed in OUT_DIR. Keep this in
+/// step with the `include_str!` calls in src/attach/mod.rs.
+const SCRIPTS: [&str; 7] = [
+    "spotify.js",
+    "spotify-catalog.js",
+    "spotify-control.js",
+    "spotify-library.js",
+    "tidal.js",
+    "tidal-catalog.js",
+    "tidal-control.js",
+];
+
+fn main() {
+    let manifest =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let src_dir = manifest.join("src").join("attach");
+    let repo_root = manifest
+        .parent()
+        .and_then(Path::parent)
+        .expect("the crate sits two directories below the repository root")
+        .to_path_buf();
+
+    let obfuscate = env::var("ORCA_OBFUSCATE").ok().as_deref() == Some("1");
+    println!("cargo:rerun-if-env-changed=ORCA_OBFUSCATE");
+    println!("cargo:rerun-if-changed=build.rs");
+
+    for name in SCRIPTS {
+        let src = src_dir.join(name);
+        let dst = out.join(name);
+        println!("cargo:rerun-if-changed={}", src.display());
+
+        if obfuscate {
+            let script = repo_root.join("scripts").join("obfuscate.mjs");
+            println!("cargo:rerun-if-changed={}", script.display());
+            let status = Command::new("node")
+                .arg(&script)
+                .arg(&src)
+                .arg(&dst)
+                .current_dir(&repo_root)
+                .status()
+                .unwrap_or_else(|e| {
+                    panic!("ORCA_OBFUSCATE=1 but Node could not be run for {name}: {e}")
+                });
+            if !status.success() {
+                panic!("obfuscation of {name} failed; see scripts/obfuscate.mjs output above");
+            }
+        } else {
+            fs::copy(&src, &dst)
+                .unwrap_or_else(|e| panic!("could not place {name} in OUT_DIR: {e}"));
+        }
+    }
+}

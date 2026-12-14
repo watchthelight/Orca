@@ -1,75 +1,104 @@
 Required Notice: Copyright 2026 watchthelight (https://github.com/watchthelight/Orca)
 
-# PolyForm Noncommercial License 1.0.0
+# Orca Source License 1.0
 
-<https://polyformproject.org/licenses/noncommercial/1.0.0>
+This is a source-available license, not an open-source license. It is not
+approved by the Open Source Initiative, and Orca must not be described as
+OSI-approved or as free or open-source software. The source is published so
+that people can read it, build it for their own use, and contribute back. It
+does not grant the right to redistribute Orca or to build a product on it.
 
-## Acceptance
+SPDX-License-Identifier: LicenseRef-Orca-Source-1.0
 
-In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+## 1. Definitions
 
-## Copyright License
+"Orca" and "the software" mean the contents of this repository that are
+covered by this license, in source or built form, and any part of them.
 
-The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose.  However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
+"The licensor" is watchthelight, the copyright holder.
 
-## Distribution License
+"You" are the individual or organization exercising rights under this license.
 
-The licensor grants you an additional copyright license to distribute copies of the software.  Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
+"Personal use" is use by one individual, or inside a single household, for
+private, non-commercial purposes: reading the source, building it, running the
+build, and changing it for that individual's own use. It is not use by or for
+an organization, and not use that is part of providing any product or service
+to anyone else.
 
-## Notices
+"Integrated services" are the parts of Orca that connect it to outside systems:
+the report server (under services/) and the player attach components (under
+crates/players/src/attach/), which drive the Spotify and TIDAL desktop
+applications through their debugging ports.
 
-You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software.  For example:
+"Protected portions" are the integrated services together with the
+synchronization protocol and engine (under crates/).
 
-> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+## 2. What you may do
 
-## Changes and New Works License
+Subject to every condition and limit below, the licensor grants you a
+worldwide, royalty-free, non-exclusive, non-transferable, revocable copyright
+license to:
 
-The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
+- read and study the source;
+- build the software and run your build for your own personal use;
+- change the software for your own personal use; and
+- submit your changes back to the licensor as a contribution (see
+  CONTRIBUTING.md and the Contributor License Agreement in CLA.md).
 
-## Patent License
+## 3. What you may not do
 
-The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+This license does not grant, and you may not:
 
-## Noncommercial Purposes
+- redistribute the software, in source or built form, changed or unchanged, to
+  any other person or organization, or publish, host, mirror, or make it
+  available for others to obtain, except that you may submit contributions back
+  to the licensor;
+- use the software for any commercial purpose, or any purpose that is not
+  personal use;
+- operate, host, reimplement, or interoperate with Orca's integrated services,
+  or run the player attach components against the Spotify or TIDAL applications
+  outside the official signed Orca build published by the licensor;
+- copy, extract, translate, or reuse the protected portions, in whole or in
+  part, in any other software or product; or
+- remove, alter, or hide any copyright, attribution, license notice, or
+  "Required Notice:" line, or represent that you are the author of Orca or that
+  the licensor endorses your work.
 
-Any noncommercial purpose is a permitted purpose.
+## 4. Name, logo, and artwork
 
-## Personal Uses
+This license covers copyright in the software only. It grants no right to the
+Orca name, the Orca logo, or the original artwork, which are reserved. Their
+terms are in BRANDING.md.
 
-Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+## 5. Third-party components
 
-## Noncommercial Organizations
+Orca is built with third-party software that keeps its own licenses. Those
+licenses are not changed by this one, and their notices are preserved in
+THIRD-PARTY-NOTICES as described in docs/LICENSING.md. The Spotify and TIDAL
+names, marks, metadata, and artwork belong to their owners and are not licensed
+here.
 
-Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+## 6. Contributions
 
-## Fair Use
+If you submit a contribution, it is governed by the Contributor License
+Agreement in CLA.md. That agreement lets the licensor keep maintaining,
+distributing, and commercially licensing Orca, including your contribution.
 
-You may have "fair use" rights for the software under the law. These terms do not limit them.
+## 7. Term and termination
 
-## No Other Rights
+Your rights under this license end automatically if you breach any term. The
+licensor may also end them at any time. Copies you hold under earlier licenses
+are not affected (see docs/LICENSING.md).
 
-These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else.  These terms do not imply any other licenses.
+## 8. No warranty
 
-## Patent Defense
+As far as the law allows, the software comes as is, without any warranty or
+condition of any kind, and the licensor is not liable for any damages arising
+out of this license or the use or nature of the software, under any kind of
+legal claim.
 
-If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+## 9. Not legal advice
 
-## Violations
-
-The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice.  Otherwise, all your licenses end immediately.
-
-## No Liability
-
-***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
-
-## Definitions
-
-The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
-
-**You** refers to the individual or entity agreeing to these terms.
-
-**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization.  **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise.  Control can be direct or indirect.
-
-**Your licenses** are all the licenses granted to you for the software under these terms.
-
-**Use** means anything you do with the software requiring one of your licenses.
+This license text is a plain-language grant written for this project. It is not
+legal advice. The licensor should have a lawyer review it, BRANDING.md, and
+CLA.md before relying on them.

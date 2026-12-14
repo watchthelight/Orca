@@ -15,7 +15,9 @@ covers the work at hand before changing anything, and quote it when a requiremen
   amend a pushed commit.
 - No trailers: no co-author lines, no lines saying a tool wrote the code, no AI attribution in
   commits, PR bodies, issues or files.
-- Commit prompts, probes and design notes too. Nothing about how the project is built is hidden.
+- Commit prompts, probes and design notes too. The project is open-core: the one closed part is
+  the player attach layer under `crates/players/src/attach/` (real scripts in the private
+  Orca-attach repository; the public repo carries placeholders). Everything else is in the open.
 
 ## Text
 

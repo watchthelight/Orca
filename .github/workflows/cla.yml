@@ -1,0 +1,27 @@
+# <wtl> project: orca | file: .github/workflows/cla.yml | author: watchthelight </wtl>
+# Every contribution is covered by CLA.md. This check reads the pull request body from the event
+# payload and fails unless the agreement box is checked. It uses no third-party action, so there is
+# nothing to pin to a release commit.
+name: cla
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  agreement:
+    runs-on: ubuntu-latest
+    steps:
+      - name: the pull request agrees to CLA.md
+        run: |
+          body="$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH")"
+          if printf '%s' "$body" | grep -Eiq '^[[:space:]]*-?[[:space:]]*\[x\].*read \[?CLA\.md'; then
+            echo "CLA acceptance found in the pull request body."
+          else
+            echo "::error::This pull request does not accept the Contributor License Agreement."
+            echo "Check the CLA box in the pull request description (see CLA.md and the template)."
+            exit 1
+          fi

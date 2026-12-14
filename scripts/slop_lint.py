@@ -38,7 +38,7 @@ PROSE_SUFFIXES = {".md", ".txt", ".html"}
 STRINGS_PREFIX = "apps/desktop/src/strings/"
 ASCII_EXEMPT_PREFIXES = ("fixtures/", "assets/fonts/", "vendor/", "node_modules/", "target/", "dist/")
 ASCII_EXEMPT_NAMES = {"THIRD-PARTY-NOTICES.md", "pnpm-lock.yaml", "Cargo.lock"}
-VERBATIM_PREFIXES = ("docs/prompts/",)  # text other people wrote, kept as written
+VERBATIM_PREFIXES = ("docs/prompts/", "docs/legal/past-licenses/")  # text other people wrote, kept as written
 
 HARD_PHRASES = [
     "at a glance", "it's worth noting", "it is worth noting", "it bears mentioning", "here's the kicker",

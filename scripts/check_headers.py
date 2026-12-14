@@ -20,7 +20,7 @@ EXEMPT_NAMES = {"LICENSE", "Cargo.lock", "pnpm-lock.yaml", "package-lock.json"}
 EXEMPT_SUFFIXES = {".json", ".jsonl", ".lock", ".svg", ".png", ".ico", ".icns", ".ttf", ".otf", ".woff",
                    ".woff2", ".gif", ".jpg", ".jpeg", ".webp", ".pdf", ".zip", ".bin", ".mp4"}
 EXEMPT_DIRS = {"fixtures", "node_modules", "target", "dist", ".git", "vendor"}
-EXEMPT_PREFIXES = ("assets/fonts/",)
+EXEMPT_PREFIXES = ("assets/fonts/", "docs/legal/past-licenses/")
 
 
 def tracked():

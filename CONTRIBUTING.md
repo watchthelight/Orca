@@ -57,6 +57,31 @@ release. docs/RELEASING.md says how to move one on and how a release is made.
 - Live tests are polite to the machine they run on: players at 1 percent volume, short runs, track,
   position and volume put back, player window minimized again.
 
+## Closed parts
+
+Orca is open-core. Almost everything is in this public repository under the Orca Source License.
+One layer is closed source and is not here: the player attach scripts under
+`crates/players/src/attach/`, which drive the Spotify and TIDAL desktop apps through their
+debugging ports. The public repository carries a placeholder for each of those scripts. The
+placeholders are valid and the project builds and runs from the public source alone, but a build
+made this way cannot drive Spotify or TIDAL. The simulated player (`ORCA_DEV_PLAYER=sim`) does not
+use the attach layer, so you can develop and test everything else against it.
+
+The real attach scripts live in a private repository. The release build pulls them in, obfuscates
+them, and embeds them in the signed Orca.exe. Contributions to the attach layer are not taken
+through pull requests; open an issue to discuss a change there.
+
+## Contributor License Agreement
+
+Orca is source-available under the Orca Source License (see LICENSE), not open source. To keep the
+project maintainable and licensable, every contribution is covered by the Contributor License
+Agreement in [CLA.md](CLA.md). You keep ownership of your work and grant watchthelight a broad
+license to use, distribute and relicense it, including commercially.
+
+You accept the agreement by submitting a pull request: the pull request template carries the
+acceptance statement, and keeping it checked is how your agreement is recorded. A contribution
+whose pull request does not carry that statement will not be merged.
+
 ## Decisions
 
 A choice that constrains later work gets a record under `docs/decisions/` with the next number:

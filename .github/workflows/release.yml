@@ -266,13 +266,41 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Azure gave no token for signing' }
           "a token for signing, good until $until"
 
+      # The player attach layer is closed source (CONTRIBUTING.md, "Closed parts"). The public tree
+      # carries a placeholder for each script; the real ones come from the private Orca-attach
+      # repository, read with a fine-grained token kept as the secret ORCA_ATTACH_TOKEN. A release
+      # must not ship the placeholders, so this step fails if the token is missing or if any file is
+      # still a placeholder after the copy. The next step obfuscates them (ORCA_OBFUSCATE).
+      - name: the closed attach scripts
+        env:
+          ATTACH_TOKEN: ${{ secrets.ORCA_ATTACH_TOKEN }}
+        run: |
+          if [ -z "$ATTACH_TOKEN" ]; then
+            echo "ORCA_ATTACH_TOKEN is not set; the release cannot fetch the closed attach scripts" >&2
+            exit 1
+          fi
+          git clone --depth 1 "https://x-access-token:${ATTACH_TOKEN}@github.com/watchthelight/Orca-attach.git" "$RUNNER_TEMP/attach"
+          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js; do
+            src="$RUNNER_TEMP/attach/attach/$f"
+            [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
+            cp "$src" "crates/players/src/attach/$f"
+          done
+          if grep -lq 'closed source and is not part of this build' crates/players/src/attach/*.js; then
+            echo "a placeholder is still in place after the copy; refusing to build a release" >&2
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/attach"
+          echo "the closed attach scripts are in place"
+
       # The client ids of Orca's apps at Spotify and TIDAL are public values, kept as repository
       # variables. A build without them has no sign-in and says so in its settings.
       # The license notices are built into the program (build.rs), so a program run without
       # the installer still shows them. ORCA_REQUIRE_NOTICES makes their absence fail the build.
+      # ORCA_OBFUSCATE makes build.rs obfuscate the attach scripts before embedding them.
       - name: program and installer
         env:
           ORCA_REQUIRE_NOTICES: "1"
+          ORCA_OBFUSCATE: "1"
           ORCA_SPOTIFY_CLIENT_ID: ${{ vars.ORCA_SPOTIFY_CLIENT_ID }}
           ORCA_TIDAL_CLIENT_ID: ${{ vars.ORCA_TIDAL_CLIENT_ID }}
         run: |

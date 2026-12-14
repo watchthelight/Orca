@@ -205,3 +205,13 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
 If the run of a tag fails over the workflow file itself, fix the file on `main` and run it for
 the tag: `gh workflow run release.yml -f tag=v0.1.0`. The tag's own source is built, with the
 workflow as it is on `main`.
+
+## The closed attach layer
+
+The player attach scripts are closed source (CONTRIBUTING.md, "Closed parts"). They live in the
+private `watchthelight/Orca-attach` repository. The release workflow reads them with a fine-grained
+personal access token kept as the repository secret `ORCA_ATTACH_TOKEN` (read-only on contents of
+Orca-attach), copies them over the public placeholders, and builds with `ORCA_OBFUSCATE=1` so
+build.rs obfuscates them (scripts/obfuscate.mjs). The step refuses to build if the token is missing
+or if any placeholder is still in place, so a release can never ship the stub attach layer. To
+change a script, commit it in Orca-attach; the public repo does not change.

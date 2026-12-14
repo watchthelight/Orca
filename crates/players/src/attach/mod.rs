@@ -89,17 +89,17 @@ fn target(provider: ProviderKind) -> Option<Target> {
             port: 43122,
             agent: "Spotify/",
             page: "https://xpui.app.spotify.com/",
-            script: include_str!("spotify.js"),
-            catalog: include_str!("spotify-catalog.js"),
-            control: include_str!("spotify-control.js"),
+            script: include_str!(concat!(env!("OUT_DIR"), "/spotify.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/spotify-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/spotify-control.js")),
         }),
         ProviderKind::Tidal => Some(Target {
             port: 43121,
             agent: "TIDAL/",
             page: "https://desktop.tidal.com/",
-            script: include_str!("tidal.js"),
-            catalog: include_str!("tidal-catalog.js"),
-            control: include_str!("tidal-control.js"),
+            script: include_str!(concat!(env!("OUT_DIR"), "/tidal.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/tidal-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/tidal-control.js")),
         }),
         _ => None,
     }
@@ -314,7 +314,7 @@ pub async fn spotify_liked(ids: &[String], like: Option<bool>) -> Result<Vec<boo
     Ok(liked)
 }
 /// The script that reads and changes Spotify's Liked Songs.
-const SPOTIFY_LIBRARY: &str = include_str!("spotify-library.js");
+const SPOTIFY_LIBRARY: &str = include_str!(concat!(env!("OUT_DIR"), "/spotify-library.js"));
 
 /// Whether what the page reported as its codes is safe to hand back into a script: a few
 /// names, each with 64 hexadecimal digits.
@@ -357,10 +357,20 @@ mod tests {
         }
     }
 
+    /// A placeholder sits where a closed attach script is not present (the public build). It is
+    /// well-formed but holds no request handling, so the content checks below skip it. The real
+    /// scripts are verified where they live, in the private Orca-attach repository.
+    fn is_placeholder(body: &str) -> bool {
+        body.contains("closed source and is not part of this build")
+    }
+
     #[test]
     fn the_control_scripts_know_the_same_requests() {
         for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
             let body = script_body(target(provider).expect("a target").control);
+            if is_placeholder(body) {
+                continue;
+            }
             for op in ["play", "pause", "seek", "volume", "level"] {
                 assert!(body.contains(&format!("op === \"{op}\"")), "{provider:?} {op}");
             }
