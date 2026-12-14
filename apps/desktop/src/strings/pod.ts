@@ -474,7 +474,6 @@ export const pod = {
   webControl: {
     title: "Control from a phone",
     // Said once there is a code to scan, not before.
-    explain: "Scan this with your phone.",
     localStart: "Same Wi-Fi",
     anyStart: "Any network",
     // What each choice costs stands under it, before it is made.
@@ -484,16 +483,8 @@ export const pod = {
       "Works on any network. While it's on, commands and searches go through Orca's relay. Audio doesn't.",
     starting: "Starting\u2026",
     stop: "Stop",
-    onLocal: "On your Wi-Fi.",
-    onRelay: "Through Orca's relay.",
-    warning: "Anyone who scans this can control the Pod. It stops when you close the Pod.",
-    relayWarning:
-      "Anyone who scans this can control the Pod. Commands and searches go through Orca's relay until you stop it or close the Pod.",
-    // A guest's phone is the guest's remote: it does what the guest may do, through the host.
-    guestWarning: "Anyone who scans this can do what you can do in the Pod. It stops when you leave the Pod.",
-    guestRelayWarning:
-      "Anyone who scans this can do what you can do in the Pod. Commands and searches go through Orca's relay until you stop it or leave the Pod.",
-    link: "Or open this address in the phone's browser:",
+    // The address under the code, to a screen reader. On screen it stands alone.
+    address: "Address for the phone's browser",
     failed: (why: string): string =>
       `Web Control didn't start (${why}). Try again, or use the other option.`,
   },

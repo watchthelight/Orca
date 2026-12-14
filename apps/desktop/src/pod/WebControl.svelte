@@ -15,14 +15,10 @@
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
 
-  let { role, onclose }: { role: Role; onclose: () => void } = $props();
   // The phone is the remote of whoever turns this on: a guest's phone does what the guest may
-  // do, through the host, and the warning says so.
-  const warning = $derived(
-    role === "host"
-      ? { local: words.webControl.warning, relay: words.webControl.relayWarning }
-      : { local: words.webControl.guestWarning, relay: words.webControl.guestRelayWarning },
-  );
+  // do, through the host. What each way of connecting sends is said before it is started (the
+  // hints under the two buttons); once it runs, the panel shows only what the phone needs.
+  let { onclose }: { role: Role; onclose: () => void } = $props();
 
   let opened = $state<WebControlOpened | null>(null);
   let busy = $state(false);
@@ -79,15 +75,10 @@
 
   <div class="wc__body">
     {#if opened}
-      <p class="wc__line">{words.webControl.explain}</p>
       <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
       <div class="wc__qr">{@html qr}</div>
-      <p class="wc__where">{relayOn ? words.webControl.onRelay : words.webControl.onLocal}</p>
-      <p class="note wc__link">
-        {words.webControl.link}
-        <code>{opened.url}</code>
-      </p>
-      <p class="note">{relayOn ? warning.relay : warning.local}</p>
+      <!-- The same address as text, for a phone that cannot scan: it can be selected and typed. -->
+      <code class="wc__link" aria-label={words.webControl.address}>{opened.url}</code>
       <button class="button button--line corner wc__act" type="button" onclick={stop}>{words.webControl.stop}</button>
     {:else}
       <!-- Each way of connecting with what it costs under it, so the choice is made knowing it. -->
@@ -188,21 +179,13 @@
     height: auto;
   }
 
-  .wc__where {
-    font: var(--text-strong);
-    color: var(--fg);
-  }
-
+  /* As wide as the code above it, so the address reads as its caption. */
   .wc__link {
+    max-width: 240px;
+    font: var(--text-instrument);
+    color: var(--fg-soft);
     word-break: break-all;
     user-select: text;
     -webkit-user-select: text;
-  }
-
-  .wc__link code {
-    display: block;
-    margin-top: var(--s1);
-    font: var(--text-instrument);
-    color: var(--fg);
   }
 </style>

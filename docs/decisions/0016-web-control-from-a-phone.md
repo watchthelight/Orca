@@ -106,3 +106,12 @@ and a guest. What was host-only was the button.
 docs/legal/privacy.md said of Web Control "when you, as host, turn it on". On the owner's word
 of 2026-12-14 ("Correct the three lines") it reads "as host or guest" since 1.8.3.
 
+## The open panel, since 2.0
+
+On the owner's word of 2026-12-14 the panel shows, once Web Control runs, only the code, the
+address beside it for a phone that cannot scan, and Stop. The lines that explained the code,
+named the way of connecting and warned that anyone who scans it can control the Pod are gone:
+the code explains itself. What each way sends is still said before it starts, under the two
+buttons, so the consent comes before anything is sent. The address stays, with no words
+round it, because it is the one way in for a phone without a camera or a QR reader; a screen
+reader hears it as "Address for the phone's browser".
