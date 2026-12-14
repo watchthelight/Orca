@@ -41,23 +41,32 @@ body {
 
 /* The foreground is one of three sets under the live sky (tokens.css): the warm dark one, the
    cool dark one under the blue of the day, the pale one in the dark. Where the sky passes from
-   one to the next the set crosses over a moment instead of in one frame. */
+   one to the next the set crosses over a moment instead of in one frame. A ground (a button's
+   fill, a wash, the sun dial's panel) eases across. What is drawn on a ground (text, a rule, a
+   button's label) changes in one step, halfway: ink that eased along with its ground would
+   pass through the ground's own tone in the middle and could not be read there. */
 :root {
   transition:
-    --fg var(--t-state) var(--ease-ambient),
-    --fg-soft var(--t-state) var(--ease-ambient),
-    --rule var(--t-state) var(--ease-ambient),
-    --rule-soft var(--t-state) var(--ease-ambient),
     --solid var(--t-state) var(--ease-ambient),
-    --on-solid var(--t-state) var(--ease-ambient),
     --wash var(--t-state) var(--ease-ambient),
-    --wash-strong var(--t-state) var(--ease-ambient);
+    --wash-strong var(--t-state) var(--ease-ambient),
+    --fg var(--t-state) steps(2, jump-none),
+    --fg-soft var(--t-state) steps(2, jump-none),
+    --rule var(--t-state) steps(2, jump-none),
+    --rule-soft var(--t-state) steps(2, jump-none),
+    --on-solid var(--t-state) steps(2, jump-none);
 }
 
 /* While a hand turns the sun on the dial (chrome/Sundial.svelte) the sky is painted for every
    frame of the movement, and the slow fade above would hold the colours back behind the hand.
    There the colours are the hand's, on the frame it moves. */
 :root[data-sky-hand] body {
+  transition: none;
+}
+
+/* The sky a start finds is there at once, and the foreground with it (lib/livesky.ts). */
+:root[data-sky-cut],
+:root[data-sky-cut] body {
   transition: none;
 }
 

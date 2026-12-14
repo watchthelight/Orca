@@ -77,10 +77,56 @@ export function skyNow(): SkyState {
   return { source: "sunrise", minutes: null, elevation: null, day, follows };
 }
 
+/** How long the page eases the sky's colours over (`--t-sky`, styles/tokens.css), in
+ * milliseconds. Nothing where the page has no fade: under a hand on the dial, for whoever asked
+ * Windows for less motion, and where there is no stylesheet. */
+function fadeMs(): number {
+  if (hand !== null || "skyCut" in document.documentElement.dataset) return 0;
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  const ms = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--t-sky"));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * The sky a start finds is there at once. Without this a start in the dark would open on the
+ * static Sunrise and fade down from it. The document carries `data-sky-cut` for the two frames
+ * it takes, which takes the fades off (styles/base.css).
+ */
+function cut(): void {
+  const root = document.documentElement;
+  root.dataset.skyCut = "";
+  const frame =
+    typeof requestAnimationFrame === "function" ? requestAnimationFrame : (run: () => void) => setTimeout(run, 0);
+  frame(() => frame(() => delete root.dataset.skyCut));
+}
+
+let inkTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Sets which foreground the page wears: `data-sky` on the document, or none for the static
+ * Sunrise. The sky under it eases to its new colours, so the foreground changes in the middle
+ * of that fade, where the sky is as far from the old ink as from the new. Changed at the start
+ * it would put pale ink on a sky that is still light. With no fade it changes at once.
+ */
+function wear(ink: string | null): void {
+  const root = document.documentElement;
+  if (inkTimer !== null) clearTimeout(inkTimer);
+  inkTimer = null;
+  if ((root.dataset.sky ?? null) === ink) return;
+  const put = (): void => {
+    inkTimer = null;
+    if (ink === null) delete root.dataset.sky;
+    else root.dataset.sky = ink;
+  };
+  const wait = fadeMs() / 2;
+  if (wait > 0) inkTimer = setTimeout(put, wait);
+  else put();
+}
+
 function clear(): void {
   const style = document.documentElement.style;
   for (const name of VARS) style.removeProperty(name);
-  delete document.documentElement.dataset.sky;
+  wear(null);
   drawn = null;
 }
 
@@ -91,7 +137,7 @@ function paint(): void {
     clear();
   } else if (`${state.minutes} ${state.elevation}` !== drawn) {
     const sky = applySky(state.elevation, angleOf(state.minutes ?? 0));
-    document.documentElement.dataset.sky = sky.ink === "pale" ? "night" : sky.ink === "blue" ? "blue" : "day";
+    wear(sky.ink === "pale" ? "night" : sky.ink === "blue" ? "blue" : "day");
     drawn = `${state.minutes} ${state.elevation}`;
   }
   for (const watcher of watchers) watcher(state);
@@ -102,6 +148,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** Paints the sky now and keeps it current. Call `refreshLiveSky` after the settings change, and
  * `stopLiveSky` to stop. */
 export function startLiveSky(): void {
+  if (timer === null) cut();
   paint();
   if (timer === null) {
     // Once a minute is plenty: the sun moves at most a quarter of a degree in that time.
