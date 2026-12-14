@@ -722,6 +722,10 @@ impl Host {
                 self.cancel_invitations();
                 Ok(())
             }
+            Command::Rename { name } => match self.core.rename(&name) {
+                Ok(profile) => self.act(now, Action::Profile { profile }),
+                Err(refusal) => Err(refusal),
+            },
             Command::Leave => {
                 let effects = self.side.end(now, EndReason::HostEnded);
                 self.carry(now, effects);

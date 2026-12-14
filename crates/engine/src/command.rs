@@ -112,6 +112,14 @@ pub enum Command {
         /// 0.0 to 1.0.
         level: f32,
     },
+    /// Change the name this side is shown by, in the Pod that runs now. It goes as the
+    /// `profile` intent every version of the protocol has, so the other sides show it at once
+    /// and nothing about playback changes. A name that breaks the profile rules is refused with
+    /// [`Refusal::Invalid`].
+    Rename {
+        /// The new name, as the person typed it; it is trimmed.
+        name: String,
+    },
     /// Mute or unmute the player on this computer only. Nothing goes to the Pod: the player goes
     /// on playing on the timeline, so it is in time when the mute comes off.
     Mute {

@@ -268,6 +268,17 @@ impl Core {
         Some(self.profile.clone())
     }
 
+    /// This side's profile with a new name, kept, for the `profile` intent. Refused when the
+    /// name breaks the rules (orca_protocol's profile validation), and nothing is kept then.
+    pub(crate) fn rename(&mut self, name: &str) -> Result<Profile, Refusal> {
+        let mut profile = self.profile.clone();
+        profile.name = name.trim().to_owned();
+        orca_protocol::Validate::validate(&profile)
+            .map_err(|invalid| Refusal::Invalid { what: invalid.to_string() })?;
+        self.profile.clone_from(&profile);
+        Ok(profile)
+    }
+
     /// The player's volume was read.
     pub(crate) fn heard(&mut self, volume: Option<f32>) {
         self.volume = volume;

@@ -621,3 +621,43 @@ async fn a_mute_is_this_computers_alone_and_the_music_stays_in_time() {
     guest.ended().await;
     assert!(!guest_player.muted(), "leaving the Pod takes the mute off");
 }
+
+/// A name changed during a Pod shows on the other side at once, from the host and from a
+/// guest, through the `profile` intent the protocol always had, and playback stays together.
+/// A name that breaks the rules is refused and nothing changes.
+#[tokio::test(start_paused = true)]
+async fn a_new_name_shows_in_the_pod_at_once_and_the_music_stays_in_time() {
+    let net = net();
+    let tracks = catalog();
+    let host_player = SimPlayer::new(SimConfig::default());
+    let guest_player = SimPlayer::new(SimConfig { seed: 2, ..SimConfig::default() });
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    let one = vec![track(&tracks, "blue-hour").await];
+    host.command(Command::Add { tracks: one, place: Place::End }).await.expect("added");
+    see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
+
+    guest.command(Command::Rename { name: "  Samuel ".into() }).await.expect("renamed");
+    see(&mut host_view, "the host sees the guest's new name", |view| {
+        view.state.guests.first().is_some_and(|guest| guest.profile.name == "Samuel")
+    })
+    .await;
+    host.command(Command::Rename { name: "Robin".into() }).await.expect("renamed");
+    see(&mut guest_view, "the guest sees the host's new name", |view| {
+        view.state.host.as_ref().is_some_and(|host| host.profile.name == "Robin")
+    })
+    .await;
+
+    let refused = guest.command(Command::Rename { name: "   ".into() }).await;
+    assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
+    let refused = host.command(Command::Rename { name: "x".repeat(41) }).await;
+    assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
+    sleep(Duration::from_secs(2)).await;
+    let shown = guest_view.borrow().clone();
+    assert_eq!(shown.state.host.map(|host| host.profile.name).as_deref(), Some("Robin"));
+
+    sleep(Duration::from_secs(10)).await;
+    let gap = apart(&host_player, &guest_player);
+    assert!(gap < 60.0, "the guest is {gap} ms from the host after the renames");
+    assert!(playing(&guest_view.borrow(), "Blue hour"));
+}

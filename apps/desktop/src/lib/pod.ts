@@ -382,6 +382,8 @@ export type Command =
   | { do: "leave" }
   | { do: "volume"; level: number }
   | { do: "mute"; muted: boolean }
+  /** The name this side is shown by, in the Pod that runs now (engine `Command::Rename`). */
+  | { do: "rename"; name: string }
   | { do: "accept_alternative"; item: string }
   | { do: "attach"; item: string; link: ProviderRef };
 

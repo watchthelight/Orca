@@ -542,6 +542,14 @@ impl Guest {
             Command::Pause => Action::Pause,
             Command::Seek { position_ms } => Action::Seek { position_ms },
             Command::Jump { item } => Action::Jump { item },
+            // The host answers it, and every side shows the new name with the answer.
+            Command::Rename { name } => match self.core.rename(&name) {
+                Ok(profile) => Action::Profile { profile },
+                Err(refusal) => {
+                    let _ = reply.send(Err(refusal));
+                    return;
+                }
+            },
             Command::Next | Command::Previous => {
                 // The item this side shows at the mark, so that asking twice in a row moves on
                 // twice.
