@@ -230,6 +230,8 @@ Gone:
 
 New:
 
+- Move {title} to top
+- Remove {title}
 - {first} and {second} changed places
 - The queue order changed
 - Queue cleared
