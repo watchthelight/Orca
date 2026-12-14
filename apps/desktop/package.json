@@ -2,7 +2,7 @@
   "name": "@orca/desktop",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

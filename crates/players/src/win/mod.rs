@@ -47,14 +47,30 @@ fn owns_session(provider: orca_protocol::ProviderKind, id: &str) -> bool {
         orca_protocol::ProviderKind::Spotify => {
             id == "Spotify.exe" || id.starts_with("SpotifyAB.SpotifyMusic_")
         }
-        orca_protocol::ProviderKind::Tidal => id == "com.squirrel.TIDAL.TIDAL",
+        // The TIDAL app from tidal.com is named by its shortcut on Windows 11. On Windows 10 the
+        // same app is named by its program file (seen on a friend's PC on 2026-12-14).
+        orca_protocol::ProviderKind::Tidal => {
+            id == "com.squirrel.TIDAL.TIDAL" || id.eq_ignore_ascii_case("TIDAL.exe")
+        }
         _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::owns_session;
     use super::raw::plays_for;
+    use orca_protocol::ProviderKind;
+
+    #[test]
+    fn tidal_is_known_by_its_windows_10_and_windows_11_names() {
+        assert!(owns_session(ProviderKind::Tidal, "com.squirrel.TIDAL.TIDAL"));
+        assert!(owns_session(ProviderKind::Tidal, "TIDAL.exe"));
+        assert!(owns_session(ProviderKind::Tidal, "tidal.exe"));
+        assert!(!owns_session(ProviderKind::Tidal, "TIDALPlayer.exe"));
+        assert!(!owns_session(ProviderKind::Tidal, "chrome.exe"));
+        assert!(!owns_session(ProviderKind::Spotify, "TIDAL.exe"));
+    }
 
     #[test]
     fn tidals_helper_plays_tidals_sound_and_nobody_elses() {

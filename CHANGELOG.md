@@ -6,6 +6,13 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.5.1 - 2026-12-14
+
+### Fixed
+
+- On Windows 10, TIDAL showed as "Not visible to Orca" even while it played: Windows 10 names
+  TIDAL's media session after its program file, and Orca only knew the Windows 11 name.
+
 ## 1.5.0 - 2026-12-14
 
 ### Added

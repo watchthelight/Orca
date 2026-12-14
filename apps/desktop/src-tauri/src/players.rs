@@ -42,7 +42,8 @@ impl Player {
     pub(crate) fn owns_session(self, id: &str) -> bool {
         match self {
             Self::Spotify => id == "Spotify.exe" || id.starts_with("SpotifyAB.SpotifyMusic_"),
-            Self::Tidal => id == "com.squirrel.TIDAL.TIDAL",
+            // Windows 11 names the TIDAL app by its shortcut, Windows 10 by its program file.
+            Self::Tidal => id == "com.squirrel.TIDAL.TIDAL" || id.eq_ignore_ascii_case("TIDAL.exe"),
         }
     }
 
