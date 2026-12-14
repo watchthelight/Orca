@@ -31,6 +31,13 @@ export const DURATION = {
   hold: 900,
 } as const;
 
+/**
+ * How long a change may wait for the host before the screen shows that it is waiting, in
+ * milliseconds. An answer that comes sooner, as nearly all do, shows nothing. It is a wait
+ * counted in script, not a movement, so it has no twin in the stylesheet.
+ */
+export const WAIT_MS = 180;
+
 /** Easing curves as CSS timing functions. */
 export const EASE = {
   /** Most movement on the screen: fast start, long soft landing. */

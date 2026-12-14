@@ -17,6 +17,7 @@
     key,
     art,
     done,
+    pending,
     off,
     liked,
     playlists,
@@ -30,6 +31,8 @@
     art: ArtSource;
     /** It went into the queue from here. */
     done: boolean;
+    /** It is on its way into the queue and the host has not answered for a moment. */
+    pending: boolean;
     /** Why it cannot go into the queue right now, or null. */
     off: string | null;
     /** Whether the listener liked it, or null where that cannot be read. */
@@ -51,7 +54,9 @@
     <span class="hit__title">{hit.track.title}</span>
     <span class="hit__by">{hit.track.artists.join(", ")}</span>
   </span>
-  {#if done}
+  {#if pending}
+    <span class="note hit__done hit__done--pending">{words.adding}</span>
+  {:else if done}
     <span class="note hit__done"><Icon name="check" size={16} />{words.added}</span>
   {/if}
     <span class="hit__actions">
@@ -175,6 +180,10 @@
     display: flex;
     align-items: center;
     gap: var(--s1);
+  }
+
+  .hit__done--pending {
+    color: var(--fg-soft);
   }
 
   .hit__actions {

@@ -32,6 +32,7 @@
   import { pod as words } from "../strings/pod";
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { WAIT_MS } from "../lib/motion";
   import { decoded, rowIn } from "../lib/pages";
   import { confirm as felt } from "../strings/confirm";
   import Confirm from "../ui/Confirm.svelte";
@@ -100,6 +101,8 @@
 
   /** Ids of results that went into the queue, so the row can say so. */
   let added = $state<string[]>([]);
+  /** Tracks on their way into the queue whose answer has taken longer than a moment. */
+  let slow = $state<string[]>([]);
   /** Whether each track id is liked, once read. */
   let liked = $state<Record<string, boolean>>({});
   /** What the last library change that failed came to, in words. */
@@ -281,7 +284,12 @@
       const tracks = part.map((hit) =>
         sendable(hit.artwork) ? { ...hit.track, artwork: hit.artwork } : hit.track,
       );
+      // A host that takes longer than a moment: the rows say that they are on their way.
+      const keys = part.map(keyOf);
+      const timer = setTimeout(() => (slow = [...slow, ...keys]), WAIT_MS);
       const refusal = await link.send({ do: "add", tracks, place });
+      clearTimeout(timer);
+      slow = slow.filter((key) => !keys.includes(key));
       if (refusal !== null) {
         onrefused(refusal);
         break;
@@ -528,6 +536,7 @@
         key={`${keyOf(hit)}-${index}`}
         {art}
         done={added.includes(keyOf(hit))}
+        pending={slow.includes(keyOf(hit))}
         off={off ?? (fromSearch && stale ? words.searching : null)}
         liked={id !== null && id in liked ? (liked[id] ?? null) : null}
         playlists={id === null ? null : editable}

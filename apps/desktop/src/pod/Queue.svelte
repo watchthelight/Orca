@@ -5,6 +5,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { landing, makeRoom } from "../lib/drag";
+  import { WAIT_MS } from "../lib/motion";
   import { Reflow } from "../lib/reflow";
   import type { ArtSource } from "../lib/art";
   import {
@@ -52,13 +53,6 @@
   const EDGE_SPEED = 720;
   /** How long an answered change is kept when the host's list never shows it, in milliseconds. */
   const SETTLE_MS = 1500;
-  /**
-   * How long a change may wait for the host before its row shows that it is waiting, in
-   * milliseconds. An answer that comes sooner, as nearly all do, shows nothing. It is counted
-   * here and not as a delay in the stylesheet: a row that is moved in the page starts its
-   * styles afresh, and a delay would be skipped.
-   */
-  const WAIT_MS = 180;
   /** How long a row that somebody else added or moved stays marked, in milliseconds. */
   const FRESH_MS = 1400;
 
@@ -101,7 +95,9 @@
   const waiting = $derived(
     new Set(intents.filter((intent) => !intent.answered).map((intent) => intent.item)),
   );
-  /** The changes that have waited longer than a moment, by their keys. */
+  /** The changes that have waited longer than a moment, by their keys. The moment is counted
+   *  here and not as a delay in the stylesheet: a row that is moved in the page starts its
+   *  styles afresh, and a delay would be skipped. */
   let late = $state<ReadonlySet<number>>(new Set());
   /** Rows that show they are waiting. */
   const slow = $derived(

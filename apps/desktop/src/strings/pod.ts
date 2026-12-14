@@ -249,6 +249,7 @@ export const pod = {
     "Orca cannot search yet. Restart your music player on the home screen, or sign in to your music service in Settings, before the next Pod.",
   searchFailed: (reason: string): string => `The search failed (${reason}).`,
   added: "Added",
+  adding: "Adding\u2026",
   close: "Close",
 
   // A track this side cannot play.
