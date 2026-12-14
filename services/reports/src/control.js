@@ -152,7 +152,9 @@ pause:svgIcon('<path '+FILL+' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6
 x:svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
 note:svgIcon('<circle cx="6.5" cy="14.5" r="2" '+FILL+'/><circle cx="14" cy="12.5" r="2" '+FILL+'/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
 back:svgIcon('<path d="M12 5l-5 5 5 5"/>')};
-function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onload="this.classList.add(\'on\')" onerror="this.outerHTML=IC.note">':IC.note}
+function imgOn(e){e.classList.add("on")}
+function imgErr(e){e.outerHTML=IC.note}
+function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onload="imgOn(this)" onerror="imgErr(this)">':IC.note}
 var toastEl;function toast(msg,bad){if(!toastEl){toastEl=document.createElement("div");toastEl.className="toast";document.body.appendChild(toastEl)}toastEl.textContent=msg;toastEl.classList.toggle("bad",!!bad);toastEl.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(function(){toastEl.classList.remove("show")},2200)}
 function shake(el){if(!el)return;el.classList.remove("shake");void el.offsetWidth;el.classList.add("shake")}
 var wasOff=false;function offline(on){if(on===wasOff)return;wasOff=on;document.body.classList.toggle("off",on);if(on)toast("Reconnecting to Orca\u2026",true)}
