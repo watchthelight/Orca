@@ -187,6 +187,14 @@ result.interrupted = await both("interrupted", "lab=home&flow=0", 1100, async ()
 result.joinSlow = await both("join-slow", "lab=join&flow=700", 1700, () => press(`document.querySelector(".middle__action")`), {
   before: () => value(`(() => { const field = document.querySelector("input.field"); field.value = "K7VX4P"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`),
 });
+// Out of a Pod that plays over its cover: the screen and the window's tone change together.
+result.leavePlaying = await both("leave", "lab=join&flow=0", 1200, () => value("window.__flow.leave()"), {
+  before: async () => {
+    await value(`(() => { const field = document.querySelector("input.field"); field.value = "K7VX4P"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await press(`document.querySelector(".middle__action")`);
+    await wait(1800);
+  },
+});
 // Every animation at a tenth of its speed: the pictures are the frame-by-frame look.
 await send("Animation.setPlaybackRate", { playbackRate: 0.1 });
 result.slowed = await run("slowed", "lab=home&flow=0", 3400, create, { pictures: true });

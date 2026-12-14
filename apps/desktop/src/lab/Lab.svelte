@@ -198,7 +198,11 @@
   // played before, so its artwork is on from the first look.
   let first = true;
   $effect(() => {
-    if (pod === null) return;
+    if (pod === null) {
+      // No Pod, no artwork: the window goes back to Sunrise, as it does in the app.
+      surroundings.follow(null, art);
+      return;
+    }
     const view = pod.view;
     if (first) {
       first = false;
