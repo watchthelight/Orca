@@ -13,6 +13,7 @@
 
   let {
     tone = "sunrise",
+    artwork = false,
     bare = false,
     veiled = false,
     actions,
@@ -21,6 +22,8 @@
   }: {
     /** Which set of foreground colors is in force. */
     tone?: Tone;
+    /** A cover is there that could light the window (lib/surroundings.svelte.ts). */
+    artwork?: boolean;
     /** No title bar: the screen has the whole window. */
     bare?: boolean;
     /** Neither the screen nor the title bar is drawn. */
@@ -86,7 +89,7 @@
     {@render children()}
   </main>
   {#if !bare && !veiled}
-    <TitleBar {actions} covered={drawn === "luminous"} />
+    <TitleBar {actions} covered={drawn === "luminous"} {artwork} />
   {/if}
 </div>
 

@@ -26,6 +26,12 @@ export class Surroundings {
     return coverLight.on && showsArtwork(this.now);
   }
 
+  /** Whether a cover is there to light the window, whichever way the listener chose: the sun
+   * dial offers to hide the sky only then. */
+  get artwork(): boolean {
+    return showsArtwork(this.now);
+  }
+
   #feed(event: EnvironmentEvent): void {
     this.now = step(this.now, event);
     if (this.now.phase === "to_sunrise") {

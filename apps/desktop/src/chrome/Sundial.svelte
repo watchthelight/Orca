@@ -33,9 +33,12 @@
 
   let {
     covered = false,
+    artwork = false,
   }: {
     /** A cover is the light behind the window, so the sky does not show and the sun rests. */
     covered?: boolean;
+    /** A cover is there that could light the window: only then can the sky be hidden. */
+    artwork?: boolean;
   } = $props();
 
   // The panel's own measures, in its pixels. The stylesheet below has the same numbers.
@@ -418,29 +421,31 @@
       <div class="sundial__read">
         <span class="sundial__clock">{clock}</span>
         <span class="sundial__phase">{light}</span>
+        <!-- The sun's own way back, once it was moved off the sky the window would show. -->
         <button
           class="button button--quiet corner sundial__back"
           type="button"
-          data-shown={apart || covered}
-          tabindex={apart || covered ? 0 : -1}
-          aria-hidden={!(apart || covered)}
-          onclick={() => (covered ? coverLight.set(false) : giveBack())}
+          data-shown={apart && !covered}
+          tabindex={apart && !covered ? 0 : -1}
+          aria-hidden={!(apart && !covered)}
+          onclick={giveBack}
         >
-          {covered ? words.show : sky.follows ? words.follow : words.sunrise}
+          {sky.follows ? words.follow : words.sunrise}
+        </button>
+        <!-- The one switch between the sky and the cover of the track that plays, named by what
+             the next press does. There only while there is a cover to light the window: with
+             none, the sky cannot be hidden. The same choice as in Settings. -->
+        <button
+          class="button button--line corner sundial__toggle"
+          type="button"
+          data-shown={artwork || covered}
+          tabindex={artwork || covered ? 0 : -1}
+          aria-hidden={!(artwork || covered)}
+          onclick={() => coverLight.set(!covered)}
+        >
+          {covered ? words.show : words.hide}
         </button>
       </div>
-      <!-- In the corner the round face leaves free: whether the cover of the track that plays
-           lights the window. Off, the sky stays there and the sun can be turned while it plays. -->
-      <button
-        class="sundial__cover corner"
-        type="button"
-        aria-label={words.coverLight}
-        title={words.coverLight}
-        aria-pressed={coverLight.on}
-        onclick={() => coverLight.set(!coverLight.on)}
-      >
-        <Icon name="cover" />
-      </button>
     </div>
     <div
       class="sundial__sun"
@@ -643,7 +648,10 @@
   .sundial__read {
     position: absolute;
     left: 50%;
-    top: 110px;
+    /* Clock, kind of light, the sun's way back and the sky's switch: the two buttons keep their
+       places while hidden, so nothing moves when one comes, and the four together stand clear
+       of the ring's marks. */
+    top: 88px;
     translate: -50% 0;
     display: grid;
     justify-items: center;
@@ -673,6 +681,29 @@
   }
 
   .sundial__back[data-shown="true"] {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity var(--t-enter) var(--ease-enter),
+      visibility 0s,
+      background-color var(--t-press) var(--ease);
+  }
+
+  /* The switch between the sky and the cover: under the clock, shown the same way as the sun's
+     way back, and there only while a cover could light the window. */
+  .sundial__toggle {
+    margin-top: 2px;
+    font: var(--text-meta);
+    font-weight: 600;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--t-exit) var(--ease-exit),
+      visibility 0s linear var(--t-exit),
+      background-color var(--t-press) var(--ease);
+  }
+
+  .sundial__toggle[data-shown="true"] {
     opacity: 1;
     visibility: visible;
     transition:
@@ -715,39 +746,6 @@
     opacity: 0.45;
   }
 
-  .sundial__cover {
-    --r: var(--r-row);
-    position: absolute;
-    left: var(--s2);
-    bottom: var(--s2);
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--fg-soft);
-    /* The ground eases under a pointer. The ink does not: it changes with the page's, in one
-       step, and an ease of its own would run on after that. */
-    transition: background-color var(--t-press) var(--ease);
-  }
-
-  .sundial__cover:hover {
-    background: var(--wash);
-    color: var(--fg);
-  }
-
-  .sundial__cover:active {
-    background: var(--wash-strong);
-  }
-
-  /* On, it lies in a ground of its own, as a key that is down. */
-  .sundial__cover[aria-pressed="true"] {
-    background: var(--wash-strong);
-    color: var(--fg);
-  }
-
   .sundial__sun:focus-visible {
     outline-offset: -4px;
   }
@@ -767,10 +765,11 @@
 
   @media (prefers-reduced-motion: reduce) {
     .sundial__button,
-    .sundial__cover,
     .sundial__plate,
     .sundial__back,
-    .sundial__back[data-shown="true"] {
+    .sundial__back[data-shown="true"],
+    .sundial__toggle,
+    .sundial__toggle[data-shown="true"] {
       transition: none;
     }
   }

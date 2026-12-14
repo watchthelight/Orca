@@ -16,11 +16,14 @@
   let {
     actions,
     covered = false,
+    artwork = false,
   }: {
     /** Controls a screen adds to the bar, left of the window controls. */
     actions?: Snippet | undefined;
     /** A cover is the light behind the window, so the sun dial has no sky to turn. */
     covered?: boolean;
+    /** A cover is there that could light the window. */
+    artwork?: boolean;
   } = $props();
 
   let maximized = $state(false);
@@ -50,7 +53,7 @@
   </div>
   <div class="bar__actions">
     {@render actions?.()}
-    <Sundial {covered} />
+    <Sundial {covered} {artwork} />
   </div>
   <div class="bar__controls">
     <button class="cap corner" type="button" aria-label={words.minimize} onclick={frame.minimize}>

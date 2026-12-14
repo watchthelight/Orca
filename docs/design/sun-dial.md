@@ -22,12 +22,16 @@ Released in 1.9.0.
 - The sun, which is the same element as the sun in the button. It becomes a moon below the
   horizon.
 - The time and a word for the light (Day, Golden hour, Dusk, Twilight, Night, Dawn), and under
-  them a button that gives the sky back: "Back to Sunrise", or "Follow the sun" where the live
-  sky is on.
-- In the lower left corner, the choice whether a cover lights the window while a track plays
-  (docs/design/live-sky.md, "The cover as the light"). While a cover is the light the dial
-  says "Behind the cover", the sun cannot be taken, and the button under the time reads "Show
-  the sky".
+  them, once the sun was moved off the sky the window would show, a button that gives the sun
+  back: "Back to Sunrise", or "Follow the sun" where the live sky is on.
+- Under that, one switch between the sky and the cover of the track that plays (docs/design/
+  live-sky.md, "The cover as the light"), named by what the next press does: "Hide the sky"
+  lets the cover light the window, "Show the sky" takes it away again. It is the same choice
+  as "Light the window with the cover" in Settings, and it is there only while a cover could
+  light the window; with none, the sky cannot be hidden. While a cover is the light the dial
+  says "Behind the cover" and the sun cannot be taken. Until the owner's word of 2026-12-14
+  this was two controls, a picture button in the panel's corner and "Show the sky" under the
+  time; one switch with a label says plainly which way it goes.
 
 ## Where the sun rests
 

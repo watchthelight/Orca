@@ -343,6 +343,7 @@
 
 <Frame
   tone={surroundings.luminous ? "luminous" : "sunrise"}
+  artwork={surroundings.artwork}
   bare={compact.on}
   veiled={compact.switching}
   {actions}

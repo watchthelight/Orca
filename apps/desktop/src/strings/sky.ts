@@ -8,10 +8,10 @@ export const sky = {
   /** In place of the kind of light, while a cover is the light behind the window and the sky
    * does not show: why the sun cannot be turned. */
   covered: "Behind the cover",
-  /** Takes the cover away as the light, so the sky shows while a track plays. */
+  /** The one switch between the sky and the cover, named by what a press does next: the cover
+   * of the track that plays goes away as the light, or becomes it. */
   show: "Show the sky",
-  /** The switch in the corner of the panel: the cover of the track that plays lights the window. */
-  coverLight: "Light the window with the cover",
+  hide: "Hide the sky",
   /** The sun on the ring, to a screen reader: a slider over the day. */
   sun: "Time of day",
   phase: {
