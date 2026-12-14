@@ -55,11 +55,17 @@ bends it toward the other end from where it is.
 
 Only `transform` and `opacity` change in the opening. The sky under a hand is the exception to
 that rule of docs/design/motion.md: its colours are set for every frame the sun moves, because
-a sky that lagged behind the hand is what the dial must not have. The slow fade of the sky is
+a sky that lagged behind the sun is what the dial must not have. The slow fade of the sky is
 off for as long as the hand is on the sun (`data-sky-hand`, `styles/base.css`).
 
+The sun is not put under the pointer. It follows the hand, part of the way on every frame
+(`follow` in `lib/dial.ts`, `FOLLOW_S`, 0.08 s), so a hand that trembles does not make the sun
+and the sky tremble. docs/design/sun-dial-frames.md has what that does to a drag, and where
+the dial's frames go in the real program on a computer with a graphics card.
+
 Let go while it moves, the sun runs on and comes to rest (`coast` in `lib/dial.ts`, a speed
-that dies away over `COAST_S`, 0.28 s). Keys: the arrows move it ten minutes, onto the ten
+that dies away over `COAST_S`, 0.28 s). Put down, it goes the rest of the way to where the
+hand left it. Keys: the arrows move it ten minutes, onto the ten
 minute marks, Page Up and Page Down an hour, Home to noon, End to midnight, Escape closes the
 panel. The panel takes no input and no focus while it is closed.
 
@@ -109,7 +115,8 @@ same port with `SystemInfo.getInfo`).
 
 The long frame of the drag is that machine: three earlier builds of the same day read 11, 4
 and 4 there, and the same drag in a browser that draws with a graphics card read none (below).
-Not tested: the real program on a computer with a graphics card, and a hand on a real mouse.
+The real program on a computer with a graphics card is in docs/design/sun-dial-frames.md.
+Not tested: a hand on a real mouse.
 The pointer of every run is the page's own, sent through the port.
 
 Keys, same run: focus is on the sun once the panel is open, Right gives "06:50 AM, Day", Page

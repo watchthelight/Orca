@@ -98,6 +98,11 @@
      controls. The grid puts the title bar on top. The foreground colors switch at once,
      together with the backing under them (lib/tone.ts). */
   .app {
+    /* The sky's colours for the stars, the backing and the ground under a cover, passed on
+       from the body by name: they are not inherited (styles/tokens.css). */
+    --sky-backing: inherit;
+    --art-ground: inherit;
+    --stars: inherit;
     position: relative;
     height: 100%;
     display: grid;
@@ -119,6 +124,8 @@
   /* The new tone's own ground under the foreground while the backdrop crosses: there at once
      with the new text color, gone over a moment once the backdrop is still. */
   .app__backing {
+    --sky-backing: inherit;
+    --art-ground: inherit;
     position: absolute;
     inset: 0;
     pointer-events: none;

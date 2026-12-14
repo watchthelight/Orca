@@ -15,6 +15,8 @@
 
 <style>
   .stars {
+    /* Not inherited (styles/tokens.css): taken from the frame by name, and by every star. */
+    --stars: inherit;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -24,6 +26,7 @@
   }
 
   .stars > circle {
+    --stars: inherit;
     opacity: calc(clamp(0, (var(--stars) - var(--from)) / var(--rise), 1) * var(--peak));
   }
 

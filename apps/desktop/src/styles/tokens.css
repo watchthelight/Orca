@@ -48,46 +48,67 @@
 
 /* The live sky moves these, so they are registered as colors and animate (lib/sky.ts,
    docs/design/live-sky.md). Their initial values are the static Sunrise, kept for a build with no
-   place set. */
+   place set.
+
+   None of them is inherited. The sky sets them on the root on every frame a hand turns the sun
+   (chrome/Sundial.svelte), and a variable that is inherited would be worked out again for every
+   element of the page on each of those frames (docs/design/sun-dial-frames.md). So the few
+   elements that draw with them ask for them by name with `inherit`, each from its parent: the
+   body for the light itself (base.css), and from there down to the stars, the backing and the
+   ground under a cover (chrome/Frame.svelte, chrome/Stars.svelte, pod/Backdrop.svelte). An
+   element between the root and a reader that does not pass a variable on breaks the chain, and
+   the reader gets the initial value here. `scripts/motion/dial-profile.mjs reach` checks it. */
 @property --sun-light {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #fffbe9;
 }
 @property --sun-pale {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #fff7d9;
 }
 @property --sun-ivory {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #fff1d2;
 }
 @property --sun-apricot {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #ffe8bf;
 }
 @property --sun-peach {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #f8d4ac;
 }
 @property --sun-blush {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #f2c8ae;
 }
 @property --sky-backing {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #fff7d9;
+}
+/* The colour under a cover that lights the window, and under its picture while it comes. */
+@property --art-ground {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #171b1e;
+}
+/* The side the light falls from. Not eased: it turns with the sun on the frame it is set. */
+@property --sky-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 128deg;
 }
 /* How far the stars are out, 0 to 1 (lib/sky.ts, chrome/Stars.svelte). */
 @property --stars {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 
@@ -253,21 +274,6 @@
   --presence: #b9c4a6;
   --spotify: #f7f2e9;
   --tidal: #f7f2e9;
-}
-
-/* The gradient is put together on the body and not on the root: a value that refers to other
-   variables is worked out where it is declared, and the body is where the sky's colours are
-   eased (base.css). Declared on the root it would take the root's colours, which cut. */
-body {
-  --sunrise: linear-gradient(
-    in oklab var(--sky-angle),
-    var(--sun-light) 0%,
-    var(--sun-pale) 20%,
-    var(--sun-ivory) 40%,
-    var(--sun-apricot) 60%,
-    var(--sun-peach) 82%,
-    var(--sun-blush) 100%
-  );
 }
 
 /* Blue sky: under the blue of the day the warm brown of Sunrise turns to a deep blue, and a
