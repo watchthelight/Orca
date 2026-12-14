@@ -69,10 +69,12 @@ flagged here rather than claimed:
   mark as applied to this application, which does not depend on owning the underlying drawing.
 - `docs/design/identity/orca-corrected.png` is a hand-corrected version of that picture, corrected
   by another person. That person may hold copyright in their corrections.
-- `apps/desktop/src/assets/made-by.webp`, shown in the Intro, is character art that carries an
-  artist's signature. It ships inside Orca and sits in the public repository. It needs the artist's
-  permission, or it should be removed. Until that is settled it is not covered by Orca's license and
-  is not the owner's to reserve.
+- `apps/desktop/src/assets/made-by.webp`, shown in the Intro, is the owner's commissioned character
+  art, drawn by the artist sobakazmiy (Bluesky sobakazmiy.bsky.social). The artist gave permission
+  on 2026-12-13 to use it in Orca, including as the picture beside the credits, for personal and
+  noncommercial use "no matter the kind". The app credits the artist in the Intro. The artist keeps
+  the copyright in the art; it is used here with that permission, which matches the Orca Source
+  License. A future commercial use of Orca would need the artist's agreement again.
 
 The names and marks of Spotify and TIDAL are not Orca's to license either (see Provider content
 below).
