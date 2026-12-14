@@ -1,13 +1,15 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/chrome/TitleBar.svelte | author: watchthelight </wtl> -->
 <!-- The window's own title bar. It has no background, so the environment shows through it. The
      bar is the handle the window is moved by, a double click on it maximizes, and the three
-     controls on the right sit where Windows puts them and answer the way Windows' own do.
+     controls on the right sit where Windows puts them and answer the way Windows' own do,
+     drawn as Orca's own small squares.
      Left of them is the sun dial (Sundial.svelte), where a switch between light and dark
      would sit. -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { brand } from "../strings/brand";
   import { chrome as words } from "../strings/chrome";
+  import Icon from "../ui/Icon.svelte";
   import Sundial from "./Sundial.svelte";
   import * as frame from "./window";
 
@@ -22,14 +24,6 @@
   } = $props();
 
   let maximized = $state(false);
-
-  // The glyphs Windows 11 draws in its own title bars, from the icon font it ships.
-  const glyph = {
-    minimize: "\ue921",
-    maximize: "\ue922",
-    restore: "\ue923",
-    close: "\ue8bb",
-  } as const;
 
   onMount(() => {
     let stop: (() => void) | undefined;
@@ -59,19 +53,19 @@
     <Sundial {covered} />
   </div>
   <div class="bar__controls">
-    <button class="cap" type="button" aria-label={words.minimize} onclick={frame.minimize}>
-      <span aria-hidden="true">{glyph.minimize}</span>
+    <button class="cap corner" type="button" aria-label={words.minimize} onclick={frame.minimize}>
+      <Icon name="minimize" />
     </button>
     <button
-      class="cap"
+      class="cap corner"
       type="button"
       aria-label={maximized ? words.restore : words.maximize}
       onclick={frame.toggleMaximize}
     >
-      <span aria-hidden="true">{maximized ? glyph.restore : glyph.maximize}</span>
+      <Icon name={maximized ? "restore" : "maximize"} />
     </button>
-    <button class="cap cap--close" type="button" aria-label={words.close} onclick={frame.close}>
-      <span aria-hidden="true">{glyph.close}</span>
+    <button class="cap cap--close corner" type="button" aria-label={words.close} onclick={frame.close}>
+      <Icon name="x" />
     </button>
   </div>
 </header>
@@ -109,23 +103,37 @@
 
   .bar__controls {
     display: flex;
+    align-items: center;
+    gap: var(--s1);
+    padding-right: var(--s1);
   }
 
-  /* 46 pixels wide and the bar's full height, flush with the corner, as on any Windows window. */
+  /* The window's three controls are Orca's own: the small square of the sun dial beside them,
+     with the same marks and the same ground under a pointer. They stand where Windows puts
+     them and answer the way its own do. */
   .cap {
-    width: 46px;
+    --r: var(--r-row);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border: 0;
     background: none;
-    font: 10px/1 var(--font-caption);
+    color: var(--fg-soft);
     transition: background-color var(--t-press) var(--ease);
   }
 
   .cap:hover {
-    background: var(--wash-strong);
+    color: var(--fg);
+  }
+
+  .cap:hover {
+    background: var(--wash);
   }
 
   .cap:active {
-    background: var(--wash);
+    background: var(--wash-strong);
   }
 
   .cap--close:hover {
