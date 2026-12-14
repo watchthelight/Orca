@@ -276,9 +276,16 @@
           : ""),
   );
 
-  async function add(list: Hit[], place: Place): Promise<number> {
-    if (off !== null) return 0;
+  /** Rows whose add has no answer yet, by their keys. A second press on one of them is not a
+   *  second add. `slow` cannot say this: it begins after a moment, and a double press is
+   *  quicker than that. */
+  const sending = new Set<string>();
+
+  /** Adds tracks and says how many the Pod took, and why it stopped when it did. */
+  async function add(list: Hit[], place: Place): Promise<{ count: number; why: string | null }> {
+    if (off !== null) return { count: 0, why: off };
     let count = 0;
+    let why: string | null = null;
     for (let at = 0; at < list.length; at += ADD_BATCH) {
       const part = list.slice(at, at + ADD_BATCH);
       // Each track carries the cover shown here, so the others show it before their own catalog
@@ -291,23 +298,28 @@
       );
       // A host that takes longer than a moment: the rows say that they are on their way.
       const keys = part.map(keyOf);
+      for (const key of keys) sending.add(key);
       const timer = setTimeout(() => (slow = [...slow, ...keys]), WAIT_MS);
       const refusal = await link.send({ do: "add", tracks, place });
       clearTimeout(timer);
+      for (const key of keys) sending.delete(key);
       slow = slow.filter((key) => !keys.includes(key));
       if (refusal !== null) {
         onrefused(refusal);
+        why = words.refusal(refusal);
         break;
       }
       count += part.length;
       added = [...added, ...part.map(keyOf)];
     }
-    return count;
+    return { count, why };
   }
 
   async function addOne(hit: Hit, place: Place, fromSearch: boolean): Promise<void> {
     // Results of an older text stay on show while a new search runs, and are not added then.
     if (fromSearch && stale) return;
+    // The first press has no answer yet: this one would add the track a second time.
+    if (sending.has(keyOf(hit))) return;
     await add([hit], place);
   }
 
@@ -436,24 +448,38 @@
   }
 
   let addAllSaid = $state<string | null>(null);
+  /** An Add all is under way. A second press would read the list and add it a second time. */
+  let addingAll = $state(false);
   /** Adds a whole list. An open album, playlist or Liked Songs is read to its end first: the
    * service sends it a page at a time, and Add all means every track, not the ones on show. */
   async function addAll(list: Hit[], whole = false): Promise<void> {
-    if (off !== null) return;
+    if (off !== null || addingAll) return;
+    addingAll = true;
     addAllSaid = libWords.addingAll;
     const now = opened;
-    if (whole && now !== null && now.kind === "shelf") {
-      while (now.next !== null && opened === now && openNotice === null) {
-        const before = now.tracks.length;
-        await moreTracks();
-        if (now.tracks.length === before) break;
+    try {
+      if (whole && now !== null && now.kind === "shelf") {
+        while (now.next !== null && opened === now && openNotice === null) {
+          const before = now.tracks.length;
+          await moreTracks();
+          if (now.tracks.length === before) break;
+        }
+        if (opened !== now || openNotice !== null) return;
+        list = now.tracks;
       }
-      if (opened !== now || openNotice !== null) return;
-      list = now.tracks;
+      const { count, why } = await add(list, { at: "end" });
+      // The line belongs to the list it was asked in. Under another one it would count
+      // tracks that are not there.
+      if (opened !== now) return;
+      addAllSaid =
+        count === list.length
+          ? libWords.addedAll(count)
+          : libWords.addAllPartly(count, list.length, why);
+    } finally {
+      addingAll = false;
+      // Left where it was asked: "Adding" may not stay on a list that did not ask for it.
+      if (opened !== now && addAllSaid === libWords.addingAll) addAllSaid = null;
     }
-    const count = await add(list, { at: "end" });
-    addAllSaid =
-      count === list.length ? libWords.addedAll(count) : libWords.addAllPartly(count, list.length);
   }
 
   function back(): void {
@@ -557,7 +583,7 @@
   <button
     class="button button--line corner add__all"
     type="button"
-    aria-disabled={off !== null}
+    aria-disabled={off !== null || addingAll}
     title={off ?? undefined}
     onclick={() => void addAll(list, whole)}
   >

@@ -20,7 +20,9 @@ export const library = {
   addAll: "Add all",
   addingAll: "Adding",
   addedAll: (count: number) => `${count} ${count === 1 ? "track" : "tracks"} added`,
-  addAllPartly: (added: number, all: number) => `${added} of ${all} tracks added. The queue is full.`,
+  /** `why` is the Pod's reason for stopping, as the Pod gave it, or null when it gave none. */
+  addAllPartly: (added: number, all: number, why: string | null) =>
+    `${added} of ${all} tracks added.${why === null ? "" : ` ${why}`}`,
   count: (count: number) => `${count} ${count === 1 ? "track" : "tracks"}`,
   by: (who: string) => `By ${who}`,
   album: "Album",
