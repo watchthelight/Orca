@@ -13,7 +13,7 @@
   "durable_objects": {
     "bindings": [{ "name": "CONTROL", "class_name": "ControlRoom" }]
   },
-  "migrations": [{ "tag": "v1", "new_classes": ["ControlRoom"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ControlRoom"] }],
   "d1_databases": [
     {
       "binding": "USAGE",
