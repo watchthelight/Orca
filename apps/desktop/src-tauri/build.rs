@@ -70,6 +70,8 @@ const COMMANDS: &[&str] = &[
     "crash_forget",
     "usage_state",
     "usage_set",
+    "discord_set",
+    "discord_state",
     "open_page",
     "link_shorten",
     "account_picture",
@@ -83,6 +85,7 @@ fn main() {
     // (src/accounts.rs). They are not secrets.
     println!("cargo:rerun-if-env-changed=ORCA_SPOTIFY_CLIENT_ID");
     println!("cargo:rerun-if-env-changed=ORCA_TIDAL_CLIENT_ID");
+    println!("cargo:rerun-if-env-changed=ORCA_DISCORD_CLIENT_ID");
     embed_notices();
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);

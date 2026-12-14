@@ -73,6 +73,8 @@
     "allow-crash-forget",
     "allow-usage-state",
     "allow-usage-set",
+    "allow-discord-set",
+    "allow-discord-state",
     "allow-open-page",
     "allow-link-shorten",
     "allow-account-picture",

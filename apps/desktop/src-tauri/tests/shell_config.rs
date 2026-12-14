@@ -86,6 +86,8 @@ const MAIN_COMMANDS: &[&str] = &[
     "crash_forget",
     "usage_state",
     "usage_set",
+    "discord_set",
+    "discord_state",
     "open_page",
     "link_shorten",
     "account_picture",

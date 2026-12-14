@@ -308,6 +308,7 @@ jobs:
           ORCA_OBFUSCATE: "1"
           ORCA_SPOTIFY_CLIENT_ID: ${{ vars.ORCA_SPOTIFY_CLIENT_ID }}
           ORCA_TIDAL_CLIENT_ID: ${{ vars.ORCA_TIDAL_CLIENT_ID }}
+          ORCA_DISCORD_CLIENT_ID: ${{ vars.ORCA_DISCORD_CLIENT_ID }}
         run: |
           if [ -n "$ORCA_SIGNING_CONFIG" ]; then
             pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json --config "$ORCA_SIGNING_CONFIG" -- --locked

@@ -335,6 +335,21 @@ export function usageSet(on: boolean): Promise<void> {
   return invoke("usage_set", { on });
 }
 
+/** Whether this copy can show Orca in Discord, and whether Discord has it now. */
+export interface DiscordState {
+  available: boolean;
+  shown: boolean;
+}
+
+/** What Discord is to show: on or off, and the Pod's head count as [people, seats], or null. */
+export function discordSet(on: boolean, pod: readonly [number, number] | null): Promise<void> {
+  return invoke("discord_set", { on, pod });
+}
+
+export function discordState(): Promise<DiscordState> {
+  return invoke<DiscordState>("discord_state");
+}
+
 /** Opens one of the few outside addresses Orca knows by name, in the browser or mail program. */
 export function openPage(page: "artist" | "support"): Promise<void> {
   return invoke("open_page", { page });

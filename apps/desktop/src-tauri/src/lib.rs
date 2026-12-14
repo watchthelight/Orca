@@ -23,6 +23,7 @@ pub mod avatar;
 mod compact;
 pub mod cover;
 mod diag;
+mod discord;
 pub mod friends;
 pub mod library;
 pub mod players;
@@ -705,6 +706,18 @@ fn usage_set(on: bool) {
     diag::usage_set(on);
 }
 
+/// Orca in Discord's activity status (discord.rs): what the page wants shown.
+#[tauri::command]
+fn discord_set(discord: State<'_, discord::Discord>, on: bool, pod: Option<(u8, u8)>) {
+    discord.set(discord::Wanted { on, pod });
+}
+
+/// Whether this copy can show Orca in Discord, and whether Discord has it now.
+#[tauri::command]
+fn discord_state(discord: State<'_, discord::Discord>) -> discord::DiscordState {
+    discord.state()
+}
+
 /// The few addresses outside Orca the page may open, by name: the artist of the picture in the
 /// intro, and a new email to Orca's support. Anything else is refused, so a page can never open
 /// an address of its own choosing.
@@ -1304,6 +1317,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
         .manage(friends::Friends::default())
+        .manage(discord::Discord::default())
         .manage(update::Updates::default())
         .manage(webcontrol::WebControl::new())
         .plugin(own_pages())
@@ -1371,6 +1385,8 @@ pub fn run(launched: Instant) -> ExitCode {
             crash_forget,
             usage_state,
             usage_set,
+            discord_set,
+            discord_state,
             open_page,
             link_shorten,
             account_picture,
@@ -1429,6 +1445,7 @@ pub fn run(launched: Instant) -> ExitCode {
             }
             app.state::<friends::Friends>().open(app.handle());
             tauri::async_runtime::spawn(friends::run(app.handle().clone()));
+            app.state::<discord::Discord>().start();
             let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("orca-startup".into())
