@@ -8,6 +8,10 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
+- Version 1.9.0 is prepared on `main` on the owner's word of 2026-12-14 ("Merge and release
+  the next build fully"): the sun dial, a blue day, stars, the cover as a choice, Orca's own
+  window buttons, and the fix of the sky fade that did not fade in 1.8.3
+  (docs/design/sun-dial.md, docs/design/live-sky.md).
 - The latest published release is `v1.8.3`, published on 2026-12-14 on the owner's word. It is
   the tag at `f687e7b`, built by run 49368896460, after a trial run (49366118941). It holds the
   live sky with a page for it in the intro (shown alone, once, to whoever saw an earlier

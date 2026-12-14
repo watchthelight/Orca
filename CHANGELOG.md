@@ -6,6 +6,43 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-14
+
+A sun dial in the title bar turns the sky by hand, the day is blue, the night has stars, and the
+window's own buttons are Orca's.
+
+### Added
+
+- The sun dial: a small button in the title bar opens into a clock face of the day with the sun
+  on its ring. Take the sun and turn it, and the light behind the window follows on the spot.
+  Arrow keys, Page Up and Page Down move it too, Escape closes it. "Back to Sunrise" (or
+  "Follow the sun") gives the sky back (docs/design/sun-dial.md).
+- A time of day set on the dial is kept on this computer until it is given back. It works
+  without a place: the dial then turns through an even day, sun up at six and down at six.
+- Stars: once the sky is all but black, stars come out, the bright ones first. They are the
+  same stars at every start.
+- "Light the window with the cover", in Settings under Sky and on the dial: turned off, the sky
+  stays behind the window while a track plays. It is on unless you turn it off.
+
+### Changed
+
+- The day is blue. With the sun high the sky is the blue of a clear day, and text and controls
+  take a deep blue with it. The warm cream stays what the morning is, and what Orca starts
+  with.
+- The light is on the sun's side: left in the morning, at the top at noon, right in the
+  evening.
+- The night goes to near black, where it stopped at a deep blue.
+- Minimize, maximize and close are drawn by Orca, small and square, in place of the Windows
+  glyphs.
+
+### Fixed
+
+- The live sky changed in one step each minute where it was meant to fade over two seconds,
+  and turning the Sky switch cut instead of fading. It fades now, and text and controls change
+  over at the middle of the fade (docs/design/live-sky.md, "Updating").
+- The privacy policy shown inside Orca has the three facts corrected after 1.8.3: the live
+  sky's version, Web Control for guests, and the name of the update setting.
+
 ## 1.8.3 - 2026-12-14
 
 The sky behind the window can follow the real sun, a guest can use a phone as a remote too,

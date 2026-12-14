@@ -8,7 +8,7 @@ the sky behind the whole window follows it on the frame it moves. It is the live
 (docs/design/live-sky.md) with a hand on it, not a preview of it: what the dial shows is what
 the window wears.
 
-Not released. It is on the branch `sundial`, which starts at 1.8.3.
+Released in 1.9.0.
 
 ## What is on it
 
@@ -68,7 +68,7 @@ Whoever asked Windows for less motion gets the panel and the sky as cuts.
 ## The window's own buttons
 
 Next to the dial the title bar had the glyphs of Windows for minimize, maximize and close.
-On the branch Orca draws the three itself (`ui/Icon.svelte`: `minimize`, `maximize`, `restore`,
+Since 1.9.0 Orca draws the three itself (`ui/Icon.svelte`: `minimize`, `maximize`, `restore`,
 `x`), in buttons of 32 pixels with the corner of a row, the size and shape of the dial's own
 button. The close button keeps its red under the pointer. This and the clock's face came from
 a friend's three notes on a capture of 2026-12-14, and the owner chose them over what was

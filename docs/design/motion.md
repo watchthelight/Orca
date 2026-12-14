@@ -27,7 +27,9 @@ animation in the interface, written for 1.3.0, and the place to look before addi
    allowed on the column in the middle of a screen and on a control's label, never on a
    screen, the window or anything as large, because a blur costs by the area it covers. It
    comes only from `lib/enter.ts` (`soft`, `label`), and `src/lib/motion.test.ts` holds its
-   size.
+   size. A second exception since 1.9.0: the sky under a hand on the sun dial is painted every
+   frame the sun moves (its colours are custom properties, not a transform), because a sky
+   that lagged behind the hand is what the dial must not have ("The sun dial" below).
 7. **Less motion when asked.** With Windows' Animation effects off
    (`prefers-reduced-motion: reduce`) every movement becomes an instant change; slow ambient
    crossfades become cuts too.
@@ -136,6 +138,28 @@ Pod. There is no spinner: the label is the state (NN/g: "For anything that takes
 1 second to load, it is distracting to use a looped animation").
 
 With less motion asked for, every one of these is a cut, and the label changes at once.
+
+### The sun dial
+
+- The button in the title bar and the panel it opens into are one thing at two sizes. One
+  number runs from 0 to 1 on `SPRING_SMOOTH` to open and `SPRING_SNAPPY` to close, and the
+  panel's ground, the face on it and the sun's place are all drawn from it: the ground is
+  scaled from the corner it shares with the button, its corner radius divided by the scale,
+  and the sun in the button is the sun on the ring. A press while it moves bends it toward the
+  other end from where it is (docs/design/sun-dial.md).
+- The sky under a hand is the one place where colours are set for every frame: while the sun
+  is held, the sky's slow fade is off (`data-sky-hand`) and each frame the sun moves paints
+  its sky. Let go while moving, the sun runs on and comes to rest over `COAST_S`.
+- Left alone, the sky fades over `--t-sky`. Where a fade crosses from one set of foreground
+  colours to the next, the set is put on at the middle of the fade. Grounds that are the
+  page's own ease across over `--t-state` and the ink on them changes in one step, halfway:
+  ink that eased with its ground passed through the ground's own tone and could not be read
+  there.
+- The first sky of a start is a cut (`data-sky-cut`). With less motion asked for, the panel
+  and the sky are cuts.
+- Measured in the real program in the test machine (`scripts/motion/sun-dial.mjs`, software
+  drawing): open 657 ms, close 469 ms, no frame over 1.5 refreshes in either (83 and 70
+  frames read).
 
 ### Sunrise, Luminous and covers
 

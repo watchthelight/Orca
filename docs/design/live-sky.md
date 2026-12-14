@@ -7,9 +7,9 @@ horizon it turns hard orange and red; after sunset it falls through violet and d
 black, where the stars come out, and climbs back at dawn. It is Orca's own take on a sun-aware
 wallpaper.
 
-What 1.8.3 has of this is the sky that follows the sun at a place. The blue day, the light on
-the sun's side, the stars, the choice about the cover and the time held by hand are on the
-branch `sundial` with the dial (docs/design/sun-dial.md) and are not released.
+1.8.3 brought the sky that follows the sun at a place. 1.9.0 added the blue day, the light on
+the sun's side, the stars, the choice about the cover and the time held by hand, with the dial
+(docs/design/sun-dial.md).
 
 ## How the sun is found
 
@@ -72,8 +72,8 @@ window, so every start and every window size has the same sky (`lib/stars.ts`,
 
 ## The cover as the light
 
-While a track plays, its cover can light the window in place of the sky, as it always did. On
-the branch this is a choice: "Light the window with the cover" in Settings, under Sky, and the
+While a track plays, its cover can light the window in place of the sky, as it always did.
+Since 1.9.0 this is a choice: "Light the window with the cover" in Settings, under Sky, and the
 same switch in the corner of the dial (`lib/coverlight.svelte.ts`). It is on unless it was
 turned off, and it is kept on the computer.
 
@@ -94,7 +94,7 @@ never seen as a step.
 
 In 1.8.3 that ease does nothing, and the sky changes in one frame: the gradient was put
 together on the root, and a value that refers to other variables is worked out where it is
-declared, so it took the root's colours, which are not eased. On the branch the gradient is
+declared, so it took the root's colours, which are not eased. Since 1.9.0 the gradient is
 put together on the body (`styles/tokens.css`). Measured in the real program with the case
 `fade` of `scripts/motion/sun-dial.mjs`: from the static Sunrise to midnight the sky went
 through 129 colours on the way (docs/design/sun-dial.md).
