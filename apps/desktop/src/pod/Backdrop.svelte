@@ -49,6 +49,8 @@
   /* The layer keeps the order of its pictures to itself, so that at full opacity too the
      screen and the title bar stay above it. */
   .backdrop {
+    /* Not inherited (styles/tokens.css): taken from the frame by name. */
+    --art-ground: inherit;
     position: absolute;
     inset: 0;
     isolation: isolate;

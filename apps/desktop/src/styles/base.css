@@ -16,7 +16,29 @@ body,
 /* The Sunrise light is the page's own background, so it is there from the first paint and it is
    what shows whenever no artwork covers it. */
 body {
-  background: var(--sunrise) var(--sun-ivory);
+  /* The sky's colours are set on the root and are not inherited (tokens.css). The body takes
+     them from there by name, eases them, and draws the light with its own eased copies: on
+     the root they cut. What the readers further down need is passed on below. */
+  --sun-light: inherit;
+  --sun-pale: inherit;
+  --sun-ivory: inherit;
+  --sun-apricot: inherit;
+  --sun-peach: inherit;
+  --sun-blush: inherit;
+  --sky-angle: inherit;
+  --sky-backing: inherit;
+  --art-ground: inherit;
+  --stars: inherit;
+  background: linear-gradient(
+      in oklab var(--sky-angle),
+      var(--sun-light) 0%,
+      var(--sun-pale) 20%,
+      var(--sun-ivory) 40%,
+      var(--sun-apricot) 60%,
+      var(--sun-peach) 82%,
+      var(--sun-blush) 100%
+    )
+    var(--sun-ivory);
   /* The live sky eases the stops as the sun moves (lib/sky.ts). The sun crawls, so each step is
      tiny; a short ease keeps it smooth without lagging a scrub in the laboratory. */
   transition:
@@ -37,6 +59,13 @@ body {
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
+}
+
+/* On the way from the body to the three that read them (chrome/Frame.svelte). */
+#app {
+  --sky-backing: inherit;
+  --art-ground: inherit;
+  --stars: inherit;
 }
 
 /* The foreground is one of three sets under the live sky (tokens.css): the warm dark one, the
