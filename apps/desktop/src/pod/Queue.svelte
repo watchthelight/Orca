@@ -688,7 +688,7 @@
           <button
             class="icon-button corner"
             type="button"
-            aria-label={words.moveToTop}
+            aria-label={words.moveToTopOf(item.track.title)}
             title={words.moveToTop}
             onclick={() => {
               void refocus(item.id);
@@ -701,7 +701,7 @@
         <button
           class="icon-button corner"
           type="button"
-          aria-label={words.remove}
+          aria-label={words.removeOf(item.track.title)}
           title={words.remove}
           onclick={() => void intend({ kind: "remove", item: item.id })}
         >

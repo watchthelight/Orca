@@ -93,6 +93,12 @@ describe("the Pod's words", () => {
     }
   });
 
+  it("names a row's buttons with the track, so that no two buttons of a queue sound alike", () => {
+    expect(pod.removeOf("Low tide")).toBe("Remove Low tide");
+    expect(pod.moveToTopOf("Low tide")).toBe("Move Low tide to top");
+    expect(pod.removeOf('He said "hi"')).toBe('Remove He said "hi"');
+  });
+
   it("reads the volume as words a screen reader says well", () => {
     expect(pod.volumeValue(49.6)).toBe("50 percent");
   });

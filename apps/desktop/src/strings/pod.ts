@@ -224,6 +224,9 @@ export const pod = {
   playNow: "Play now",
   moveToTop: "Move to top",
   remove: "Remove",
+  // The same two buttons as a screen reader hears them: a queue has one of each in every row.
+  moveToTopOf: (title: string): string => `Move ${title} to top`,
+  removeOf: (title: string): string => `Remove ${title}`,
   clearQueue: "Clear queue",
   clearQuestion: "Clear queue?",
   queueEmpty: "Queue is empty",
