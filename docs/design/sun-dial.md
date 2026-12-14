@@ -17,6 +17,8 @@ Not released. It is on the branch `sundial`, which starts at 1.8.3.
   dragged to shows what it will bring. With a place set in Settings the colours, the shade of
   the night and the two marks for sunrise and sunset are those of today at that place. Without
   one the day is an even one: the sun up at six and down at six.
+- The time is set in the face of the headings, not in the mono of 1.8.3's code: a clock in a
+  mono read as a terminal, not as a dial.
 - The sun, which is the same element as the sun in the button. It becomes a moon below the
   horizon.
 - The time and a word for the light (Day, Golden hour, Dusk, Twilight, Night, Dawn), and under
@@ -57,7 +59,20 @@ that dies away over `COAST_S`, 0.28 s). Keys: the arrows move it ten minutes, on
 minute marks, Page Up and Page Down an hour, Home to noon, End to midnight, Escape closes the
 panel. The panel takes no input and no focus while it is closed.
 
+Open, the button is the panel's corner that closes it. Its ground has the panel's own curve at
+the corner the two share, and it is flat at the two corners that lie on the panel's straight
+edges, so no sliver of the panel shows between them.
+
 Whoever asked Windows for less motion gets the panel and the sky as cuts.
+
+## The window's own buttons
+
+Next to the dial the title bar had the glyphs of Windows for minimize, maximize and close.
+On the branch Orca draws the three itself (`ui/Icon.svelte`: `minimize`, `maximize`, `restore`,
+`x`), in buttons of 32 pixels with the corner of a row, the size and shape of the dial's own
+button. The close button keeps its red under the pointer. This and the clock's face came from
+a friend's three notes on a capture of 2026-12-14, and the owner chose them over what was
+there.
 
 ## Where the ink changes
 
@@ -72,7 +87,7 @@ text in one grey for several pictures in a row.
 ## Measured
 
 All of it by `scripts/motion/sun-dial.mjs`, which drives the page through a debugging port
-and reads the drawing on every animation frame. On 2026-12-14, on commit 272d929.
+and reads the drawing on every animation frame. On 2026-12-14, on commit 543f07b.
 
 The real program (debug build, pages inside) in the test machine, WebView2 158.0.4370.61 as
 the port's `/json/version` gives it, window 1100 by 740 at 150 percent. That machine has no
@@ -81,14 +96,14 @@ same port with `SystemInfo.getInfo`).
 
 | Case | Frames read | Gap between frames, median and worst | Frames longer than 1.5 refreshes | What else |
 | --- | --- | --- | --- | --- |
-| Open | 84 | 15.6 ms, 22.1 ms | 0 | `p` from 0 to 1 over 659 ms, largest step 0.086; the plate from 32 to 280 px |
-| Close | 70 | 15.6 ms, 17.4 ms | 0 | over 468 ms, largest step 0.119 |
-| Pressed three times, 130 ms apart | 106 | 15.5 ms, 17.7 ms | 0 | `p` never left 0 to 1, largest step 0.089, at rest after 1015 ms |
-| Sun turned 1.25 times round in 4 s | 301 | 15.8 ms, 42.5 ms | 4 | 155 pointer positions sent; the sun moved in 162 frames and was never more than 0.01 px off the ring; 85 different skies; the time was kept afterwards |
-| Thrown: a quarter turn in 220 ms, let go | 158 | 15.6 ms, 17.4 ms | 0 | ran on 471 minutes of the day over 1482 ms, and the time it stopped at was kept |
-| Given back | 103 | 15.7 ms, 22.6 ms | 0 | at rest at minute 397 (06:37), nothing kept |
+| Open | 83 | 15.5 ms, 16.6 ms | 0 | `p` from 0 to 1 over 657 ms, largest step 0.085; the plate from 32 to 280 px |
+| Close | 70 | 15.7 ms, 16.6 ms | 0 | over 469 ms, largest step 0.119 |
+| Pressed three times, 130 ms apart | 105 | 15.6 ms, 17.2 ms | 0 | `p` never left 0 to 1, largest step 0.089, at rest after 1000 ms |
+| Sun turned 1.25 times round in 4 s | 307 | 15.9 ms, 48.8 ms | 1 | 128 pointer positions sent; the sun moved in 123 frames and was never more than 0.01 px off the ring; 66 different skies; the time was kept afterwards |
+| Thrown: a quarter turn in 220 ms, let go | 159 | 15.6 ms, 17.8 ms | 0 | ran on 461 minutes of the day over 1481 ms, and the time it stopped at was kept |
+| Given back | 100 | 15.7 ms, 23.4 ms | 0 | at rest at minute 397 (06:37), nothing kept |
 
-The four long frames of the drag are that machine: two earlier builds of the same day read 11
+The long frame of the drag is that machine: three earlier builds of the same day read 11, 4
 and 4 there, and the same drag in a browser that draws with a graphics card read none (below).
 Not tested: the real program on a computer with a graphics card, and a hand on a real mouse.
 The pointer of every run is the page's own, sent through the port.
@@ -100,37 +115,40 @@ Ink on its ground (the contrast ratio of WCAG 2; cases `dusk` and `fade`), same 
 
 - The sun dragged from five in the afternoon to nine at night in 550 ms. The dial's clock on
   its panel: 10.6 before, 15.6 after, never below 3.0 on the way.
-- The page's own ink on the sky's middle colour in that drag: 2.7 in the frame before the
-  foreground changed, and 1.1 at the worst after it: the sky under a hand changes on the
+- The page's own ink on the sky's middle colour in that drag: 2.2 in the frame before the
+  foreground changed, and 1.0 at the worst after it: the sky under a hand changes on the
   frame, and the ink takes its one step half of `--t-state` later (75 of 150 ms). Text on the
   open sky cannot be read for those frames. It is the price of one ink for the page and its
   panels, and it is paid only by a sun that crosses dusk in a fraction of a second.
 - The slow fade, from the static Sunrise to midnight with no hand on the dial: the sky's middle
-  colour went 255 232 191, 193 176 147, 131 120 102, 68 63 57, 6 7 13 at 0, 500, 1000, 1500 and
-  2500 ms, through 129 colours. The foreground changed at 1014 ms, the middle of it. Lowest
+  colour went 255 232 191, 195 178 148, 132 121 103, 70 65 59, 6 7 13 at 0, 500, 1000, 1500 and
+  2500 ms, through 129 colours. The foreground changed at 1016 ms, the middle of it. Lowest
   contrast of the page's ink on that colour: 2.3, in the frames around the change.
-- A start with midnight held: one sky in the 194 frames read, and it was the night's.
-
-The same script against the development pages in headless Edge 159.0.4402.55, which draws with
-the graphics card of the development computer. This is not the program: it is the pages alone.
-
-- Open: 77 frames, worst gap 17.5 ms, none long, 667 ms. Close: 63 frames, worst 17.0 ms,
-  467 ms.
-- The same drag: 283 frames, worst gap 25.7 ms, none long, 239 pointer positions, 106 different
-  skies, largest step between two skies 62.8 of 441 (the test machine: 150.9, with 155
-  positions in the same four seconds).
-- Dusk: the clock on its panel never below 3.6.
-- With `less-motion`: open and close are one step of `p` from 0 to 1, the sky of the fade case
-  is 2 colours with the foreground changed at 12 ms, and the clock at dusk is never below 9.3.
+- A start with midnight held: two skies in the 194 frames read, the second the night's (the
+  run before, on commit 272d929, read one).
 - Case `ink`, the page's ink on the six colours of the sky, from the light end to the far end,
   with the sky held on the even day. At noon, under the blue: 10.9, 9.0, 7.5, 6.3, 5.4, 4.7,
   and the soft ink 7.4, 6.1, 5.1, 4.3, 3.7, 3.2. At nine and at three, under the blue: 11.6
   down to 5.4, the soft ink 7.9 down to 3.7. At five, under the warm set: 10.5 down to 7.4, the
   soft ink 6.4 down to 4.5.
 - Case `fit`, the page told it is the least window the program allows, 880 by 600: the open
-  panel lies from 454, 4 to 734, 284, inside the window, and the page does not scroll.
+  panel lies from 484, 4 to 764, 284, inside the window, and the page does not scroll.
 
-Not tested: `ink` and `fit` in the real program. They were added after its run.
+The same script against the development pages in headless Edge 159.0.4402.55, which draws with
+the graphics card of the development computer. This is not the program: it is the pages alone,
+and they were the pages of commit 05542fb, before the window's buttons and the clock's face
+changed.
+
+- Open: 77 frames, worst gap 17.5 ms, none long, 667 ms. Close: 63 frames, worst 17.0 ms,
+  467 ms.
+- The same drag: 283 frames, worst gap 25.7 ms, none long, 239 pointer positions, 106 different
+  skies, largest step between two skies 62.8 of 441 (the test machine: 122.1, with 128
+  positions in the same four seconds).
+- Dusk: the clock on its panel never below 3.6.
+- With `less-motion`: open and close are one step of `p` from 0 to 1, the sky of the fade case
+  is 2 colours with the foreground changed at 12 ms, and the clock at dusk is never below 9.3.
+- Cases `ink` and `fit`: the same numbers as in the program, but for the panel's place, 454 to
+  734 across, since the window's buttons were wider then.
 
 ## Pictures
 
@@ -138,7 +156,7 @@ Taken in the test machine by the same run, and looked at before they were kept.
 
 - `captures/sun-dial/morph.png`: eight frames of the opening and eight of the closing.
 - `captures/sun-dial/skies.png`: at rest, open, and the sky held at 09, 12, 15, 17, 18, 19, 21,
-  00 and 06 o'clock.
+  00 and 06 o'clock, on the home screen.
 - `captures/sun-dial/dusk.png`: the pictures of the crossing in the drag through dusk, in the
   order they were presented.
 - `motion/sun-dial-open-close.mp4` and `motion/sun-dial-drag.mp4`: the opening and closing, and
@@ -159,6 +177,6 @@ Taken in the test machine by the same run, and looked at before they were kept.
   the ring had no blue in it and the sky at three in the afternoon was the cream of a low sun.
   A winter day far from the equator is pale, not blue. Whether that is wanted is the owner's
   call.
-- The driver's pointer comes through a network port: 155 positions arrived in the four seconds
+- The driver's pointer comes through a network port: 128 positions arrived in the four seconds
   of the drag in the test machine, 239 in a browser on the same computer. A mouse reports more
   often. The largest step between two skies depends on it.
