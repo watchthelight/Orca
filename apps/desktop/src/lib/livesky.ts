@@ -4,15 +4,15 @@
 // colour variables, so when Sunrise is not what shows (a Pod's artwork is), it changes nothing a
 // person sees; the colours are there for the moment Sunrise returns.
 //
-// `night` is written on the document while the sky is dark, so the foreground turns pale and stays
-// legible (tokens.css). With the sky off, or no place set, it clears what it set and the static
-// Sunrise returns.
+// The document carries which foreground the sky needs (tokens.css): `night` while it is dark,
+// so the foreground turns pale, `blue` under the blue of the day, `day` on a low and warm sun.
+// With the sky off, or no place set, it clears what it set and the static Sunrise returns.
 //
 // The dial in the title bar (chrome/Sundial.svelte, docs/design/sun-dial.md) sets the sun to a
 // time of day by hand. That goes through here too: a time that is held takes the place of the
 // present, and everything else is the same sky.
 
-import { dayOf, minutesNow, type Day } from "./dial";
+import { angleOf, dayOf, minutesNow, type Day } from "./dial";
 import { skyHeld, skyLive, skyPlace, storeSkyHeld } from "./profile";
 import { applySky } from "./sky";
 
@@ -25,6 +25,8 @@ const VARS = [
   "--sun-blush",
   "--sky-backing",
   "--art-ground",
+  "--stars",
+  "--sky-angle",
 ];
 
 /** What the sky shows and why. */
@@ -43,8 +45,9 @@ export interface SkyState {
 
 /** A time the hand is moving the sun through right now. It is not kept until it is let go. */
 let hand: number | null = null;
-/** The elevation the sky was last painted for. Null while the static Sunrise shows. */
-let drawn: number | null = null;
+/** The time of day and the elevation the sky was last painted for. Null while the static
+ * Sunrise shows. */
+let drawn: string | null = null;
 const watchers = new Set<(state: SkyState) => void>();
 
 let kept: { key: string; day: Day } | null = null;
@@ -86,10 +89,10 @@ function paint(): void {
   const state = skyNow();
   if (state.elevation === null) {
     clear();
-  } else if (state.elevation !== drawn) {
-    const sky = applySky(state.elevation);
-    document.documentElement.dataset.sky = sky.pale ? "night" : "day";
-    drawn = state.elevation;
+  } else if (`${state.minutes} ${state.elevation}` !== drawn) {
+    const sky = applySky(state.elevation, angleOf(state.minutes ?? 0));
+    document.documentElement.dataset.sky = sky.ink === "pale" ? "night" : sky.ink === "blue" ? "blue" : "day";
+    drawn = `${state.minutes} ${state.elevation}`;
   }
   for (const watcher of watchers) watcher(state);
 }

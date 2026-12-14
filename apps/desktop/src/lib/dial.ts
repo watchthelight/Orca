@@ -7,7 +7,7 @@
 // Nothing here touches the page. The component does the drawing and lib/livesky.ts the sky.
 
 import type { Spring } from "./motion";
-import { skyAt } from "./sky";
+import { skyAt, SUNRISE_ELEVATION } from "./sky";
 import { sunPosition } from "./sun";
 
 /** The minutes of a day, which is once round the dial. */
@@ -52,6 +52,10 @@ export interface Day {
   rise: number | null;
   /** When it goes under. Null where it does not. */
   set: number | null;
+  /** The time of the morning at which the sky is the static Sunrise, colour for colour: where
+   * the sun rests on the dial while Sunrise shows. Noon on a day the sun never stands so high
+   * or so low. */
+  still: number;
 }
 
 /** The latitude of the even day. At an equinox the sun stands 50 degrees high at noon there,
@@ -71,6 +75,9 @@ export const EVEN_DAY: Day = {
   },
   rise: 360,
   set: 1080,
+  still:
+    DAY_MIN / 2 -
+    (Math.acos(Math.sin(SUNRISE_ELEVATION * RAD) / Math.cos(EVEN_LATITUDE * RAD)) / RAD) * MIN_PER_DEG,
 };
 
 /**
@@ -89,6 +96,7 @@ export function dayOf(place: { lat: number; lon: number } | null, today: Date): 
       .elevation;
   let rise: number | null = null;
   let set: number | null = null;
+  let still: number | null = null;
   let before = elevationAt(0);
   for (let minute = 1; minute <= DAY_MIN; minute += 1) {
     const here = elevationAt(minute);
@@ -98,9 +106,12 @@ export function dayOf(place: { lat: number; lon: number } | null, today: Date): 
       if (here >= 0) rise ??= wrapMinutes(crossing);
       else set ??= wrapMinutes(crossing);
     }
+    if (before < SUNRISE_ELEVATION && here >= SUNRISE_ELEVATION) {
+      still ??= wrapMinutes(minute - 1 + (SUNRISE_ELEVATION - before) / (here - before));
+    }
     before = here;
   }
-  return { real: true, elevationAt, rise, set };
+  return { real: true, elevationAt, rise, set, still: still ?? DAY_MIN / 2 };
 }
 
 /** How many colours the ring is drawn from: one every 5 degrees, 20 minutes of the day. */

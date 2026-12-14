@@ -84,6 +84,12 @@
   inherits: true;
   initial-value: #fff7d9;
 }
+/* How far the stars are out, 0 to 1 (lib/sky.ts, chrome/Stars.svelte). */
+@property --stars {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 
 :root {
   color-scheme: light;
@@ -98,15 +104,9 @@
   --sun-blush: #f2c8ae;
   /* The flat colour behind a compact window; the live sky moves it with the low sky stop. */
   --sky-backing: #fff7d9;
-  --sunrise: linear-gradient(
-    in oklab 128deg,
-    var(--sun-light) 0%,
-    var(--sun-pale) 20%,
-    var(--sun-ivory) 40%,
-    var(--sun-apricot) 60%,
-    var(--sun-peach) 82%,
-    var(--sun-blush) 100%
-  );
+  /* The way the light falls across the window: from the side the sun is on. The live sky turns
+     it with the sun (lib/sky.ts). */
+  --sky-angle: 128deg;
 
   /* Sunrise foreground. Warm brown, never black. */
   --fg: #49372d;
@@ -249,6 +249,43 @@
   --presence: #b9c4a6;
   --spotify: #f7f2e9;
   --tidal: #f7f2e9;
+}
+
+/* The gradient is put together on the body and not on the root: a value that refers to other
+   variables is worked out where it is declared, and the body is where the sky's colours are
+   eased (base.css). Declared on the root it would take the root's colours, which cut. */
+body {
+  --sunrise: linear-gradient(
+    in oklab var(--sky-angle),
+    var(--sun-light) 0%,
+    var(--sun-pale) 20%,
+    var(--sun-ivory) 40%,
+    var(--sun-apricot) 60%,
+    var(--sun-peach) 82%,
+    var(--sun-blush) 100%
+  );
+}
+
+/* Blue sky: under the blue of the day the warm brown of Sunrise turns to a deep blue, and a
+   raised surface to a cool white. As with the night sky below, artwork sets its own on the app
+   element and wins there. */
+:root[data-sky="blue"] {
+  --fg: #1c2f47;
+  --fg-soft: #34495f;
+  --rule: rgb(38 68 104 / 0.4);
+  --rule-soft: rgb(38 68 104 / 0.22);
+  --solid: #1e3350;
+  --solid-hover: #182b45;
+  --solid-press: #13233a;
+  --on-solid: #f3f9ff;
+  --wash: rgb(22 46 78 / 0.07);
+  --wash-strong: rgb(22 46 78 / 0.13);
+  --lift: rgb(255 255 255 / 0.3);
+  --lift-hover: rgb(255 255 255 / 0.48);
+  --panel: #f5faff;
+  --shadow: rgb(22 46 78 / 0.2);
+  --spotify: #1e4034;
+  --tidal: #1c2f47;
 }
 
 /* Night sky: when the live sky is dark and no artwork covers it, the foreground turns pale so it

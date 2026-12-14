@@ -26,7 +26,8 @@ body {
     --sun-apricot var(--t-sky) linear,
     --sun-peach var(--t-sky) linear,
     --sun-blush var(--t-sky) linear,
-    --sky-backing var(--t-sky) linear;
+    --sky-backing var(--t-sky) linear,
+    --stars var(--t-sky) linear;
   color: var(--fg);
   font: var(--text-body);
   /* The mono has three weights and no bold. A heavier one that is asked for is the heaviest
@@ -38,11 +39,10 @@ body {
   overflow: hidden;
 }
 
-/* While a hand turns the sun on the dial (chrome/Sundial.svelte) the sky is painted for every
-   frame of the movement, so the fade above would only hold the colours back behind the hand.
-   The foreground still turns from dark to pale where the sky goes dark, and that one change
-   crosses over a moment instead of in one frame. */
-:root[data-sky-hand] {
+/* The foreground is one of three sets under the live sky (tokens.css): the warm dark one, the
+   cool dark one under the blue of the day, the pale one in the dark. Where the sky passes from
+   one to the next the set crosses over a moment instead of in one frame. */
+:root {
   transition:
     --fg var(--t-state) var(--ease-ambient),
     --fg-soft var(--t-state) var(--ease-ambient),
@@ -54,14 +54,17 @@ body {
     --wash-strong var(--t-state) var(--ease-ambient);
 }
 
+/* While a hand turns the sun on the dial (chrome/Sundial.svelte) the sky is painted for every
+   frame of the movement, and the slow fade above would hold the colours back behind the hand.
+   There the colours are the hand's, on the frame it moves. */
 :root[data-sky-hand] body {
   transition: none;
 }
 
 /* Whoever asked Windows for less motion gets the sky as a cut, not a fade. */
 @media (prefers-reduced-motion: reduce) {
-  body,
-  :root[data-sky-hand] {
+  :root,
+  body {
     transition: none;
   }
 }

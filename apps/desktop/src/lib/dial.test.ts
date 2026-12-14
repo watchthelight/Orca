@@ -15,7 +15,7 @@ import {
   wrapMinutes,
 } from "./dial";
 import { SPRING_SMOOTH, SPRING_SNAPPY, springAt } from "./motion";
-import { skyAt } from "./sky";
+import { skyAt, SUNRISE_ELEVATION } from "./sky";
 
 describe("the dial's clock", () => {
   it("has noon at the top, midnight at the bottom and the hours clockwise", () => {
@@ -62,6 +62,24 @@ describe("the even day", () => {
 
   it("is what the dial uses without a place", () => {
     expect(dayOf(null, new Date())).toBe(EVEN_DAY);
+  });
+});
+
+describe("where the sun rests for the static Sunrise", () => {
+  it("is the morning minute at which the sky is the static Sunrise", () => {
+    expect(EVEN_DAY.still).toBeGreaterThan(EVEN_DAY.rise!);
+    expect(EVEN_DAY.still).toBeLessThan(720);
+    expect(EVEN_DAY.elevationAt(EVEN_DAY.still)).toBeCloseTo(SUNRISE_ELEVATION, 6);
+    expect(skyAt(EVEN_DAY.elevationAt(EVEN_DAY.still)).backing).toBe("#fff7d9");
+  });
+
+  it("is found on the day of a place too, and is noon where the sun never stands there", () => {
+    const equator = dayOf({ lat: 0, lon: -new Date(2026, 2, 20).getTimezoneOffset() / 4 }, new Date(2026, 2, 20));
+    expect(equator.still).toBeGreaterThan(equator.rise!);
+    expect(equator.still).toBeLessThan(720);
+    expect(equator.elevationAt(equator.still)).toBeCloseTo(SUNRISE_ELEVATION, 1);
+    // The pole in June: the sun goes round at about 23 degrees all day.
+    expect(dayOf({ lat: 90, lon: 0 }, new Date(2026, 5, 21)).still).toBe(720);
   });
 });
 
