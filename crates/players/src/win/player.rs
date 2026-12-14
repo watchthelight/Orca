@@ -207,6 +207,13 @@ impl Drop for MuteGuard {
     }
 }
 
+/// A load that ran out of time, with the stage it stopped at in the log: the page only shows
+/// the kind of failure.
+fn timed_out(provider: ProviderKind, stage: &str) -> LoadError {
+    log::warn!(target: "orca::players", "{provider:?} load timed out at {stage}");
+    LoadError::Timeout
+}
+
 impl WinMediaPlayer {
     /// Starts watching a player, with the default timeouts. Waits for the first look at the media
     /// controls, a few milliseconds.
@@ -421,6 +428,22 @@ impl WinMediaPlayer {
             if let Some(ms) = read_back {
                 return Ok(ms);
             }
+            {
+                let seen = rx.borrow();
+                // A track the page loaded and that has not played yet has no position in the media
+                // controls: Spotify publishes none until it plays (seen in a live Pod on
+                // 2026-12-14, a seek to 0 waited 2.5 s for a position that never came). The
+                // page did the seek and the player is paused, so its word is the one to take, as
+                // for TIDAL in `load_inner`. A position that says otherwise is not overruled.
+                if pressed && seen.position.is_none() && seen.state != PlayerState::Playing {
+                    return Ok(target_ms);
+                }
+                log::debug!(
+                    target: "orca::players",
+                    "{:?} seek to {target_ms} not read back (try {attempt}, page {pressed})",
+                    self.shared.provider,
+                );
+            }
             last = CommandError::Timeout;
         }
         Err(last)
@@ -576,6 +599,9 @@ impl WinMediaPlayer {
         // loaded through its link as before.
         let by_page = self.load_by_page(request, &mut rx, guard, &base, &wanted).await;
         let through_page = by_page.is_some();
+        if !through_page {
+            log::info!(target: "orca::players", "{provider:?}: the page did not load {}, the link does", request.id);
+        }
         let landed: ObservedTrack = if let Some(track) = by_page {
             track
         } else {
@@ -632,7 +658,8 @@ impl WinMediaPlayer {
                     break;
                 }
             }
-            let first = first.ok_or(LoadError::Timeout)?.map_err(LoadError::Mismatch)?;
+            let first =
+                first.ok_or_else(|| timed_out(provider, "link"))?.map_err(LoadError::Mismatch)?;
 
             if provider == ProviderKind::Spotify {
                 first
@@ -659,7 +686,7 @@ impl WinMediaPlayer {
                             o.track.as_ref().filter(|t| **t != previous).cloned()
                         })
                         .await
-                        .ok_or(LoadError::Timeout)?;
+                        .ok_or_else(|| timed_out(provider, "album step"))?;
                     if step < request.steps && wanted(&current).is_wanted() {
                         return Err(LoadError::Mismatch(format!(
                             "reached the wanted track after {step} of {} presses; shuffle may be on",
@@ -689,7 +716,7 @@ impl WinMediaPlayer {
             (o.state == PlayerState::Paused).then_some(())
         })
         .await
-        .ok_or(LoadError::Timeout)?;
+        .ok_or_else(|| timed_out(provider, "pause after landing"))?;
         let mut target = request.start_ms;
         if landed.duration_ms > 0 {
             // A preview is shorter than the track. Stay inside it.
@@ -704,7 +731,7 @@ impl WinMediaPlayer {
             target
         } else {
             self.seek_confirmed(&session, target).await.map_err(|error| match error {
-                CommandError::Timeout => LoadError::Timeout,
+                CommandError::Timeout => timed_out(provider, "seek"),
                 other => LoadError::Player(format!("seek: {other}")),
             })?
         };
@@ -959,7 +986,7 @@ impl Player for WinMediaPlayer {
             + config.step_timeout.saturating_mul(request.steps);
         let mut result = match timeout(total, self.load_inner(request, &mut guard, started)).await {
             Ok(result) => result,
-            Err(_) => Err(LoadError::Timeout),
+            Err(_) => Err(timed_out(self.shared.provider, "the whole load")),
         };
         // A failed load must not leave the player making sound when the mute comes off.
         if result.is_err()

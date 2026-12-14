@@ -1349,3 +1349,26 @@ a time, and Add all now reads the list to its end first (24 added, the lab queue
 Opening a TIDAL playlist, Passed live later the same day, after the owner made one ("test", 5
 tracks): Your library listed it with its cover and count, it opened with its 5 tracks in order,
 and Add all added the 5 (the lab queue went from 5 to 10, the new ones last).
+
+## 2026-12-14: Add tracks in a real Pod, and TIDAL add to playlist
+
+TIDAL add to playlist, Passed live: on the owner's word, "Sweden" by C418 was added to his TIDAL
+playlist "test" through the Add to playlist menu of a search row ("Added to test"); read back
+through `library_tracks`, 5 tracks before, 6 after, the new one last.
+
+Add tracks in a real Pod, Passed live: `scripts/e2e/add-tracks-pod.mjs`, two debug copies on one
+computer, host on Spotify (sign-ins off, through the app), guest on TIDAL (its sign-in), both
+players at their own volume 0 and TIDAL muted. The host searched "C418 Blind Spots" (tracks,
+artists and albums; the heart read as liked), added it, and opened the playlist "masterpieces"
+(50 tracks on the first page). The guest opened the playlist "test" and added all 6, then opened
+C418 from search and added "Wet Hands". Both queues held the same 8 tracks in the same order;
+every track was found for both players except "GAUNA SPORT X Under your Spell" by IzNxls, which
+Spotify does not have, and each side said so. The record is target/e2e/add-tracks/result.json.
+
+One fault found: pausing right after the Pod starts made the host's Spotify show "The player did
+not answer in time" (2 of 7 runs with `--pause-early`). The log line added for it said Spotify
+had loaded the track through its page, paused, and published no position at all, so a seek to 0
+waited 2.5 s for a read-back that never came. A seek the page did, on a paused player that
+publishes no position, now counts as done, as TIDAL's already did. Afterwards: 0 such faults in
+11 runs (10 with `--pause-early`); one of them failed on the script typing into a field that was
+drawn again, which the script now checks.
