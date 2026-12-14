@@ -142,6 +142,7 @@
   --t-screen: 200ms;
   --t-move: 240ms;
   --t-art: 400ms;
+  --t-hold: 900ms;
   /* The change of tone has its own steps: lib/tone.ts. */
 
   /* The artwork environment: how far the enlarged, already blurred copy of the cover is

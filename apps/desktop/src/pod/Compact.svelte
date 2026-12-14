@@ -348,7 +348,7 @@
 
   .compact__play:active {
     background: var(--solid-press);
-    scale: 0.96;
+    scale: 0.97;
   }
 
   .compact__play[aria-disabled="true"]:hover,

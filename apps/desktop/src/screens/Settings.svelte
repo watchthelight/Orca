@@ -14,6 +14,8 @@
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
   import { settings as words } from "../strings/settings";
+  import { confirm as felt } from "../strings/confirm";
+  import Confirm from "../ui/Confirm.svelte";
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
   import { reason as why, usageSet, usageState, type UsageState } from "../lib/shell";
@@ -122,6 +124,7 @@
         name,
         hue: storedHue(),
       });
+      feel("friends", felt.saved);
     } catch (error) {
       friendsNotice = friendWords.failed(why(error));
       friendsNow = await friendsState().catch(() => null);
@@ -146,6 +149,7 @@
   async function switchUsage(on: boolean): Promise<void> {    usageError = null;
     try {
       await usageSet(on);
+      feel("privacy", felt.saved);
     } catch (error) {
       usageError = intro.usageNotSaved(why(error));
     }
@@ -280,6 +284,7 @@
     );
     try {
       await desk.signIn(player);
+      feel("accounts", felt.signedIn(playerWords.names[player]));
     } catch (error) {
       const failure = signInFailure(error);
       if (failure.kind === "busy") accountNotice = words.signInBusy;
@@ -296,6 +301,7 @@
     accountNotice = null;
     try {
       await desk.signOut(player);
+      feel("accounts", felt.signedOut(playerWords.names[player]));
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       accountNotice = words.signOutFailed(playerWords.names[player], reason);
@@ -330,8 +336,20 @@
   let typed = $state(name);
   const tooLong = $derived(Array.from(typed.trim()).length > MAX_NAME);
 
+  /** The last success, by section, so it is felt beside the section's heading. */
+  let success = $state<{ at: string; said: string; stamp: number }>({ at: "", said: "", stamp: 0 });
+  function feel(at: string, said: string): void {
+    success = { at, said, stamp: success.stamp + 1 };
+  }
+
+  /** A name is saved as it is typed; it is confirmed once the typing rests. */
+  const NAME_REST_MS = 700;
+  let nameRest: ReturnType<typeof setTimeout> | undefined;
   function named(): void {
-    if (nameFits(typed)) onname(typed.trim());
+    if (!nameFits(typed)) return;
+    onname(typed.trim());
+    clearTimeout(nameRest);
+    nameRest = setTimeout(() => feel("name", felt.saved), NAME_REST_MS);
   }
 
   function stateOf(player: Player): string {
@@ -339,6 +357,13 @@
     return presence === null ? "" : playerWords.presence[presence];
   }
 </script>
+
+{#snippet heading(id: string, text: string, at: string)}
+  <div class="settings__head">
+    <h2 {id} class="settings__label">{text}</h2>
+    <Confirm said={success.at === at ? success.said : null} stamp={success.stamp} />
+  </div>
+{/snippet}
 
 <div class="settings" bind:this={frame}>
   {#if licenses !== null}
@@ -381,7 +406,7 @@
     </header>
 
     <section class="settings__group" aria-labelledby="settings-name">
-      <h2 id="settings-name" class="settings__label">{podWords.nameTitle}</h2>
+      {@render heading("settings-name", podWords.nameTitle, "name")}
       <input
         class="field corner settings__name"
         type="text"
@@ -398,13 +423,21 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-picture">
-      <h2 id="settings-picture" class="settings__label">{pictureWords.title}</h2>
+      {@render heading("settings-picture", pictureWords.title, "picture")}
       <p class="settings__line">{pictureWords.line}</p>
-      <PictureChoice {desk} {name} hue={storedHue()} onchanged={onpicture} />
+      <PictureChoice
+        {desk}
+        {name}
+        hue={storedHue()}
+        onchanged={(bytes) => {
+          onpicture?.(bytes);
+          feel("picture", felt.saved);
+        }}
+      />
     </section>
 
     <section class="settings__group" aria-labelledby="settings-player">
-      <h2 id="settings-player" class="settings__label">{playerWords.label}</h2>
+      {@render heading("settings-player", playerWords.label, "player")}
       <div class="settings__rows" role="radiogroup" aria-labelledby="settings-player">
         {#each all as player (player)}
           <div class="settings__row">
@@ -413,7 +446,10 @@
               type="button"
               role="radio"
               aria-checked={player === selected}
-              onclick={() => onselect(player)}
+              onclick={() => {
+                if (player !== selected) feel("player", felt.saved);
+                onselect(player);
+              }}
             >
               <span class="choice__dot" aria-hidden="true"></span>
               <ProviderMark {player} size={22} />
@@ -434,7 +470,7 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-accounts">
-      <h2 id="settings-accounts" class="settings__label">{words.accounts}</h2>
+      {@render heading("settings-accounts", words.accounts, "accounts")}
       <p class="settings__line">{words.accountsLine}</p>
       {#if accounts !== null}
         <div class="settings__rows">
@@ -503,7 +539,7 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-matches">
-      <h2 id="settings-matches" class="settings__label">{words.matches}</h2>
+      {@render heading("settings-matches", words.matches, "matches")}
       <p class="settings__line">{words.matchesLine}</p>
       <div class="settings__act">
         <button
@@ -521,7 +557,7 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-friends">
-      <h2 id="settings-friends" class="settings__label">{friendWords.title}</h2>
+      {@render heading("settings-friends", friendWords.title, "friends")}
       <p class="settings__line">{friendWords.settingsLine}</p>
       <label class="settings__switch">
         <input
@@ -578,7 +614,7 @@
       {/if}
     </section>
 
-    <section class="settings__group" aria-labelledby="settings-privacy">      <h2 id="settings-privacy" class="settings__label">{help.privacyTitle}</h2>
+    <section class="settings__group" aria-labelledby="settings-privacy">      {@render heading("settings-privacy", help.privacyTitle, "privacy")}
       <p class="settings__line">{help.privacyLine}</p>
       <div class="settings__act">
         <button class="button button--line corner" type="button" onclick={() => (legal = "privacy")}>
@@ -613,7 +649,7 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-help">
-      <h2 id="settings-help" class="settings__label">{help.helpTitle}</h2>
+      {@render heading("settings-help", help.helpTitle, "help")}
       <p class="settings__line">{help.supportLine}</p>
       <div class="settings__act">
         <button class="button button--line corner" type="button" onclick={() => void copyEmail()}>
@@ -630,7 +666,7 @@
       </div>
     </section>
 
-    <section class="settings__group" aria-labelledby="settings-about">      <h2 id="settings-about" class="settings__label">{words.about}</h2>
+    <section class="settings__group" aria-labelledby="settings-about">      {@render heading("settings-about", words.about, "about")}
       {#if info !== null}
         <dl class="settings__facts">
           <dt>{words.version}</dt>
@@ -714,6 +750,7 @@
           onchange={(event) => {
             autoChecks = event.currentTarget.checked;
             storeUpdateChecks(autoChecks);
+            feel("about", felt.saved);
           }}
         />
         <span class="choice__name">{words.autoChecks}</span>
@@ -771,6 +808,14 @@
   .settings__group {
     display: grid;
     gap: var(--s2);
+  }
+
+  /* A section's name, and beside it the moment its last change was felt. */
+  .settings__head {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 24px;
   }
 
   .settings__label {

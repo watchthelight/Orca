@@ -32,6 +32,9 @@
   import { pod as words } from "../strings/pod";
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { decoded, rowIn } from "../lib/pages";
+  import { confirm as felt } from "../strings/confirm";
+  import Confirm from "../ui/Confirm.svelte";
   import TrackRow from "./TrackRow.svelte";
 
   let {
@@ -53,6 +56,8 @@
 
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
+  /** The longest results wait for their covers before they show. */
+  const COVERS_MS = 1200;
   /** Most tracks one add carries, as the protocol allows. */
   const ADD_BATCH = 50;
 
@@ -97,8 +102,13 @@
   let added = $state<string[]>([]);
   /** Whether each track id is liked, once read. */
   let liked = $state<Record<string, boolean>>({});
-  /** What the last library change came to, in words. */
+  /** What the last library change that failed came to, in words. */
   let said = $state<string | null>(null);
+  /** The last library change that went through, felt in the panel's head. */
+  let success = $state<{ said: string | null; stamp: number }>({ said: null, stamp: 0 });
+  function feel(words: string): void {
+    success = { said: words, stamp: success.stamp + 1 };
+  }
 
   const canSearch = $derived(reach !== null && reach.search !== null);
   const hint = $derived.by(() => {
@@ -144,6 +154,26 @@
       year: null,
       refs: [],
     };
+  }
+
+  /**
+   * Fetches and decodes the covers of what is about to show, so the rows arrive with their
+   * pictures and not before them. A cover that takes longer than COVERS_MS is not waited for.
+   */
+  async function coversReady(
+    tracks: Hit[],
+    shelves: Shelf[] = [],
+    people: ArtistRef[] = [],
+  ): Promise<void> {
+    const pictures = [
+      ...tracks.map((hit) => art.thumb(hit.track, hit.artwork)),
+      ...shelves.map((shelf) => art.thumb(shelfTrack(shelf.name), shelf.artwork)),
+      ...people.map((person) => art.thumb(shelfTrack(person.name), person.artwork)),
+    ].map((picture) => picture.then(decoded, () => undefined));
+    await Promise.race([
+      Promise.allSettled(pictures),
+      new Promise((resolve) => setTimeout(resolve, COVERS_MS)),
+    ]);
   }
 
   /** Reads which of these tracks are liked, fifty at a time, where the library can be reached. */
@@ -197,6 +227,7 @@
         found = [];
         notice = words.noCatalog;
       }
+      if (mine === asked) await coversReady(found, foundShelves, foundPeople);
       // An answer for an earlier text is dropped.
       if (mine === asked) {
         hits = found;
@@ -267,6 +298,7 @@
     try {
       await libraryLike(player, id, want);
       liked = { ...liked, [id]: want };
+      feel(want ? felt.liked : felt.unliked);
     } catch (error) {
       said = why(error);
     }
@@ -278,7 +310,7 @@
     said = null;
     try {
       await libraryAdd(player, playlist.id, [id]);
-      said = libWords.addedTo(playlist.name);
+      feel(libWords.addedTo(playlist.name));
     } catch (error) {
       said = why(error);
     }
@@ -297,6 +329,7 @@
         libraryPlaylists(player, null),
         libraryAlbums(player, null),
       ]);
+      await coversReady([], [...mine.items, ...saved.items]);
       playlists = mine.items;
       playlistsNext = mine.next;
       albums = saved.items;
@@ -352,6 +385,7 @@
     try {
       const from = now.tracks.length === 0 ? null : now.next;
       const page = await libraryTracks(player, now.shelf.kind, now.shelf.id, from);
+      await coversReady(page.items);
       if (opened !== now) return;
       now.tracks = [...now.tracks, ...page.items];
       now.next = page.next;
@@ -370,6 +404,7 @@
     const now = opened;
     try {
       const page = await libraryArtist(player, ref.id);
+      await coversReady(page.top, page.albums);
       if (opened !== now || now.kind !== "artist") return;
       now.page = page;
       void readLiked(page.top);
@@ -435,7 +470,7 @@
 </script>
 
 {#snippet shelfRow(shelf: Shelf)}
-  <li>
+  <li use:rowIn>
     <button class="shelf corner" type="button" onclick={() => void openShelf(shelf)}>
       {#if shelf.kind === "liked"}
         <span class="shelf__liked corner" aria-hidden="true"><Icon name="heart-on" size={18} /></span>
@@ -460,7 +495,7 @@
 {/snippet}
 
 {#snippet artistRow(person: ArtistRef)}
-  <li>
+  <li use:rowIn>
     <button class="shelf corner" type="button" onclick={() => void openArtist(person)}>
       <span class="shelf__round">
         <Cover
@@ -528,6 +563,7 @@
         {opened.ref.name}
       {/if}
     </h2>
+    <span class="add__felt"><Confirm said={success.said} stamp={success.stamp} /></span>
   </header>
 
   {#if opened === null}
@@ -740,6 +776,11 @@
     min-width: 0;
   }
 
+  .add__felt {
+    margin-left: auto;
+    padding-right: var(--s1);
+  }
+
   .add__title {
     font: var(--text-heading);
     overflow: hidden;
@@ -757,7 +798,10 @@
     --r: var(--r-control);
     border: 0;
     background: transparent;
-    transition: background-color var(--t-press) var(--ease), color var(--t-press) var(--ease);
+    transition:
+      background-color var(--t-press) var(--ease),
+      color var(--t-press) var(--ease),
+      scale var(--t-state) var(--ease);
     height: 32px;
     padding: 0 var(--s3);
     font: var(--text-meta);
@@ -767,6 +811,11 @@
 
   .add__tab:hover:not(:disabled) {
     background: var(--wash);
+  }
+
+  .add__tab:active:not(:disabled) {
+    scale: 0.97;
+    transition-duration: var(--t-press);
   }
 
   .add__tab--on {

@@ -11,6 +11,7 @@
   import { onMount } from "svelte";
   import { openPage, reason, usageSet, usageState } from "../lib/shell";
   import { intro as words } from "../strings/intro";
+  import { arrive, pageOut } from "../lib/pages";
   import Doc from "../ui/Doc.svelte";
   import Icon from "../ui/Icon.svelte";
 
@@ -33,6 +34,25 @@
   let usage = $state<boolean | null>(null);
   let usageError = $state<string | null>(null);
   let reading = $state<"privacy" | "terms" | null>(null);
+  /** The way the listener is going: 1 forward, -1 back. Pages leave and arrive along it. */
+  let way = $state(1);
+  /** What fills the page now. A change of it takes one page out and brings the next in. */
+  const showing = $derived(reading === null ? step : `read-${reading}`);
+
+  function go(by: number): void {
+    way = by;
+    at += by;
+  }
+
+  function read(which: "privacy" | "terms" | null): void {
+    way = which === null ? -1 : 1;
+    reading = which;
+  }
+
+  /** Lets the parts of a page that arrives land one after the other. */
+  function land(node: HTMLElement): void {
+    arrive(node, way);
+  }
 
   onMount(() => {
     usageState().then(
@@ -60,87 +80,113 @@
 </script>
 
 <div class="intro" aria-label={words.label}>
-  {#if reading !== null}
-    <div class="intro__reading">
-      <button class="button button--quiet corner intro__back" type="button" aria-label={words.back} onclick={() => (reading = null)}>
-        <Icon name="arrow-left" />
-      </button>
-      <Doc source={reading === "privacy" ? privacyText : termsText} />
-    </div>
-  {:else}
-    <div class="intro__step">
-      {#if step === "welcome"}
-        <img class="intro__portrait" src={madeBy} alt="" draggable="false" />
-        <h1 class="intro__title">{words.madeBy}</h1>
-        <p class="intro__credit">
-          {words.credit}
-          <button class="intro__link" type="button" title={words.artistTitle} onclick={() => void openPage("artist")}>
-            {words.artist}
+  <div class="intro__stage">
+    {#key showing}
+      {#if reading !== null}
+        <div class="intro__reading" out:pageOut={{ way }} use:land>
+          <button class="button button--quiet corner intro__back" type="button" aria-label={words.back} onclick={() => read(null)}>
+            <Icon name="arrow-left" />
           </button>
-        </p>
-      {:else if step === "about"}
-        <h1 class="intro__title">{words.aboutTitle}</h1>
-        {#each words.aboutLines as line, index (index)}
-          <p class="intro__line">{line}</p>
-        {/each}
-      {:else if step === "picture" && picture !== undefined}
-        <h1 class="intro__title">{words.pictureTitle}</h1>
-        <p class="intro__line">{words.pictureLine}</p>
-        {@render picture()}
-        <p class="intro__small">{words.pictureLater}</p>
+          <Doc source={reading === "privacy" ? privacyText : termsText} />
+        </div>
       {:else}
-        <h1 class="intro__title">{words.privacyTitle}</h1>
-        {#each words.privacyLines as line, index (index)}
-          <p class="intro__line">{line}</p>
-        {/each}
-        <label class="intro__switch">
-          <input
-            type="checkbox"
-            checked={usage === true}
-            disabled={usage === null && usageError === null}
-            onchange={(event) => void chooseUsage(event.currentTarget.checked)}
-          />
-          <span>{words.usageChoice}</span>
-        </label>
-        <p class="intro__small">{words.usageNote}</p>
-        {#if usageError !== null}
-          <p class="intro__small" role="alert">{usageError}</p>
-        {/if}
-        <p class="intro__small">
-          {words.agreeBefore}<button class="intro__link" type="button" onclick={() => (reading = "terms")}>{words.agreeTerms}</button>{words.agreeMiddle}<button class="intro__link" type="button" onclick={() => (reading = "privacy")}>{words.agreePrivacy}</button>{words.agreeAfter}
-        </p>
+        <div class="intro__step" out:pageOut={{ way }} use:land>
+          {#if step === "welcome"}
+            <img class="intro__portrait" src={madeBy} alt="" draggable="false" />
+            <h1 class="intro__title">{words.madeBy}</h1>
+            <p class="intro__credit">
+              {words.credit}
+              <button class="intro__link" type="button" title={words.artistTitle} onclick={() => void openPage("artist")}>
+                {words.artist}
+              </button>
+            </p>
+          {:else if step === "about"}
+            <h1 class="intro__title">{words.aboutTitle}</h1>
+            {#each words.aboutLines as line, index (index)}
+              <p class="intro__line">{line}</p>
+            {/each}
+          {:else if step === "picture" && picture !== undefined}
+            <h1 class="intro__title">{words.pictureTitle}</h1>
+            <p class="intro__line">{words.pictureLine}</p>
+            <div class="intro__picture">{@render picture()}</div>
+            <p class="intro__small">{words.pictureLater}</p>
+          {:else}
+            <h1 class="intro__title">{words.privacyTitle}</h1>
+            {#each words.privacyLines as line, index (index)}
+              <p class="intro__line">{line}</p>
+            {/each}
+            <label class="intro__switch">
+              <input
+                type="checkbox"
+                checked={usage === true}
+                disabled={usage === null && usageError === null}
+                onchange={(event) => void chooseUsage(event.currentTarget.checked)}
+              />
+              <span>{words.usageChoice}</span>
+            </label>
+            <p class="intro__small">{words.usageNote}</p>
+            {#if usageError !== null}
+              <p class="intro__small" role="alert">{usageError}</p>
+            {/if}
+            <p class="intro__small">
+              {words.agreeBefore}<button class="intro__link" type="button" onclick={() => read("terms")}>{words.agreeTerms}</button>{words.agreeMiddle}<button class="intro__link" type="button" onclick={() => read("privacy")}>{words.agreePrivacy}</button>{words.agreeAfter}
+            </p>
+          {/if}
+        </div>
+      {/if}
+    {/key}
+  </div>
+
+  <div class="intro__bar" class:intro__bar--away={reading !== null} inert={reading !== null}>
+    <div class="intro__dots" aria-hidden="true">
+      {#each steps as one, index (one)}
+        <span class="intro__dot" class:intro__dot--on={index === at}></span>
+      {/each}
+    </div>
+    <div class="intro__actions">
+      {#if at > 0}
+        <button class="button button--quiet corner" type="button" onclick={() => go(-1)}>
+          <span class="intro__word">{words.back}</span>
+        </button>
+      {:else}
+        <button class="button button--quiet corner" type="button" onclick={finish}>
+          <span class="intro__word">{words.skip}</span>
+        </button>
+      {/if}
+      {#if at < steps.length - 1}
+        <button class="button button--solid corner" type="button" onclick={() => go(1)}>
+          <span class="intro__word">{words.next}</span>
+        </button>
+      {:else}
+        <button class="button button--solid corner" type="button" onclick={finish}>
+          <span class="intro__word">{words.start}</span>
+        </button>
       {/if}
     </div>
-
-    <div class="intro__bar">
-      <div class="intro__dots" aria-hidden="true">
-        {#each steps as one, index (one)}
-          <span class="intro__dot" class:intro__dot--on={index === at}></span>
-        {/each}
-      </div>
-      <div class="intro__actions">
-        {#if at > 0}
-          <button class="button button--quiet corner" type="button" onclick={() => (at -= 1)}>{words.back}</button>
-        {:else}
-          <button class="button button--quiet corner" type="button" onclick={finish}>{words.skip}</button>
-        {/if}
-        {#if at < steps.length - 1}
-          <button class="button button--solid corner" type="button" onclick={() => (at += 1)}>{words.next}</button>
-        {:else}
-          <button class="button button--solid corner" type="button" onclick={finish}>{words.start}</button>
-        {/if}
-      </div>
-    </div>
-  {/if}
+  </div>
 </div>
-
 <style>
   .intro {
     height: 100%;
     display: grid;
-    grid-template-rows: 1fr auto;
+    grid-template-rows: minmax(0, 1fr) auto;
     padding: var(--s8) var(--s12) var(--s6);
+  }
+
+  /* One place for every page. The page going away and the one arriving share it for a moment,
+     so nothing below them jumps while they cross. */
+  .intro__stage {
+    display: grid;
+    min-height: 0;
+    overflow-x: clip;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+
+  .intro__step,
+  .intro__reading {
+    grid-area: 1 / 1;
   }
 
   .intro__step {
@@ -202,6 +248,25 @@
     align-items: center;
     justify-content: space-between;
     margin-top: var(--s6);
+    transition: opacity var(--t-state) var(--ease);
+  }
+
+  /* The bar steps aside while a document is open, and comes back with the page. */
+  .intro__bar--away {
+    opacity: 0;
+  }
+
+  /* A button that says something new shows its new word arriving. */
+  .intro__word {
+    display: inline-block;
+    animation: intro-word var(--t-enter) var(--ease-enter) both;
+  }
+
+  @keyframes intro-word {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
   }
 
   .intro__dots {
@@ -212,12 +277,16 @@
   .intro__dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: 3px;
     background: var(--rule);
-    transition: background var(--t-move) var(--ease);
+    transition:
+      background var(--t-move) var(--ease),
+      width var(--t-move) var(--ease);
   }
 
+  /* The dot of the page on show draws out into a short bar, and gives way to the next. */
   .intro__dot--on {
+    width: 18px;
     background: var(--fg);
   }
 
@@ -227,7 +296,6 @@
   }
 
   .intro__reading {
-    grid-row: 1 / -1;
     display: grid;
     align-content: start;
     gap: var(--s4);
@@ -241,8 +309,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .intro__dot {
+    .intro__dot,
+    .intro__bar {
       transition: none;
+    }
+
+    .intro__word {
+      animation: none;
     }
   }
 </style>

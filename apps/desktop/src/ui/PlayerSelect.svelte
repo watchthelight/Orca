@@ -158,7 +158,9 @@
     background: none;
     text-align: left;
     anchor-name: --player;
-    transition: background-color var(--t-press) var(--ease);
+    transition:
+      background-color var(--t-press) var(--ease),
+      scale var(--t-state) var(--ease);
   }
 
   .player__pick:hover,
@@ -168,6 +170,8 @@
 
   .player__pick:active {
     background: var(--wash-strong);
+    scale: 0.97;
+    transition-duration: var(--t-press);
   }
 
   .player__text {

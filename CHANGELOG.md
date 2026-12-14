@@ -22,6 +22,10 @@ Protocol-breaking changes are called out under their own heading.
   Spotify. A Spotify sign-in kept by an earlier version is deleted.
 - TIDAL's sign-in now asks for the library permissions, so a TIDAL sign-in made with an older
   version has to be made again; the heart says so.
+- Motion: the intro's pages slide and land part by part; buttons give a little under a press;
+  menus and dialogs grow from 0.97 of their size, never from nothing; search results wait for
+  their covers and come in top-down; and a success (a saved setting, a sign-in, a like, a track
+  added to a playlist) is felt for a moment before it goes.
 - Add tracks has a second tab, Your library: Liked Songs, playlists and saved albums. Search
   also finds albums and artists. An album, playlist, artist or Liked Songs opens in place with
   Add all, and each track has a heart and Add to playlist.

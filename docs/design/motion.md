@@ -46,6 +46,7 @@ The values live in `apps/desktop/src/styles/tokens.css` and, for script, in
 | `--t-screen` | 200 ms | a screen taking the place of another | Fluent: top-level navigation is a quick fade |
 | `--t-move` | 240 ms | rows making room for a dragged one | Material `short4` to `medium1` |
 | `--t-art` | 400 ms | covers crossing, on the stage and behind the window | Fluent `durationSlower` 400 |
+| `--t-hold` | 900 ms | a success standing still before it goes | the owner's word for 1.5.0: a success is felt, not only shown |
 | `--ease` | cubic-bezier(0.2, 0, 0, 1) | most movement | Material `standard` |
 | `--ease-enter` | cubic-bezier(0, 0, 0, 1) | arrivals | WinUI "fast out, slow in"; Fluent `curveDecelerateMid` |
 | `--ease-exit` | cubic-bezier(0.3, 0, 1, 1) | departures | Material `standard-accelerate` |
@@ -107,7 +108,9 @@ say, does not count as a screen change.
 Dialogs, the player menu and the guest menu fade in where they open (`--t-enter` for a dialog,
 `--t-menu-in` for a menu). A menu fades out faster than it came; a dialog that its own answer
 closes goes at once, so the answer is never held up. The dim behind a dialog follows the
-dialog. They do not grow or slide: where they appear is the relationship. Done in CSS with
+dialog. As they fade in they grow from 0.97 of their size, and shrink back to it as they go;
+nothing in Orca grows from nothing. They do not slide: where they appear is the relationship.
+Done in CSS with
 `@starting-style` and `allow-discrete` transitions, so the browser's own `<dialog>` and
 `popover` keep their focus handling.
 
@@ -123,6 +126,45 @@ dialog. They do not grow or slide: where they appear is the relationship. Done i
   results, menu items. A row's actions fade in on `--t-state`.
 - The title bar fades in with the screen when the compact player becomes the full window again,
   instead of appearing ahead of it.
+
+### Press
+
+A button gives a little under the pointer: it goes to 0.97 of its size on `--t-press` and
+settles back on `--t-state` when it is let go, so the release is softer than the press. The
+shared buttons, the play buttons, the player picker and the tabs of Add tracks do it. A button
+that cannot work does not move, and the window's own buttons in the title bar keep the feel of
+Windows' own.
+
+### Pages
+
+The intro's pages share one place. The page going away slides 28 px the way the listener is
+going and fades out on `--t-exit` with the exit curve, growing smaller toward 0.97. The page
+that arrives comes from the other side, part by part from the top, each part on the smooth
+spring from 0.97 of its size, with delays that grow by a logarithm of its place
+(`lib/pages.ts`). Going back runs the other way. The privacy policy and the terms open and
+close the same way, and the bar with Back and Next steps aside while they are open. The dot of
+the page on show draws out into a short bar, and a button that says something new shows its
+new word arriving.
+
+### Results
+
+Search results, and the lists opened in Add tracks (an album, a playlist, an artist, the
+library), wait for their covers: the pictures are fetched and decoded first, for 1.2 s at most,
+while the panel says it is searching. Then the rows come in top-down, each rising 6 px and
+growing from 0.97 on the smooth spring, with delays that grow by a logarithm of the row's
+place: the first rows follow each other closely, and a long list is in view within a moment.
+Rows added later, with Show more, come in as an arrival of their own.
+
+### Success
+
+A success is felt, not only shown. When a change is saved in Settings (the name once the typing
+rests, the picture, the player, the friends switches, usage reports, update checks), when a
+sign-in or a sign-out goes through, when a track is liked or taken out of the liked songs, and
+when one is added to a playlist, a check and a few words arrive (`ui/Confirm.svelte`), stand
+still for `--t-hold`, and go. A like also sends one soft ring out of the heart that fades while
+the word holds. Nothing waits for it: the next press is taken at once, and a new success starts
+the moment again. With less motion asked for, the words stand still for the same moment and
+then go, without moving.
 
 ## Measurements
 

@@ -42,7 +42,8 @@
   white-space: nowrap;
   transition:
     background-color var(--t-press) var(--ease),
-    border-color var(--t-press) var(--ease);
+    border-color var(--t-press) var(--ease),
+    scale var(--t-state) var(--ease);
 }
 
 .button--solid {
@@ -89,6 +90,14 @@
   background: var(--wash-strong);
 }
 
+/* A press is felt: the button gives a little under the pointer, quickly, and settles back a
+   little slower when it is let go. docs/design/motion.md, "Press". */
+.button:active,
+.icon-button:active {
+  scale: 0.97;
+  transition-duration: var(--t-press);
+}
+
 .button:disabled {
   opacity: 0.45;
   pointer-events: none;
@@ -108,7 +117,8 @@
   color: var(--fg-soft);
   transition:
     background-color var(--t-press) var(--ease),
-    color var(--t-press) var(--ease);
+    color var(--t-press) var(--ease),
+    scale var(--t-state) var(--ease);
 }
 
 .icon-button:hover {
@@ -132,6 +142,12 @@
 .icon-button[aria-disabled="true"]:active {
   background: none;
   color: var(--fg-soft);
+}
+
+/* A control that cannot work does not answer a press. */
+.button[aria-disabled="true"]:active,
+.icon-button[aria-disabled="true"]:active {
+  scale: none;
 }
 
 /* A line of text to type into. */
@@ -242,24 +258,31 @@
 dialog,
 [popover] {
   opacity: 0;
+  /* What opens grows into place from just under its size, never from nothing. */
+  scale: 0.97;
   transition:
     opacity var(--t-menu-out) var(--ease-exit),
+    scale var(--t-menu-out) var(--ease-exit),
     overlay var(--t-menu-out) allow-discrete,
     display var(--t-menu-out) allow-discrete;
 }
 
 dialog[open] {
   opacity: 1;
+  scale: 1;
   transition:
     opacity var(--t-enter) var(--ease-enter),
+    scale var(--t-enter) var(--ease-enter),
     overlay var(--t-enter) allow-discrete,
     display var(--t-enter) allow-discrete;
 }
 
 :popover-open {
   opacity: 1;
+  scale: 1;
   transition:
     opacity var(--t-menu-in) var(--ease-enter),
+    scale var(--t-menu-in) var(--ease-enter),
     overlay var(--t-menu-in) allow-discrete,
     display var(--t-menu-in) allow-discrete;
 }
@@ -285,6 +308,11 @@ dialog[open]::backdrop {
   :popover-open,
   dialog[open]::backdrop {
     opacity: 0;
+  }
+
+  dialog[open],
+  :popover-open {
+    scale: 0.97;
   }
 }
 

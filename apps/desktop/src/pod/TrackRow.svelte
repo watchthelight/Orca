@@ -10,6 +10,7 @@
   import { pod as words } from "../strings/pod";
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { rowIn } from "../lib/pages";
 
   let {
     hit,
@@ -44,7 +45,7 @@
   let menu = $state<HTMLElement | null>(null);
 </script>
 
-<li class="hit corner">
+<li class="hit corner" use:rowIn>
   <Cover load={() => art.thumb(hit.track, hit.artwork)} key={key} />
   <span class="hit__text">
     <span class="hit__title">{hit.track.title}</span>

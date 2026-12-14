@@ -7,6 +7,8 @@
   import type { Player } from "../lib/players";
   import { libraryLike, libraryLiked, libraryState } from "../lib/shell";
   import { like as words } from "../strings/like";
+  import { confirm as felt } from "../strings/confirm";
+  import Confirm from "../ui/Confirm.svelte";
   import Icon from "../ui/Icon.svelte";
 
   let {
@@ -26,6 +28,8 @@
   let blocked = $state<string | null>(null);
   let busy = $state(false);
   let notice = $state<string | null>(null);
+  /** The last like or unlike that went through, felt beside the heart. */
+  let success = $state<{ said: string | null; stamp: number }>({ said: null, stamp: 0 });
 
   function why(error: unknown): string {
     const failure: LibraryFailure = isLibraryFailure(error) ? error : { kind: "failed", detail: String(error) };
@@ -69,6 +73,7 @@
     try {
       await libraryLike(player, id, want);
       liked = want;
+      success = { said: want ? felt.liked : felt.unliked, stamp: success.stamp + 1 };
     } catch (error) {
       notice = why(error);
     }
@@ -88,7 +93,11 @@
     onclick={() => void toggle()}
   >
     <Icon name={liked ? "heart-on" : "heart"} size={20} />
+    {#if success.stamp > 0 && liked}
+      {#key success.stamp}<span class="like__ring" aria-hidden="true"></span>{/key}
+    {/if}
   </button>
+  <Confirm said={success.said} stamp={success.stamp} />
   {#if notice !== null}
     <span class="like__notice" role="status">{notice}</span>
   {/if}
@@ -97,6 +106,35 @@
 <style>
   .like {
     flex: none;
+    position: relative;
+  }
+
+  /* A like that went through: one soft ring leaves the heart and fades while the word holds. */
+  .like__ring {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    pointer-events: none;
+    animation: like-ring var(--t-hold) var(--ease-enter) both;
+  }
+
+  @keyframes like-ring {
+    from {
+      opacity: 0.5;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.7);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .like__ring {
+      animation: none;
+      opacity: 0;
+    }
   }
   .like__notice {
     color: var(--fg-soft);

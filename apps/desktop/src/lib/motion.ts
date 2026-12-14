@@ -26,6 +26,9 @@ export const DURATION = {
   move: 240,
   /** A cover taking the place of another, on the stage and behind it. */
   art: 400,
+  /** How long a success stays still on screen before it goes: long enough to be felt, short
+   *  enough not to keep anyone waiting. Nothing waits on it; the next input is taken at once. */
+  hold: 900,
 } as const;
 
 /** Easing curves as CSS timing functions. */

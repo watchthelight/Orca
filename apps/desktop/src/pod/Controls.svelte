@@ -350,7 +350,7 @@
 
   .controls__play:active {
     background: var(--solid-press);
-    scale: 0.96;
+    scale: 0.97;
   }
 
   .controls__play[aria-disabled="true"]:hover,
