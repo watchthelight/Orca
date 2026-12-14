@@ -42,6 +42,11 @@
     "readiness": [
       "waiting",
       "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
       "waiting"
     ],
     "failure": null
@@ -61,6 +66,7 @@
     "preview": false,
     "parked": false,
     "volume": 1.0,
+    "muted": false,
     "showing": {
       "title": "A distant horizon",
       "artists": [

@@ -3,7 +3,7 @@
   "expected_ms": 100405,
   "role": "host",
   "protocol_major": 1,
-  "protocol_minor": 2,
+  "protocol_minor": 3,
   "path": {
     "kind": "direct",
     "rtt_us": 38000

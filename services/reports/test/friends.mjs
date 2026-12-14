@@ -114,6 +114,10 @@ const eight = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
 check("friends see four of eight", eight?.people === 4 && eight?.seats === 8, eight);
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 check("eight of eight cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
+// A guest leaves: the host lists seven of eight and the Pod opens again (audit-2.0, not run live).
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 7, seats: 8 } });
+check("seven of eight can be asked again after eight of eight", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 200);
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 9, seats: 20 } });
 kaiList = await call(kai, "GET", "/v1/friends");
 const held = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;

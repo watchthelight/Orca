@@ -7,7 +7,7 @@
     "kind": "ended",
     "reason": "host_ended"
   },
-  "pod": "d59b3a67-f15c-4850-a621-06a408bff29d",
+  "pod": "6218d705-c1f8-4dd3-a6fd-3b382382f0df",
   "host": {
     "id": 0,
     "name": "Bash",
@@ -42,7 +42,7 @@
     "repeat": "off",
     "history": [],
     "current": {
-      "id": "ee0ecf4d-b7d1-4190-bd04-68fbb77ab4de",
+      "id": "f9a9c986-0be3-47cc-ad57-2e639e0256a3",
       "added_by": 0,
       "track": {
         "isrc": null,
@@ -74,6 +74,26 @@
         {
           "state": "pending",
           "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
+        },
+        {
+          "state": "pending",
+          "confidence": null
         }
       ],
       "mine": {
@@ -86,7 +106,7 @@
     },
     "upcoming": [
       {
-        "id": "ad1cfce4-e498-4b46-9236-e24e0cfabd15",
+        "id": "4b6a48f2-1f78-4c3b-8dfa-bd9c1386ef1a",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -118,6 +138,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ],
         "mine": {
@@ -129,7 +169,7 @@
         }
       },
       {
-        "id": "996f5ebb-60eb-48ab-8816-4e361b52b051",
+        "id": "1bc8d364-1303-4fb1-b4fd-deee752ee47e",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -161,6 +201,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ],
         "mine": {
@@ -172,7 +232,7 @@
         }
       },
       {
-        "id": "75dcb140-6980-459b-a4d6-9280cd7ef444",
+        "id": "2461e762-f277-46e7-ab25-9fc1c7d9b4e2",
         "added_by": 1,
         "track": {
           "isrc": null,
@@ -204,6 +264,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ],
         "mine": {
@@ -215,7 +295,7 @@
         }
       },
       {
-        "id": "63859816-99f8-45d3-be4e-bc64a867fd38",
+        "id": "a6f59c2f-7efa-4b7b-8eec-e6a1423ac71a",
         "added_by": 0,
         "track": {
           "isrc": null,
@@ -247,6 +327,26 @@
           {
             "state": "pending",
             "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
+          },
+          {
+            "state": "pending",
+            "confidence": null
           }
         ],
         "mine": {
@@ -264,7 +364,7 @@
   "playback": {
     "timeline": {
       "generation": 1,
-      "item": "ee0ecf4d-b7d1-4190-bd04-68fbb77ab4de",
+      "item": "f9a9c986-0be3-47cc-ad57-2e639e0256a3",
       "state": "playing",
       "position_ms": 101400,
       "at": 108014000
@@ -272,6 +372,11 @@
     "duration_ms": 258000,
     "readiness": [
       "ready",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
       "waiting",
       "waiting"
     ],
@@ -292,6 +397,7 @@
     "preview": false,
     "parked": false,
     "volume": 1.0,
+    "muted": false,
     "showing": {
       "title": "A distant horizon",
       "artists": [

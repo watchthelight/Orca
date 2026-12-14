@@ -4,7 +4,7 @@
   "role": "host",
   "stage": "open",
   "over": null,
-  "pod": "d59b3a67-f15c-4850-a621-06a408bff29d",
+  "pod": "6218d705-c1f8-4dd3-a6fd-3b382382f0df",
   "host": {
     "id": 0,
     "name": "Bash",
@@ -60,6 +60,11 @@
     "readiness": [
       "waiting",
       "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
+      "waiting",
       "waiting"
     ],
     "failure": null
@@ -79,6 +84,7 @@
     "preview": false,
     "parked": false,
     "volume": 1.0,
+    "muted": false,
     "showing": null
   }
 }
