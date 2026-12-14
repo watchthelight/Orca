@@ -8,28 +8,37 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- The latest published release is `v1.6.2` (2026-12-14), Web Control from a phone. Every release
-  since `v1.2.1` is in CHANGELOG.md with its date.
-- Version 1.8.0 is prepared on `main`: an audit of the path from search to playback with two
-  listeners changing the queue at once, and of the writing and the visual hierarchy. No
-  features were added. The table of findings, with what was measured before and after, is
-  docs/design/audit-1.8.0.md. Every result in it is Passed simulation. Nothing in 1.8.0 was run
-  with Spotify, TIDAL, a real phone or two computers.
+- The latest published release is `v1.8.0`, published on 2026-12-14 on the owner's word at the
+  verified draft. It is the tag at `371e069`, built by run 49325681973, after a trial run
+  (49320661316). Before publishing: the sums held, the Authenticode signature was valid, the
+  version in `Orca.exe` read 1.8.0, `gh attestation verify` ended with 0, `update verify` said
+  the signature holds for the 19797776 bytes, and the signed program started in the test
+  machine. After publishing, `update -- fetch 1.6.2 <folder>` was offered 1.8.0 and the download
+  was the released `Orca.exe`, SHA-256
+  `f7b00b9f70be51be2088ccf1bba9107e77f5de87f0f44c677a9d3e60baed039d`.
+- Version 1.8.0 is an audit of the path from search to playback with two listeners changing
+  the queue at once, and of the writing and the visual hierarchy. No features were added. The
+  table of findings, with what was measured before and after, is docs/design/audit-1.8.0.md.
+  Every result in it is Passed simulation. Nothing in 1.8.0 was run with Spotify, TIDAL, a real
+  phone or two computers.
+- The report service was deployed the same day on the owner's word, with the phone page of
+  1.8.0 for the relay (version id `8543002b-9ed2-440d-8bde-51645507b963`). The page that
+  `https://api.orca.watchthelight.org/control/<room>` serves was read back and holds the marked
+  parts of `services/reports/src/control.js`. It was not driven against a real host.
 - A live sky that follows the sun's real position (meant as 1.7) is on the branch `sky`,
-  committed and not merged. Version 1.8.0 is built from `main` without it.
+  committed and not merged. Version 1.8.0 was built from `main` without it.
 - The phone page of Web Control exists twice with one text: `apps/desktop/src-tauri/src/webcontrol.html`
   for the home network and `services/reports/src/control.js` for the relay.
   `node scripts/webcontrol-sync.mjs` copies the marked parts from the first to the second, and
   `apps/desktop/src/webcontrol-pages.test.ts` fails when they differ.
 
-Waiting on the owner for 1.8.0:
+Waiting on the owner:
 
 | What | Why it waits |
 | --- | --- |
-| Publishing `v1.8.0` | Only the owner publishes, or a session on his word for that release |
-| Deploying the report service with the new relay page | Anything reachable from the internet is deployed on his word. Until then "Any network" serves the earlier phone page |
 | How the live sky is numbered and released | 1.8.0 went ahead of it |
 | The wording in docs/legal/privacy.md | It names the setting "Look for updates by itself"; the interface says "Check for updates automatically". Legal text is his |
+| A live run of 1.8.0 | Two listeners with real players, and Web Control from a real phone, on both ways of connecting |
 
 ## Current gate
 

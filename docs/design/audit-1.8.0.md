@@ -92,5 +92,9 @@ These were looked at against the four videos' advice and kept on the owner's wor
   off limits for this audit.
 - The network records (docs/evidence/network) were not taken again, for the same reason. This
   version changes no browser argument, page address or transport setting.
-- The relay's phone page as deployed. `services/reports/src/control.js` holds the new page; the
-  Worker was not deployed.
+- The relay's phone page against a real host. The Worker was deployed on the owner's word on
+  2026-12-14, and the page it serves was read back and compared with the source. No phone and
+  no Pod were behind it.
+- `scripts/e2e/two-instances.mjs`, the run of two real windows through a Pod. It opens the tray
+  menu at the pointer and takes the foreground on the desktop.
+- Recordings. The evidence is stills and the numbers the probes returned.
