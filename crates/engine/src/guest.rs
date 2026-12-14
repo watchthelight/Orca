@@ -379,6 +379,7 @@ impl Guest {
                     .chain(session.other_picture().map(|(of, image)| (of, Some(image)))),
             ),
             queue: queue.as_ref(),
+            unanswered: session.drawn_intents(),
             timeline,
             position_ms: self.position(now),
             readiness: session.readiness().unwrap_or_default(),

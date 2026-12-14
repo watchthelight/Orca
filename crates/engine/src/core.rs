@@ -62,6 +62,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) confirm_everyone: bool,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
+    /// Changes of this side that `queue` shows without the host's answer.
+    pub(crate) unanswered: usize,
     pub(crate) timeline: Timeline,
     pub(crate) position_ms: u32,
     pub(crate) readiness: PerPeer<Readiness>,
@@ -332,8 +334,9 @@ impl Core {
         }
     }
 
-    fn queue(&self, queue: &Queue) -> QueueView {
+    fn queue(&self, queue: &Queue, unanswered: usize) -> QueueView {
         QueueView {
+            unanswered: u32::try_from(unanswered).unwrap_or(u32::MAX),
             rev: queue.rev(),
             repeat: queue.repeat(),
             history: queue.history().map(|item| self.item(item)).collect(),
@@ -362,7 +365,7 @@ impl Core {
             permissions: facts.permissions,
             confirm_everyone: facts.confirm_everyone,
             pictures: facts.pictures,
-            queue: facts.queue.map(|queue| self.queue(queue)).unwrap_or_default(),
+            queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {
                 timeline: facts.timeline,
                 duration_ms: current.map_or(0, |item| item.track.duration_ms),

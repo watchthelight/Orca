@@ -35,11 +35,31 @@
     "error_ms": -11,
     "lock": "locked",
     "corrections": 0,
-    "offset_us": -2000,
+    "offset_us": -1000,
     "uncertainty_us": 19026,
     "rtt_us": 38000,
     "drift_ppb": 0
   },
+  "others": [
+    {
+      "who": 1,
+      "status": {
+        "seq": 18,
+        "generation": 1,
+        "follow": "following",
+        "player": "playing",
+        "position_ms": 99394,
+        "position_at": 104000000,
+        "error_ms": -11,
+        "lock": "locked",
+        "corrections": 0,
+        "offset_us": -1000,
+        "uncertainty_us": 19026,
+        "rtt_us": 38000,
+        "drift_ppb": 0
+      }
+    }
+  ],
   "tuning": {
     "clock_interval_ms": 1000,
     "clock_window": 16,

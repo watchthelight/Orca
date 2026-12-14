@@ -35,11 +35,31 @@
     "error_ms": null,
     "lock": "idle",
     "corrections": 0,
-    "offset_us": -2000,
+    "offset_us": -1000,
     "uncertainty_us": 19026,
     "rtt_us": 38000,
     "drift_ppb": null
   },
+  "others": [
+    {
+      "who": 1,
+      "status": {
+        "seq": 1,
+        "generation": 0,
+        "follow": "following",
+        "player": "idle",
+        "position_ms": null,
+        "position_at": null,
+        "error_ms": null,
+        "lock": "idle",
+        "corrections": 0,
+        "offset_us": -1000,
+        "uncertainty_us": 19026,
+        "rtt_us": 38000,
+        "drift_ppb": null
+      }
+    }
+  ],
   "tuning": {
     "clock_interval_ms": 1000,
     "clock_window": 16,

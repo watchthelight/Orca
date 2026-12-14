@@ -130,6 +130,9 @@ export interface Queue {
   current: Item | null;
   upcoming: Item[];
   upcoming_ms: number;
+  /** How many changes this side asked for are drawn into this queue without the host's
+   *  answer. At 0 the queue is the host's own. A host has none. */
+  unanswered: number;
 }
 
 export interface Timeline {

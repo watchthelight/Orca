@@ -71,7 +71,10 @@ describe("in sync", () => {
     const reading = structuredClone(locked);
     expect(heldTogether(view("playing"), reading)).toBe("held");
     if (reading.theirs === null) throw new Error("the host reading has the guest's side");
+    // The host reads each guest's report by its seat, and the first guest's is in `theirs`
+    // as well, where a guest reads the host's.
     reading.theirs.lock = "acquiring";
+    for (const seat of reading.others ?? []) seat.status.lock = "acquiring";
     expect(heldTogether(view("playing"), reading)).toBe("settling");
     expect(standing(view("playing"), reading).text).toBe(words.syncing);
     expect(stripOf(view("playing"), reading)?.settled).toBe(false);

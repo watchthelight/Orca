@@ -9,7 +9,7 @@
     "rtt_us": 38000
   },
   "clock": {
-    "offset_us": -2000,
+    "offset_us": -1000,
     "uncertainty_us": 19020,
     "rtt_us": 38000,
     "drift_ppb": 0,
@@ -58,6 +58,7 @@
     "rtt_us": null,
     "drift_ppb": null
   },
+  "others": [],
   "tuning": {
     "clock_interval_ms": 1000,
     "clock_window": 16,

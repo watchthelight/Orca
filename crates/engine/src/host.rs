@@ -270,6 +270,8 @@ impl Host {
                 ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
             ),
             queue: Some(session.queue()),
+            // The host's queue is the Pod's queue: nothing waits for an answer.
+            unanswered: 0,
             timeline: session.timeline(),
             position_ms: session.position(now),
             readiness: session.readiness(),

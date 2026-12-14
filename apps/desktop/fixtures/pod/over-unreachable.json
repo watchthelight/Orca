@@ -27,7 +27,8 @@
     "history": [],
     "current": null,
     "upcoming": [],
-    "upcoming_ms": 0
+    "upcoming_ms": 0,
+    "unanswered": 0
   },
   "playback": {
     "timeline": {

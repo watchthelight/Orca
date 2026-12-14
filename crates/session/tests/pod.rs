@@ -179,9 +179,11 @@ fn the_guest_edits_the_queue_and_both_hold_the_same() {
     let added = world.guest_act(Action::Add { items, place: Place::Next });
     let moved = world.guest_act(Action::Move { item: C, place: Place::Before { item: D } });
     let removed = world.guest_act(Action::Remove { item: B });
-    // Before the host has answered, the guest already sees what it asked for.
+    // Before the host has answered, the guest already sees what it asked for, and knows that
+    // three of its changes are drawn in without an answer.
     let view = world.guest.session().view(world.guest_now()).expect("joined");
     assert_eq!(view.upcoming().map(|item| item.id).collect::<Vec<_>>(), [C, D]);
+    assert_eq!(world.guest.session().drawn_intents(), 3);
     world.run(500);
     assert_eq!(upcoming(&world), [C, D]);
     assert!(same_queue(&world));
@@ -191,6 +193,48 @@ fn the_guest_edits_the_queue_and_both_hold_the_same() {
         [(added, Outcome::Applied), (moved, Outcome::Applied), (removed, Outcome::Applied)]
     );
     assert_eq!(world.guest.session().waiting_intents(), 0);
+    assert_eq!(world.guest.session().drawn_intents(), 0);
+}
+
+/// The interface says what the host agreed to, so it has to know when the queue it is shown is
+/// the host's own. That is when nothing of this side is drawn in without an answer: the host
+/// describes a change before it answers the intent that asked for it.
+#[test]
+fn with_nothing_drawn_in_the_guest_shows_the_queue_of_the_host() {
+    let mut world = pod();
+    world.add(&[(D, LONG)]);
+    world.run(500);
+    assert_eq!(upcoming(&world), [B, C, D]);
+    // The guest carries D up twice. Before either move arrives the host takes B out, so the
+    // second move names a neighbour that is gone: the host takes the first and not the second.
+    let first = world.guest_act(Action::Move { item: D, place: Place::Before { item: C } });
+    let second = world.guest_act(Action::Move { item: D, place: Place::Before { item: B } });
+    assert_eq!(world.host_act(Action::Remove { item: B }), Ok(Outcome::Applied));
+    assert_eq!(world.guest.session().drawn_intents(), 2);
+    let shown = |world: &World| -> Vec<ItemId> {
+        let view = world.guest.session().view(world.guest_now()).expect("joined");
+        view.upcoming().map(|item| item.id).collect()
+    };
+    // What was asked for shows at once: D in front.
+    assert_eq!(shown(&world), [D, B, C]);
+    let mut clean = 0;
+    for _ in 0..200 {
+        world.run(5);
+        if world.guest.session().drawn_intents() == 0 {
+            clean += 1;
+            assert_eq!(
+                shown(&world),
+                upcoming(&world),
+                "a queue with nothing drawn in is the host's"
+            );
+        }
+    }
+    assert!(clean > 0, "both intents were answered");
+    let answers: Vec<_> = world.answers.iter().map(|(op, outcome, _)| (*op, *outcome)).collect();
+    assert_eq!(answers, [(first, Outcome::Applied), (second, Outcome::Rejected)]);
+    // D stands where the first move put it, not where the second asked for.
+    assert_eq!(shown(&world), [D, C]);
+    assert!(same_queue(&world));
 }
 
 #[test]

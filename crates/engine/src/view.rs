@@ -230,6 +230,9 @@ pub struct QueueView {
     pub upcoming: Vec<ItemView>,
     /// The length of everything still to come, in milliseconds.
     pub upcoming_ms: u64,
+    /// How many changes this side asked for are drawn into this queue without the host's
+    /// answer. At zero the queue is the host's own. A host has none.
+    pub unanswered: u32,
 }
 
 /// What the Pod plays.

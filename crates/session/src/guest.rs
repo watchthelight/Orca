@@ -294,7 +294,7 @@ impl GuestSession {
         let mut queue = replica.queue.clone();
         let added = self.seat.as_ref().map_or(0, |seat| seat.created_unix_ms)
             + self.host_time(now).unwrap_or(0) / 1000;
-        for intent in &self.pending {
+        for intent in self.pending.iter().filter(|intent| drawn(&intent.action)) {
             // A step that does not fit is left out. The host's answer will say what happened.
             let _ = match &intent.action {
                 Action::Add { items, place } => queue.add(items.clone(), place, self.you(), added),
@@ -351,6 +351,14 @@ impl GuestSession {
     /// Intents that have no answer yet.
     pub fn waiting_intents(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Intents without an answer that `view` draws into the queue. While this is not zero the
+    /// queue of `view` is ahead of the host's. At zero it is the queue as the host last
+    /// described it, and the host describes a change before it answers the intent that asked
+    /// for it. So the interface can tell what the host agreed to from what was only asked for.
+    pub fn drawn_intents(&self) -> usize {
+        self.pending.iter().filter(|intent| drawn(&intent.action)).count()
     }
 
     /// How often the copy had to be fetched again because it no longer matched.
@@ -823,6 +831,18 @@ fn wall_offset(host_zero_unix_ms: u64, guest_zero_unix_ms: u64, offset_us: i64) 
     let zeros_ms = i128::from(host_zero_unix_ms) - i128::from(guest_zero_unix_ms);
     let wall = (zeros_ms * 1000 + i128::from(offset_us)).clamp(-WIDEST_OFFSET_US, WIDEST_OFFSET_US);
     i64::try_from(wall).expect("clamped to 53 bits")
+}
+
+/// Whether `GuestSession::view` draws an intent into the queue before the host has answered.
+const fn drawn(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Add { .. }
+            | Action::Move { .. }
+            | Action::Remove { .. }
+            | Action::Clear
+            | Action::Repeat { .. }
+    )
 }
 
 #[cfg(test)]
