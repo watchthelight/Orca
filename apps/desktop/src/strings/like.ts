@@ -10,9 +10,9 @@ export const like = {
   unlike: (title: string) => `Remove ${title} from your liked songs`,
   notSignedIn: (player: Player) => `Sign in to ${names[player]} in Settings to like tracks.`,
   playerClosed: (player: Player) =>
-    `Open ${names[player]} from Orca to like tracks. Orca likes them through the app.`,
+    `Open ${names[player]} from Orca to like tracks.`,
   signInAgain: (player: Player) =>
-    `Sign in to ${names[player]} again in Settings to let Orca change your liked songs.`,
+    `Sign in to ${names[player]} again in Settings to like tracks.`,
   failure: (failure: LibraryFailure, player: Player) => {
     switch (failure.kind) {
       case "not_signed_in":
@@ -22,11 +22,11 @@ export const like = {
       case "sign_in_again":
         return like.signInAgain(player);
       case "refused":
-        return `${names[player]} turned the change down.`;
+        return `${names[player]} refused the change.`;
       case "missing":
-        return `${names[player]} does not know this track.`;
+        return `${names[player]} doesn't know this track.`;
       case "failed":
-        return `The like did not go through (${failure.detail}).`;
+        return `The change didn't go through (${failure.detail}).`;
     }
   },
 };

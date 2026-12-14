@@ -55,7 +55,7 @@ describe("splashView", () => {
     expect(splashView(must(failed))).toEqual({
       state: "failed",
       label: "Loading stopped",
-      detail: "Orca could not start: the main window could not be opened (test input).",
+      detail: "Orca couldn't start: the main window couldn't be opened (test input).",
       canQuit: true,
       fraction: 0.25,
       percent: 25,
@@ -68,7 +68,7 @@ describe("splashView", () => {
     expect(splashView(both)).toMatchObject({
       state: "failed",
       label: "Loading stopped",
-      detail: "Orca could not start: the main window could not be shown (test input).",
+      detail: "Orca couldn't start: the main window couldn't be shown (test input).",
     });
   });
 
@@ -88,7 +88,7 @@ describe("splashView", () => {
     );
     const failure = { ...must(failed), failed: { step: "open_tray", detail: "test input" } };
     expect(splashView(failure).detail).toBe(
-      'Orca could not start: the startup step "open_tray" failed (test input).',
+      `Orca couldn't start: the startup step "open_tray" failed (test input).`,
     );
   });
 });

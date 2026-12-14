@@ -15,10 +15,10 @@ const stages: Record<string, StageWords> = {
   interface: { done: "Interface ready", waitingFor: "the interface to draw itself" },
 };
 
-/** Finishes "Orca could not start: ...". */
+/** Finishes "Orca couldn't start: ...". */
 const failures: Record<string, string> = {
-  open_main: "the main window could not be opened",
-  show_main: "the main window could not be shown",
+  open_main: "the main window couldn't be opened",
+  show_main: "the main window couldn't be shown",
 };
 
 /** The ids this file has wording for. The tests hold them against what the shell sends. */
@@ -45,11 +45,11 @@ export const startup = {
   seconds: (count: number): string => (count === 1 ? "1 second" : `${count} seconds`),
   stalledFor: (time: string, waitingFor: string): string =>
     `Startup has taken ${time}. It is waiting for ${waitingFor}.`,
-  failed: (what: string, detail: string): string => `Orca could not start: ${what} (${detail}).`,
+  failed: (what: string, detail: string): string => `Orca couldn't start: ${what} (${detail}).`,
   /** The loading window itself is in trouble. `reason` is one of the two below. */
   lostTrack: (reason: string): string => `This window lost track of startup: ${reason}.`,
-  badReport: "the application sent a progress report it does not understand",
-  unreachable: (reason: string): string => `it could not reach the application (${reason})`,
+  badReport: "the application sent a progress report it doesn't understand",
+  unreachable: (reason: string): string => `it couldn't reach the application (${reason})`,
   cannotClose: (reason: string): string =>
-    `Orca could not be closed from here (${reason}). Press Alt+F4.`,
+    `Couldn't close Orca from here (${reason}). Press Alt+F4.`,
 } as const;

@@ -11,17 +11,16 @@ export const settings = {
   checkUpdates: "Check for updates",
   autoChecks: "Check for updates automatically",
   autoChecksLine:
-    "When Orca starts and once a day, it asks its release page on GitHub whether there is a " +
-    "newer version, and shows a button in the title bar when there is. Nothing is installed " +
-    "until you press it.",
+    "At startup and once a day, Orca asks its release page on GitHub for a newer version and " +
+    "shows a button in the title bar when there is one. Nothing installs until you press it.",
   updateAvailable: (version: string): string => `Version ${version} is available`,
   checkingUpdates: "Checking for updates",
   upToDate: "This is the newest version.",
   updateFound: (version: string): string => `Version ${version} is available.`,
   installUpdate: (version: string): string => `Install version ${version}`,
   installUpdateLine:
-    "Orca downloads the new version from its release page on GitHub, checks its signature, " +
-    "replaces this program and starts again.",
+    "Downloads the new version from Orca's release page on GitHub, checks its signature, " +
+    "then restarts Orca.",
   installingUpdate: (version: string): string => `Installing version ${version}`,
   updateStep: {
     downloading: "Downloading",
@@ -34,19 +33,19 @@ export const settings = {
     return total === null ? `(${mb(received)} MB)` : `(${mb(received)} of ${mb(total)} MB)`;
   },
   updateProgress: "Update progress",
-  updateCheckFailed: (reason: string): string => `The check failed: ${reason}. Try again.`,
+  updateCheckFailed: (reason: string): string => `Couldn't check for updates: ${reason}. Try again.`,
   updateFailed: (reason: string): string =>
-    `The new version was not installed: ${reason}. This version keeps running.`,
+    `The new version wasn't installed: ${reason}. This version keeps running.`,
   updateEndsPodTitle: "Update now?",
   // Orca closes to update. What that does to the Pod depends on who asks, and the button says it.
-  updateEndsPod: "Orca closes to update. That ends the Pod for everyone in it.",
+  updateEndsPod: "Updating ends the Pod for everyone.",
   updateEndsPodYes: "End Pod and update",
-  updateLeavesPod: "Orca closes to update. You leave the Pod, and it goes on without you.",
+  updateLeavesPod: "Updating takes you out of the Pod. It goes on without you.",
   updateLeavesPodYes: "Leave Pod and update",
   updateEndsPodNo: "Not now",
-  updateNotInDebug: "A development build does not replace itself.",
+  updateNotInDebug: "A development build doesn't update itself.",
   runtime: "WebView2",
-  runtimeUnknown: "Version not readable",
+  runtimeUnknown: "Version unknown",
   protocol: "Protocol",
   protocolOf: (name: string, minor: number): string => `${name}, minor version ${minor}`,
   license: "License",
@@ -56,7 +55,7 @@ export const settings = {
   showLicenses: "Show licenses",
   licensesMissing:
     "This copy of Orca came without its license file. The licenses are on the release page, beside the program.",
-  licensesFailed: (reason: string): string => `The license file could not be read (${reason}).`,
+  licensesFailed: (reason: string): string => `Couldn't read the license file (${reason}).`,
   accounts: "Sign-in",
   // Only services with a sign-in stand here. Spotify has none and stands under Music player.
   accountsLine:
@@ -76,15 +75,15 @@ export const settings = {
   signOutFailed: (service: string, detail: string): string =>
     `Sign-out from ${service} failed (${detail}). Try again.`,
   accountsUnreadable: (reason: string): string =>
-    `The sign-in state could not be read (${reason}).`,
+    `Couldn't read the sign-in state (${reason}).`,
   matches: "Track matches",
   matchesLine: "Orca saves matches between Spotify and TIDAL tracks on this computer.",
   clearMatches: "Clear matches",
   matchesCleared: "Matches cleared.",
-  noMatches: "No matches were kept.",
-  matchesInPod: "Matches cannot be cleared during a Pod. Leave the Pod, then clear them.",
+  noMatches: "No matches were saved.",
+  matchesInPod: "Matches can't be cleared during a Pod. Leave the Pod, then clear them.",
   matchesFailed: (reason: string): string =>
-    `The matches could not be cleared (${reason}). Close Orca, open it again and clear them.`,
-  unreadable: (reason: string): string => `The build details could not be read (${reason}).`,
-  badFacts: "the application sent details this screen does not understand",
+    `Couldn't clear the matches (${reason}). Restart Orca and try again.`,
+  unreadable: (reason: string): string => `Couldn't read the build details (${reason}).`,
+  badFacts: "the application sent details this screen doesn't understand",
 } as const;

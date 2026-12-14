@@ -41,15 +41,15 @@ export const library = {
       case "not_signed_in":
         return `Sign in to ${service} in Settings to see your library.`;
       case "player_closed":
-        return `Open ${service} from Orca to see your library. Orca reads it through the app.`;
+        return `Open ${service} from Orca to see your library.`;
       case "sign_in_again":
-        return `Sign in to ${service} again in Settings so Orca may read your library.`;
+        return `Sign in to ${service} again in Settings to see your library.`;
       case "refused":
-        return `${service} turned the request down.`;
+        return `${service} refused the request.`;
       case "missing":
-        return `${service} does not have that any more.`;
+        return `${service} no longer has that.`;
       case "failed":
-        return `${service} did not answer (${failure.detail}).`;
+        return `${service} didn't answer (${failure.detail}).`;
     }
   },
 };

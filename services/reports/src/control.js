@@ -234,8 +234,8 @@ button[aria-disabled="true"] { cursor: default; }
 <p class="said" id="searchsaid" role="status"></p>
 <button class="mini retry" id="searchretry" type="button" hidden>Try again</button>
 <div class="results" id="results"></div>
-<button class="mini libbtn" id="libbtn">My library</button>
-<div class="lib" id="lib" hidden><div class="libhead"><button class="libback" id="libback" aria-label="Back"></button><span class="libname" id="libname">My library</span></div><div id="libbody"></div></div>
+<button class="mini libbtn" id="libbtn">Your library</button>
+<div class="lib" id="lib" hidden><div class="libhead"><button class="libback" id="libback" aria-label="Back"></button><span class="libname" id="libname">Your library</span></div><div id="libbody"></div></div>
 <div class="queue" id="queue"></div>
 <p class="sr" id="live" role="status"></p>
 <!-- /control:body -->
@@ -722,7 +722,7 @@ function openLibrary() {
   var seq = ++libSeq;
   libMode = "shelves";
   byId("lib").hidden = false;
-  byId("libname").textContent = "My library";
+  byId("libname").textContent = "Your library";
   var body = byId("libbody");
   only(body, note("Loading\u2026"));
   api.library().then(function (r) {

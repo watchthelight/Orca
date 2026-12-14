@@ -18,12 +18,12 @@ export const players = {
   restart: (name: string): string => `Restart ${name}`,
   /** Under the restart button. The player was started outside Orca. */
   restartWhy: (name: string): string =>
-    `${name} was not started by Orca, so tracks load through a link. Restart ${name} to load them directly. This stops what it is playing.`,
+    `${name} wasn't started by Orca, so tracks load through a link. Restart ${name} to load them directly. This stops what it's playing.`,
   notRestarted: (name: string, reason: string): string =>
-    `${name} could not be restarted (${reason}).`,
+    `Couldn't restart ${name} (${reason}).`,
   /** Tooltip for "Not visible to Orca". */
   noSession: (name: string): string =>
-    `${name} is running, but Windows does not show it as a music player yet. Play something in ${name} once, then try again.`,
-  unreadable: (reason: string): string => `The players could not be checked (${reason}).`,
-  notOpened: (name: string, reason: string): string => `${name} could not be opened (${reason}).`,
+    `${name} is running, but Windows doesn't show it as a music player yet. Play something in ${name} once, then try again.`,
+  unreadable: (reason: string): string => `Couldn't check the players (${reason}).`,
+  notOpened: (name: string, reason: string): string => `Couldn't open ${name} (${reason}).`,
 } as const;

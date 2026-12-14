@@ -4,9 +4,9 @@
 export const picture = {
   title: "Your picture",
   line: "The people in your Pod see it next to your name.",
-  usingColor: "Your color stands for you.",
-  usingPicture: "Your picture stands for you.",
-  usingFrom: (service: string): string => `Your ${service} picture stands for you.`,
+  usingColor: "Using your color.",
+  usingPicture: "Using your picture.",
+  usingFrom: (service: string): string => `Using your ${service} picture.`,
   useFrom: (service: string): string => `Use my ${service} picture`,
   useColor: "Use my color instead",
   fetching: "Getting the picture",
@@ -15,9 +15,9 @@ export const picture = {
   failed: (service: string, why: string): string => {
     if (why === "no_picture") return `Your ${service} account has no profile picture.`;
     if (why === "sign_in_again")
-      return `Sign in to ${service} again in Settings, so Orca may read your profile picture.`;
+      return `Sign in to ${service} again in Settings to use your profile picture.`;
     if (why === "not_signed_in") return `Sign in to ${service} first.`;
-    if (why === "player_closed") return `Open ${service} from Orca first: Orca reads the picture from the app.`;
-    return `The ${service} picture could not be fetched: ${why}.`;
+    if (why === "player_closed") return `Open ${service} from Orca first.`;
+    return `Couldn't get your ${service} picture: ${why}.`;
   },
 };

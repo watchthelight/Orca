@@ -15,10 +15,10 @@ export const friends = {
   settingsLine:
     "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is never sent.",
   turnOn: "Use friends",
-  showOnline: "Show friends when I am online",
+  showOnline: "Show friends when I'm online",
   listPod: "List my Pod under Join a Pod",
   listPodLine:
-    "Anyone using Orca sees a listed Pod with your name, color, picture and service, and can ask to join. Orca asks you about everyone before they come in.",
+    "Anyone using Orca sees a listed Pod with your name, color, picture and service, and can ask to join. You decide about each person before they come in.",
   forget: "Forget my Orca id",
   forgetTitle: "Forget your Orca id?",
   forgetLine:
@@ -39,7 +39,7 @@ export const friends = {
   anotherCode: "New code",
   copyCode: "Copy",
   codeCopied: "Copied",
-  codeNotCopied: "The code was not copied. It is selected, so Ctrl+C copies it.",
+  codeNotCopied: "Couldn't copy the code. Press Ctrl+C.",
   addTitle: "Add a friend",
   addField: "Friend code",
   // A friend request is sent, accepted, declined or cancelled. "Ask to join" below is another
@@ -52,7 +52,7 @@ export const friends = {
   // "Cancel request" on a list that is older than their answer.
   acceptedMeanwhile: (name: string) => `${name} accepted your request. You're friends now.`,
   requestGone: "That request is no longer open.",
-  listStale: "The list below could not be read again, so it does not show this yet.",
+  listStale: "Couldn't refresh the list.",
   incoming: "Friend requests",
   outgoing: "Requests you sent",
   accept: "Accept",
@@ -76,8 +76,8 @@ export const friends = {
 
   // Join a Pod
   hostedTitle: "Hosted Pods",
-  hostedOff: "Turn on friends in Settings to see the Pods their hosts listed.",
-  hostedNone: "Nobody has listed a Pod right now.",
+  hostedOff: "Turn on friends in Settings to see listed Pods.",
+  hostedNone: "No Pods are listed right now.",
   hostedLine: "The host is asked before you come in.",
   friendTag: "Friend",
   seats: (people: number, seats: number) => `${people} of ${seats}`,
@@ -92,19 +92,19 @@ export const friends = {
       case "off":
         return "Friends are off. Turn them on in Settings.";
       case "network":
-        return "The report service could not be reached. Check the connection and try again.";
+        return "Couldn't reach the report service. Check your connection and try again.";
       case "not_found":
-        return "Nobody has that code, or it is more than a day old.";
+        return "Nobody has that code, or it's more than a day old.";
       case "own_code":
-        return "That is your own code.";
+        return "That's your own code.";
       case "full":
         return "That Pod is full.";
       case "busy":
         return "Too many requests. Try again in a minute.";
       case "store":
-        return "Your Orca id could not be kept on this computer.";
+        return "Couldn't save your Orca id on this computer.";
       default:
-        return `That did not work (${reason}).`;
+        return `That didn't work (${reason}).`;
     }
   },
 };

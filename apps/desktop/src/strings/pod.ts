@@ -32,19 +32,19 @@ const refused: Record<RefuseReason, string> = {
   busy: "The host is answering someone else. Try again in a moment.",
   invitation: "Invalid code. Ask the host for a new code or link.",
   declined: "The host declined.",
-  no_answer: "The host did not answer.",
-  version: "These versions of Orca cannot connect. Update Orca on both computers.",
-  closed: "The Pod takes no guests right now.",
+  no_answer: "The host didn't answer.",
+  version: "These versions of Orca can't connect. Update Orca on both computers.",
+  closed: "The Pod isn't taking guests right now.",
   expired: "The code has expired. Ask the host for a new one.",
   other: "The host refused the connection.",
 };
 
 const unreachable: Record<DialFailure, string> = {
-  unreachable: "The host could not be reached. Check the code and both internet connections.",
-  timeout: "The host did not answer in time.",
+  unreachable: "Couldn't reach the host. Check the code and both internet connections.",
+  timeout: "The host didn't answer in time.",
   code_rejected: "Invalid code. No Pod has this code.",
   refused: "The host refused the connection.",
-  local: "This computer could not open a connection.",
+  local: "This computer couldn't open a connection.",
 };
 
 const ended: Record<EndReason, string> = {
@@ -55,32 +55,32 @@ const ended: Record<EndReason, string> = {
 };
 
 const rejected: Record<RejectReason, string> = {
-  not_allowed: "The host did not allow that.",
+  not_allowed: "The host didn't allow that.",
   gone: "That track is no longer in the queue.",
   anchor_gone: "The queue changed before the move arrived.",
   full: "The queue is full.",
   stale: "The queue changed before this arrived.",
-  invalid: "The host did not accept the change.",
+  invalid: "The host didn't accept the change.",
   too_fast: "Too many changes at once. Try again in a moment.",
-  other: "The host did not accept the change.",
+  other: "The host didn't accept the change.",
 };
 
 const inviteNotices: Record<InviteNotice, string> = {
   code_expired: "The code has expired.",
-  code_burned: "The code was entered wrongly too often and no longer works.",
+  code_burned: "The code was entered wrong too many times and no longer works.",
   revoked: "The invitations were cancelled.",
   link_expired: "The link has expired.",
-  busy: "Somebody is joining already.",
-  failed: "No new invitation could be made.",
+  busy: "Someone is already joining.",
+  failed: "Couldn't make a new invitation.",
 };
 
 const loadFailures: Record<LoadFailure, string> = {
   unavailable: "Track unavailable",
-  player: "The player did not load the track.",
-  timeout: "The player did not answer in time. If Resync does not help, restart the player.",
+  player: "The player didn't load the track.",
+  timeout: "The player didn't answer in time. If Resync doesn't help, restart the player.",
   mismatch: "The player loaded a different track.",
   independent: "Playing independently",
-  other: "The player does not have this track.",
+  other: "The player doesn't have this track.",
 };
 
 const paths: Record<PathKind, string> = {
@@ -210,10 +210,10 @@ export const pod = {
   volume: "Volume",
   position: "Position",
   volumeValue: (percent: number): string => `${Math.round(percent)} percent`,
-  noVolume: "The player's volume cannot be read.",
+  noVolume: "Can't read the player's volume.",
   playbackLocked: "The host has locked playback.",
   nothingPlaying: "Nothing is playing",
-  playerAbsent: (service: string): string => `${service} is not running.`,
+  playerAbsent: (service: string): string => `${service} isn't running.`,
   openPlayer: (service: string): string => `Open ${service}`,
 
   // Queue.
@@ -256,8 +256,8 @@ export const pod = {
   noResults: "No tracks found",
   searchOn: (service: string): string => `Search uses the ${service} catalog.`,
   noCatalog:
-    "Orca cannot search yet. Restart your music player on the home screen, or sign in to your music service in Settings, before the next Pod.",
-  searchFailed: (reason: string): string => `The search failed (${reason}).`,
+    "Can't search in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.",
+  searchFailed: (reason: string): string => `Search failed (${reason}).`,
   added: "Added",
   adding: "Adding\u2026",
   close: "Close",
@@ -267,7 +267,7 @@ export const pod = {
   unavailableOn: (service: string): string => `Track unavailable on ${service}`,
   unavailableFor: (name: string): string => `Track unavailable for ${name}`,
   linkNeedsCatalog:
-    "Orca cannot read that link now. Before the next Pod, restart your music player from the home screen, or sign in to your music service in Settings.",
+    "Can't read that link in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.",
   looking: "Looking up\u2026",
   otherRecording: (title: string): string => `Another recording was found: ${title}`,
   useIt: "Use it",
@@ -304,11 +304,11 @@ export const pod = {
   exported: "Copied to the clipboard",
   notMeasured: "Not measured",
   relayIgnored:
-    "The invitation named a relay server that Orca does not use. The connection was made without it.",
+    "The invitation named a relay server that Orca doesn't use. The connection was made without it.",
   paths,
   tradeOff: "Tighter sync means more corrections. Each correction is a short break in the sound.",
   reported:
-    "Positions are the ones the players report. The sound at the speakers is not measured.",
+    "Positions are the ones the players report. The sound at the speakers isn't measured.",
   tips: {
     transport: "How the two computers are connected.",
     latency: "Round trip time of a message to the other side.",
@@ -347,10 +347,10 @@ export const pod = {
   compactPlayer: "Compact player",
   fullWindow: "Full window",
   alwaysOnTop: "Always on top",
-  noCompact: (reason: string): string => `The compact player could not be opened (${reason}).`,
+  noCompact: (reason: string): string => `Couldn't open the compact player (${reason}).`,
   noFullWindow: (reason: string): string =>
-    `The window could not be put back to its full size (${reason}).`,
-  noOnTop: (reason: string): string => `Always on top could not be changed (${reason}).`,
+    `Couldn't restore the full window (${reason}).`,
+  noOnTop: (reason: string): string => `Couldn't change Always on top (${reason}).`,
 
   // Quitting from the tray icon.
   quitTitle: (role: Role): string => (role === "host" ? "End Pod and quit?" : "Leave Pod and quit?"),
@@ -381,8 +381,8 @@ export const pod = {
   over: {
     left: "You left the Pod.",
     endedByYou: "You ended the Pod.",
-    host_lost: "The connection to the host was lost and did not come back.",
-    unanswered: "The host did not answer.",
+    host_lost: "The connection to the host was lost and didn't come back.",
+    unanswered: "The host didn't answer.",
     violation: "The connection was closed because of a protocol error.",
     ended,
     refused,
@@ -392,7 +392,7 @@ export const pod = {
   startFailure: (failure: StartFailure, player: string): string => {
     switch (failure.kind) {
       case "busy":
-        return "This window is in a Pod already.";
+        return "This window is already in a Pod.";
       case "invitation":
         return "Invalid code";
       case "link_gone":
@@ -400,9 +400,9 @@ export const pod = {
       case "name":
         return "The name must have 1 to 40 characters.";
       case "player":
-        return `Orca cannot see ${player}. Open ${player} and try again (${failure.detail}).`;
+        return `Orca can't see ${player}. Open ${player} and try again (${failure.detail}).`;
       case "network":
-        return `No connection could be opened (${failure.detail}).`;
+        return `Couldn't open a connection (${failure.detail}).`;
     }
   },
 
@@ -417,7 +417,7 @@ export const pod = {
       case "over":
         return "The Pod has ended.";
       case "invalid":
-        return `The request was not valid (${refusal.what}).`;
+        return `The request wasn't valid (${refusal.what}).`;
       case "no_item":
         return "That track is no longer in the queue.";
       case "wrong_service":
@@ -427,7 +427,7 @@ export const pod = {
       case "nobody_asking":
         return "Nobody is waiting to join.";
       case "invitation":
-        return `No invitation could be made (${refusal.what}).`;
+        return `Couldn't make an invitation (${refusal.what}).`;
       case "nothing_current":
         return "Nothing is playing.";
       case "no_such_track":
@@ -435,7 +435,7 @@ export const pod = {
       case "busy":
         return "The last request is still running.";
       case "player":
-        return `The player did not respond (${refusal.what}).`;
+        return `The player didn't respond (${refusal.what}).`;
     }
   },
 
@@ -445,9 +445,9 @@ export const pod = {
       case "no_pod":
         return "The Pod has ended.";
       case "no_catalog":
-        return "Orca cannot search now. Before the next Pod, restart your music player from the home screen, or sign in to your music service in Settings.";
+        return "Can't search in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.";
       case "not_a_link":
-        return "That is not a Spotify or TIDAL track link.";
+        return "That isn't a Spotify or TIDAL track link.";
       case "no_such_track":
         return "The service has no track for that link.";
       case "refused":
@@ -459,13 +459,13 @@ export const pod = {
           ? "The music service refused the request."
           : `${service} refused the request.`;
       case "failed":
-        return `The catalog did not answer (${failure.detail}).`;
+        return `The catalog didn't answer (${failure.detail}).`;
     }
   },
 
   /** For a failure the shell sent in a shape this build does not know. */
   unknownFailure: (detail: string): string =>
-    `Orca got an answer it does not understand (${detail}). Try again, or restart Orca.`,
+    `Orca got an answer it doesn't understand (${detail}). Try again, or restart Orca.`,
 
   /** Web Control: a phone on the same network drives the Pod (docs/decisions/0016). */
   webControl: {
@@ -478,16 +478,16 @@ export const pod = {
     localHint:
       "The phone must be on the same Wi-Fi as this computer. Nothing leaves your network. If Windows asks about the network, allow it.",
     anyHint:
-      "The phone can be on any network. The controls and your searches pass through Orca's relay while this is on. No audio does.",
+      "Works on any network. While it's on, commands and searches go through Orca's relay. Audio doesn't.",
     starting: "Starting\u2026",
     stop: "Stop",
     onLocal: "On your Wi-Fi.",
     onRelay: "Through Orca's relay.",
     warning: "Anyone who scans this can control the Pod. It stops when you close the Pod.",
     relayWarning:
-      "Anyone who scans this can control the Pod. The controls and your searches pass through Orca's relay until you stop it or close the Pod.",
+      "Anyone who scans this can control the Pod. Commands and searches go through Orca's relay until you stop it or close the Pod.",
     link: "Or open this address in the phone's browser:",
     failed: (why: string): string =>
-      `Web Control did not start (${why}). Try again, or use the other way to connect.`,
+      `Web Control didn't start (${why}). Try again, or use the other option.`,
   },
 } as const;

@@ -10,7 +10,7 @@ export const help = {
   supportLine: "Questions, problems or ideas: write to",
   copyEmail: "Copy address",
   emailCopied: "Address copied.",
-  emailNotCopied: "The address was not copied. It is selected, so Ctrl+C copies it.",
+  emailNotCopied: "Couldn't copy the address. Press Ctrl+C.",
   sendLogs: "Send logs",
   sendLogsLine: "Tell us what went wrong and send Orca's log with it. Review the log before sending.",
   showIntro: "Show the intro again",
@@ -45,7 +45,7 @@ export const help = {
       ? "Sent. Thank you."
       : `Sent. Thank you. If you write to us about it, mention ${reference}.`,
   sendFailed: (reason: string): string =>
-    `It was not sent: ${reason}. You can try again, or write to ${SUPPORT_EMAIL}.`,
+    `Not sent: ${reason}. Try again, or write to ${SUPPORT_EMAIL}.`,
 
   // Crash report
   crashTitle: "Orca closed unexpectedly",
