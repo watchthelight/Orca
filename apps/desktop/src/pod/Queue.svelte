@@ -982,9 +982,16 @@
     text-align: left;
   }
 
+  /* The ring of a focused row is the row's own, so it has the row's size and its corner. The
+     button inside covers the cover and the text only: a ring around that ended before the
+     time and the handle, and had a plain round corner inside the row's continuous one. */
   .row__main:focus-visible {
+    outline: none;
+  }
+
+  .row:has(> .row__main:focus-visible) {
+    outline: 2px solid var(--fg);
     outline-offset: -2px;
-    border-radius: var(--r-row);
   }
 
   .row__text {
