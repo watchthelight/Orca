@@ -180,6 +180,24 @@ The main text stays above 4.5 to 1 on every cover. The soft text is above 4.5 on
 six and at 4.4 on the bright one, where the lightest ground is the wash under the row that
 plays.
 
+On 2026-12-14, for version 1.8.0, the six covers were captured again the same way and the
+grounds came out as on 2026-12-13 to the last digit, so nothing in 1.8.0 moved the backdrop.
+The soft text color then went from 82 to 85 percent (`--fg-soft` under Luminous in
+`styles/tokens.css`) to take the bright cover over 4.5 to 1. The probe does not read the soft
+color from the picture: it lays the main color at the given alpha over the measured ground. So
+the second number below is `--soft 0.85` over the grounds of the 2026-12-14 captures.
+
+| Cover | 2026-12-14, soft at 85 percent |
+| --- | --- |
+| muted (the default) | 6.7, 5.4 |
+| dark | 11.0, 8.4 |
+| bright | 5.6, 4.6 |
+| one color | 7.3, 5.9 |
+| saturated | 6.4, 5.1 |
+| warm, with lamps | 8.6, 6.8 |
+
+Both kinds of text are above 4.5 to 1 on all six.
+
 Also looked at: no cover, the least size (880 by 600), 1900 by 1000 and the compact player.
 Nothing was cut off or overlapped. At 1900 by 1000 the queue's type is still small against
 the cover, as the comparison with the mockups above says for 1100 by 740. None of these captures is kept.

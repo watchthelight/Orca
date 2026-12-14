@@ -12,7 +12,7 @@ one at the given alpha over that ground.
 
 Needs numpy and OpenCV (cv2). Reads only.
 
-    python scripts/probes/backdrop-contrast.py --soft 0.82 capture.png [capture.png ...]
+    python scripts/probes/backdrop-contrast.py --soft 0.85 capture.png [capture.png ...]
 """
 
 import argparse
@@ -35,7 +35,7 @@ def luminance(rgb):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--soft", type=float, default=0.82, help="alpha of the soft text color")
+    parser.add_argument("--soft", type=float, default=0.85, help="alpha of the soft text color")
     parser.add_argument("captures", nargs="+")
     args = parser.parse_args()
     for path in args.captures:

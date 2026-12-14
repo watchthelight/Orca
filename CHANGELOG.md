@@ -35,6 +35,10 @@ features.
   A change by someone else touches only its own rows, so a tap or the keyboard focus is not
   lost. Playing a row now and removing it are two targets of at least 44 pixels. The page
   keeps clear of a phone's notch and home bar on every side.
+- The soft text over a cover (artist, times, labels) is a little stronger, 85 percent of the
+  main color instead of 82, so that it holds 4.5 to 1 against the brightest cover too.
+- Group labels in Friends and under Join a Pod are the small labels Settings uses. They were
+  drawn larger than the title of their screen.
 - Words: lines that repeated their control are gone from Settings, the intro and Web Control.
   Track matches reads "Orca saves matches between Spotify and TIDAL tracks on this computer."
   The question before an update during a Pod says who is affected: a host ends the Pod for
