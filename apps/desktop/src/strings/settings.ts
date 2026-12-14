@@ -38,8 +38,11 @@ export const settings = {
   updateFailed: (reason: string): string =>
     `The new version was not installed: ${reason}. This version keeps running.`,
   updateEndsPodTitle: "Update now?",
-  updateEndsPod: "Updating will end the current Pod. Are you sure?",
-  updateEndsPodYes: "End the Pod and update",
+  // Orca closes to update. What that does to the Pod depends on who asks, and the button says it.
+  updateEndsPod: "Orca closes to update. That ends the Pod for everyone in it.",
+  updateEndsPodYes: "End Pod and update",
+  updateLeavesPod: "Orca closes to update. You leave the Pod, and it goes on without you.",
+  updateLeavesPodYes: "Leave Pod and update",
   updateEndsPodNo: "Not now",
   updateNotInDebug: "A development build does not replace itself.",
   runtime: "WebView2",
@@ -47,7 +50,8 @@ export const settings = {
   protocol: "Protocol",
   protocolOf: (name: string, minor: number): string => `${name}, minor version ${minor}`,
   license: "License",
-  licenseOf: "PolyForm Noncommercial 1.0.0",
+  /** The license of this version, by the title in the LICENSE file. A test holds the two together. */
+  licenseOf: "Orca Source License 1.0",
   licenses: "Licenses",
   showLicenses: "Show licenses",
   licensesMissing:
@@ -77,9 +81,7 @@ export const settings = {
   accountsUnreadable: (reason: string): string =>
     `The sign-in state could not be read (${reason}).`,
   matches: "Track matches",
-  matchesLine:
-    "Orca keeps which track on Spotify is which track on TIDAL, so each is looked up once. " +
-    "The list stays on this computer.",
+  matchesLine: "Orca saves matches between Spotify and TIDAL tracks on this computer.",
   clearMatches: "Clear matches",
   matchesCleared: "Matches cleared.",
   noMatches: "No matches were kept.",

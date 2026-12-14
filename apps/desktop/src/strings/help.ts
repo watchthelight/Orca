@@ -6,9 +6,11 @@ export const SUPPORT_EMAIL = "orca@watchthelight.org";
 export const help = {
   // Settings: Help and privacy
   helpTitle: "Help",
-  supportLine: `Questions, problems or ideas: write to ${SUPPORT_EMAIL}.`,
+  /** Followed by the address, which stands by itself so it can be selected. */
+  supportLine: "Questions, problems or ideas: write to",
   copyEmail: "Copy address",
   emailCopied: "Address copied.",
+  emailNotCopied: "The address was not copied. It is selected, so Ctrl+C copies it.",
   sendLogs: "Send logs",
   sendLogsLine: "Tell us what went wrong and send Orca's log with it. Review the log before sending.",
   showIntro: "Show the intro again",

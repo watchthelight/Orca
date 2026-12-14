@@ -505,6 +505,7 @@
       showIntro = true;
     }}
     onpicture={pictureChanged}
+    podRole={view === null ? null : view.role}
     onback={back}
   />
 {/snippet}

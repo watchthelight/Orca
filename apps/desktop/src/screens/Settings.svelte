@@ -10,6 +10,7 @@
   import type { UpdateState } from "../lib/shell";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits, storeUpdateChecks, updateChecks } from "../lib/profile";
+  import { copyText, selectText, type Copied } from "../lib/copy";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
@@ -49,8 +50,11 @@
     onlogs,
     onintro,
     onpicture,
+    podRole = null,
     onback,
   }: {
+    /** This side's part in a Pod that is on, or null: an update ends a host's Pod for everyone. */
+    podRole?: "host" | "guest" | null;
     info: BuildFacts | null;
     /** Why the build details are missing, in words, or null. */
     infoNotice: string | null;
@@ -90,7 +94,8 @@
   let legal = $state<"privacy" | "terms" | null>(null);
   let usage = $state<UsageState | null>(null);
   let usageError = $state<string | null>(null);
-  let copied = $state(false);
+  let copied = $state<Copied>("idle");
+  let address = $state<HTMLElement | null>(null);
 
   $effect(() => {
     usageState().then(
@@ -156,9 +161,10 @@
     usage = await usageState().catch(() => null);
   }
 
+  /** Copies the address and says what happened. A copy Windows refused leaves it selected. */
   async function copyEmail(): Promise<void> {
-    await navigator.clipboard.writeText(SUPPORT_EMAIL).catch(() => {});
-    copied = true;
+    copied = (await copyText(SUPPORT_EMAIL)) ? "copied" : "failed";
+    if (copied === "failed") selectText(address);
   }
 
   /** Where the update check stands: what the automatic check found, or nothing until asked. */
@@ -650,13 +656,18 @@
 
     <section class="settings__group" aria-labelledby="settings-help">
       {@render heading("settings-help", help.helpTitle, "help")}
-      <p class="settings__line">{help.supportLine}</p>
+      <p class="settings__line">
+        {help.supportLine}
+        <span class="settings__address" bind:this={address}>{SUPPORT_EMAIL}</span>
+      </p>
       <div class="settings__act">
         <button class="button button--line corner" type="button" onclick={() => void copyEmail()}>
           {help.copyEmail}
         </button>
-        {#if copied}
-          <p class="settings__notice" role="status">{help.emailCopied}</p>
+        {#if copied !== "idle"}
+          <p class="settings__notice" role="status">
+            {copied === "copied" ? help.emailCopied : help.emailNotCopied}
+          </p>
         {/if}
       </div>
       <p class="settings__line">{help.sendLogsLine}</p>
@@ -729,8 +740,8 @@
       {#if endPodFor !== null}
           <Question
             title={words.updateEndsPodTitle}
-            line={words.updateEndsPod}
-            confirm={words.updateEndsPodYes}
+            line={podRole === "guest" ? words.updateLeavesPod : words.updateEndsPod}
+            confirm={podRole === "guest" ? words.updateLeavesPodYes : words.updateEndsPodYes}
             cancel={words.updateEndsPodNo}
             onconfirm={() => {
               const wanted = endPodFor;
@@ -934,7 +945,8 @@
     color: var(--fg-soft);
   }
 
-  .settings__notice {
+  .settings__notice,
+  .settings__address {
     user-select: text;
     -webkit-user-select: text;
   }

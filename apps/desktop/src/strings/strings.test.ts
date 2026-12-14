@@ -7,8 +7,10 @@ import ids from "../../fixtures/startup-ids.json";
 import indexPage from "../../index.html?raw";
 import splashPage from "../../splash.html?raw";
 import { brand } from "./brand";
+import licenseFile from "../../../../LICENSE?raw";
 import { players } from "./players";
 import { pod } from "./pod";
+import { settings } from "./settings";
 import { failureWords, knownFailures, knownStages, stageWords, startup } from "./startup";
 
 /** The text inside the first element whose opening tag contains `marker`. */
@@ -93,5 +95,22 @@ describe("the Pod's words", () => {
 
   it("reads the volume as words a screen reader says well", () => {
     expect(pod.volumeValue(49.6)).toBe("50 percent");
+  });
+});
+
+describe("the license About names", () => {
+  it("is the one the LICENSE file of this version is titled", () => {
+    const title = /^# (.+)$/m.exec(licenseFile)?.[1];
+    expect(title).toBeDefined();
+    expect(settings.licenseOf).toBe(title);
+  });
+});
+
+describe("the question before an update during a Pod", () => {
+  it("says on the button who is affected: a host ends the Pod, a guest leaves it", () => {
+    expect(settings.updateEndsPodYes).toMatch(/^End Pod/);
+    expect(settings.updateLeavesPodYes).toMatch(/^Leave Pod/);
+    expect(settings.updateEndsPod).toContain("everyone");
+    expect(settings.updateLeavesPod).toContain("goes on without you");
   });
 });
