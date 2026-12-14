@@ -17,9 +17,18 @@
         display: flex; flex-direction: column; gap: 18px; padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
       }
       h1 { font: 600 12px/16px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #6b5749; margin: 0; }
-      .now { display: flex; flex-direction: column; gap: 4px; min-height: 52px; }
+      .now { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 52px; justify-content: center; }
+      .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .title { font: 600 22px/26px "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #49372d; }
       .artist { color: #6b5749; }
+      .np { display: flex; gap: 14px; align-items: center; }
+      .art, .thumb { flex: 0 0 auto; overflow: hidden; background: rgb(73 55 45 / 0.06); border: 1px solid rgb(169 139 114 / 0.26); display: flex; align-items: center; justify-content: center; }
+      .art { width: 76px; height: 76px; border-radius: 12px; }
+      .thumb { width: 44px; height: 44px; border-radius: 8px; }
+      .art img, .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .art svg { width: 30px; height: 30px; color: #6b5749; }
+      .thumb svg { width: 20px; height: 20px; color: #6b5749; }
       .bar { height: 6px; border-radius: 999px; background: rgb(169 139 114 / 0.26); overflow: hidden; }
       .bar > i { display: block; height: 100%; width: 0; background: #4a3a30; transition: width .5s linear; }
       .row { display: flex; gap: 10px; }
@@ -64,7 +73,7 @@
   </head>
   <body>
     <h1>ORCA &middot; control</h1>
-    <div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div>
+    <div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div></div>
     <div class="bar"><i id="fill"></i></div>
     <div class="row">
       <button id="prev" aria-label="previous"></button>
@@ -92,8 +101,10 @@
         next: svgIcon('<path ' + FILL + ' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
         play: svgIcon('<path ' + FILL + ' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
         pause: svgIcon('<path ' + FILL + ' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
-        x: svgIcon('<path d="M5 5l10 10M15 5L5 15"/>')
+        x: svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
+        note: svgIcon('<circle cx="6.5" cy="14.5" r="2" ' + FILL + '/><circle cx="14" cy="12.5" r="2" ' + FILL + '/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>')
       };
+      function cover(url) { return url ? '<img src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML=IC.note">' : IC.note; }
       document.getElementById("prev").innerHTML = IC.prev;
       document.getElementById("next").innerHTML = IC.next;
       document.getElementById("play").innerHTML = IC.play;
@@ -124,12 +135,13 @@
         var t = get(it, "track.title") || "Unknown";
         var a = (get(it, "track.artists") || []).join(", ");
         var id = it.id || "";
-        return '<div class="item" data-jump="' + esc(id) + '"><div class="meta"><div class="t">' + esc(t) + '</div><div class="a">' + esc(a) + '</div></div><button class="rm" data-remove="' + esc(id) + '" aria-label="Remove">'+IC.x+'</button></div>';
+        return '<div class="item" data-jump="' + esc(id) + '"><div class="thumb">' + cover(get(it, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(t) + '</div><div class="a">' + esc(a) + '</div></div><button class="rm" data-remove="' + esc(id) + '" aria-label="Remove">'+IC.x+'</button></div>';
       }
       function render(v) {
         if (!v) {
           document.getElementById("title").textContent = "No Pod";
           document.getElementById("artist").textContent = "Start or join a Pod in Orca.";
+          document.getElementById("art").innerHTML = IC.note;
           document.getElementById("queue").innerHTML = "";
           document.getElementById("fill").style.width = "0";
           return;
@@ -137,6 +149,7 @@
         var cur = get(v, "queue.current");
         document.getElementById("title").textContent = get(cur, "track.title") || "Nothing playing";
         document.getElementById("artist").textContent = (get(cur, "track.artists") || []).join(", ");
+        document.getElementById("art").innerHTML = cover(get(cur, "track.artwork"));
         var state = get(v, "playback.timeline.state");
         playing = state === "Playing";
         document.getElementById("play").innerHTML = playing ? IC.pause : IC.play;
@@ -160,7 +173,7 @@
           var row = document.createElement("div");
           row.className = "result";
           row.innerHTML =
-            '<div class="meta"><div class="t">' + esc(hit.title) +
+            '<div class="thumb">' + cover(get(hit, "track.artwork")) + '</div><div class="meta"><div class="t">' + esc(hit.title) +
             '</div><div class="a">' + esc((hit.artists || []).join(", ")) + "</div></div>";
           var b = document.createElement("button");
           b.textContent = "Add";

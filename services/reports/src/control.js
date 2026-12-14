@@ -76,7 +76,7 @@ export function controlPage() {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src https: data:",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
     },
@@ -91,7 +91,12 @@ const PAGE = `<!doctype html>
 :root{color-scheme:light}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100dvh;color:#49372d;font:400 16px/22px "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;background:#fff1d2;background:linear-gradient(in oklab 128deg,#fffbe9 0%,#fff7d9 20%,#fff1d2 40%,#ffe8bf 60%,#f8d4ac 82%,#f2c8ae 100%) fixed;display:flex;flex-direction:column;gap:18px;padding:22px 18px calc(22px + env(safe-area-inset-bottom))}
 h1{font:600 12px/16px "Segoe UI Variable","Segoe UI",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#6b5749;margin:0}
-.now{display:flex;flex-direction:column;gap:4px;min-height:52px}.title{font:600 22px/26px "Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:#49372d}.artist{color:#6b5749}
+.np{display:flex;gap:14px;align-items:center}
+.now{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;min-height:52px;justify-content:center}.title{font:600 22px/26px "Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:#49372d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artist{color:#6b5749;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.art,.thumb{flex:0 0 auto;overflow:hidden;background:rgb(73 55 45 / 0.06);border:1px solid rgb(169 139 114 / 0.26);display:flex;align-items:center;justify-content:center}
+.art{width:76px;height:76px;border-radius:12px}.thumb{width:44px;height:44px;border-radius:8px}
+.art img,.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.art svg{width:30px;height:30px;color:#6b5749}.thumb svg{width:20px;height:20px;color:#6b5749}
 .bar{height:6px;border-radius:999px;background:rgb(169 139 114 / 0.26);overflow:hidden}.bar>i{display:block;height:100%;width:0;background:#4a3a30;transition:width .5s linear}
 .row{display:flex;gap:10px}button{flex:1;display:flex;align-items:center;justify-content:center;border:1px solid rgb(169 139 114 / 0.45);border-radius:10px;background:rgb(255 255 255 / 0.28);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#49372d;font:500 17px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:16px 0;cursor:pointer;transition:background 150ms cubic-bezier(.2,0,0,1),transform 100ms cubic-bezier(.2,0,0,1)}
 button:active{transform:scale(.98);background:rgb(73 55 45 / 0.14)}button.wide{flex:2}button.play{background:rgb(74 58 48 / 0.72);border-color:rgb(74 58 48 / 0.4);color:#fff6df}button.play:active{background:rgb(53 41 34 / 0.82)}.mini{font-size:14px;color:#6b5749;padding:12px 0}
@@ -106,7 +111,7 @@ button svg{display:block;width:24px;height:24px}.mini svg{width:20px;height:20px
 .lost{color:#c42b1c;text-align:center;padding:20px}.foot{color:#6b5749;font-size:12px;text-align:center;margin-top:auto}
 </style></head><body>
 <h1>ORCA &middot; control</h1>
-<div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div>
+<div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div></div>
 <div class="bar"><i id="fill"></i></div>
 <div class="row"><button id="prev" aria-label="Previous"></button><button id="play" class="play wide" aria-label="Play or pause"></button><button id="next" aria-label="Next"></button></div>
 <div class="row"><button class="mini" id="repeat">Repeat: off</button><button class="mini" id="shuffle">Shuffle</button><button class="mini" id="clear">Clear queue</button></div>
@@ -127,7 +132,9 @@ prev:svgIcon('<path '+FILL+' d="M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 
 next:svgIcon('<path '+FILL+' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
 play:svgIcon('<path '+FILL+' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
 pause:svgIcon('<path '+FILL+' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
-x:svgIcon('<path d="M5 5l10 10M15 5L5 15"/>')};
+x:svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
+note:svgIcon('<circle cx="6.5" cy="14.5" r="2" '+FILL+'/><circle cx="14" cy="12.5" r="2" '+FILL+'/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>')};
+function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML=IC.note">':IC.note}
 document.getElementById("prev").innerHTML=IC.prev;document.getElementById("next").innerHTML=IC.next;document.getElementById("play").innerHTML=IC.play;
 document.getElementById("prev").onclick=function(){cmd({do:"previous"})};
 document.getElementById("next").onclick=function(){cmd({do:"next"})};
@@ -137,15 +144,15 @@ var playing=false;document.getElementById("play").onclick=function(){cmd({do:pla
 var repeatMode="off",repeatOrder=["off","track","queue"];
 document.getElementById("repeat").onclick=function(){var i=repeatOrder.indexOf(repeatMode);cmd({do:"repeat",mode:repeatOrder[(i+1)%3]})};
 document.getElementById("queue").addEventListener("click",function(e){var rm=e.target.closest("[data-remove]");if(rm){e.stopPropagation();cmd({do:"remove",item:rm.getAttribute("data-remove")});return}var jp=e.target.closest("[data-jump]");if(jp)cmd({do:"jump",item:jp.getAttribute("data-jump")})});
-function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");var id=it.id||"";return '<div class="item" data-jump="'+esc(id)+'"><div class="meta"><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+'</div></div><button class="rm" data-remove="'+esc(id)+'" aria-label="Remove">'+IC.x+'</button></div>'}
-function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
-var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");
+function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");var id=it.id||"";return '<div class="item" data-jump="'+esc(id)+'"><div class="thumb">'+cover(get(it,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+'</div></div><button class="rm" data-remove="'+esc(id)+'" aria-label="Remove">'+IC.x+'</button></div>'}
+function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("art").innerHTML=IC.note;document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
+var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");document.getElementById("art").innerHTML=cover(get(cur,"track.artwork"));
 var st=get(v,"playback.timeline.state");playing=st==="Playing";document.getElementById("play").innerHTML=playing?IC.pause:IC.play;
 repeatMode=get(v,"queue.repeat")||"off";document.getElementById("repeat").textContent="Repeat: "+repeatMode;
 var dur=get(cur,"track.duration_ms")||0;var pos=v.position_ms||0;document.getElementById("fill").style.width=dur>0?Math.min(100,(pos/dur)*100)+"%":"0";
 var up=get(v,"queue.upcoming")||[];document.getElementById("queue").innerHTML=(up.length?'<h2>Up next</h2>'+up.slice(0,50).map(trackLine).join(""):"")}
 var searchTimer=0,searchSeq=0;
-function renderResults(hits,seq){if(seq!==searchSeq)return;var box=document.getElementById("results");if(!hits||!hits.length){box.innerHTML="";return}box.innerHTML="";hits.slice(0,25).forEach(function(hit){var row=document.createElement("div");row.className="result";row.innerHTML='<div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+"</div></div>";var b=document.createElement("button");b.textContent="Add";b.onclick=function(){b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};row.appendChild(b);box.appendChild(row)})}
+function renderResults(hits,seq){if(seq!==searchSeq)return;var box=document.getElementById("results");if(!hits||!hits.length){box.innerHTML="";return}box.innerHTML="";hits.slice(0,25).forEach(function(hit){var row=document.createElement("div");row.className="result";row.innerHTML='<div class="thumb">'+cover(get(hit,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+"</div></div>";var b=document.createElement("button");b.textContent="Add";b.onclick=function(){b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};row.appendChild(b);box.appendChild(row)})}
 function runSearch(q){var seq=++searchSeq;if(!q.trim()){renderResults([],seq);return}call("search",{q:q}).then(function(d){renderResults(get(d,"result.hits"),seq)}).catch(function(){})}
 document.getElementById("search").addEventListener("input",function(e){var q=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(function(){runSearch(q)},300)});
 function poll(){call("state").then(function(d){render(d.result)}).catch(function(e){if(e.message==="token")document.body.innerHTML='<div class="lost">This link has expired. Open Web Control in Orca again.</div>'})}
