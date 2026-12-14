@@ -29,6 +29,10 @@ that time. What holds today:
   it is until the owner decides. docs/legal/privacy.md had three facts corrected on the
   owner's word (the sky's version, guests' Web Control, the update setting's name); the copy
   shown inside the program changes with the next release.
+  Known in 1.8.3, found by the session working on the sun dial: the 2 s fade of the light behind
+  the window never eases, because `--sunrise` is declared on `:root` and the body inherits the
+  finished gradient; turning the Sky switch cuts instead of fading. The fix is on branch
+  `sundial` and ships with it.
 - Before it, `v1.8.2`, published on 2026-12-14 on the owner's word
   ("Release the current 1.8.2 work"), which also took the place of his reading of
   docs/design/wording-1.8.2.md before the tag. It is the tag at `c123b5e`, built by run
