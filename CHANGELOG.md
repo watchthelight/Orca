@@ -8,6 +8,13 @@ Protocol-breaking changes are called out under their own heading.
 
 For 2.0.
 
+### Added
+
+- Mute, by the volume in a Pod: silences your own player on this computer only, in the Windows
+  mixer. The player goes on playing on the Pod's timeline and nothing is sent to the others, so
+  the music comes back in time when you unmute. Your volume is kept, a new track stays muted,
+  and the mute comes off when you leave the Pod (docs/design/local-mute.md).
+
 ### Changed
 
 - Everyone sees the whole intro once on the first start of 2.0, people updating from 1.x

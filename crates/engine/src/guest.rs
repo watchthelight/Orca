@@ -412,6 +412,7 @@ impl Guest {
                 self.core.library.attached(item, stamp, link, looked);
             }
             Local::Volume(volume) => self.core.heard(volume),
+            Local::Muted(muted) => self.core.heard_muted(muted),
         }
     }
 

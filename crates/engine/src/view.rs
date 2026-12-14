@@ -276,6 +276,8 @@ pub struct PlayerView {
     pub parked: bool,
     /// The player's volume, 0.0 to 1.0, as last read: its own slider, or its mixer level.
     pub volume: Option<f32>,
+    /// The listener holds the player muted on this computer. It goes on playing in time.
+    pub muted: bool,
     /// The track the player shows.
     pub showing: Option<Showing>,
 }
@@ -387,6 +389,7 @@ impl PodView {
                     preview: false,
                     parked: false,
                     volume: None,
+                    muted: false,
                     showing: None,
                 },
             },

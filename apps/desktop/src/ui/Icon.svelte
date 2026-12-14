@@ -48,6 +48,8 @@
       line: "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2M9.3 8.9l1-.7v3.8",
     },
     volume: { line: "M3.5 8v4h2.7l3.8 3.2V4.8L6.2 8zM13 7.3a3.6 3.6 0 0 1 0 5.4M15.2 5.3a6.4 6.4 0 0 1 0 9.4" },
+    // The same speaker with its sound crossed out.
+    muted: { line: "M3.5 8v4h2.7l3.8 3.2V4.8L6.2 8zM12.5 7.5l5 5M17.5 7.5l-5 5" },
     // A window with a small one in its corner, and the way back out to the full one.
     compact: {
       line: "M16.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 6v8A1.5 1.5 0 0 0 5 15.5h3",

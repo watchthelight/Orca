@@ -211,6 +211,10 @@ export const pod = {
   position: "Position",
   volumeValue: (percent: number): string => `${Math.round(percent)} percent`,
   noVolume: "Can't read the player's volume.",
+  // Mutes the player on this computer only. The Pod keeps playing, so unmuting is in time.
+  mute: "Mute",
+  muteHint: "Mute on this computer only. The Pod keeps playing for everyone.",
+  unmuteHint: "Unmute. You hear the Pod where it is now.",
   playbackLocked: "The host has locked playback.",
   nothingPlaying: "Nothing is playing",
   playerAbsent: (service: string): string => `${service} isn't running.`,

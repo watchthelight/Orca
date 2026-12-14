@@ -12,7 +12,7 @@ use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Lookup, MemoryNet, Over, Pod, PodView, Refusal,
     Stage,
 };
-use orca_players::{SimConfig, SimPlayer};
+use orca_players::{Player, SimConfig, SimPlayer};
 use orca_protocol::{
     AvailabilityState, Avatar, EndReason, ParticipantId, Permissions, Place, PlayState, Presence,
     ProviderKind, ProviderRef, RejectReason, Track,
@@ -576,4 +576,48 @@ async fn eight_people_hold_one_queue_in_time_and_a_free_seat_opens_again() {
     let mut last_view = guests.last().expect("a last guest").view();
     see(&mut last_view, "the last guest out", |view| view.state.over.is_some()).await;
     see(&mut host_view, "five guests at the host", |view| view.state.guests.len() == 5).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mute_is_this_computers_alone_and_the_music_stays_in_time() {
+    let net = net();
+    let tracks = catalog();
+    let host_player = SimPlayer::new(SimConfig::default());
+    let guest_player = SimPlayer::new(SimConfig { seed: 3, ..SimConfig::default() });
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    let two = vec![track(&tracks, "blue-hour").await, track(&tracks, "weightless").await];
+    guest.command(Command::Add { tracks: two, place: Place::End }).await.expect("tracks added");
+    see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
+    sleep(Duration::from_secs(5)).await;
+
+    // The guest mutes: its view says so, its player goes on playing, and the host sees nothing.
+    let links_before = net.links_made();
+    guest.command(Command::Mute { muted: true }).await.expect("muted");
+    see(&mut guest_view, "the guest muted", |view| view.state.player.muted).await;
+    assert!(guest_player.muted() && !host_player.muted());
+    sleep(Duration::from_secs(10)).await;
+    assert!(guest_player.is_sounding(), "a muted player still plays on the timeline");
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+    assert!(!host_view.borrow().state.player.muted);
+    assert!(playing(&host_view.borrow(), "Blue hour"));
+
+    // The Pod moves on while the guest is muted, and the guest's player with it.
+    host.command(Command::Next).await.expect("next");
+    see(&mut guest_view, "the guest on the second track", |view| playing(view, "Weightless")).await;
+    sleep(Duration::from_secs(8)).await;
+    assert!(guest_player.muted(), "a new track keeps the mute");
+
+    // Unmuted, the guest is where the Pod is.
+    guest.command(Command::Mute { muted: false }).await.expect("unmuted");
+    see(&mut guest_view, "the guest unmuted", |view| !view.state.player.muted).await;
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+    assert_eq!(net.links_made(), links_before, "muting made no new link");
+    see(&mut host_view, "the host still playing", |view| playing(view, "Weightless")).await;
+
+    // A mute left on when the guest leaves is taken off with the Pod.
+    guest.command(Command::Mute { muted: true }).await.expect("muted again");
+    guest.command(Command::Leave).await.expect("leave");
+    guest.ended().await;
+    assert!(!guest_player.muted(), "leaving the Pod takes the mute off");
 }

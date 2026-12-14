@@ -304,6 +304,7 @@ impl Host {
                 self.core.library.attached(item, stamp, link, looked);
             }
             Local::Volume(volume) => self.core.heard(volume),
+            Local::Muted(muted) => self.core.heard_muted(muted),
         }
     }
 
@@ -727,9 +728,10 @@ impl Host {
                 Ok(())
             }
             // Taken by `Core::shared` above.
-            Command::Volume { .. } | Command::AcceptAlternative { .. } | Command::Attach { .. } => {
-                Ok(())
-            }
+            Command::Volume { .. }
+            | Command::Mute { .. }
+            | Command::AcceptAlternative { .. }
+            | Command::Attach { .. } => Ok(()),
         };
         let _ = reply.send(result);
     }

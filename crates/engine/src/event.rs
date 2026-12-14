@@ -54,6 +54,8 @@ pub(crate) enum Local {
     },
     /// The player's volume was read.
     Volume(Option<f32>),
+    /// Whether the listener holds the player muted on this computer, after a mute or unmute.
+    Muted(bool),
 }
 
 /// Where the answer to a request goes.

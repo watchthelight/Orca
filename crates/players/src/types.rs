@@ -172,6 +172,12 @@ pub trait Player: Send + Sync + std::fmt::Debug {
     /// the Windows mixer.
     async fn volume(&self) -> Option<f32>;
     async fn set_volume(&self, level: f32) -> Result<(), CommandError>;
+    /// Whether the listener holds this player muted on this computer.
+    fn muted(&self) -> bool;
+    /// Mutes or unmutes this player on this computer only, in the Windows mixer. The player
+    /// goes on playing, on the Pod's timeline, and its own volume is left as it is. A held mute
+    /// outlasts loads and covers sessions the player opens later.
+    async fn set_muted(&self, muted: bool) -> Result<(), CommandError>;
 }
 
 #[cfg(test)]

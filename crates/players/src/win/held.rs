@@ -57,16 +57,49 @@ pub(super) fn undo(folder: &Path, program: &str) -> bool {
     }
 }
 
+fn own_path(folder: &Path, program: &str) -> PathBuf {
+    let stem = program.strip_suffix(".exe").unwrap_or(program).to_ascii_lowercase();
+    folder.join(format!("own-mute-{stem}.txt"))
+}
+
+/// Says that the listener muted the program through Orca. Orca takes that mute off when the Pod
+/// ends; the note covers a run that was ended before it could.
+pub(super) fn write_own(folder: &Path, program: &str) {
+    let _ = std::fs::write(own_path(folder, program), MUTED);
+}
+
+pub(super) fn clear_own(folder: &Path, program: &str) {
+    let _ = std::fs::remove_file(own_path(folder, program));
+}
+
+/// Takes off a mute the listener set through Orca in a run that ended without taking it off.
+fn undo_own(folder: &Path, program: &str) -> bool {
+    if !own_path(folder, program).exists() {
+        return false;
+    }
+    let reached = raw::set_mute(program, false).unwrap_or(0);
+    if reached > 0 {
+        clear_own(folder, program);
+    }
+    reached > 0
+}
+
 /// Takes off the mutes that an earlier run of Orca left on Spotify or TIDAL because it was ended
-/// in the middle of a load. `folder` is the one given as [`super::WinConfig::mute_notes`].
-/// Returns the players it unmuted. Call it once at startup, before any load.
+/// in the middle of a load, or while the listener had muted the player through Orca. `folder`
+/// is the one given as [`super::WinConfig::mute_notes`]. Returns the players it unmuted. Call
+/// it once at startup, before any load.
 ///
 /// It cannot tell a mute the listener set after that run from the one the load left, and takes
 /// off both.
 pub fn undo_leftover_mutes(folder: &Path) -> Vec<ProviderKind> {
     [ProviderKind::Spotify, ProviderKind::Tidal]
         .into_iter()
-        .filter(|provider| program(*provider).is_some_and(|program| undo(folder, program)))
+        .filter(|provider| {
+            program(*provider).is_some_and(|program| {
+                let own = undo_own(folder, program);
+                undo(folder, program) || own
+            })
+        })
         .collect()
 }
 

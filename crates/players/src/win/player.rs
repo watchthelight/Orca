@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -112,6 +112,8 @@ pub struct WinMediaPlayer {
     rx: watch::Receiver<Observation>,
     task: JoinHandle<()>,
     volume: VolumeTurn,
+    /// Counts the listener's mutes, so that only the newest one keeps watching the mixer.
+    mute_turn: Arc<AtomicU64>,
 }
 
 /// Volume moves for the player's page, one at a time and the newest first. A drag sends a
@@ -239,7 +241,13 @@ impl WinMediaPlayer {
         let (ready_tx, ready_rx) = oneshot::channel();
         let task = tokio::spawn(run(Arc::clone(&shared), ready_tx));
         let _ = timeout(Duration::from_secs(3), ready_rx).await;
-        Ok(Self { shared, rx, task, volume: VolumeTurn::default() })
+        Ok(Self {
+            shared,
+            rx,
+            task,
+            volume: VolumeTurn::default(),
+            mute_turn: Arc::new(AtomicU64::new(0)),
+        })
     }
 
     /// What woke the watcher, since it started.
@@ -1118,6 +1126,54 @@ impl Player for WinMediaPlayer {
             Err(error) => Err(failed(error)),
         }
     }
+
+    fn muted(&self) -> bool {
+        raw::mute_held(self.program())
+    }
+
+    async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {
+        let program = self.program();
+        if program.is_empty() {
+            return Err(CommandError::Unsupported("this player has no program to mute".into()));
+        }
+        let turn = self.mute_turn.fetch_add(1, Ordering::Relaxed) + 1;
+        let notes = self.shared.config.mute_notes.clone();
+        raw::hold_mute(program, muted);
+        // With no session yet the mute is still held: the watch below mutes the first one.
+        if let Err(error) = raw::set_mute(program, muted) {
+            raw::hold_mute(program, false);
+            if let Some(folder) = &notes {
+                held::clear_own(folder, program);
+            }
+            return Err(failed(error));
+        }
+        if let Some(folder) = &notes {
+            if muted { held::write_own(folder, program) } else { held::clear_own(folder, program) }
+        }
+        if muted {
+            keep_muted(program, Arc::clone(&self.mute_turn), turn);
+        }
+        Ok(())
+    }
+}
+
+/// How often a held mute looks at the mixer for a session that is not muted.
+const MUTE_LOOK: Duration = Duration::from_millis(250);
+
+/// Keeps the listener's mute on every session of the player for as long as it is held. TIDAL
+/// opens its playing session only once it plays, and a player can open a new one with a new
+/// track; the mute covers those too. Ends when the mute is taken off or a newer one watches.
+fn keep_muted(program: &'static str, turns: Arc<AtomicU64>, turn: u64) {
+    tokio::spawn(async move {
+        while raw::mute_held(program) && turns.load(Ordering::Relaxed) == turn {
+            let open =
+                raw::audio_sessions(program).is_ok_and(|all| all.iter().any(|one| !one.muted));
+            if open {
+                let _ = raw::set_mute(program, true);
+            }
+            sleep(MUTE_LOOK).await;
+        }
+    });
 }
 
 #[cfg(test)]
