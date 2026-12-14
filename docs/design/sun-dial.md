@@ -1,0 +1,148 @@
+<!-- <wtl> project: orca | file: docs/design/sun-dial.md | author: watchthelight </wtl> -->
+# The sun dial
+
+A small button in the title bar, left of the window's own controls, where a switch between
+light and dark would sit. Pressed, it grows into a square panel with a ring for the 24 hours of
+a day and the sun on it. The sun can be taken with the pointer and turned round the ring, and
+the sky behind the whole window follows it on the frame it moves. It is the live sky
+(docs/design/live-sky.md) with a hand on it, not a preview of it: what the dial shows is what
+the window wears.
+
+Not released. It is on the branch `sundial`, which starts at 1.8.3.
+
+## What is on it
+
+- The ring: noon at the top, midnight at the bottom, six in the morning on the left and six in
+  the evening on the right. It is coloured with the sky of each hour, so the place the sun is
+  dragged to shows what it will bring. With a place set in Settings the colours, the shade of
+  the night and the two marks for sunrise and sunset are those of today at that place. Without
+  one the day is an even one: the sun up at six and down at six.
+- The sun, which is the same element as the sun in the button. It becomes a moon below the
+  horizon.
+- The time and a word for the light (Day, Golden hour, Dusk, Twilight, Night, Dawn), and under
+  them a button that gives the sky back: "Back to Sunrise", or "Follow the sun" where the live
+  sky is on.
+- In the lower left corner, the choice whether a cover lights the window while a track plays
+  (docs/design/live-sky.md, "The cover as the light"). While a cover is the light the dial
+  says "Behind the cover", the sun cannot be taken, and the button under the time reads "Show
+  the sky".
+
+## Where the sun rests
+
+The static Sunrise is one of the skies of the ramp: the one for a sun 7 degrees up
+(`SUNRISE_ELEVATION` in `lib/sky.ts`; `lib/sky.test.ts` holds the six colours equal). So the
+sun rests at the minute of the morning when it reaches 7 degrees (`lib/dial.test.ts`), which
+on the even day is 06:37 (minute 397, read by the driver below after the sun was given back),
+and taking it from there changes no colour. A time set by hand is kept on
+the computer (`sky.held`, minutes of the day) until it is given back.
+
+## How it moves
+
+One number, `p`, runs from 0 (the button) to 1 (the panel), and everything is drawn from it:
+the panel's ground is a plate that is the button's 32 pixels at rest and 280 open, scaled from
+the corner the two share, with its corner radius divided by the scale so that it is 8 pixels
+as the button and 12 as the panel at every size between. The face is printed on the plate and
+comes up once the plate is large enough to read. The sun travels from the middle of the button
+to its place on the ring. `p` is driven by the springs of `lib/motion.ts`: `SPRING_SMOOTH` to
+open, `SPRING_SNAPPY` to close, so it leaves faster than it comes. A press while it moves
+bends it toward the other end from where it is.
+
+Only `transform` and `opacity` change in the opening. The sky under a hand is the exception to
+that rule of docs/design/motion.md: its colours are set for every frame the sun moves, because
+a sky that lagged behind the hand is what the dial must not have. The slow fade of the sky is
+off for as long as the hand is on the sun (`data-sky-hand`, `styles/base.css`).
+
+Let go while it moves, the sun runs on and comes to rest (`coast` in `lib/dial.ts`, a speed
+that dies away over `COAST_S`, 0.28 s). Keys: the arrows move it ten minutes, onto the ten
+minute marks, Page Up and Page Down an hour, Home to noon, End to midnight, Escape closes the
+panel. The panel takes no input and no focus while it is closed.
+
+Whoever asked Windows for less motion gets the panel and the sky as cuts.
+
+## Where the ink changes
+
+The page has three sets of foreground colours under the sky: warm and dark, cool and dark
+under the blue of the day, pale in the dark (`data-sky`, `styles/tokens.css`). Where the sun
+passes from one to the next, the grounds that are the page's own (the panel of the dial, a
+button's fill, the washes) ease across over `--t-state`, and the ink on them changes in one
+step, halfway. Ink that eased along with its ground passed through the ground's own tone in
+the middle: the first recording of a drag in the real program showed the dial's panel and its
+text in one grey for several pictures in a row.
+
+## Measured
+
+All of it by `scripts/motion/sun-dial.mjs`, which drives the page through a debugging port
+and reads the drawing on every animation frame. On 2026-12-14, on commit 272d929.
+
+The real program (debug build, pages inside) in the test machine, WebView2 158.0.4370.61 as
+the port's `/json/version` gives it, window 1100 by 740 at 150 percent. That machine has no
+graphics card: its WebView2 draws in software (Microsoft Basic Render Driver, read through the
+same port with `SystemInfo.getInfo`).
+
+| Case | Frames read | Gap between frames, median and worst | Frames longer than 1.5 refreshes | What else |
+| --- | --- | --- | --- | --- |
+| Open | 84 | 15.6 ms, 22.1 ms | 0 | `p` from 0 to 1 over 659 ms, largest step 0.086; the plate from 32 to 280 px |
+| Close | 70 | 15.6 ms, 17.4 ms | 0 | over 468 ms, largest step 0.119 |
+| Pressed three times, 130 ms apart | 106 | 15.5 ms, 17.7 ms | 0 | `p` never left 0 to 1, largest step 0.089, at rest after 1015 ms |
+| Sun turned 1.25 times round in 4 s | 301 | 15.8 ms, 42.5 ms | 4 | 155 pointer positions sent; the sun moved in 162 frames and was never more than 0.01 px off the ring; 85 different skies; the time was kept afterwards |
+| Thrown: a quarter turn in 220 ms, let go | 158 | 15.6 ms, 17.4 ms | 0 | ran on 471 minutes of the day over 1482 ms, and the time it stopped at was kept |
+| Given back | 103 | 15.7 ms, 22.6 ms | 0 | at rest at minute 397 (06:37), nothing kept |
+
+The four long frames of the drag are that machine: two earlier builds of the same day read 11
+and 4 there, and the same drag in a browser that draws with a graphics card read none (below).
+Not tested: the real program on a computer with a graphics card, and a hand on a real mouse.
+The pointer of every run is the page's own, sent through the port.
+
+Keys, same run: focus is on the sun once the panel is open, Right gives "06:50 AM, Day", Page
+Up "07:50 AM, Day", Escape puts the focus back on the button and the panel takes no input.
+
+Ink on its ground (the contrast ratio of WCAG 2; cases `dusk` and `fade`), same run:
+
+- The sun dragged from five in the afternoon to nine at night in 550 ms. The dial's clock on
+  its panel: 10.6 before, 15.6 after, never below 3.0 on the way.
+- The page's own ink on the sky's middle colour in that drag: 2.7 in the frame before the
+  foreground changed, and 1.1 at the worst after it: the sky under a hand changes on the
+  frame, and the ink takes its one step half of `--t-state` later (75 of 150 ms). Text on the
+  open sky cannot be read for those frames. It is the price of one ink for the page and its
+  panels, and it is paid only by a sun that crosses dusk in a fraction of a second.
+- The slow fade, from the static Sunrise to midnight with no hand on the dial: the sky's middle
+  colour went 255 232 191, 193 176 147, 131 120 102, 68 63 57, 6 7 13 at 0, 500, 1000, 1500 and
+  2500 ms, through 129 colours. The foreground changed at 1014 ms, the middle of it. Lowest
+  contrast of the page's ink on that colour: 2.3, in the frames around the change.
+- A start with midnight held: one sky in the 194 frames read, and it was the night's.
+
+The same script against the development pages in headless Edge 159.0.4402.55, which draws with
+the graphics card of the development computer. This is not the program: it is the pages alone.
+
+- Open: 77 frames, worst gap 17.5 ms, none long, 667 ms. Close: 63 frames, worst 17.0 ms,
+  467 ms.
+- The same drag: 283 frames, worst gap 25.7 ms, none long, 239 pointer positions, 106 different
+  skies, largest step between two skies 62.8 of 441 (the test machine: 150.9, with 155
+  positions in the same four seconds).
+- Dusk: the clock on its panel never below 3.6.
+- With `less-motion`: open and close are one step of `p` from 0 to 1, the sky of the fade case
+  is 2 colours with the foreground changed at 12 ms, and the clock at dusk is never below 9.3.
+
+## Pictures
+
+Taken in the test machine by the same run, and looked at before they were kept.
+
+- `captures/sun-dial/morph.png`: eight frames of the opening and eight of the closing.
+- `captures/sun-dial/skies.png`: at rest, open, and the sky held at 09, 12, 15, 17, 18, 19, 21,
+  00 and 06 o'clock.
+- `captures/sun-dial/dusk.png`: the pictures of the crossing in the drag through dusk, in the
+  order they were presented.
+- `motion/sun-dial-open-close.mp4` and `motion/sun-dial-drag.mp4`: the opening and closing, and
+  the turn of 1.25 times round, made from the recorded pictures with the times they were
+  presented at.
+
+## Known
+
+- At the horizon itself (six o'clock on the even day) the sky runs from apricot on the sun's
+  side to magenta on the far side, and the dark ink is hard to read on the far side: the
+  wordmark at six in the evening, the controls on the right at six in the morning
+  (`captures/sun-dial/skies.png`). The colours are the horizon's of 1.8.3; what is new is that
+  the dark side is where the sun is not.
+- The driver's pointer comes through a network port: 155 positions arrived in the four seconds
+  of the drag in the test machine, 239 in a browser on the same computer. A mouse reports more
+  often. The largest step between two skies depends on it.
