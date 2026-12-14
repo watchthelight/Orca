@@ -1,17 +1,20 @@
 <!-- <wtl> project: orca | file: docs/legal/terms.md | author: watchthelight </wtl> -->
 # Terms of use
 
-Last changed on 13 December 2026. These apply to Orca 1.2.0 and later.
+Last changed on 14 December 2026. These apply to Orca 1.2.0 and later.
 
 Orca is made by watchthelight. Questions go to orca@watchthelight.org.
 
 ## Using Orca
 
-Orca is free. From version 1.3.1 on, its source code is published under the PolyForm
-Noncommercial License 1.0.0, which is in the program (Settings, "Show licenses") and at
-github.com/watchthelight/Orca. You may use, copy, change and share it for any noncommercial
-purpose, as that license says. Commercial use needs watchthelight's permission. Versions
-1.0.0 to 1.2.1 were published under the MIT license and stay under it.
+Orca is free. From version 1.5.5 on, its source code is published under the Orca Source License
+1.0, which is at github.com/watchthelight/Orca. It is source-available, not open source: you may
+read it, build it, and change it for your own personal use, but you may not redistribute it or use
+it commercially without watchthelight's permission. One part, the code that drives the Spotify and
+TIDAL apps, is closed source and is not published. The Orca name, logo and artwork are reserved.
+Earlier versions keep the license they were published under and those rights are not taken back:
+1.0.0 to 1.2.1 under the MIT license, and 1.3.1 to 1.5.2 under the PolyForm Noncommercial License
+1.0.0. The third-party notices are in the program (Settings, "Show licenses").
 
 Orca plays music through your own Spotify or TIDAL app, with your own account. It does not
 stream, copy or share any audio. You are responsible for following the terms of the music
