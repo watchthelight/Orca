@@ -24,17 +24,21 @@
       .bar > i { display: block; height: 100%; width: 0; background: #4a3a30; transition: width .5s linear; }
       .row { display: flex; gap: 10px; }
       button {
-        flex: 1; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.30); color: #49372d;
+        flex: 1; display: flex; align-items: center; justify-content: center;
+        border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.28);
+        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
         font: 500 17px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 16px 0; cursor: pointer;
         transition: background 150ms cubic-bezier(.2, 0, 0, 1), transform 100ms cubic-bezier(.2, 0, 0, 1);
       }
-      button:active { transform: scale(0.98); background: rgb(73 55 45 / 0.11); }
+      button:active { transform: scale(0.98); background: rgb(73 55 45 / 0.14); }
       button.wide { flex: 2; }
-      button.play { background: #4a3a30; border-color: #4a3a30; color: #fff6df; }
-      button.play:active { background: #352922; }
+      button.play { background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; }
+      button.play:active { background: rgb(53 41 34 / 0.82); }
+      button svg { display: block; width: 24px; height: 24px; }
       .mini { font-size: 14px; color: #6b5749; padding: 12px 0; }
       .search {
-        width: 100%; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: #fff8e4; color: #49372d;
+        width: 100%; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 10px; background: rgb(255 255 255 / 0.42);
+        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #49372d;
         font-size: 16px; padding: 14px 16px;
       }
       .search::placeholder { color: #6b5749; }
@@ -43,15 +47,16 @@
       .result .meta { flex: 1; min-width: 0; }
       .result .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .result .a { color: #6b5749; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .result button { flex: 0 0 auto; padding: 10px 16px; border-radius: 8px; background: #4a3a30; border-color: #4a3a30; color: #fff6df; font-size: 15px; }
-      .result button:disabled { background: rgb(73 55 45 / 0.11); border-color: transparent; color: #6b5749; }
+      .result button { flex: 0 0 auto; padding: 10px 16px; border-radius: 8px; background: rgb(74 58 48 / 0.72); border-color: rgb(74 58 48 / 0.4); color: #fff6df; font-size: 15px; }
+      .result button:disabled { background: rgb(73 55 45 / 0.1); border-color: transparent; color: #6b5749; }
       .queue { display: flex; flex-direction: column; gap: 0; margin-top: 4px; }
       .queue h2 { font: 600 12px/16px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #6b5749; margin: 10px 0 2px; }
       .item { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid rgb(169 139 114 / 0.26); cursor: pointer; }
       .item .meta { flex: 1; min-width: 0; }
       .item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .item .a { color: #6b5749; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .item .rm { flex: 0 0 auto; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 8px; background: rgb(255 255 255 / 0.30); color: #c42b1c; font-size: 20px; line-height: 1; padding: 6px 13px; cursor: pointer; }
+      .item .rm { flex: 0 0 auto; border: 1px solid rgb(169 139 114 / 0.45); border-radius: 8px; background: rgb(255 255 255 / 0.30); color: #c42b1c; line-height: 1; padding: 8px 12px; cursor: pointer; }
+      .item .rm svg { width: 18px; height: 18px; }
       .item:active { background: rgb(73 55 45 / 0.06); }
       .lost { color: #c42b1c; text-align: center; padding: 20px; }
       .foot { color: #6b5749; font-size: 12px; text-align: center; margin-top: auto; }
@@ -62,9 +67,9 @@
     <div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div>
     <div class="bar"><i id="fill"></i></div>
     <div class="row">
-      <button id="prev" aria-label="previous">&#9198;</button>
-      <button id="play" class="play wide" aria-label="play or pause">&#9208;</button>
-      <button id="next" aria-label="next">&#9197;</button>
+      <button id="prev" aria-label="previous"></button>
+      <button id="play" class="play wide" aria-label="play or pause"></button>
+      <button id="next" aria-label="next"></button>
     </div>
     <div class="row">
       <button class="mini" id="repeat">Repeat: off</button>
@@ -80,6 +85,18 @@
     <script>
       var token = new URLSearchParams(location.hash.slice(1)).get("t") || "";
       function get(o, path) { return path.split(".").reduce(function (v, k) { return v == null ? v : v[k]; }, o); }
+      function svgIcon(inner) { return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; }
+      var FILL = 'fill="currentColor" stroke="none"';
+      var IC = {
+        prev: svgIcon('<path ' + FILL + ' d="M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 0 1 0-.84l7.2-4.8a.5.5 0 0 1 .78.42z"/><path d="M5 5v10"/>'),
+        next: svgIcon('<path ' + FILL + ' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
+        play: svgIcon('<path ' + FILL + ' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
+        pause: svgIcon('<path ' + FILL + ' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6H5.8a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6zM11.6 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6h-2.6a.6.6 0 0 1-.6-.6V4.6a.6.6 0 0 1 .6-.6z"/>'),
+        x: svgIcon('<path d="M5 5l10 10M15 5L5 15"/>')
+      };
+      document.getElementById("prev").innerHTML = IC.prev;
+      document.getElementById("next").innerHTML = IC.next;
+      document.getElementById("play").innerHTML = IC.play;
       function send(body) {
         return fetch("/command", {
           method: "POST",
@@ -107,7 +124,7 @@
         var t = get(it, "track.title") || "Unknown";
         var a = (get(it, "track.artists") || []).join(", ");
         var id = it.id || "";
-        return '<div class="item" data-jump="' + esc(id) + '"><div class="meta"><div class="t">' + esc(t) + '</div><div class="a">' + esc(a) + '</div></div><button class="rm" data-remove="' + esc(id) + '" aria-label="Remove">&times;</button></div>';
+        return '<div class="item" data-jump="' + esc(id) + '"><div class="meta"><div class="t">' + esc(t) + '</div><div class="a">' + esc(a) + '</div></div><button class="rm" data-remove="' + esc(id) + '" aria-label="Remove">'+IC.x+'</button></div>';
       }
       function render(v) {
         if (!v) {
@@ -122,7 +139,7 @@
         document.getElementById("artist").textContent = (get(cur, "track.artists") || []).join(", ");
         var state = get(v, "playback.timeline.state");
         playing = state === "Playing";
-        document.getElementById("play").innerHTML = playing ? "&#9208;" : "&#9205;";
+        document.getElementById("play").innerHTML = playing ? IC.pause : IC.play;
         repeatMode = get(v, "queue.repeat") || "off";
         document.getElementById("repeat").textContent = "Repeat: " + repeatMode;
         var dur = get(cur, "track.duration_ms") || 0;
