@@ -22,6 +22,9 @@ Protocol-breaking changes are called out under their own heading.
   Spotify. A Spotify sign-in kept by an earlier version is deleted.
 - TIDAL's sign-in now asks for the library permissions, so a TIDAL sign-in made with an older
   version has to be made again; the heart says so.
+- Windows 10: the installer now starts Microsoft's WebView2 setup where the runtime is missing,
+  so Orca can run on Windows 10 version 1809 or later as well as on Windows 11 (Windows 10 is Not
+  tested yet). Where the runtime is there, nothing changes.
 - Motion: the intro's pages slide and land part by part; buttons give a little under a press;
   menus and dialogs grow from 0.97 of their size, never from nothing; search results wait for
   their covers and come in top-down; and a success (a saved setting, a sign-in, a like, a track

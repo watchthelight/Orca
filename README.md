@@ -13,7 +13,14 @@ A WIP.
 
 ![The Orca home window](docs/media/home.png)
 
-## Run it
+## Install it
+
+The installer on the releases page is for Windows 11, and from 1.5.0 also for Windows 10 version
+1809 or later, where it has not been tried yet. It installs for your account only, without administrator rights. Orca draws its windows with
+Microsoft's WebView2 runtime, which comes with Windows 11 and with most Windows 10 PCs; where it
+is missing, the installer starts Microsoft's own WebView2 setup, which downloads it.
+
+## Run it from the source
 
 Needs Windows 11, Rust, Node 22.12 or later and pnpm 10.
 

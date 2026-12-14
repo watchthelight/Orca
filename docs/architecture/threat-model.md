@@ -24,7 +24,9 @@ One program per listener. Inside it:
 - The pages, in a WebView2 window: they draw the screens and ask the shell for things through a
   fixed list of commands.
 - The WebView2 runtime under the pages. It is Microsoft's, it comes with Windows 11 and updates
-  itself, and Orca does not ship it.
+  itself, and Orca does not ship it. From 1.5.0 the installer carries Microsoft's signed
+  bootstrapper and runs it only where the runtime is missing, as on some Windows 10 PCs; the
+  bootstrapper then downloads the runtime from Microsoft.
 
 Outside it:
 

@@ -34,10 +34,16 @@ an `orca://join/...` link. What Orca does with such an address is in SECURITY.md
 comes from `plugins.deep-link` in `tauri.conf.json`, which the bundler reads. The plugin of that
 name is not part of the program.
 
-It downloads nothing and starts no other installer. Tauri's default would fetch the setup
-program of the WebView2 runtime from Microsoft and run it when the runtime is missing, without
-checking who signed it. Orca's installer is built with that part left out, and the workflow fails
-if it comes back. The runtime is part of Windows 11. A system without it has not been tried.
+From 1.5.0 it carries Microsoft's WebView2 bootstrapper (`webviewInstallMode`
+`embedBootstrapper` in `tauri.conf.json`, about 1.8 MB), so that Orca also runs on a Windows 10
+PC without the runtime, on the owner's word for 1.5.0. Where the runtime is installed, as on every
+Windows 11 PC, the installer finds it in the registry, downloads nothing and starts nothing else.
+Where it is missing, it starts the bootstrapper silently, and the bootstrapper downloads the
+runtime from Microsoft and installs it for the account when the installer is not elevated. The
+bootstrapper is fetched when the installer is built, not when it runs, and the workflow fails
+unless Microsoft signed it and the installer script asks for exactly this mode. Before 1.5.0 the
+step was left out (`skip`) because Tauri's default fetched the setup program at install time
+without checking who signed it. A Windows 10 PC without the runtime has not been tried.
 
 The uninstaller removes the program, the shortcuts, the list entry and the link scheme, the last
 only while it still leads to the program being removed. Orca's data folder,

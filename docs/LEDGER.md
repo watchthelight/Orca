@@ -1372,3 +1372,15 @@ waited 2.5 s for a read-back that never came. A seek the page did, on a paused p
 publishes no position, now counts as done, as TIDAL's already did. Afterwards: 0 such faults in
 11 runs (10 with `--pause-early`); one of them failed on the script typing into a field that was
 drawn again, which the script now checks.
+
+## 2026-12-14: WebView2 for Windows 10
+
+On the owner's word for 1.5.0, the installer's WebView2 step is `embedBootstrapper` in place of
+`skip`. A local release build (`pnpm -C apps/desktop tauri build --bundles nsis`) gave a 7.11 MiB
+installer; the script asks for that mode with `/silent`, no minimum version, an install for the
+current user, and the bootstrapper the bundler fetched at build time from
+`go.microsoft.com/fwlink/p/?LinkId=2124703`, signed by Microsoft Corporation (status Valid). The
+installer reads the runtime's version for the machine and for the account and skips the step
+when either is there, and on an update. The release workflow now fails unless the mode is exactly
+this and the bootstrapper's signature is Microsoft's. A Windows 10 PC without the runtime is Not
+tested.

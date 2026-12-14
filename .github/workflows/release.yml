@@ -295,12 +295,27 @@ jobs:
           pwsh -NoProfile -NonInteractive -File $env:ORCA_SIGNING_SCRIPT $program
           if ($LASTEXITCODE -ne 0) { throw 'the portable program was not signed' }
 
-      - name: the installer fetches and starts no other installer
+      - name: the installer carries Microsoft's WebView2 bootstrapper and fetches nothing
+        shell: pwsh
         run: |
-          # With both of these empty, the part of the script that downloads the WebView2 setup
-          # program or calls the Edge updater is not compiled in (webview2.nsh).
-          grep -n '^!define INSTALLWEBVIEW2MODE ""' target/release/nsis/x64/installer.nsi
-          grep -n '^!define MINIMUMWEBVIEW2VERSION ""' target/release/nsis/x64/installer.nsi
+          # From 1.5.0 the installer carries the WebView2 bootstrapper and runs it only where the
+          # runtime is missing (docs/RELEASING.md). The mode has to be exactly that one: the
+          # bootstrapper is taken in at build time, so nothing is downloaded when the installer
+          # runs, and with no minimum version the Edge updater is never called (webview2.nsh).
+          $ErrorActionPreference = 'Stop'
+          $script = Get-Content -Raw -LiteralPath 'target/release/nsis/x64/installer.nsi'
+          if ($script -notmatch '(?m)^!define INSTALLWEBVIEW2MODE "embedBootstrapper"\r?$') { throw 'the installer does not embed the WebView2 bootstrapper' }
+          if ($script -notmatch '(?m)^!define MINIMUMWEBVIEW2VERSION ""\r?$') { throw 'the installer would call the Edge updater' }
+          $found = [regex]::Match($script, '(?m)^!define WEBVIEW2BOOTSTRAPPERPATH "([^"]+)"')
+          if (-not $found.Success) { throw 'the installer names no bootstrapper' }
+          $bootstrapper = $found.Groups[1].Value
+          # What goes into the installer is what Microsoft signed, or the build stops.
+          $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
+          if ($signature.Status -ne 'Valid') { throw "the WebView2 bootstrapper's signature is $($signature.Status)" }
+          if ($signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, ') {
+            throw "the WebView2 bootstrapper is signed by $($signature.SignerCertificate.Subject)"
+          }
+          "WebView2 bootstrapper: $((Get-Item -LiteralPath $bootstrapper).Length) bytes, signed by $($signature.SignerCertificate.Subject)"
 
       # "Check for updates" in the settings takes a program only with a signature of the update
       # key over the program's bytes, its name and its version (crates/update). The key is a
