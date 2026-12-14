@@ -150,3 +150,15 @@ export function storeSkyHeld(minutes: number | null): void {
   if (minutes === null) localStorage.removeItem(SKY_HELD);
   else localStorage.setItem(SKY_HELD, String(Math.round(minutes * 100) / 100));
 }
+
+// Whether the cover of the track that plays lights the window (lib/coverlight.svelte.ts). On
+// unless the listener turned it off, as it was before there was a choice.
+const COVER_LIGHT = "cover.light";
+
+export function coverLightKept(): boolean {
+  return localStorage.getItem(COVER_LIGHT) !== "0";
+}
+
+export function storeCoverLight(on: boolean): void {
+  localStorage.setItem(COVER_LIGHT, on ? "1" : "0");
+}

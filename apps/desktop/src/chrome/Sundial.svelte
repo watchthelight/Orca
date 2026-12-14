@@ -25,6 +25,7 @@
     sunShape,
     wrapMinutes,
   } from "../lib/dial";
+  import { coverLight } from "../lib/coverlight.svelte";
   import { holdSky, moveSky, releaseSky, skyNow, watchSky, type SkyState } from "../lib/livesky";
   import { reducedMotion, SPRING_SMOOTH, SPRING_SNAPPY } from "../lib/motion";
   import { sky as words } from "../strings/sky";
@@ -33,7 +34,7 @@
   let {
     covered = false,
   }: {
-    /** A cover is the light behind the window, so the sky does not show and the dial rests. */
+    /** A cover is the light behind the window, so the sky does not show and the sun rests. */
     covered?: boolean;
   } = $props();
 
@@ -49,7 +50,6 @@
   const SMALL = 0.7;
   const RAD = Math.PI / 180;
 
-  /** Where the sun stands with no sky to follow and nothing held: noon, the static Sunrise. */
   const NOON = DAY_MIN / 2;
 
   let root = $state<HTMLElement>();
@@ -61,8 +61,9 @@
   /** How far the button has become the panel, 0 to 1, as drawn. */
   let p = $state(0);
   let sky = $state.raw<SkyState>(skyNow());
-  /** The time of day the sun stands at on the dial. */
-  let minutes = $state(untrack(() => sky.minutes ?? NOON));
+  /** The time of day the sun stands at on the dial. With no sky to follow and nothing held it
+   * is the time of the morning whose sky is the static Sunrise (lib/dial.ts). */
+  let minutes = $state(untrack(() => sky.minutes ?? sky.day.still));
   /** What moves the sun: nothing, the hand, the speed it was let go with, or a way it was sent. */
   let moving = $state<"rest" | "hand" | "coast" | "travel">("rest");
 
@@ -87,8 +88,11 @@
   const phase = $derived(phaseOf(day, minutes));
   /** The sun moved off what the sky would show by itself. */
   const apart = $derived(sky.source === "hand" || moving !== "rest");
-  /** The static Sunrise shows: a full sun, whatever the dial's noon would make of it. */
-  const shape = $derived(sunShape(sky.source === "sunrise" && moving === "rest" ? 90 : day.elevationAt(minutes)));
+  const shape = $derived(sunShape(day.elevationAt(minutes)));
+  /** What the line under the clock says: the kind of light, or why the sky does not show. */
+  const light = $derived(
+    covered ? words.covered : sky.source === "sunrise" && moving === "rest" ? words.rest : words.phase[phase],
+  );
 
   const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
   const clock = $derived.by(() => {
@@ -231,7 +235,7 @@
   }
 
   function take(event: PointerEvent): void {
-    if (event.button !== 0 || !open) return;
+    if (event.button !== 0 || !open || covered) return;
     const here = angleAt(event);
     if (here === null) return;
     event.preventDefault();
@@ -275,7 +279,7 @@
 
   /** A press on the ring away from the sun sends the sun there. */
   function pressRing(event: PointerEvent): void {
-    if (event.button !== 0 || !open) return;
+    if (event.button !== 0 || !open || covered) return;
     const here = angleAt(event);
     if (here === null || here.radius < 90 || here.radius > 122) return;
     event.preventDefault();
@@ -283,6 +287,7 @@
   }
 
   function key(event: KeyboardEvent): void {
+    if (covered) return;
     const by =
       event.key === "ArrowRight" || event.key === "ArrowUp"
         ? 10
@@ -304,10 +309,10 @@
     }
   }
 
-  /** Gives the sun back: it goes to where the real sun is, or to noon for the static Sunrise,
-   * and the sky is let go there. */
+  /** Gives the sun back: it goes to where the real sun is, or to where it rests for the static
+   * Sunrise, and the sky is let go there. */
   function giveBack(): void {
-    send(sky.follows ? minutesNow(new Date()) : NOON, releaseSky);
+    send(sky.follows ? minutesNow(new Date()) : day.still, releaseSky);
     sun?.focus({ preventScroll: true });
   }
 
@@ -330,20 +335,21 @@
     }
   }
 
-  function toggle(): void {
-    if (covered) return;
-    show(!open);
-  }
-
-  // A cover that comes while the panel is open closes it: the sky is no longer what shows.
+  // A cover that comes while the sun is under way puts it down where it is: the sky is no
+  // longer what shows.
   $effect(() => {
-    if (covered) untrack(() => show(false));
+    if (covered) {
+      untrack(() => {
+        arrived = null;
+        if (moving !== "rest") rest();
+      });
+    }
   });
 
   onMount(() => {
     const unwatch = watchSky((state) => {
       sky = state;
-      if (moving === "rest") minutes = state.minutes ?? NOON;
+      if (moving === "rest") minutes = state.minutes ?? state.day.still;
     });
     const outside = (event: PointerEvent): void => {
       if (open && root !== undefined && !event.composedPath().includes(root)) show(false);
@@ -411,18 +417,30 @@
       </svg>
       <div class="sundial__read">
         <span class="sundial__clock">{clock}</span>
-        <span class="sundial__phase">{words.phase[phase]}</span>
+        <span class="sundial__phase">{light}</span>
         <button
           class="button button--quiet corner sundial__back"
           type="button"
-          data-shown={apart}
-          tabindex={apart ? 0 : -1}
-          aria-hidden={!apart}
-          onclick={giveBack}
+          data-shown={apart || covered}
+          tabindex={apart || covered ? 0 : -1}
+          aria-hidden={!(apart || covered)}
+          onclick={() => (covered ? coverLight.set(false) : giveBack())}
         >
-          {sky.follows ? words.follow : words.sunrise}
+          {covered ? words.show : sky.follows ? words.follow : words.sunrise}
         </button>
       </div>
+      <!-- In the corner the round face leaves free: whether the cover of the track that plays
+           lights the window. Off, the sky stays there and the sun can be turned while it plays. -->
+      <button
+        class="sundial__cover corner"
+        type="button"
+        aria-label={words.coverLight}
+        title={words.coverLight}
+        aria-pressed={coverLight.on}
+        onclick={() => coverLight.set(!coverLight.on)}
+      >
+        <Icon name="cover" />
+      </button>
     </div>
     <div
       class="sundial__sun"
@@ -434,7 +452,8 @@
       aria-valuemin="0"
       aria-valuemax={DAY_MIN - 1}
       aria-valuenow={Math.round(minutes) % DAY_MIN}
-      aria-valuetext="{clock}, {words.phase[phase]}"
+      aria-valuetext="{clock}, {light}"
+      aria-disabled={covered}
       style:translate="{place.x}px {place.y}px"
       style:scale={place.k}
       onpointerdown={take}
@@ -469,11 +488,10 @@
     bind:this={button}
     type="button"
     aria-label={open ? words.close : words.dial}
-    title={covered ? words.covered : open ? words.close : words.dial}
+    title={open ? words.close : words.dial}
     aria-expanded={open}
     aria-controls="sundial-panel"
-    aria-disabled={covered}
-    onclick={toggle}
+    onclick={() => show(!open)}
   >
     <Icon name="x" />
   </button>
@@ -496,6 +514,13 @@
      of the panel that closes it, and the mark for that comes in as the sun leaves. */
   .sundial__button {
     --r: var(--r-row);
+    /* The corner the button shares with the plate has the plate's own curve at every moment
+       of the way (see the plate below), so the ground under a pointer lies in the panel's
+       corner exactly. */
+    --r-shared: calc(8px + 4px * var(--p));
+    --k: 1;
+    border-radius: calc(var(--r) * var(--k)) calc(var(--r-shared) * var(--k)) calc(var(--r) * var(--k))
+      calc(var(--r) * var(--k));
     position: relative;
     display: grid;
     place-items: center;
@@ -516,9 +541,10 @@
     background: var(--wash-strong);
   }
 
-  .sundial__button[aria-disabled="true"]:hover,
-  .sundial__button[aria-disabled="true"]:active {
-    background: none;
+  @supports (corner-shape: superellipse(1.7)) {
+    .sundial__button {
+      --k: var(--corner-scale);
+    }
   }
 
   .sundial__button > :global(.icon) {
@@ -677,8 +703,48 @@
     cursor: grabbing;
   }
 
+  /* Behind a cover the sky does not show: the sun and the ring stand back, and the sun is not
+     to be taken. */
   .sundial[data-covered="true"] .sundial__sun {
     opacity: 0.45;
+    cursor: default;
+  }
+
+  .sundial[data-covered="true"] .sundial__ring {
+    opacity: 0.45;
+  }
+
+  .sundial__cover {
+    --r: var(--r-row);
+    position: absolute;
+    left: var(--s2);
+    bottom: var(--s2);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-soft);
+    transition:
+      background-color var(--t-press) var(--ease),
+      color var(--t-press) var(--ease);
+  }
+
+  .sundial__cover:hover {
+    background: var(--wash);
+    color: var(--fg);
+  }
+
+  .sundial__cover:active {
+    background: var(--wash-strong);
+  }
+
+  /* On, it lies in a ground of its own, as a key that is down. */
+  .sundial__cover[aria-pressed="true"] {
+    background: var(--wash-strong);
+    color: var(--fg);
   }
 
   .sundial__sun:focus-visible {
@@ -700,6 +766,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .sundial__button,
+    .sundial__cover,
     .sundial__plate,
     .sundial__back,
     .sundial__back[data-shown="true"] {
