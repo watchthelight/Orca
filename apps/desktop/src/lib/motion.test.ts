@@ -1,9 +1,11 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/motion.test.ts | author: watchthelight </wtl>
 import { describe, expect, it } from "vitest";
 import tokens from "../styles/tokens.css?raw";
+import { bezier, label, screen, soft } from "./enter";
 import {
   DURATION,
   EASE,
+  SOFT_PX,
   SPRING_SMOOTH,
   SPRING_SNAPPY,
   springAt,
@@ -35,6 +37,52 @@ describe("motion tokens", () => {
   it("let things leave faster than they arrive", () => {
     expect(DURATION.exit).toBeLessThan(DURATION.enter);
     expect(DURATION.menuOut).toBeLessThan(DURATION.menuIn);
+    expect(DURATION.screenOut).toBeLessThan(DURATION.screen);
+  });
+});
+
+describe("one screen giving way to the next", () => {
+  const node = null as unknown as Element;
+
+  it("lets the old one leave faster than the new one arrives, and the two overlap", () => {
+    const arriving = screen(node)({ direction: "in" });
+    const leaving = screen(node)({ direction: "out" });
+    expect(arriving.duration).toBe(DURATION.screen);
+    expect(arriving.delay).toBe(DURATION.screenLag);
+    expect(leaving.duration).toBe(DURATION.screenOut);
+    expect(leaving.delay ?? 0).toBe(0);
+    expect(leaving.duration).toBeLessThan(arriving.duration);
+    // The new screen starts before the old one has gone, so the window is never empty.
+    expect(arriving.delay ?? 0).toBeLessThan(leaving.duration);
+    // And all of it is over in the time a screen change may take.
+    expect((arriving.delay ?? 0) + arriving.duration).toBeLessThanOrEqual(300);
+  });
+
+  it("moves nothing and changes no size: opacity, and a small blur on small things", () => {
+    const all = [screen, soft, label].flatMap((move) =>
+      (["in", "out"] as const).flatMap((direction) => [0, 0.5, 1].map((t) => move(node)({ direction }).css(t))),
+    );
+    for (const css of all) expect(css).not.toMatch(/transform|scale|translate|width|height/);
+    expect(screen(node)({ direction: "in" }).css(0.5)).toBe("opacity: 0.5");
+    expect(soft(node)({ direction: "in" }).css(1)).toBe("filter: blur(0.000px)");
+    expect(soft(node)({ direction: "out" }).css(0)).toBe(`filter: blur(${SOFT_PX.toFixed(3)}px)`);
+    expect(SOFT_PX).toBeLessThanOrEqual(2);
+  });
+
+  it("follows the same curves as the stylesheet", () => {
+    for (const curve of [bezier(0, 0, 0, 1), bezier(0.3, 0, 1, 1)]) {
+      expect(curve(0)).toBe(0);
+      expect(curve(1)).toBe(1);
+      let last = 0;
+      for (let x = 0; x <= 1; x += 0.01) {
+        const y = curve(x);
+        expect(y).toBeGreaterThanOrEqual(last - 1e-9);
+        last = y;
+      }
+    }
+    // Arriving is fast at first, leaving slow at first.
+    expect(bezier(0, 0, 0, 1)(0.25)).toBeGreaterThan(0.5);
+    expect(bezier(0.3, 0, 1, 1)(0.25)).toBeLessThan(0.25);
   });
 });
 

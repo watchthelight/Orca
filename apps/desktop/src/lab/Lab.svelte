@@ -25,7 +25,8 @@
   import Friends from "../screens/Friends.svelte";
   import Home from "../screens/Home.svelte";
   import Intro from "../screens/Intro.svelte";
-  import { screenIn } from "../lib/enter";
+  import Surface from "../ui/Surface.svelte";
+  import { screen as screenMoves } from "../lib/enter";
   import madeBy from "../assets/made-by.webp?inline";
   import CrashReport from "../ui/CrashReport.svelte";
   import SendLogs from "../ui/SendLogs.svelte";
@@ -33,7 +34,6 @@
   import Name from "../screens/Name.svelte";
   import Pod from "../screens/Pod.svelte";
   import Settings from "../screens/Settings.svelte";
-  import Standby from "../screens/Standby.svelte";
   import { players as playerWords } from "../strings/players";
   import { pod as words } from "../strings/pod";
   import Question from "../ui/Question.svelte";
@@ -59,9 +59,16 @@
   // is to reach the page before the view that follows from it. A script reaches the Pod as
   // `window.__lab` to act as another listener.
   const lag = Number.parseInt(wishes.get("lag") ?? "", 10);
-  const pod = untrack(() =>
-    isPodState(name)
-      ? new LabPod(name, {
+  // `flow=<ms>`, with `lab=home` or `lab=join`: the screen is real and its button makes a Pod
+  // that answers after that many milliseconds (0: at once), so the way from Home or Join into
+  // the Pod can be watched and timed. `flow=fail` (after `after=<ms>`, 400 unless given): no
+  // Pod, a reason. `flow=never`: it never answers, until Cancel. `window.__flow` lets a script
+  // press, cancel, and leave the Pod again.
+  const flow = wishes.get("flow");
+  const podName = untrack(() => (flow === null ? name : name === "join" ? "playing-guest" : "pod-empty"));
+  const made = untrack(() =>
+    isPodState(podName)
+      ? new LabPod(podName, {
           art: wishes.get("art"),
           queue: Number.isNaN(count) ? null : count,
           lag: Number.isNaN(lag) ? null : lag,
@@ -71,7 +78,35 @@
         })
       : null,
   );
-  if (pod !== null) (window as unknown as { __lab?: LabPod }).__lab = pod;
+  /** With `flow`, the Pod is not there until the flow has brought it. */
+  let arrived = $state(flow === null);
+  const pod = $derived(arrived ? made : null);
+  if (made !== null) (window as unknown as { __lab?: LabPod }).__lab = made;
+  let flowing = $state(false);
+  let flowFailed = $state(false);
+  let flowTimer: ReturnType<typeof setTimeout> | undefined;
+  function flowBegin(): void {
+    if (flowing) return;
+    flowing = true;
+    flowFailed = false;
+    if (flow === "never") return;
+    const after = flow === "fail" ? Number.parseInt(wishes.get("after") ?? "400", 10) : Number.parseInt(flow ?? "0", 10);
+    flowTimer = setTimeout(() => {
+      flowing = false;
+      if (flow === "fail") flowFailed = true;
+      else arrived = true;
+    }, after);
+  }
+  function flowCancel(): void {
+    clearTimeout(flowTimer);
+    flowing = false;
+  }
+  function flowLeave(): void {
+    arrived = false;
+  }
+  if (flow !== null) {
+    (window as unknown as { __flow?: object }).__flow = { begin: flowBegin, cancel: flowCancel, leave: flowLeave };
+  }
   // A track nobody has a cover of: the stage keeps its quiet tile and the window stays as it is.
   // `lateart=1`: like the shell, a row has a cover only once it has an address, and the addresses
   // come two seconds after the Pod opens, as when this side's lookup is still running.
@@ -141,16 +176,16 @@
   // Asked for in the address, the compact player is a layout in a window that keeps its size.
   // Otherwise its control works as it does in the app.
   const compact = new CompactPlayer(
-    wishes.get("compact") !== null && pod !== null ? { on: true, layoutOnly: true } : {},
+    wishes.get("compact") !== null && made !== null ? { on: true, layoutOnly: true } : {},
   );
 
   let statuses = $state<PlayerStatus[]>(connected);
   let selected = $state<Player>("spotify");
   let screen = $state(untrack(() => name));
-  let face = $state<"invite" | "player">(pod?.face ?? "player");
+  let face = $state<"invite" | "player">(made?.face ?? "player");
   // `panel=control`: the Web Control panel, as the host opens it. Its buttons start the real thing.
   let panel = $state<"queue" | "add" | "sync" | "control">(
-    wishes.get("panel") === "control" ? "control" : (pod?.panel ?? "queue"),
+    wishes.get("panel") === "control" ? "control" : (made?.panel ?? "queue"),
   );
   let joinText = $state(untrack(() => (name === "join" ? "" : "K7VX4P")));
   let quitAsked = $state(wishes.get("quit") !== null);
@@ -287,7 +322,9 @@
 
 {#snippet actions()}
   {#if pod !== null}
-    <Faces view={pod.view} bind:face />
+    <span class="bar-group" transition:screenMoves>
+      <Faces view={pod.view} bind:face />
+    </span>
   {/if}
 {/snippet}
 
@@ -298,8 +335,7 @@
   {actions}
   {backdrop}
 >
-  {#key pod === null ? screen : "pod"}
-  <div class="lab-screen" in:screenIn>
+  <Surface key={pod === null ? screen : "pod"}>
   {#if pod !== null}
     <Pod
       view={pod.view}
@@ -312,7 +348,7 @@
       {compact}
       bind:face
       bind:panel
-      onleave={nothing}
+      onleave={flow === null ? nothing : flowLeave}
       onjoin={nothing}
     />
   {:else if screen === "support"}
@@ -357,35 +393,36 @@
   {:else if screen === "join" || screen === "join-busy" || screen === "join-failed"}
     <Join
       bind:text={joinText}
-      notice={screen === "join-failed"
+      notice={screen === "join-failed" || flowFailed
         ? words.startFailure({ kind: "invitation" }, playerWords.names[selected])
         : null}
-      busy={screen === "join-busy"}
-      onjoin={nothing}
+      busy={false}
+      connecting={screen === "join-busy" || flowing}
+      oncancel={flowCancel}
+      onjoin={flow === null ? nothing : flowBegin}
       onaskhost={nothing}
       onback={() => (screen = "home")}
     />
-  {:else if screen === "starting"}
-    <Standby view={null} />
   {:else}
     <Home
       version={build.version}
       {statuses}
       {selected}
       notice={null}
-      failure={screen === "home-failed"
+      failure={screen === "home-failed" || flowFailed
         ? words.startFailure({ kind: "player", detail: "no media session" }, playerWords.names[selected])
         : null}
+      creating={screen === "starting" || flowing}
+      oncancel={flowCancel}
       onselect={(player) => (selected = player)}
       onopen={nothing}
       onsettings={() => (screen = "settings")}
       onfriends={() => (screen = "friends")}
-      oncreate={() => (screen = "name")}
+      oncreate={flow === null ? () => (screen = "name") : flowBegin}
       onjoin={() => (screen = "join")}
     />
   {/if}
-  </div>
-  {/key}
+  </Surface>
 
   {#if quitAsked}
     {@const role = pod?.view.role ?? "host"}
@@ -424,8 +461,4 @@
 </Frame>
 
 <style>
-  .lab-screen {
-    position: relative;
-    height: 100%;
-  }
 </style>

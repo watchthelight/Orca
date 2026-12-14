@@ -328,3 +328,10 @@ dialog[open]::backdrop {
     transition: none;
   }
 }
+
+/* What a screen adds to the title bar, as one thing that can arrive and leave with it. */
+.bar-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}

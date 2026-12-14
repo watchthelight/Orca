@@ -1,9 +1,16 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Join.svelte | author: watchthelight </wtl> -->
 <!-- Joining: one field for the Pod code or the invitation link the host sent, and under it the
-     Pods their hosts listed, for anyone with friends on to ask to join. -->
+     Pods their hosts listed, for anyone with friends on to ask to join.
+
+     Connecting has no screen of its own. The Join button carries it: a Pod that answers at once
+     is simply shown, and one that takes longer than a moment (WAIT_MS) turns the button's label
+     to "Connecting" where it stands, with Cancel in the head of the form. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { soft } from "../lib/enter";
+  import { WAIT_MS } from "../lib/motion";
   import { pod as words } from "../strings/pod";
+  import Swap from "../ui/Swap.svelte";
   import Icon from "../ui/Icon.svelte";
   import FriendFace from "../ui/FriendFace.svelte";
   import { friendsState, listedPods, reason as why } from "../lib/shell";
@@ -14,15 +21,22 @@
     text = $bindable(),
     notice,
     busy,
+    connecting = false,
     onjoin,
     onaskhost,
     onback,
+    oncancel = undefined,
   }: {
     /** What has been typed. It outlives the screen, so a failed try can be corrected. */
     text: string;
     /** Why the last try did not work, in words, or null. */
     notice: string | null;
+    /** The last Pod is still being closed, so the next cannot begin yet. */
     busy: boolean;
+    /** The Pod was asked for and has not answered yet. */
+    connecting?: boolean;
+    /** Gives up the connection that is being made. */
+    oncancel?: (() => void) | undefined;
     onjoin: (invitation: string) => void;
     /** Asks the host of a listed Pod to let this person in. */
     onaskhost: (host: string) => void;
@@ -47,6 +61,17 @@
     }
   }
 
+  /** The connection has taken long enough that the screen says it is waiting. */
+  let waiting = $state(false);
+  $effect(() => {
+    if (!connecting) {
+      waiting = false;
+      return;
+    }
+    const timer = setTimeout(() => (waiting = true), WAIT_MS);
+    return () => clearTimeout(timer);
+  });
+
   onMount(() => {
     field?.focus();
     void loadListed();
@@ -54,12 +79,12 @@
 </script>
 
 <div class="middle">
-  <div class="join">
+  <div class="join" class:join--waiting={waiting} transition:soft|global>
   <form
     class="middle__column"
     onsubmit={(event) => {
       event.preventDefault();
-      if (text.trim() !== "" && !busy) onjoin(text.trim());
+      if (text.trim() !== "" && !busy && !connecting) onjoin(text.trim());
     }}
   >
     <header class="middle__head">
@@ -68,11 +93,22 @@
         type="button"
         aria-label={words.back}
         title={words.back}
-        onclick={onback}
+        onclick={() => {
+          if (connecting) oncancel?.();
+          else onback();
+        }}
       >
         <Icon name="arrow-left" />
       </button>
       <h1 class="middle__title">{words.joinTitle}</h1>
+      <button
+        class="button button--quiet corner join__cancel"
+        type="button"
+        inert={!waiting}
+        onclick={() => oncancel?.()}
+      >
+        {words.cancel}
+      </button>
     </header>
     <input
       class="field corner"
@@ -83,6 +119,7 @@
       aria-label={words.joinField}
       aria-describedby={notice === null ? undefined : "join-notice"}
       placeholder={words.joinField}
+      readonly={connecting}
       bind:this={field}
       bind:value={text}
     />
@@ -93,11 +130,13 @@
       class="button button--solid corner middle__action"
       type="submit"
       disabled={text.trim() === "" || busy}
+      aria-busy={connecting}
     >
-      {busy ? words.connecting : words.join}
+      <Swap text={waiting ? words.connecting : words.join} />
     </button>
+    <p class="sr" role="status">{waiting ? words.connecting : ""}</p>
   </form>
-  <section class="middle__column hosted" aria-labelledby="hosted-title">
+  <section class="middle__column hosted join__rest" aria-labelledby="hosted-title" inert={connecting}>
     <div class="hosted__head">
       <h2 id="hosted-title" class="join__label">{friendWords.hostedTitle}</h2>
       {#if friendsOn}
@@ -127,7 +166,7 @@
             <button
               class="button button--line corner"
               type="button"
-              disabled={busy || pod.people >= pod.seats}
+              disabled={busy || connecting || pod.people >= pod.seats}
               onclick={() => onaskhost(pod.host.id)}
             >
               {friendWords.join}
@@ -206,5 +245,32 @@
   }
   .hosted__sub {
     color: var(--fg-soft);
+  }
+
+  /* Cancel stands at the end of the head while the connection is being made. It has its place
+     there all the time, so nothing moves when it shows. */
+  .join__cancel {
+    margin-left: auto;
+    opacity: 0;
+    transition: opacity var(--t-state) var(--ease);
+  }
+
+  .join--waiting .join__cancel {
+    opacity: 1;
+  }
+
+  .join__rest {
+    transition: opacity var(--t-state) var(--ease);
+  }
+
+  .join--waiting .join__rest {
+    opacity: 0.45;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .join__cancel,
+    .join__rest {
+      transition: none;
+    }
   }
 </style>

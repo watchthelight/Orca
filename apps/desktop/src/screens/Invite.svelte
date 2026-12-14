@@ -2,6 +2,7 @@
 <!-- Hosting, before the friend is there: who is in the Pod, the code to read out, and the two
      things to copy. When somebody asks to come in, the code makes room for the question. -->
 <script lang="ts">
+  import { soft } from "../lib/enter";
   import { linkToCopy } from "../lib/invite";
   import { linkShorten } from "../lib/shell";
   import { matchDigits, pictureOf, type PodView, type Refusal } from "../lib/pod";
@@ -74,7 +75,7 @@
 </script>
 
 <div class="middle">
-  <div class="invite">
+  <div class="invite" transition:soft|global>
     <div class="invite__people">
       {#if host !== null}
         <div class="invite__person">

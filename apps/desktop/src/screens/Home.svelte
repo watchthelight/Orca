@@ -1,10 +1,18 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Home.svelte | author: watchthelight </wtl> -->
 <!-- Home: which music player is in use, and the two ways into a Pod. Nothing else is needed to
      begin, so nothing else is here. When a Pod could not be created, the line under the two
-     actions says why. -->
+     actions says why.
+
+     Creating a Pod has no screen of its own. The button that was pressed carries it: a Pod that
+     is there at once is simply shown, and one that takes longer than a moment (WAIT_MS) turns
+     the button's label to "Connecting" where it stands, with Cancel beside it. -->
 <script lang="ts">
+  import { soft } from "../lib/enter";
+  import { WAIT_MS } from "../lib/motion";
   import type { Player, PlayerStatus } from "../lib/players";
   import { home as words } from "../strings/home";
+  import { pod as podWords } from "../strings/pod";
+  import Swap from "../ui/Swap.svelte";
   import Icon from "../ui/Icon.svelte";
   import { friends as friendWords } from "../strings/friends";
   import PlayerSelect from "../ui/PlayerSelect.svelte";
@@ -21,7 +29,9 @@
     onfriends,
     oncreate,
     onjoin,
+    oncancel = undefined,
     busy = false,
+    creating = false,
     failure = null,
   }: {
     version: string | null;
@@ -35,43 +45,67 @@
     onfriends: () => void;
     oncreate: () => void;
     onjoin: () => void;
+    /** Gives up the Pod that is being created. */
+    oncancel?: (() => void) | undefined;
     /** The last Pod is still being closed, so the next cannot begin yet. */
     busy?: boolean;
+    /** A Pod is being created and is not there yet. */
+    creating?: boolean;
     /** Why the last try to create a Pod did not work, in words, or null. */
     failure?: string | null;
   } = $props();
+
+  /** The Pod has taken long enough that the screen says it is waiting. */
+  let waiting = $state(false);
+  $effect(() => {
+    if (!creating) {
+      waiting = false;
+      return;
+    }
+    const timer = setTimeout(() => (waiting = true), WAIT_MS);
+    return () => clearTimeout(timer);
+  });
 </script>
 
-<div class="home">
-  <div class="home__stack">
-    <PlayerSelect {statuses} {selected} {notice} {onselect} {onopen} {onrestart} />
+<div class="home" class:home--waiting={waiting}>
+  <div class="home__stack" transition:soft|global>
+    <div class="home__rest" inert={creating}>
+      <PlayerSelect {statuses} {selected} {notice} {onselect} {onopen} {onrestart} />
+    </div>
     <div class="home__actions">
       <button
         class="button button--solid corner home__action"
         type="button"
         disabled={busy}
+        aria-busy={creating}
         aria-describedby={failure !== null ? "home-failure" : undefined}
-        onclick={oncreate}
+        onclick={() => {
+          if (!creating) oncreate();
+        }}
       >
         <span class="home__glyph"><Icon name="plus" /></span>
-        {words.create}
+        <Swap text={waiting ? podWords.connecting : words.create} />
       </button>
       <button
         class="button button--line corner home__action"
         type="button"
         disabled={busy}
-        onclick={onjoin}
+        onclick={() => {
+          if (waiting) oncancel?.();
+          else if (!creating) onjoin();
+        }}
       >
         <span class="home__glyph"><Icon name="arrow-right" /></span>
-        {words.join}
+        <Swap text={waiting ? podWords.cancel : words.join} />
       </button>
     </div>
+    <p class="sr" role="status">{waiting ? podWords.connecting : ""}</p>
     <p id="home-failure" class="home__failure" class:home__failure--empty={failure === null} role="status">
       {failure ?? ""}
     </p>
   </div>
 
-  <footer class="home__foot">
+  <footer class="home__foot home__rest" inert={creating}>
     <button class="button button--quiet corner" type="button" onclick={onsettings}>
       <Icon name="settings" size={18} />
       {words.settings}
@@ -156,5 +190,27 @@
     margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+
+  /* While a Pod is being made the two buttons are what matters. The rest steps back, and the
+     signs on the buttons go with the words they belonged to. */
+  .home__rest,
+  .home__glyph {
+    transition: opacity var(--t-state) var(--ease);
+  }
+
+  .home--waiting .home__rest {
+    opacity: 0.45;
+  }
+
+  .home--waiting .home__glyph {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .home__rest,
+    .home__glyph {
+      transition: none;
+    }
   }
 </style>

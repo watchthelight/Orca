@@ -20,8 +20,12 @@ export const DURATION = {
   /** A menu or popover opening, and closing. */
   menuIn: 167,
   menuOut: 83,
-  /** A screen taking the place of another. */
+  /** A screen arriving over the one it replaces. */
   screen: 200,
+  /** The screen that is replaced, going while the next arrives over it. */
+  screenOut: 140,
+  /** How long the arriving screen holds back, so the two are on top of each other only briefly. */
+  screenLag: 50,
   /** Rows moving to new places: a reorder, a row made room for, an insert. */
   move: 240,
   /** A cover taking the place of another, on the stage and behind it. */
@@ -37,6 +41,13 @@ export const DURATION = {
  * counted in script, not a movement, so it has no twin in the stylesheet.
  */
 export const WAIT_MS = 180;
+
+/**
+ * The blur that softens two things crossing in one place, in pixels: a label changing on its
+ * button, a small column of a screen giving way to the next. It is small, short and only ever
+ * on a small element, never on the window (docs/design/motion.md, "Screens").
+ */
+export const SOFT_PX = 2;
 
 /** Easing curves as CSS timing functions. */
 export const EASE = {

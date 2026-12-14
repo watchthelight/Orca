@@ -2,6 +2,7 @@
 <!-- The moments of a Pod that are one line and a way out: the connection is being made, the
      host has not answered yet, or the Pod is over. An ended Pod says why it ended. -->
 <script lang="ts">
+  import { soft } from "../lib/enter";
   import { matchDigits, type PodView } from "../lib/pod";
   import { overReason } from "../lib/standing";
   import { home } from "../strings/home";
@@ -28,7 +29,7 @@
 </script>
 
 <div class="middle">
-  <div class="middle__column standby" role="status">
+  <div class="middle__column standby" role="status" transition:soft|global>
     {#if view === null || view.stage === "connecting"}
       <p class="standby__line">{words.connecting}</p>
       {#if onhome !== undefined}

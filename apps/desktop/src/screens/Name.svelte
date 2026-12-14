@@ -2,6 +2,7 @@
 <!-- The name the other person sees. It is asked for once, before the first Pod, and can be
      changed in the settings. -->
 <script lang="ts">
+  import { soft } from "../lib/enter";
   import { onMount } from "svelte";
   import { MAX_NAME, nameFits } from "../lib/profile";
   import { pod as words } from "../strings/pod";
@@ -29,6 +30,7 @@
 <div class="middle">
   <form
     class="middle__column"
+    transition:soft|global
     onsubmit={(event) => {
       event.preventDefault();
       if (nameFits(text)) ondone(text.trim());

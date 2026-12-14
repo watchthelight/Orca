@@ -181,6 +181,10 @@
   --t-menu-in: 167ms;
   --t-menu-out: 83ms;
   --t-screen: 200ms;
+  --t-screen-out: 140ms;
+  --t-screen-lag: 50ms;
+  /* The blur of two small things crossing in one place (lib/motion.ts, SOFT_PX). */
+  --soft: 2px;
   --t-move: 240ms;
   --t-art: 400ms;
   --t-hold: 900ms;

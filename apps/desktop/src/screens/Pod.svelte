@@ -5,6 +5,7 @@
      with its cover, the queue beside it, and playback along the lower edge. The compact
      player is the same Pod in a small window, for as long as the listener wants it so. -->
 <script lang="ts">
+  import Surface from "../ui/Surface.svelte";
   import { tick, untrack } from "svelte";
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
@@ -160,6 +161,17 @@
     );
   }
 
+  /** Which face of the Pod is up. A change of it is one movement, as between screens. */
+  const faceKey = $derived(
+    view.stage === "over"
+      ? "over"
+      : !hosting && (view.stage === "connecting" || view.stage === "waiting")
+        ? view.stage
+        : hosting && face === "invite"
+          ? "invite"
+          : "player",
+  );
+
   $effect(() => () => clearTimeout(noticeTimer));
 </script>
 
@@ -176,14 +188,17 @@
     onhome={onleave}
     onrefused={refused}
   />
-{:else if view.stage === "over"}
-  <Standby {view} onhome={onleave} {onjoin} />
-{:else if !hosting && (view.stage === "connecting" || view.stage === "waiting")}
-  <Standby {view} onhome={onleave} />
-{:else if hosting && face === "invite"}
-  <Invite {view} {link} {onleave} onrefused={refused} />
-  <p class="note pod__said" class:pod__said--empty={notice === null} role="status">{notice ?? ""}</p>
 {:else}
+  <!-- The faces of a Pod stand in one place, and one gives way to the next as screens do. -->
+  <Surface key={faceKey}>
+  {#if view.stage === "over"}
+    <Standby {view} onhome={onleave} {onjoin} />
+  {:else if !hosting && (view.stage === "connecting" || view.stage === "waiting")}
+    <Standby {view} onhome={onleave} />
+  {:else if hosting && face === "invite"}
+    <Invite {view} {link} {onleave} onrefused={refused} />
+    <p class="note pod__said" class:pod__said--empty={notice === null} role="status">{notice ?? ""}</p>
+  {:else}
   <div class="pod">
     <People
       {view}
@@ -244,6 +259,8 @@
       onrefused={refused}
     />
   </div>
+  {/if}
+  </Surface>
 {/if}
 
 <style>

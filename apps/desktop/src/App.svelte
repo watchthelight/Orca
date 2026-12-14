@@ -8,7 +8,9 @@
   import * as frame from "./chrome/window";
   import { noArt, shellArt, type ArtSource } from "./lib/art";
   import { CompactPlayer } from "./lib/compact.svelte";
-  import { screenIn } from "./lib/enter";
+  import Surface from "./ui/Surface.svelte";
+  import { screen as screenMoves } from "./lib/enter";
+  import { overReason } from "./lib/standing";
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
@@ -40,7 +42,6 @@
   import Name from "./screens/Name.svelte";
   import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
-  import Standby from "./screens/Standby.svelte";
   import { players as playerWords } from "./strings/players";
   import { pod as podWords } from "./strings/pod";
   import { settings as settingsWords } from "./strings/settings";
@@ -70,6 +71,8 @@
   let name = $state(storedName());
   /** A Pod is being created or joined, and the shell has not answered yet. */
   let starting = $state<"create" | "join" | null>(null);
+  /** The start in flight was given up. Nothing shows it any more, and the next waits for it. */
+  let abandoned = $state(false);
   /** The last Pod is still saying goodbye. */
   let closing = $state(false);
   let createNotice = $state<string | null>(null);
@@ -117,18 +120,42 @@
   const provider = $derived(view?.player.provider ?? null);
   const podPlayer = $derived(isPlayer(provider) ? provider : null);
 
-  /** Which screen is up. A new one fades in (lib/enter.ts); a change inside a screen does not. */
-  const screenKey = $derived(
-    view !== null
-      ? podSettings
-        ? "pod-settings"
-        : "pod"
-      : showIntro
-        ? "intro"
-        : starting === "create"
-          ? "standby"
-          : screen,
+  /**
+   * A guest whose Pod has not answered yet. Connecting has no screen of its own: the screen
+   * that asked stays, and its button says that it waits. A Pod that answers at once is shown
+   * without anything in between.
+   */
+  const connecting = $derived(
+    view !== null && view.role === "guest" && view.stage === "connecting" && !compact.on,
   );
+  /** The Pod as far as the screens go: there once it has more to show than that it connects. */
+  const inPodScreen = $derived(view !== null && !connecting);
+
+  /**
+   * Which screen is up. A change of it is one movement (ui/Surface.svelte); a change inside a
+   * screen does not count. Creating and connecting are not screens: Home and Join carry them.
+   */
+  const screenKey = $derived(
+    inPodScreen ? (podSettings ? "pod-settings" : "pod") : connecting ? "join" : showIntro ? "intro" : screen,
+  );
+
+  // A try to join that the host turned down, or that never reached the host, ends where it
+  // began: on the code field, with the reason under it. It never was a Pod on this side, so
+  // it gets no screen of its own.
+  let reached = false;
+  $effect(() => {
+    const now = view;
+    if (now === null) {
+      reached = false;
+      return;
+    }
+    if (now.stage === "open" || now.stage === "away") reached = true;
+    const over = now.over;
+    if (now.role !== "guest" || now.stage !== "over" || over === null || reached) return;
+    if (over.kind !== "refused" && over.kind !== "unreachable" && over.kind !== "unanswered") return;
+    joinNotice = overReason(now);
+    void leave("join");
+  });
 
   // Covers come from wherever the Pod's player gets them, and are let go with the Pod.
   $effect(() => {
@@ -335,6 +362,11 @@
     starting = invitation === null ? "create" : "join";
     const failure = await session.start({ player, name, hue: storedHue() }, invitation);
     starting = null;
+    if (abandoned) {
+      // Given up while the shell was at it. Whatever came of it is not shown.
+      abandoned = false;
+      return;
+    }
     if (failure === null) return;
     const why = podWords.startFailure(failure, playerWords.names[player]);
     if (invitation === null) {
@@ -344,6 +376,20 @@
       joinNotice = why;
       screen = "join";
     }
+  }
+
+  /**
+   * Gives up a Pod that is being created or joined. The screen is free at once. The shell may
+   * still be at it: the session closes what it makes, and the next start waits for that.
+   */
+  async function cancelStart(): Promise<void> {
+    if (view !== null) {
+      await leave("join");
+      return;
+    }
+    if (starting === null || abandoned) return;
+    abandoned = true;
+    await session.close();
   }
 
   /** Leaves or ends the Pod and shows `next`. */
@@ -474,19 +520,22 @@
       <Icon name="update" />
     </button>
   {/if}
-  {#if view !== null}
-    {#if !podSettings}
-      <Faces {view} bind:face />
-    {/if}
-    <button
-      class="button button--quiet corner app__settings"
-      type="button"
-      aria-label={settingsWords.title}
-      aria-pressed={podSettings}
-      onclick={() => (podSettings = !podSettings)}
-    >
-      <Icon name="settings" />
-    </button>
+  {#if view !== null && inPodScreen}
+    <!-- What the bar offers in a Pod comes and goes with the Pod's screen, in the same time. -->
+    <span class="bar-group" transition:screenMoves>
+      {#if !podSettings}
+        <Faces {view} bind:face />
+      {/if}
+      <button
+        class="button button--quiet corner app__settings"
+        type="button"
+        aria-label={settingsWords.title}
+        aria-pressed={podSettings}
+        onclick={() => (podSettings = !podSettings)}
+      >
+        <Icon name="settings" />
+      </button>
+    </span>
   {/if}
 {/snippet}
 
@@ -528,11 +577,10 @@
   {actions}
   {backdrop}
 >
-  {#key screenKey}
-  <div class="app-screen" in:screenIn>
-  {#if view !== null && podSettings}
+  <Surface key={screenKey}>
+  {#if view !== null && inPodScreen && podSettings}
     {@render settings(() => (podSettings = false))}
-  {:else if view !== null}
+  {:else if view !== null && inPodScreen}
     <Pod
       {view}
       viewAt={session.viewAt}
@@ -547,19 +595,19 @@
       onjoin={() => void leave("join")}
       onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
     />
-  {:else if showIntro}
+  {:else if showIntro && !connecting}
     <Intro picture={introPicture} ondone={introDone} />
-  {:else if starting === "create"}
-    <Standby view={null} />
-  {:else if screen === "settings"}
+  {:else if screen === "settings" && !connecting}
     {@render settings(() => (screen = "home"))}
-  {:else if screen === "name"}
+  {:else if screen === "name" && !connecting}
     <Name {name} ondone={named} onback={() => (screen = "home")} />
-  {:else if screen === "join"}
+  {:else if screen === "join" || connecting}
     <Join
       bind:text={joinText}
       notice={joinNotice}
-      busy={starting !== null || closing}
+      busy={closing || abandoned}
+      connecting={connecting || (starting === "join" && !abandoned)}
+      oncancel={() => void cancelStart()}
       onjoin={(invitation) => void start(invitation)}
       onaskhost={(host) => void askHost(host)}
       onback={() => (screen = "home")}
@@ -576,7 +624,9 @@
       {statuses}
       {selected}
       {notice}
-      busy={closing}
+      busy={closing || abandoned}
+      creating={starting === "create" && !abandoned}
+      oncancel={() => void cancelStart()}
       failure={createNotice}
       onselect={select}
       onopen={open}
@@ -587,8 +637,7 @@
       onjoin={wantJoin}
     />
   {/if}
-  </div>
-  {/key}
+  </Surface>
 
   {#if session.quitAsked}
     {@const role = view?.role ?? "host"}
@@ -640,11 +689,3 @@
     <SendLogs onclose={() => (sendingLogs = false)} />
   {/if}
 </Frame>
-
-<style>
-  /* Each screen fills the window's screen area, as it did before it had a frame of its own. */
-  .app-screen {
-    position: relative;
-    height: 100%;
-  }
-</style>
