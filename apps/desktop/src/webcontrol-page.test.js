@@ -106,6 +106,8 @@ class Host {
     };
     this.pages = {};
     this.refuse = {};
+    /** What this side may do, as a guest's Orca sends it. A host's state leaves it out. */
+    this.may = null;
     this.requests = [];
     this.plans = {};
     this.held = [];
@@ -113,6 +115,7 @@ class Host {
 
   state() {
     return {
+      ...(this.may === null ? {} : { may: this.may }),
       position_ms: 50_000,
       playback: { timeline: { state: this.playing ? "playing" : "paused" } },
       queue: {
@@ -580,6 +583,71 @@ describe.each(PAGES)("$name", (page) => {
   });
 
   describe("the controls", () => {
+    it("sends nothing for what the host has locked for a guest, and says which lock", async () => {
+      const host = new Host();
+      host.may = { queue: true, playback: false };
+      const phone = await open(page, host);
+      expect(phone.$("#locks").textContent).toBe("The host has locked playback.");
+      expect(phone.$("#play").getAttribute("aria-disabled")).toBe("true");
+      expect(phone.$("#clear").hasAttribute("aria-disabled")).toBe(false);
+      const before = phone.$("#play").getAttribute("aria-label");
+      phone.$("#play").click();
+      phone.$("#next").click();
+      phone.$(".jump").click();
+      await phone.time.advance(0);
+      expect(host.sent("command")).toHaveLength(0);
+      expect(phone.$("#play").getAttribute("aria-label")).toBe(before);
+      expect(phone.toast()).toBe("The host has locked playback.");
+      // The queue is open to this guest: a remove still goes out.
+      phone.$(".rm").click();
+      await phone.time.advance(0);
+      expect(host.sent("command", "remove")).toHaveLength(1);
+
+      // The host turns it round: playback open, the queue locked.
+      host.may = { queue: false, playback: true };
+      await phone.time.advance(3000);
+      expect(phone.$("#locks").textContent).toBe("The host has locked the queue.");
+      expect(phone.$("#play").hasAttribute("aria-disabled")).toBe(false);
+      phone.$("#shuffle").click();
+      await phone.time.advance(0);
+      expect(host.sent("command", "shuffle")).toHaveLength(0);
+      phone.$("#play").click();
+      await phone.time.advance(0);
+      expect(host.sent("command").filter((r) => r.payload.do === "play" || r.payload.do === "pause")).toHaveLength(1);
+
+      // Both locks, and then none: a host's state says nothing about locks.
+      host.may = { queue: false, playback: false };
+      await phone.time.advance(3000);
+      expect(phone.$("#locks").textContent).toBe("The host has locked the queue and playback.");
+      host.may = null;
+      await phone.time.advance(3000);
+      expect(phone.$("#locks").textContent).toBe("");
+      expect(phone.$("#prev").hasAttribute("aria-disabled")).toBe(false);
+    });
+
+    it("does not send an add while the host has locked the queue, and says so beside the button", async () => {
+      const host = new Host();
+      host.may = { queue: false, playback: true };
+      const phone = await open(page, host);
+      await phone.type("blue");
+      const row = phone.addOf("Blue hour");
+      const add = row.querySelector("button");
+      add.click();
+      await phone.time.advance(0);
+      expect(host.sent("command", "add")).toHaveLength(0);
+      expect(add.textContent).toBe("Add");
+      expect(row.textContent).toContain("The host has locked the queue.");
+    });
+
+    it("says that the host did not allow it when the Pod answers so", async () => {
+      const host = new Host();
+      host.refuse.next = "not_allowed";
+      const phone = await open(page, host);
+      phone.$("#next").click();
+      await phone.time.advance(0);
+      expect(phone.toast()).toBe("The host didn't allow that.");
+    });
+
     it("does not flip the play button back and forth while its press has no answer", async () => {
       const host = new Host();
       host.playing = false;

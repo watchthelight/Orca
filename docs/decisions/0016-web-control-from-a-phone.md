@@ -79,3 +79,30 @@ its policy let any inline script and handler run, so a crafted title could have 
 Checked in a headless browser under the policy as sent (`scripts/probes/webcontrol-page.js`): a
 handler written into markup did not run, a hostile title was shown as text, and nothing of the
 page's own was refused. Passed simulation.
+
+## Guests, since 1.8.3
+
+Until 1.8.2 only the host saw the phone button. On the owner's word of 2026-12-14 ("Let guests
+control the pod from their phone too, routed through the host ... Keep it opt-in and consistent
+with the existing host flow") a guest can turn Web Control on too.
+
+- The guest's own copy of Orca serves the page, on the guest's network or through the relay,
+  exactly as a host's copy does. Nothing new listens on the host's computer, and the host's
+  server is not opened to anybody else.
+- The phone is the remote of whoever turned it on. Its commands go where that person's own
+  presses go: a guest's go to the host as the guest's requests, and the host decides. The
+  phone can do what that guest may do in the Pod, nothing more, and it reaches the Pod only
+  through the guest's Orca.
+- The state the page reads says what this side may do (`may.queue`, `may.playback`: all of it
+  for a host, what the host's two locks leave for a guest). A locked control is dimmed, a press
+  on it sends nothing and says which lock it is, and a refusal by the host reads "The host
+  didn't allow that."
+- Off until turned on, per person and per Pod. It stops when that person leaves the Pod.
+- The library the phone shows is the library of the player on that guest's computer.
+
+The shell needed no new command for this: `Pods::command` was already the same call for a host
+and a guest. What was host-only was the button.
+
+docs/legal/privacy.md says of Web Control "when you, as host, turn it on". That sentence is
+the owner's to change.
+

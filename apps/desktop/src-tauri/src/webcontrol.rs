@@ -387,6 +387,7 @@ fn why_of(refusal: &Refusal) -> &'static str {
         Refusal::NoItem
         | Refusal::Rejected { reason: RejectReason::Gone | RejectReason::AnchorGone } => "item",
         Refusal::Rejected { reason: RejectReason::Full } => "full",
+        Refusal::Rejected { reason: RejectReason::NotAllowed } => "not_allowed",
         _ => "refused",
     }
 }
@@ -477,8 +478,14 @@ fn phone_state(view: &Value, limit: usize) -> Value {
         .map(|rows| rows.iter().map(item).collect())
         .unwrap_or_default();
     let current = if queue["current"].is_null() { Value::Null } else { item(&queue["current"]) };
+    // What this side may do in the Pod. The phone is the remote of whoever runs this copy of
+    // Orca: a host may do everything, a guest what the host's two locks leave.
+    let host = view["role"] == "host";
+    let allowed = |what: &str| host || view["permissions"][what].as_bool().unwrap_or(true);
+    let may = serde_json::json!({ "queue": allowed("queue"), "playback": allowed("playback") });
     let state = |rows: &[Value]| -> Value {
         serde_json::json!({
+            "may": may,
             "position_ms": view["position_ms"],
             "playback": { "timeline": { "state": view["playback"]["timeline"]["state"] } },
             "queue": {
@@ -797,6 +804,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_phone_is_told_what_this_side_may_do_in_the_pod() {
+        let view = |role: &str, queue: bool, playback: bool| {
+            serde_json::json!({
+                "role": role,
+                "permissions": { "queue": queue, "playback": playback },
+                "position_ms": 0,
+                "playback": { "timeline": { "state": "paused" } },
+                "queue": { "repeat": "off", "current": null, "upcoming": [] },
+            })
+        };
+        // A host may do everything, whatever the locks say: they are for the guests.
+        let host = phone_state(&view("host", false, false), usize::MAX);
+        assert_eq!(host["may"], serde_json::json!({ "queue": true, "playback": true }));
+        // A guest's phone may do what the guest may.
+        let guest = phone_state(&view("guest", true, false), usize::MAX);
+        assert_eq!(guest["may"], serde_json::json!({ "queue": true, "playback": false }));
+        let locked = phone_state(&view("guest", false, false), usize::MAX);
+        assert_eq!(locked["may"], serde_json::json!({ "queue": false, "playback": false }));
+    }
+
+    #[test]
     fn constant_time_eq_matches_only_equal_slices() {
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
@@ -950,8 +978,8 @@ mod tests {
         assert_eq!(why_of(&Refusal::NoItem), "item");
         assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::Gone }), "item");
         assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::Full }), "full");
-        assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::NotAllowed }), "refused");
         assert_eq!(why_of(&Refusal::HostOnly), "refused");
+        assert_eq!(why_of(&Refusal::Rejected { reason: RejectReason::NotAllowed }), "not_allowed");
     }
 
     #[test]

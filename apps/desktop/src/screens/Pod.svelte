@@ -218,7 +218,7 @@
                 onrefused={refused}
               />
             {:else if panel === "control"}
-              <WebControl onclose={() => (panel = "queue")} />
+              <WebControl role={view.role} onclose={() => (panel = "queue")} />
             {/if}
             <!-- Kept while another panel stands in its place, so its scroll and focus survive. -->
             <div class="pod__queue" hidden={panel !== "queue"}>
@@ -239,7 +239,7 @@
       controlOpen={panel === "control"}
       ontogglequeue={() => void toggleQueue()}
       onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
-      onwebcontrol={hosting ? () => (panel = panel === "control" ? "queue" : "control") : undefined}
+      onwebcontrol={() => (panel = panel === "control" ? "queue" : "control")}
       oncompact={() => void small(true)}
       onrefused={refused}
     />

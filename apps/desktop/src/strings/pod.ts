@@ -489,6 +489,10 @@ export const pod = {
     warning: "Anyone who scans this can control the Pod. It stops when you close the Pod.",
     relayWarning:
       "Anyone who scans this can control the Pod. Commands and searches go through Orca's relay until you stop it or close the Pod.",
+    // A guest's phone is the guest's remote: it does what the guest may do, through the host.
+    guestWarning: "Anyone who scans this can do what you can do in the Pod. It stops when you leave the Pod.",
+    guestRelayWarning:
+      "Anyone who scans this can do what you can do in the Pod. Commands and searches go through Orca's relay until you stop it or leave the Pod.",
     link: "Or open this address in the phone's browser:",
     failed: (why: string): string =>
       `Web Control didn't start (${why}). Try again, or use the other option.`,

@@ -182,6 +182,8 @@ button[aria-busy="true"] { opacity: .72; }
 .foot { color: #6b5749; font-size: 12px; text-align: center; margin-top: auto; }
 @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
 .shake { animation: shake 300ms cubic-bezier(.36, .07, .19, .97); }
+body.noplay #prev, body.noplay #play, body.noplay #next, body.noplay .jump,
+body.noqueue #repeat, body.noqueue #shuffle, body.noqueue #clear, body.noqueue .rm, body.noqueue .result button { opacity: .45; }
 body.off > :not(.toast) { opacity: .5; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1); }
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; max-width: 86%; padding: 12px 18px; border-radius: 12px; background: rgb(74 58 48 / 0.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #fff6df; font-size: 14px; box-shadow: 0 8px 24px rgb(73 55 45 / 0.3); pointer-events: none; z-index: 50; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), transform 220ms cubic-bezier(0, 0, 0, 1); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -230,6 +232,7 @@ button[aria-disabled="true"] { cursor: default; }
   <button class="mini" id="shuffle">Shuffle</button>
   <button class="mini" id="clear">Clear queue</button>
 </div>
+<p class="said" id="locks" role="status"></p>
 <input id="search" class="search" type="search" inputmode="search" autocomplete="off" placeholder="Search for a track to add" aria-label="Search for a track to add" />
 <p class="said" id="searchsaid" role="status"></p>
 <button class="mini retry" id="searchretry" type="button" hidden>Try again</button>
@@ -350,6 +353,7 @@ function offline(on) {
 function whyNot(r) {
   var why = r && r.why;
   if (why === "refused") return "The Pod didn't accept that.";
+  if (why === "not_allowed") return "The host didn't allow that.";
   if (why === "item") return "That track is no longer in the queue.";
   if (why === "full") return "The queue is full.";
   if (why === "no_pod" || why === "host") return "No Pod is open in Orca.";
@@ -366,10 +370,35 @@ function send(body) {
   changes += 1;
   return api.command(body).then(function (r) { changes += 1; return r; }, function (e) { changes += 1; throw e; });
 }
+// What this side may do in the Pod, as the Pod's state says. The phone of a guest whose host
+// has locked the queue or playback shows which, and a press on a locked control sends
+// nothing and says why. A state without the field is from a host: everything is allowed.
+var may = { queue: true, playback: true };
+var STEERS = { play: 1, pause: 1, next: 1, previous: 1, seek: 1, jump: 1 };
+function lockOf(what) {
+  if (STEERS[what]) return may.playback ? "" : "The host has locked playback.";
+  return may.queue ? "" : "The host has locked the queue.";
+}
+function showLocks(now) {
+  var queue = !now || now.queue !== false, playback = !now || now.playback !== false;
+  if (queue === may.queue && playback === may.playback) return;
+  may = { queue: queue, playback: playback };
+  document.body.classList.toggle("noqueue", !queue);
+  document.body.classList.toggle("noplay", !playback);
+  ["prev", "play", "next"].forEach(function (id) { locked(byId(id), !playback); });
+  ["repeat", "shuffle", "clear"].forEach(function (id) { locked(byId(id), !queue); });
+  setText("locks", !queue && !playback ? "The host has locked the queue and playback." : lockOf(!queue ? "add" : "play"));
+}
+function locked(control, on) {
+  if (on) control.setAttribute("aria-disabled", "true"); else control.removeAttribute("aria-disabled");
+}
+
 // Sends a command for a control. The control shows that it waits and takes no second press
 // until the answer is there. Resolves to "ok" only when the Pod carried the command out, to
 // "no" when it refused, and to "lost" when no answer came.
 function fire(control, body, lostWords) {
+  var lock = lockOf(body.do);
+  if (lock) { toast(lock, true); shake(control); return Promise.resolve("no"); }
   if (control) {
     if (control.getAttribute("aria-busy") === "true") return Promise.resolve("busy");
     control.setAttribute("aria-busy", "true");
@@ -414,6 +443,7 @@ showPlay(false);
 // it goes back to what the Pod last said.
 byId("play").onclick = function () {
   if (playWaits) return;
+  if (lockOf("play")) { fire(this, { do: "play" }); return; }
   var want = !playing;
   playWaits = true;
   playing = want; showPlay(want);
@@ -468,6 +498,8 @@ function addTrack(track, title, usable) {
   var key = addKey(track);
   var s = addState(key);
   if (s.how !== "idle" || (usable && !usable())) return;
+  var lock = lockOf("add");
+  if (lock) { s.line = lock; paintAdd(key); return; }
   s.how = "sending"; s.slow = false; s.line = "";
   var slow = setTimeout(function () { s.slow = true; paintAdd(key); }, WAIT_MS);
   paintAdd(key);
@@ -644,8 +676,10 @@ function render(v) {
     podPlays = false;
     if (!playWaits) { playing = false; if (lastPlay !== false) showPlay(false); }
     byId("fill").style.width = "0";
+    showLocks(null);
     return;
   }
+  showLocks(v.may);
   var cur = get(v, "queue.current");
   setText("title", String(get(cur, "track.title") || "Nothing is playing"));
   setText("artist", (get(cur, "track.artists") || []).join(", "));

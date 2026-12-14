@@ -2,6 +2,7 @@
 <!-- The host's panel for Web Control: turn it on to show a QR code a phone on the same network
      scans to control the Pod (docs/decisions/0016-web-control-from-a-phone.md). -->
 <script lang="ts">
+  import type { Role } from "../lib/pod";
   import { onMount } from "svelte";
   import qrcode from "qrcode-generator";
   import {
@@ -14,7 +15,14 @@
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { role, onclose }: { role: Role; onclose: () => void } = $props();
+  // The phone is the remote of whoever turns this on: a guest's phone does what the guest may
+  // do, through the host, and the warning says so.
+  const warning = $derived(
+    role === "host"
+      ? { local: words.webControl.warning, relay: words.webControl.relayWarning }
+      : { local: words.webControl.guestWarning, relay: words.webControl.guestRelayWarning },
+  );
 
   let opened = $state<WebControlOpened | null>(null);
   let busy = $state(false);
@@ -79,7 +87,7 @@
         {words.webControl.link}
         <code>{opened.url}</code>
       </p>
-      <p class="note">{relayOn ? words.webControl.relayWarning : words.webControl.warning}</p>
+      <p class="note">{relayOn ? warning.relay : warning.local}</p>
       <button class="button button--line corner wc__act" type="button" onclick={stop}>{words.webControl.stop}</button>
     {:else}
       <!-- Each way of connecting with what it costs under it, so the choice is made knowing it. -->
