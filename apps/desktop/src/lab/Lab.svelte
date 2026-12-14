@@ -43,11 +43,21 @@
 
   const wishes = new URLSearchParams(location.search);
   const count = Number.parseInt(wishes.get("queue") ?? "", 10);
+  // `lag=<ms>`: the Pod answers that much later, as a guest waits for its host. `refuse=move,add`:
+  // the Pod refuses those commands. Both are for looking at what a pending and a refused change
+  // look like. A script reaches the Pod as `window.__lab` to act as another listener.
+  const lag = Number.parseInt(wishes.get("lag") ?? "", 10);
   const pod = untrack(() =>
     isPodState(name)
-      ? new LabPod(name, { art: wishes.get("art"), queue: Number.isNaN(count) ? null : count })
+      ? new LabPod(name, {
+          art: wishes.get("art"),
+          queue: Number.isNaN(count) ? null : count,
+          lag: Number.isNaN(lag) ? null : lag,
+          refuse: (wishes.get("refuse") ?? "").split(",").filter((word) => word !== ""),
+        })
       : null,
   );
+  if (pod !== null) (window as unknown as { __lab?: LabPod }).__lab = pod;
   // A track nobody has a cover of: the stage keeps its quiet tile and the window stays as it is.
   // `lateart=1`: like the shell, a row has a cover only once it has an address, and the addresses
   // come two seconds after the Pod opens, as when this side's lookup is still running.

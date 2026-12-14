@@ -173,10 +173,20 @@ function indexFor(upcoming: readonly Item[], place: Place): number {
   }
 }
 
-/** What a command would leave behind, as far as the laboratory plays along. */
-function carry(view: PodView, command: Command): PodView {
+/** The commands that change the queue, which a guest may only send while the host lets it. */
+const QUEUE_COMMANDS: ReadonlySet<Command["do"]> = new Set([
+  "add",
+  "move",
+  "remove",
+  "clear",
+  "shuffle",
+  "repeat",
+]);
+
+/** What a command would leave behind, as far as the laboratory plays along. `by` is who asked. */
+function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
   const { queue } = view;
-  const me: ParticipantId = view.role === "host" ? 0 : 1;
+  const me: ParticipantId = by ?? (view.role === "host" ? 0 : 1);
   const past = queue.current === null ? queue.history : [...queue.history, queue.current];
   switch (command.do) {
     case "play":
@@ -289,6 +299,10 @@ export interface Wishes {
   art: string | null;
   /** How many tracks come next. */
   queue: number | null;
+  /** How long the Pod takes to answer, in milliseconds, as a guest waits for its host. */
+  lag?: number | null;
+  /** Commands the Pod refuses, by name, as a host that decided otherwise. */
+  refuse?: readonly string[];
 }
 
 export class LabPod implements PodLink {
@@ -300,8 +314,12 @@ export class LabPod implements PodLink {
   readonly reach: Reach = { provider: "simulated", search: "simulated", lookup: true };
   readonly face: "invite" | "player";
   readonly panel: "queue" | "add" | "sync";
+  readonly #lag: number;
+  readonly #refuse: ReadonlySet<string>;
 
   constructor(name: string, wishes: Wishes) {
+    this.#lag = Math.max(0, wishes.lag ?? 0);
+    this.#refuse = new Set(wishes.refuse ?? []);
     const state = states[name];
     if (state === undefined) throw new Error(`the laboratory has no Pod state called ${name}`);
     let view = fixture<PodView>(state.view);
@@ -345,15 +363,47 @@ export class LabPod implements PodLink {
     this.panel = state.panel ?? "queue";
   }
 
-  send(command: Command): Promise<Refusal | null> {
+  /** Carries a command out on the view as it stands now, as whoever asked. */
+  #carry(command: Command, by?: ParticipantId): void {
     const at = performance.now();
     const before = { ...this.view, position_ms: positionAfter(this.view, at - this.viewAt) };
     if (command.do === "tuning" && this.telemetry !== null) {
       this.telemetry = { ...this.telemetry, tuning: command.tuning };
     }
-    this.view = carry(before, command);
+    this.view = carry(before, command, by);
     this.viewAt = at;
-    return Promise.resolve(null);
+  }
+
+  /** What the host says to a command, decided when the command reaches it. */
+  #answer(command: Command): Refusal | null {
+    if (this.#refuse.has(command.do)) return { kind: "rejected", reason: "other" };
+    const { view } = this;
+    if (QUEUE_COMMANDS.has(command.do) && view.role === "guest" && !view.permissions.queue) {
+      return { kind: "rejected", reason: "not_allowed" };
+    }
+    if ((command.do === "move" || command.do === "remove") &&
+      !view.queue.upcoming.some((item) => item.id === command.item)) {
+      return { kind: "rejected", reason: "gone" };
+    }
+    this.#carry(command);
+    return null;
+  }
+
+  send(command: Command): Promise<Refusal | null> {
+    if (this.#lag === 0) return Promise.resolve(this.#answer(command));
+    return new Promise((resolve) => setTimeout(() => resolve(this.#answer(command)), this.#lag));
+  }
+
+  /** Another listener's command, carried out at once as the host's list would show it. */
+  other(command: Command, by: ParticipantId): void {
+    this.#carry(command, by);
+  }
+
+  /** One of the laboratory's tracks, for a script that adds as somebody else. */
+  track(at: number): Track {
+    const found = catalog[at % catalog.length];
+    if (found === undefined) throw new Error("the laboratory's catalog is empty");
+    return structuredClone(found);
   }
 
   search(query: string): Promise<Hit[]> {

@@ -232,6 +232,12 @@ export const pod = {
   addedBy: (name: string): string => `Added by ${name}`,
   reorderHint: "Drag to reorder",
   moved: (title: string, place: number): string => `${title} moved to position ${place}`,
+  moveCancelled: "Move cancelled",
+  addedByOther: (name: string, title: string): string => `${name} added ${title}`,
+  addedManyByOther: (name: string, count: number): string => `${name} added ${count} tracks`,
+  removedFromQueue: (title: string): string => `${title} was removed`,
+  removedMany: (count: number): string => `${count} tracks were removed`,
+  shuffled: "The queue was shuffled",
   rowKeys: "Enter plays the track now. Alt with the arrow keys moves it. Delete removes it.",
 
   // Adding tracks.

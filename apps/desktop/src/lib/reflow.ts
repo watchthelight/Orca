@@ -9,6 +9,9 @@
 // instead of restarting it. Rows that are new fade in where they are; rows that left fade out
 // where they were, as a copy that takes no space, so their neighbours close the gap at once.
 // Only `transform` and `opacity` move, which the compositor draws without new layout.
+//
+// The movement is added to whatever the row's own style says (`composite: "add"`), so a row
+// that stands aside for a carried one keeps standing aside while it travels.
 import { DURATION, EASE, SPRING_SMOOTH, reducedMotion, springDuration, springEasing } from "./motion";
 
 interface Seen {
@@ -51,8 +54,11 @@ export class Reflow {
     }
   }
 
-  /** Moves every row from where it was drawn to where it is now. Call it after the change. */
-  play(): void {
+  /**
+   * Moves every row from where it was drawn to where it is now. Call it after the change.
+   * `except` names a row that is left alone: the one in the listener's hand.
+   */
+  play(except?: string): void {
     const root = this.root();
     if (root === null || this.seen.size === 0) return;
     const reduced = reducedMotion();
@@ -66,7 +72,7 @@ export class Reflow {
       const id = element.dataset.id;
       if (id === undefined) continue;
       present.add(id);
-      if (reduced) continue;
+      if (reduced || id === except) continue;
       const before = this.seen.get(id);
       if (before === undefined) {
         this.track(
@@ -85,7 +91,7 @@ export class Reflow {
         element,
         element.animate(
           [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
-          MOVE,
+          { ...MOVE, composite: "add" },
         ),
       );
     }

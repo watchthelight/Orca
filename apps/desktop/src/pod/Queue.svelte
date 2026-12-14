@@ -16,13 +16,14 @@
     minutes,
     pictureOf,
     theirs,
+    type Command,
     type Item,
     type Place,
     type PodView,
     type Refusal,
     type RepeatMode,
   } from "../lib/pod";
-  import { neighbourOf } from "../lib/queue";
+  import { changeOf, neighbourOf, replay, shown, type Intent } from "../lib/queue";
   import { findFailure, type PodLink } from "../lib/session.svelte";
   import { jumpOff, queueOff } from "../lib/standing";
   import { pod as words } from "../strings/pod";
@@ -45,53 +46,241 @@
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
+  /** How near an edge of the list the pointer carries the list along, in pixels. */
+  const EDGE = 36;
+  /** The fastest the list moves along under a carried row, in pixels a second. */
+  const EDGE_SPEED = 720;
+  /** How long an answered change is kept when the host's list never shows it, in milliseconds. */
+  const SETTLE_MS = 1500;
+  /**
+   * How long a change may wait for the host before its row shows that it is waiting, in
+   * milliseconds. An answer that comes sooner, as nearly all do, shows nothing. It is counted
+   * here and not as a delay in the stylesheet: a row that is moved in the page starts its
+   * styles afresh, and a delay would be skipped.
+   */
+  const WAIT_MS = 180;
+  /** How long a row that somebody else added or moved stays marked, in milliseconds. */
+  const FRESH_MS = 1400;
+
   let list = $state<HTMLElement | null>(null);
   /**
-   * A row on its way: where it came from and the gap it is over, counted in rows, how far it
-   * has been carried in pixels, and its height, which is the room its neighbours make for it.
+   * A row in the hand, by its id: the gap it is over, counted in rows, how far it is drawn
+   * from its place in pixels, where in the row the pointer took it, its height, which is the
+   * room its neighbours make for it, and where the pointer is now.
    */
   let drag = $state<{
     id: string;
-    from: number;
     to: number;
     dy: number;
-    startY: number;
-    startScroll: number;
+    grip: number;
     height: number;
+    y: number;
   } | null>(null);
   /** For the one frame in which a drop lands, the rows take their places without a transition. */
   let settling = $state(false);
   const reflow = new Reflow(() => list);
-  /** The order the person last made, kept until the host's list has moved on. */
-  let made = $state<{ rev: number; order: string[] } | null>(null);
+  /** What this side asked for and the host has not shown yet (lib/queue.ts). */
+  let intents = $state<Intent[]>([]);
+  let asked = 0;
   let clearing = $state(false);
   /** The row a link is being pasted for, and what has been typed. */
   let attaching = $state<{ id: string; text: string; notice: string | null } | null>(null);
   let said = $state("");
+  /** Rows that somebody else just added or moved. */
+  let fresh = $state<ReadonlySet<string>>(new Set());
+  /** A shuffle this side asked for is on its way, so its result is not announced as news. */
+  let shuffling = false;
 
   /** Why the queue cannot be changed from here, or null. */
   const queueReason = $derived(queueOff(view));
   const allowed = $derived(queueReason === null);
   const current = $derived(view.queue.current);
-  const upcoming = $derived.by(() => {
-    const rows = view.queue.upcoming;
-    if (made === null || made.rev !== view.queue.rev) return rows;
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const ordered = made.order.flatMap((id) => byId.get(id) ?? []);
-    return ordered.length === rows.length ? ordered : rows;
+  // The host's list with this side's unanswered changes on top, each by the id of its row.
+  const upcoming = $derived(replay(view.queue.upcoming, intents));
+  /** Rows with a change the host has not answered. */
+  const waiting = $derived(
+    new Set(intents.filter((intent) => !intent.answered).map((intent) => intent.item)),
+  );
+  /** The changes that have waited longer than a moment, by their keys. */
+  let late = $state<ReadonlySet<number>>(new Set());
+  /** Rows that show they are waiting. */
+  const slow = $derived(
+    new Set(
+      intents
+        .filter((intent) => !intent.answered && late.has(intent.key))
+        .map((intent) => intent.item),
+    ),
+  );
+  const dragging = $derived(drag !== null);
+  /** Where the carried row stands in the list right now, whatever was added or removed above. */
+  const dragFrom = $derived.by(() => {
+    const id = drag?.id;
+    return id === undefined ? -1 : upcoming.findIndex((row) => row.id === id);
   });
+
   // Every change of order, from here, from the other side or from the host's answer, moves the
   // rows to their places: where they were drawn is noted before the list changes, and the
-  // movement starts from there after it (lib/reflow.ts).
-  const order = $derived([current?.id ?? "", ...upcoming.map((row) => row.id)].join(" "));
+  // movement starts from there after it (lib/reflow.ts). What held the keyboard focus keeps it.
+  const shownIds = $derived([current?.id ?? "", ...upcoming.map((row) => row.id)]);
+  const order = $derived(shownIds.join(" "));
+  let held: { element: HTMLElement; row: string | null; ids: string[] } | null = null;
   $effect.pre(() => {
     void order;
-    untrack(() => reflow.measure());
+    untrack(() => {
+      reflow.measure();
+      const active = document.activeElement;
+      held =
+        list !== null && active instanceof HTMLElement && list.contains(active)
+          ? {
+              element: active,
+              row: active.closest<HTMLElement>("[data-id]")?.dataset.id ?? null,
+              ids: Array.from(list.querySelectorAll<HTMLElement>("[data-id]"), (row) => row.dataset.id ?? ""),
+            }
+          : null;
+    });
   });
   $effect(() => {
     void order;
-    untrack(() => reflow.play());
+    untrack(() => {
+      const carried = drag;
+      if (carried !== null && dragFrom < 0) {
+        // The row in the hand is gone: somebody removed it, or its turn to play came.
+        said = words.refusal({ kind: "no_item" });
+        release();
+      } else if (carried !== null) {
+        // The list changed under a carried row. The row stays under the pointer, and the
+        // others travel to where they now make room for it.
+        carry(carried.y);
+        void tick().then(() => reflow.play(carried.id));
+      } else {
+        reflow.play();
+      }
+      keepFocus();
+    });
   });
+
+  // A lock that comes while a row is carried ends the carrying. The footer says why.
+  $effect(() => {
+    if (allowed) return;
+    untrack(() => {
+      if (drag === null) return;
+      said = queueReason ?? "";
+      drag = null;
+    });
+  });
+
+  // While a row is carried: the list moves along when the pointer rests near an edge, and
+  // Escape puts the row back, wherever the keyboard focus is.
+  $effect(() => {
+    if (!dragging) return;
+    let frame = 0;
+    let last = performance.now();
+    const step = (now: number): void => {
+      const carried = untrack(() => drag);
+      if (carried !== null && list !== null) {
+        const box = list.getBoundingClientRect();
+        const into = Math.max(box.top + EDGE - carried.y, carried.y - (box.bottom - EDGE));
+        if (into > 0) {
+          const way = carried.y < box.top + EDGE ? -1 : 1;
+          const before = list.scrollTop;
+          list.scrollTop += (way * EDGE_SPEED * Math.min(1, into / EDGE) * Math.min(now - last, 50)) / 1000;
+          if (list.scrollTop !== before) carry(carried.y);
+        }
+      }
+      last = now;
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    const escape = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      said = words.moveCancelled;
+      drag = null;
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", escape, true);
+    };
+  });
+
+  // What the other listeners did to the queue is said for a screen reader, and the row they
+  // added or moved is marked for a moment. The host's list names who added a row. It does not
+  // say who moved or removed one, so that is not claimed.
+  let hostRows: readonly Item[] = untrack(() => view.queue.upcoming);
+  let hostCurrent = untrack(() => view.queue.current?.id ?? null);
+  let freshTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const rows = view.queue.upcoming;
+    const nowCurrent = view.queue.current?.id ?? null;
+    const pending = intents;
+    untrack(() => {
+      news(rows, nowCurrent, pending);
+      // An answered change has nothing left to say once the host's list shows it. This comes
+      // after the news, which has to know that the change was this side's own.
+      const ids = rows.map((row) => row.id);
+      const kept = pending.filter((intent) => !(intent.answered && shown(ids, intent)));
+      if (kept.length !== pending.length) intents = kept;
+    });
+  });
+  $effect(() => () => clearTimeout(freshTimer));
+
+  function news(rows: readonly Item[], nowCurrent: string | null, pending: readonly Intent[]): void {
+    const before = hostRows;
+    const turned = nowCurrent !== hostCurrent;
+    hostRows = rows;
+    hostCurrent = nowCurrent;
+    if (before === rows) return;
+    const change = changeOf(
+      before.map((row) => row.id),
+      rows.map((row) => row.id),
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const touched: string[] = [];
+    const lines: string[] = [];
+    const theirsAdded = change.added.flatMap((id) => {
+      const row = byId.get(id);
+      return row !== undefined && row.added_by !== view.you ? [row] : [];
+    });
+    const first = theirsAdded[0];
+    if (first !== undefined) {
+      const adder = seat(view, first.added_by)?.name ?? "";
+      const same = theirsAdded.every((row) => row.added_by === first.added_by);
+      if (adder !== "" && same) {
+        lines.push(
+          theirsAdded.length === 1
+            ? words.addedByOther(adder, first.track.title)
+            : words.addedManyByOther(adder, theirsAdded.length),
+        );
+      }
+      touched.push(...theirsAdded.map((row) => row.id));
+    }
+    const own = new Set(pending.map((intent) => intent.item));
+    // A track whose turn came, or that was skipped past, was not removed.
+    const gone = turned ? [] : change.removed.filter((id) => !own.has(id));
+    if (gone.length === 1) {
+      const title = before.find((row) => row.id === gone[0])?.track.title;
+      if (title !== undefined) lines.push(words.removedFromQueue(title));
+    } else if (gone.length > 1) {
+      lines.push(words.removedMany(gone.length));
+    }
+    if (change.moved !== null && !own.has(change.moved)) {
+      const row = byId.get(change.moved);
+      const at = rows.findIndex((other) => other.id === change.moved);
+      if (row !== undefined && !turned) {
+        lines.push(words.moved(row.track.title, at + 1));
+        touched.push(row.id);
+      }
+    }
+    if (change.reordered && !shuffling) lines.push(words.shuffled);
+    if (lines.length > 0) said = lines.join(". ");
+    if (touched.length > 0) {
+      fresh = new Set(touched);
+      clearTimeout(freshTimer);
+      freshTimer = setTimeout(() => (fresh = new Set()), FRESH_MS);
+    }
+  }
 
   const myService = $derived(words.services[view.player.provider]);
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: "queue", queue: "track", track: "off" };
@@ -103,10 +292,38 @@
       : { name: who.name, hue: who.avatar.hue, picture: pictureOf(view, id) };
   }
 
-  async function ask(command: Parameters<PodLink["send"]>[0]): Promise<boolean> {
+  async function ask(command: Command): Promise<boolean> {
     const refusal = await link.send(command);
     if (refusal !== null) onrefused(refusal);
     return refusal === null;
+  }
+
+  /**
+   * Asks the host for a change to one row and shows it as asked for until the answer. A
+   * refusal takes it back at once. An answered change stays until the host's list shows it.
+   */
+  async function intend(
+    change: { kind: "move"; item: string; place: Place } | { kind: "remove"; item: string },
+  ): Promise<boolean> {
+    const key = ++asked;
+    intents = [...intents, { ...change, key, answered: false }];
+    const command: Command =
+      change.kind === "move"
+        ? { do: "move", item: change.item, place: change.place }
+        : { do: "remove", item: change.item };
+    const timer = setTimeout(() => (late = new Set([...late, key])), WAIT_MS);
+    const accepted = await ask(command);
+    clearTimeout(timer);
+    if (late.has(key)) late = new Set([...late].filter((other) => other !== key));
+    if (!accepted) {
+      intents = intents.filter((intent) => intent.key !== key);
+      return false;
+    }
+    intents = intents.map((intent) => (intent.key === key ? { ...intent, answered: true } : intent));
+    setTimeout(() => {
+      intents = intents.filter((intent) => intent.key !== key);
+    }, SETTLE_MS);
+    return true;
   }
 
   /** What a row says under its title. */
@@ -132,6 +349,7 @@
     );
   }
 
+  /** A place among the other rows, named by its neighbours and never by a number. */
   function placeAt(id: string, index: number): Place {
     const others = upcoming.filter((row) => row.id !== id);
     const before = others[index];
@@ -141,17 +359,19 @@
     return { at: "between", after: after.id, before: before.id };
   }
 
+  /** Moves a row. It is said as moved once the host has agreed, with the place it then has. */
   async function moveTo(item: Item, index: number): Promise<void> {
-    const others = upcoming.filter((row) => row.id !== item.id);
     const place = placeAt(item.id, index);
-    const order = others.map((row) => row.id);
-    order.splice(index, 0, item.id);
-    made = { rev: view.queue.rev, order };
-    said = words.moved(item.track.title, index + 1);
-    if (!(await ask({ do: "move", item: item.id, place }))) made = null;
+    if (!(await intend({ kind: "move", item: item.id, place }))) return;
+    const at = upcoming.findIndex((row) => row.id === item.id);
+    if (at >= 0) said = words.moved(item.track.title, at + 1);
   }
 
-  function grab(event: PointerEvent, item: Item, index: number): void {
+  function rowOf(id: string): HTMLElement | null {
+    return list?.querySelector<HTMLElement>(`[data-upcoming][data-id="${CSS.escape(id)}"]`) ?? null;
+  }
+
+  function grab(event: PointerEvent, item: Item): void {
     if (!allowed || event.button !== 0) return;
     event.preventDefault();
     // The handle keeps the pointer for the length of the drag. When the system takes it away,
@@ -159,37 +379,53 @@
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
     const row = handle.closest<HTMLElement>("[data-upcoming]");
+    if (row === null) return;
+    // A row taken while it still travels is taken where it is drawn.
+    const box = row.getBoundingClientRect();
+    for (const animation of row.getAnimations()) animation.cancel();
     drag = {
       id: item.id,
-      from: index,
-      to: index,
+      to: upcoming.findIndex((other) => other.id === item.id),
       dy: 0,
-      startY: event.clientY,
-      startScroll: list?.scrollTop ?? 0,
-      height: row?.offsetHeight ?? 56,
+      grip: event.clientY - box.top,
+      height: row.offsetHeight,
+      y: event.clientY,
     };
+    carry(event.clientY);
   }
 
-  function dragged(event: PointerEvent): void {
+  /**
+   * Puts the carried row under the pointer at `y` and finds the gap it is over. Both are read
+   * from where the rows lie in the layout, not where they are drawn while they make room, so
+   * neither flickers as they move, and neither is thrown off when the list scrolls or
+   * somebody else's change moves the rows.
+   */
+  function carry(y: number): void {
     if (drag === null || list === null) return;
-    // The gap is found from where the rows lie in the layout, not where they are drawn while
-    // they make room, so the answer does not flicker as they move.
+    const row = rowOf(drag.id);
+    if (row === null) return;
+    const frame = list.getBoundingClientRect();
     const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-upcoming]"));
-    const y = event.clientY - list.getBoundingClientRect().top + list.scrollTop;
+    const at = y - frame.top + list.scrollTop;
     let to = rows.length;
-    for (const [index, row] of rows.entries()) {
-      if (y < row.offsetTop + row.offsetHeight / 2) {
+    for (const [index, other] of rows.entries()) {
+      if (at < other.offsetTop + other.offsetHeight / 2) {
         to = index;
         break;
       }
     }
-    // The row stays under the pointer, one to one.
-    const dy = event.clientY - drag.startY + (list.scrollTop - drag.startScroll);
-    drag = { ...drag, to, dy };
-    // Near the upper or the lower edge the list moves along.
-    const frame = list.getBoundingClientRect();
-    if (event.clientY < frame.top + 28) list.scrollBy(0, -10);
-    else if (event.clientY > frame.bottom - 28) list.scrollBy(0, 10);
+    const dy = y - drag.grip - (frame.top - list.scrollTop + row.offsetTop);
+    drag = { ...drag, to, dy, y };
+  }
+
+  /** Lets go of the carried row without moving it, and plays everything back to its place. */
+  function release(): void {
+    settling = true;
+    drag = null;
+    void tick().then(() => {
+      reflow.play();
+      requestAnimationFrame(() => (settling = false));
+    });
   }
 
   /**
@@ -199,48 +435,55 @@
    */
   function dropped(): void {
     if (drag === null) return;
-    const { id, from, to } = drag;
+    const { id, to } = drag;
+    const from = dragFrom;
     reflow.measure();
-    settling = true;
-    drag = null;
-    const index = landing(from, to);
     const item = upcoming[from];
-    if (index !== from && item !== undefined && item.id === id) void moveTo(item, index);
-    void tick().then(() => {
-      reflow.play();
-      requestAnimationFrame(() => (settling = false));
-    });
+    const index = landing(from, to);
+    release();
+    if (item !== undefined && item.id === id && index !== from) void moveTo(item, index);
   }
 
   /** Where a row is drawn during a drag: carried, making room, or where it is. */
   function shift(id: string, index: number): string | undefined {
-    if (drag === null) return undefined;
+    if (drag === null || dragFrom < 0) return undefined;
     if (id === drag.id) return `translateY(${drag.dy}px)`;
-    const room = makeRoom(index, drag.from, drag.to, drag.height);
+    const room = makeRoom(index, dragFrom, drag.to, drag.height);
     return room === 0 ? undefined : `translateY(${room}px)`;
   }
 
   async function refocus(id: string): Promise<void> {
     await tick();
-    list?.querySelector<HTMLElement>(`[data-id="${id}"] .row__main`)?.focus();
+    list
+      ?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] .row__main`)
+      ?.focus({ preventScroll: true });
   }
 
-  /** Removes a row and hands the focus to its neighbour, so the keyboard keeps its place. */
-  async function removeRow(item: Item, index: number): Promise<void> {
-    const next = neighbourOf(
-      upcoming.map((row) => row.id),
-      index,
-    );
-    if (!(await ask({ do: "remove", item: item.id }))) return;
-    if (next !== null) await refocus(next);
-    else document.getElementById("queue-add")?.focus();
+  /**
+   * After the list changed: what held the keyboard focus holds it again. A row that is moved
+   * in the page loses the focus by that alone. A row that left hands it to its neighbour, so
+   * the keyboard keeps its place whoever removed the row.
+   */
+  function keepFocus(): void {
+    const was = held;
+    held = null;
+    if (was === null) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    if (was.element.isConnected) {
+      was.element.focus({ preventScroll: true });
+      return;
+    }
+    const next = was.row === null ? null : neighbourOf(was.ids, was.ids.indexOf(was.row));
+    const main =
+      next === null
+        ? null
+        : (list?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next)}"] .row__main`) ?? null);
+    if (main !== null) main.focus({ preventScroll: true });
+    else document.getElementById("queue-add")?.focus({ preventScroll: true });
   }
 
   function keyed(event: KeyboardEvent, item: Item, index: number): void {
-    if (event.key === "Escape" && drag !== null) {
-      drag = null;
-      return;
-    }
     const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
     if (step !== 0 && !event.altKey) {
       // Without Alt the arrows walk the list.
@@ -258,10 +501,11 @@
       event.preventDefault();
       const to = index + step;
       if (to < 0 || to >= upcoming.length) return;
-      void moveTo(item, to).then(() => refocus(item.id));
+      void refocus(item.id);
+      void moveTo(item, to);
     } else if (event.key === "Delete") {
       event.preventDefault();
-      void removeRow(item, index);
+      void intend({ kind: "remove", item: item.id });
     }
   }
 
@@ -274,6 +518,14 @@
     clearing = false;
     if (!allowed) return;
     await ask({ do: "clear" });
+  }
+
+  async function shuffle(): Promise<void> {
+    if (upcoming.length < 2) return;
+    shuffling = true;
+    await ask({ do: "shuffle" });
+    // The answer and the new order come close together, in either order.
+    setTimeout(() => (shuffling = false), SETTLE_MS);
   }
 
   async function attach(item: Item): Promise<void> {
@@ -303,6 +555,10 @@
     class:row--current={isCurrent}
     class:row--dragged={drag?.id === item.id}
     class:row--troubled={troubled(item)}
+    class:row--waiting={slow.has(item.id)}
+    class:row--fresh={fresh.has(item.id)}
+    aria-busy={waiting.has(item.id) ? "true" : undefined}
+    title={waiting.has(item.id) ? words.waitingForHost : undefined}
     data-id={item.id}
     data-upcoming={isCurrent ? undefined : ""}
     style:transform={isCurrent ? undefined : shift(item.id, index)}
@@ -355,7 +611,10 @@
             type="button"
             aria-label={words.moveToTop}
             title={words.moveToTop}
-            onclick={() => void moveTo(item, 0).then(() => refocus(item.id))}
+            onclick={() => {
+              void refocus(item.id);
+              void moveTo(item, 0);
+            }}
           >
             <Icon name="top" size={18} />
           </button>
@@ -365,7 +624,7 @@
           type="button"
           aria-label={words.remove}
           title={words.remove}
-          onclick={() => void removeRow(item, index)}
+          onclick={() => void intend({ kind: "remove", item: item.id })}
         >
           <Icon name="x" size={18} />
         </button>
@@ -387,8 +646,8 @@
         tabindex="-1"
         aria-label={words.reorderHint}
         title={words.reorderHint}
-        onpointerdown={(event) => grab(event, item, index)}
-        onpointermove={dragged}
+        onpointerdown={(event) => grab(event, item)}
+        onpointermove={(event) => carry(event.clientY)}
         onpointerup={dropped}
         onpointercancel={() => (drag = null)}
         onlostpointercapture={() => (drag = null)}
@@ -521,9 +780,7 @@
             aria-label={words.shuffle}
             aria-disabled={upcoming.length < 2}
             title={words.shuffle}
-            onclick={() => {
-              if (upcoming.length >= 2) void ask({ do: "shuffle" });
-            }}
+            onclick={() => void shuffle()}
           >
             <Icon name="shuffle" size={18} />
           </button>
@@ -683,6 +940,20 @@
     color: var(--fg-soft);
   }
 
+  /* A change the host has not answered for longer than a moment: the row steps back. */
+  .row > :not(.row__actions) {
+    transition: opacity var(--t-state) var(--ease);
+  }
+
+  .row--waiting > :not(.row__actions) {
+    opacity: 0.5;
+  }
+
+  /* A row somebody else just added or moved, so the eye finds what changed. */
+  .row--fresh {
+    background: var(--wash);
+  }
+
   /* What can be done with a row shows while it is pointed at or holds the focus. The space
      is there all along, so nothing in the row moves. */
   .row__actions {
@@ -819,6 +1090,10 @@
   @media (prefers-reduced-motion: reduce) {
     .row,
     .row__actions {
+      transition: none;
+    }
+
+    .row > :not(.row__actions) {
       transition: none;
     }
   }
