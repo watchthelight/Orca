@@ -9,6 +9,11 @@
   "preview_urls": false,
   "routes": [{ "pattern": "api.orca.watchthelight.org", "custom_domain": true }],
   "r2_buckets": [{ "binding": "REPORTS", "bucket_name": "orca-reports" }],
+  // The Web Control relay's pairing channel (docs/decisions/0017-web-control-over-the-relay.md).
+  "durable_objects": {
+    "bindings": [{ "name": "CONTROL", "class_name": "ControlRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_classes": ["ControlRoom"] }],
   "d1_databases": [
     {
       "binding": "USAGE",

@@ -8,6 +8,7 @@
     webControlOpened,
     webControlStart,
     webControlStop,
+    type WebControlMode,
     type WebControlOpened,
   } from "../lib/shell";
   import { pod as words } from "../strings/pod";
@@ -19,6 +20,9 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
 
+  // Which network the open room is reached over, read back from its URL.
+  const relayOn = $derived(opened !== null && opened.url.includes("api.orca.watchthelight.org"));
+
   onMount(async () => {
     try {
       opened = await webControlOpened();
@@ -27,11 +31,11 @@
     }
   });
 
-  async function start(): Promise<void> {
+  async function start(mode: WebControlMode): Promise<void> {
     busy = true;
     error = null;
     try {
-      opened = await webControlStart();
+      opened = await webControlStart(mode);
     } catch (e) {
       error = words.webControl.failed(String(e));
     } finally {
@@ -68,20 +72,28 @@
   <p class="wc__explain">{words.webControl.explain}</p>
 
   {#if opened}
-    <!-- The QR is drawn from the Pod's own address and token; no outside resource is loaded. -->
+    <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
     <div class="wc__qr">{@html qr}</div>
+    <p class="wc__where">{relayOn ? words.webControl.onRelay : words.webControl.onLocal}</p>
     <p class="wc__link">
       {words.webControl.link}
       <code>{opened.url}</code>
     </p>
-    <p class="wc__warn">{words.webControl.warning}</p>
+    <p class="wc__warn">{relayOn ? words.webControl.relayWarning : words.webControl.warning}</p>
     <button class="button" type="button" onclick={stop}>{words.webControl.stop}</button>
   {:else}
-    <p class="wc__warn">{words.webControl.firewall}</p>
     {#if error}<p class="wc__error" role="alert">{error}</p>{/if}
-    <button class="button" type="button" onclick={start} disabled={busy} aria-busy={busy}>
-      {busy ? words.webControl.starting : words.webControl.start}
-    </button>
+    <div class="wc__choice">
+      <button class="button" type="button" onclick={() => start("local")} disabled={busy}>
+        {busy ? words.webControl.starting : words.webControl.localStart}
+      </button>
+      <p class="wc__hint">{words.webControl.localHint}</p>
+      <button class="button" type="button" onclick={() => start("relay")} disabled={busy}>
+        {busy ? words.webControl.starting : words.webControl.anyStart}
+      </button>
+      <p class="wc__hint">{words.webControl.anyHint}</p>
+    </div>
+    <p class="wc__warn">{words.webControl.firewall}</p>
   {/if}
 </section>
 
@@ -134,6 +146,21 @@
   .wc__warn {
     font-size: var(--text-sm);
     color: var(--ink-soft);
+  }
+  .wc__where {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .wc__choice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  .wc__hint {
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
+    margin-bottom: var(--s3);
   }
   .wc__error {
     color: var(--warn, #e0785a);

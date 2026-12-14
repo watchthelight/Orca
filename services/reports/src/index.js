@@ -16,6 +16,9 @@
 // a key that is never written anywhere. Anything not described here gets a 404.
 
 import { social, tidy } from "./friends.js";
+import { control, controlPage, ControlRoom } from "./control.js";
+
+export { ControlRoom };
 
 const MAX_BYTES = 512 * 1024;
 const MAX_NOTE = 4000;
@@ -193,6 +196,15 @@ export default {
       });
     }
     const who = request.headers.get("cf-connecting-ip") ?? "unknown";
+    // Web Control relay (docs/decisions/0017). The page a phone opens, and the room routes.
+    if (request.method === "GET" && /^\/control\/[A-Za-z0-9_-]{1,40}\/?$/.test(url.pathname)) {
+      return controlPage();
+    }
+    if (url.pathname === "/v1/control/open" || url.pathname.startsWith("/v1/control/")) {
+      const { success } = await env.SOCIAL.limit({ key: `control:${who}` });
+      if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
+      return control(request, env, url.pathname.slice("/v1/control/".length));
+    }
     const link = LINK_PATH.exec(url.pathname);
     if (link !== null) {
       const { success } = await env.LIMIT.limit({ key: `links:${who}` });

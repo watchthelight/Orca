@@ -3646,6 +3646,8 @@ dependencies = [
  "orca-sync",
  "orca-transport",
  "orca-update",
+ "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

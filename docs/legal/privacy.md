@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 13 December 2026. This applies to Orca 1.5.0 and later.
+Last changed on 14 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -111,6 +111,22 @@ request, uses it to limit how many requests one address can make, and does not s
 and requests included, and the counts on your computer. The service also deletes everything about
 an Orca id that has not been used for a year.
 
+**Web Control** (from version 1.6.0), when you, as host, turn it on for a Pod so a phone can
+control it. There are two ways to reach the phone:
+
+- Same Wi-Fi: Orca runs a small server on your home network, and the phone on the same network
+  reads the Pod (the now-playing track, the queue, who added each track) and sends controls and
+  searches straight to your computer. Nothing goes to us or over the internet. The server is up
+  only while you have Web Control on, and it needs the token in the QR code.
+- Any network: the phone reaches your computer through Orca's report service relay,
+  `api.orca.watchthelight.org`, run for us by Cloudflare. Your controls and the text you search go
+  through the relay, which can see that control metadata in transit; no audio ever does, and the
+  relay keeps nothing. The room needs the token in the QR code, serves one phone at a time, expires
+  on its own, and stops the moment you turn Web Control off or close the Pod.
+
+In both ways the phone can do what you can do in the Pod: play, pause, skip, seek, change the queue,
+and search and add tracks. Web Control is off until you turn it on.
+
 **Short invitation links.** When you press "Copy link" in a Pod, Orca leaves the invitation,
 encrypted, with Orca's report service, `api.orca.watchthelight.org`, so that the link can be
 short. The key to it is in the link and never reaches the service, so the service cannot read
@@ -132,6 +148,7 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Sign out of TIDAL in Settings at any time. Spotify has no sign-in in Orca.
 - Remove your picture in Settings; Orca then uses your color again.
 - Switch usage counts off, or never switch them on.
+- Turn Web Control off in a Pod, or leave it off; it is off until you turn it on.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.

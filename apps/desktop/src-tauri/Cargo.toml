@@ -44,6 +44,9 @@ tokio = { workspace = true, features = ["net", "io-util"] }
 # A random pairing token for Web Control, and its encoding for the URL.
 getrandom.workspace = true
 data-encoding.workspace = true
+# The relay client for Web Control's "any network" mode (docs/decisions/0017).
+reqwest = { workspace = true, features = ["json"] }
+rustls.workspace = true
 # Writes the `orca:` link scheme for the person who runs a release program without installer.
 windows-registry = "0.101"
 # Storage_Streams reads the cover a player hands to the system media controls.

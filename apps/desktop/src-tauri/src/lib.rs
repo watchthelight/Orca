@@ -752,8 +752,9 @@ async fn pod_close(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
 async fn webcontrol_start(
     app: AppHandle,
     control: State<'_, webcontrol::WebControl>,
+    mode: webcontrol::Mode,
 ) -> Result<webcontrol::Opened, String> {
-    control.start(app.clone()).await
+    control.start(app.clone(), mode).await
 }
 
 /// Turns Web Control off.

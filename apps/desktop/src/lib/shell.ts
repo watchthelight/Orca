@@ -70,9 +70,12 @@ export interface WebControlOpened {
   token: string;
 }
 
-/** Turns Web Control on and returns the address and token for the QR code. */
-export function webControlStart(): Promise<WebControlOpened> {
-  return invoke<WebControlOpened>("webcontrol_start");
+/** How Web Control is reached: on the home network, or through the relay from any network. */
+export type WebControlMode = "local" | "relay";
+
+/** Turns Web Control on in the given mode and returns the address and token for the QR code. */
+export function webControlStart(mode: WebControlMode): Promise<WebControlOpened> {
+  return invoke<WebControlOpened>("webcontrol_start", { mode });
 }
 
 /** Turns Web Control off. */

@@ -11,14 +11,14 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
-use tokio::time::{Duration, timeout};
+use tokio::time::{Duration, sleep, timeout};
 
 use crate::pod::Pods;
 use orca_engine::Command;
@@ -52,6 +52,20 @@ impl Drop for Live {
     }
 }
 
+/// The Orca relay the "any network" mode reaches the host through.
+const RELAY_BASE: &str = "https://api.orca.watchthelight.org";
+
+/// Which network Web Control is reached over.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// A server on the home network, same Wi-Fi only (docs/decisions/0016).
+    #[default]
+    Local,
+    /// Through Orca's relay, so a phone on any network can reach it (docs/decisions/0017).
+    Relay,
+}
+
 /// What the interface is told when Web Control is turned on: the address to put in the QR and the
 /// token, so the page can be opened on a phone.
 #[derive(Debug, Clone, Serialize)]
@@ -69,23 +83,14 @@ impl WebControl {
 
     /// Turns Web Control on: binds the listener on the home network, makes a fresh token, and
     /// starts serving. Turning it on again replaces the old listener and token.
-    pub async fn start(&self, app: AppHandle) -> Result<Opened, String> {
-        let ip = lan_ipv4().ok_or("this computer is not on a home network")?;
-        let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(ip), 0))
-            .await
-            .map_err(|e| format!("could not open a local listener: {e}"))?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let token = fresh_token();
-        let url = format!("http://{ip}:{port}/#t={token}");
-
-        let server = {
-            let token = token.clone();
-            tokio::spawn(serve(listener, token, app))
+    pub async fn start(&self, app: AppHandle, mode: Mode) -> Result<Opened, String> {
+        let (token, url, server) = match mode {
+            Mode::Local => start_local(app).await?,
+            Mode::Relay => start_relay(app).await?,
         };
-
-        let opened = Opened { url, token: token.clone() };
+        let opened = Opened { url: url.clone(), token: token.clone() };
         let mut slot = self.slot.lock().await;
-        *slot = Some(Live { token, url: opened.url.clone(), server });
+        *slot = Some(Live { token, url, server });
         Ok(opened)
     }
 
@@ -101,6 +106,110 @@ impl WebControl {
             .await
             .as_ref()
             .map(|live| Opened { url: live.url.clone(), token: live.token.clone() })
+    }
+}
+
+/// Starts the home-network server: binds on the local address and serves. Returns the token, the
+/// URL for the QR, and the task to stop it.
+async fn start_local(app: AppHandle) -> Result<(String, String, JoinHandle<()>), String> {
+    let ip = lan_ipv4().ok_or("this computer is not on a home network")?;
+    let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(ip), 0))
+        .await
+        .map_err(|e| format!("could not open a local listener: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let token = fresh_token();
+    let url = format!("http://{ip}:{port}/#t={token}");
+    let server = {
+        let token = token.clone();
+        tokio::spawn(serve(listener, token, app))
+    };
+    Ok((token, url, server))
+}
+
+/// Starts the "any network" mode: opens a room on the relay and holds a long-poll to it. Returns
+/// the token, the relay URL for the QR, and the task to stop it (docs/decisions/0017).
+async fn start_relay(app: AppHandle) -> Result<(String, String, JoinHandle<()>), String> {
+    let client = relay_client()?;
+    let (room, host_key, token) = open_room(&client).await?;
+    let url = format!("{RELAY_BASE}/control/{room}/#t={token}");
+    let server = tokio::spawn(run_relay(app, client, room, host_key));
+    Ok((token, url, server))
+}
+
+/// A client for the relay, with its own crypto provider and a long read timeout for the host's
+/// long-poll.
+fn relay_client() -> Result<reqwest::Client, String> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // The ring provider has no post-quantum groups, which is why rustls marks it deprecated. It
+        // is chosen on purpose, to match the rest of Orca and to build without a C compiler.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+    });
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(35))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(|e| format!("could not make a relay client: {e}"))
+}
+
+/// Opens a room on the relay and returns its id, the host key, and the phone token.
+async fn open_room(client: &reqwest::Client) -> Result<(String, String, String), String> {
+    let res = client
+        .post(format!("{RELAY_BASE}/v1/control/open"))
+        .send()
+        .await
+        .map_err(|_| "could not reach the relay".to_string())?;
+    if !res.status().is_success() {
+        return Err("the relay would not open a room".into());
+    }
+    let value: Value = res.json().await.map_err(|_| "the relay gave a bad answer".to_string())?;
+    let field = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+    match (field("room"), field("hostKey"), field("token")) {
+        (Some(room), Some(host_key), Some(token)) => Ok((room, host_key, token)),
+        _ => Err("the relay gave a bad answer".into()),
+    }
+}
+
+/// Holds the long-poll to the room: takes each request the phone makes, runs it, and sends the
+/// answer back. Ends when the task is aborted (on stop or drop).
+async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_key: String) {
+    let pull = format!("{RELAY_BASE}/v1/control/{room}/pull");
+    let reply = format!("{RELAY_BASE}/v1/control/{room}/reply");
+    loop {
+        let answer = client.post(&pull).header("x-orca-host-key", &host_key).send().await;
+        let call = match answer {
+            Ok(res) if res.status().as_u16() == 204 => continue,
+            Ok(res) if res.status().is_success() => res.json::<Value>().await.ok(),
+            _ => {
+                // The relay could not be reached or refused; wait before trying again.
+                sleep(Duration::from_secs(2)).await;
+                None
+            }
+        };
+        let Some(call) = call.as_ref().and_then(|v| v.get("call")) else {
+            continue;
+        };
+        let id = call.get("id").cloned().unwrap_or(Value::Null);
+        let kind = call.get("kind").and_then(Value::as_str).unwrap_or("");
+        let payload = call.get("payload").cloned().unwrap_or(Value::Null);
+        let result = match kind {
+            "state" => state_value(&app).await,
+            "command" => command_value(&app, &payload).await,
+            "search" => {
+                search_value(&app, payload.get("q").and_then(Value::as_str).unwrap_or("")).await
+            }
+            _ => serde_json::json!({ "error": "unknown" }),
+        };
+        let _ = client
+            .post(&reply)
+            .header("x-orca-host-key", &host_key)
+            .json(&serde_json::json!({ "id": id, "result": result }))
+            .send()
+            .await;
     }
 }
 
@@ -160,6 +269,14 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return respond(sock, 400, "application/json", br#"{"ok":false,"why":"body"}"#).await;
     };
+    let out = command_value(app, &value).await;
+    let bytes = serde_json::to_vec(&out).unwrap_or_default();
+    respond(sock, 200, "application/json", &bytes).await
+}
+
+/// Maps a request to one of the allowed commands and runs it. Returns `{ok:true}` or
+/// `{ok:false, why}`. Shared by the home-network server and the relay (docs/decisions/0017).
+async fn command_value(app: &AppHandle, value: &Value) -> Value {
     let which = value.get("do").and_then(Value::as_str).unwrap_or("");
     let command = match which {
         "play" => Command::Play,
@@ -173,32 +290,18 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
             match serde_json::from_value::<Track>(track) {
                 // The engine checks the track before it goes into the queue.
                 Ok(track) => Command::Add { tracks: vec![track], place: Place::End },
-                Err(_) => {
-                    return respond(
-                        sock,
-                        400,
-                        "application/json",
-                        br#"{"ok":false,"why":"track"}"#,
-                    )
-                    .await;
-                }
+                Err(_) => return serde_json::json!({"ok": false, "why": "track"}),
             }
         }
         "seek" => match value.get("position_ms").and_then(Value::as_u64) {
             Some(ms) if ms <= u64::from(u32::MAX) => Command::Seek { position_ms: ms as u32 },
-            _ => {
-                return respond(sock, 400, "application/json", br#"{"ok":false,"why":"position"}"#)
-                    .await;
-            }
+            _ => return serde_json::json!({"ok": false, "why": "position"}),
         },
-        _ => {
-            return respond(sock, 400, "application/json", br#"{"ok":false,"why":"unknown"}"#)
-                .await;
-        }
+        _ => return serde_json::json!({"ok": false, "why": "unknown"}),
     };
     match app.state::<Pods>().command(command).await {
-        Ok(()) => respond(sock, 200, "application/json", br#"{"ok":true}"#).await,
-        Err(_) => respond(sock, 200, "application/json", br#"{"ok":false,"why":"refused"}"#).await,
+        Ok(()) => serde_json::json!({"ok": true}),
+        Err(_) => serde_json::json!({"ok": false, "why": "refused"}),
     }
 }
 
@@ -207,22 +310,26 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
 /// desktop uses (`Pods::search`), so nothing new reaches the provider.
 async fn search(sock: &mut TcpStream, raw_path: &str, app: &AppHandle) -> std::io::Result<()> {
     let query = query_param(raw_path, "q").unwrap_or_default();
+    let out = search_value(app, &query).await;
+    let bytes = serde_json::to_vec(&out).unwrap_or_default();
+    respond(sock, 200, "application/json", &bytes).await
+}
+
+/// Searches and returns `{hits:[{title, artists, track}]}`. Shared by the home-network server and
+/// the relay. The cover is carried where the address is one the rules allow, so an add never fails.
+async fn search_value(app: &AppHandle, query: &str) -> Value {
     let query: String = query.chars().take(MAX_QUERY).collect();
     if query.trim().is_empty() {
-        return respond(sock, 200, "application/json", br#"{"hits":[]}"#).await;
+        return serde_json::json!({ "hits": [] });
     }
     let hits = match app.state::<Pods>().search(&query).await {
         Ok(hits) => hits,
-        Err(_) => {
-            return respond(sock, 200, "application/json", br#"{"hits":[],"error":true}"#).await;
-        }
+        Err(_) => return serde_json::json!({ "hits": [], "error": true }),
     };
     let out: Vec<Value> = hits
         .into_iter()
         .map(|hit| {
             let mut track = hit.track;
-            // Carry the cover so a phone-added track shows it in the queue at once, where the
-            // address is one the rules allow (the same check the protocol makes).
             if track.artwork.is_none()
                 && let Some(address) = hit.artwork.filter(|a| allowed_artwork(a))
             {
@@ -235,8 +342,12 @@ async fn search(sock: &mut TcpStream, raw_path: &str, app: &AppHandle) -> std::i
             })
         })
         .collect();
-    let json = serde_json::to_vec(&serde_json::json!({ "hits": out })).unwrap_or_default();
-    respond(sock, 200, "application/json", &json).await
+    serde_json::json!({ "hits": out })
+}
+
+/// The Pod state as a JSON value, shared by both transports.
+async fn state_value(app: &AppHandle) -> Value {
+    serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null)
 }
 
 /// The value of one query-string field, percent-decoded.

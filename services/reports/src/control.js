@@ -1,0 +1,259 @@
+// <wtl> project: orca | file: services/reports/src/control.js | author: watchthelight </wtl>
+// Web Control relay (docs/decisions/0017-web-control-over-the-relay.md). One Durable Object,
+// ControlRoom, is one pairing channel between a host and a phone that are not on the same network.
+//
+// The host opens a room and holds a long-poll (`pull`); the Worker hands it each request the phone
+// makes (`call`) and takes the answer back (`reply`). No inbound listener is opened on the host.
+// Everything is over HTTPS. The host key proves the host; the token lets the phone use the room.
+
+const PULL_HOLD_MS = 25_000; // how long a host long-poll waits for work before 204
+const CALL_HOLD_MS = 10_000; // how long a phone call waits for the host's answer before 504
+const ROOM_LIFETIME_MS = 60 * 60 * 1000; // a quiet room is forgotten after this
+const MAX_BODY = 64 * 1024;
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+/** A constant-time string compare, so a wrong key does not leak its length by timing. */
+function sameSecret(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** 32 random bytes as URL-safe text. */
+function secret() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** The Worker's control routes. `rest` is the path after `/v1/control/`. */
+export async function control(request, env, rest) {
+  if (request.method === "POST" && rest === "open") {
+    const room = secret().slice(0, 22);
+    const hostKey = secret();
+    const token = secret();
+    const stub = env.CONTROL.get(env.CONTROL.idFromName(room));
+    const res = await stub.fetch("https://room/open", {
+      method: "POST",
+      body: JSON.stringify({ hostKey, token }),
+    });
+    if (!res.ok) return json({ error: "could not open" }, 502);
+    return json({ room, hostKey, token });
+  }
+  // /v1/control/<room>/<action>
+  const slash = rest.indexOf("/");
+  if (slash < 0) return json({ error: "not found" }, 404);
+  const room = rest.slice(0, slash);
+  const action = rest.slice(slash + 1);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(room)) return json({ error: "not found" }, 404);
+  if (!["pull", "reply", "call"].includes(action)) return json({ error: "not found" }, 404);
+  const stub = env.CONTROL.get(env.CONTROL.idFromName(room));
+  return stub.fetch(`https://room/${action}`, {
+    method: "POST",
+    headers: {
+      "x-orca-host-key": request.headers.get("x-orca-host-key") ?? "",
+      "x-orca-token": request.headers.get("x-orca-token") ?? "",
+    },
+    body: request.body,
+  });
+}
+
+/** The page a phone opens for the "any network" mode. It reads the room from its path and the
+ * token from the URL fragment, and talks to the room with `call`. Same look as the home-network
+ * page; only the transport differs. */
+export function controlPage() {
+  return new Response(PAGE, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+const PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" /><title>Orca control</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100dvh;background:#0e1014;color:#e8eaed;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;gap:18px;padding:22px 18px calc(22px + env(safe-area-inset-bottom))}
+h1{font-size:15px;font-weight:600;letter-spacing:.02em;color:#9aa0a6;margin:0}
+.now{display:flex;flex-direction:column;gap:4px;min-height:52px}.title{font-size:22px;font-weight:650}.artist{color:#9aa0a6}
+.bar{height:6px;border-radius:3px;background:#22262d;overflow:hidden}.bar>i{display:block;height:100%;width:0;background:#6ea8fe;transition:width .5s linear}
+.row{display:flex;gap:10px}button{flex:1;border:0;border-radius:14px;background:#1b1f26;color:#e8eaed;font-size:17px;padding:16px 0;cursor:pointer;transition:transform .1s,background .15s}
+button:active{transform:scale(.97);background:#232832}button.wide{flex:2}button.play{background:#2b5fd0}.mini{font-size:14px;color:#9aa0a6;padding:12px 0;background:#14171d}
+.search{width:100%;border:0;border-radius:14px;background:#1b1f26;color:#e8eaed;font-size:16px;padding:14px 16px}.search::placeholder{color:#6b7178}
+.results{display:flex;flex-direction:column;gap:2px}.result{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid #191d24}
+.result .meta{flex:1;min-width:0}.result .t{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.result .a{color:#9aa0a6;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result button{flex:0 0 auto;padding:10px 16px;border-radius:12px;background:#2b5fd0;font-size:15px}.result button:disabled{background:#2a2f38;color:#9aa0a6}
+.queue{display:flex;flex-direction:column;gap:2px;margin-top:4px}.queue h2{font-size:13px;color:#9aa0a6;font-weight:600;margin:8px 0 4px}
+.item{display:flex;gap:10px;padding:9px 2px;border-top:1px solid #191d24}.item .t{font-weight:550}.item .a{color:#9aa0a6;font-size:14px}
+.lost{color:#e0785a;text-align:center;padding:20px}.foot{color:#585e66;font-size:12px;text-align:center;margin-top:auto}
+</style></head><body>
+<h1>ORCA &middot; control</h1>
+<div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div>
+<div class="bar"><i id="fill"></i></div>
+<div class="row"><button id="prev">&#9198;</button><button id="play" class="play wide">&#9208;</button><button id="next">&#9197;</button></div>
+<div class="row"><button class="mini" id="shuffle">Shuffle</button><button class="mini" id="clear">Clear queue</button></div>
+<input id="search" class="search" type="search" inputmode="search" autocomplete="off" placeholder="Search for a track to add" />
+<div class="results" id="results"></div><div class="queue" id="queue"></div>
+<div class="foot">Controlling Orca over the internet.</div>
+<script>
+var parts=location.pathname.split("/");var room=parts[2]||"";
+var token=new URLSearchParams(location.hash.slice(1)).get("t")||"";
+function get(o,p){return p.split(".").reduce(function(v,k){return v==null?v:v[k]},o)}
+function esc(s){var d=document.createElement("div");d.textContent=s==null?"":String(s);return d.innerHTML}
+function call(kind,payload){return fetch("/v1/control/"+room+"/call",{method:"POST",headers:{"content-type":"application/json","x-orca-token":token},body:JSON.stringify({kind:kind,payload:payload||null})}).then(function(r){if(r.status===401)throw new Error("token");return r.json()})}
+function cmd(b){return call("command",b).then(function(d){return d.result||{}})}
+document.getElementById("prev").onclick=function(){cmd({do:"previous"})};
+document.getElementById("next").onclick=function(){cmd({do:"next"})};
+document.getElementById("shuffle").onclick=function(){cmd({do:"shuffle"})};
+document.getElementById("clear").onclick=function(){if(confirm("Clear the upcoming queue?"))cmd({do:"clear"})};
+var playing=false;document.getElementById("play").onclick=function(){cmd({do:playing?"pause":"play"})};
+function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");return '<div class="item"><div><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+"</div></div></div>"}
+function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
+var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");
+var st=get(v,"playback.timeline.state");playing=st==="Playing";document.getElementById("play").innerHTML=playing?"&#9208;":"&#9205;";
+var dur=get(cur,"track.duration_ms")||0;var pos=v.position_ms||0;document.getElementById("fill").style.width=dur>0?Math.min(100,(pos/dur)*100)+"%":"0";
+var up=get(v,"queue.upcoming")||[];document.getElementById("queue").innerHTML=(up.length?'<h2>Up next</h2>'+up.slice(0,50).map(trackLine).join(""):"")}
+var searchTimer=0,searchSeq=0;
+function renderResults(hits,seq){if(seq!==searchSeq)return;var box=document.getElementById("results");if(!hits||!hits.length){box.innerHTML="";return}box.innerHTML="";hits.slice(0,25).forEach(function(hit){var row=document.createElement("div");row.className="result";row.innerHTML='<div class="meta"><div class="t">'+esc(hit.title)+'</div><div class="a">'+esc((hit.artists||[]).join(", "))+"</div></div>";var b=document.createElement("button");b.textContent="Add";b.onclick=function(){b.disabled=true;b.textContent="Added";cmd({do:"add",track:hit.track}).then(function(r){if(!r||!r.ok){b.disabled=false;b.textContent="Add"}})};row.appendChild(b);box.appendChild(row)})}
+function runSearch(q){var seq=++searchSeq;if(!q.trim()){renderResults([],seq);return}call("search",{q:q}).then(function(d){renderResults(get(d,"result.hits"),seq)}).catch(function(){})}
+document.getElementById("search").addEventListener("input",function(e){var q=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(function(){runSearch(q)},300)});
+function poll(){call("state").then(function(d){render(d.result)}).catch(function(e){if(e.message==="token")document.body.innerHTML='<div class="lost">This link has expired. Open Web Control in Orca again.</div>'})}
+if(!room||!token){document.body.innerHTML='<div class="lost">Open this from the QR code in Orca.</div>'}else{poll();setInterval(poll,1000)}
+</script></body></html>`;
+
+export class ControlRoom {
+  constructor(state) {
+    this.state = state;
+    this.meta = null; // { hostKey, token }
+    this.queue = []; // calls waiting for the host to pull
+    this.wakeHost = null; // resolve of a waiting pull
+    this.pending = new Map(); // id -> resolve of a waiting call
+    this.nextId = 1;
+  }
+
+  async load() {
+    if (this.meta === null) this.meta = (await this.state.storage.get("meta")) ?? null;
+    return this.meta;
+  }
+
+  async body(request) {
+    const length = Number(request.headers.get("content-length") ?? "0");
+    if (length > MAX_BODY) return null;
+    try {
+      return await request.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async touch() {
+    await this.state.storage.setAlarm(Date.now() + ROOM_LIFETIME_MS);
+  }
+
+  async alarm() {
+    // A quiet room is forgotten; waiting calls end.
+    for (const resolve of this.pending.values()) resolve(json({ error: "room closed" }, 410));
+    this.pending.clear();
+    this.queue = [];
+    await this.state.storage.deleteAll();
+    this.meta = null;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const action = url.pathname.slice(1);
+
+    if (action === "open") {
+      const data = await this.body(request);
+      if (!data || typeof data.hostKey !== "string" || typeof data.token !== "string") {
+        return json({ error: "bad open" }, 400);
+      }
+      this.meta = { hostKey: data.hostKey, token: data.token };
+      await this.state.storage.put("meta", this.meta);
+      await this.touch();
+      return json({ ok: true });
+    }
+
+    const meta = await this.load();
+    if (meta === null) return json({ error: "no room" }, 404);
+
+    if (action === "pull") {
+      if (!sameSecret(request.headers.get("x-orca-host-key") ?? "", meta.hostKey)) {
+        return json({ error: "host key" }, 401);
+      }
+      await this.touch();
+      const take = () => {
+        const next = this.queue.shift();
+        return next ? json({ call: next }) : null;
+      };
+      const now = take();
+      if (now) return now;
+      // Hold until a call arrives or the hold time passes.
+      return await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          this.wakeHost = null;
+          resolve(new Response(null, { status: 204 }));
+        }, PULL_HOLD_MS);
+        this.wakeHost = () => {
+          clearTimeout(timer);
+          this.wakeHost = null;
+          resolve(take() ?? new Response(null, { status: 204 }));
+        };
+      });
+    }
+
+    if (action === "reply") {
+      if (!sameSecret(request.headers.get("x-orca-host-key") ?? "", meta.hostKey)) {
+        return json({ error: "host key" }, 401);
+      }
+      const data = await this.body(request);
+      if (!data || typeof data.id !== "number") return json({ error: "bad reply" }, 400);
+      const resolve = this.pending.get(data.id);
+      if (resolve) {
+        this.pending.delete(data.id);
+        resolve(json({ result: data.result ?? null }));
+      }
+      return json({ ok: true });
+    }
+
+    if (action === "call") {
+      if (!sameSecret(request.headers.get("x-orca-token") ?? "", meta.token)) {
+        return json({ error: "token" }, 401);
+      }
+      const data = await this.body(request);
+      if (!data || typeof data.kind !== "string") return json({ error: "bad call" }, 400);
+      await this.touch();
+      const id = this.nextId++;
+      this.queue.push({ id, kind: data.kind, payload: data.payload ?? null });
+      if (this.wakeHost) this.wakeHost();
+      return await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id);
+          resolve(json({ error: "the computer did not answer" }, 504));
+        }, CALL_HOLD_MS);
+        this.pending.set(id, (response) => {
+          clearTimeout(timer);
+          resolve(response);
+        });
+      });
+    }
+
+    return json({ error: "not found" }, 404);
+  }
+}
