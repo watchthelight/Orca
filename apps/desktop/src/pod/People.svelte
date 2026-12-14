@@ -375,9 +375,14 @@
   }
 
   /* A person never reaches into the next one: the text ends in an ellipsis, the picture stays. */
-  .person,
-  .people__list > li > .person--menu {
+  .person {
     max-width: 100%;
+  }
+
+  /* The button reaches past its place by its negative margins, on both sides. Without them in
+     the sum it was held 16 pixels short and cut every guest's line with room to spare. */
+  .people__list > li > .person--menu {
+    max-width: calc(100% + 2 * var(--s2));
   }
 
   .person :global(.avatar),
