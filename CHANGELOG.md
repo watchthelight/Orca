@@ -6,6 +6,20 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.8.1 - 2026-12-14
+
+### Fixed
+
+- In the released program, everything Orca asks of the Spotify and TIDAL apps themselves
+  failed: loading an exact track, search, the library, liking, and play, pause, seek and
+  volume through the app. The library said "Spotify did not answer (unexpected answer from the
+  provider: the page threw: SyntaxError: Unexpected token ';')". Every release from 1.5.5 to
+  1.8.0 had this, and no development build did. Since 1.5.5 the release build tangles the
+  player scripts before it embeds them, and what came out was several statements where Orca's
+  call needs one function. The build step now writes one expression, calls nothing of the
+  player to check it, and fails the build when the result does not parse inside Orca's call or
+  is not the script's function. A test runs the step and calls its output the way Orca does.
+
 ## 1.8.0 - 2026-12-14
 
 Two people can change the queue at once and each sees what happened to their change. No new
