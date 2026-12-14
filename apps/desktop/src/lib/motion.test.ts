@@ -42,7 +42,7 @@ describe("motion tokens", () => {
 });
 
 describe("one screen giving way to the next", () => {
-  const node = null as unknown as Element;
+  const node = {} as Element;
 
   it("lets the old one leave faster than the new one arrives, and the two overlap", () => {
     const arriving = screen(node)({ direction: "in" });
@@ -56,6 +56,23 @@ describe("one screen giving way to the next", () => {
     expect(arriving.delay ?? 0).toBeLessThan(leaving.duration);
     // And all of it is over in the time a screen change may take.
     expect((arriving.delay ?? 0) + arriving.duration).toBeLessThanOrEqual(300);
+  });
+
+  it("turns a screen that is called back at once, with no hold-back", () => {
+    // One element through its life: it arrives held back, is told to leave, and is called
+    // back before it has gone. Then a later, ordinary arrival of another is held back again.
+    const one = {} as Element;
+    const ways = screen(one);
+    expect(ways({ direction: "in" }).delay).toBe(DURATION.screenLag);
+    ways({ direction: "out" });
+    expect(ways({ direction: "in" }).delay).toBe(0);
+    expect(ways({ direction: "in" }).delay).toBe(DURATION.screenLag);
+    // The column inside it keeps the same rule, and keeps its own count.
+    const column = {} as Element;
+    const softly = soft(column);
+    softly({ direction: "out" });
+    expect(softly({ direction: "in" }).delay).toBe(0);
+    expect(screen({} as Element)({ direction: "in" }).delay).toBe(DURATION.screenLag);
   });
 
   it("moves nothing and changes no size: opacity, and a small blur on small things", () => {

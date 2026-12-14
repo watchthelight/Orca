@@ -34,3 +34,20 @@ background, the artwork environment wins, as before.
 
 The carrier element's colour variables are registered so a change animates, and the sky is
 recomputed on a slow timer and when the window wakes. There is nothing to animate frame by frame.
+
+## Where it is turned on
+
+In Settings, under Sky, and on a page of the intro ("Follow the sun"), since 1.8.3. Both have
+the same button, "Use my location", and the same promise beside it: Windows gives Orca the
+latitude and longitude once, when the button is pressed; they stay on this computer and are
+never sent anywhere. Nothing is asked of Windows before the button is pressed, and the sky
+stays off for whoever leaves the page without pressing it.
+
+Somebody new sees the page with the rest of the intro, before the page about privacy. Somebody
+who finished an earlier intro sees this page alone, once, on the first start of 1.8.3 or later
+(`lib/intro.ts`, `lib/intro.test.ts`): the old intro could not have asked them. When Windows
+gives no place, the page says so and points at Settings, which has a field for a place; the
+intro page has none (`src/strings/strings.test.ts`).
+
+Not tested: a real answer from Windows' location service. The test machine has none, so the
+button was only seen to fail there and in the laboratory, with the line for it.

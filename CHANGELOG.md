@@ -6,6 +6,42 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+## 1.8.3 - 2026-12-14
+
+The sky behind the window can follow the real sun, a guest can use a phone as a remote too,
+going into a Pod is one movement, and Orca has type of its own.
+
+### Added
+
+- The live sky: with "Follow the sun" on, the light behind the window follows the sun where
+  you are, from daylight through sunset to night (docs/design/live-sky.md). It is off until
+  you turn it on. It needs a place: Windows' location, read once when you press the button,
+  or a place you enter in Settings. The place stays on this computer.
+- The intro has a page for it. Somebody new sees it with the rest of the intro. Somebody who
+  finished an earlier intro sees that one page alone, once, on the first start of this
+  version.
+- Web Control for guests: a guest in a Pod has the phone button too. The phone can do what
+  that guest may do, no more: where the host has locked the queue or playback, the page says
+  so and the controls are off (decision 0016, "Guests, since 1.8.3").
+- Orca ships three typefaces of its own and no longer draws its text in the system face:
+  DM Sans for everything read at text size, Cormorant Garamond for large titles only, DM Mono
+  for codes and measured numbers (docs/design/typography.md). Nothing is fetched; the license
+  texts are in the third-party notices.
+
+### Changed
+
+- Creating or joining a Pod has no "Connecting" screen. The button you pressed says
+  "Connecting" when it takes longer than a moment, with Cancel beside it, and the Pod then
+  takes the screen's place in one crossing. A Pod that is there at once simply arrives. A
+  failed join returns to the code field with the reason (docs/design/motion.md, "Screens").
+- Screens cross over each other in one place where they used to cut and fade in.
+- Nothing is set smaller than 12 px. Screen and panel titles are 18 px semibold.
+
+### Fixed
+
+- Settings: the Sky section's heading stood out of line with the others.
+- The intro's sky page pointed at a field "below" that the page does not have.
+
 ## 1.8.2 - 2026-12-14
 
 Corrections after a review of 1.8.0 that set out to break it. Every defect it named was there.

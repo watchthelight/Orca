@@ -30,8 +30,7 @@ async (page) => {
       window.__frames = [];
       const began = performance.now();
       const read = () => {
-        const screens = [...document.querySelectorAll(".surface__screen")].filter((one) => one.parentElement?.parentElement?.closest(".surface__screen") === null || true);
-        const top = [...document.querySelector(".surface").children];
+        const top = [...document.querySelector(".screens").children];
         window.__frames.push({
           at: Math.round(performance.now() - began),
           screens: top.map((one) => ({

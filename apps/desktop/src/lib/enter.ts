@@ -51,17 +51,30 @@ const fade = (t: number): string => `opacity: ${t}`;
 const soften = (t: number): string => `filter: blur(${((1 - t) * SOFT_PX).toFixed(3)}px)`;
 const cross = (t: number): string => `${fade(t)}; ${soften(t)}`;
 
-/** Arriving a little after the other has begun to leave, and leaving faster than arriving. */
-function screenWays(css: (t: number) => string): BothWays {
-  return (way) =>
-    way?.direction !== "out"
-      ? { delay: motionMs(DURATION.screenLag), duration: motionMs(DURATION.screen), easing: arrive, css }
-      : { duration: motionMs(DURATION.screenOut), easing: depart, css };
+/** The elements that were told to leave and have not gone yet. */
+const leaving = new WeakSet<Element>();
+
+/**
+ * Arriving a little after the other has begun to leave, and leaving faster than arriving.
+ * A screen that is called back while it leaves turns at once: the hold-back is there so that
+ * two full screens never stand on each other, and one that is half gone is not full. Held
+ * back, it would go on fading for those 50 ms with the other already leaving, and the window
+ * would stand nearly empty (measured: 0.15 of one screen on show; scripts/motion/flow-webview.mjs).
+ */
+function screenWays(node: Element, css: (t: number) => string): BothWays {
+  return (way) => {
+    if (way?.direction === "out") {
+      leaving.add(node);
+      return { duration: motionMs(DURATION.screenOut), easing: depart, css };
+    }
+    const back = leaving.delete(node);
+    return { delay: back ? 0 : motionMs(DURATION.screenLag), duration: motionMs(DURATION.screen), easing: arrive, css };
+  };
 }
 
 /** A screen arriving or leaving. Opacity only: a screen is as large as the window. */
-export function screen(_node: Element): BothWays {
-  return screenWays(fade);
+export function screen(node: Element): BothWays {
+  return screenWays(node, fade);
 }
 
 /**
@@ -69,8 +82,8 @@ export function screen(_node: Element): BothWays {
  * arrived, softened while it crosses the other. Used with `|global`, so that it runs when the
  * screen around it changes. The blur is on this small element only, never on the window.
  */
-export function soft(_node: Element): BothWays {
-  return screenWays(soften);
+export function soft(node: Element): BothWays {
+  return screenWays(node, soften);
 }
 
 /** A label on a control whose label changed: the two cross in one place. */
