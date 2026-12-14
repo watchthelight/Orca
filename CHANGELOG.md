@@ -6,6 +6,21 @@ Protocol-breaking changes are called out under their own heading.
 
 ## Unreleased
 
+For 2.0.
+
+### Changed
+
+- The sun dial has one switch between the sky and the cover of the track that plays, named by
+  what the next press does: "Hide the sky" or "Show the sky". The picture button in the dial's
+  corner is gone.
+- The phone panel, once Web Control runs, shows only the code, the address for a phone that
+  cannot scan, and Stop. What each way of connecting sends is still said before it starts.
+
+### Fixed
+
+- The music player menu on the start screen let the screen show through at night and over a
+  cover, so "Create a Pod" stood across its choices. Its ground is solid in every tone.
+
 ## 1.9.0 - 2026-12-14
 
 A sun dial in the title bar turns the sky by hand, the day is blue, the night has stars, and the
