@@ -200,10 +200,16 @@ export default {
     if (request.method === "GET" && /^\/control\/[A-Za-z0-9_-]{1,40}\/?$/.test(url.pathname)) {
       return controlPage();
     }
-    if (url.pathname === "/v1/control/open" || url.pathname.startsWith("/v1/control/")) {
-      const { success } = await env.SOCIAL.limit({ key: `control:${who}` });
-      if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
-      return control(request, env, url.pathname.slice("/v1/control/".length));
+    if (url.pathname.startsWith("/v1/control/")) {
+      const rest = url.pathname.slice("/v1/control/".length);
+      // Only opening a room is rate limited (the abuse vector). The room's own routes
+      // (pull, reply, call) are token-gated and polled about once a second, so a shared
+      // limiter would throttle normal use; the token and the Durable Object guard them.
+      if (rest === "open") {
+        const { success } = await env.SOCIAL.limit({ key: `control-open:${who}` });
+        if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
+      }
+      return control(request, env, rest);
     }
     const link = LINK_PATH.exec(url.pathname);
     if (link !== null) {
