@@ -244,7 +244,12 @@
         hits = null;
         foundAlbums = [];
         foundArtists = [];
-        notice = isLibraryFailure(error) ? why(error) : words.findFailure(findFailure(error));
+        notice = isLibraryFailure(error)
+          ? why(error)
+          : words.findFailure(
+              findFailure(error),
+              reach?.search === null || reach?.search === undefined ? null : words.services[reach.search],
+            );
       }
     } finally {
       if (mine === asked) busy = false;

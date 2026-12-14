@@ -10,6 +10,7 @@ import {
   mayQueue,
   others,
   type PodView,
+  type Refusal,
   reportOf,
   type Telemetry,
 } from "./pod";
@@ -28,6 +29,21 @@ export function queueOff(view: PodView): string | null {
   if (view.stage !== "open") return words.connecting;
   if (!mayQueue(view)) return words.queueLocked;
   return null;
+}
+
+/**
+ * What a refusal says. A lock is named only when the view confirms it: the refusal by itself
+ * says that the host did not allow something, not what the host has locked.
+ */
+export function refusalWords(view: PodView, refusal: Refusal): string {
+  if (refusal.kind === "rejected" && refusal.reason === "not_allowed" && view.stage === "open") {
+    const queue = !mayQueue(view);
+    const playback = !mayPlay(view);
+    if (queue && playback) return words.bothLocked;
+    if (queue) return words.queueLocked;
+    if (playback) return words.playbackLocked;
+  }
+  return words.refusal(refusal);
 }
 
 /** Why a queue row cannot be played now from here: that is steering playback. */

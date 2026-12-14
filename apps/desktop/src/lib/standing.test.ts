@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { players } from "../strings/players";
 import { pod as words } from "../strings/pod";
 import type { PodView, Telemetry } from "./pod";
-import { heldTogether, jumpOff, queueOff, standing, stripOf, troubleOf } from "./standing";
+import { heldTogether, jumpOff, queueOff, refusalWords, standing, stripOf, troubleOf } from "./standing";
 
 // Views and readings a real engine made (fixtures/pod/).
 const files = import.meta.glob("../../fixtures/pod/*.json", { eager: true, import: "default" });
@@ -98,5 +98,47 @@ describe("the preview line", () => {
     const service = words.services[preview.player.provider];
     expect(troubleOf(preview)).toBe(words.preview(service));
     expect(words.preview(service)).toContain(`Sign in to ${service}`);
+  });
+});
+
+describe("what a refusal says", () => {
+  const notAllowed = { kind: "rejected", reason: "not_allowed" } as const;
+  const guest = (queue: boolean, playback: boolean): PodView => ({
+    ...view("playing-guest"),
+    permissions: { queue, playback },
+  });
+
+  it("names the queue lock when the view confirms it", () => {
+    expect(refusalWords(guest(false, true), notAllowed)).toBe(words.queueLocked);
+  });
+
+  it("names the playback lock when that is what is locked", () => {
+    expect(refusalWords(guest(true, false), notAllowed)).toBe(words.playbackLocked);
+  });
+
+  it("names both when both are locked", () => {
+    expect(refusalWords(guest(false, false), notAllowed)).toBe(words.bothLocked);
+  });
+
+  it("claims no lock when the view shows none: the refusal alone does not say why", () => {
+    const said = refusalWords(guest(true, true), notAllowed);
+    expect(said).not.toBe(words.queueLocked);
+    expect(said).not.toBe(words.playbackLocked);
+    expect(said).toBe(words.refusal(notAllowed));
+  });
+
+  it("leaves every other refusal to its own words", () => {
+    const gone = { kind: "rejected", reason: "gone" } as const;
+    expect(refusalWords(guest(false, false), gone)).toBe(words.refusal(gone));
+  });
+});
+
+describe("a search the service refused", () => {
+  const refused = { kind: "refused" } as const;
+
+  it("sends only a TIDAL listener to the sign-in, the one service that has one in Orca", () => {
+    expect(words.findFailure(refused, words.services.tidal)).toContain("sign in again");
+    expect(words.findFailure(refused, words.services.spotify)).not.toMatch(/sign|user list/i);
+    expect(words.findFailure(refused)).not.toMatch(/sign|user list/i);
   });
 });

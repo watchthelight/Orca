@@ -538,7 +538,7 @@
       if (refusal === null) attaching = null;
       else attaching = { ...attaching, notice: words.refusal(refusal) };
     } catch (error) {
-      attaching = { id: item.id, text, notice: words.findFailure(findFailure(error)) };
+      attaching = { id: item.id, text, notice: words.findFailure(findFailure(error), myService) };
     }
   }
 </script>

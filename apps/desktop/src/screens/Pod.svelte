@@ -12,7 +12,7 @@
   import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
-  import { queueOff } from "../lib/standing";
+  import { queueOff, refusalWords } from "../lib/standing";
   import AddTracks from "../pod/AddTracks.svelte";
   import Compact from "../pod/Compact.svelte";
   import Controls from "../pod/Controls.svelte";
@@ -106,7 +106,7 @@
   }
 
   function refused(refusal: Refusal): void {
-    say(words.refusal(refusal));
+    say(refusalWords(view, refusal));
   }
 
   // The window is the shell's to size. When it will not, that is said and nothing else changes.
