@@ -3,7 +3,8 @@
 // returns what was read from the page: where the carried row was drawn against the pointer,
 // what was sent, what the list said afterwards. Run through the Playwright MCP tool
 // (browser_run_code_unsafe with this file) with the development server on port 1420. The
-// laboratory's Pod answers late (`lag`) and can refuse (`refuse`), and `window.__lab` acts as
+// laboratory's Pod answers late (`lag`) and can refuse (`refuse`, or only the nth command with
+// `refuse=move:2`), and `window.__lab` acts as
 // the other listener. Nothing here is a real Pod: every result is Passed simulation at best.
 async (page) => {
   const BASE = "http://localhost:1420/";
@@ -14,6 +15,9 @@ async (page) => {
     // The queue is on show, whatever an earlier look at the laboratory left behind.
     await page.addInitScript(() => localStorage.setItem("orca.queue-hidden", "0"));
     await page.goto(`${BASE}?${query}`);
+    // A headless page that is not in front draws about two frames a second, and then nothing
+    // that is read from a drag or a transition here means anything.
+    await page.bringToFront();
     await page.waitForSelector("[data-upcoming] .row__main");
     await page.waitForTimeout(700);
     await page.evaluate(() => {
@@ -53,6 +57,22 @@ async (page) => {
 
   // 1. The second of two identical tracks is carried while somebody else puts a track above it.
   await open("lab=playing&queue=6&lag=120");
+  // How many frames the page draws in half a second. Under about twenty the readings of the
+  // drag, the edge scroll and the waiting dim below are not to be used.
+  out.framesInHalfASecond = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let frames = 0;
+        const from = performance.now();
+        const tick = () => {
+          frames += 1;
+          if (performance.now() - from < 500) requestAnimationFrame(tick);
+          else resolve(frames);
+        };
+        requestAnimationFrame(tick);
+        setTimeout(() => resolve(frames), 1500);
+      }),
+  );
   await page.evaluate(() => {
     const lab = window.__lab;
     const twin = lab.track(8);
@@ -387,6 +407,198 @@ async (page) => {
     const late = await dim();
     await page.waitForTimeout(700);
     out.waitingForASlowHost = { after100ms: early, after700ms: late, afterTheAnswer: await dim(), ...(await said()) };
+  }
+
+  // 12. Two moves of one row in quick succession. The host takes the first and refuses the
+  // second. Nothing may be said that names a place the row never had, and what is said in the
+  // end is the place the host gave it.
+  await open("lab=playing&queue=8&lag=300&refuse=move:2");
+  {
+    const before = await ids();
+    const row = before[3];
+    await page.evaluate(() => {
+      window.__lines = [];
+      const live = document.querySelector(".queue [aria-live]");
+      new MutationObserver(() => {
+        const text = live.textContent.trim();
+        if (text !== "" && window.__lines.at(-1) !== text) window.__lines.push(text);
+      }).observe(live, { childList: true, characterData: true, subtree: true });
+    });
+    await page.locator(`[data-upcoming][data-id="${row}"] .row__main`).focus();
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForTimeout(60);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.up("Alt");
+    await page.waitForTimeout(2600);
+    const after = await ids();
+    out.twoMovesSecondRefused = {
+      stoodAt: 4,
+      askedFor: [3, 2],
+      standsAt: after.indexOf(row) + 1,
+      everySaid: await page.evaluate(() => window.__lines),
+      sent: await sent(),
+      notice: (await said()).notice,
+    };
+  }
+
+  // 13. Somebody else carries a row one place down. The two orders say only that two
+  // neighbours changed places, so both are named and neither as the one that moved, and a row
+  // carried further is still named alone.
+  await open("lab=playing&queue=8");
+  {
+    const before = await ids();
+    const title = (id) =>
+      page.evaluate(
+        (id) => document.querySelector(`[data-upcoming][data-id="${id}"] .row__title`)?.textContent?.trim() ?? "",
+        id,
+      );
+    const upper = await title(before[2]);
+    const lower = await title(before[3]);
+    await page.evaluate(
+      ([item, after]) => window.__lab.other({ do: "move", item, place: { at: "after", item: after } }, 1),
+      [before[2], before[3]],
+    );
+    await page.waitForTimeout(500);
+    const swap = await said();
+    const washed = await page.evaluate(
+      () => Array.from(document.querySelectorAll("[data-upcoming].row--fresh"), (row) => row.dataset.id),
+    );
+    const then = await ids();
+    const far = await title(then[1]);
+    await page.evaluate(
+      ([item, after]) => window.__lab.other({ do: "move", item, place: { at: "after", item: after } }, 1),
+      [then[1], then[5]],
+    );
+    await page.waitForTimeout(500);
+    out.otherSwapsNeighbours = {
+      carriedDown: upper,
+      passed: lower,
+      live: swap.live,
+      rowsMarked: washed.length,
+      thenCarriedFar: far,
+      liveAfterTheFarMove: (await said()).live,
+    };
+  }
+
+  // 14 to 20. The same Pod as the engine of a guest shows it (`ahead=1`): this side's changes
+  // are drawn into the view before the host has answered, and a refused one falls back. What
+  // falls back was never the host's, so nothing may be said about it and no row marked. Each
+  // case runs twice, with the answer reaching the page after the view that follows from it
+  // and before it, since the shell promises neither order.
+  const listen = () =>
+    page.evaluate(() => {
+      window.__lines = [];
+      window.__marked = new Set();
+      const live = document.querySelector(".queue [aria-live]");
+      new MutationObserver(() => {
+        const text = live.textContent.trim();
+        if (text !== "" && window.__lines.at(-1) !== text) window.__lines.push(text);
+      }).observe(live, { childList: true, characterData: true, subtree: true });
+      new MutationObserver(() => {
+        for (const row of document.querySelectorAll("[data-upcoming].row--fresh")) window.__marked.add(row.dataset.id);
+      }).observe(document.querySelector(".queue"), { attributes: true, attributeFilter: ["class"], subtree: true });
+    });
+  const heard = () => page.evaluate(() => ({ everySaid: window.__lines, rowsEverMarked: window.__marked.size }));
+  const altUp = async (row, times) => {
+    await page.locator(`[data-upcoming][data-id="${row}"] .row__main`).focus();
+    await page.keyboard.down("Alt");
+    for (let step = 0; step < times; step += 1) {
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(60);
+    }
+    await page.keyboard.up("Alt");
+  };
+  for (const answer of ["last", "first"]) {
+    const ahead = `ahead=1&answer=${answer}`;
+    const seen = {};
+
+    await open(`lab=playing&queue=8&lag=300&refuse=move:2&${ahead}`);
+    {
+      const before = await ids();
+      await listen();
+      await altUp(before[3], 2);
+      await page.waitForTimeout(150);
+      const drawnAt = (await ids()).indexOf(before[3]) + 1;
+      await page.waitForTimeout(2400);
+      seen.twoMovesSecondRefused = {
+        stoodAt: 4,
+        drawnAtWhileWaiting: drawnAt,
+        standsAt: (await ids()).indexOf(before[3]) + 1,
+        ...(await heard()),
+      };
+    }
+
+    await open(`lab=playing&queue=8&lag=300&refuse=move&${ahead}`);
+    {
+      const before = await ids();
+      await listen();
+      await altUp(before[3], 1);
+      await page.waitForTimeout(1800);
+      seen.oneStepRefused = { standsAt: (await ids()).indexOf(before[3]) + 1, ...(await heard()) };
+    }
+
+    await open(`lab=playing&queue=8&lag=300&refuse=remove&${ahead}`);
+    {
+      const before = await ids();
+      await listen();
+      // A row the other listener added, so that its coming back could read as an add of theirs.
+      await page.locator(`[data-upcoming][data-id="${before[1]}"] .row__main`).focus();
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(150);
+      const goneWhileWaiting = !(await ids()).includes(before[1]);
+      await page.waitForTimeout(1700);
+      seen.refusedRemove = {
+        goneWhileWaiting,
+        backAt: (await ids()).indexOf(before[1]) + 1,
+        ...(await heard()),
+      };
+    }
+
+    await open(`lab=playing&queue=8&lag=300&refuse=add&${ahead}`);
+    {
+      await listen();
+      await page.evaluate(() => {
+        const lab = window.__lab;
+        void lab.send({ do: "add", tracks: [lab.track(9)], place: { at: "end" } });
+      });
+      await page.waitForTimeout(150);
+      const rowsWhileWaiting = (await ids()).length;
+      await page.waitForTimeout(1700);
+      seen.refusedAdd = { rowsWhileWaiting, rowsAfter: (await ids()).length, ...(await heard()) };
+    }
+
+    for (const refused of [false, true]) {
+      await open(`lab=playing&queue=8&lag=300&${refused ? "refuse=clear&" : ""}${ahead}`);
+      await listen();
+      await page.getByRole("button", { name: "Clear queue" }).click();
+      await page.getByRole("button", { name: "Clear queue" }).click();
+      await page.waitForTimeout(150);
+      const rowsWhileWaiting = (await ids()).length;
+      await page.waitForTimeout(1700);
+      seen[refused ? "refusedClear" : "ownClear"] = {
+        rowsWhileWaiting,
+        rowsAfter: (await ids()).length,
+        ...(await heard()),
+      };
+    }
+
+    await open(`lab=playing&queue=8&lag=300&${ahead}`);
+    {
+      const before = await ids();
+      await listen();
+      await altUp(before[3], 1);
+      await page.waitForTimeout(80);
+      // The other listener adds while this side's move waits for its answer.
+      await page.evaluate(() => {
+        const lab = window.__lab;
+        lab.other({ do: "add", tracks: [lab.track(9)], place: { at: "end" } }, 1);
+      });
+      await page.waitForTimeout(1900);
+      seen.otherAddsWhileMineWaits = { standsAt: (await ids()).indexOf(before[3]) + 1, ...(await heard()) };
+    }
+
+    out[`aheadOfTheHost_answer_${answer}`] = seen;
   }
 
   return out;

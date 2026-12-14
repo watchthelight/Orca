@@ -24,7 +24,16 @@
     type Refusal,
     type RepeatMode,
   } from "../lib/pod";
-  import { changeOf, neighbourOf, replay, shown, type Intent } from "../lib/queue";
+  import {
+    movesToSay,
+    neighbourOf,
+    newsOf,
+    replay,
+    shown,
+    type Held,
+    type Intent,
+    type Unsaid,
+  } from "../lib/queue";
   import { findFailure, type PodLink } from "../lib/session.svelte";
   import { jumpOff, queueOff } from "../lib/standing";
   import { pod as words } from "../strings/pod";
@@ -83,7 +92,6 @@
   /** Rows that somebody else just added or moved. */
   let fresh = $state<ReadonlySet<string>>(new Set());
   /** A shuffle this side asked for is on its way, so its result is not announced as news. */
-  let shuffling = false;
 
   /** Why the queue cannot be changed from here, or null. */
   const queueReason = $derived(queueOff(view));
@@ -202,36 +210,65 @@
   });
 
   // What the other listeners did to the queue is said for a screen reader, and the row they
-  // added or moved is marked for a moment. The host's list names who added a row. It does not
-  // say who moved or removed one, so that is not claimed.
+  // added or moved is marked for a moment. It is read from queues the host described and from
+  // no others. The engine of a guest draws what this side asked for into the view before the
+  // host has answered (`unanswered`), and such a view says what was asked for, not what the
+  // Pod holds: read as news it turned a refused change of this side into something the others
+  // did. The host's list names who added a row. It does not say who moved or removed one, so
+  // that is not claimed.
+  function heldOf(queue: PodView["queue"]): Held {
+    const known = new Set(queue.history.map((item) => item.id));
+    if (queue.current !== null) known.add(queue.current.id);
+    for (const item of queue.upcoming) known.add(item.id);
+    return { upcoming: queue.upcoming.map((item) => item.id), known };
+  }
+
+  /** The last queue of the host that was read, or null before the first. */
+  let hostHeld: Held | null = untrack(() => (view.queue.unanswered > 0 ? null : heldOf(view.queue)));
   let hostRows: readonly Item[] = untrack(() => view.queue.upcoming);
-  let hostCurrent = untrack(() => view.queue.current?.id ?? null);
+  /** This side's own clear and shuffle that the host's list has not shown yet, by their keys. */
+  const wholes = { clear: new Set<number>(), shuffle: new Set<number>() };
+  /** This side's moves that have not been said yet. */
+  let unsaid: Unsaid[] = [];
   let freshTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    const rows = view.queue.upcoming;
-    const nowCurrent = view.queue.current?.id ?? null;
+    const queue = view.queue;
     const pending = intents;
     untrack(() => {
-      news(rows, nowCurrent, pending);
+      // Ahead of the host: nothing in this view says what the host agreed to.
+      if (queue.unanswered > 0) return;
+      const lines = news(queue, pending);
       // An answered change has nothing left to say once the host's list shows it. This comes
       // after the news, which has to know that the change was this side's own.
-      const ids = rows.map((row) => row.id);
+      const ids = queue.upcoming.map((row) => row.id);
       const kept = pending.filter((intent) => !(intent.answered && shown(ids, intent)));
       if (kept.length !== pending.length) intents = kept;
+      lines.push(...movesSaid(queue.upcoming, kept));
+      if (lines.length > 0) said = lines.join(". ");
     });
   });
   $effect(() => () => clearTimeout(freshTimer));
 
-  function news(rows: readonly Item[], nowCurrent: string | null, pending: readonly Intent[]): void {
-    const before = hostRows;
-    const turned = nowCurrent !== hostCurrent;
+  /** Takes one mark of an own clear or shuffle, if there is one. */
+  function take(marks: Set<number>): boolean {
+    const [first] = marks;
+    if (first === undefined) return false;
+    marks.delete(first);
+    return true;
+  }
+
+  /** What the others did between the last queue of the host and this one, as lines to say. */
+  function news(queue: PodView["queue"], pending: readonly Intent[]): string[] {
+    const rows = queue.upcoming;
+    const before = hostHeld;
+    const beforeRows = hostRows;
+    if (before !== null && beforeRows === rows) return [];
+    const after = heldOf(queue);
+    hostHeld = after;
     hostRows = rows;
-    hostCurrent = nowCurrent;
-    if (before === rows) return;
-    const change = changeOf(
-      before.map((row) => row.id),
-      rows.map((row) => row.id),
-    );
+    if (before === null) return [];
+    const own = new Set(pending.map((intent) => intent.item));
+    const change = newsOf(before, after, own);
     const byId = new Map(rows.map((row) => [row.id, row]));
     const touched: string[] = [];
     const lines: string[] = [];
@@ -252,30 +289,62 @@
       }
       touched.push(...theirsAdded.map((row) => row.id));
     }
-    const own = new Set(pending.map((intent) => intent.item));
-    // A track whose turn came, or that was skipped past, was not removed.
-    const gone = turned ? [] : change.removed.filter((id) => !own.has(id));
-    if (gone.length === 1) {
-      const title = before.find((row) => row.id === gone[0])?.track.title;
+    const gone = change.removed;
+    if (gone.length > 0 && rows.length === 0 && take(wholes.clear)) {
+      // This side cleared the queue, and the host's queue is empty.
+      lines.push(words.cleared);
+    } else if (gone.length === 1) {
+      const title = beforeRows.find((row) => row.id === gone[0])?.track.title;
       if (title !== undefined) lines.push(words.removedFromQueue(title));
     } else if (gone.length > 1) {
       lines.push(words.removedMany(gone.length));
     }
-    if (change.moved !== null && !own.has(change.moved)) {
+    if (change.moved !== null) {
       const row = byId.get(change.moved);
       const at = rows.findIndex((other) => other.id === change.moved);
-      if (row !== undefined && !turned) {
+      if (row !== undefined) {
         lines.push(words.moved(row.track.title, at + 1));
         touched.push(row.id);
       }
     }
-    if (change.reordered && !shuffling) lines.push(words.shuffled);
-    if (lines.length > 0) said = lines.join(". ");
+    // Two neighbours that changed places: the orders do not say which of them was carried, so
+    // both are named and neither is called the one that moved.
+    if (change.swapped !== null) {
+      const upper = byId.get(change.swapped[0]);
+      const lower = byId.get(change.swapped[1]);
+      if (upper !== undefined && lower !== undefined) {
+        lines.push(words.swapped(upper.track.title, lower.track.title));
+        touched.push(upper.id, lower.id);
+      }
+    }
+    // An order that no single row explains: a shuffle, or several moves that came in one
+    // view. The list does not say which, so it is not called a shuffle. This side's own
+    // shuffle needs no telling.
+    if (change.reordered && !take(wholes.shuffle)) lines.push(words.reordered);
     if (touched.length > 0) {
       fresh = new Set(touched);
       clearTimeout(freshTimer);
       freshTimer = setTimeout(() => (fresh = new Set()), FRESH_MS);
     }
+    return lines;
+  }
+
+  /**
+   * The moves of this side that are settled, as lines to say: once per row, when nothing of
+   * this side is unanswered for it any more, and with the place the host's list gives it. The
+   * list drawn here is not asked, because it also holds moves the host may still refuse.
+   */
+  function movesSaid(rows: readonly Item[], pending: readonly Intent[]): string[] {
+    const settled = movesToSay(
+      unsaid,
+      pending,
+      rows.map((row) => row.id),
+    );
+    unsaid = settled.keep;
+    return settled.say.flatMap(({ at }) => {
+      const row = rows[at];
+      return row === undefined ? [] : [words.moved(row.track.title, at + 1)];
+    });
   }
 
   const myService = $derived(words.services[view.player.provider]);
@@ -302,6 +371,9 @@
     change: { kind: "move"; item: string; place: Place } | { kind: "remove"; item: string },
   ): Promise<boolean> {
     const key = ++asked;
+    if (change.kind === "move" && !unsaid.some((row) => row.item === change.item)) {
+      unsaid = [...unsaid, { item: change.item, accepted: false }];
+    }
     intents = [...intents, { ...change, key, answered: false }];
     const command: Command =
       change.kind === "move"
@@ -314,6 +386,10 @@
     if (!accepted) {
       intents = intents.filter((intent) => intent.key !== key);
       return false;
+    }
+    // Noted before the list of intents changes: what runs on that change says the move.
+    if (change.kind === "move") {
+      unsaid = unsaid.map((row) => (row.item === change.item ? { ...row, accepted: true } : row));
     }
     intents = intents.map((intent) => (intent.key === key ? { ...intent, answered: true } : intent));
     setTimeout(() => {
@@ -357,10 +433,7 @@
 
   /** Moves a row. It is said as moved once the host has agreed, with the place it then has. */
   async function moveTo(item: Item, index: number): Promise<void> {
-    const place = placeAt(item.id, index);
-    if (!(await intend({ kind: "move", item: item.id, place }))) return;
-    const at = upcoming.findIndex((row) => row.id === item.id);
-    if (at >= 0) said = words.moved(item.track.title, at + 1);
+    await intend({ kind: "move", item: item.id, place: placeAt(item.id, index) });
   }
 
   function rowOf(id: string): HTMLElement | null {
@@ -510,18 +583,28 @@
     void ask({ do: "jump", item: item.id });
   }
 
+  /**
+   * Asks for a change to the whole list and notes it as this side's own until the host's list
+   * shows it. A refusal takes the note back. The answer and the new list come close together,
+   * in either order, so an agreed change keeps its note for a moment.
+   */
+  async function whole(kind: "clear" | "shuffle"): Promise<void> {
+    const key = ++asked;
+    wholes[kind].add(key);
+    const accepted = await ask({ do: kind });
+    if (accepted) setTimeout(() => wholes[kind].delete(key), SETTLE_MS);
+    else wholes[kind].delete(key);
+  }
+
   async function clear(): Promise<void> {
     clearing = false;
     if (!allowed) return;
-    await ask({ do: "clear" });
+    await whole("clear");
   }
 
   async function shuffle(): Promise<void> {
     if (upcoming.length < 2) return;
-    shuffling = true;
-    await ask({ do: "shuffle" });
-    // The answer and the new order come close together, in either order.
-    setTimeout(() => (shuffling = false), SETTLE_MS);
+    await whole("shuffle");
   }
 
   async function attach(item: Item): Promise<void> {

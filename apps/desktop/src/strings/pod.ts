@@ -238,11 +238,16 @@ export const pod = {
   reorderHint: "Drag to reorder",
   moved: (title: string, place: number): string => `${title} moved to position ${place}`,
   moveCancelled: "Move cancelled",
+  /** Two neighbours changed places. Which of them was carried is not known, so neither is. */
+  swapped: (first: string, second: string): string => `${first} and ${second} changed places`,
   addedByOther: (name: string, title: string): string => `${name} added ${title}`,
   addedManyByOther: (name: string, count: number): string => `${name} added ${count} tracks`,
   removedFromQueue: (title: string): string => `${title} was removed`,
   removedMany: (count: number): string => `${count} tracks were removed`,
-  shuffled: "The queue was shuffled",
+  /** The order changed and the list does not say how: a shuffle, or several moves at once. */
+  reordered: "The queue order changed",
+  /** This side cleared the queue and the host's queue is empty. */
+  cleared: "Queue cleared",
   rowKeys: "Enter plays the track now. Alt with the arrow keys moves it. Delete removes it.",
 
   // Adding tracks.

@@ -45,9 +45,12 @@
 
   const wishes = new URLSearchParams(location.search);
   const count = Number.parseInt(wishes.get("queue") ?? "", 10);
-  // `lag=<ms>`: the Pod answers that much later, as a guest waits for its host. `refuse=move,add`:
-  // the Pod refuses those commands. Both are for looking at what a pending and a refused change
-  // look like. A script reaches the Pod as `window.__lab` to act as another listener.
+  // `lag=<ms>`: the Pod answers that much later, as a guest waits for its host.
+  // `refuse=move,add`: the Pod refuses those commands, and `refuse=move:2` only the second
+  // move. `ahead=1`: this side's changes to the queue show before the answer and are counted
+  // as unanswered, as the engine of a guest draws them, with `answer=first` when the answer
+  // is to reach the page before the view that follows from it. A script reaches the Pod as
+  // `window.__lab` to act as another listener.
   const lag = Number.parseInt(wishes.get("lag") ?? "", 10);
   const pod = untrack(() =>
     isPodState(name)
@@ -56,6 +59,8 @@
           queue: Number.isNaN(count) ? null : count,
           lag: Number.isNaN(lag) ? null : lag,
           refuse: (wishes.get("refuse") ?? "").split(",").filter((word) => word !== ""),
+          ahead: wishes.get("ahead") !== null,
+          answer: wishes.get("answer") === "first" ? "first" : "last",
         })
       : null,
   );

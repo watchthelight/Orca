@@ -95,13 +95,18 @@ export interface Change {
   removed: string[];
   /** The one row that changed places among the rows both orders have, or null. */
   moved: string | null;
+  /** Two neighbours that changed places with each other, as they now stand, or null. The two
+   *  orders cannot say which of them was carried, so neither is named as moved. */
+  swapped: [string, string] | null;
   /** More than one row changed places: a shuffle. */
   reordered: boolean;
 }
 
 /**
  * Reads one change of the list from its two orders. A single row that was carried somewhere
- * else is named; when no single row explains the new order, it counts as reordered.
+ * else is named. Two neighbours that changed places are named as a swap, because carrying the
+ * one down and carrying the other up give the same two orders. When no single row explains the
+ * new order, it counts as reordered.
  */
 export function changeOf(before: readonly string[], after: readonly string[]): Change {
   const was = new Set(before);
@@ -111,15 +116,89 @@ export function changeOf(before: readonly string[], after: readonly string[]): C
   const old = before.filter((id) => is.has(id));
   const now = after.filter((id) => was.has(id));
   const at = old.findIndex((id, index) => id !== now[index]);
-  if (at < 0) return { added, removed, moved: null, reordered: false };
+  const none = { added, removed, moved: null, swapped: null, reordered: false };
+  if (at < 0) return none;
   // The first place the two orders differ holds the row that left it or the row that came in.
-  for (const candidate of [old[at], now[at]]) {
-    if (candidate === undefined) continue;
+  const explains = (candidate: string | undefined): candidate is string => {
+    if (candidate === undefined) return false;
     const left = old.filter((id) => id !== candidate);
     const right = now.filter((id) => id !== candidate);
-    if (left.every((id, index) => id === right[index])) {
-      return { added, removed, moved: candidate, reordered: false };
+    return left.every((id, index) => id === right[index]);
+  };
+  const left = old[at];
+  const came = now[at];
+  if (explains(left) && explains(came)) return { ...none, swapped: [came, left] };
+  if (explains(left)) return { ...none, moved: left };
+  if (explains(came)) return { ...none, moved: came };
+  return { ...none, reordered: true };
+}
+
+/** What news about a queue is read from: the rows to come in their order, and every row the
+ *  queue holds in any part, played, playing or to come. */
+export interface Held {
+  upcoming: readonly string[];
+  known: ReadonlySet<string>;
+}
+
+/** What the other listeners did between two queues of the host. */
+export interface News {
+  /** Rows that are new to the queue. A track that comes back from what was played is not. */
+  added: string[];
+  /** Rows that left the queue altogether. A track whose turn came is not one. */
+  removed: string[];
+  /** The one row that was carried somewhere else, or null. */
+  moved: string | null;
+  /** Two neighbours that changed places, as they now stand, or null. */
+  swapped: [string, string] | null;
+  /** The order changed and no single row explains it. */
+  reordered: boolean;
+}
+
+/**
+ * Reads what the others did from two queues the host described. Both have to be the host's
+ * own: a queue with this side's unanswered requests drawn in says what was asked for, not what
+ * the host holds. `own` names the rows this side changed itself between the two, and they are
+ * left out, so its own move is not told as somebody else's and does not hide a move that
+ * somebody else made in the same step.
+ */
+export function newsOf(before: Held, after: Held, own: ReadonlySet<string>): News {
+  const added = after.upcoming.filter((id) => !before.known.has(id));
+  const removed = before.upcoming.filter((id) => !after.known.has(id) && !own.has(id));
+  const order = changeOf(
+    before.upcoming.filter((id) => !own.has(id)),
+    after.upcoming.filter((id) => !own.has(id)),
+  );
+  return { added, removed, moved: order.moved, swapped: order.swapped, reordered: order.reordered };
+}
+
+/** A row this side moved, whose move has not been said yet. */
+export interface Unsaid {
+  item: string;
+  /** The host agreed to at least one of this side's moves of the row. */
+  accepted: boolean;
+}
+
+/**
+ * Which of this side's moves can be said now, and which wait. A row's move is said once: when
+ * no change of this side for that row is still on its way or waiting to show in the host's
+ * list, and with the place the host's list gives the row then, counted from 0. So a second
+ * move that the host refuses cannot leave a place said that the row never had. A row whose
+ * every move was refused is dropped without a word, and so is a row that is gone.
+ */
+export function movesToSay(
+  unsaid: readonly Unsaid[],
+  intents: readonly Intent[],
+  host: readonly string[],
+): { say: { item: string; at: number }[]; keep: Unsaid[] } {
+  const say: { item: string; at: number }[] = [];
+  const keep: Unsaid[] = [];
+  for (const row of unsaid) {
+    if (intents.some((intent) => intent.item === row.item)) {
+      keep.push(row);
+      continue;
     }
+    const at = host.indexOf(row.item);
+    if (row.accepted && at >= 0) say.push({ item: row.item, at });
   }
-  return { added, removed, moved: null, reordered: true };
+  return { say, keep };
 }

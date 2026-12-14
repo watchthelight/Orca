@@ -183,6 +183,24 @@ const QUEUE_COMMANDS: ReadonlySet<Command["do"]> = new Set([
   "repeat",
 ]);
 
+/** The view with rows that are already made put in at a place. */
+function withAdded(view: PodView, added: readonly Item[], place: Place): PodView {
+  const { queue } = view;
+  const upcoming = [...queue.upcoming];
+  upcoming.splice(indexFor(upcoming, place), 0, ...added);
+  if (queue.current !== null) return queued(view, upcoming);
+  const [first, ...rest] = upcoming;
+  return put(view, first ?? null, queue.history, rest);
+}
+
+/** The changes the engine of a guest draws into its view before the host has answered
+ *  (crates/session/src/guest.rs, `drawn`). A shuffle is not one of them. */
+const DRAWN: ReadonlySet<Command["do"]> = new Set(["add", "move", "remove", "clear", "repeat"]);
+
+/** How long after the one the other of an answer and its view reaches the page, with
+ *  `ahead`, in milliseconds. */
+const APART_MS = 60;
+
 /** What a command would leave behind, as far as the laboratory plays along. `by` is who asked. */
 function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
   const { queue } = view;
@@ -216,14 +234,12 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
       if (wanted === undefined) return view;
       return put(view, wanted, [...past, ...queue.upcoming.slice(0, at)], queue.upcoming.slice(at + 1));
     }
-    case "add": {
-      const added = command.tracks.map((track) => itemFor(track, me));
-      const upcoming = [...queue.upcoming];
-      upcoming.splice(indexFor(upcoming, command.place), 0, ...added);
-      if (queue.current !== null) return queued(view, upcoming);
-      const [first, ...rest] = upcoming;
-      return put(view, first ?? null, queue.history, rest);
-    }
+    case "add":
+      return withAdded(
+        view,
+        command.tracks.map((track) => itemFor(track, me)),
+        command.place,
+      );
     case "move": {
       const moved = queue.upcoming.find((item) => item.id === command.item);
       if (moved === undefined) return view;
@@ -301,8 +317,16 @@ export interface Wishes {
   queue: number | null;
   /** How long the Pod takes to answer, in milliseconds, as a guest waits for its host. */
   lag?: number | null;
-  /** Commands the Pod refuses, by name, as a host that decided otherwise. */
+  /** Commands the Pod refuses, by name, as a host that decided otherwise. A name with a number
+   *  after a colon, `move:2`, refuses only that one: the second move it is sent. */
   refuse?: readonly string[];
+  /** Draws this side's changes to the queue into the view before the answer and counts them
+   *  in `queue.unanswered`, as the engine of a guest does. A refused one falls back. Wants a
+   *  `lag`. */
+  ahead?: boolean;
+  /** With `ahead`: whether the answer to a command reaches the page before the view that
+   *  follows from it ("first") or after it. The shell promises neither order. */
+  answer?: "first" | "last";
 }
 
 export class LabPod implements PodLink {
@@ -316,10 +340,22 @@ export class LabPod implements PodLink {
   readonly panel: "queue" | "add" | "sync";
   readonly #lag: number;
   readonly #refuse: ReadonlySet<string>;
+  /** How many commands of each name were answered so far. */
+  readonly #seen = new Map<string, number>();
+  readonly #ahead: boolean;
+  readonly #answerFirst: boolean;
+  /** With `ahead`: the Pod as the host holds it, and when that was read. */
+  #host: PodView | null = null;
+  #hostAt = 0;
+  /** With `ahead`: this side's changes that are drawn in without an answer, oldest first. */
+  #drawn: { key: number; apply: (view: PodView) => PodView }[] = [];
+  #keys = 0;
 
   constructor(name: string, wishes: Wishes) {
     this.#lag = Math.max(0, wishes.lag ?? 0);
     this.#refuse = new Set(wishes.refuse ?? []);
+    this.#ahead = wishes.ahead === true && this.#lag > 0;
+    this.#answerFirst = wishes.answer === "first";
     const state = states[name];
     if (state === undefined) throw new Error(`the laboratory has no Pod state called ${name}`);
     let view = fixture<PodView>(state.view);
@@ -358,6 +394,10 @@ export class LabPod implements PodLink {
 
     this.view = view;
     this.viewAt = performance.now();
+    if (this.#ahead) {
+      this.#host = view;
+      this.#hostAt = this.viewAt;
+    }
     this.telemetry = telemetry;
     this.face = state.face ?? "player";
     this.panel = state.panel ?? "queue";
@@ -366,18 +406,43 @@ export class LabPod implements PodLink {
   /** Carries a command out on the view as it stands now, as whoever asked. */
   #carry(command: Command, by?: ParticipantId): void {
     const at = performance.now();
-    const before = { ...this.view, position_ms: positionAfter(this.view, at - this.viewAt) };
     if (command.do === "tuning" && this.telemetry !== null) {
       this.telemetry = { ...this.telemetry, tuning: command.tuning };
     }
+    if (this.#host !== null) {
+      this.#host = carry(this.#hostNow(at), command, by);
+      this.#show(at);
+      return;
+    }
+    const before = { ...this.view, position_ms: positionAfter(this.view, at - this.viewAt) };
     this.view = carry(before, command, by);
     this.viewAt = at;
   }
 
+  /** With `ahead`: the host's Pod with its position brought up to `at`. */
+  #hostNow(at: number): PodView {
+    const host = this.#host ?? this.view;
+    const now = { ...host, position_ms: positionAfter(host, at - this.#hostAt) };
+    this.#host = now;
+    this.#hostAt = at;
+    return now;
+  }
+
+  /** With `ahead`: shows the host's Pod with this side's unanswered changes drawn in. */
+  #show(at: number): void {
+    let view = this.#hostNow(at);
+    for (const change of this.#drawn) view = change.apply(view);
+    this.view = { ...view, queue: { ...view.queue, unanswered: this.#drawn.length } };
+    this.viewAt = at;
+  }
+
   /** What the host says to a command, decided when the command reaches it. */
-  #answer(command: Command): Refusal | null {
-    if (this.#refuse.has(command.do)) return { kind: "rejected", reason: "other" };
-    const { view } = this;
+  #decide(command: Command, view: PodView): Refusal | null {
+    const nth = (this.#seen.get(command.do) ?? 0) + 1;
+    this.#seen.set(command.do, nth);
+    if (this.#refuse.has(command.do) || this.#refuse.has(`${command.do}:${nth}`)) {
+      return { kind: "rejected", reason: "other" };
+    }
     if (QUEUE_COMMANDS.has(command.do) && view.role === "guest" && !view.permissions.queue) {
       return { kind: "rejected", reason: "not_allowed" };
     }
@@ -385,11 +450,53 @@ export class LabPod implements PodLink {
       !view.queue.upcoming.some((item) => item.id === command.item)) {
       return { kind: "rejected", reason: "gone" };
     }
-    this.#carry(command);
     return null;
   }
 
+  #answer(command: Command): Refusal | null {
+    const refusal = this.#decide(command, this.view);
+    if (refusal === null) this.#carry(command);
+    return refusal;
+  }
+
+  /**
+   * With `ahead`: the change shows at once, as asked for. When the host's answer comes it is
+   * carried out on the host's Pod or dropped, and the answer and the view that follows from it
+   * reach the page a moment apart, in the order the wish names.
+   */
+  #sendAhead(command: Command): Promise<Refusal | null> {
+    const key = ++this.#keys;
+    const me: ParticipantId = this.view.role === "host" ? 0 : 1;
+    // Rows that are added are made once, so they keep their ids from the first view on.
+    const apply =
+      command.do === "add"
+        ? ((added: Item[]) => (view: PodView) => withAdded(view, added, command.place))(
+            command.tracks.map((track) => itemFor(track, me)),
+          )
+        : (view: PodView) => carry(view, command);
+    if (DRAWN.has(command.do)) {
+      this.#drawn = [...this.#drawn, { key, apply }];
+      this.#show(performance.now());
+    }
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        const at = performance.now();
+        const refusal = this.#decide(command, this.#hostNow(at));
+        if (refusal === null) this.#host = apply(this.#hostNow(at));
+        this.#drawn = this.#drawn.filter((change) => change.key !== key);
+        if (this.#answerFirst) {
+          resolve(refusal);
+          setTimeout(() => this.#show(performance.now()), APART_MS);
+        } else {
+          this.#show(at);
+          setTimeout(() => resolve(refusal), APART_MS);
+        }
+      }, this.#lag);
+    });
+  }
+
   send(command: Command): Promise<Refusal | null> {
+    if (this.#ahead) return this.#sendAhead(command);
     if (this.#lag === 0) return Promise.resolve(this.#answer(command));
     return new Promise((resolve) => setTimeout(() => resolve(this.#answer(command)), this.#lag));
   }
