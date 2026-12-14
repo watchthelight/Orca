@@ -1021,9 +1021,19 @@ fn dev_window(_config: &mut WindowConfig) {}
 /// honouring one, the requests it stopped come back and nothing else changes.
 /// `scripts/probes/net-surface.ps1` and the net log of a debug build show whether they still
 /// work.
+///
+/// The last one is about drawing and not about the network. The browser takes the rate it
+/// draws at from the main display, so a window on a 165 Hz display next to a 60 Hz main one
+/// got 60 pictures a second. With the feature `UseCompositorClockVSyncInterval` it takes the
+/// rate from Windows' compositor, and the same window got 165 (docs/design/sun-dial-frames.md,
+/// on the owner's word of 2026-12-14). It is a feature of the browser that Microsoft does not
+/// document. If a later runtime drops it the windows draw at the main display's rate again
+/// and nothing else changes: `scripts/motion/dial-profile.mjs <port> <folder> idle` shows
+/// the rate.
 const BROWSER_ARGUMENTS: &str = "--autoplay-policy=no-user-gesture-required \
      --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-     --disable-background-networking --disable-component-update --no-proxy-server";
+     --disable-background-networking --disable-component-update --no-proxy-server \
+     --enable-features=UseCompositorClockVSyncInterval";
 
 /// Whether an address is one of the pages that come with the program: the page server's for a
 /// build that loads its pages from there, the program's own otherwise.
