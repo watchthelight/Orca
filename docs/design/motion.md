@@ -254,6 +254,41 @@ What the numbers say:
 to `target/motion/<scene>-<before|after>/` through `scripts/motion/frame-sink.mjs`. The queue
 drag before and after is in `docs/design/motion/queue-before.mp4` and `queue-after.mp4`.
 
+**The way into a Pod, in the test machine's WebView2** (1.8.3; `scripts/vm/vm-open.ps1` opens
+the laboratory build there, `scripts/motion/flow-webview.mjs` drives it through its debugging
+port and reads every animation frame; WebView2 158, a 64 Hz display). "Least on show" is the
+sum of the opacities of the screens present at the emptiest frame: 1 is one full screen, 0
+would be an empty window. "Said" is whether the pressed button said Connecting.
+
+| Case | Median frame, ms | Worst frame, ms | Frames over 1.5 refreshes | Frames with two screens | Least on show | Most blur, px | Said | Ends on |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pod there at once | 15.5 | 23.1 | 0 | 10 | 0.56 | 1.7 | nothing | pod |
+| Pod after 120 ms | 15.6 | 18.7 | 0 | 9 | 0.69 | 1.7 | nothing | pod |
+| Pod after 900 ms | 15.5 | 21 | 0 | 9 | 0.56 | 1.7 | Connecting | pod |
+| fails after 500 ms | 15.5 | 17.9 | 0 | 0 | 1.00 | 0 | Connecting | home |
+| no answer, Cancel at 500 ms | 15.6 | 17.2 | 0 | 0 | 1.00 | 0 | Connecting | home |
+| Pod left 130 ms after it came | 15.6 | 17.3 | 0 | 14 | 0.56 | 1.4 | nothing | home |
+| join, Pod after 700 ms | 15.6 | 29 | 1 | 11 | 0.43 | 1.7 | Connecting | pod |
+| leaving a playing Pod | 15.5 | 17.1 | 0 | 10 | 0.56 | 2 | nothing | join |
+| Pod at once, less motion | 15.5 | 17.1 | 0 | 0 | 1.00 | 0 | nothing | pod |
+
+The same script records what the browser presents, and once with every animation at a tenth of
+its speed for the frame-by-frame look; those pictures were looked at one by one and stay
+outside the repository. Two faults were found this way and fixed before these numbers were
+taken: the wrapper the screens stand in was named `surface`, a class `styles/ui.css` already
+gives to raised panels, so it took their backdrop blur as large as the window, and the Pod
+screen with a cover behind it drew every 35.7 ms instead of every 15.6
+(`src/styles/classes.test.js` now fails a component that reuses a shared class); and a screen
+called back while it was leaving waited out the 50 ms hold-back first, which left 0.15 of one
+screen on show (`src/lib/motion.test.ts`).
+
+Leaving a Pod that plays over its cover changes the window's tone too. The tone keeps its own
+order (`lib/tone.ts`): the new ground lies under everything at once, for contrast, and the
+screens cross on it.
+
+Not measured: a real display at another refresh rate, and the real program with a real player
+(the Pod in these cases is made up).
+
 ## Taking the measurements again
 
 1. `pnpm -C apps/desktop exec vite --port 1420` for the laboratory, and

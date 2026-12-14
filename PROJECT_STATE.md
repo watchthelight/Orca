@@ -8,6 +8,12 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
+- Version 1.8.3 is prepared on `main` and is not published. It holds the live sky with a page
+  for it in the intro (shown alone, once, to whoever saw an earlier intro), Web Control for
+  guests, the way into a Pod as one movement (docs/design/motion.md, "Screens" and
+  Measurements), and Orca's own type (docs/design/typography.md). Every result is Passed
+  simulation; not tested: Windows' location service, a real phone, real players, two
+  computers. Its publication waits on the owner's word.
 - The latest published release is `v1.8.2`, published on 2026-12-14 on the owner's word
   ("Release the current 1.8.2 work"), which also took the place of his reading of
   docs/design/wording-1.8.2.md before the tag. It is the tag at `c123b5e`, built by run
