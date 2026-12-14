@@ -71,6 +71,16 @@
       .item:active { background: rgb(73 55 45 / 0.06); }
       .lost { color: #c42b1c; text-align: center; padding: 20px; }
       .foot { color: #6b5749; font-size: 12px; text-align: center; margin-top: auto; }
+      .queue .item { animation: rowin 220ms cubic-bezier(0, 0, 0, 1) both; }
+      .art img, .thumb img { opacity: 0; transition: opacity 400ms cubic-bezier(.33, 0, .67, 1); }
+      .art img.on, .thumb img.on { opacity: 1; }
+      button[aria-busy="true"] { opacity: .72; }
+      @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+      .shake { animation: shake 300ms cubic-bezier(.36, .07, .19, .97); }
+      body.off { opacity: .5; filter: saturate(.72); transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), filter 150ms cubic-bezier(.2, 0, 0, 1); }
+      .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; max-width: 86%; padding: 12px 18px; border-radius: 12px; background: rgb(74 58 48 / 0.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #fff6df; font-size: 14px; box-shadow: 0 8px 24px rgb(73 55 45 / 0.3); pointer-events: none; z-index: 50; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), transform 220ms cubic-bezier(0, 0, 0, 1); }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+      .toast.bad { background: rgb(176 39 26 / 0.94); color: #fff; }
       .libbtn { width: 100%; }
       .dim { color: #6b5749; padding: 14px 2px; font-size: 14px; }
       .lib { display: flex; flex-direction: column; gap: 0; }
@@ -120,7 +130,7 @@
         note: svgIcon('<circle cx="6.5" cy="14.5" r="2" ' + FILL + '/><circle cx="14" cy="12.5" r="2" ' + FILL + '/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
         back: svgIcon('<path d="M12 5l-5 5 5 5"/>')
       };
-      function cover(url) { return url ? '<img src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML=IC.note">' : IC.note; }
+      function cover(url) { return url ? '<img src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onload="this.classList.add(\'on\')" onerror="this.outerHTML=IC.note">' : IC.note; }
       document.getElementById("prev").innerHTML = IC.prev;
       document.getElementById("next").innerHTML = IC.next;
       document.getElementById("play").innerHTML = IC.play;
@@ -131,19 +141,30 @@
           body: JSON.stringify(body),
         });
       }
-      document.getElementById("prev").onclick = function () { send({ do: "previous" }); };
-      document.getElementById("next").onclick = function () { send({ do: "next" }); };
-      document.getElementById("shuffle").onclick = function () { send({ do: "shuffle" }); };
-      document.getElementById("clear").onclick = function () { if (confirm("Clear the upcoming queue?")) send({ do: "clear" }); };
+      var toastEl;
+      function toast(msg, bad) { if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "toast"; document.body.appendChild(toastEl); } toastEl.textContent = msg; toastEl.classList.toggle("bad", !!bad); toastEl.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove("show"); }, 2200); }
+      function shake(el) { if (!el) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+      var wasOff = false;
+      function offline(on) { if (on === wasOff) return; wasOff = on; document.body.classList.toggle("off", on); if (on) toast("Reconnecting to Orca\u2026", true); }
+      function fire(el, body) {
+        if (el) el.setAttribute("aria-busy", "true");
+        return send(body).then(function (res) { if (el) el.removeAttribute("aria-busy"); return res.json().catch(function () { return {}; }); })
+          .then(function (r) { if (!r || r.ok === false) { toast(r && r.why === "refused" ? "Orca would not do that" : "That did not work", true); shake(el); } return r || {}; })
+          .catch(function () { if (el) el.removeAttribute("aria-busy"); offline(true); shake(el); return {}; });
+      }
+      document.getElementById("prev").onclick = function () { fire(this, { do: "previous" }); };
+      document.getElementById("next").onclick = function () { fire(this, { do: "next" }); };
+      document.getElementById("shuffle").onclick = function () { fire(this, { do: "shuffle" }); };
+      document.getElementById("clear").onclick = function () { if (confirm("Clear the upcoming queue?")) fire(this, { do: "clear" }); };
       var playing = false;
-      document.getElementById("play").onclick = function () { send({ do: playing ? "pause" : "play" }); };
+      document.getElementById("play").onclick = function () { playing = !playing; document.getElementById("play").innerHTML = playing ? IC.pause : IC.play; fire(this, { do: playing ? "play" : "pause" }); };
       var repeatMode = "off", repeatOrder = ["off", "track", "queue"];
-      document.getElementById("repeat").onclick = function () { var i = repeatOrder.indexOf(repeatMode); send({ do: "repeat", mode: repeatOrder[(i + 1) % 3] }); };
+      document.getElementById("repeat").onclick = function () { var i = repeatOrder.indexOf(repeatMode); fire(this, { do: "repeat", mode: repeatOrder[(i + 1) % 3] }); };
       document.getElementById("queue").addEventListener("click", function (e) {
         var rm = e.target.closest("[data-remove]");
-        if (rm) { e.stopPropagation(); send({ do: "remove", item: rm.getAttribute("data-remove") }); return; }
+        if (rm) { e.stopPropagation(); fire(rm, { do: "remove", item: rm.getAttribute("data-remove") }); return; }
         var jp = e.target.closest("[data-jump]");
-        if (jp) send({ do: "jump", item: jp.getAttribute("data-jump") });
+        if (jp) fire(jp, { do: "jump", item: jp.getAttribute("data-jump") });
       });
 
       function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
@@ -272,11 +293,11 @@
       function poll() {
         fetch("/state", { headers: { "x-orca-token": token } })
           .then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); })
-          .then(render)
+          .then(function (v) { offline(false); render(v); })
           .catch(function (e) {
             if (e.message === "token") {
               document.body.innerHTML = '<div class="lost">This link has expired. Scan the QR code in Orca again.</div>';
-            }
+            } else { offline(true); }
           });
       }
       if (!token) {

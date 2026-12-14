@@ -115,6 +115,14 @@ button svg{display:block;width:24px;height:24px}.mini svg{width:20px;height:20px
 .libhead{display:flex;align-items:center;gap:10px;padding:2px 0 6px}
 .libback{flex:0 0 auto;width:auto;padding:8px 12px}.libname{font:600 15px/20px "Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:#49372d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shelf{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid rgb(169 139 114 / 0.26);cursor:pointer;animation:rowin 220ms cubic-bezier(0,0,0,1) both}.shelf .meta{flex:1;min-width:0}.shelf .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf .a{color:#6b5749;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shelf:active{background:rgb(73 55 45 / 0.06)}
+.queue .item{animation:rowin 220ms cubic-bezier(0,0,0,1) both}
+.art img,.thumb img{opacity:0;transition:opacity 400ms cubic-bezier(.33,0,.67,1)}.art img.on,.thumb img.on{opacity:1}
+button[aria-busy="true"]{opacity:.72}
+@keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}
+.shake{animation:shake 300ms cubic-bezier(.36,.07,.19,.97)}
+body.off{opacity:.5;filter:saturate(.72);transition:opacity 150ms cubic-bezier(.2,0,0,1),filter 150ms cubic-bezier(.2,0,0,1)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translate(-50%,16px);opacity:0;max-width:86%;padding:12px 18px;border-radius:12px;background:rgb(74 58 48 / 0.92);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#fff6df;font-size:14px;box-shadow:0 8px 24px rgb(73 55 45 / 0.3);pointer-events:none;z-index:50;transition:opacity 150ms cubic-bezier(.2,0,0,1),transform 220ms cubic-bezier(0,0,0,1)}
+.toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:rgb(176 39 26 / 0.94);color:#fff}
 </style></head><body>
 <h1>ORCA &middot; control</h1>
 <div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title">&mdash;</div><div class="artist" id="artist"></div></div></div>
@@ -144,16 +152,20 @@ pause:svgIcon('<path '+FILL+' d="M5.8 4h2.6a.6.6 0 0 1 .6.6v10.8a.6.6 0 0 1-.6.6
 x:svgIcon('<path d="M5 5l10 10M15 5L5 15"/>'),
 note:svgIcon('<circle cx="6.5" cy="14.5" r="2" '+FILL+'/><circle cx="14" cy="12.5" r="2" '+FILL+'/><path d="M8.5 14.5V6l7.5-1.6v8.1"/>'),
 back:svgIcon('<path d="M12 5l-5 5 5 5"/>')};
-function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML=IC.note">':IC.note}
+function cover(url){return url?'<img src="'+esc(url)+'" alt="" referrerpolicy="no-referrer" onload="this.classList.add(\'on\')" onerror="this.outerHTML=IC.note">':IC.note}
+var toastEl;function toast(msg,bad){if(!toastEl){toastEl=document.createElement("div");toastEl.className="toast";document.body.appendChild(toastEl)}toastEl.textContent=msg;toastEl.classList.toggle("bad",!!bad);toastEl.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(function(){toastEl.classList.remove("show")},2200)}
+function shake(el){if(!el)return;el.classList.remove("shake");void el.offsetWidth;el.classList.add("shake")}
+var wasOff=false;function offline(on){if(on===wasOff)return;wasOff=on;document.body.classList.toggle("off",on);if(on)toast("Reconnecting to Orca\u2026",true)}
+function fire(el,body){if(el)el.setAttribute("aria-busy","true");return cmd(body).then(function(r){if(el)el.removeAttribute("aria-busy");if(!r||r.ok===false){toast(r&&r.why==="refused"?"Orca would not do that":"That did not work",true);shake(el)}return r||{}}).catch(function(){if(el)el.removeAttribute("aria-busy");offline(true);shake(el);return{}})}
 document.getElementById("prev").innerHTML=IC.prev;document.getElementById("next").innerHTML=IC.next;document.getElementById("play").innerHTML=IC.play;
-document.getElementById("prev").onclick=function(){cmd({do:"previous"})};
-document.getElementById("next").onclick=function(){cmd({do:"next"})};
-document.getElementById("shuffle").onclick=function(){cmd({do:"shuffle"})};
-document.getElementById("clear").onclick=function(){if(confirm("Clear the upcoming queue?"))cmd({do:"clear"})};
-var playing=false;document.getElementById("play").onclick=function(){cmd({do:playing?"pause":"play"})};
+document.getElementById("prev").onclick=function(){fire(this,{do:"previous"})};
+document.getElementById("next").onclick=function(){fire(this,{do:"next"})};
+document.getElementById("shuffle").onclick=function(){fire(this,{do:"shuffle"})};
+document.getElementById("clear").onclick=function(){if(confirm("Clear the upcoming queue?"))fire(this,{do:"clear"})};
+var playing=false;document.getElementById("play").onclick=function(){playing=!playing;document.getElementById("play").innerHTML=playing?IC.pause:IC.play;fire(this,{do:playing?"play":"pause"})};
 var repeatMode="off",repeatOrder=["off","track","queue"];
-document.getElementById("repeat").onclick=function(){var i=repeatOrder.indexOf(repeatMode);cmd({do:"repeat",mode:repeatOrder[(i+1)%3]})};
-document.getElementById("queue").addEventListener("click",function(e){var rm=e.target.closest("[data-remove]");if(rm){e.stopPropagation();cmd({do:"remove",item:rm.getAttribute("data-remove")});return}var jp=e.target.closest("[data-jump]");if(jp)cmd({do:"jump",item:jp.getAttribute("data-jump")})});
+document.getElementById("repeat").onclick=function(){var i=repeatOrder.indexOf(repeatMode);fire(this,{do:"repeat",mode:repeatOrder[(i+1)%3]})};
+document.getElementById("queue").addEventListener("click",function(e){var rm=e.target.closest("[data-remove]");if(rm){e.stopPropagation();fire(rm,{do:"remove",item:rm.getAttribute("data-remove")});return}var jp=e.target.closest("[data-jump]");if(jp)fire(jp,{do:"jump",item:jp.getAttribute("data-jump")})});
 function trackLine(it){var t=get(it,"track.title")||"Unknown";var a=(get(it,"track.artists")||[]).join(", ");var id=it.id||"";return '<div class="item" data-jump="'+esc(id)+'"><div class="thumb">'+cover(get(it,"track.artwork"))+'</div><div class="meta"><div class="t">'+esc(t)+'</div><div class="a">'+esc(a)+'</div></div><button class="rm" data-remove="'+esc(id)+'" aria-label="Remove">'+IC.x+'</button></div>'}
 function render(v){if(!v){document.getElementById("title").textContent="No Pod";document.getElementById("artist").textContent="Start or join a Pod in Orca.";document.getElementById("art").innerHTML=IC.note;document.getElementById("queue").innerHTML="";document.getElementById("fill").style.width="0";return}
 var cur=get(v,"queue.current");document.getElementById("title").textContent=get(cur,"track.title")||"Nothing playing";document.getElementById("artist").textContent=(get(cur,"track.artists")||[]).join(", ");document.getElementById("art").innerHTML=cover(get(cur,"track.artwork"));
@@ -192,7 +204,7 @@ function openShelf(kind,id,name){libMode="tracks";document.getElementById("lib")
   }).catch(function(){body.innerHTML='<div class="dim">Could not load.</div>'})}
 document.getElementById("libbtn").onclick=function(){if(document.getElementById("lib").hidden)openLibrary();else closeLibrary()};
 document.getElementById("libback").onclick=function(){if(libMode==="tracks")openLibrary();else closeLibrary()};
-function poll(){call("state").then(function(d){render(d.result)}).catch(function(e){if(e.message==="token")document.body.innerHTML='<div class="lost">This link has expired. Open Web Control in Orca again.</div>'})}
+function poll(){call("state").then(function(d){if(d&&d.error){offline(true);return}offline(false);render(d.result)}).catch(function(e){if(e.message==="token")document.body.innerHTML='<div class="lost">This link has expired. Open Web Control in Orca again.</div>';else offline(true)})}
 if(!room||!token){document.body.innerHTML='<div class="lost">Open this from the QR code in Orca.</div>'}else{poll();setInterval(poll,1000)}
 </script></body></html>`;
 
