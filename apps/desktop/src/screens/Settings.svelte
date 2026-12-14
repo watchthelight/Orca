@@ -1,9 +1,12 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/Settings.svelte | author: watchthelight </wtl> -->
-<!-- Settings. It holds what this build can really change, which is the name the other person
-     sees and the music player, and what it can report about itself. A setting appears here
-     when it works. -->
+<!-- Settings. It holds what this build can really change and what it can report about itself.
+     A setting appears here when it works. Seven categories stand in a fixed list on the left
+     and one of them fills the pane beside it (lib/settings.ts, docs/design/settings-2.0.md):
+     every category is in view at 880 by 600, and the common controls of each are reached with
+     one selection and no scrolling. Long texts scroll inside the pane. -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { PANES, readPlace, step, type Pane } from "../lib/settings";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
@@ -29,7 +32,8 @@
   import privacyText from "../../../../docs/legal/privacy.md?raw";
   import termsText from "../../../../docs/legal/terms.md?raw";
   import { reason as why, usageSet, usageState, skyLocate, type UsageState } from "../lib/shell";
-  import { friendsForget, friendsSet, friendsState } from "../lib/shell";
+  import { friendsForget, friendsSet, friendsState, discordState, type DiscordState } from "../lib/shell";
+  import { discordPresence } from "../lib/discord.svelte";
   import type { FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
   import { intro } from "../strings/intro";
@@ -61,7 +65,10 @@
     onpicture,
     podRole = null,
     onback,
+    pane: startPane = "profile",
   }: {
+    /** The category shown first: the way in chooses it (lib/settings.ts, paneFor). */
+    pane?: Pane;
     /** This side's part in a Pod that is on, or null: an update ends a host's Pod for everyone. */
     podRole?: "host" | "guest" | null;
     info: BuildFacts | null;
@@ -73,7 +80,9 @@
     selected: Player;
     notice: string | null;
     /** Called with a name that can be used as it is. */
-    onname: (name: string) => void;
+    /** Keeps a name that fits, and shows it in the Pod that runs. Resolves with null, or with
+     * why it was not kept or not shown, in words. */
+    onname: (name: string) => Promise<string | null>;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
     /** The license texts that came with this copy. Rejects with "missing" when none did. */
@@ -99,30 +108,99 @@
     onback: () => void;
   } = $props();
 
+  // svelte-ignore state_referenced_locally
+  let pane = $state<Pane>(startPane);
+  /** The list of categories, for the arrow keys. */
+  let tabs = $state<Record<string, HTMLButtonElement | undefined>>({});
+  /** The pane that scrolls, and how far each category was scrolled when it was left. */
+  let scroller = $state<HTMLElement | null>(null);
+  const scrolled = new Map<string, number>();
+
+  async function show(next: Pane, focus = false): Promise<void> {
+    if (scroller !== null) scrolled.set(pane, scroller.scrollTop);
+    pane = next;
+    inner = null;
+    await tick();
+    scroller?.scrollTo(0, scrolled.get(next) ?? 0);
+    if (focus) tabs[next]?.focus();
+  }
+
+  function keys(event: KeyboardEvent): void {
+    const next = step(pane, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    void show(next, true);
+  }
+
+  /** A long text shown in the pane in place of its category, with the control that opened it
+   * so that Back returns there. */
+  let inner = $state<"privacy" | "terms" | "licenses" | null>(null);
+  let opener: HTMLElement | null = null;
+  let innerFrom = 0;
+
+  async function openInner(what: "privacy" | "terms" | "licenses", from: EventTarget | null): Promise<void> {
+    opener = from instanceof HTMLElement ? from : null;
+    innerFrom = scroller?.scrollTop ?? 0;
+    inner = what;
+    await tick();
+    scroller?.scrollTo(0, 0);
+  }
+
+  async function closeInner(): Promise<void> {
+    inner = null;
+    await tick();
+    scroller?.scrollTo(0, innerFrom);
+    opener?.focus();
+  }
+
   /** A policy while it is shown in place of the settings. */
-  let legal = $state<"privacy" | "terms" | null>(null);
+  const legal = $derived(inner === "privacy" || inner === "terms" ? inner : null);
   let usage = $state<UsageState | null>(null);
   let usageError = $state<string | null>(null);
+  /** The usage choice could not be read: said so, with a way to read it again, rather than a
+   * switch that looks off. */
+  let usageUnread = $state(false);
   let copied = $state<Copied>("idle");
   let address = $state<HTMLElement | null>(null);
 
-  $effect(() => {
+  function readUsage(): void {
     usageState().then(
-      (found) => (usage = found),
-      () => (usage = null),
+      (found) => {
+        usage = found;
+        usageUnread = false;
+      },
+      () => {
+        usage = null;
+        usageUnread = true;
+      },
     );
+  }
+
+  $effect(() => {
+    readUsage();
   });
 
   let friendsNow = $state<FriendsState | null>(null);
   let friendsBusy = $state(false);
   let friendsNotice = $state<string | null>(null);
   let forgetAsked = $state(false);
+  let friendsUnread = $state(false);
+
+  function readFriends(): void {
+    friendsState().then(
+      (found) => {
+        friendsNow = found;
+        friendsUnread = false;
+      },
+      () => {
+        friendsNow = null;
+        friendsUnread = true;
+      },
+    );
+  }
 
   $effect(() => {
-    friendsState().then(
-      (found) => (friendsNow = found),
-      () => (friendsNow = null),
-    );
+    readFriends();
   });
 
   /** Saves one change to the friends choices and tells the report service. */
@@ -176,6 +254,21 @@
    * when the value changes, and after a save that failed the value is what it was while the
    * box is as it was pressed: it showed a setting as on that was off, or the other way round.
    */
+  let discord = $state<DiscordState | null>(null);
+  let discordNotice = $state<string | null>(null);
+  /** Reads whether Discord has Orca, again for a few seconds after the switch moves. */
+  function readDiscord(): void {
+    discordState().then(
+      (found) => (discord = found),
+      () => (discord = null),
+    );
+  }
+  $effect(() => {
+    readDiscord();
+    const every = setInterval(readDiscord, 2000);
+    return () => clearInterval(every);
+  });
+
   function settle(box: HTMLInputElement, saved: boolean | undefined): void {
     box.checked = saved ?? false;
   }
@@ -200,30 +293,44 @@
         : { step: "idle" as const },
     ),
   );
-  // Opened from the update button in the title bar: show the install at once.
-  $effect(() => {
-    if (untrack(() => updates.found?.latest != null)) {
-      document.getElementById("settings-about")?.scrollIntoView({ block: "start" });
-    }
-  });
 
   /** Whether Orca looks for a new version by itself (lib/profile.ts). */
   let autoChecks = $state(updateChecks());
+  let autoChecksNotice = $state<string | null>(null);
 
   const startPlace = skyPlace();
   let skyOn = $state(skyLive());
   let latField = $state(startPlace === null ? "" : String(startPlace.lat));
   let lonField = $state(startPlace === null ? "" : String(startPlace.lon));
   let skyNotice = $state<string | null>(null);
+  /** Why the typed place was not kept, beside the two fields. The last good place stays. */
+  let placeProblem = $state<string | null>(null);
   let locating = $state(false);
 
   function savePlace(): void {
-    const lat = Number.parseFloat(latField);
-    const lon = Number.parseFloat(lonField);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      clearSkyPlace();
-    } else {
-      storeSkyPlace(lat, lon);
+    const read = readPlace(latField, lonField);
+    skyNotice = null;
+    if (read.kind === "both") {
+      placeProblem = words.skyBoth;
+      return;
+    }
+    if (read.kind === "range") {
+      placeProblem = words.skyRange;
+      return;
+    }
+    placeProblem = null;
+    try {
+      if (read.kind === "clear") {
+        clearSkyPlace();
+        skyNotice = words.skyCleared;
+      } else {
+        storeSkyPlace(read.lat, read.lon);
+        skyNotice = words.skyKept(String(read.lat), String(read.lon));
+        feel("sky", felt.saved);
+      }
+    } catch (error) {
+      placeProblem = words.notSaved(why(error));
+      return;
     }
     refreshLiveSky();
   }
@@ -303,17 +410,12 @@
   /** The license texts while they are shown in place of the settings. */
   let licenses = $state<string | null>(null);
   let licenseNotice = $state<string | null>(null);
-  let frame = $state<HTMLElement | null>(null);
 
-  // The texts start at their first line, wherever the settings were scrolled to.
-  $effect(() => {
-    if (licenses !== null || legal !== null) frame?.scrollTo(0, 0);
-  });
-
-  async function showLicenses(): Promise<void> {
+  async function showLicenses(from: EventTarget | null): Promise<void> {
     licenseNotice = null;
     try {
       licenses = await onlicenses();
+      await openInner("licenses", from);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       licenseNotice = reason === "missing" ? words.licensesMissing : words.licensesFailed(reason);
@@ -411,14 +513,29 @@
     success = { at, said, stamp: success.stamp + 1 };
   }
 
-  /** A name is saved as it is typed; it is confirmed once the typing rests. */
-  const NAME_REST_MS = 700;
-  let nameRest: ReturnType<typeof setTimeout> | undefined;
-  function named(): void {
-    if (!nameFits(typed)) return;
-    onname(typed.trim());
-    clearTimeout(nameRest);
-    nameRest = setTimeout(() => feel("name", felt.saved), NAME_REST_MS);
+  /** The name is saved in one step, with Save or Enter, and what became of it is said beside
+   * the field: kept, shown in the Pod, or why not. */
+  let nameNotice = $state<{ text: string; problem: boolean } | null>(null);
+  let savingName = $state(false);
+  // svelte-ignore state_referenced_locally
+  let savedName = $state(name);
+  const nameChanged = $derived(typed.trim() !== savedName.trim());
+
+  async function saveName(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!nameFits(typed) || !nameChanged || savingName) return;
+    savingName = true;
+    const wanted = typed.trim();
+    const problem = await onname(wanted);
+    savingName = false;
+    if (problem === null) {
+      savedName = wanted;
+      typed = wanted;
+      nameNotice = { text: podRole !== null ? words.nameSavedInPod : words.nameSaved, problem: false };
+      feel("name", felt.saved);
+    } else {
+      nameNotice = { text: problem, problem: true };
+    }
   }
 
   function stateOf(player: Player): string {
@@ -427,524 +544,643 @@
   }
 </script>
 
-{#snippet heading(id: string, text: string, at: string)}
-  <div class="settings__head">
-    <h2 {id} class="settings__label">{text}</h2>
+{#snippet heading(id: string, text: string, at: string, quiet = false)}
+  <!-- `quiet`: a group whose name is the category's own is not named twice on screen; the name
+       stays for a screen reader. -->
+  <div class="settings__head" class:settings__head--quiet={quiet}>
+    <h3 {id} class="settings__label" class:settings__unseen={quiet}>{text}</h3>
     <Confirm said={success.at === at ? success.said : null} stamp={success.stamp} />
   </div>
 {/snippet}
 
-<div class="settings" bind:this={frame}>
-  {#if licenses !== null}
-    <div class="settings__column settings__column--wide">
-      <header class="settings__head">
-        <button
-          class="button button--quiet corner settings__back"
-          type="button"
-          aria-label={words.back}
-          onclick={() => (licenses = null)}
-        >
-          <Icon name="arrow-left" />
-        </button>
-        <h1 class="settings__title">{words.licenses}</h1>
-      </header>
-      <pre class="settings__licenses">{licenses}</pre>
-    </div>
-  {:else if legal !== null}
-    <div class="settings__column settings__column--wide">
-      <header class="settings__head">
-        <button
-          class="button button--quiet corner settings__back"
-          type="button"
-          aria-label={words.back}
-          onclick={() => (legal = null)}
-        >
-          <Icon name="arrow-left" />
-        </button>
-        <span class="settings__title">{legal === "privacy" ? help.privacyPolicy : help.terms}</span>
-      </header>
-      <Doc source={legal === "privacy" ? privacyText : termsText} />
-    </div>
-  {:else}
-  <div class="settings__column">
-    <header class="settings__head">
+<div class="settings">
+  <!-- The list of categories never scrolls: Back and every category stay in view. -->
+  <nav class="settings__side" aria-label={words.title}>
+    <div class="settings__top">
       <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={onback}>
         <Icon name="arrow-left" />
       </button>
       <h1 class="settings__title">{words.title}</h1>
-    </header>
-
-    <section class="settings__group" aria-labelledby="settings-name">
-      {@render heading("settings-name", podWords.nameTitle, "name")}
-      <input
-        class="field corner settings__name"
-        type="text"
-        spellcheck="false"
-        autocomplete="off"
-        aria-labelledby="settings-name"
-        aria-describedby="settings-name-hint"
-        bind:value={typed}
-        oninput={named}
-      />
-      <p id="settings-name-hint" class="settings__notice">
-        {tooLong ? podWords.nameTooLong : podWords.nameHint}
-      </p>
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-picture">
-      {@render heading("settings-picture", pictureWords.title, "picture")}
-      <p class="settings__line">{pictureWords.line}</p>
-      <PictureChoice
-        {desk}
-        {name}
-        hue={storedHue()}
-        onchanged={(bytes) => {
-          onpicture?.(bytes);
-          feel("picture", felt.saved);
-        }}
-      />
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-player">
-      {@render heading("settings-player", playerWords.label, "player")}
-      <div class="settings__rows" role="radiogroup" aria-labelledby="settings-player">
-        {#each all as player (player)}
-          <div class="settings__row">
-            <button
-              class="choice corner"
-              type="button"
-              role="radio"
-              aria-checked={player === selected}
-              onclick={() => {
-                if (player !== selected) feel("player", felt.saved);
-                onselect(player);
-              }}
-            >
-              <span class="choice__dot" aria-hidden="true"></span>
-              <ProviderMark {player} size={22} />
-              <span class="choice__name">{playerWords.names[player]}</span>
-              <span class="choice__state">{stateOf(player)}</span>
-            </button>
-            {#if presenceOf(statuses, player) === "not_running" || wantsOpening(player)}
-              <button class="button button--line corner" type="button" onclick={() => onopen(player)}>
-                {playerWords.open(playerWords.names[player])}
-              </button>
-            {/if}
-          </div>
-        {/each}
-      </div>
-      {#if notice !== null}
-        <p class="settings__notice" role="status">{notice}</p>
-      {/if}
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-sky">
-      {@render heading("settings-sky", words.skyTitle, "sky")}
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={skyOn}
-          onchange={(event) => {
-            skyOn = event.currentTarget.checked;
-            storeSkyLive(skyOn);
-            // The switch is answered by the sky at once: a time held on the dial in the title
-            // bar would hide it, so the switch lets that go.
-            releaseSky();
-          }}
-        />
-        <span class="choice__name">{words.skyLiveName}</span>
-      </label>
-      <p class="settings__notice">{words.skyLiveLine}</p>
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={coverLight.on}
-          onchange={(event) => coverLight.set(event.currentTarget.checked)}
-        />
-        <span class="choice__name">{words.coverLightName}</span>
-      </label>
-      <p class="settings__notice">{words.coverLightLine}</p>
-      {#if skyOn}
+    </div>
+    <div class="settings__list" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={keys}>
+      {#each PANES as each (each)}
         <button
-          class="button button--line corner"
+          bind:this={tabs[each]}
+          id="settings-tab-{each}"
+          class="settings__tab corner"
           type="button"
-          disabled={locating}
-          onclick={() => void useMyLocation()}
+          role="tab"
+          aria-selected={pane === each}
+          aria-controls="settings-pane"
+          tabindex={pane === each ? 0 : -1}
+          onclick={() => void show(each)}
         >
-          {locating ? words.skyLocating : words.skyUseLocation}
+          {words.panes[each]}
         </button>
-        <div class="settings__place">
-          <input
-            class="field corner"
-            type="text"
-            inputmode="decimal"
-            spellcheck="false"
-            autocomplete="off"
-            aria-label={words.skyLat}
-            placeholder={words.skyLat}
-            bind:value={latField}
-            onchange={savePlace}
-          />
-          <input
-            class="field corner"
-            type="text"
-            inputmode="decimal"
-            spellcheck="false"
-            autocomplete="off"
-            aria-label={words.skyLon}
-            placeholder={words.skyLon}
-            bind:value={lonField}
-            onchange={savePlace}
-          />
-        </div>
-        <p class="settings__notice">{words.skyPlaceLine}</p>
-        {#if skyNotice !== null}
-          <p class="settings__notice" role="status">{skyNotice}</p>
-        {/if}
-      {/if}
-    </section>
+      {/each}
+    </div>
+  </nav>
 
-    {#if signIns === null || signIns.length > 0}
-    <section class="settings__group" aria-labelledby="settings-accounts">
-      {@render heading("settings-accounts", words.accounts, "accounts")}
-      <p class="settings__line">{words.accountsLine}</p>
-      {#if signIns !== null}
-        <div class="settings__rows">
-          {#each signIns as account (account.player)}
-            {@const service = playerWords.names[account.player]}
-            <div class="settings__row settings__account">
-              <ProviderMark player={account.player} size={22} />
-              <span class="settings__service">{service}</span>
-              <span class="settings__state">{accountState(account)}</span>
-              {#if !account.available}
+  <div
+    id="settings-pane"
+    class="settings__pane"
+    role="tabpanel"
+    aria-labelledby="settings-tab-{pane}"
+    bind:this={scroller}
+  >
+    <div class="settings__column">
+    {#if inner !== null}
+      <header class="settings__inner">
+        <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={() => void closeInner()}>
+          <Icon name="arrow-left" />
+        </button>
+        <h2 class="settings__heading">
+          {inner === "licenses" ? words.licenses : inner === "privacy" ? help.privacyPolicy : help.terms}
+        </h2>
+      </header>
+      {#if inner === "licenses"}
+        <pre class="settings__licenses">{licenses}</pre>
+      {:else}
+        <Doc source={legal === "privacy" ? privacyText : termsText} />
+      {/if}
+    {:else}
+      <h2 class="settings__heading">{words.panes[pane]}</h2>
+      {#if pane === "profile"}
+            <!-- First in Profile, so it is the first thing Settings shows: saved in one step. -->
+            <section class="settings__group" aria-labelledby="settings-name">
+              {@render heading("settings-name", podWords.nameTitle, "name")}
+              <form class="settings__namerow" onsubmit={(event) => void saveName(event)}>
+                <input
+                  class="field corner settings__name"
+                  type="text"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-labelledby="settings-name"
+                  aria-describedby="settings-name-hint settings-name-said"
+                  aria-invalid={tooLong}
+                  bind:value={typed}
+                  oninput={() => (nameNotice = null)}
+                />
+                <button
+                  class="button button--line corner"
+                  type="submit"
+                  disabled={!nameChanged || !nameFits(typed) || savingName}
+                >
+                  {words.saveName}
+                </button>
+              </form>
+              <p id="settings-name-said" class="settings__notice" class:settings__problem={nameNotice?.problem} role="status">
+                {nameNotice?.text ?? ""}
+              </p>
+              <p id="settings-name-hint" class="settings__notice" class:settings__problem={tooLong}>
+                {tooLong ? podWords.nameTooLong : `${podWords.nameHint} ${podRole !== null ? words.nameWhenInPod : words.nameWhen}`}
+              </p>
+            </section>
+
+            <section class="settings__group" aria-labelledby="settings-picture">
+              {@render heading("settings-picture", pictureWords.title, "picture")}
+              <p class="settings__line">{pictureWords.line}</p>
+              {#if podRole !== null}
+                <p class="settings__notice">{words.pictureNow}</p>
+              {/if}
+              <PictureChoice
+                {desk}
+                {name}
+                hue={storedHue()}
+                onchanged={(bytes) => {
+                  onpicture?.(bytes);
+                  feel("picture", felt.saved);
+                }}
+              />
+            </section>
+      {:else if pane === "player"}
+            <section class="settings__group" aria-labelledby="settings-player">
+              {@render heading("settings-player", playerWords.label, "player", true)}
+              <div class="settings__rows" role="radiogroup" aria-labelledby="settings-player">
+                {#each all as player (player)}
+                  <div class="settings__row">
+                    <button
+                      class="choice corner"
+                      type="button"
+                      role="radio"
+                      aria-checked={player === selected}
+                      onclick={() => {
+                        if (player !== selected) feel("player", felt.saved);
+                        onselect(player);
+                      }}
+                    >
+                      <span class="choice__dot" aria-hidden="true"></span>
+                      <ProviderMark {player} size={22} />
+                      <span class="choice__name">{playerWords.names[player]}</span>
+                      <span class="choice__state">{stateOf(player)}</span>
+                    </button>
+                    {#if presenceOf(statuses, player) === "not_running" || wantsOpening(player)}
+                      <button class="button button--line corner" type="button" onclick={() => onopen(player)}>
+                        {playerWords.open(playerWords.names[player])}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+              {#if notice !== null}
+                <p class="settings__notice" role="status">{notice}</p>
+              {/if}
+            </section>
+
+            {#if signIns === null || signIns.length > 0}
+            <section class="settings__group" aria-labelledby="settings-accounts">
+              {@render heading("settings-accounts", words.signInTitle, "accounts")}
+              <p class="settings__line">{words.accountsLine}</p>
+              {#if signIns !== null}
+                <div class="settings__rows">
+                  {#each signIns as account (account.player)}
+                    {@const service = playerWords.names[account.player]}
+                    <div class="settings__row settings__account">
+                      <ProviderMark player={account.player} size={22} />
+                      <span class="settings__service">{service}</span>
+                      <span class="settings__state">{accountState(account)}</span>
+                      {#if !account.available}
+                        <button
+                          class="button button--line corner"
+                          type="button"
+                          disabled
+                          title={words.noSignInWhy(service)}
+                        >
+                          {words.signIn}
+                        </button>
+                      {:else if account.waiting}
+                        <button
+                          class="button button--line corner"
+                          type="button"
+                          onclick={() => void desk.cancel()}
+                        >
+                          {words.cancelSignIn}
+                        </button>
+                      {:else if account.signedIn}
+                        <button
+                          class="button button--line corner"
+                          type="button"
+                          onclick={() => void signOut(account.player)}
+                        >
+                          {words.signOut}
+                        </button>
+                      {:else}
+                        <button
+                          class="button button--line corner"
+                          type="button"
+                          onclick={() => void signIn(account.player)}
+                        >
+                          {words.signIn}
+                        </button>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+              {#if accountNotice !== null}
+                <p class="settings__notice" role="status">{accountNotice}</p>
+              {:else if signIns?.some((account) => !account.available)}
+                <p class="settings__notice">
+                  {words.noSignInWhy(
+                    signIns
+                      .filter((account) => !account.available)
+                      .map((account) => playerWords.names[account.player])
+                      .join(" and "),
+                  )}
+                </p>
+              {/if}
+            </section>
+            {/if}
+
+            <section class="settings__group" aria-labelledby="settings-matches">
+              {@render heading("settings-matches", words.matches, "matches")}
+              <p class="settings__line">{words.matchesLine}</p>
+              <div class="settings__act">
                 <button
                   class="button button--line corner"
                   type="button"
-                  disabled
-                  title={words.noSignInWhy(service)}
+                  disabled={clearing || podRole !== null}
+                  aria-describedby={podRole !== null ? "settings-matches-why" : undefined}
+                  onclick={() => void clear()}
                 >
-                  {words.signIn}
+                  {words.clearMatches}
                 </button>
-              {:else if account.waiting}
+                {#if cleared !== null}
+                  <p class="settings__notice" role="status">{cleared}</p>
+                {/if}
+              </div>
+              {#if podRole !== null}
+                <p id="settings-matches-why" class="settings__notice">{words.matchesInPod}</p>
+              {/if}
+            </section>
+      {:else if pane === "sky"}
+            <section class="settings__group" aria-labelledby="settings-sky">
+              {@render heading("settings-sky", words.skyTitle, "sky", true)}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={skyOn}
+                  onchange={(event) => {
+                    skyOn = event.currentTarget.checked;
+                    storeSkyLive(skyOn);
+                    // The switch is answered by the sky at once: a time held on the dial in the title
+                    // bar would hide it, so the switch lets that go.
+                    releaseSky();
+                  }}
+                />
+                <span class="choice__name">{words.skyLiveName}</span>
+              </label>
+              <p class="settings__notice">{words.skyLiveLine}</p>
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={coverLight.on}
+                  onchange={(event) => coverLight.set(event.currentTarget.checked)}
+                />
+                <span class="choice__name">{words.coverLightName}</span>
+              </label>
+              <p class="settings__notice">{words.coverLightLine}</p>
+              {#if skyOn}
                 <button
                   class="button button--line corner"
                   type="button"
-                  onclick={() => void desk.cancel()}
+                  disabled={locating}
+                  onclick={() => void useMyLocation()}
                 >
-                  {words.cancelSignIn}
+                  {locating ? words.skyLocating : words.skyUseLocation}
                 </button>
-              {:else if account.signedIn}
+                <div class="settings__place">
+                  <input
+                    class="field corner"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label={words.skyLat}
+                    placeholder={words.skyLat}
+                    bind:value={latField}
+                    aria-invalid={placeProblem !== null}
+                    aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
+                    onchange={savePlace}
+                  />
+                  <input
+                    class="field corner"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label={words.skyLon}
+                    placeholder={words.skyLon}
+                    bind:value={lonField}
+                    aria-invalid={placeProblem !== null}
+                    aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
+                    onchange={savePlace}
+                  />
+                </div>
+                {#if placeProblem !== null}
+                  <p id="settings-place-problem" class="settings__notice settings__problem" role="alert">{placeProblem}</p>
+                {/if}
+                <p class="settings__notice">{words.skyPlaceLine}</p>
+                {#if skyNotice !== null}
+                  <p class="settings__notice" role="status">{skyNotice}</p>
+                {/if}
+              {/if}
+            </section>
+      {:else if pane === "friends"}
+            <section class="settings__group" aria-labelledby="settings-friends">
+              {@render heading("settings-friends", friendWords.title, "friends", true)}
+              <p class="settings__line">{friendWords.settingsLine}</p>
+              {#if friendsUnread}
+                <div class="settings__act">
+                  <p class="settings__notice settings__problem" role="status">{words.readFailed}</p>
+                  <button class="button button--line corner" type="button" onclick={readFriends}>{words.retry}</button>
+                </div>
+              {/if}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={friendsNow?.on ?? false}
+                  disabled={friendsNow === null || friendsBusy}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    void switchFriends({ on: box.checked }).then(() => settle(box, friendsNow?.on));
+                  }}
+                />
+                <span class="choice__name">{friendWords.turnOn}</span>
+              </label>
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={friendsNow?.show_online ?? false}
+                  disabled={friendsNow === null || !friendsNow.on || friendsBusy}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    void switchFriends({ showOnline: box.checked }).then(() => settle(box, friendsNow?.show_online));
+                  }}
+                />
+                <span class="choice__name">{friendWords.showOnline}</span>
+              </label>
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={friendsNow?.list_pod ?? false}
+                  disabled={friendsNow === null || !friendsNow.on || friendsBusy}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    void switchFriends({ listPod: box.checked }).then(() => settle(box, friendsNow?.list_pod));
+                  }}
+                />
+                <span class="choice__name">{friendWords.listPod}</span>
+              </label>
+              <p class="settings__notice">{friendWords.listPodLine}</p>
+              {#if friendsNow?.id != null}
+                <div class="settings__act">
+                  <button
+                    class="button button--line corner"
+                    type="button"
+                    disabled={friendsBusy}
+                    onclick={() => (forgetAsked = true)}
+                  >
+                    {friendWords.forget}
+                  </button>
+                </div>
+              {/if}
+              {#if friendsNotice !== null}
+                <p class="settings__notice" role="status">{friendsNotice}</p>
+              {/if}
+              {#if forgetAsked}
+                <Question
+                  title={friendWords.forgetTitle}
+                  line={friendWords.forgetLine}
+                  confirm={friendWords.forgetYes}
+                  cancel={friendWords.forgetNo}
+                  onconfirm={() => void forgetFriends()}
+                  oncancel={() => (forgetAsked = false)}
+                />
+              {/if}
+            </section>
+      {:else if pane === "privacy"}
+            <section class="settings__group" aria-labelledby="settings-privacy">
+              {@render heading("settings-privacy", help.privacyTitle, "privacy", true)}
+              <div class="settings__act">
+                <button class="button button--line corner" type="button" onclick={(event) => void openInner("privacy", event.currentTarget)}>
+                  {help.privacyPolicy}
+                </button>
+                <button class="button button--line corner" type="button" onclick={(event) => void openInner("terms", event.currentTarget)}>
+                  {help.terms}
+                </button>
+              </div>
+              {#if usageUnread}
+                <div class="settings__act">
+                  <p class="settings__notice settings__problem" role="status">{help.usage}: {words.readFailed}</p>
+                  <button class="button button--line corner" type="button" onclick={readUsage}>{words.retry}</button>
+                </div>
+              {/if}
+              <label class="settings__switch" class:settings__gone={usageUnread}>
+                <input
+                  type="checkbox"
+                  checked={usage?.enabled ?? false}
+                  disabled={usage === null}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    void switchUsage(box.checked).then(() => settle(box, usage?.enabled));
+                  }}
+                />
+                <span class="choice__name">{help.usage}</span>
+              </label>
+              {#if usageError !== null}
+                <!-- A save that failed says so: the box alone going back would look like a dead control. -->
+                <p class="settings__notice" role="status">{usageError}</p>
+              {/if}
+              <p class="settings__notice">{help.usageLine}</p>
+              {#if usage !== null}
+                <details class="settings__details">
+                  <summary>{help.usageSeeWhat}</summary>
+                  {#if !usage.enabled}
+                    <p class="settings__notice">{help.usageOff}</p>
+                  {:else if usage.preview.pods.length === 0 && usage.preview.searches === 0 && usage.preview.links_pasted === 0 && usage.preview.compact_player === 0 && usage.preview.crashes === 0}
+                    <p class="settings__notice">{help.usageNothing}</p>
+                  {:else}
+                    <pre class="settings__licenses">{JSON.stringify(usage.preview, null, 2)}</pre>
+                  {/if}
+                </details>
+              {/if}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={discordPresence.on}
+                  disabled={discord !== null && !discord.available}
+                  aria-describedby="settings-discord-line"
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    discordNotice = null;
+                    try {
+                      discordPresence.set(box.checked);
+                      feel("privacy", felt.saved);
+                    } catch (error) {
+                      box.checked = discordPresence.on;
+                      discordNotice = words.notSaved(why(error));
+                    }
+                    readDiscord();
+                  }}
+                />
+                <span class="choice__name">{words.discordName}</span>
+              </label>
+              {#if discordNotice !== null}
+                <p class="settings__notice settings__problem" role="status">{discordNotice}</p>
+              {/if}
+              <p id="settings-discord-line" class="settings__notice">{words.discordLine}</p>
+              {#if discord !== null && !discord.available}
+                <p class="settings__notice">{words.discordUnavailable}</p>
+              {:else if discordPresence.on && discord !== null}
+                <p class="settings__notice" role="status">{discord.shown ? words.discordShown : words.discordWaiting}</p>
+              {/if}
+            </section>
+      {:else if pane === "updates"}
+            <section class="settings__group" aria-labelledby="settings-updates">
+              {@render heading("settings-updates", words.panes.updates, "updates", true)}
+              {#if update.step === "found" || update.step === "installing"}
+                <p class="settings__notice" role="status">{words.updateFound(update.version)}</p>
                 <button
                   class="button button--line corner"
                   type="button"
-                  onclick={() => void signOut(account.player)}
+                  disabled={update.step === "installing" || !update.installable}
+                  onclick={() =>
+                    update.step === "found" && void installUpdate(update.version, update.installable)}
                 >
-                  {words.signOut}
+                  {update.step === "installing"
+                    ? words.installingUpdate(update.version)
+                    : words.installUpdate(update.version)}
                 </button>
+                {#if update.step === "installing"}
+                  <div class="settings__progress">
+                    <progress
+                      class="settings__bar"
+                      aria-label={words.updateProgress}
+                      max="100"
+                      value={progress?.step === "downloading" ? percent : progress === null ? 0 : 100}
+                    ></progress>
+                    <p class="settings__notice" role="status">
+                      {words.updateStep[progress?.step ?? "downloading"]}
+                      {#if progress !== null && progress.step === "downloading"}
+                        {percent === null ? "" : `${percent}% `}{words.updateBytes(progress.received, progress.total)}
+                      {/if}
+                    </p>
+                  </div>
+                {/if}
+                <p class="settings__notice">
+                  {update.step === "found" && !update.installable
+                    ? words.updateNotInDebug
+                    : words.installUpdateLine}
+                </p>
               {:else}
                 <button
                   class="button button--line corner"
                   type="button"
-                  onclick={() => void signIn(account.player)}
+                  disabled={update.step === "checking"}
+                  onclick={() => void checkUpdates()}
                 >
-                  {words.signIn}
+                  {update.step === "checking" ? words.checkingUpdates : words.checkUpdates}
                 </button>
+                {#if update.step === "newest"}
+                  <p class="settings__notice" role="status">{words.upToDate}</p>
+                {/if}
               {/if}
-            </div>
-          {/each}
-        </div>
+              {#if endPodFor !== null}
+                  <Question
+                    title={words.updateEndsPodTitle}
+                    line={podRole === "guest" ? words.updateLeavesPod : words.updateEndsPod}
+                    confirm={podRole === "guest" ? words.updateLeavesPodYes : words.updateEndsPodYes}
+                    cancel={words.updateEndsPodNo}
+                    onconfirm={() => {
+                      const wanted = endPodFor;
+                      endPodFor = null;
+                      if (wanted !== null) void installUpdate(wanted.version, wanted.installable, true);
+                    }}
+                    oncancel={() => (endPodFor = null)}
+                  />
+                {/if}
+                {#if updateNotice !== null}
+                <p class="settings__notice" role="status">{updateNotice}</p>
+              {/if}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={autoChecks}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    autoChecksNotice = null;
+                    try {
+                      storeUpdateChecks(box.checked);
+                      autoChecks = box.checked;
+                      feel("updates", felt.saved);
+                    } catch (error) {
+                      box.checked = autoChecks;
+                      autoChecksNotice = words.notSaved(why(error));
+                    }
+                  }}
+                />
+                <span class="choice__name">{words.autoChecks}</span>
+              </label>
+              {#if autoChecksNotice !== null}
+                <p class="settings__notice settings__problem" role="status">{autoChecksNotice}</p>
+              {/if}
+              <p class="settings__notice">{words.autoChecksLine}</p>
+            </section>
+      {:else if pane === "help"}
+            <section class="settings__group" aria-labelledby="settings-help">
+              {@render heading("settings-help", help.helpTitle, "help")}
+              <p class="settings__line">
+                {help.supportLine}
+                <span class="settings__address" bind:this={address}>{SUPPORT_EMAIL}</span>
+              </p>
+              <div class="settings__act">
+                <button class="button button--line corner" type="button" onclick={() => void copyEmail()}>
+                  {help.copyEmail}
+                </button>
+                {#if copied !== "idle"}
+                  <p class="settings__notice" role="status">
+                    {copied === "copied" ? help.emailCopied : help.emailNotCopied}
+                  </p>
+                {/if}
+              </div>
+              <p class="settings__line">{help.sendLogsLine}</p>
+              <div class="settings__act">
+                <button class="button button--line corner" type="button" onclick={onlogs}>{help.sendLogs}</button>
+                <button
+                  class="button button--quiet corner"
+                  type="button"
+                  disabled={podRole !== null}
+                  aria-describedby={podRole !== null ? "settings-intro-why" : undefined}
+                  onclick={onintro}
+                >
+                  {help.showIntro}
+                </button>
+              </div>
+              {#if podRole !== null}
+                <p id="settings-intro-why" class="settings__notice">{words.introInPod}</p>
+              {/if}
+            </section>
+
+            <section class="settings__group" aria-labelledby="settings-about">
+              {@render heading("settings-about", words.about, "about")}
+              {#if info !== null}
+                <dl class="settings__facts">
+                  <dt>{words.version}</dt>
+                  <dd>{words.versionOf(info.version, info.debug_build)}</dd>
+                  <dt>{words.runtime}</dt>
+                  <dd>{info.webview ?? words.runtimeUnknown}</dd>
+                  <dt>{words.protocol}</dt>
+                  <dd>{words.protocolOf(info.protocol, info.protocol_minor)}</dd>
+                  <dt>{words.license}</dt>
+                  <dd>{words.licenseOf}</dd>
+                </dl>
+              {:else if infoNotice !== null}
+                <p class="settings__notice" role="status">{infoNotice}</p>
+              {/if}
+              {#if info === null}
+                <dl class="settings__facts">
+                  <dt>{words.license}</dt>
+                  <dd>{words.licenseOf}</dd>
+                </dl>
+              {/if}
+              <button class="button button--line corner" type="button" onclick={(event) => void showLicenses(event.currentTarget)}>
+                {words.showLicenses}
+              </button>
+              {#if licenseNotice !== null}
+                <p class="settings__notice" role="status">{licenseNotice}</p>
+              {/if}
+              <p class="settings__copyright">{brand.copyright}</p>
+            </section>
       {/if}
-      {#if accountNotice !== null}
-        <p class="settings__notice" role="status">{accountNotice}</p>
-      {:else if signIns?.some((account) => !account.available)}
-        <p class="settings__notice">
-          {words.noSignInWhy(
-            signIns
-              .filter((account) => !account.available)
-              .map((account) => playerWords.names[account.player])
-              .join(" and "),
-          )}
-        </p>
-      {/if}
-    </section>
     {/if}
-
-    <section class="settings__group" aria-labelledby="settings-matches">
-      {@render heading("settings-matches", words.matches, "matches")}
-      <p class="settings__line">{words.matchesLine}</p>
-      <div class="settings__act">
-        <button
-          class="button button--line corner"
-          type="button"
-          disabled={clearing}
-          onclick={() => void clear()}
-        >
-          {words.clearMatches}
-        </button>
-        {#if cleared !== null}
-          <p class="settings__notice" role="status">{cleared}</p>
-        {/if}
-      </div>
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-friends">
-      {@render heading("settings-friends", friendWords.title, "friends")}
-      <p class="settings__line">{friendWords.settingsLine}</p>
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={friendsNow?.on ?? false}
-          disabled={friendsNow === null || friendsBusy}
-          onchange={(event) => {
-            const box = event.currentTarget;
-            void switchFriends({ on: box.checked }).then(() => settle(box, friendsNow?.on));
-          }}
-        />
-        <span class="choice__name">{friendWords.turnOn}</span>
-      </label>
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={friendsNow?.show_online ?? false}
-          disabled={friendsNow === null || !friendsNow.on || friendsBusy}
-          onchange={(event) => {
-            const box = event.currentTarget;
-            void switchFriends({ showOnline: box.checked }).then(() => settle(box, friendsNow?.show_online));
-          }}
-        />
-        <span class="choice__name">{friendWords.showOnline}</span>
-      </label>
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={friendsNow?.list_pod ?? false}
-          disabled={friendsNow === null || !friendsNow.on || friendsBusy}
-          onchange={(event) => {
-            const box = event.currentTarget;
-            void switchFriends({ listPod: box.checked }).then(() => settle(box, friendsNow?.list_pod));
-          }}
-        />
-        <span class="choice__name">{friendWords.listPod}</span>
-      </label>
-      <p class="settings__notice">{friendWords.listPodLine}</p>
-      {#if friendsNow?.id != null}
-        <div class="settings__act">
-          <button
-            class="button button--line corner"
-            type="button"
-            disabled={friendsBusy}
-            onclick={() => (forgetAsked = true)}
-          >
-            {friendWords.forget}
-          </button>
-        </div>
-      {/if}
-      {#if friendsNotice !== null}
-        <p class="settings__notice" role="status">{friendsNotice}</p>
-      {/if}
-      {#if forgetAsked}
-        <Question
-          title={friendWords.forgetTitle}
-          line={friendWords.forgetLine}
-          confirm={friendWords.forgetYes}
-          cancel={friendWords.forgetNo}
-          onconfirm={() => void forgetFriends()}
-          oncancel={() => (forgetAsked = false)}
-        />
-      {/if}
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-privacy">      {@render heading("settings-privacy", help.privacyTitle, "privacy")}
-      <div class="settings__act">
-        <button class="button button--line corner" type="button" onclick={() => (legal = "privacy")}>
-          {help.privacyPolicy}
-        </button>
-        <button class="button button--line corner" type="button" onclick={() => (legal = "terms")}>
-          {help.terms}
-        </button>
-      </div>
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={usage?.enabled ?? false}
-          disabled={usage === null}
-          onchange={(event) => {
-            const box = event.currentTarget;
-            void switchUsage(box.checked).then(() => settle(box, usage?.enabled));
-          }}
-        />
-        <span class="choice__name">{help.usage}</span>
-      </label>
-      {#if usageError !== null}
-        <!-- A save that failed says so: the box alone going back would look like a dead control. -->
-        <p class="settings__notice" role="status">{usageError}</p>
-      {/if}
-      <p class="settings__notice">{help.usageLine}</p>
-      {#if usage !== null}
-        <details class="settings__details">
-          <summary>{help.usageSeeWhat}</summary>
-          {#if !usage.enabled}
-            <p class="settings__notice">{help.usageOff}</p>
-          {:else if usage.preview.pods.length === 0 && usage.preview.searches === 0 && usage.preview.links_pasted === 0 && usage.preview.compact_player === 0 && usage.preview.crashes === 0}
-            <p class="settings__notice">{help.usageNothing}</p>
-          {:else}
-            <pre class="settings__licenses">{JSON.stringify(usage.preview, null, 2)}</pre>
-          {/if}
-        </details>
-      {/if}
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-help">
-      {@render heading("settings-help", help.helpTitle, "help")}
-      <p class="settings__line">
-        {help.supportLine}
-        <span class="settings__address" bind:this={address}>{SUPPORT_EMAIL}</span>
-      </p>
-      <div class="settings__act">
-        <button class="button button--line corner" type="button" onclick={() => void copyEmail()}>
-          {help.copyEmail}
-        </button>
-        {#if copied !== "idle"}
-          <p class="settings__notice" role="status">
-            {copied === "copied" ? help.emailCopied : help.emailNotCopied}
-          </p>
-        {/if}
-      </div>
-      <p class="settings__line">{help.sendLogsLine}</p>
-      <div class="settings__act">
-        <button class="button button--line corner" type="button" onclick={onlogs}>{help.sendLogs}</button>
-        <button class="button button--quiet corner" type="button" onclick={onintro}>{help.showIntro}</button>
-      </div>
-    </section>
-
-    <section class="settings__group" aria-labelledby="settings-about">      {@render heading("settings-about", words.about, "about")}
-      {#if info !== null}
-        <dl class="settings__facts">
-          <dt>{words.version}</dt>
-          <dd>{words.versionOf(info.version, info.debug_build)}</dd>
-          <dt>{words.runtime}</dt>
-          <dd>{info.webview ?? words.runtimeUnknown}</dd>
-          <dt>{words.protocol}</dt>
-          <dd>{words.protocolOf(info.protocol, info.protocol_minor)}</dd>
-        </dl>
-      {:else if infoNotice !== null}
-        <p class="settings__notice" role="status">{infoNotice}</p>
-      {/if}
-      {#if update.step === "found" || update.step === "installing"}
-        <p class="settings__notice" role="status">{words.updateFound(update.version)}</p>
-        <button
-          class="button button--line corner"
-          type="button"
-          disabled={update.step === "installing" || !update.installable}
-          onclick={() =>
-            update.step === "found" && void installUpdate(update.version, update.installable)}
-        >
-          {update.step === "installing"
-            ? words.installingUpdate(update.version)
-            : words.installUpdate(update.version)}
-        </button>
-        {#if update.step === "installing"}
-          <div class="settings__progress">
-            <progress
-              class="settings__bar"
-              aria-label={words.updateProgress}
-              max="100"
-              value={progress?.step === "downloading" ? percent : progress === null ? 0 : 100}
-            ></progress>
-            <p class="settings__notice" role="status">
-              {words.updateStep[progress?.step ?? "downloading"]}
-              {#if progress !== null && progress.step === "downloading"}
-                {percent === null ? "" : `${percent}% `}{words.updateBytes(progress.received, progress.total)}
-              {/if}
-            </p>
-          </div>
-        {/if}
-        <p class="settings__notice">
-          {update.step === "found" && !update.installable
-            ? words.updateNotInDebug
-            : words.installUpdateLine}
-        </p>
-      {:else}
-        <button
-          class="button button--line corner"
-          type="button"
-          disabled={update.step === "checking"}
-          onclick={() => void checkUpdates()}
-        >
-          {update.step === "checking" ? words.checkingUpdates : words.checkUpdates}
-        </button>
-        {#if update.step === "newest"}
-          <p class="settings__notice" role="status">{words.upToDate}</p>
-        {/if}
-      {/if}
-      {#if endPodFor !== null}
-          <Question
-            title={words.updateEndsPodTitle}
-            line={podRole === "guest" ? words.updateLeavesPod : words.updateEndsPod}
-            confirm={podRole === "guest" ? words.updateLeavesPodYes : words.updateEndsPodYes}
-            cancel={words.updateEndsPodNo}
-            onconfirm={() => {
-              const wanted = endPodFor;
-              endPodFor = null;
-              if (wanted !== null) void installUpdate(wanted.version, wanted.installable, true);
-            }}
-            oncancel={() => (endPodFor = null)}
-          />
-        {/if}
-        {#if updateNotice !== null}
-        <p class="settings__notice" role="status">{updateNotice}</p>
-      {/if}
-      <label class="settings__switch">
-        <input
-          type="checkbox"
-          checked={autoChecks}
-          onchange={(event) => {
-            autoChecks = event.currentTarget.checked;
-            storeUpdateChecks(autoChecks);
-            feel("about", felt.saved);
-          }}
-        />
-        <span class="choice__name">{words.autoChecks}</span>
-      </label>
-      <p class="settings__notice">{words.autoChecksLine}</p>
-      <dl class="settings__facts">
-        <dt>{words.license}</dt>
-        <dd>{words.licenseOf}</dd>
-      </dl>
-      <button class="button button--line corner" type="button" onclick={() => void showLicenses()}>
-        {words.showLicenses}
-      </button>
-      {#if licenseNotice !== null}
-        <p class="settings__notice" role="status">{licenseNotice}</p>
-      {/if}
-      <p class="settings__copyright">{brand.copyright}</p>
-    </section>
+    </div>
   </div>
-  {/if}
 </div>
 
 <style>
-  /* The whole width scrolls, so the back control can hang in the margin beside the column
-     without being cut off. */
+  /* A fixed list on the left and one pane beside it. Only the pane scrolls, so Back and every
+     category stay in view however long a category is. */
   .settings {
     height: 100%;
-    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
   }
 
-  .settings__column {
-    width: min(560px, 100% - 2 * var(--s12));
-    margin: 0 auto;
-    padding: var(--s6) 0 var(--s8);
+  .settings__side {
     display: grid;
     align-content: start;
-    gap: var(--s8);
+    gap: var(--s4);
+    padding: var(--s6) var(--s3) var(--s4) var(--s6);
+    border-right: 1px solid var(--rule-soft);
+    overflow: hidden;
   }
 
-  .settings__head {
+  .settings__top {
     display: flex;
     align-items: center;
     gap: var(--s2);
-    margin-left: calc(-1 * (32px + var(--s2)));
+    margin-left: calc(-1 * var(--s2));
   }
 
   .settings__back {
@@ -956,9 +1192,107 @@
     font: var(--text-heading);
   }
 
+  .settings__list {
+    display: grid;
+    gap: 2px;
+  }
+
+  /* A category: one row of plain words. The chosen one lies in a ground of its own. */
+  .settings__tab {
+    --r: var(--r-row);
+    height: 36px;
+    padding: 0 var(--s3);
+    border: 0;
+    background: none;
+    color: var(--fg-soft);
+    font: var(--text-body);
+    text-align: left;
+    white-space: nowrap;
+    transition: background-color var(--t-press) var(--ease);
+  }
+
+  .settings__tab:hover {
+    background: var(--wash);
+    color: var(--fg);
+  }
+
+  .settings__tab[aria-selected="true"] {
+    background: var(--wash-strong);
+    color: var(--fg);
+    font: var(--text-strong);
+  }
+
+  .settings__tab:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .settings__pane {
+    height: 100%;
+    overflow-y: auto;
+    min-width: 0;
+  }
+
+  .settings__column {
+    width: min(560px, 100% - 2 * var(--s8));
+    margin-left: var(--s8);
+    padding: var(--s6) 0 var(--s8);
+    display: grid;
+    align-content: start;
+    gap: var(--s6);
+  }
+
+  /* The category's name, in the place the old page's title had. */
+  .settings__heading {
+    font: var(--text-heading);
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+  }
+
+  /* A long text in the pane: Back to the category, then its name. */
+  .settings__inner {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-left: calc(-1 * var(--s2));
+  }
+
+  .settings__problem {
+    color: var(--fg);
+  }
+
+  .settings__switch.settings__gone {
+    display: none;
+  }
+
+  /* A group named only for a screen reader takes no room until it has a change to confirm. */
+  .settings__head.settings__head--quiet {
+    min-height: 0;
+    height: 0;
+    overflow: visible;
+  }
+
+  .settings__group:has(> .settings__head--quiet) {
+    margin-top: calc(-1 * var(--s2));
+  }
+
   .settings__group {
     display: grid;
     gap: var(--s2);
+  }
+
+  /* A button is as wide as its words, wherever it stands. */
+  .settings__group > :global(.button) {
+    justify-self: start;
+  }
+
+  .settings__unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* A section's name, and beside it the moment its last change was felt. */
@@ -975,8 +1309,20 @@
     color: var(--fg-soft);
   }
 
+  .settings__namerow {
+    display: flex;
+    gap: var(--s2);
+    align-items: center;
+  }
+
   .settings__name {
-    max-width: 320px;
+    flex: 0 1 320px;
+    min-width: 0;
+  }
+
+  /* Empty until a save has something to say, without moving what is below. */
+  #settings-name-said:empty {
+    display: none;
   }
 
   .settings__rows {
@@ -1145,10 +1491,6 @@
     color: var(--fg-soft);
   }
 
-  .settings__column--wide {
-    width: min(760px, 100% - 2 * var(--s12));
-  }
-
   /* The license file is plain text set for 80 columns. */
   .settings__licenses {
     font: var(--text-meta);
@@ -1161,6 +1503,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .settings__tab,
     .settings__bar::-webkit-progress-value {
       transition: none;
     }

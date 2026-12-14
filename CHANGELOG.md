@@ -10,6 +10,14 @@ For 2.0.
 
 ### Added
 
+- Orca in your Discord status, off until you turn it on in Settings (Privacy) or in the intro:
+  Orca with its icon, and "In a Pod" with the head count as "3 of 8" while you are in one. Only
+  counts, never a track or a name. It goes to the Discord app on your computer, and Orca carries
+  on unchanged when Discord is not running (docs/design/discord-presence.md).
+- The intro asks whether to use friends, with the same consent line as Settings, and keeps a
+  choice made in 1.9.
+- A name changed in Settings shows at once in the Pod you are in, as host or guest, through the
+  profile message every version of the protocol has. Saving takes one press of Save or Enter.
 - Mute, by the volume in a Pod: silences your own player on this computer only, in the Windows
   mixer. The player goes on playing on the Pod's timeline and nothing is sent to the others, so
   the music comes back in time when you unmute. Your volume is kept, a new track stays muted,
@@ -17,6 +25,14 @@ For 2.0.
 
 ### Changed
 
+- Settings is a list of seven categories (Profile, Music player, Sky, Friends, Privacy, Updates,
+  Help & about) beside one pane. Every category shows at 880 by 600 and its controls need no
+  scrolling; long texts scroll inside the pane. Friends opens its own category, the update
+  button opens Updates, and Back returns to the screen, place and control you came from. A typed
+  place for the sky must be two numbers in range or both empty, and a refused one is said beside
+  the fields with the last good place kept. A setting that could not be read says so with Retry.
+  Clear matches is disabled during a Pod, with the reason under it
+  (docs/design/settings-2.0.md).
 - Everyone sees the whole intro once on the first start of 2.0, people updating from 1.x
   too, and never again unless they reset Orca. Checked in the test machine on a new profile and
   on a profile that 1.9.0 had finished its intro on.

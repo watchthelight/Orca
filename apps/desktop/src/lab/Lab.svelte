@@ -143,7 +143,7 @@
   let removed = $state(0);
   (window as unknown as { __friends?: () => number }).__friends = () => removed;
   const friendsDesk: FriendsDesk = {
-    state: () => Promise.resolve({ on: true, show_online: true, list_pod: false, id: "lab" }),
+    state: () => Promise.resolve({ on: true, show_online: true, list_pod: false, id: "lab", chosen: true }),
     list: () =>
       asked && wishes.get("stale") !== null
         ? Promise.reject(new Error("network"))
@@ -392,7 +392,7 @@
       {statuses}
       {selected}
       notice={null}
-      onname={nothing}
+      onname={async () => null}
       onselect={(player) => (selected = player)}
       onopen={nothing}
       desk={{

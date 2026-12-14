@@ -4,6 +4,42 @@
 export const settings = {
   title: "Settings",
   back: "Back",
+  /** The categories in the sidebar, in their order. */
+  panes: {
+    profile: "Profile",
+    player: "Music player",
+    sky: "Sky",
+    friends: "Friends",
+    privacy: "Privacy",
+    updates: "Updates",
+    help: "Help & about",
+  },
+  /** When a change of name or picture is seen, said while it matters. */
+  /** Under the name field: when a saved name is seen. */
+  nameWhen: "Saved names show in your next Pod.",
+  nameWhenInPod: "A saved name shows in this Pod at once.",
+  saveName: "Save",
+  nameSaved: "Saved.",
+  nameSavedInPod: "Saved. The people in your Pod see it now.",
+  nameNotInPod: (reason: string): string =>
+    `Saved on this computer, but this Pod didn't take it (${reason}). It shows in your next Pod.`,
+  pictureNow: "A new picture shows in this Pod at once.",
+  signInTitle: "Sign-in",
+  skyBoth: "Enter both latitude and longitude, or clear both.",
+  skyRange: "Latitude is -90 to 90 and longitude -180 to 180, in degrees, like 40.7 and -74.",
+  skyKept: (lat: string, lon: string): string => `Saved: ${lat}, ${lon}.`,
+  skyCleared: "Place cleared. The sky shows Sunrise until a place is set.",
+  notSaved: (reason: string): string => `Not saved (${reason}). Try again.`,
+  readFailed: "Couldn't read this setting.",
+  retry: "Retry",
+  // Discord. The line says all that Discord is given, so the yes is made knowing it.
+  discordName: "Show Orca in my Discord status",
+  discordLine:
+    "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
+  discordUnavailable: "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.",
+  discordShown: "Discord shows Orca now.",
+  discordWaiting: "Discord isn't running, or hasn't answered yet. Orca shows there once Discord starts.",
+  introInPod: "The intro opens on the start screen. Leave the Pod to see it.",
   about: "About",
   version: "Version",
   versionOf: (version: string, debug: boolean): string =>

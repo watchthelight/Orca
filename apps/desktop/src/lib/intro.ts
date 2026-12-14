@@ -6,7 +6,7 @@
 // an older one (`WHOLE_AGAIN`): 2.0 does, on the owner's word of 2026-12-14, so that people
 // updating from 1.x are walked through all of it once, as somebody new is.
 
-export type IntroStep = "welcome" | "about" | "picture" | "sky" | "privacy";
+export type IntroStep = "welcome" | "about" | "picture" | "sky" | "friends" | "privacy";
 
 /** What is owed: the whole intro, only its new pages, or nothing. */
 export type IntroOwed = "all" | "new" | "none";
@@ -47,5 +47,8 @@ export function older(one: string, other: string): boolean {
 /** The pages to show, in order. `picture` is whether this build can offer the picture page. */
 export function introSteps(owed: "all" | "new", picture: boolean): IntroStep[] {
   if (owed === "new") return NEW_PAGES.map((page) => page.step);
-  return picture ? ["welcome", "about", "picture", "sky", "privacy"] : ["welcome", "about", "sky", "privacy"];
+  // Friends is asked in the whole intro only, which everyone before 2.0 sees once (WHOLE_AGAIN).
+  return picture
+    ? ["welcome", "about", "picture", "sky", "friends", "privacy"]
+    : ["welcome", "about", "sky", "friends", "privacy"];
 }

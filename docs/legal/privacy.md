@@ -18,6 +18,7 @@ orca@watchthelight.org.
 - Usage counts are off unless you switch them on.
 - Friends, showing friends when you are online, and listing your Pod under Join a Pod are off
   unless you turn them on.
+- Showing Orca in your Discord status is off unless you turn it on.
 
 ## What stays on your computer
 
@@ -91,6 +92,13 @@ Windows build number. A report carries no name, no account and no id, so two rep
 connected to each other or to you. We keep these numbers for about 13 months. Switching the
 counts off deletes any that were not sent yet.
 
+**Your Discord status**, only if you turn on "Show Orca in my Discord status" in Settings or in
+the intro. Orca tells the Discord app on your computer, through its local connection, that Orca
+is running and since when, and while you are in a Pod, that you are in one and how many people
+it has out of how many seats. Orca sends no track, no name and nothing else, and nothing of this
+goes to us. The Discord app then shows it in your status to the people Discord shows your
+status to, under Discord's own privacy policy.
+
 **Friends, online status and listed Pods**, only if you turn friends on in Settings. They use
 Orca's report service, `api.orca.watchthelight.org`, run for us by Cloudflare. Each request is
 signed with your Orca id, and the service keeps:
@@ -155,6 +163,7 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Turn Web Control off in a Pod, or leave it off; it is off until you turn it on.
 - Turn the live sky off in Settings, or leave it off; it is off until you turn it on. Clearing the
   place stops it using one.
+- Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.

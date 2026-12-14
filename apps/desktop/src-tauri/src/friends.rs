@@ -45,6 +45,9 @@ pub struct FriendsState {
     pub list_pod: bool,
     /// The Orca id, once one was made.
     pub id: Option<String>,
+    /// Whether the person ever made the choice, on or off: the choice is kept in a file of its
+    /// own from the first time. The intro shows a choice as made only when it was made.
+    pub chosen: bool,
 }
 
 /// One friend and the time spent together, as this computer counted it.
@@ -261,6 +264,8 @@ impl Friends {
             show_online: settings.show_online,
             list_pod: settings.list_pod,
             id: if settings.on { self.kept_id().map(|id| id.hex()) } else { None },
+            chosen: settings.on
+                || self.folder().is_some_and(|folder| folder.join("friends.json").is_file()),
         }
     }
 

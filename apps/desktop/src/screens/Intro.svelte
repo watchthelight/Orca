@@ -12,12 +12,18 @@
   import { introSteps } from "../lib/intro";
   import { refreshLiveSky } from "../lib/livesky";
   import { skyLive, skyPlace, storeSkyLive, storeSkyPlace } from "../lib/profile";
-  import { openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
+  import { discordState, friendsSet, friendsState, openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
+  import { storedHue, storedName } from "../lib/profile";
+  import type { FriendsState } from "../lib/friends";
+  import { friends as friendWords } from "../strings/friends";
   import { settings as settingsWords } from "../strings/settings";
   import { intro as words } from "../strings/intro";
   import { arrive, pageOut } from "../lib/pages";
   import Doc from "../ui/Doc.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Confirm from "../ui/Confirm.svelte";
+  import { confirm as felt } from "../strings/confirm";
+  import { discordPresence } from "../lib/discord.svelte";
 
   let {
     pages = "all",
@@ -72,6 +78,7 @@
     usageError = null;
     try {
       await usageSet(on);
+      feel("usage");
     } catch (error) {
       usage = before;
       usageError = words.usageNotSaved(reason(error));
@@ -108,6 +115,66 @@
     skyOn = false;
     skyNotice = null;
     refreshLiveSky();
+  }
+
+  /** The friends choice as kept; null until read. A choice made before (in 1.9, or in Settings)
+   * shows as made, and Skip keeps it. */
+  let friendsNow = $state<FriendsState | null>(null);
+  let friendsBusy = $state(false);
+  let friendsNotice = $state<string | null>(null);
+
+  onMount(() => {
+    friendsState().then(
+      (found) => (friendsNow = found),
+      () => (friendsNotice = words.friendsUnread),
+    );
+  });
+
+  /** The same saved value as the "Use friends" switch in Settings, set the same way. */
+  async function chooseFriends(on: boolean): Promise<void> {
+    friendsBusy = true;
+    friendsNotice = null;
+    try {
+      friendsNow = await friendsSet({
+        on,
+        showOnline: friendsNow?.show_online ?? false,
+        listPod: friendsNow?.list_pod ?? false,
+        name: storedName(),
+        hue: storedHue(),
+      });
+      feel("friends");
+    } catch (error) {
+      friendsNotice = friendWords.failed(reason(error));
+      friendsNow = await friendsState().catch(() => friendsNow);
+    }
+    friendsBusy = false;
+  }
+
+  /** The last choice saved on this page, felt beside it as in Settings (ui/Confirm.svelte). */
+  let success = $state<{ at: string; stamp: number }>({ at: "", stamp: 0 });
+  function feel(at: string): void {
+    success = { at, stamp: success.stamp + 1 };
+  }
+
+  let discordNotice = $state<string | null>(null);
+  /** Whether this copy can show itself in Discord at all; null until known. */
+  let discordAvailable = $state<boolean | null>(null);
+  onMount(() => {
+    discordState().then(
+      (found) => (discordAvailable = found.available),
+      () => (discordAvailable = null),
+    );
+  });
+  /** The same saved value as the Discord switch in Settings. */
+  function chooseDiscord(box: HTMLInputElement): void {
+    discordNotice = null;
+    try {
+      discordPresence.set(box.checked);
+      feel("discord");
+    } catch (error) {
+      box.checked = discordPresence.on;
+      discordNotice = settingsWords.notSaved(reason(error));
+    }
   }
 
   function finish(): void {
@@ -162,6 +229,30 @@
             </div>
             <p class="intro__small" role="status">{skyOn ? words.skyOn : (skyNotice ?? "")}</p>
             <p class="intro__small">{words.skyNote}</p>
+          {:else if step === "friends"}
+            <h1 class="intro__title">{words.friendsTitle}</h1>
+            <p class="intro__line">{friendWords.settingsLine}</p>
+            <div class="intro__choices" role="radiogroup" aria-label={words.friendsTitle}>
+              {#each [true, false] as on (on)}
+                <button
+                  class="button corner"
+                  class:button--solid={friendsNow?.chosen === true && friendsNow.on === on}
+                  class:button--line={!(friendsNow?.chosen === true && friendsNow.on === on)}
+                  type="button"
+                  role="radio"
+                  aria-checked={friendsNow?.chosen === true && friendsNow.on === on}
+                  disabled={friendsBusy}
+                  onclick={() => void chooseFriends(on)}
+                >
+                  {on ? friendWords.turnOn : words.friendsNo}
+                </button>
+              {/each}
+            </div>
+            <div class="intro__felt"><Confirm said={success.at === "friends" ? felt.saved : null} stamp={success.stamp} /></div>
+            <p class="intro__small" role="status">
+              {friendsNotice ?? (friendsNow?.chosen ? (friendsNow.on ? words.friendsOn : words.friendsOff) : "")}
+            </p>
+            <p class="intro__small">{words.friendsNote}</p>
           {:else}
             <h1 class="intro__title">{words.privacyTitle}</h1>
             {#each words.privacyLines as line, index (index)}
@@ -175,10 +266,30 @@
                 onchange={(event) => void chooseUsage(event.currentTarget.checked)}
               />
               <span>{words.usageChoice}</span>
+              <Confirm said={success.at === "usage" ? felt.saved : null} stamp={success.stamp} />
             </label>
             <p class="intro__small">{words.usageNote}</p>
             {#if usageError !== null}
               <p class="intro__small" role="alert">{usageError}</p>
+            {/if}
+            <!-- Off until chosen here or in Settings: the same value, the same words. -->
+            <label class="intro__switch">
+              <input
+                type="checkbox"
+                checked={discordPresence.on}
+                disabled={discordAvailable === false}
+                aria-describedby="intro-discord-line"
+                onchange={(event) => chooseDiscord(event.currentTarget)}
+              />
+              <span>{settingsWords.discordName}</span>
+              <Confirm said={success.at === "discord" ? felt.saved : null} stamp={success.stamp} />
+            </label>
+            <p id="intro-discord-line" class="intro__small">{settingsWords.discordLine}</p>
+            {#if discordAvailable === false}
+              <p class="intro__small">{settingsWords.discordUnavailable}</p>
+            {/if}
+            {#if discordNotice !== null}
+              <p class="intro__small" role="alert">{discordNotice}</p>
             {/if}
             <p class="intro__small">
               {words.agreeBefore}<button class="intro__link" type="button" onclick={() => read("terms")}>{words.agreeTerms}</button>{words.agreeMiddle}<button class="intro__link" type="button" onclick={() => read("privacy")}>{words.agreePrivacy}</button>{words.agreeAfter}
@@ -288,6 +399,20 @@
     text-decoration: underline;
     text-underline-offset: 2px;
     cursor: pointer;
+  }
+
+  /* Room for the "Saved" moment under the friends choice, kept so nothing moves when it comes. */
+  .intro__felt {
+    display: flex;
+    justify-content: center;
+    min-height: 24px;
+  }
+
+  .intro__choices {
+    display: flex;
+    justify-content: center;
+    gap: var(--s3);
+    margin-top: var(--s3);
   }
 
   .intro__switch {

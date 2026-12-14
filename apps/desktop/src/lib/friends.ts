@@ -8,6 +8,8 @@ export interface FriendsState {
   show_online: boolean;
   list_pod: boolean;
   id: string | null;
+  /** Whether the person ever chose, on or off (src-tauri/src/friends.rs). */
+  chosen: boolean;
 }
 
 /** Someone as the report service names them. */

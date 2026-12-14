@@ -26,9 +26,9 @@ describe("what of the intro a listener still has to see", () => {
 });
 
 describe("the pages", () => {
-  it("are the whole intro for somebody new, with the sky before privacy", () => {
-    expect(introSteps("all", true)).toEqual(["welcome", "about", "picture", "sky", "privacy"]);
-    expect(introSteps("all", false)).toEqual(["welcome", "about", "sky", "privacy"]);
+  it("are the whole intro for somebody new, with the sky and friends before privacy", () => {
+    expect(introSteps("all", true)).toEqual(["welcome", "about", "picture", "sky", "friends", "privacy"]);
+    expect(introSteps("all", false)).toEqual(["welcome", "about", "sky", "friends", "privacy"]);
   });
 
   it("are only the sky for somebody who has seen the rest", () => {

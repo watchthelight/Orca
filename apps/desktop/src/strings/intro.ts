@@ -38,6 +38,14 @@ export const intro = {
       : "Couldn't read your location. You can enter a place in Settings.",
   skyNote:
     "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.",
+  // Friends. The consent is the line Settings shows, whole (strings/friends.ts, settingsLine),
+  // so it is read before the yes. Nothing is sent until the yes.
+  friendsTitle: "Friends",
+  friendsNo: "Not now",
+  friendsOn: "Friends are on.",
+  friendsOff: "Friends are off.",
+  friendsNote: "You can change this in Settings, under Friends.",
+  friendsUnread: "Couldn't read your friends choice. Choose again, or later in Settings.",
   privacyTitle: "Your privacy",
   // The same three things as the short version of the privacy policy, in its order.
   privacyLines: [

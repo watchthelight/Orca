@@ -10,11 +10,12 @@
   import { CompactPlayer } from "./lib/compact.svelte";
   import Surface from "./ui/Surface.svelte";
   import { screen as screenMoves } from "./lib/enter";
-  import { overReason } from "./lib/standing";
+  import { overReason, refusalWords } from "./lib/standing";
   import { onInvitationOpened, onLeaveAsked } from "./lib/events";
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
-  import { friend, others, type PodView } from "./lib/pod";
+  import { friend, others, people, SEATS, type PodView } from "./lib/pod";
+  import { discordPresence } from "./lib/discord.svelte";
   import {
     nameFits,
     storedHue,
@@ -42,6 +43,8 @@
   import Name from "./screens/Name.svelte";
   import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
+  import { paneFor, type Entry, type Pane } from "./lib/settings";
+  import { reducedMotion } from "./lib/motion";
   import { players as playerWords } from "./strings/players";
   import { pod as podWords } from "./strings/pod";
   import { settings as settingsWords } from "./strings/settings";
@@ -89,6 +92,50 @@
   const showIntro = $derived(introOwes !== "none");
   /** Settings opened from inside a Pod, over the Pod screen. */
   let podSettings = $state(false);
+  /** The category Settings opens at, and the screen Back returns to (lib/settings.ts). */
+  let settingsPane = $state<Pane>("profile");
+  let settingsFrom = $state<"home" | "friends">("home");
+  /** Puts focus and scroll back where they were when Settings was opened. */
+  let settingsReturn: (() => void) | null = null;
+
+  /** What had focus and what was scrolled on the screen being left, to give back on return. */
+  function remember(): () => void {
+    const had = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const label = had?.getAttribute("aria-label") ?? null;
+    const text = had?.textContent?.trim() ?? "";
+    const tag = had?.tagName ?? "BUTTON";
+    const scrolls = Array.from(document.querySelectorAll<HTMLElement>(".screens *"))
+      .filter((element) => element.scrollTop > 0 && element.classList.length > 0)
+      .map((element) => ({ name: element.classList[0]!, top: element.scrollTop }));
+    return () => {
+      // The screen comes back with its own transition: wait for it to stand alone first.
+      setTimeout(() => {
+        for (const { name, top } of scrolls) document.querySelector<HTMLElement>(`.${name}`)?.scrollTo(0, top);
+        const again = Array.from(document.querySelectorAll<HTMLElement>(tag)).find((element) =>
+          label !== null ? element.getAttribute("aria-label") === label : element.textContent?.trim() === text,
+        );
+        (again ?? document.querySelector<HTMLElement>(".screens button"))?.focus({ preventScroll: true });
+      }, reducedMotion() ? 0 : 320);
+    };
+  }
+
+  function openSettings(entry: Entry): void {
+    settingsPane = paneFor(entry);
+    settingsReturn = remember();
+    if (entry === "pod" || (entry === "update" && view !== null)) {
+      podSettings = true;
+    } else {
+      settingsFrom = entry === "friends" ? "friends" : "home";
+      screen = "settings";
+    }
+  }
+
+  function closeSettings(): void {
+    if (podSettings) podSettings = false;
+    else screen = settingsFrom;
+    settingsReturn?.();
+    settingsReturn = null;
+  }
   let sendingLogs = $state(false);
   /** A note about an earlier run that ended badly, asked about once. */
   let crash = $state<shell.CrashNote | null>(null);
@@ -356,6 +403,20 @@
     }
   }
 
+  /** A name saved in Settings: kept on this computer and, in a Pod, shown there at once through
+   * the engine's rename. Resolves with null, or with why not, in words. */
+  async function renamed(value: string): Promise<string | null> {
+    try {
+      storeName(value);
+    } catch (error) {
+      return settingsWords.notSaved(shell.reason(error));
+    }
+    name = value;
+    if (view === null || view.stage === "over") return null;
+    const refusal = await session.send({ do: "rename", name: value });
+    return refusal === null ? null : settingsWords.nameNotInPod(refusalWords(view, refusal));
+  }
+
   /** Creates a Pod, or joins the one `invitation` names. */
   async function start(invitation: string | null): Promise<void> {
     if (starting !== null || closing) return;
@@ -434,9 +495,18 @@
   });
 
   function openUpdate(): void {
-    if (view !== null) podSettings = true;
-    else screen = "settings";
+    openSettings("update");
   }
+
+  // Orca in Discord's activity status, when the listener turned it on (src-tauri/src/discord.rs):
+  // plain Orca, or "In a Pod" with the head count while a Pod is open. Counts only, no names.
+  const headCount = $derived(
+    view === null || (view.stage !== "open" && view.stage !== "away") ? null : people(view).length,
+  );
+  $effect(() => {
+    const count = headCount;
+    void shell.discordSet(discordPresence.on, count === null ? null : [count, SEATS]).catch(() => {});
+  });
 
   // The live sky follows the sun while the app runs (lib/livesky.ts).
   onMount(() => {
@@ -532,7 +602,7 @@
         type="button"
         aria-label={settingsWords.title}
         aria-pressed={podSettings}
-        onclick={() => (podSettings = !podSettings)}
+        onclick={() => (podSettings ? closeSettings() : openSettings("pod"))}
       >
         <Icon name="settings" />
       </button>
@@ -542,13 +612,14 @@
 
 {#snippet settings(back: () => void)}
   <Settings
+    pane={settingsPane}
     {info}
     {infoNotice}
     {name}
     {statuses}
     {selected}
     {notice}
-    onname={named}
+    onname={renamed}
     onselect={select}
     onopen={open}
     {desk}
@@ -581,7 +652,7 @@
 >
   <Surface key={screenKey}>
   {#if view !== null && inPodScreen && podSettings}
-    {@render settings(() => (podSettings = false))}
+    {@render settings(closeSettings)}
   {:else if view !== null && inPodScreen}
     <Pod
       {view}
@@ -600,7 +671,7 @@
   {:else if showIntro && !connecting}
     <Intro pages={introOwes === "new" ? "new" : "all"} picture={introPicture} ondone={introDone} />
   {:else if screen === "settings" && !connecting}
-    {@render settings(() => (screen = "home"))}
+    {@render settings(closeSettings)}
   {:else if screen === "name" && !connecting}
     <Name {name} ondone={named} onback={() => (screen = "home")} />
   {:else if screen === "join" || connecting}
@@ -617,7 +688,7 @@
   {:else if screen === "friends"}
     <Friends
       onback={() => (screen = "home")}
-      onsettings={() => (screen = "settings")}
+      onsettings={() => openSettings("friends")}
       onjoinhost={(host) => void askHost(host)}
     />
   {:else}
@@ -633,7 +704,7 @@
       onselect={select}
       onopen={open}
       onrestart={restart}
-      onsettings={() => (screen = "settings")}
+      onsettings={() => openSettings("home")}
       onfriends={() => (screen = "friends")}
       oncreate={wantCreate}
       onjoin={wantJoin}
