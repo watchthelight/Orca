@@ -1346,4 +1346,6 @@ Two faults found and fixed. Add all added only the 20 tracks on show: TIDAL send
 a time, and Add all now reads the list to its end first (24 added, the lab queue went from 5 to
 29). Albums and artists in TIDAL search had no pictures: the search now includes
 `albums.coverArt` and `artists.profileArt` (10 of 10 albums and 10 of 10 artists with a picture).
-Opening a TIDAL playlist is Not tested: the account has none.
+Opening a TIDAL playlist, Passed live later the same day, after the owner made one ("test", 5
+tracks): Your library listed it with its cover and count, it opened with its 5 tracks in order,
+and Add all added the 5 (the lab queue went from 5 to 10, the new ones last).
