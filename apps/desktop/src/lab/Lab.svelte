@@ -41,6 +41,7 @@
   import { build, connected } from "./fixtures";
   import { isPodState, LabPod } from "./pod.svelte";
   import Support from "./Support.svelte";
+  import Type from "./Type.svelte";
 
   let { state: name }: { state: string } = $props();
 
@@ -353,6 +354,8 @@
     />
   {:else if screen === "support"}
     <Support />
+  {:else if screen === "type"}
+    <Type />
   {:else if screen === "intro"}
     <Intro ondone={nothing} />
   {:else if screen === "settings"}

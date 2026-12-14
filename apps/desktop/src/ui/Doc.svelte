@@ -44,8 +44,6 @@
 
   .doc__title {
     font: var(--text-heading);
-    font-size: 20px;
-    line-height: 28px;
   }
 
   .doc__heading {

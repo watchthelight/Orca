@@ -248,7 +248,7 @@
   }
 
   .compact__title {
-    font: 500 16px/20px var(--font-display);
+    font: var(--text-label);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -386,7 +386,7 @@
   }
 
   .compact__digits {
-    font: 300 24px/28px var(--font-display);
+    font: var(--text-code-small);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.24em;
   }

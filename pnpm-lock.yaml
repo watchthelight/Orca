@@ -10,6 +10,15 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@fontsource-variable/cormorant-garamond':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/dm-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/dm-mono':
+        specifier: 5.3.1
+        version: 5.3.1
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
@@ -58,6 +67,15 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource-variable/cormorant-garamond@5.3.1':
+    resolution: {integrity: sha512-mcwrbdrss8zp9pRnunmOWJfzKG5ePN2HCkpe+TWYXT5vGx036wfUskaZn/DNQbqzU/9JLWC2J/3xNSsZNGUFeQ==}
+
+  '@fontsource-variable/dm-sans@5.3.1':
+    resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
+
+  '@fontsource/dm-mono@5.3.1':
+    resolution: {integrity: sha512-yoXra+9ITIeHYnFfAxL99LyS3kbDsELwTDeO4V4S9NejRdZotGggEz40tr/a6zg0CO/pvLqw1FoySRgicng6Wg==}
 
   '@inversifyjs/common@1.3.3':
     resolution: {integrity: sha512-ZH0wrgaJwIo3s9gMCDM2wZoxqrJ6gB97jWXncROfYdqZJv8f3EkqT57faZqN5OTeHWgtziQ6F6g3L8rCvGceCw==}
@@ -1175,6 +1193,12 @@ packages:
 snapshots:
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource-variable/cormorant-garamond@5.3.1': {}
+
+  '@fontsource-variable/dm-sans@5.3.1': {}
+
+  '@fontsource/dm-mono@5.3.1': {}
 
   '@inversifyjs/common@1.3.3': {}
 

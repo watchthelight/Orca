@@ -181,7 +181,7 @@
   }
 
   .player__name {
-    font: 600 15px/20px var(--font-ui);
+    font: var(--text-label);
   }
 
   .player__state {

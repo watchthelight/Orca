@@ -262,8 +262,8 @@
   }
 
   .intro__title {
-    font: 500 36px/40px var(--font-display);
-    letter-spacing: -0.01em;
+    font: var(--text-display);
+    letter-spacing: var(--track-title);
   }
 
   .intro__line {

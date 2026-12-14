@@ -29,6 +29,9 @@ body {
     --sky-backing var(--t-sky) linear;
   color: var(--fg);
   font: var(--text-body);
+  /* The mono has three weights and no bold. A heavier one that is asked for is the heaviest
+     there is, not a smeared copy of it. */
+  font-synthesis: none;
   cursor: default;
   user-select: none;
   -webkit-user-select: none;

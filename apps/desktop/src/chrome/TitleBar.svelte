@@ -83,7 +83,7 @@
   }
 
   .bar__name {
-    font: 600 15px/20px var(--font-display);
+    font: var(--text-label);
   }
 
   .bar__actions {

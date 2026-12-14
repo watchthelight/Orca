@@ -222,7 +222,7 @@
    spacing is taken back so the group stays centered. */
 .code {
   padding-left: 0.3em;
-  font: 300 36px/44px var(--font-display);
+  font: var(--text-code);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.3em;
   text-align: center;

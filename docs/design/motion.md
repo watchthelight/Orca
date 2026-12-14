@@ -11,7 +11,8 @@ animation in the interface, written for 1.3.0, and the place to look before addi
    because the track changed. If a change has no spatial meaning, it fades where it stands or
    happens at once.
 2. **Nothing waits for an animation.** Every input is taken the moment it comes. A screen that
-   is replaced goes at once; the new one fades in. Apple's guideline: "Don't make people wait for
+   is replaced starts to leave at once and the new one is already arriving over it; the new
+   one takes input from its first frame. Apple's guideline: "Don't make people wait for
    an animation to complete before they can do anything."
 3. **Interruptible and reversible.** A movement that is still running when the next change
    comes bends toward the new target from where it is drawn now; it never restarts or jumps.
@@ -20,7 +21,13 @@ animation in the interface, written for 1.3.0, and the place to look before addi
    Fluid Interfaces": start at 100 percent damping). UI chrome never wobbles.
 6. **Compositor only.** Animations change `transform` and `opacity`. Layout properties are not
    animated, so movement does not cost layout per frame (web.dev, "Stick to compositor-only
-   properties").
+   properties"). One exception, kept narrow: a blur of at most `--soft` (2 px) on a small
+   thing while it crosses another, which hides the moment two different shapes stand in one
+   place (Emil Kowalski: "a bit of `filter: blur()` to mask those imperfections"). It is
+   allowed on the column in the middle of a screen and on a control's label, never on a
+   screen, the window or anything as large, because a blur costs by the area it covers. It
+   comes only from `lib/enter.ts` (`soft`, `label`), and `src/lib/motion.test.ts` holds its
+   size.
 7. **Less motion when asked.** With Windows' Animation effects off
    (`prefers-reduced-motion: reduce`) every movement becomes an instant change; slow ambient
    crossfades become cuts too.
@@ -43,7 +50,11 @@ The values live in `apps/desktop/src/styles/tokens.css` and, for script, in
 | `--t-enter` | 220 ms | something arriving: a panel, a seat, a dialog | WinUI ControlNormal 250 and Material `short4` 200, between the two |
 | `--t-exit` | 150 ms | something leaving | about two thirds of an entrance (Material, Fluent) |
 | `--t-menu-in` / `--t-menu-out` | 167 / 83 ms | menus and popovers | WinUI ControlFast / ControlFaster |
-| `--t-screen` | 200 ms | a screen taking the place of another | Fluent: top-level navigation is a quick fade |
+| `--t-screen` | 200 ms | a screen arriving in the place of another | Fluent: top-level navigation is a quick fade; Material and NN/g: 200 to 300 ms for a change of screen |
+| `--t-screen-out` | 140 ms | the screen it replaces, leaving | exits shorter than entrances (principle 4) |
+| `--t-screen-lag` | 50 ms | how long the new screen holds back, so the old one thins first and the two never stand at full strength together | Material "fade through", shortened until no frame was near empty (Measurements) |
+| `--soft` | 2 px | the blur of principle 6 | Emil Kowalski, 2 px on a crossing label |
+| `WAIT_MS` | 180 ms | how long a wait may last before the interface says so | our own choice; NN/g: under about a second a looping indicator distracts, and 0.1 s is the limit of "at once" |
 | `--t-move` | 240 ms | rows making room for a dragged one | Material `short4` to `medium1` |
 | `--t-art` | 400 ms | covers crossing, on the stage and behind the window | Fluent `durationSlower` 400 |
 | `--t-hold` | 900 ms | a success standing still before it goes | the owner's word for 1.5.0: a success is felt, not only shown |
@@ -96,11 +107,35 @@ spring into a CSS `linear()` function of 41 points.
 
 ### Screens
 
-A new screen fades in over the light behind the window in `--t-screen` (`lib/enter.ts`). The
-screen it replaces goes at once, so two screens are never on top of each other and nothing
-waits. Screens do not slide: they have no spatial order between them (Material "fade through";
-Fluent: quick fade for top-level navigation). A change inside a screen, a new view of the Pod
-say, does not count as a screen change.
+Every screen stands in one cell of one surface (`ui/Surface.svelte`), and so does every face
+of the Pod screen (invitation, waiting, player, over). A change of screen is one movement on
+that surface: the old screen thins out in `--t-screen-out` on the exit curve while the new one
+comes up in `--t-screen` on the entrance curve, `--t-screen-lag` behind. For about 90 ms both
+are there. Nothing moves and nothing changes size: screens have no spatial order between them
+(Material "fade through"; Fluent: quick fade for top-level navigation). The window's bar, the
+light behind the window and its tone do not take part; they stay as they are, which is what
+makes it read as one window changing and not as pages being swapped. The small column in the
+middle of Home, Join, the name screen and the invitation carries the 2 px blur of principle 6
+while it crosses. What the bar offers in a Pod arrives and leaves in the same time as the Pod.
+
+The screen that leaves is inert from the first frame, so a press during the change goes to the
+new screen or to nothing. Each movement is one Svelte transition for both ways
+(`transition:`, `lib/enter.ts`), so a screen that has to leave while it is still arriving
+goes from the opacity it has: leaving a Pod 130 ms after it was made runs back from there
+without a jump (`scripts/motion/flow.js`, case `interrupted`).
+
+**Creating or joining a Pod has no screen of its own.** The press is answered where it was
+made. A Pod that is there within `WAIT_MS` simply arrives: no "Connecting" is ever drawn and
+nothing is held back to make room for one. Past `WAIT_MS` the pressed button's label crosses
+to "Connecting" in place (`ui/Swap.svelte`), the other choices dim and go inert, and
+Cancel takes the place of the second button, so a slow connection can always be left. When the
+Pod comes, the screen changes as above. When it fails, nothing has left: the label crosses
+back and the reason stands under the button. A join that is refused, unreachable or
+unanswered before the Pod opened returns to the code field with the reason, not to an empty
+Pod. There is no spinner: the label is the state (NN/g: "For anything that takes less than
+1 second to load, it is distracting to use a looped animation").
+
+With less motion asked for, every one of these is a cut, and the label changes at once.
 
 ### Sunrise, Luminous and covers
 

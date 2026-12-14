@@ -166,8 +166,8 @@
   }
 
   .stage__title {
-    font: 600 clamp(28px, 4.4cqi, 40px) / 1.25 var(--font-display);
-    letter-spacing: -0.01em;
+    font: var(--text-title);
+    letter-spacing: var(--track-title);
     overflow: hidden;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -189,7 +189,7 @@
   }
 
   .stage__by {
-    font: 400 clamp(15px, 2cqi, 20px) / 1.45 var(--font-ui);
+    font: var(--text-subtitle);
     color: var(--fg-soft);
     overflow: hidden;
     text-overflow: ellipsis;

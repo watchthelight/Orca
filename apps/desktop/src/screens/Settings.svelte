@@ -538,7 +538,7 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-sky">
-      <h2 id="settings-sky" class="settings__label">{words.skyTitle}</h2>
+      {@render heading("settings-sky", words.skyTitle, "sky")}
       <label class="settings__switch">
         <input
           type="checkbox"

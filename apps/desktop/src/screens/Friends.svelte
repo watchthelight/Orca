@@ -377,9 +377,10 @@
     min-width: 0;
   }
   .friends__code {
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.18em;
-    font-weight: 600;
+    font-weight: 500;
     user-select: text;
     -webkit-user-select: text;
   }

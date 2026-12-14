@@ -132,20 +132,46 @@
   --close: #c42b1c;
   --close-press: #b3271a;
 
-  /* Type. One face for the interface, one for instrumentation and codes. Both ship with
-     Windows 11, so nothing is downloaded and the text matches the rest of the desktop. */
-  --font-ui: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display:
-    "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  /* Type. The one place a face, a size or a weight is chosen: every stylesheet takes its type
+     from a --text token, and src/styles/type.test.js fails one that does not. The reasons and
+     the sources are in docs/design/typography.md.
+
+     Three faces, each with one job (styles/fonts.css; all ship inside the program):
+       --font-ui       DM Sans. Everything read at text size. It has an optical size axis,
+                       which the browser sets from the font size, so 12 px is drawn sturdier
+                       than 20 px.
+       --font-display  Cormorant Garamond. Large titles only, 28 px and up, semibold: it is a
+                       display face with thin strokes and a small x-height, and below that
+                       size it stops being read at a glance.
+       --font-mono     DM Mono. Codes and measured numbers, where every character counts.
+     A script a face does not cover falls back to the face Windows has for it. */
+  --font-ui: "DM Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Cormorant Garamond Variable", Georgia, "Times New Roman", serif;
+  --font-mono: "DM Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  /* The glyphs of the window's own buttons, from the icon font Windows ships. Not text. */
   --font-caption: "Segoe Fluent Icons", "Segoe MDL2 Assets";
 
-  --text-instrument: 400 11px/16px var(--font-mono);
+  /* Weights: 400 to read, 500 for what can be pressed, 600 for what names something. */
+  /* The scale: 12, 14, 16, 18 at text size (the Windows ramp's own steps and minimums), then
+     the two title sizes. Line heights are 1.33 to 1.43 at text size and tighter above. */
   --text-meta: 400 12px/16px var(--font-ui);
   --text-body: 400 14px/20px var(--font-ui);
   --text-strong: 600 14px/20px var(--font-ui);
   --text-action: 500 16px/22px var(--font-ui);
-  --text-heading: 600 16px/22px var(--font-display);
+  --text-label: 600 16px/22px var(--font-ui);
+  --text-heading: 600 18px/24px var(--font-ui);
+  /* The track on the stage: as wide as its column allows, and what it is by, under it. */
+  --text-title: 600 clamp(34px, 5.6cqi, 48px) / 1.12 var(--font-display);
+  --text-subtitle: 400 clamp(15px, 2cqi, 20px) / 1.4 var(--font-ui);
+  /* The one line a screen is about, where a screen has one. */
+  --text-display: 600 34px/40px var(--font-display);
+  /* A code to read out and compare, and the same in the compact player. */
+  --text-code: 500 32px/44px var(--font-mono);
+  --text-code-small: 500 22px/28px var(--font-mono);
+  /* Measured numbers: latency, drift, a position. */
+  --text-instrument: 400 12px/16px var(--font-mono);
+  /* Large titles are set a little tighter, as display type is. */
+  --track-title: -0.01em;
 
   /* Space, in steps of 4. */
   --s1: 4px;

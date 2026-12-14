@@ -370,7 +370,8 @@
   }
 
   .sync__facts dd {
-    font: 400 12px/20px var(--font-mono);
+    font: var(--text-instrument);
+    line-height: 20px;
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
@@ -426,7 +427,8 @@
   }
 
   .sync__value {
-    font: 400 12px/20px var(--font-mono);
+    font: var(--text-instrument);
+    line-height: 20px;
     font-variant-numeric: tabular-nums;
   }
 
