@@ -77,10 +77,10 @@ export function storeTrayTold(): void {
 
 const INTRO_SEEN = "orca.intro-seen";
 /** The version whose intro was last shown. A version that brings a new intro raises it. */
-export const INTRO_VERSION = "1.8.3";
+export const INTRO_VERSION = "2.0.0";
 
 /** What of the intro this listener still has to see (lib/intro.ts). Somebody who finished an
- * earlier intro sees the page for the sky once, on the first start of 1.8.3 or later. */
+ * intro before 2.0 sees the whole of it once more, on the first start of 2.0. */
 export function introStillOwed(): IntroOwed {
   return introOwed(localStorage.getItem(INTRO_SEEN), INTRO_VERSION);
 }

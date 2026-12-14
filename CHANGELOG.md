@@ -10,6 +10,11 @@ For 2.0.
 
 ### Changed
 
+- Everyone sees the whole intro once on the first start of 2.0, people updating from 1.x
+  too, and never again unless they reset Orca. Checked in the test machine on a new profile and
+  on a profile that 1.9.0 had finished its intro on.
+- The intro's picture page stands on the middle line, and offers a sign-in for TIDAL beside the
+  one for Spotify. A sign-in this build cannot make is shown disabled, with the reason.
 - A Pod holds eight people, up from three (docs/decisions/0019-eight-person-pods.md). With
   four or more the row of people shows pictures only. Orca 1.9 and 2.0 do not share Pods: the
   older copy is offered the update.

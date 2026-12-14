@@ -12,6 +12,9 @@ export const picture = {
   fetching: "Getting the picture",
   signInFirst: "Sign in to a music service to use its profile picture.",
   signIn: (service: string): string => `Sign in to ${service}`,
+  /** On a sign-in button that cannot work in this build, and under the buttons. */
+  notInBuild: (service: string): string =>
+    `This build has no sign-in for ${service}. It was built without the service's client id.`,
   failed: (service: string, why: string): string => {
     if (why === "no_picture") return `Your ${service} account has no profile picture.`;
     if (why === "sign_in_again")

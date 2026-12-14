@@ -1,7 +1,9 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/ui/PictureChoice.svelte | author: watchthelight </wtl> -->
 <!-- Which picture stands for the listener: the profile picture of a music account they are
      signed in to, or their color. With both services signed in, they pick one. The picture is
-     fetched only when a button asks for it. -->
+     fetched only when a button asks for it. Every service has its sign-in button; one this
+     build cannot sign in to is disabled and says why. In the intro the whole of it is centered,
+     and the buttons in a row are of one width, so the space between them is on the middle. -->
 <script lang="ts">
   import type { Account, AccountDesk } from "../lib/accounts";
   import { pictureAddress, shrink } from "../lib/picture";
@@ -16,12 +18,15 @@
     name,
     hue,
     onchanged,
+    centered = false,
   }: {
     desk: AccountDesk;
     name: string;
     hue: number;
     /** The kept picture changed: its bytes, or null for the color. */
     onchanged?: ((bytes: Uint8Array | null) => void) | undefined;
+    /** Everything on the middle line, as the intro's pages are. */
+    centered?: boolean;
   } = $props();
 
   let accounts = $state<Account[]>([]);
@@ -79,10 +84,13 @@
   }
 
   const signedIn = $derived(accounts.filter((account) => account.signedIn));
-  const signable = $derived(accounts.filter((account) => account.available && !account.signedIn));
+  const signable = $derived(accounts.filter((account) => !account.signedIn));
+  const missing = $derived(
+    signable.filter((account) => !account.available).map((account) => playerWords.names[account.player]),
+  );
 </script>
 
-<div class="picture">
+<div class="picture" class:picture--centered={centered}>
   <div class="picture__now">
     <Avatar name={name === "" ? "?" : name} {hue} picture={current?.address ?? null} size={56} />
     <span class="picture__line">
@@ -114,11 +122,20 @@
     <p class="picture__small">{words.signInFirst}</p>
     <div class="picture__choices">
       {#each signable as account (account.player)}
-        <button class="button button--line corner" type="button" onclick={() => void signIn(account.player)}>
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={!account.available}
+          title={account.available ? undefined : words.notInBuild(playerWords.names[account.player])}
+          onclick={() => void signIn(account.player)}
+        >
           {words.signIn(playerWords.names[account.player])}
         </button>
       {/each}
     </div>
+    {#if missing.length > 0}
+      <p class="picture__small">{words.notInBuild(missing.join(" and "))}</p>
+    {/if}
   {/if}
   {#if notice !== null}
     <p class="picture__small" role="status">{notice}</p>
@@ -150,5 +167,20 @@
   .picture__small {
     font: var(--text-meta);
     color: var(--fg-soft);
+  }
+
+  /* Centered: the picture and its line, the words and the buttons all stand on the middle
+     line. The buttons share one width, the widest one's, so the space between two of them is
+     on that line too. */
+  .picture--centered {
+    justify-items: center;
+    text-align: center;
+  }
+
+  .picture--centered .picture__choices {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    justify-content: center;
   }
 </style>

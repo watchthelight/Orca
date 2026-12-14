@@ -568,7 +568,7 @@
 {/snippet}
 
 {#snippet introPicture()}
-  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} />
+  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} centered />
 {/snippet}
 
 <Frame
