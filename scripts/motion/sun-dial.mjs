@@ -9,7 +9,7 @@
 // The port is the one of a debug build of Orca (scripts/vm/vm-open.ps1 prints it for the test
 // machine) or of a browser that has the development pages open. The pointer is the page's
 // own, sent through the port: no pointer moves on any desktop. Cases: stills, morph, turn,
-// drag, keys, dusk, fade. Without one, all of them. With `less-motion` among them the page is
+// drag, keys, dusk, fade, ink, fit. Without one, all of them. With `less-motion` among them the page is
 // told that Windows was asked for less motion, and the cases run like that.
 //
 // Each moving case reads, on every animation frame, how far the panel is open, where the sun
@@ -25,7 +25,7 @@ if (at === undefined || out === undefined) {
   console.error("usage: node scripts/motion/sun-dial.mjs <address:port> <folder> [case ...]");
   process.exit(2);
 }
-const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys", "dusk", "fade"] : asked;
+const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys", "dusk", "fade", "ink", "fit"] : asked;
 mkdirSync(out, { recursive: true });
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -527,6 +527,69 @@ if (cases.includes("fade")) {
     differentSkies: new Set(started.map((frame) => frame[0])).size,
     woreAtTheEnd: started[started.length - 1][1],
   };
+  await fresh();
+}
+
+// The page's two inks on each of the sky's six colours, with the sky held at four hours of the
+// even day: the contrast ratio of WCAG 2, from the light end of the gradient to the far end.
+const INKS = `(() => {
+  const root = getComputedStyle(document.documentElement);
+  const body = getComputedStyle(document.body);
+  const probe = document.createElement("i");
+  document.body.append(probe);
+  const rgb = (colour) => {
+    probe.style.color = colour;
+    return getComputedStyle(probe).color.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  };
+  const light = (colour) => {
+    const [r, g, b] = colour.map((part) => {
+      const v = part / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [high, low] = [light(a), light(b)].sort((x, y) => y - x);
+    return Math.round(((high + 0.05) / (low + 0.05)) * 10) / 10;
+  };
+  const sky = ["--sun-light", "--sun-pale", "--sun-ivory", "--sun-apricot", "--sun-peach", "--sun-blush"].map(
+    (name) => rgb(body.getPropertyValue(name)),
+  );
+  const on = (ink) => sky.map((colour) => ratio(rgb(root.getPropertyValue(ink)), colour));
+  const read = { wears: document.documentElement.dataset.sky ?? null, ink: on("--fg"), softInk: on("--fg-soft") };
+  probe.remove();
+  return read;
+})()`;
+
+if (cases.includes("ink")) {
+  results.ink = {};
+  for (const hour of [9, 12, 15, 17]) {
+    await fresh(hour * 60);
+    await wait(400);
+    results.ink[`at${hour}`] = await value(INKS);
+  }
+  await fresh();
+}
+
+// The panel in the least window the program allows (880 by 600, src-tauri/tauri.conf.json): the
+// page is told it is that large, and the open panel has to lie inside it.
+if (cases.includes("fit")) {
+  await send("Emulation.setDeviceMetricsOverride", { width: 880, height: 600, deviceScaleFactor: 0, mobile: false });
+  await fresh();
+  await openPanel();
+  await wait(300);
+  results.fit = await value(`(() => {
+    const plate = document.querySelector(".sundial__plate").getBoundingClientRect();
+    const page = document.documentElement;
+    return {
+      window: [innerWidth, innerHeight],
+      panelLeftTopRightBottom: [plate.left, plate.top, plate.right, plate.bottom].map(Math.round),
+      inside: plate.left >= 0 && plate.top >= 0 && plate.right <= innerWidth && plate.bottom <= innerHeight,
+      pageScrolls: page.scrollWidth > innerWidth || page.scrollHeight > innerHeight,
+    };
+  })()`);
+  await still("fit");
+  await send("Emulation.clearDeviceMetricsOverride");
   await fresh();
 }
 

@@ -122,6 +122,15 @@ the graphics card of the development computer. This is not the program: it is th
 - Dusk: the clock on its panel never below 3.6.
 - With `less-motion`: open and close are one step of `p` from 0 to 1, the sky of the fade case
   is 2 colours with the foreground changed at 12 ms, and the clock at dusk is never below 9.3.
+- Case `ink`, the page's ink on the six colours of the sky, from the light end to the far end,
+  with the sky held on the even day. At noon, under the blue: 10.9, 9.0, 7.5, 6.3, 5.4, 4.7,
+  and the soft ink 7.4, 6.1, 5.1, 4.3, 3.7, 3.2. At nine and at three, under the blue: 11.6
+  down to 5.4, the soft ink 7.9 down to 3.7. At five, under the warm set: 10.5 down to 7.4, the
+  soft ink 6.4 down to 4.5.
+- Case `fit`, the page told it is the least window the program allows, 880 by 600: the open
+  panel lies from 454, 4 to 734, 284, inside the window, and the page does not scroll.
+
+Not tested: `ink` and `fit` in the real program. They were added after its run.
 
 ## Pictures
 
@@ -143,6 +152,13 @@ Taken in the test machine by the same run, and looked at before they were kept.
   wordmark at six in the evening, the controls on the right at six in the morning
   (`captures/sun-dial/skies.png`). The colours are the horizon's of 1.8.3; what is new is that
   the dark side is where the sun is not.
+- The soft ink on the far end of the noon sky is at 3.2, under the 4.5 that small text wants.
+  It is the far corner of the window, where the version number and the lowest row stand.
+- The blue needs a high sun: the softer blue is the anchor at 24 degrees. On the dial of a
+  place at 50 degrees north on 2026-12-14 (development pages, a place typed in for the look)
+  the ring had no blue in it and the sky at three in the afternoon was the cream of a low sun.
+  A winter day far from the equator is pale, not blue. Whether that is wanted is the owner's
+  call.
 - The driver's pointer comes through a network port: 155 positions arrived in the four seconds
   of the drag in the test machine, 239 in a browser on the same computer. A mouse reports more
   often. The largest step between two skies depends on it.
