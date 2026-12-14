@@ -133,3 +133,20 @@ export function clearSkyPlace(): void {
   localStorage.removeItem(SKY_LAT);
   localStorage.removeItem(SKY_LON);
 }
+
+// A time of day the listener set the sun to by hand, on the dial in the title bar
+// (chrome/Sundial.svelte, docs/design/sun-dial.md). While one is kept, the sky shows that time
+// and not the present. Kept on this computer like the rest.
+const SKY_HELD = "sky.held";
+
+/** The time the sun was set to by hand, in minutes after midnight, or null when it was not. */
+export function skyHeld(): number | null {
+  const minutes = Number.parseFloat(localStorage.getItem(SKY_HELD) ?? "");
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes >= 1440) return null;
+  return minutes;
+}
+
+export function storeSkyHeld(minutes: number | null): void {
+  if (minutes === null) localStorage.removeItem(SKY_HELD);
+  else localStorage.setItem(SKY_HELD, String(Math.round(minutes * 100) / 100));
+}
