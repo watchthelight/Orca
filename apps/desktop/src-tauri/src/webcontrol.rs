@@ -22,6 +22,10 @@ use tokio::time::{Duration, timeout};
 
 use crate::pod::Pods;
 use orca_engine::Command;
+use orca_protocol::{Place, Track};
+
+/// The longest search text accepted from the phone.
+const MAX_QUERY: usize = 200;
 
 /// The longest request head (request line and headers) that is read.
 const MAX_HEAD: usize = 16 * 1024;
@@ -120,8 +124,8 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
     let Some((head, body)) = read_request(&mut sock).await? else {
         return respond(&mut sock, 400, "text/plain", b"bad request").await;
     };
-    let (method, path, headers) = parse_head(&head);
-    let path = path.split(['?', '#']).next().unwrap_or("");
+    let (method, raw_path, headers) = parse_head(&head);
+    let path = raw_path.split(['?', '#']).next().unwrap_or("");
 
     // The page carries the token in its fragment, which is not sent, so the page itself is open.
     if method == "GET" && (path == "/" || path == "/index.html") {
@@ -138,6 +142,10 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
         let view = app.state::<Pods>().view().await;
         let json = serde_json::to_vec(&view).unwrap_or_else(|_| b"null".to_vec());
         return respond(&mut sock, 200, "application/json", &json).await;
+    }
+
+    if method == "GET" && path == "/search" {
+        return search(&mut sock, &raw_path, app).await;
     }
 
     if method == "POST" && path == "/command" {
@@ -160,6 +168,22 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
         "previous" => Command::Previous,
         "shuffle" => Command::Shuffle,
         "clear" => Command::Clear,
+        "add" => {
+            let track = value.get("track").cloned().unwrap_or(Value::Null);
+            match serde_json::from_value::<Track>(track) {
+                // The engine checks the track before it goes into the queue.
+                Ok(track) => Command::Add { tracks: vec![track], place: Place::End },
+                Err(_) => {
+                    return respond(
+                        sock,
+                        400,
+                        "application/json",
+                        br#"{"ok":false,"why":"track"}"#,
+                    )
+                    .await;
+                }
+            }
+        }
         "seek" => match value.get("position_ms").and_then(Value::as_u64) {
             Some(ms) if ms <= u64::from(u32::MAX) => Command::Seek { position_ms: ms as u32 },
             _ => {
@@ -176,6 +200,97 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
         Ok(()) => respond(sock, 200, "application/json", br#"{"ok":true}"#).await,
         Err(_) => respond(sock, 200, "application/json", br#"{"ok":false,"why":"refused"}"#).await,
     }
+}
+
+/// Searches the player's own catalog for the phone. Returns each hit as its title, artists, and
+/// the full track to send back with an `add` command. The search runs through the same path the
+/// desktop uses (`Pods::search`), so nothing new reaches the provider.
+async fn search(sock: &mut TcpStream, raw_path: &str, app: &AppHandle) -> std::io::Result<()> {
+    let query = query_param(raw_path, "q").unwrap_or_default();
+    let query: String = query.chars().take(MAX_QUERY).collect();
+    if query.trim().is_empty() {
+        return respond(sock, 200, "application/json", br#"{"hits":[]}"#).await;
+    }
+    let hits = match app.state::<Pods>().search(&query).await {
+        Ok(hits) => hits,
+        Err(_) => {
+            return respond(sock, 200, "application/json", br#"{"hits":[],"error":true}"#).await;
+        }
+    };
+    let out: Vec<Value> = hits
+        .into_iter()
+        .map(|hit| {
+            let mut track = hit.track;
+            // Carry the cover so a phone-added track shows it in the queue at once, where the
+            // address is one the rules allow (the same check the protocol makes).
+            if track.artwork.is_none()
+                && let Some(address) = hit.artwork.filter(|a| allowed_artwork(a))
+            {
+                track.artwork = Some(address);
+            }
+            serde_json::json!({
+                "title": track.title,
+                "artists": track.artists,
+                "track": track,
+            })
+        })
+        .collect();
+    let json = serde_json::to_vec(&serde_json::json!({ "hits": out })).unwrap_or_default();
+    respond(sock, 200, "application/json", &json).await
+}
+
+/// The value of one query-string field, percent-decoded.
+fn query_param(raw_path: &str, name: &str) -> Option<String> {
+    let query = raw_path.split('?').nth(1)?.split('#').next().unwrap_or("");
+    for pair in query.split('&') {
+        if let Some((key, value)) = pair.split_once('=')
+            && key == name
+        {
+            return Some(percent_decode(value));
+        }
+    }
+    None
+}
+
+/// Turns `%20` and `+` back into their characters. Anything malformed is left as it is.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = |b: u8| (b as char).to_digit(16);
+                match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    (Some(h), Some(l)) => {
+                        out.push((h * 16 + l) as u8);
+                        i += 3;
+                    }
+                    _ => {
+                        out.push(b'%');
+                        i += 1;
+                    }
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether a cover address is one the protocol would accept on a track (https, bounded, plain
+/// ASCII), so merging it never makes an add fail.
+fn allowed_artwork(address: &str) -> bool {
+    address.starts_with("https://")
+        && address.len() <= 256
+        && address.chars().all(|c| c.is_ascii_graphic() && c != '"' && c != '\\')
 }
 
 /// Reads the request head up to the blank line, then the body named by Content-Length.
@@ -322,6 +437,21 @@ mod tests {
         assert!(token.len() >= 40);
         assert!(token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         assert_ne!(fresh_token(), token);
+    }
+
+    #[test]
+    fn a_query_field_is_read_and_decoded() {
+        assert_eq!(query_param("/search?q=hello%20world", "q").as_deref(), Some("hello world"));
+        assert_eq!(query_param("/search?q=a+b&n=2", "q").as_deref(), Some("a b"));
+        assert_eq!(query_param("/search", "q"), None);
+        assert_eq!(percent_decode("C418%20-%20Sweden"), "C418 - Sweden");
+    }
+
+    #[test]
+    fn only_a_plain_https_cover_is_allowed() {
+        assert!(allowed_artwork("https://i.scdn.co/image/ab67616d0000b273"));
+        assert!(!allowed_artwork("http://i.scdn.co/image/x"));
+        assert!(!allowed_artwork("https://evil.example/\"onload"));
     }
 
     #[test]

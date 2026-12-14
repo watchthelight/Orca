@@ -30,6 +30,18 @@
       button.play { background: #2b5fd0; }
       button.play:active { background: #2653b8; }
       .mini { font-size: 14px; color: #9aa0a6; padding: 12px 0; background: #14171d; }
+      .search {
+        width: 100%; border: 0; border-radius: 14px; background: #1b1f26; color: #e8eaed;
+        font-size: 16px; padding: 14px 16px;
+      }
+      .search::placeholder { color: #6b7178; }
+      .results { display: flex; flex-direction: column; gap: 2px; }
+      .result { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid #191d24; }
+      .result .meta { flex: 1; min-width: 0; }
+      .result .t { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .result .a { color: #9aa0a6; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .result button { flex: 0 0 auto; padding: 10px 16px; border-radius: 12px; background: #2b5fd0; font-size: 15px; }
+      .result button:disabled { background: #2a2f38; color: #9aa0a6; }
       .queue { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
       .queue h2 { font-size: 13px; color: #9aa0a6; font-weight: 600; margin: 8px 0 4px; }
       .item { display: flex; gap: 10px; padding: 9px 2px; border-top: 1px solid #191d24; }
@@ -52,6 +64,9 @@
       <button class="mini" id="shuffle">Shuffle</button>
       <button class="mini" id="clear">Clear queue</button>
     </div>
+    <input id="search" class="search" type="search" inputmode="search" autocomplete="off"
+      placeholder="Search for a track to add" aria-label="Search for a track to add" />
+    <div class="results" id="results"></div>
     <div class="queue" id="queue"></div>
     <div class="foot" id="foot">Same Wi-Fi as the computer running Orca.</div>
 
@@ -99,6 +114,45 @@
         document.getElementById("queue").innerHTML =
           (up.length ? '<h2>Up next</h2>' + up.slice(0, 50).map(trackLine).join("") : "");
       }
+      var searchTimer = 0;
+      var searchSeq = 0;
+      function renderResults(hits, seq) {
+        if (seq !== searchSeq) return;
+        var box = document.getElementById("results");
+        if (!hits || !hits.length) { box.innerHTML = ""; return; }
+        box.innerHTML = "";
+        hits.slice(0, 25).forEach(function (hit) {
+          var row = document.createElement("div");
+          row.className = "result";
+          row.innerHTML =
+            '<div class="meta"><div class="t">' + esc(hit.title) +
+            '</div><div class="a">' + esc((hit.artists || []).join(", ")) + "</div></div>";
+          var b = document.createElement("button");
+          b.textContent = "Add";
+          b.onclick = function () {
+            b.disabled = true; b.textContent = "Added";
+            send({ do: "add", track: hit.track }).then(function (r) {
+              if (!r.ok) { b.disabled = false; b.textContent = "Add"; }
+            });
+          };
+          row.appendChild(b);
+          box.appendChild(row);
+        });
+      }
+      function runSearch(q) {
+        var seq = ++searchSeq;
+        if (!q.trim()) { renderResults([], seq); return; }
+        fetch("/search?q=" + encodeURIComponent(q), { headers: { "x-orca-token": token } })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { renderResults(d.hits, seq); })
+          .catch(function () {});
+      }
+      document.getElementById("search").addEventListener("input", function (e) {
+        var q = e.target.value;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { runSearch(q); }, 300);
+      });
+
       function poll() {
         fetch("/state", { headers: { "x-orca-token": token } })
           .then(function (r) { if (r.status === 401) throw new Error("token"); return r.json(); })
