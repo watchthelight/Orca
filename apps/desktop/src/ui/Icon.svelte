@@ -54,6 +54,16 @@
       area: "M11.3 11h4.9a.8.8 0 0 1 .8.8v3.4a.8.8 0 0 1-.8.8h-4.9a.8.8 0 0 1-.8-.8v-3.4a.8.8 0 0 1 .8-.8z",
     },
     expand: { line: "M11.5 4.5h4v4M15.5 4.5 11 9M8.5 15.5h-4v-4M4.5 15.5 9 11" },
+    // The window's own controls, drawn like every other mark here.
+    minimize: { line: "M5.5 10h9" },
+    maximize: { line: "M6.5 5.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" },
+    restore: {
+      line: "M6 8h5.5a.5.5 0 0 1 .5.5V14a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8.500a.5.5 0 0 1 .5-.5zM8 8V6a.5.5 0 0 1 .5-.5H14a.5.5 0 0 1 .5.5v5.5a.5.5 0 0 1-.5.5h-2",
+    },
+    // A record in its sleeve: the cover as the light behind the window.
+    cover: {
+      line: "M5.5 4.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+    },
     pin: { line: "M7 3.5h6M8 3.5v4.3l-2.2 3.2h8.4L12 7.8V3.5M10 11v5.5" },
     "pin-on": { area: "M6.6 2.75h6.8a.75.75 0 0 1 0 1.5h-.65v3.32l2.07 3a.75.75 0 0 1-.62 1.18H5.8a.75.75 0 0 1-.62-1.18l2.07-3V4.25H6.6a.75.75 0 0 1 0-1.5z", line: "M10 11.5v5" },
   } as const satisfies Record<string, Shape>;

@@ -1,13 +1,14 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/chrome/Frame.svelte | author: watchthelight </wtl> -->
 <!-- The window as one surface: the environment behind, the screen, and the title bar over it.
      The environment is the page's own background in Sunrise, so nothing on a screen boxes
-     itself off from it. The compact player is all screen and brings its own window controls.
+     itself off from it. At night the stars lie on it, under everything else. The compact player is all screen and brings its own window controls.
      While the window goes from one size to the other only the environment shows. A change of
      tone goes in the order lib/tone.ts gives: the text never goes away, and while the ground
      behind it crosses from light to dark a backing of the new tone keeps it legible. -->
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
   import { BACKING, CROSS_MS, IN_MS, toneSteps, type Tone, type TonePhase } from "../lib/tone";
+  import Stars from "./Stars.svelte";
   import TitleBar from "./TitleBar.svelte";
 
   let {
@@ -78,13 +79,14 @@
   style:--t-in="{IN_MS}ms"
   style:--backing={BACKING}
 >
+  <Stars />
   {@render backdrop?.()}
   <div class="app__backing" aria-hidden="true"></div>
   <main class="app__screen">
     {@render children()}
   </main>
   {#if !bare && !veiled}
-    <TitleBar {actions} />
+    <TitleBar {actions} covered={drawn === "luminous"} />
   {/if}
 </div>
 

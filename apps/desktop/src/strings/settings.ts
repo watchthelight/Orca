@@ -31,6 +31,10 @@ export const settings = {
   skyPlaceLine:
     "Your latitude and longitude, from Windows or typed in. They stay on this computer and are " +
     "never sent anywhere. Orca uses them only to place the sun.",
+  coverLightName: "Light the window with the cover",
+  coverLightLine:
+    "While a track plays, its cover is the light behind the window. Turned off, the sky stays " +
+    "there while you listen.",
   updateAvailable: (version: string): string => `Version ${version} is available`,
   checkingUpdates: "Checking for updates",
   upToDate: "This is the newest version.",

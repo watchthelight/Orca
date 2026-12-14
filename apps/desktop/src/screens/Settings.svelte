@@ -18,7 +18,8 @@
     storeSkyPlace,
     clearSkyPlace,
   } from "../lib/profile";
-  import { refreshLiveSky } from "../lib/livesky";
+  import { coverLight } from "../lib/coverlight.svelte";
+  import { refreshLiveSky, releaseSky } from "../lib/livesky";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
@@ -546,12 +547,23 @@
           onchange={(event) => {
             skyOn = event.currentTarget.checked;
             storeSkyLive(skyOn);
-            refreshLiveSky();
+            // The switch is answered by the sky at once: a time held on the dial in the title
+            // bar would hide it, so the switch lets that go.
+            releaseSky();
           }}
         />
         <span class="choice__name">{words.skyLiveName}</span>
       </label>
       <p class="settings__notice">{words.skyLiveLine}</p>
+      <label class="settings__switch">
+        <input
+          type="checkbox"
+          checked={coverLight.on}
+          onchange={(event) => coverLight.set(event.currentTarget.checked)}
+        />
+        <span class="choice__name">{words.coverLightName}</span>
+      </label>
+      <p class="settings__notice">{words.coverLightLine}</p>
       {#if skyOn}
         <button
           class="button button--line corner"

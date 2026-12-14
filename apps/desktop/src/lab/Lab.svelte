@@ -16,6 +16,7 @@
   import { CompactPlayer } from "../lib/compact.svelte";
   import type { FriendsDesk } from "../lib/friends";
   import { applySky } from "../lib/sky";
+  import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
   import { friend, type Item } from "../lib/pod";
   import * as shell from "../lib/shell";
@@ -50,7 +51,14 @@
   // -18 night). For looking at the colours across a day without a place set.
   const skyWish = wishes.get("sky");
   onMount(() => {
-    if (skyWish !== null) applySky(Number.parseFloat(skyWish));
+    if (skyWish !== null) {
+      applySky(Number.parseFloat(skyWish));
+      return;
+    }
+    // Without the wish the sky is the program's own, so the dial in the title bar turns the
+    // same sky here as there (chrome/Sundial.svelte).
+    startLiveSky();
+    return stopLiveSky;
   });
   const count = Number.parseInt(wishes.get("queue") ?? "", 10);
   // `lag=<ms>`: the Pod answers that much later, as a guest waits for its host.

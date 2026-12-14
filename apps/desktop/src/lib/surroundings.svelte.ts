@@ -4,6 +4,7 @@
 // plays. The rules are the state machine's. This only does the waiting.
 import { untrack } from "svelte";
 import { prepare, type ArtSource } from "./art";
+import { coverLight } from "./coverlight.svelte";
 import { showsArtwork, step, sunrise, type Environment, type EnvironmentEvent } from "./environment";
 import type { Item, PodView } from "./pod";
 import { SETTLED_MS } from "./tone";
@@ -18,9 +19,11 @@ export class Surroundings {
   /** Counts the requests for an artwork, so only the answer to the last one is used. */
   #asked = 0;
 
-  /** Whether an artwork is what shows, so the foreground has to be the pale one. */
+  /** Whether an artwork is what shows, so the foreground has to be the pale one. It is not
+   * while the listener keeps the sky behind the window (lib/coverlight.svelte.ts): the artwork
+   * is still kept ready then, and shows at once when the choice is turned back. */
   get luminous(): boolean {
-    return showsArtwork(this.now);
+    return coverLight.on && showsArtwork(this.now);
   }
 
   #feed(event: EnvironmentEvent): void {
