@@ -1,15 +1,25 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/chrome/TitleBar.svelte | author: watchthelight </wtl> -->
 <!-- The window's own title bar. It has no background, so the environment shows through it. The
      bar is the handle the window is moved by, a double click on it maximizes, and the three
-     controls on the right sit where Windows puts them and answer the way Windows' own do. -->
+     controls on the right sit where Windows puts them and answer the way Windows' own do.
+     Left of them is the sun dial (Sundial.svelte), where a switch between light and dark
+     would sit. -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { brand } from "../strings/brand";
   import { chrome as words } from "../strings/chrome";
+  import Sundial from "./Sundial.svelte";
   import * as frame from "./window";
 
-  /** Controls a screen adds to the bar, left of the window controls. */
-  let { actions }: { actions?: Snippet | undefined } = $props();
+  let {
+    actions,
+    covered = false,
+  }: {
+    /** Controls a screen adds to the bar, left of the window controls. */
+    actions?: Snippet | undefined;
+    /** A cover is the light behind the window, so the sun dial has no sky to turn. */
+    covered?: boolean;
+  } = $props();
 
   let maximized = $state(false);
 
@@ -46,6 +56,7 @@
   </div>
   <div class="bar__actions">
     {@render actions?.()}
+    <Sundial {covered} />
   </div>
   <div class="bar__controls">
     <button class="cap" type="button" aria-label={words.minimize} onclick={frame.minimize}>

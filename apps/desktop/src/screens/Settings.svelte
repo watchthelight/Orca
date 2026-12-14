@@ -18,7 +18,7 @@
     storeSkyPlace,
     clearSkyPlace,
   } from "../lib/profile";
-  import { refreshLiveSky } from "../lib/livesky";
+  import { refreshLiveSky, releaseSky } from "../lib/livesky";
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
@@ -546,7 +546,9 @@
           onchange={(event) => {
             skyOn = event.currentTarget.checked;
             storeSkyLive(skyOn);
-            refreshLiveSky();
+            // The switch is answered by the sky at once: a time held on the dial in the title
+            // bar would hide it, so the switch lets that go.
+            releaseSky();
           }}
         />
         <span class="choice__name">{words.skyLiveName}</span>

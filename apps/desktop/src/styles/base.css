@@ -38,9 +38,30 @@ body {
   overflow: hidden;
 }
 
+/* While a hand turns the sun on the dial (chrome/Sundial.svelte) the sky is painted for every
+   frame of the movement, so the fade above would only hold the colours back behind the hand.
+   The foreground still turns from dark to pale where the sky goes dark, and that one change
+   crosses over a moment instead of in one frame. */
+:root[data-sky-hand] {
+  transition:
+    --fg var(--t-state) var(--ease-ambient),
+    --fg-soft var(--t-state) var(--ease-ambient),
+    --rule var(--t-state) var(--ease-ambient),
+    --rule-soft var(--t-state) var(--ease-ambient),
+    --solid var(--t-state) var(--ease-ambient),
+    --on-solid var(--t-state) var(--ease-ambient),
+    --wash var(--t-state) var(--ease-ambient),
+    --wash-strong var(--t-state) var(--ease-ambient);
+}
+
+:root[data-sky-hand] body {
+  transition: none;
+}
+
 /* Whoever asked Windows for less motion gets the sky as a cut, not a fade. */
 @media (prefers-reduced-motion: reduce) {
-  body {
+  body,
+  :root[data-sky-hand] {
     transition: none;
   }
 }

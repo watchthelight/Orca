@@ -84,7 +84,7 @@
     {@render children()}
   </main>
   {#if !bare && !veiled}
-    <TitleBar {actions} />
+    <TitleBar {actions} covered={drawn === "luminous"} />
   {/if}
 </div>
 
