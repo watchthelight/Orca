@@ -24,6 +24,8 @@
     link,
     queueShown,
     syncOpen,
+    controlOpen,
+    onwebcontrol,
     ontogglequeue,
     onsync,
     oncompact,
@@ -36,6 +38,8 @@
     link: PodLink;
     queueShown: boolean;
     syncOpen: boolean;
+    controlOpen: boolean;
+    onwebcontrol: (() => void) | undefined;
     ontogglequeue: () => void;
     onsync: () => void;
     /** Makes the window the compact player. */
@@ -213,6 +217,18 @@
           onchange={(value) => volume(value, true)}
         />
       </span>
+      {#if onwebcontrol}
+        <button
+          class="icon-button corner"
+          type="button"
+          aria-label={words.webControl.title}
+          aria-pressed={controlOpen}
+          title={words.webControl.title}
+          onclick={onwebcontrol}
+        >
+          <Icon name="phone" />
+        </button>
+      {/if}
       <button
         class="icon-button corner"
         type="button"

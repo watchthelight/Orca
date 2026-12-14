@@ -29,6 +29,9 @@ importers:
       javascript-obfuscator:
         specifier: ^4.1.1
         version: 4.2.2
+      qrcode-generator:
+        specifier: ^2.0.4
+        version: 2.0.4
       svelte-check:
         specifier: ^4.8.0
         version: 4.8.0(picomatch@4.0.7)(svelte@5.60.2)(typescript@6.0.3)
@@ -819,6 +822,9 @@ packages:
   process@0.11.10:
     resolution: {integrity: sha512-cdGef/drWFoydD1JsMzuFf8100nZl+GT+yacc2bEced5f9Rjk4z+WtFUTBu9PhOi9j/jfmBPu0mMEY4wIdAF8A==}
     engines: {node: '>= 0.6.0'}
+
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
 
   readdirp@4.1.2:
     resolution: {integrity: sha512-GDhwkLfywWL2s6vEjyhri+eXmfH6j1L7JE27WhqLeYzoh/A3DBaYGEj2H/HFZCn/kMfim73FXxEJTw06WtxQwg==}
@@ -1704,6 +1710,8 @@ snapshots:
   prelude-ls@1.1.2: {}
 
   process@0.11.10: {}
+
+  qrcode-generator@2.0.4: {}
 
   readdirp@4.1.2: {}
 

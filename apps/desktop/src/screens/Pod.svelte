@@ -20,6 +20,7 @@
   import Queue from "../pod/Queue.svelte";
   import Stage from "../pod/Stage.svelte";
   import SyncPanel from "../pod/SyncPanel.svelte";
+  import WebControl from "../pod/WebControl.svelte";
   import { pod as words } from "../strings/pod";
   import Invite from "./Invite.svelte";
   import Standby from "./Standby.svelte";
@@ -52,7 +53,7 @@
     /** What the host looks at: the invitation, or the player. */
     face: "invite" | "player";
     /** What stands beside the track: the queue, the search for tracks, or the sync panel. */
-    panel?: "queue" | "add" | "sync";
+    panel?: "queue" | "add" | "sync" | "control";
     /** Leaves or ends the Pod and goes back to the start. */
     onleave: () => void;
     /** Goes back to the code field after a try to join that failed. */
@@ -89,6 +90,7 @@
   // Somebody who may no longer change the queue has no search to look at.
   $effect(() => {
     if (panel === "add" && view.role === "guest" && !view.permissions.queue) panel = "queue";
+    if (panel === "control" && view.role !== "host") panel = "queue";
   });
 
   function say(text: string): void {
@@ -215,6 +217,8 @@
                 onclose={() => (panel = "queue")}
                 onrefused={refused}
               />
+            {:else if panel === "control"}
+              <WebControl onclose={() => (panel = "queue")} />
             {/if}
             <!-- Kept while another panel stands in its place, so its scroll and focus survive. -->
             <div class="pod__queue" hidden={panel !== "queue"}>
@@ -232,8 +236,10 @@
       {link}
       queueShown={beside}
       syncOpen={panel === "sync"}
+      controlOpen={panel === "control"}
       ontogglequeue={() => void toggleQueue()}
       onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
+      onwebcontrol={hosting ? () => (panel = panel === "control" ? "queue" : "control") : undefined}
       oncompact={() => void small(true)}
       onrefused={refused}
     />

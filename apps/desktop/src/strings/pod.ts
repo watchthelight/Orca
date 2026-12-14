@@ -445,4 +445,17 @@ export const pod = {
   /** For a failure the shell sent in a shape this build does not know. */
   unknownFailure: (detail: string): string =>
     `Orca got an answer it does not understand (${detail}). Try again, or restart Orca.`,
+
+  /** Web Control: a phone on the same network drives the Pod (docs/decisions/0016). */
+  webControl: {
+    title: "Control from a phone",
+    explain: "Scan this with a phone on the same Wi-Fi to control the Pod from it.",
+    start: "Show the code",
+    starting: "Starting\u2026",
+    stop: "Stop",
+    warning: "Anyone on your Wi-Fi who scans this can control the Pod. It stops when you close the Pod.",
+    firewall: "If Windows asks about the network, allow it so your phone can connect.",
+    link: "Or open this on the phone's browser:",
+    failed: (why: string): string => `Could not start Web Control: ${why}`,
+  },
 } as const;

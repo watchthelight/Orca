@@ -32,6 +32,7 @@ mod short_link;
 pub mod startup;
 mod tray;
 mod update;
+mod webcontrol;
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -736,11 +737,38 @@ fn sync_presets() -> pod::Presets {
 #[tauri::command]
 async fn pod_close(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
     pods.close().await;
+    // Web Control is a remote for the Pod, so it stops when the Pod ends.
+    app.state::<webcontrol::WebControl>().stop().await;
     // The service is told on its own task, so leaving never waits for it.
     tauri::async_runtime::spawn(
         async move { app.state::<friends::Friends>().pod_closed(&app).await },
     );
     Ok(())
+}
+
+/// Turns Web Control on: starts the local server and returns the address and token for the QR
+/// code (docs/decisions/0016-web-control-from-a-phone.md).
+#[tauri::command]
+async fn webcontrol_start(
+    app: AppHandle,
+    control: State<'_, webcontrol::WebControl>,
+) -> Result<webcontrol::Opened, String> {
+    control.start(app.clone()).await
+}
+
+/// Turns Web Control off.
+#[tauri::command]
+async fn webcontrol_stop(control: State<'_, webcontrol::WebControl>) -> Result<(), ()> {
+    control.stop().await;
+    Ok(())
+}
+
+/// What Web Control is serving now, if it is on.
+#[tauri::command]
+async fn webcontrol_opened(
+    control: State<'_, webcontrol::WebControl>,
+) -> Result<Option<webcontrol::Opened>, ()> {
+    Ok(control.opened().await)
 }
 
 #[tauri::command]
@@ -1245,6 +1273,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(Compact::default())
         .manage(friends::Friends::default())
         .manage(update::Updates::default())
+        .manage(webcontrol::WebControl::new())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -1264,6 +1293,9 @@ pub fn run(launched: Instant) -> ExitCode {
             pod_telemetry,
             pod_reach,
             pod_close,
+            webcontrol_start,
+            webcontrol_stop,
+            webcontrol_opened,
             track_search,
             track_link,
             cover,

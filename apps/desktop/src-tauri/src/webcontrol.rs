@@ -1,0 +1,337 @@
+// <wtl> project: orca | file: apps/desktop/src-tauri/src/webcontrol.rs | author: watchthelight </wtl>
+//! Web Control: a small server on the home network that lets a phone drive the Pod, opened by
+//! scanning a QR code (docs/decisions/0016-web-control-from-a-phone.md).
+//!
+//! It is off until the host turns it on. While on, it listens on the host's local network address
+//! on an ephemeral port and serves one embedded page and a small API. Every API request must carry
+//! the pairing token, which is made fresh each time it is turned on and travels in the QR as a URL
+//! fragment, so it never reaches the server in a request line or a log. The API accepts only a
+//! fixed list of the player and queue controls; it serves no files and reaches nothing else.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+use tokio::time::{Duration, timeout};
+
+use crate::pod::Pods;
+use orca_engine::Command;
+
+/// The longest request head (request line and headers) that is read.
+const MAX_HEAD: usize = 16 * 1024;
+/// The longest request body that is read.
+const MAX_BODY: usize = 64 * 1024;
+/// How long one request has to arrive in full.
+const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Web Control's state: the running server, when it is on.
+#[derive(Default)]
+pub struct WebControl {
+    slot: Mutex<Option<Live>>,
+}
+
+struct Live {
+    token: String,
+    url: String,
+    server: JoinHandle<()>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+/// What the interface is told when Web Control is turned on: the address to put in the QR and the
+/// token, so the page can be opened on a phone.
+#[derive(Debug, Clone, Serialize)]
+pub struct Opened {
+    /// The full URL for the QR, with the token in its fragment.
+    pub url: String,
+    /// The token on its own, in case the interface wants to show it.
+    pub token: String,
+}
+
+impl WebControl {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Turns Web Control on: binds the listener on the home network, makes a fresh token, and
+    /// starts serving. Turning it on again replaces the old listener and token.
+    pub async fn start(&self, app: AppHandle) -> Result<Opened, String> {
+        let ip = lan_ipv4().ok_or("this computer is not on a home network")?;
+        let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(ip), 0))
+            .await
+            .map_err(|e| format!("could not open a local listener: {e}"))?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let token = fresh_token();
+        let url = format!("http://{ip}:{port}/#t={token}");
+
+        let server = {
+            let token = token.clone();
+            tokio::spawn(serve(listener, token, app))
+        };
+
+        let opened = Opened { url, token: token.clone() };
+        let mut slot = self.slot.lock().await;
+        *slot = Some(Live { token, url: opened.url.clone(), server });
+        Ok(opened)
+    }
+
+    /// Turns Web Control off: the listener stops and the token stops working.
+    pub async fn stop(&self) {
+        self.slot.lock().await.take();
+    }
+
+    /// What is being served now, if Web Control is on.
+    pub async fn opened(&self) -> Option<Opened> {
+        self.slot
+            .lock()
+            .await
+            .as_ref()
+            .map(|live| Opened { url: live.url.clone(), token: live.token.clone() })
+    }
+}
+
+/// The accept loop. It ends when the task is aborted (on stop or drop).
+async fn serve(listener: TcpListener, token: String, app: AppHandle) {
+    let token = Arc::new(token);
+    loop {
+        let Ok((sock, _peer)) = listener.accept().await else {
+            continue;
+        };
+        let token = Arc::clone(&token);
+        let app = app.clone();
+        tokio::spawn(async move {
+            let _ = timeout(REQUEST_PATIENCE, handle(sock, &token, &app)).await;
+        });
+    }
+}
+
+/// Reads one request and writes one response. One request per connection; it is then closed.
+async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::Result<()> {
+    let Some((head, body)) = read_request(&mut sock).await? else {
+        return respond(&mut sock, 400, "text/plain", b"bad request").await;
+    };
+    let (method, path, headers) = parse_head(&head);
+    let path = path.split(['?', '#']).next().unwrap_or("");
+
+    // The page carries the token in its fragment, which is not sent, so the page itself is open.
+    if method == "GET" && (path == "/" || path == "/index.html") {
+        return respond(&mut sock, 200, "text/html; charset=utf-8", PAGE.as_bytes()).await;
+    }
+
+    // Everything else needs the token.
+    let given = header(&headers, "x-orca-token").unwrap_or("");
+    if !constant_time_eq(given.as_bytes(), token.as_bytes()) {
+        return respond(&mut sock, 401, "application/json", br#"{"ok":false,"why":"token"}"#).await;
+    }
+
+    if method == "GET" && path == "/state" {
+        let view = app.state::<Pods>().view().await;
+        let json = serde_json::to_vec(&view).unwrap_or_else(|_| b"null".to_vec());
+        return respond(&mut sock, 200, "application/json", &json).await;
+    }
+
+    if method == "POST" && path == "/command" {
+        return command(&mut sock, &body, app).await;
+    }
+
+    respond(&mut sock, 404, "text/plain", b"not found").await
+}
+
+/// Maps the request body to one of the allowed commands and runs it.
+async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io::Result<()> {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return respond(sock, 400, "application/json", br#"{"ok":false,"why":"body"}"#).await;
+    };
+    let which = value.get("do").and_then(Value::as_str).unwrap_or("");
+    let command = match which {
+        "play" => Command::Play,
+        "pause" => Command::Pause,
+        "next" => Command::Next,
+        "previous" => Command::Previous,
+        "shuffle" => Command::Shuffle,
+        "clear" => Command::Clear,
+        "seek" => match value.get("position_ms").and_then(Value::as_u64) {
+            Some(ms) if ms <= u64::from(u32::MAX) => Command::Seek { position_ms: ms as u32 },
+            _ => {
+                return respond(sock, 400, "application/json", br#"{"ok":false,"why":"position"}"#)
+                    .await;
+            }
+        },
+        _ => {
+            return respond(sock, 400, "application/json", br#"{"ok":false,"why":"unknown"}"#)
+                .await;
+        }
+    };
+    match app.state::<Pods>().command(command).await {
+        Ok(()) => respond(sock, 200, "application/json", br#"{"ok":true}"#).await,
+        Err(_) => respond(sock, 200, "application/json", br#"{"ok":false,"why":"refused"}"#).await,
+    }
+}
+
+/// Reads the request head up to the blank line, then the body named by Content-Length.
+async fn read_request(sock: &mut TcpStream) -> std::io::Result<Option<(Vec<u8>, Vec<u8>)>> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let head_end = loop {
+        if let Some(pos) = find(&buf, b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if buf.len() > MAX_HEAD {
+            return Ok(None);
+        }
+        let n = sock.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = buf[..head_end].to_vec();
+    let want = content_length(&head).unwrap_or(0).min(MAX_BODY);
+    let mut body = buf[head_end..].to_vec();
+    while body.len() < want {
+        let n = sock.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(want);
+    Ok(Some((head, body)))
+}
+
+/// The method, path, and header lines from the request head.
+fn parse_head(head: &[u8]) -> (String, String, Vec<(String, String)>) {
+    let text = String::from_utf8_lossy(head);
+    let mut lines = text.split("\r\n");
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split(' ');
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let headers = lines
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    (method, path, headers)
+}
+
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+}
+
+fn content_length(head: &[u8]) -> Option<usize> {
+    let (_, _, headers) = parse_head(head);
+    header(&headers, "content-length").and_then(|v| v.parse().ok())
+}
+
+/// Writes a complete response and closes the connection.
+async fn respond(
+    sock: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    // A tight policy: no outside resources, nothing framed, nothing cached.
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    sock.write_all(head.as_bytes()).await?;
+    sock.write_all(body).await?;
+    sock.flush().await?;
+    let _ = sock.shutdown().await;
+    Ok(())
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// A fresh 256-bit token, as URL-safe text.
+fn fresh_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the operating system's randomness");
+    data_encoding::BASE64URL_NOPAD.encode(&bytes)
+}
+
+/// This computer's address on the home network. Found by asking the operating system which local
+/// address it would use to reach a public address; no packet is sent, because UDP connect only
+/// sets the socket's route.
+fn lan_ipv4() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
+}
+
+/// The one page the server serves. It reads the token from its own URL fragment, shows the Pod,
+/// and sends the allowed commands. It loads nothing from outside.
+const PAGE: &str = include_str!("webcontrol.html");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_time_eq_matches_only_equal_slices() {
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"ab"));
+    }
+
+    #[test]
+    fn a_token_is_long_and_url_safe() {
+        let token = fresh_token();
+        assert!(token.len() >= 40);
+        assert!(token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert_ne!(fresh_token(), token);
+    }
+
+    #[test]
+    fn the_head_is_parsed() {
+        let head =
+            b"POST /command HTTP/1.1\r\nHost: x\r\nX-Orca-Token: abc\r\nContent-Length: 2\r\n\r\n";
+        let (method, path, headers) = parse_head(head);
+        assert_eq!(method, "POST");
+        assert_eq!(path, "/command");
+        assert_eq!(header(&headers, "x-orca-token"), Some("abc"));
+        assert_eq!(content_length(head), Some(2));
+    }
+}

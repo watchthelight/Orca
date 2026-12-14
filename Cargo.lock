@@ -3634,6 +3634,8 @@ dependencies = [
 name = "orca-desktop"
 version = "1.5.5"
 dependencies = [
+ "data-encoding",
+ "getrandom 0.4.4",
  "log",
  "orca-catalog",
  "orca-diag",

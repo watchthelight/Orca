@@ -64,6 +64,27 @@ export function podCommand(command: Command): Promise<void> {
   return invoke("pod_command", { command });
 }
 
+/** What Web Control is serving now, if the host has turned it on. */
+export interface WebControlOpened {
+  url: string;
+  token: string;
+}
+
+/** Turns Web Control on and returns the address and token for the QR code. */
+export function webControlStart(): Promise<WebControlOpened> {
+  return invoke<WebControlOpened>("webcontrol_start");
+}
+
+/** Turns Web Control off. */
+export function webControlStop(): Promise<void> {
+  return invoke("webcontrol_stop");
+}
+
+/** What Web Control is serving now, or null when it is off. */
+export function webControlOpened(): Promise<WebControlOpened | null> {
+  return invoke<WebControlOpened | null>("webcontrol_opened");
+}
+
 /** The Pod as it stands, or null when this window is in none. Changes arrive as events. */
 export function podView(): Promise<PodView | null> {
   return invoke<PodView | null>("pod_view");
