@@ -65,12 +65,29 @@ async function fresh(held = null) {
   await value(
     held === null ? `localStorage.removeItem("sky.held")` : `localStorage.setItem("sky.held", "${held}")`,
   );
+  // The page that is left is marked, so that it is not taken for the one that comes.
+  await value(`window.__left = true`);
   await send("Page.reload");
   for (let i = 0; i < 100; i += 1) {
     await wait(100);
-    if (await value(`document.querySelector(".sundial__button") !== null`).catch(() => false)) break;
+    const there = await value(`window.__left !== true && document.querySelector(".sundial__button") !== null`).catch(
+      () => false,
+    );
+    if (there === true) break;
   }
   await wait(900);
+}
+
+/** Presses the button and waits until the panel is all the way open. A panel that did not open
+ * ends the run: nothing measured after that would be the dial's. */
+async function openPanel() {
+  await pressButton();
+  for (let i = 0; i < 40; i += 1) {
+    await wait(50);
+    const p = await value(`document.querySelector(".sundial").style.getPropertyValue("--p")`);
+    if (p === "1") return;
+  }
+  throw new Error("the panel did not open");
 }
 
 const mouse = (type, x, y, buttons) =>
@@ -191,7 +208,7 @@ if (cases.includes("stills")) {
   await wait(1200);
   await still("open");
   // Every third hour round the ring, held, so that each still is a sky at rest.
-  for (const hour of [15, 17, 18, 19, 21, 0, 6, 9]) {
+  for (const hour of [9, 12, 15, 17, 18, 19, 21, 0, 6]) {
     await fresh(hour * 60);
     await pressButton();
     await wait(1200);
@@ -244,8 +261,8 @@ if (cases.includes("turn")) {
 
 if (cases.includes("drag")) {
   await fresh();
-  await pressButton();
-  await wait(1100);
+  await openPanel();
+  await wait(200);
   const face = await middleOf(".sundial__face");
   const sun = await middleOf(".sundial__sun");
   const radius = Math.hypot(sun.x - face.x, sun.y - face.y);
