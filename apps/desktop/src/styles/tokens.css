@@ -123,6 +123,9 @@
   --lift: rgb(255 255 255 / 0.24);
   --lift-hover: rgb(255 255 255 / 0.42);
   --panel: #fff8e4;
+  /* The ground of a menu that opens over the screen. Always solid: a menu stands over text,
+     and a ground that lets it through makes both unreadable. */
+  --menu: #fff8e4;
   --panel-blur: none;
   --shadow: rgb(73 55 45 / 0.18);
   --presence: #8b9679;
@@ -244,6 +247,7 @@
   --lift-hover: rgb(255 255 255 / 0.12);
   /* A raised surface over artwork: a dark tint at half strength over a 16 pixel blur. */
   --panel: rgb(24 29 32 / 0.5);
+  --menu: rgb(24 29 32);
   --panel-blur: blur(16px);
   --shadow: rgb(0 0 0 / 0.3);
   --presence: #b9c4a6;
@@ -283,6 +287,7 @@ body {
   --lift: rgb(255 255 255 / 0.3);
   --lift-hover: rgb(255 255 255 / 0.48);
   --panel: #f5faff;
+  --menu: #f5faff;
   --shadow: rgb(22 46 78 / 0.2);
   --spotify: #1e4034;
   --tidal: #1c2f47;
@@ -305,6 +310,7 @@ body {
   --lift: rgb(255 255 255 / 0.06);
   --lift-hover: rgb(255 255 255 / 0.12);
   --panel: rgb(20 20 40 / 0.5);
+  --menu: rgb(20 20 40);
   --panel-blur: blur(16px);
   --shadow: rgb(0 0 0 / 0.32);
   --presence: #b9c4a6;

@@ -72,3 +72,22 @@ describe("the classes the shared stylesheets define", () => {
     expect(wrapper).not.toMatch(/class="[^"]*\bsurface\b/);
   });
 });
+
+describe("a menu that opens over the screen", () => {
+  const tokens = readFileSync(resolve(here, "tokens.css"), "utf8");
+
+  it("has a solid ground in every tone", () => {
+    // At night and over a cover the panels are half see-through with a blur behind them. A menu
+    // had that ground without the blur, and "Create a Pod" showed through its choices.
+    const menus = [...tokens.matchAll(/--menu: ([^;]+);/g)].map((found) => found[1].trim());
+    const panels = tokens.match(/--panel: [^;]+;/g) ?? [];
+    expect(menus.length).toBe(panels.length);
+    for (const ground of menus) expect(ground, ground).not.toMatch(/\/|rgba|hsla|transparent/);
+  });
+
+  it("is the player menu's ground", () => {
+    const select = readFileSync(resolve(src, "ui", "PlayerSelect.svelte"), "utf8");
+    const menu = /\.player__menu \{[^}]*\}/.exec(select)?.[0] ?? "";
+    expect(menu).toMatch(/background: var\(--menu\);/);
+  });
+});

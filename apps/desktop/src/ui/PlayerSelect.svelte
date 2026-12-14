@@ -202,9 +202,10 @@
     margin: var(--s1) 0 0;
     padding: var(--s1);
     border: 1px solid var(--rule-soft);
-    background: var(--panel);
+    /* Solid in every tone: the choices stand over "Create a Pod" (styles/tokens.css, --menu). */
+    background: var(--menu);
     color: var(--fg);
-    box-shadow: 0 14px 36px rgb(73 55 45 / 0.18);
+    box-shadow: 0 14px 36px var(--shadow);
   }
 
   .player__item {
