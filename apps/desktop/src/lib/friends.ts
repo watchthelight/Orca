@@ -51,6 +51,16 @@ export interface FriendCode {
   expires_ms: number;
 }
 
+/** What the Friends screen asks for. The app gives it the shell's commands. */
+export interface FriendsDesk {
+  state: () => Promise<FriendsState>;
+  list: () => Promise<FriendsPage>;
+  code: () => Promise<FriendCode>;
+  ask: (by: { code?: string; id?: string }) => Promise<void>;
+  answer: (id: string, accept: boolean) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+}
+
 /** A Pod on the public list under Join a Pod. */
 export interface ListedPod {
   host: Person;
@@ -76,4 +86,35 @@ export function cleanCode(typed: string): string {
     .toUpperCase()
     .replace(/[^A-Z]/g, "")
     .slice(0, 8);
+}
+/** How a change to the friends, and the fresh read of the list after it, turned out. */
+export interface Outcome<Page> {
+  /** The change itself went through. */
+  done: boolean;
+  /** Why it did not, as it was thrown, or null. */
+  failure: unknown;
+  /** The list as read after the change, or null when it was not read. */
+  page: Page | null;
+  /** The change went through, but the list could not be read again and is older than it. */
+  stale: boolean;
+}
+
+/**
+ * Makes a change and then reads the list again. The two are told apart: a request that was
+ * sent stays sent when the read after it fails, and only then is the list called stale.
+ */
+export async function changeThenRead<Page>(
+  change: () => Promise<unknown>,
+  read: () => Promise<Page>,
+): Promise<Outcome<Page>> {
+  try {
+    await change();
+  } catch (failure) {
+    return { done: false, failure, page: null, stale: false };
+  }
+  try {
+    return { done: true, failure: null, page: await read(), stale: false };
+  } catch {
+    return { done: true, failure: null, page: null, stale: true };
+  }
 }

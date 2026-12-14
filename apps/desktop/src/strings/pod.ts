@@ -33,7 +33,7 @@ const refused: Record<RefuseReason, string> = {
   invitation: "Invalid code. Ask the host for a new code or link.",
   declined: "The host declined.",
   no_answer: "The host did not answer.",
-  version: "The host runs a version of Orca that this one cannot talk to. Update both.",
+  version: "These versions of Orca cannot connect. Update Orca on both computers.",
   closed: "The Pod takes no guests right now.",
   expired: "The code has expired. Ask the host for a new one.",
   other: "The host refused the connection.",
@@ -55,7 +55,7 @@ const ended: Record<EndReason, string> = {
 };
 
 const rejected: Record<RejectReason, string> = {
-  not_allowed: "The host has locked this.",
+  not_allowed: "The host did not allow that.",
   gone: "That track is no longer in the queue.",
   anchor_gone: "The queue changed before the move arrived.",
   full: "The queue is full.",
@@ -174,7 +174,11 @@ export const pod = {
   endQuestion: (name: string): string => `End the Pod for ${name} too?`,
   /** The same question when the names do not fit. */
   endQuestionAll: "End the Pod for everyone?",
-  guestMenu: (name: string): string => `What ${name} can do`,
+  /** The menu a host opens on a guest. Its permissions hold for every guest, so it is not
+   *  named as what this one guest can do. */
+  guestMenu: "Guest options",
+  /** The same for a screen reader, which also needs to hear whose button it is. */
+  guestMenuOf: (name: string): string => `${name}, guest options`,
   inSync: "In sync",
   reconnecting: "Reconnecting\u2026",
   /** One or two people whose connection dropped, by name. */
@@ -224,6 +228,7 @@ export const pod = {
   clearQuestion: "Clear queue?",
   queueEmpty: "Queue is empty",
   queueLocked: "The host has locked the queue.",
+  bothLocked: "The host has locked the queue and playback.",
   showQueue: "Show queue",
   hideQueue: "Hide queue",
   /** What comes after the track that plays. */
@@ -429,7 +434,8 @@ export const pod = {
     }
   },
 
-  findFailure: (failure: FindFailure): string => {
+  /** `service` is the catalog that was asked, by name, where the screen knows it. */
+  findFailure: (failure: FindFailure, service: string | null = null): string => {
     switch (failure.kind) {
       case "no_pod":
         return "The Pod has ended.";
@@ -440,10 +446,13 @@ export const pod = {
       case "no_such_track":
         return "The service has no track for that link.";
       case "refused":
-        return (
-          "The music service refused the request. Sign out and sign in again in Settings. " +
-          "On Spotify the account also has to be on the user list of Orca's app."
-        );
+        // Only TIDAL has a sign-in in Orca, so only there is signing in again a way out.
+        if (service === services.tidal) {
+          return "TIDAL refused the request. Sign out of TIDAL in Settings and sign in again.";
+        }
+        return service === null
+          ? "The music service refused the request."
+          : `${service} refused the request.`;
       case "failed":
         return `The catalog did not answer (${failure.detail}).`;
     }

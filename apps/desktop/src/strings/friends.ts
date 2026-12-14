@@ -35,17 +35,23 @@ export const friends = {
   yourCode: "Your friend code",
   codeLine: "Give it to someone you want as a friend. It works for a day.",
   newCode: "Make a code",
+  /** The same button once a code stands there: the old one stops being shown. */
+  anotherCode: "New code",
   copyCode: "Copy",
-  codeCopied: "Copied.",
+  codeCopied: "Copied",
+  codeNotCopied: "The code was not copied. It is selected, so Ctrl+C copies it.",
   addTitle: "Add a friend",
   addField: "Friend code",
-  add: "Ask",
-  asked: "Asked. They see your request the next time they open Friends.",
-  incoming: "Asking to be your friend",
-  outgoing: "Waiting for an answer",
+  // A friend request is sent, accepted, declined or cancelled. "Ask to join" below is another
+  // thing: it asks a host for a place in a Pod.
+  add: "Send request",
+  requestSent: "Request sent. They see it the next time they open Friends.",
+  listStale: "The list below could not be read again, so it does not show this yet.",
+  incoming: "Friend requests",
+  outgoing: "Requests you sent",
   accept: "Accept",
   decline: "Decline",
-  takeBack: "Take back",
+  cancelRequest: "Cancel request",
   none: "No friends yet. Share your code, or add the people you share a Pod with.",
   online: "Online",
   offline: "Not online",
@@ -73,7 +79,7 @@ export const friends = {
 
   // In a Pod
   addFriend: "Add friend",
-  friendAsked: "Asked",
+  friendAsked: (name: string) => `Friend request sent to ${name}`,
 
   failed: (reason: string) => {
     switch (reason) {

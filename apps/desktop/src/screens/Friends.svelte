@@ -3,7 +3,15 @@
      each friend with whether they are online, a Pod they host and the time spent together. -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { cleanCode, type FriendCode, type FriendsPage, type FriendsState } from "../lib/friends";
+  import { copyText, selectText, type Copied } from "../lib/copy";
+  import {
+    changeThenRead,
+    cleanCode,
+    type FriendCode,
+    type FriendsDesk,
+    type FriendsPage,
+    type FriendsState,
+  } from "../lib/friends";
   import {
     friendsAnswer,
     friendsAsk,
@@ -22,7 +30,17 @@
     onback,
     onsettings,
     onjoinhost,
+    desk = {
+      state: friendsState,
+      list: friendsList,
+      code: friendsCode,
+      ask: friendsAsk,
+      answer: friendsAnswer,
+      remove: friendsRemove,
+    },
   }: {
+    /** Where the friends come from: the shell, unless the design laboratory hands in its own. */
+    desk?: FriendsDesk;
     onback: () => void;
     onsettings: () => void;
     /** Asks to join the Pod a friend hosts. */
@@ -35,50 +53,67 @@
   let typed = $state("");
   let notice = $state<string | null>(null);
   let busy = $state(false);
-  let copied = $state(false);
+  /** A change went through, but the list could not be read again after it. */
+  let stale = $state(false);
+  let copied = $state<Copied>("idle");
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  let codeText = $state<HTMLElement | null>(null);
   let removing = $state<{ id: string; name: string } | null>(null);
 
   async function load(): Promise<void> {
     notice = null;
-    standing = await friendsState().catch(() => null);
+    standing = await desk.state().catch(() => null);
     if (standing?.on !== true) return;
     try {
-      page = await friendsList();
+      page = await desk.list();
+      stale = false;
     } catch (error) {
       notice = words.failed(why(error));
     }
   }
 
-  async function act(work: () => Promise<void>, done: string | null = null): Promise<void> {
+  /**
+   * Makes a change and reads the list again. Resolves to whether the change went through,
+   * which is what callers go by, never the words of the notice. A change that went through
+   * keeps its words when only the read after it failed, and the list is then offered again.
+   */
+  async function act(work: () => Promise<void>, done: string | null = null): Promise<boolean> {
     busy = true;
     notice = null;
-    try {
-      await work();
+    const outcome = await changeThenRead(work, desk.list);
+    if (outcome.done) {
       notice = done;
-      page = await friendsList();
-    } catch (error) {
-      notice = words.failed(why(error));
+      stale = outcome.stale;
+      if (outcome.page !== null) page = outcome.page;
+    } else {
+      notice = words.failed(why(outcome.failure));
     }
     busy = false;
+    return outcome.done;
   }
 
   async function makeCode(): Promise<void> {
     busy = true;
     notice = null;
-    copied = false;
+    copied = "idle";
     try {
-      code = await friendsCode();
+      code = await desk.code();
     } catch (error) {
       notice = words.failed(why(error));
     }
     busy = false;
   }
 
+  /** Copies the code and says what happened. A copy Windows refused leaves the code selected. */
   async function copyCode(): Promise<void> {
     if (code === null) return;
-    await navigator.clipboard.writeText(code.code).catch(() => {});
-    copied = true;
+    clearTimeout(copiedTimer);
+    copied = (await copyText(code.code)) ? "copied" : "failed";
+    if (copied === "failed") selectText(codeText);
+    else copiedTimer = setTimeout(() => (copied = "idle"), 2400);
   }
+
+  $effect(() => () => clearTimeout(copiedTimer));
 
   onMount(() => {
     void load();
@@ -109,15 +144,18 @@
         <p class="friends__line">{words.codeLine}</p>
         <div class="friends__row">
           {#if code !== null}
-            <span class="friends__code" aria-live="polite">{code.code}</span>
-            <button class="button button--line corner" type="button" onclick={() => void copyCode()}>
-              {copied ? words.codeCopied : words.copyCode}
+            <span class="friends__code" aria-live="polite" bind:this={codeText}>{code.code}</span>
+            <button class="button button--line corner friends__copy" type="button" onclick={() => void copyCode()}>
+              {copied === "copied" ? words.codeCopied : words.copyCode}
             </button>
           {/if}
           <button class="button button--line corner" type="button" disabled={busy} onclick={() => void makeCode()}>
-            {words.newCode}
+            {code === null ? words.newCode : words.anotherCode}
           </button>
         </div>
+        <p class="friends__notice" class:friends__notice--none={copied !== "failed"} role="status">
+          {copied === "failed" ? words.codeNotCopied : copied === "copied" ? words.codeCopied : ""}
+        </p>
       </section>
 
       <form
@@ -127,8 +165,8 @@
           event.preventDefault();
           const wanted = cleanCode(typed);
           if (wanted.length === 8 && !busy) {
-            void act(() => friendsAsk({ code: wanted }), words.asked).then(() => {
-              if (notice === words.asked) typed = "";
+            void act(() => desk.ask({ code: wanted }), words.requestSent).then((sent) => {
+              if (sent) typed = "";
             });
           }
         }}
@@ -155,6 +193,14 @@
       {#if notice !== null}
         <p class="friends__notice" role="status">{notice}</p>
       {/if}
+      {#if stale}
+        <p class="friends__notice friends__stale" role="status">
+          {words.listStale}
+          <button class="button button--line corner" type="button" disabled={busy} onclick={() => void load()}>
+            {words.refresh}
+          </button>
+        </p>
+      {/if}
 
       {#if page !== null}
         {#if page.incoming.length > 0}
@@ -165,10 +211,10 @@
                 <li class="friends__person">
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
-                  <button class="button button--solid corner" type="button" disabled={busy} onclick={() => void act(() => friendsAnswer(person.id, true))}>
+                  <button class="button button--solid corner" type="button" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
                     {words.accept}
                   </button>
-                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => friendsAnswer(person.id, false))}>
+                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => desk.answer(person.id, false))}>
                     {words.decline}
                   </button>
                 </li>
@@ -221,8 +267,8 @@
                 <li class="friends__person">
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
-                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => friendsRemove(person.id))}>
-                    {words.takeBack}
+                  <button class="button button--line corner" type="button" disabled={busy} onclick={() => void act(() => desk.remove(person.id))}>
+                    {words.cancelRequest}
                   </button>
                 </li>
               {/each}
@@ -241,7 +287,7 @@
         cancel={words.removeNo}
         onconfirm={() => {
           removing = null;
-          void act(() => friendsRemove(gone.id));
+          void act(() => desk.remove(gone.id));
         }}
         oncancel={() => (removing = null)}
       />
@@ -297,6 +343,25 @@
   }
   .friends__notice {
     color: var(--fg);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  /* Kept in the page while empty, so a screen reader hears the words when they come. */
+  .friends__notice--none {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .friends__stale {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+  }
+  /* The word on the button changes; the button does not change its width with it. */
+  .friends__copy {
+    min-width: 88px;
   }
   .friends__list {
     list-style: none;

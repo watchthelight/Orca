@@ -14,12 +14,14 @@
   import Frame from "../chrome/Frame.svelte";
   import type { ArtSource } from "../lib/art";
   import { CompactPlayer } from "../lib/compact.svelte";
+  import type { FriendsDesk } from "../lib/friends";
   import type { Player, PlayerStatus } from "../lib/players";
   import { friend, type Item } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
   import Backdrop from "../pod/Backdrop.svelte";
   import Faces from "../pod/Faces.svelte";
+  import Friends from "../screens/Friends.svelte";
   import Home from "../screens/Home.svelte";
   import Intro from "../screens/Intro.svelte";
   import { screenIn } from "../lib/enter";
@@ -75,6 +77,40 @@
       : late
         ? { ...labArt, thumb: (track, address) => (address === null ? Promise.resolve(null) : labArt.thumb(track, address)) }
         : labArt;
+  // The Friends screen with made-up people. `stale=1`: a request goes through and the list
+  // cannot be read again after it. `nocode=1`: no friend code is made.
+  const sample = (id: string, name: string, hue: number) => ({ id, name, hue, has_picture: false });
+  let asked = $state(false);
+  const friendsDesk: FriendsDesk = {
+    state: () => Promise.resolve({ on: true, show_online: true, list_pod: false, id: "lab" }),
+    list: () =>
+      asked && wishes.get("stale") !== null
+        ? Promise.reject(new Error("network"))
+        : Promise.resolve({
+            friends: [
+              {
+                ...sample("f1", "Kai", 200),
+                since_ms: 0,
+                online: true,
+                hosting: { provider: "spotify", people: 2, seats: 3 },
+                together: { listened_ms: 12_000_000, pods: 7, tracks: 120, first_ms: 0, last_ms: 0 },
+              },
+              { ...sample("f2", "A friend with a very long name that does not fit", 30), since_ms: 0, online: false, hosting: null, together: null },
+            ],
+            incoming: [sample("i1", "Noor", 120)],
+            outgoing: asked ? [sample("o1", "Sam", 300), sample("o2", "Rin", 60)] : [sample("o1", "Sam", 300)],
+          }),
+    code: () =>
+      wishes.get("nocode") !== null
+        ? Promise.reject(new Error("network"))
+        : Promise.resolve({ code: "KVXPQMRT", expires_ms: Date.now() + 86_400_000 }),
+    ask: () => {
+      asked = true;
+      return Promise.resolve();
+    },
+    answer: () => Promise.resolve(),
+    remove: () => Promise.resolve(),
+  };
   const surroundings = new Surroundings();
   // Asked for in the address, the compact player is a layout in a window that keeps its size.
   // Otherwise its control works as it does in the app.
@@ -285,6 +321,8 @@
       onintro={nothing}
       onback={() => (screen = "home")}
     />
+  {:else if screen === "friends"}
+    <Friends desk={friendsDesk} onback={() => (screen = "home")} onsettings={() => (screen = "settings")} onjoinhost={nothing} />
   {:else if screen === "name"}
     <Name name="" ondone={nothing} onback={() => (screen = "home")} />
   {:else if screen === "join" || screen === "join-busy" || screen === "join-failed"}
@@ -312,7 +350,7 @@
       onselect={(player) => (selected = player)}
       onopen={nothing}
       onsettings={() => (screen = "settings")}
-      onfriends={nothing}
+      onfriends={() => (screen = "friends")}
       oncreate={() => (screen = "name")}
       onjoin={() => (screen = "join")}
     />

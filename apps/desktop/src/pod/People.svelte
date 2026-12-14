@@ -48,6 +48,8 @@
   let myId = $state<string | null>(null);
   let known = $state<Set<string>>(new Set());
   let friendNotice = $state<string | null>(null);
+  let friendTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(friendTimer));
 
   onMount(() => {
     void (async () => {
@@ -73,6 +75,10 @@
     try {
       await friendsAsk({ id });
       known = new Set([...known, id]);
+      // The button goes once the request is sent, so the words say what became of it.
+      friendNotice = friendWords.friendAsked(person.name);
+      clearTimeout(friendTimer);
+      friendTimer = setTimeout(() => (friendNotice = null), 6000);
     } catch (error) {
       friendNotice = friendWords.failed(why(error));
     }
@@ -157,7 +163,8 @@
             popovertarget="guest-menu-{guest.id}"
             aria-haspopup="menu"
             aria-expanded={menuOpen === guest.id}
-            title={words.guestMenu(guest.name)}
+            aria-label={words.guestMenuOf(guest.name)}
+            title={words.guestMenu}
           >
             {@render who(guest)}
             <Icon name="chevron-down" size={16} />
@@ -169,7 +176,7 @@
             popover
             role="menu"
             tabindex="-1"
-            aria-label={words.guestMenu(guest.name)}
+            aria-label={words.guestMenu}
             bind:this={menus[guest.id]}
             ontoggle={(event) => {
               const open = event.newState === "open";
