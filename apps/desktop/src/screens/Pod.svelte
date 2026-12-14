@@ -10,7 +10,7 @@
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
   import { reducedMotion, SPRING_SMOOTH, springDuration, springEasing } from "../lib/motion";
-  import type { PodView, Presets, Reach, Refusal, Telemetry } from "../lib/pod";
+  import { panelFor, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
   import { queueOff, refusalWords } from "../lib/standing";
@@ -88,10 +88,10 @@
     wasAsked = asked;
   });
 
-  // Somebody who may no longer change the queue has no search to look at.
+  // Somebody who may no longer change the queue has no search to look at (lib/pod.ts).
   $effect(() => {
-    if (panel === "add" && view.role === "guest" && !view.permissions.queue) panel = "queue";
-    if (panel === "control" && view.role !== "host") panel = "queue";
+    const may = panelFor(panel, view);
+    if (may !== panel) panel = may;
   });
 
   function say(text: string): void {

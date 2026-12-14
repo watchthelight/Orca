@@ -555,3 +555,16 @@ export function reportOf(
   if (view.role === "guest") return id === 0 ? telemetry.theirs : null;
   return telemetry.others?.find((seat) => seat.who === id)?.status ?? (id === 1 ? telemetry.theirs : null);
 }
+
+/** What stands beside the track: the queue, the search for tracks, the sync panel, the phone. */
+export type Panel = "queue" | "add" | "sync" | "control";
+
+/**
+ * The panel that may stay open for this view. Somebody who may no longer change the queue has
+ * no search to look at. The phone panel is everybody's, host and guest: what a guest's phone
+ * may do is the Pod's to decide (the host's locks), not this screen's.
+ */
+export function panelFor(panel: Panel, view: Pick<PodView, "role" | "permissions">): Panel {
+  if (panel === "add" && view.role === "guest" && !view.permissions.queue) return "queue";
+  return panel;
+}
