@@ -176,6 +176,8 @@ export interface PlayerView {
   preview: boolean;
   parked: boolean;
   volume: number | null;
+  /** Held muted on this computer by the listener. The player goes on playing in time. */
+  muted: boolean;
   showing: Showing | null;
 }
 
@@ -379,6 +381,7 @@ export type Command =
   | { do: "cancel_invitations" }
   | { do: "leave" }
   | { do: "volume"; level: number }
+  | { do: "mute"; muted: boolean }
   | { do: "accept_alternative"; item: string }
   | { do: "attach"; item: string; link: ProviderRef };
 

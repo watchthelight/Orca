@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Mutex;
 
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::Media::Audio::{
@@ -193,8 +194,44 @@ pub fn mute(program: &str, previous: &mut HashMap<String, bool>) -> windows::cor
     Ok(sessions.len())
 }
 
-/// Puts back the mute state `mute` recorded, for the sessions that still exist.
+/// The programs the listener muted through Orca (`hold_mute`). Their sessions stay muted
+/// whatever else in this crate takes a mute off: a load's own mute ends, but the listener's
+/// does not end with it.
+static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Holds the program muted for the listener, or lets it go. Only the bookkeeping: the sessions
+/// are muted or unmuted by `set_mute`.
+pub fn hold_mute(program: &str, held: bool) {
+    let Ok(mut list) = HELD.lock() else { return };
+    list.retain(|one| !one.eq_ignore_ascii_case(program));
+    if held {
+        list.push(program.to_owned());
+    }
+}
+
+/// Whether the listener holds the program muted.
+pub fn mute_held(program: &str) -> bool {
+    HELD.lock().is_ok_and(|list| list.iter().any(|one| one.eq_ignore_ascii_case(program)))
+}
+
+/// Mutes or unmutes every session of the program, whatever each was. Returns how many sessions
+/// it reached.
+pub fn set_mute(program: &str, muted: bool) -> windows::core::Result<usize> {
+    let _com = ComScope::enter();
+    let sessions = sessions_of(program)?;
+    for session in &sessions {
+        // SAFETY: the interface is live; a null context means no event context.
+        unsafe { session.volume.SetMute(muted, std::ptr::null())? };
+    }
+    Ok(sessions.len())
+}
+
+/// Puts back the mute state `mute` recorded, for the sessions that still exist. A program the
+/// listener holds muted stays muted.
 pub fn restore_mute(program: &str, previous: &HashMap<String, bool>) -> windows::core::Result<()> {
+    if mute_held(program) {
+        return set_mute(program, true).map(|_| ());
+    }
     let _com = ComScope::enter();
     let mut first_error = None;
     for session in sessions_of(program)? {
@@ -208,8 +245,12 @@ pub fn restore_mute(program: &str, previous: &HashMap<String, bool>) -> windows:
     first_error.map_or(Ok(()), Err)
 }
 
-/// Takes the mute off every session of the program. Returns how many sessions it reached.
+/// Takes the mute off every session of the program. Returns how many sessions it reached. A
+/// program the listener holds muted is left as it is, and reached counts none.
 pub fn unmute(program: &str) -> windows::core::Result<usize> {
+    if mute_held(program) {
+        return Ok(0);
+    }
     let _com = ComScope::enter();
     let sessions = sessions_of(program)?;
     for session in &sessions {

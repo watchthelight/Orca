@@ -68,6 +68,8 @@ struct State {
     changed: u64,
     rng: u64,
     volume: f32,
+    /// The listener's mute on this computer. Playback goes on under it.
+    muted: bool,
     load_failure: Option<LoadError>,
     reject: bool,
     absent: bool,
@@ -171,6 +173,7 @@ impl SimPlayer {
             changed: 0,
             rng: config.seed.max(1),
             volume: config.volume,
+            muted: false,
             load_failure: None,
             reject: false,
             absent: false,
@@ -469,6 +472,17 @@ impl Player for SimPlayer {
         }
         self.gate().await?;
         self.shared.lock().volume = level;
+        Ok(())
+    }
+
+    fn muted(&self) -> bool {
+        self.shared.lock().muted
+    }
+
+    async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {
+        // The mute is the mixer's, not the player's: it holds with no player open, as it does on
+        // Windows, and it touches neither the playback nor the volume.
+        self.shared.lock().muted = muted;
         Ok(())
     }
 }
@@ -786,5 +800,18 @@ mod tests {
         assert_eq!(player.volume().await, Some(0.25));
         assert!(matches!(player.set_volume(1.5).await, Err(CommandError::Invalid(_))));
         assert!(matches!(player.set_volume(f32::NAN).await, Err(CommandError::Invalid(_))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mute_leaves_playback_and_volume_alone() {
+        let player = SimPlayer::new(quiet());
+        player.set_volume(0.4).await.expect("set");
+        assert!(!player.muted());
+        player.set_muted(true).await.expect("mute");
+        assert!(player.muted());
+        assert_eq!(player.volume().await, Some(0.4), "the level is kept under the mute");
+        player.set_muted(false).await.expect("unmute");
+        assert!(!player.muted());
+        assert_eq!(player.volume().await, Some(0.4));
     }
 }

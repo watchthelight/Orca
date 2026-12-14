@@ -270,6 +270,8 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
       return { ...view, queue: { ...queue, rev: queue.rev + 1, repeat: command.mode } };
     case "volume":
       return { ...view, player: { ...view.player, volume: command.level } };
+    case "mute":
+      return { ...view, player: { ...view.player, muted: command.muted } };
     case "follow":
       return { ...view, player: { ...view.player, follow: command.on ? "following" : "independent" } };
     case "permissions":

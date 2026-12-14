@@ -204,7 +204,18 @@
 
     <div class="controls__right">
       <span class="controls__volume">
-        <Icon name="volume" size={18} />
+        <!-- Mutes this computer's player only: it goes on playing on the Pod's timeline, so the
+             sound comes back in time. The level under the mute is kept. -->
+        <button
+          class="icon-button corner controls__mute"
+          type="button"
+          aria-label={words.mute}
+          aria-pressed={view.player.muted}
+          title={view.player.muted ? words.unmuteHint : words.muteHint}
+          onclick={() => void ask({ do: "mute", muted: !view.player.muted })}
+        >
+          <Icon name={view.player.muted ? "muted" : "volume"} size={18} />
+        </button>
         <Slider
           value={level ?? reported ?? 0}
           max={1}
@@ -386,7 +397,7 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-    width: 132px;
+    width: 164px;
     color: var(--fg-soft);
   }
 

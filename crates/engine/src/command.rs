@@ -112,6 +112,12 @@ pub enum Command {
         /// 0.0 to 1.0.
         level: f32,
     },
+    /// Mute or unmute the player on this computer only. Nothing goes to the Pod: the player goes
+    /// on playing on the timeline, so it is in time when the mute comes off.
+    Mute {
+        /// Whether it is muted.
+        muted: bool,
+    },
     /// Play the other recording the catalog found for this item.
     AcceptAlternative {
         /// The item.

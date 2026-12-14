@@ -103,6 +103,8 @@ pub(crate) struct Core {
     history: VecDeque<HistoryEntry>,
     observation: Observation,
     volume: Option<f32>,
+    /// The listener holds the player muted on this computer.
+    muted: bool,
     farewells: Vec<JoinHandle<()>>,
     /// The last time a loop saw. Time never goes back for the session.
     last: u64,
@@ -176,6 +178,7 @@ impl Core {
             told_caps: profile.caps.clone(),
             profile,
             observation: player.observe(),
+            muted: player.muted(),
             player,
             deck,
             sink,
@@ -270,6 +273,11 @@ impl Core {
         self.volume = volume;
     }
 
+    /// Whether the player is held muted, as the player said after a mute or unmute.
+    pub(crate) fn heard_muted(&mut self, muted: bool) {
+        self.muted = muted;
+    }
+
     fn read_volume(&self) {
         let (player, sink) = (Arc::clone(&self.player), Arc::clone(&self.sink));
         tokio::spawn(async move {
@@ -287,6 +295,16 @@ impl Core {
                     let _ = reply
                         .send(result.map_err(|error| Refusal::Player { what: error.to_string() }));
                     sink(Local::Volume(player.volume().await));
+                });
+                None
+            }
+            Command::Mute { muted } => {
+                let (player, sink) = (Arc::clone(&self.player), Arc::clone(&self.sink));
+                tokio::spawn(async move {
+                    let result = player.set_muted(muted).await;
+                    let _ = reply
+                        .send(result.map_err(|error| Refusal::Player { what: error.to_string() }));
+                    sink(Local::Muted(player.muted()));
                 });
                 None
             }
@@ -321,6 +339,10 @@ impl Core {
 
     /// Ends the tasks around the player.
     pub(crate) async fn shutdown(self) {
+        // The listener's mute was for this Pod: the player is not left silent after it.
+        if self.player.muted() {
+            let _ = self.player.set_muted(false).await;
+        }
         self.deck.shutdown().await;
     }
 
@@ -380,6 +402,7 @@ impl Core {
                 preview: facts.status.preview,
                 parked: facts.status.parked,
                 volume: self.volume,
+                muted: self.muted,
                 showing: self.observation.track.as_ref().map(|track| Showing {
                     title: track.title.clone(),
                     artists: track.artists.clone(),
