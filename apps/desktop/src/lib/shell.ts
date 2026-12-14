@@ -8,7 +8,7 @@ import { parseAccounts, type Account } from "./accounts";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
 import type { Artist, Found, LibraryState, Paged, Shelf, ShelfKind } from "./library";
-import type { FriendCode, FriendsPage, FriendsState, ListedPod } from "./friends";
+import type { Asked, FriendCode, FriendsPage, FriendsState, ListedPod } from "./friends";
 import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
 
 /** What went wrong, as one line. The shell's commands fail with a plain string. */
@@ -417,8 +417,9 @@ export function friendsCode(): Promise<FriendCode> {
 }
 
 /** Asks to be friends, with a code someone gave or the id of someone in the Pod. */
-export function friendsAsk(by: { code?: string; id?: string }): Promise<void> {
-  return invoke("friends_ask", { code: by.code ?? null, id: by.id ?? null });
+/** Asks to be friends. Says whether a request went out or the two are friends. */
+export function friendsAsk(by: { code?: string; id?: string }): Promise<Asked> {
+  return invoke<Asked>("friends_ask", { code: by.code ?? null, id: by.id ?? null });
 }
 
 export function friendsAnswer(id: string, accept: boolean): Promise<void> {

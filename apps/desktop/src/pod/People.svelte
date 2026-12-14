@@ -73,10 +73,12 @@
     if (id === undefined) return;
     friendNotice = null;
     try {
-      await friendsAsk({ id });
+      const asked = await friendsAsk({ id });
       known = new Set([...known, id]);
-      // The button goes once the request is sent, so the words say what became of it.
-      friendNotice = friendWords.friendAsked(person.name);
+      // The button goes once the service has answered, so the words say what became of it:
+      // a request went out, or the two are friends already.
+      friendNotice =
+        asked === "friends" ? friendWords.friendsWith(person.name) : friendWords.friendAsked(person.name);
       clearTimeout(friendTimer);
       friendTimer = setTimeout(() => (friendNotice = null), 6000);
     } catch (error) {

@@ -83,15 +83,26 @@
         ? { ...labArt, thumb: (track, address) => (address === null ? Promise.resolve(null) : labArt.thumb(track, address)) }
         : labArt;
   // The Friends screen with made-up people. `stale=1`: a request goes through and the list
-  // cannot be read again after it. `nocode=1`: no friend code is made.
+  // cannot be read again after it. `nocode=1`: no friend code is made. `already=1`: the
+  // service answers a request with "you are friends". `accepted=1`: the list on show is old,
+  // and Sam, whose request is shown as open, has accepted it in the meantime.
   const sample = (id: string, name: string, hue: number) => ({ id, name, hue, has_picture: false });
   let asked = $state(false);
+  let listed = 0;
+  let removed = $state(0);
+  (window as unknown as { __friends?: () => number }).__friends = () => removed;
   const friendsDesk: FriendsDesk = {
     state: () => Promise.resolve({ on: true, show_online: true, list_pod: false, id: "lab" }),
     list: () =>
       asked && wishes.get("stale") !== null
         ? Promise.reject(new Error("network"))
-        : Promise.resolve({
+        : (listed += 1) > 1 && wishes.get("accepted") !== null
+          ? Promise.resolve({
+              friends: [{ ...sample("o1", "Sam", 300), since_ms: 0, online: false, hosting: null, together: null }],
+              incoming: [],
+              outgoing: [],
+            })
+          : Promise.resolve({
             friends: [
               {
                 ...sample("f1", "Kai", 200),
@@ -111,10 +122,13 @@
         : Promise.resolve({ code: "KVXPQMRT", expires_ms: Date.now() + 86_400_000 }),
     ask: () => {
       asked = true;
-      return Promise.resolve();
+      return Promise.resolve(wishes.get("already") !== null ? "friends" : "sent");
     },
     answer: () => Promise.resolve(),
-    remove: () => Promise.resolve(),
+    remove: () => {
+      removed += 1;
+      return Promise.resolve();
+    },
   };
   const surroundings = new Surroundings();
   // Asked for in the address, the compact player is a layout in a window that keeps its size.

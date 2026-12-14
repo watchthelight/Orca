@@ -371,7 +371,12 @@ impl Friends {
         self.service()?.new_code().await.map_err(|e| reason(&e))
     }
 
-    pub async fn ask(&self, code: Option<String>, id: Option<String>) -> Result<(), String> {
+    /// Asks to be friends, and says whether a request went out or the two are friends.
+    pub async fn ask(
+        &self,
+        code: Option<String>,
+        id: Option<String>,
+    ) -> Result<orca_friends::Asked, String> {
         let service = self.service()?;
         match (code, id.as_deref().and_then(OrcaId::parse)) {
             (Some(code), _) => service.ask_by_code(&code).await,

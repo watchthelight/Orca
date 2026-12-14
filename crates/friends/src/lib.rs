@@ -14,7 +14,7 @@ use thiserror::Error;
 pub use id::WindowsKeyStore;
 pub use id::{Identity, KeyStore, MemoryKeyStore, OrcaId, load_or_make};
 pub use service::{
-    Friend, FriendCode, Friends, HOST, Hosting, ListedPod, Listing, MAX_PICTURE, Me, Person,
+    Asked, Friend, FriendCode, Friends, HOST, Hosting, ListedPod, Listing, MAX_PICTURE, Me, Person,
     Service,
 };
 pub use together::{Ledger, LedgerFile, Together};

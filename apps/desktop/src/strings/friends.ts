@@ -46,6 +46,12 @@ export const friends = {
   // thing: it asks a host for a place in a Pod.
   add: "Send request",
   requestSent: "Request sent. They see it the next time they open Friends.",
+  // The service said the two are friends: they were already, or the other had asked first.
+  nowFriends: "You're friends.",
+  friendsWith: (name: string) => `You and ${name} are friends`,
+  // "Cancel request" on a list that is older than their answer.
+  acceptedMeanwhile: (name: string) => `${name} accepted your request. You're friends now.`,
+  requestGone: "That request is no longer open.",
   listStale: "The list below could not be read again, so it does not show this yet.",
   incoming: "Friend requests",
   outgoing: "Requests you sent",

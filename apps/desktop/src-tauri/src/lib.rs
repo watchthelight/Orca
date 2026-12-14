@@ -364,7 +364,7 @@ async fn friends_ask(
     friends: State<'_, friends::Friends>,
     code: Option<String>,
     id: Option<String>,
-) -> Result<(), String> {
+) -> Result<orca_friends::Asked, String> {
     friends.ask(code, id).await
 }
 

@@ -5,12 +5,15 @@
   import { onMount } from "svelte";
   import { copyText, selectText, type Copied } from "../lib/copy";
   import {
+    cancelOf,
     changeThenRead,
     cleanCode,
+    type Asked,
     type FriendCode,
     type FriendsDesk,
     type FriendsPage,
     type FriendsState,
+    type Person,
   } from "../lib/friends";
   import {
     friendsAnswer,
@@ -77,12 +80,16 @@
    * which is what callers go by, never the words of the notice. A change that went through
    * keeps its words when only the read after it failed, and the list is then offered again.
    */
-  async function act(work: () => Promise<void>, done: string | null = null): Promise<boolean> {
+  async function act(
+    work: () => Promise<unknown>,
+    done: string | null | (() => string) = null,
+  ): Promise<boolean> {
     busy = true;
     notice = null;
     const outcome = await changeThenRead(work, desk.list);
     if (outcome.done) {
-      notice = done;
+      // Words that depend on what the change came to are made once it has come to it.
+      notice = typeof done === "function" ? done() : done;
       stale = outcome.stale;
       if (outcome.page !== null) page = outcome.page;
     } else {
@@ -90,6 +97,33 @@
     }
     busy = false;
     return outcome.done;
+  }
+
+  /**
+   * Takes back a request. The list on show may be older than their answer, and taking back a
+   * request that was accepted would end the friendship. So the list is read first, and the
+   * request is taken back only when it is still out.
+   */
+  async function cancelRequest(person: Person): Promise<void> {
+    busy = true;
+    notice = null;
+    let now: FriendsPage;
+    try {
+      now = await desk.list();
+    } catch (error) {
+      notice = words.failed(why(error));
+      busy = false;
+      return;
+    }
+    page = now;
+    stale = false;
+    const what = cancelOf(now, person.id);
+    if (what === "cancel") {
+      await act(() => desk.remove(person.id));
+      return;
+    }
+    notice = what === "friends" ? words.acceptedMeanwhile(person.name) : words.requestGone;
+    busy = false;
   }
 
   async function makeCode(): Promise<void> {
@@ -165,7 +199,13 @@
           event.preventDefault();
           const wanted = cleanCode(typed);
           if (wanted.length === 8 && !busy) {
-            void act(() => desk.ask({ code: wanted }), words.requestSent).then((sent) => {
+            // The service says whether a request went out or the two are friends, and the
+            // line says that, not "sent" for both.
+            let asked: Asked = "sent";
+            void act(
+              async () => void (asked = await desk.ask({ code: wanted })),
+              () => (asked === "friends" ? words.nowFriends : words.requestSent),
+            ).then((sent) => {
               if (sent) typed = "";
             });
           }
@@ -267,7 +307,7 @@
                 <li class="friends__person">
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
-                  <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void act(() => desk.remove(person.id))}>
+                  <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void cancelRequest(person)}>
                     {words.cancelRequest}
                   </button>
                 </li>

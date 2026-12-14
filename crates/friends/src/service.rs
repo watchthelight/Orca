@@ -10,6 +10,28 @@ use serde_json::{Value, json};
 
 use crate::{FriendsError, Identity, OrcaId};
 
+/// What became of asking someone to be friends. The service answers in two ways, and the
+/// interface says which: "request sent" is not true of somebody who is a friend already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Asked {
+    /// A request is on its way to them, or was already.
+    Sent,
+    /// The two are friends: they were before, or the other one had asked first.
+    Friends,
+}
+
+impl Asked {
+    /// Reads the service's answer: `{"friends": true}` or `{"asked": "<id>"}`.
+    fn of(answer: &Value) -> Self {
+        if answer.get("friends").and_then(Value::as_bool) == Some(true) {
+            Self::Friends
+        } else {
+            Self::Sent
+        }
+    }
+}
+
 /// The service this build talks to.
 pub const HOST: &str = "api.orca.watchthelight.org";
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -203,15 +225,17 @@ impl Service {
     }
 
     /// Asks to be friends with whoever has this code.
-    pub async fn ask_by_code(&self, code: &str) -> Result<(), FriendsError> {
+    pub async fn ask_by_code(&self, code: &str) -> Result<Asked, FriendsError> {
         let body = json!({ "code": code.trim() });
-        self.call(reqwest::Method::POST, "/v1/friends/ask", Some(body)).await.map(drop)
+        let answer = self.call(reqwest::Method::POST, "/v1/friends/ask", Some(body)).await?;
+        Ok(Asked::of(&Self::read::<Value>(answer).await?))
     }
 
     /// Asks to be friends with this id, as from a Pod.
-    pub async fn ask_by_id(&self, id: OrcaId) -> Result<(), FriendsError> {
+    pub async fn ask_by_id(&self, id: OrcaId) -> Result<Asked, FriendsError> {
         let body = json!({ "id": id.hex() });
-        self.call(reqwest::Method::POST, "/v1/friends/ask", Some(body)).await.map(drop)
+        let answer = self.call(reqwest::Method::POST, "/v1/friends/ask", Some(body)).await?;
+        Ok(Asked::of(&Self::read::<Value>(answer).await?))
     }
 
     pub async fn answer(&self, id: OrcaId, accept: bool) -> Result<(), FriendsError> {
@@ -261,5 +285,19 @@ impl Service {
         let path = format!("/v1/listed/{host}/ask");
         let given: Given = Self::read(self.call(reqwest::Method::POST, &path, None).await?).await?;
         Ok(given.invitation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_to_asking_says_whether_a_request_went_out_or_the_two_are_friends() {
+        assert_eq!(Asked::of(&json!({ "asked": "0f" })), Asked::Sent);
+        assert_eq!(Asked::of(&json!({ "friends": true })), Asked::Friends);
+        assert_eq!(Asked::of(&json!({ "friends": false })), Asked::Sent);
+        assert_eq!(serde_json::to_value(Asked::Friends).ok(), Some(json!("friends")));
+        assert_eq!(serde_json::to_value(Asked::Sent).ok(), Some(json!("sent")));
     }
 }

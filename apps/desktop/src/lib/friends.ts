@@ -51,12 +51,16 @@ export interface FriendCode {
   expires_ms: number;
 }
 
+/** What became of asking someone to be friends: a request went out (or was out already), or
+ *  the two are friends, because they were before or because the other one had asked first. */
+export type Asked = "sent" | "friends";
+
 /** What the Friends screen asks for. The app gives it the shell's commands. */
 export interface FriendsDesk {
   state: () => Promise<FriendsState>;
   list: () => Promise<FriendsPage>;
   code: () => Promise<FriendCode>;
-  ask: (by: { code?: string; id?: string }) => Promise<void>;
+  ask: (by: { code?: string; id?: string }) => Promise<Asked>;
   answer: (id: string, accept: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -117,4 +121,16 @@ export async function changeThenRead<Page>(
   } catch {
     return { done: true, failure: null, page: null, stale: true };
   }
+}
+
+/**
+ * What taking back a request comes to, read from the list as it is now. The service has one
+ * call for taking back a request and for ending a friendship. On a list that is older than
+ * their yes, "Cancel request" would end the friendship it was meant to prevent, so the list is
+ * read first: "cancel" when the request is still out, "friends" when they have accepted, and
+ * "gone" when there is neither a request nor a friendship.
+ */
+export function cancelOf(page: FriendsPage, id: string): "cancel" | "friends" | "gone" {
+  if (page.outgoing.some((person) => person.id === id)) return "cancel";
+  return page.friends.some((friend) => friend.id === id) ? "friends" : "gone";
 }
