@@ -16,8 +16,16 @@ For 2.0.
 - The phone panel, once Web Control runs, shows only the code, the address for a phone that
   cannot scan, and Stop. What each way of connecting sends is still said before it starts.
 
+- The sun follows the hand on the dial with a little give, and comes to rest where it is let
+  go.
+
 ### Fixed
 
+- The sun dial missed frames while the sun was dragged: every frame restyled the whole window
+  (270 elements) to repaint the sky. The sky's colours now go only to the few places that draw
+  them (11 elements a frame), and on a computer with a graphics card at 165 Hz no frame was
+  missed in the measured drags; the longest task fell from 47 ms to 8 ms
+  (docs/design/sun-dial-frames.md).
 - The music player menu on the start screen let the screen show through at night and over a
   cover, so "Create a Pod" stood across its choices. Its ground is solid in every tone.
 
