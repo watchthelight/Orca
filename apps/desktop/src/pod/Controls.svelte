@@ -267,7 +267,7 @@
 
   .controls__clock {
     min-width: 36px;
-    font: var(--text-meta);
+    font: var(--text-instrument);
     font-variant-numeric: tabular-nums;
     color: var(--fg-soft);
   }
