@@ -58,17 +58,13 @@ These are written down so the license is not overstated:
 The packages built into Orca keep their own licenses, and their texts ship with every copy
 (scripts/notices/build.mjs, Settings, "Show licenses").
 
-### Artwork origin (open, flagged)
+### Artwork origin
 
-These files are artwork, not code, and their origin is not fully settled. Until it is, they are
-flagged here rather than claimed:
-
-- `docs/design/identity/orca-supplied.webp` is the source of the Orca logo and app icon. The owner
-  supplied it; where it was first drawn or generated is not recorded. If it came from a stock or
-  image site, or an image generator, that affects what can be reserved. BRANDING.md reserves the
-  mark as applied to this application, which does not depend on owning the underlying drawing.
-- `docs/design/identity/orca-corrected.png` is a hand-corrected version of that picture, corrected
-  by another person. That person may hold copyright in their corrections.
+- `docs/design/identity/orca-supplied.webp` and `docs/design/identity/orca-corrected.png` are the
+  source of the Orca logo and app icon. The owner's partner made them for him for Orca, and they are
+  used with her permission. As the creator she holds the copyright in the drawings; the owner uses
+  and reserves them as the Orca mark with that permission (BRANDING.md). A written assignment from
+  her would make the owner the copyright holder outright, but is not needed for this use.
 - `apps/desktop/src/assets/made-by.webp`, shown in the Intro, is the owner's commissioned character
   art, drawn by the artist sobakazmiy (Bluesky sobakazmiy.bsky.social). The artist gave permission
   on 2026-12-13 to use it in Orca, including as the picture beside the credits, for personal and
