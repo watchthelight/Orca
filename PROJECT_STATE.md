@@ -8,8 +8,12 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- Version 1.9.0 is prepared on `main` on the owner's word of 2026-12-14 ("Merge and release
-  the next build fully"): the sun dial, a blue day, stars, the cover as a choice, Orca's own
+- The latest published release is `v1.9.0`, published on 2026-12-14 on the owner's word ("Merge
+  and release the next build fully"), the tag at `00679d3`, built by run 49383465853 after a
+  trial run (49380564192). Before publishing: sums, Authenticode valid, version 1.9.0,
+  attestation, `update verify` for the 20127504 bytes, all 7 scripts callable, started in the
+  test machine; after, `update -- fetch 1.8.3` was offered 1.9.0 and got the released
+  `Orca.exe`, SHA-256 `0ce70a9a7895d19dfbf04997b18c83ad4217afaac7df6cfcecc8fa5f692117c1`. It holds: the sun dial, a blue day, stars, the cover as a choice, Orca's own
   window buttons, and the fix of the sky fade that did not fade in 1.8.3
   (docs/design/sun-dial.md, docs/design/live-sky.md).
   Known in 1.9.0, Failed: with "Light the window with the cover" turned off (it is on unless
@@ -21,7 +25,7 @@ that time. What holds today:
   is within a few degrees of the horizon; the dial can hold that hour. A fix is a change to
   the horizon's far colours or to where the dark end may lie. Partially supported for the
   start screen at those hours (docs/design/sun-dial.md, "Known").
-- The latest published release is `v1.8.3`, published on 2026-12-14 on the owner's word. It is
+- Before it, `v1.8.3`, published on 2026-12-14 on the owner's word. It is
   the tag at `f687e7b`, built by run 49368896460, after a trial run (49366118941). It holds the
   live sky with a page for it in the intro (shown alone, once, to whoever saw an earlier
   intro), Web Control for guests, the way into a Pod as one movement (docs/design/motion.md,
