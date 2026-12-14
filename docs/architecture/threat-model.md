@@ -179,8 +179,11 @@ still talks, by itself. Measured on runtime 159.0.4402.55:
 | Connected to `substrate.office.com` on port 443 | A few seconds after every start with a profile that was used before | **Still there** (#21) |
 
 The arguments are `BROWSER_ARGUMENTS` and `NO_NAMES` in `apps/desktop/src-tauri/src/lib.rs`, in
-every build. Orca adds four to the ones the WebView library passes anyway, and each of the four
-was measured against a run without it. Microsoft's list of WebView2 browser flags has
+every build. Orca adds five to the ones the WebView library passes anyway. Four are about the
+network, and each of the four was measured against a run without it. The fifth, the feature
+`UseCompositorClockVSyncInterval`, sets the rate a window draws at (docs/design/sun-dial-frames.md):
+the records taken again with it on 2026-12-14 show the browser asking for nothing it did not
+ask for before (docs/evidence/network/README.md). Microsoft's list of WebView2 browser flags has
 `no-proxy-server` and not the other three, and says of flags in general that they "might be
 removed or altered at any time". If a later runtime drops one, what it stopped comes back. The
 name rule could also do harm one day: should the browser ever look up the address of the

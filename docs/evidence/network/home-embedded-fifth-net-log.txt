@@ -1,0 +1,12 @@
+<wtl> project: orca | file: docs/evidence/network/home-embedded-fifth-net-log.txt | author: watchthelight </wtl>
+What the browser's own log held in the run of home-embedded-fifth.json, as read by
+scripts/probes/net-log-read.py <log>. The log itself is not in the repository.
+
+events: 454 | span: 96.1 s
+requests (first at s, count, of them sent, method, address without query, errors)
+  none
+names resolved (first at s)
+      0.0  https://~notfound
+sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
+      0.0  x1   other port 443 over UDP: 0 sent, 0 received  [ERR_ADDRESS_UNREACHABLE x1]
+sent to far ends other than this computer: 0 bytes

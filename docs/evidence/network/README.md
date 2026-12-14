@@ -10,7 +10,8 @@ watched from a second machine.
 
 Five of the records were taken a second time later the same day, after the work on invitation
 links and on the page of a hidden window, at the source of commit `4ae3ef8`. "Taken again", near
-the end, lists them.
+the end, lists them. Some were taken once more on 2026-12-14, after the shell got a fifth
+browser argument: "Taken with the fifth argument" has those.
 
 ## The probes
 
@@ -230,6 +231,9 @@ All 21 steps of that run passed, the last being that the pages' policy blocked n
 
 ## The firewall
 
+This is the reading of 2026-12-12. The one of 2026-12-14 counts two rules: see "Taken with the
+fifth argument".
+
 `firewall.txt`, taken after all the runs above and after the second round: no rule in force
 names Orca, by program path or
 by display name, and the Domain, Private and Public profiles are all on, with inbound traffic
@@ -296,6 +300,55 @@ the changes ("before", "http", "https", "listener", "no-guard", "guard-only", "p
 A first try at the Pod record, at 18:02 UTC, ended in a run that stalled: the browser under one
 of the two windows stopped answering for almost twelve minutes. That run and what was read
 about it are in `../e2e/README.md`.
+
+### Taken with the fifth argument
+
+On 2026-12-14 the shell got a fifth argument of its own,
+`--enable-features=UseCompositorClockVSyncInterval`, which sets the rate a window draws at
+(`../../design/sun-dial-frames.md`). It is not about the network. The records an argument of
+the browser could change were taken again all the same, on runtime 159.0.4402.55 still, with
+the embedded debug build of commit `2b98e8c`. Times are UTC.
+
+| Record | Taken | What it says |
+| --- | --- | --- |
+| `home-embedded-fifth.json` | 21:47:36 | 92 s at the home screen with a used profile, the program started 4 s into the watch. The WebView2 processes: no listening port and no connection. `orca.exe` itself: see below. |
+| `home-embedded-fifth-net-log.txt` | the same run | No request. The only name is the rule's own `~notfound`. One UDP socket of the IPv6 check, 0 bytes. |
+| `ipc-at-close.txt` | 21:49:26 | What it said before: the 4 requests that fell through end with `ERR_NAME_NOT_RESOLVED`, no socket, 0 bytes |
+| `leave-page.txt` | 21:49:33 | What it said before: on its own page all four times, 0 bytes |
+| `webrtc-embedded.txt` | 21:49:44 | Nothing at any port, and this time from the embedded build, whose pages have the release program's address. `webrtc.txt` is still the development build's. |
+| `firewall.txt` | 21:49:53 | 2 rules name Orca where there were none. See below. |
+
+So with the fifth argument the browser asks for nothing that it did not ask for with four.
+Microsoft's list of WebView2 browser flags does not have the feature (the source of that page,
+read the same day). The earlier `ipc-at-close.txt`, `leave-page.txt` and `firewall.txt` are in
+this repository's history at commit `b6904a5`.
+
+The program of the home record was a copy of `target/debug/orca.exe` under the name
+`orcaprobe.exe`, so that the watch did not count the Orca in use on the computer, and it ran
+with `ORCA_DEV_PLAYER=sim` and `ORCA_DEV_ACCOUNTS=off`. The connection to
+`substrate.office.com` is not in that record. The same profile had been started a few minutes
+before. Why the connection is absent was not looked into, and the account service's log was
+not read this time.
+
+What `orca.exe` itself held in that record is not what `home-embedded.json` had on
+2026-12-12, and none of it is the browser's: one connection to `api.orca.watchthelight.org` on
+port 443 for the whole watch, two of a quarter of a second at the start, to `github.com` and
+to an address the name cache has for `raw.githubusercontent.com` and
+`release-assets.githubusercontent.com`, and two short ones to loopback port 43122, the port
+Orca gives Spotify for its own page. The program has parts now that it did not have then: the
+report service and short links (`crates/diag`), friends (`crates/friends`), the phone's
+control (`apps/desktop/src-tauri/src/webcontrol.rs`) and the update check (`crates/update`).
+Which part made which connection was not looked into here, and the run had the settings of
+whoever uses the computer. The table under "Orca's own process" is from before those parts.
+
+`firewall.txt` counts two rules now. Read by hand with `Get-NetFirewallRule`, both allow
+inbound traffic, one TCP and one UDP, in the Private and Public profiles, for a copy of the
+release program in a downloads folder. They look like the pair Windows writes when its dialog
+is answered with yes, which was not checked. No rule names a build in this repository's
+folders.
+
+Not taken again: `home-release.json`, because no release build has the argument yet,
+`pod-sim.json`, and everything listed as not taken again above.
 
 ## Not measured
 

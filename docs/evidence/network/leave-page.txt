@@ -1,5 +1,5 @@
 <wtl> project: orca | file: docs/evidence/network/leave-page.txt | author: watchthelight </wtl>
-taken: 2026-12-12T18:44:14Z
+taken: 2026-12-14T21:49:33Z
 program: target/debug/orca.exe
 page address: https://tauri.localhost
 browser profile: a new one for this run
@@ -10,9 +10,9 @@ the main window's page was asked to leave for https://example.org/orca-probe
   by following a link that asks for a new window: clicked; the browser then held 1 page(s), at https://tauri.localhost; the main page was at https://tauri.localhost and the shell answers it
 bytes the browser's network stack sent beyond this computer: 0
 what the browser's net log holds (scripts/probes/net-log-read.py):
-events: 443 | span: 8.5 s
+events: 500 | span: 8.8 s
 requests (first at s, count, of them sent, method, address without query, errors)
-      2.3  x2   sent 0   GET   https://example.org/orca-probe  [ERR_NAME_NOT_RESOLVED x4]
+      2.6  x2   sent 0   GET   https://example.org/orca-probe  [ERR_NAME_NOT_RESOLVED x4]
 names resolved (first at s)
       0.1  https://~notfound
 sockets by far end (first at s, count, bytes sent, of them inside TLS, received, errors)
