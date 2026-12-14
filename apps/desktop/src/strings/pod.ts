@@ -126,7 +126,7 @@ export const pod = {
   // The name the other side sees.
   nameTitle: "Your name",
   nameField: "Name",
-  nameHint: "Your friend sees this name.",
+  nameHint: "The people in your Pod see this name.",
   nameContinue: "Continue",
   nameTooLong: "The name can be up to 40 characters.",
 
@@ -465,19 +465,24 @@ export const pod = {
   /** Web Control: a phone on the same network drives the Pod (docs/decisions/0016). */
   webControl: {
     title: "Control from a phone",
-    explain: "Scan this with your phone to control the Pod from it.",
+    // Said once there is a code to scan, not before.
+    explain: "Scan this with your phone.",
     localStart: "Same Wi-Fi",
     anyStart: "Any network",
-    localHint: "The phone must be on the same Wi-Fi as this computer. Nothing leaves your network.",
-    anyHint: "The phone can be on any network. Control goes through Orca's relay.",
+    // What each choice costs stands under it, before it is made.
+    localHint:
+      "The phone must be on the same Wi-Fi as this computer. Nothing leaves your network. If Windows asks about the network, allow it.",
+    anyHint:
+      "The phone can be on any network. The controls and your searches pass through Orca's relay while this is on. No audio does.",
     starting: "Starting\u2026",
     stop: "Stop",
     onLocal: "On your Wi-Fi.",
     onRelay: "Through Orca's relay.",
     warning: "Anyone who scans this can control the Pod. It stops when you close the Pod.",
-    relayWarning: "While this is on, the controls and your searches pass through Orca's relay. No audio ever does. Turn it off when you are done.",
-    firewall: "If Windows asks about the network, allow it so your phone can connect.",
-    link: "Or open this on the phone's browser:",
-    failed: (why: string): string => `Could not start Web Control: ${why}`,
+    relayWarning:
+      "Anyone who scans this can control the Pod. The controls and your searches pass through Orca's relay until you stop it or close the Pod.",
+    link: "Or open this address in the phone's browser:",
+    failed: (why: string): string =>
+      `Web Control did not start (${why}). Try again, or use the other way to connect.`,
   },
 } as const;

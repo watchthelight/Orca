@@ -122,7 +122,10 @@
   let selected = $state<Player>("spotify");
   let screen = $state(untrack(() => name));
   let face = $state<"invite" | "player">(pod?.face ?? "player");
-  let panel = $state<"queue" | "add" | "sync">(pod?.panel ?? "queue");
+  // `panel=control`: the Web Control panel, as the host opens it. Its buttons start the real thing.
+  let panel = $state<"queue" | "add" | "sync" | "control">(
+    wishes.get("panel") === "control" ? "control" : (pod?.panel ?? "queue"),
+  );
   let joinText = $state(untrack(() => (name === "join" ? "" : "K7VX4P")));
   let quitAsked = $state(wishes.get("quit") !== null);
   let closeAsked = $state(wishes.get("close") !== null);

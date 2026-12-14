@@ -621,7 +621,6 @@
     </section>
 
     <section class="settings__group" aria-labelledby="settings-privacy">      {@render heading("settings-privacy", help.privacyTitle, "privacy")}
-      <p class="settings__line">{help.privacyLine}</p>
       <div class="settings__act">
         <button class="button button--line corner" type="button" onclick={() => (legal = "privacy")}>
           {help.privacyPolicy}

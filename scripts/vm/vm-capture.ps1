@@ -8,14 +8,14 @@
 #
 # The program wants the pages inside it: build it with the laboratory for this,
 #   pnpm -C apps/desktop tauri build --debug --no-bundle --config src-tauri/tauri.lab.conf.json
-# -Scale sets the machine's display to 100 or 150 percent first (a sign-out and back in).
+# -Scale sets the machine's display to 100, 125, 150 or 200 percent first (a sign-out and back in).
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Jobs,
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Root = 'C:\OrcaVM',
     [string]$Name = 'orca-test',
-    [ValidateSet(0, 100, 150)][int]$Scale = 0,
+    [ValidateSet(0, 100, 125, 150, 200)][int]$Scale = 0,
     [string]$Extra = '',
     [int]$TimeoutMin = 30
 )

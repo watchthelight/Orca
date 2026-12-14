@@ -3,7 +3,7 @@
 
 export const picture = {
   title: "Your picture",
-  line: "The person in your Pod sees it next to your name.",
+  line: "The people in your Pod see it next to your name.",
   usingColor: "Your color stands for you.",
   usingPicture: "Your picture stands for you.",
   usingFrom: (service: string): string => `Your ${service} picture stands for you.`,

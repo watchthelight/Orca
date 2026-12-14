@@ -63,111 +63,138 @@
 
 <section class="wc" aria-labelledby="wc-title">
   <header class="wc__head">
-    <button class="icon-button corner" type="button" aria-label={words.close} onclick={onclose}>
+    <button class="icon-button corner" type="button" aria-label={words.close} title={words.close} onclick={onclose}>
       <Icon name="arrow-left" />
     </button>
     <h2 id="wc-title" class="wc__title">{words.webControl.title}</h2>
   </header>
 
-  <p class="wc__explain">{words.webControl.explain}</p>
-
-  {#if opened}
-    <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
-    <div class="wc__qr">{@html qr}</div>
-    <p class="wc__where">{relayOn ? words.webControl.onRelay : words.webControl.onLocal}</p>
-    <p class="wc__link">
-      {words.webControl.link}
-      <code>{opened.url}</code>
-    </p>
-    <p class="wc__warn">{relayOn ? words.webControl.relayWarning : words.webControl.warning}</p>
-    <button class="button" type="button" onclick={stop}>{words.webControl.stop}</button>
-  {:else}
-    {#if error}<p class="wc__error" role="alert">{error}</p>{/if}
-    <div class="wc__choice">
-      <button class="button" type="button" onclick={() => start("local")} disabled={busy}>
-        {busy ? words.webControl.starting : words.webControl.localStart}
-      </button>
-      <p class="wc__hint">{words.webControl.localHint}</p>
-      <button class="button" type="button" onclick={() => start("relay")} disabled={busy}>
-        {busy ? words.webControl.starting : words.webControl.anyStart}
-      </button>
-      <p class="wc__hint">{words.webControl.anyHint}</p>
-    </div>
-    <p class="wc__warn">{words.webControl.firewall}</p>
-  {/if}
+  <div class="wc__body">
+    {#if opened}
+      <p class="wc__line">{words.webControl.explain}</p>
+      <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
+      <div class="wc__qr">{@html qr}</div>
+      <p class="wc__where">{relayOn ? words.webControl.onRelay : words.webControl.onLocal}</p>
+      <p class="note wc__link">
+        {words.webControl.link}
+        <code>{opened.url}</code>
+      </p>
+      <p class="note">{relayOn ? words.webControl.relayWarning : words.webControl.warning}</p>
+      <button class="button button--line corner wc__act" type="button" onclick={stop}>{words.webControl.stop}</button>
+    {:else}
+      <!-- Each way of connecting with what it costs under it, so the choice is made knowing it. -->
+      <div class="wc__choice">
+        <button class="button button--line corner wc__act" type="button" onclick={() => start("local")} disabled={busy}>
+          {words.webControl.localStart}
+        </button>
+        <p class="note">{words.webControl.localHint}</p>
+      </div>
+      <div class="wc__choice">
+        <button class="button button--line corner wc__act" type="button" onclick={() => start("relay")} disabled={busy}>
+          {words.webControl.anyStart}
+        </button>
+        <p class="note">{words.webControl.anyHint}</p>
+      </div>
+      <p class="wc__line" class:wc__line--none={!busy && error === null} role="status">
+        {busy ? words.webControl.starting : (error ?? "")}
+      </p>
+    {/if}
+  </div>
 </section>
 
 <style>
   .wc {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s4);
     height: 100%;
-    overflow-y: auto;
-    padding: var(--s5);
-    max-width: 420px;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
   }
+
+  /* The same head as the other panels beside the stage. */
   .wc__head {
     display: flex;
     align-items: center;
-    gap: var(--s2);
-    margin-left: calc(-1 * (32px + var(--s2)));
+    gap: var(--s1);
+    height: 40px;
+    margin-left: calc(-1 * var(--s1));
+    min-width: 0;
   }
+
   .wc__title {
-    font-size: var(--text-lg);
-    font-weight: 650;
+    font: var(--text-heading);
   }
-  .wc__explain {
-    color: var(--ink-soft);
+
+  .wc__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+    max-width: 420px;
+    padding: var(--s2) var(--s2) var(--s4) 0;
   }
-  .wc__qr {
-    align-self: center;
-    background: #fff;
-    border-radius: var(--r3);
-    padding: var(--s3);
-    width: min(260px, 70vw);
+
+  .wc__body p {
+    margin: 0;
   }
-  .wc__qr :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .wc__link {
-    font-size: var(--text-sm);
-    color: var(--ink-soft);
-    word-break: break-all;
-  }
-  .wc__link code {
-    display: block;
-    margin-top: var(--s1);
-    font-family: var(--font-mono);
-    color: var(--ink);
-  }
-  .wc__warn {
-    font-size: var(--text-sm);
-    color: var(--ink-soft);
-  }
-  .wc__where {
-    font-size: var(--text-sm);
-    font-weight: 600;
-    color: var(--ink);
-  }
+
   .wc__choice {
     display: flex;
     flex-direction: column;
     gap: var(--s2);
   }
-  .wc__hint {
-    font-size: var(--text-sm);
-    color: var(--ink-soft);
-    margin-bottom: var(--s3);
+
+  /* A button as wide as its word, at the left edge the text under it starts from. */
+  .wc__act {
+    align-self: flex-start;
   }
-  .wc__error {
-    color: var(--warn, #e0785a);
+
+  .wc__line {
+    font: var(--text-body);
+    color: var(--fg);
+    user-select: text;
+    -webkit-user-select: text;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .wc {
-      scroll-behavior: auto;
-    }
+
+  /* Kept in the page while empty, so a screen reader hears the words when they come. */
+  .wc__line--none {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .wc__qr {
+    align-self: flex-start;
+    background: #fff;
+    border-radius: var(--s3);
+    padding: var(--s3);
+    width: min(240px, 100%);
+  }
+
+  .wc__qr :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .wc__where {
+    font: var(--text-strong);
+    color: var(--fg);
+  }
+
+  .wc__link {
+    word-break: break-all;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .wc__link code {
+    display: block;
+    margin-top: var(--s1);
+    font: var(--text-instrument);
+    color: var(--fg);
   }
 </style>

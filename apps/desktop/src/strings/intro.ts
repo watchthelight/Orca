@@ -10,7 +10,7 @@ export const intro = {
   next: "Next",
   back: "Back",
   skip: "Skip",
-  start: "Start listening",
+  start: "Done",
   aboutTitle: "How Orca works",
   aboutLines: [
     "Orca plays the same music for up to three people at the same moment, each on their own Spotify or TIDAL.",
@@ -32,7 +32,7 @@ export const intro = {
     "The one exception: Orca checks for updates when it starts and once a day. You can turn that off in Settings.",
   ],
   usageChoice: "Send usage counts to help improve Orca",
-  usageNote: "Off unless you switch it on. No name, no account, no id. You can change it in Settings.",
+  usageNote: "The counts carry no name, account or id. You can change this in Settings.",
   usageNotRead: (detail: string): string => `Orca could not read this choice: ${detail}`,
   usageNotSaved: (detail: string): string => `Orca could not save this choice: ${detail}`,
   agreeBefore: "By using Orca you agree to the ",

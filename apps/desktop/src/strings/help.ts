@@ -15,14 +15,13 @@ export const help = {
   sendLogsLine: "Tell us what went wrong and send Orca's log with it. Review the log before sending.",
   showIntro: "Show the intro again",
   privacyTitle: "Privacy",
-  privacyLine: "Orca keeps almost everything on this computer. The policy says exactly what leaves it and when.",
   privacyPolicy: "Privacy policy",
   terms: "Terms of use",
   usage: "Send usage counts",
   usageLine:
-    "Once a day at most: how many Pods you had and how long, which services were in them, how well " +
-    "they stayed in step, and which features you used. No name, no account, no id. Off unless you " +
-    "switch it on.",
+    "At most once a day, Orca sends how many Pods you had and how long they ran, which services " +
+    "were in them, how well they stayed in step and which features you used. The counts carry no " +
+    "name, account or id.",
   usageSeeWhat: "What the next report holds",
   usageNothing: "Nothing has been counted since the last report.",
   usageOff: "Off. Nothing is counted.",
