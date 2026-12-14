@@ -209,9 +209,7 @@ workflow as it is on `main`.
 ## The closed attach layer
 
 The player attach scripts are closed source (CONTRIBUTING.md, "Closed parts"). They live in the
-private `watchthelight/Orca-attach` repository. The release workflow reads them with a fine-grained
-personal access token kept as the repository secret `ORCA_ATTACH_TOKEN` (read-only on contents of
-Orca-attach), copies them over the public placeholders, and builds with `ORCA_OBFUSCATE=1` so
+private `watchthelight/Orca-attach` repository. The release workflow reads them with a read-only deploy key kept as the repository secret `ORCA_ATTACH_DEPLOY_KEY`, copies them over the public placeholders, and builds with `ORCA_OBFUSCATE=1` so
 build.rs obfuscates them (scripts/obfuscate.mjs). The step refuses to build if the token is missing
 or if any placeholder is still in place, so a release can never ship the stub attach layer. To
 change a script, commit it in Orca-attach; the public repo does not change.

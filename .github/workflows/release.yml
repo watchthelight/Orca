@@ -268,18 +268,23 @@ jobs:
 
       # The player attach layer is closed source (CONTRIBUTING.md, "Closed parts"). The public tree
       # carries a placeholder for each script; the real ones come from the private Orca-attach
-      # repository, read with a fine-grained token kept as the secret ORCA_ATTACH_TOKEN. A release
-      # must not ship the placeholders, so this step fails if the token is missing or if any file is
-      # still a placeholder after the copy. The next step obfuscates them (ORCA_OBFUSCATE).
+      # repository, read with a read-only deploy key kept as the secret ORCA_ATTACH_DEPLOY_KEY. A
+      # release must not ship the placeholders, so this step fails if the key is missing or if any
+      # file is still a placeholder after the copy. The next step obfuscates them (ORCA_OBFUSCATE).
       - name: the closed attach scripts
+        shell: bash
         env:
-          ATTACH_TOKEN: ${{ secrets.ORCA_ATTACH_TOKEN }}
+          ATTACH_DEPLOY_KEY: ${{ secrets.ORCA_ATTACH_DEPLOY_KEY }}
         run: |
-          if [ -z "$ATTACH_TOKEN" ]; then
-            echo "ORCA_ATTACH_TOKEN is not set; the release cannot fetch the closed attach scripts" >&2
+          if [ -z "$ATTACH_DEPLOY_KEY" ]; then
+            echo "ORCA_ATTACH_DEPLOY_KEY is not set; the release cannot fetch the closed attach scripts" >&2
             exit 1
           fi
-          git clone --depth 1 "https://x-access-token:${ATTACH_TOKEN}@github.com/watchthelight/Orca-attach.git" "$RUNNER_TEMP/attach"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ATTACH_DEPLOY_KEY" > ~/.ssh/orca_attach
+          chmod 600 ~/.ssh/orca_attach
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/orca_attach -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone --depth 1 git@github.com:watchthelight/Orca-attach.git "$RUNNER_TEMP/attach"
           for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js; do
             src="$RUNNER_TEMP/attach/attach/$f"
             [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
@@ -289,7 +294,7 @@ jobs:
             echo "a placeholder is still in place after the copy; refusing to build a release" >&2
             exit 1
           fi
-          rm -rf "$RUNNER_TEMP/attach"
+          rm -rf "$RUNNER_TEMP/attach" ~/.ssh/orca_attach
           echo "the closed attach scripts are in place"
 
       # The client ids of Orca's apps at Spotify and TIDAL are public values, kept as repository
