@@ -174,6 +174,15 @@ export function skyAt(elevation: number): Sky {
   };
 }
 
+/** Paints the sky for one sun elevation onto an element's colour variables (the document root by
+ * default), which the body's gradient and backing read. Returns the sky it drew. */
+export function applySky(elevation: number, root: HTMLElement = document.documentElement): Sky {
+  const sky = skyAt(elevation);
+  const vars = skyVars(sky);
+  for (const name in vars) root.style.setProperty(name, vars[name]!);
+  return sky;
+}
+
 /** The CSS the live sky sets on the carrier element, from a sky. The gradient keeps the angle the
  * static Sunrise used. */
 export function skyVars(sky: Sky): Record<string, string> {

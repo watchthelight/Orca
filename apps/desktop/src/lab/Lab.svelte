@@ -14,6 +14,7 @@
   import Frame from "../chrome/Frame.svelte";
   import type { ArtSource } from "../lib/art";
   import { CompactPlayer } from "../lib/compact.svelte";
+  import { applySky } from "../lib/sky";
   import type { Player, PlayerStatus } from "../lib/players";
   import { friend, type Item } from "../lib/pod";
   import * as shell from "../lib/shell";
@@ -42,6 +43,12 @@
   let { state: name }: { state: string } = $props();
 
   const wishes = new URLSearchParams(location.search);
+  // `sky=<deg>`: preview the live sky at a sun elevation in degrees (0 horizon, -6 civil dusk,
+  // -18 night). For looking at the colours across a day without a place set.
+  const skyWish = wishes.get("sky");
+  onMount(() => {
+    if (skyWish !== null) applySky(Number.parseFloat(skyWish));
+  });
   const count = Number.parseInt(wishes.get("queue") ?? "", 10);
   const pod = untrack(() =>
     isPodState(name)
