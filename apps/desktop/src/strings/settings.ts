@@ -19,8 +19,6 @@ export const settings = {
   nameWhen: "Saved names show in your next Pod.",
   nameWhenInPod: "A saved name shows in this Pod at once.",
   saveName: "Save",
-  nameSaved: "Saved.",
-  nameSavedInPod: "Saved. The people in your Pod see it now.",
   nameNotInPod: (reason: string): string =>
     `Saved on this computer, but this Pod didn't take it (${reason}). It shows in your next Pod.`,
   pictureNow: "A new picture shows in this Pod at once.",
