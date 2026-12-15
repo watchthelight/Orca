@@ -147,6 +147,7 @@
   // cannot be read again after it. `nocode=1`: no friend code is made. `already=1`: the
   // service answers a request with "you are friends". `accepted=1`: the list on show is old,
   // and Sam, whose request is shown as open, has accepted it in the meantime.
+  // `changes=1`: from the second reading on, the friend with the long name is online.
   const sample = (id: string, name: string, hue: number) => ({ id, name, hue, has_picture: false });
   let asked = $state(false);
   let listed = 0;
@@ -203,7 +204,13 @@
                 streak: 4,
                 shares_stats: true,
               },
-              { ...sample("f2", "A friend with a very long name that does not fit", 30), since_ms: 0, online: false, hosting: null, together: null },
+              {
+                ...sample("f2", "A friend with a very long name that does not fit", 30),
+                since_ms: 0,
+                online: listed > 1 && wishes.get("changes") !== null,
+                hosting: null,
+                together: null,
+              },
             ],
             incoming: [sample("i1", "Noor", 120)],
             outgoing: asked ? [sample("o1", "Sam", 300), sample("o2", "Rin", 60)] : [sample("o1", "Sam", 300)],

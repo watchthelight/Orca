@@ -4,8 +4,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { copyText, selectText, type Copied } from "../lib/copy";
+  import { DURATION } from "../lib/motion";
   import {
     cancelOf,
+    changedFriends,
     changeThenRead,
     cleanCode,
     type Asked,
@@ -52,6 +54,20 @@
 
   let standing = $state<FriendsState | null>(null);
   let page = $state<FriendsPage | null>(null);
+
+  /** The friends whose line changed with the last reading of the list: marked for a moment,
+   * where they stand. The list itself is never shown anew: every row keeps its place. */
+  let changed = $state<string[]>([]);
+  let changedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Takes a new reading of the list, and marks whoever is not as they were in the last. */
+  function show(next: FriendsPage): void {
+    const now = changedFriends(page, next);
+    page = next;
+    clearTimeout(changedTimer);
+    changed = now;
+    if (now.length > 0) changedTimer = setTimeout(() => (changed = []), DURATION.hold);
+  }
   let code = $state<FriendCode | null>(null);
   let typed = $state("");
   let notice = $state<string | null>(null);
@@ -68,7 +84,7 @@
     standing = await desk.state().catch(() => null);
     if (standing?.on !== true) return;
     try {
-      page = await desk.list();
+      show(await desk.list());
       stale = false;
     } catch (error) {
       notice = words.failed(why(error));
@@ -91,7 +107,7 @@
       // Words that depend on what the change came to are made once it has come to it.
       notice = typeof done === "function" ? done() : done;
       stale = outcome.stale;
-      if (outcome.page !== null) page = outcome.page;
+      if (outcome.page !== null) show(outcome.page);
     } else {
       notice = words.failed(why(outcome.failure));
     }
@@ -115,7 +131,7 @@
       busy = false;
       return;
     }
-    page = now;
+    show(now);
     stale = false;
     const what = cancelOf(now, person.id);
     if (what === "cancel") {
@@ -147,7 +163,10 @@
     else copiedTimer = setTimeout(() => (copied = "idle"), 2400);
   }
 
-  $effect(() => () => clearTimeout(copiedTimer));
+  $effect(() => () => {
+    clearTimeout(copiedTimer);
+    clearTimeout(changedTimer);
+  });
 
   onMount(() => {
     void load();
@@ -270,7 +289,7 @@
           {:else}
             <ul class="friends__list">
               {#each page.friends as friend (friend.id)}
-                <li class="friends__person">
+                <li class="friends__person corner" class:friends__person--changed={changed.includes(friend.id)}>
                   <FriendFace person={friend} />
                   <span class="friends__text">
                     <span class="friends__name">{friend.name}</span>
@@ -424,6 +443,27 @@
     align-items: center;
     gap: var(--s3);
     min-width: 0;
+  }
+
+  /* Somebody whose line is not what it was at the last reading: a tint behind the row that
+     comes and goes in the time of a change of state. Nothing moves and nothing is drawn anew. */
+  .friends__person {
+    --r: var(--r-row);
+    box-shadow: 0 0 0 var(--s1) transparent;
+    transition:
+      background-color var(--t-state) var(--ease),
+      box-shadow var(--t-state) var(--ease);
+  }
+
+  .friends__person--changed {
+    background-color: var(--wash-strong);
+    box-shadow: 0 0 0 var(--s1) var(--wash-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .friends__person {
+      transition: none;
+    }
   }
   .friends__text {
     display: flex;
