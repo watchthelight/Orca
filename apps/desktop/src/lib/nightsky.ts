@@ -54,6 +54,7 @@ uniform sampler2D uTint;
 uniform sampler2DArray uTiles;
 uniform usampler2D uPages;
 uniform vec3 uDetail; // columns, rows, tile; columns 0 when there is no finer level
+uniform float uFine; // how far the finer level has faded in, 0 to 1
 out vec4 colour;
 const float PI = 3.14159265358979;
 
@@ -82,7 +83,7 @@ void main() {
     uint page = texelFetch(uPages, cell, 0).r;
     // The finer level where it is in hand and where a pixel spans no more than one of its texels.
     float texels = max(length(dx * grid), length(dy * grid)) * uDetail.z;
-    float weight = page > 0u ? clamp(2.0 - texels, 0.0, 1.0) : 0.0;
+    float weight = page > 0u ? clamp(2.0 - texels, 0.0, 1.0) * uFine : 0.0;
     if (weight > 0.0) {
       vec2 inTile = (fract(at) * uDetail.z + 1.0) / (uDetail.z + 2.0);
       float fine = textureLod(uTiles, vec3(inTile, float(page - 1u)), 0.0).r;
@@ -235,6 +236,9 @@ export class NightSky {
   private lost = false;
   /** Called when something that came in late (a tile) should be drawn. */
   onReady: (() => void) | null = null;
+  /** How far the finer level shows, 0 to 1. It starts at 0 with each `detail`, and the one who
+   * draws fades it in once the tiles in view are in hand (`detailInHand`), so nothing pops in. */
+  fine = 0;
 
   /** A night sky on this canvas, or null where WebGL 2 is not there. */
   static on(canvas: HTMLCanvasElement): NightSky | null {
@@ -356,6 +360,7 @@ export class NightSky {
     const gl = this.gl;
     const file = readTileFile(buffer);
     this.dropDetail();
+    this.fine = 0;
     const side = file.tile + 2;
     const layers = Math.min(MOST_TILES, file.columns * file.rows);
     const array = gl.createTexture()!;
@@ -382,6 +387,22 @@ export class NightSky {
       loading: new Set(),
       tick: 0,
     };
+  }
+
+  /** Whether a finer level is held, its tiles for the last frame drawn all on the GPU. */
+  detailInHand(): boolean {
+    const detail = this.detailLevel;
+    if (detail === null || detail.wanted.size === 0) return false;
+    let present = 0;
+    for (const tile of detail.wanted) if (detail.table[tile] !== 0) present += 1;
+    // More tiles in view than layers: all the layers hold some, and the rest show the map that
+    // ships, as they would at any time.
+    return present === detail.wanted.size || present >= detail.layers.length;
+  }
+
+  /** Whether a finer level is held at all. */
+  hasDetail(): boolean {
+    return this.detailLevel !== null;
   }
 
   /** Lets the finer level go, and the memory it held. */
@@ -539,6 +560,7 @@ export class NightSky {
         detail?.file.rows ?? 0,
         detail?.file.tile ?? 0,
       );
+      gl.uniform1f(at("uFine"), this.fine);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 

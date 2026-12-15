@@ -1,15 +1,20 @@
 // <wtl> project: orca | file: apps/desktop/src-tauri/src/skymap.rs | author: watchthelight </wtl>
-//! The night sky's finer maps (docs/design/milky-way.md). They do not ship in the program. The
-//! first time a window needs one, the shell fetches it whole from Orca's own service, checks it
-//! against the hash it was built with, and keeps it in the program's data folder, so it is
-//! fetched once per computer. The page gets the bytes, as it gets a cover: its own browser can
-//! reach no other computer (`NO_NAMES` in lib.rs), and this does not change that.
+//! The night sky's finer maps (docs/design/milky-way.md). They do not ship in the program.
+//!
+//! Right after launch, before the window is shown, a thread of low priority picks the level the
+//! largest display would need for a window filling it, and makes sure that map is on disk: kept
+//! from before and checked, or fetched whole from Orca's own service, checked against the hash it
+//! was built with, and kept in the program's data folder. So the map is there before anyone can
+//! turn the sky to night, and no night waits for it. The page asks for it with `sky_map` and gets
+//! the bytes, as it gets a cover: its own browser can reach no other computer (`NO_NAMES` in
+//! lib.rs), and this does not change that.
 //!
 //! The request is always for the whole file, never for the part of the sky in view, which would
 //! tell the place and the hour. It carries no cookie and nothing about the listener.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
@@ -34,6 +39,66 @@ const MAPS: [(u32, &str, u64, &str); 2] = [
     ),
 ];
 
+/// The level that ships in the program.
+const SHIPPED: u32 = 4096;
+
+/// How far the window's corners reach from the zenith, in degrees (lib/heavens.ts, `REACH`).
+const REACH: f64 = 70.0;
+
+/// The map a window of `width` by `height` device pixels needs: the first whose texels are no
+/// wider than the window's pixels at its corners. The same rule as `levelFor` in lib/heavens.ts.
+pub fn level_for(width: u32, height: u32) -> u32 {
+    let half = (REACH / 2.0).to_radians();
+    let scale = f64::from(width).hypot(f64::from(height)) / 2.0 / (2.0 * half.tan());
+    let per_degree = scale * 1f64.to_radians() / half.cos().powi(2);
+    for level in [SHIPPED, MAPS[0].0, MAPS[1].0] {
+        if f64::from(level) / 360.0 >= per_degree {
+            return level;
+        }
+    }
+    MAPS[1].0
+}
+
+/// Where the background work stands.
+#[derive(Clone, Debug, PartialEq)]
+enum Held {
+    /// Still being made sure of.
+    Coming,
+    /// On disk and checked.
+    Ready(PathBuf),
+    /// No display needs more than the level that ships.
+    NotNeeded,
+    /// It could not be had this time. The sky stays at the level that ships.
+    Failed(String),
+}
+
+/// The state the command reads, shared with the background thread.
+#[derive(Clone)]
+pub struct SkyMaps(Arc<(Mutex<Held>, Condvar)>);
+
+impl Default for SkyMaps {
+    fn default() -> Self {
+        Self(Arc::new((Mutex::new(Held::Coming), Condvar::new())))
+    }
+}
+
+impl SkyMaps {
+    fn set(&self, held: Held) {
+        let (lock, done) = &*self.0;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = held;
+        done.notify_all();
+    }
+
+    fn wait(&self) -> Held {
+        let (lock, done) = &*self.0;
+        let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while *held == Held::Coming {
+            held = done.wait(held).unwrap_or_else(|e| e.into_inner());
+        }
+        held.clone()
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -42,9 +107,20 @@ fn sound(bytes: &[u8], size: u64, sha256: &str) -> bool {
     bytes.len() as u64 == size && hex(&Sha256::digest(bytes)) == sha256
 }
 
+/// The folder the maps are kept in. A debug build may be given another with `ORCA_DEV_SKY_DIR`,
+/// so a measurement can start from an empty one (scripts/probes/sky-ahead.mjs).
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
-    let folder =
-        app.path().app_local_data_dir().map_err(|e| format!("no data folder: {e}"))?.join("sky");
+    let dev = if cfg!(debug_assertions) {
+        std::env::var_os("ORCA_DEV_SKY_DIR").map(PathBuf::from)
+    } else {
+        None
+    };
+    let folder = match dev {
+        Some(folder) => folder,
+        None => {
+            app.path().app_local_data_dir().map_err(|e| format!("no data folder: {e}"))?.join("sky")
+        }
+    };
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("could not make {}: {e}", folder.display()))?;
     Ok(folder)
@@ -68,37 +144,100 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("could not make a client: {e}"))
 }
 
-/// The map of `level`: from the data folder, or fetched, checked and kept there.
-pub async fn map(app: &AppHandle, level: u32) -> Result<Vec<u8>, String> {
+/// Makes sure the map of `level` is on disk, from `folder`, or fetched and kept there. Says
+/// whether it was fetched.
+fn make_sure(folder: &std::path::Path, level: u32) -> Result<(PathBuf, bool), String> {
     let (_, name, size, sha256) = MAPS
         .iter()
         .copied()
         .find(|m| m.0 == level)
         .ok_or_else(|| format!("no sky map of {level}"))?;
-    let path = folder(app)?.join(name);
-    if let Ok(bytes) = tokio::fs::read(&path).await {
+    let path = folder.join(name);
+    if let Ok(bytes) = std::fs::read(&path) {
         if sound(&bytes, size, sha256) {
-            return Ok(bytes);
+            return Ok((path, false));
         }
-        let _ = tokio::fs::remove_file(&path).await;
+        let _ = std::fs::remove_file(&path);
     }
-    let answer =
-        client()?.get(format!("{BASE}/{name}")).send().await.map_err(|e| format!("{name}: {e}"))?;
-    if !answer.status().is_success() {
-        return Err(format!("{name}: {}", answer.status()));
-    }
-    if answer.content_length().is_some_and(|length| length != size) {
-        return Err(format!("{name}: not the file it should be"));
-    }
-    let bytes = answer.bytes().await.map_err(|e| format!("{name}: {e}"))?.to_vec();
+    let bytes = tauri::async_runtime::block_on(async {
+        let answer = client()?
+            .get(format!("{BASE}/{name}"))
+            .send()
+            .await
+            .map_err(|e| format!("{name}: {e}"))?;
+        if !answer.status().is_success() {
+            return Err(format!("{name}: {}", answer.status()));
+        }
+        if answer.content_length().is_some_and(|length| length != size) {
+            return Err(format!("{name}: not the file it should be"));
+        }
+        answer.bytes().await.map_err(|e| format!("{name}: {e}"))
+    })?;
     if !sound(&bytes, size, sha256) {
         return Err(format!("{name}: not the file it should be"));
     }
     // Written beside and then put in place, so a half-written file is never read as the map.
     let part = path.with_extension("part");
-    tokio::fs::write(&part, &bytes).await.map_err(|e| format!("could not keep {name}: {e}"))?;
-    tokio::fs::rename(&part, &path).await.map_err(|e| format!("could not keep {name}: {e}"))?;
-    Ok(bytes)
+    std::fs::write(&part, &bytes).map_err(|e| format!("could not keep {name}: {e}"))?;
+    std::fs::rename(&part, &path).map_err(|e| format!("could not keep {name}: {e}"))?;
+    Ok((path, true))
+}
+
+/// Starts the work on its own thread of low priority. Called from setup, before any window is
+/// shown; `launched` is when the program started, for the log line a measurement reads.
+pub fn start(app: &AppHandle, launched: Instant) {
+    let maps = app.state::<SkyMaps>().inner().clone();
+    // The largest display, by its pixels: a window may be made to fill any of them.
+    let level = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| level_for(m.size().width, m.size().height))
+        .max()
+        .unwrap_or(SHIPPED);
+    if level == SHIPPED {
+        maps.set(Held::NotNeeded);
+        return;
+    }
+    let folder = folder(app);
+    let spawned = std::thread::Builder::new().name("orca-sky-map".into()).spawn(move || {
+        orca_diag::behind_everything();
+        let held = match folder.and_then(|folder| make_sure(&folder, level)) {
+            Ok((path, fetched)) => {
+                log::info!(
+                    target: "orca::sky",
+                    "sky map {level} on disk at {} ms after launch ({})",
+                    launched.elapsed().as_millis(),
+                    if fetched { "fetched" } else { "kept from before" }
+                );
+                Held::Ready(path)
+            }
+            Err(error) => {
+                log::warn!(target: "orca::sky", "sky map {level}: {error}");
+                Held::Failed(error)
+            }
+        };
+        maps.set(held);
+    });
+    if let Err(error) = spawned {
+        app.state::<SkyMaps>().set(Held::Failed(format!("no thread: {error}")));
+    }
+}
+
+/// The bytes of the finer map for this computer, once it is on disk. Empty when no display
+/// needs more than the level that ships.
+pub async fn map(maps: SkyMaps) -> Result<Vec<u8>, String> {
+    let held = tauri::async_runtime::spawn_blocking(move || maps.wait())
+        .await
+        .map_err(|e| e.to_string())?;
+    match held {
+        Held::Ready(path) => {
+            tokio::fs::read(&path).await.map_err(|e| format!("could not read the sky map: {e}"))
+        }
+        Held::NotNeeded => Ok(Vec::new()),
+        Held::Failed(error) => Err(error),
+        Held::Coming => unreachable!("wait returns once the work is done"),
+    }
 }
 
 #[cfg(test)]
@@ -107,21 +246,34 @@ mod tests {
 
     #[test]
     fn hashes_as_sha256sum_does() {
-        assert_eq!(
-            hex(&Sha256::digest(b"")),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert!(sound(b"", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
-        assert!(!sound(
-            b"x",
-            0,
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        ));
+        let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        assert_eq!(hex(&Sha256::digest(b"")), empty);
+        assert!(sound(b"", 0, empty));
+        assert!(!sound(b"x", 0, empty));
     }
 
     #[test]
     fn asks_only_orcas_own_service_for_whole_files() {
         assert!(BASE.starts_with("https://api.orca.watchthelight.org/"));
         assert_eq!(MAPS.map(|m| m.0), [8192, 16384]);
+    }
+
+    /// The same answers as `levelFor` in lib/heavens.test.ts.
+    #[test]
+    fn picks_the_level_as_the_page_does() {
+        assert_eq!(level_for(800, 500), 4096);
+        assert_eq!(level_for(3840, 2160), 16384);
+        assert_eq!(level_for(1650, 1110), 8192);
+        assert_eq!(level_for(2560, 1440), 16384);
+    }
+
+    #[test]
+    fn the_command_waits_for_the_work() {
+        let maps = SkyMaps::default();
+        let other = maps.clone();
+        let waiter = std::thread::spawn(move || other.wait());
+        std::thread::sleep(Duration::from_millis(20));
+        maps.set(Held::NotNeeded);
+        assert_eq!(waiter.join().expect("the waiting thread ends"), Held::NotNeeded);
     }
 }

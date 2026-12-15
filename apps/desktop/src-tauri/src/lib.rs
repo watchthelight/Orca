@@ -885,11 +885,11 @@ async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, Strin
     pods.cover(&address).await.map(Response::new)
 }
 
-/// The bytes of one of the night sky's finer maps (skymap.rs): kept on this computer, or fetched
-/// whole from Orca's service the first time a window needs it.
+/// The bytes of the night sky's finer map for this computer (skymap.rs), once the work started
+/// at launch has it on disk. Empty when no display needs more than the map that ships.
 #[tauri::command]
-async fn sky_map(app: AppHandle, level: u32) -> Result<Response, String> {
-    skymap::map(&app, level).await.map(Response::new)
+async fn sky_map(maps: State<'_, skymap::SkyMaps>) -> Result<Response, String> {
+    skymap::map(maps.inner().clone()).await.map(Response::new)
 }
 
 /// The bytes of the cover the player shows with `title`. An empty answer means there is none.
@@ -1378,6 +1378,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(short_link::Shortened::default())
         .manage(opened)
         .manage(Seen::default())
+        .manage(skymap::SkyMaps::default())
         .manage(CloseAsked::default())
         .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
@@ -1527,6 +1528,9 @@ pub fn run(launched: Instant) -> ExitCode {
             std::thread::Builder::new()
                 .name("orca-leftover-mute".into())
                 .spawn(move || undo_leftover_mutes(&handle))?;
+            // Before any window is shown, so the finer sky map is on disk before the sky can be
+            // turned to night (skymap.rs).
+            skymap::start(app.handle(), app.state::<Arc<Shell>>().launched);
             advance(app.handle(), Stage::Shell);
             diag::send_usage_later();
             diag::dev_crash();

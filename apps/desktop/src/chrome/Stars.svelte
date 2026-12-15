@@ -16,10 +16,11 @@
   import { onMount } from "svelte";
   import { minutesNow } from "../lib/dial";
   import { glowOf, horizonOf, instantOf, levelFor, placeOrDefault, redrawMs } from "../lib/heavens";
-  import { skyNow, watchSky, type SkyState } from "../lib/livesky";
-  import { reducedMotion } from "../lib/motion";
+  import { bezier } from "../lib/enter";
+  import { skyFadeMs, skyNow, watchSky, type SkyState } from "../lib/livesky";
+  import { EASE, reducedMotion } from "../lib/motion";
   import { NightSky, type SkyFrame } from "../lib/nightsky";
-  import { skyLevel } from "../lib/skyfetch";
+  import { heldSkyMap } from "../lib/skyfetch";
   import { skyPlace } from "../lib/profile";
   import { skyAt } from "../lib/sky";
   import { STAR_RISE, STARS } from "../lib/stars";
@@ -35,6 +36,9 @@
   /** How long the sky's memory is kept after the dark ends, in case it comes back (a hand on
    * the dial going to and fro over dusk). */
   const KEEP_MS = 5 * 60_000;
+
+  /** The ease of light in the background (`--ease-ambient`), for the finer map fading in. */
+  const ambient = bezier(...(EASE.ambient.match(/[\d.]+/g)!.map(Number) as [number, number, number, number]));
 
   let canvas: HTMLCanvasElement | undefined = $state();
   /** No WebGL 2, or the maps did not load: the seeded stars stand in. */
@@ -104,13 +108,41 @@
       start();
       return;
     }
+    const fading = fineNow();
     const began = performance.now();
     sky.draw(frame, devicePixelRatio);
     // For scripts/probes/night-sky.mjs, which watches for it: how long each draw held the page's
     // thread. Only the last is kept, so a night of draws does not pile up.
     performance.clearMeasures("orca:night-sky draw");
     performance.measure("orca:night-sky draw", { start: began });
+    if (sky.hasDetail() && fineFrom === null && sky.fine < 1 && sky.detailInHand()) {
+      // The finer map's tiles in view are all on the GPU: it fades in with the sky's own time
+      // and ease (`--t-sky`), or at once where the sky has no fade or is not lit yet.
+      if (frame.glow <= 0 || skyFadeMs() === 0) sky.fine = 1;
+      else fineFrom = performance.now();
+      ask();
+      return;
+    }
+    if (fading) {
+      ask();
+      return;
+    }
     if (frame.turning) next = setTimeout(ask, reducedMotion() ? 60_000 : redrawMs(width, height));
+  }
+
+  /** When the finer map began to fade in, or null when it is not fading. */
+  let fineFrom: number | null = null;
+
+  /** Sets how far the finer map shows for this draw. True while it is still fading. */
+  function fineNow(): boolean {
+    if (sky === null || fineFrom === null) return false;
+    const t = (performance.now() - fineFrom) / Math.max(1, skyFadeMs());
+    sky.fine = ambient(Math.min(1, t));
+    if (t < 1) return true;
+    // For scripts/probes/sky-ahead.mjs: the fade, start to end.
+    performance.measure("orca:night-sky fine faded in", { start: fineFrom });
+    fineFrom = null;
+    return false;
   }
 
   /** The first dark: the canvas gets its context and the maps go to the GPU. */
@@ -151,44 +183,22 @@
     });
   }
 
-  /** The level of the Milky Way being fetched or held, so a level is asked for once. */
-  let detailLevel = 4096;
+  /** The finer map for this computer, once the shell has it (asked for at mount), or null. */
+  let held: ArrayBuffer | null = null;
 
-  /** The finer levels of the Milky Way, for windows that need more than the 4096 that ships:
-   * fetched whole from Orca's service once and kept (lib/skyfetch.ts). In development a folder
-   * can stand in for the service (docs/design/milky-way.md). */
+  /** The finer map goes to the GPU where this window needs more than the map that ships, and
+   * away where it does not. It starts unseen and fades in once its tiles are in (draw). */
   function wantDetail(): void {
-    if (sky === null) return;
-    const level = levelFor(width, height, [4096, 8192, 16384]);
-    if (level === detailLevel) return;
-    detailLevel = level;
-    if (level === 4096) {
+    if (sky === null || held === null) return;
+    const needed = levelFor(width, height, [4096, 8192, 16384]) > 4096;
+    if (needed && !sky.hasDetail()) {
+      sky.detail(held);
+      fineFrom = null;
+      ask();
+    } else if (!needed && sky.hasDetail()) {
       sky.dropDetail();
-      return;
+      fineFrom = null;
     }
-    const made = sky;
-    const began = performance.now();
-    const folder = import.meta.env.DEV ? localStorage.getItem("orca.dev.skyTiles") : null;
-    const coming =
-      folder !== null
-        ? fetch(`/@fs/${folder}/glow-${level / 1024}k.bin`).then((answer) =>
-            answer.ok ? answer.arrayBuffer() : Promise.reject(new Error(String(answer.status))),
-          )
-        : skyLevel(level);
-    void coming
-      .then((buffer) => {
-        if (sky === made && detailLevel === level) {
-          made.detail(buffer);
-          // For scripts/probes/night-sky.mjs: how long the finer map took to come in.
-          performance.measure(`orca:night-sky detail ${level}`, { start: began });
-          ask();
-        }
-      })
-      .catch((error: unknown) => {
-        // The sky stays at the level that ships; the next change of size asks again.
-        if (detailLevel === level) detailLevel = 4096;
-        console.warn("night sky detail:", error);
-      });
   }
 
   /** The dark is over: the GPU's memory goes back. The context stays, as small as it can be,
@@ -198,7 +208,7 @@
     sky?.dispose();
     sky = null;
     loading = null;
-    detailLevel = 4096;
+    fineFrom = null;
     if (canvas !== undefined) {
       canvas.width = 1;
       canvas.height = 1;
@@ -213,14 +223,13 @@
           const w = box ? box.inlineSize : Math.round(entry.contentRect.width * devicePixelRatio);
           const h = box ? box.blockSize : Math.round(entry.contentRect.height * devicePixelRatio);
           if (w === width && h === height) return;
-          const level = levelFor(width, height, [4096, 8192, 16384]);
           width = w;
           height = h;
           if (canvas !== undefined) {
             canvas.width = w;
             canvas.height = h;
           }
-          if (sky !== null && levelFor(w, h, [4096, 8192, 16384]) !== level) wantDetail();
+          wantDetail();
           // A canvas given a new size is cleared: drawn again in the same frame, so it does not
           // go dark for one.
           draw();
@@ -230,6 +239,18 @@
   onMount(() => {
     if (window.matchMedia("(forced-colors: active)").matches) return;
     if (canvas !== undefined) sizes?.observe(canvas, { box: "device-pixel-content-box" });
+    // The shell has been making sure of the finer map since launch (src-tauri/src/skymap.rs).
+    // Asked for now, whatever the hour, so it is in hand before the first night.
+    const asked = performance.now();
+    void heldSkyMap()
+      .then((map) => {
+        if (map === null) return;
+        held = map.buffer;
+        // For scripts/probes/sky-ahead.mjs: when the page had the finer map.
+        performance.measure(`orca:night-sky map ${map.level} in hand`, { start: asked });
+        wantDetail();
+      })
+      .catch((error: unknown) => console.warn("night sky map:", error));
     const unwatch = watchSky((now) => {
       skyState = now;
       ask();

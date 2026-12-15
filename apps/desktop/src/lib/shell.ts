@@ -140,10 +140,11 @@ export function playerCover(player: Player, title: string): Promise<ArrayBuffer>
   return invoke<ArrayBuffer>("player_cover", { player, title });
 }
 
-/** The bytes of one of the night sky's finer maps (8192 or 16384): kept on this computer, or
- * fetched whole from Orca's service by the shell (src-tauri/src/skymap.rs). */
-export function skyMap(level: number): Promise<ArrayBuffer> {
-  return invoke<ArrayBuffer>("sky_map", { level });
+/** The bytes of the night sky's finer map for this computer, once the shell has it on disk
+ * (src-tauri/src/skymap.rs, started at launch). Empty when no display needs more than the map
+ * that ships. */
+export function skyMap(): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("sky_map");
 }
 
 /** Leaves or ends the Pod, then quits Orca. */
