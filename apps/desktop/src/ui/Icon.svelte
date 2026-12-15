@@ -24,6 +24,9 @@
     "arrow-left": { line: "M15.5 10h-11M9 5.5 4.5 10 9 14.5" },
     "chevron-down": { line: "M5.5 8 10 12.5 14.5 8" },
     "chevron-right": { line: "M8 5.5 12.5 10 8 14.5" },
+    // Pod chat (2.1): a speech mark, and the arrow that sends.
+    chat: { line: "M4.5 5.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H9l-3.5 2.5v-2.5h-1a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" },
+    send: { line: "M4 10h10.5M10.5 5.5 15 10l-4.5 4.5" },
     check: { line: "M4.5 10.5 8 14l7.5-8" },
     update: { line: "M10 3.5v9M6 8.5l4 4 4-4M4.5 16h11" },
     x: { line: "M5.5 5.5l9 9M14.5 5.5l-9 9" },

@@ -243,6 +243,12 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
         })),
         command.place,
       );
+    case "chat": {
+      // The Pod's chat (2.1): the line joins this side's copy, in memory only.
+      const chat = view.chat ?? [];
+      const n = (chat.at(-1)?.n ?? 0) + 1;
+      return { ...view, chat: [...chat, { n, who: me, text: command.text.trim(), at: Date.now() * 1000 }] };
+    }
     case "react": {
       // Reactions (2.1): give or take back this side's one on the item, wherever it stands.
       const change = (item: Item): Item => {
@@ -415,7 +421,16 @@ export class LabPod implements PodLink {
     }
 
     // A Pod of 2.1 sides: reactions and notes on (lib/pod.ts, reactionsOn).
-    this.view = { ...view, reactions: view.reactions ?? true };
+    this.view = {
+      ...view,
+      reactions: view.reactions ?? true,
+      // A few made-up lines of chat to look at: two people, the second with two in a row.
+      chat: view.chat ?? [
+        { n: 1, who: 1, text: "this one's for the drive home", at: 0 },
+        { n: 2, who: 0, text: "turning it up", at: 0 },
+        { n: 3, who: 0, text: "next one is yours", at: 0 },
+      ],
+    };
     this.viewAt = performance.now();
     if (this.#ahead) {
       this.#host = view;

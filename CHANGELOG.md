@@ -4,6 +4,24 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.1.1 - unreleased
+
+### Added
+
+- Pod chat: a tab on the right edge of the player opens a panel where everyone in the Pod can
+  write, with each person's picture and name. It travels over the Pod's own connection, nobody
+  keeps it, and it is gone when the Pod ends or you leave. It needs Orca 2.1 on the host.
+
+### Changed
+
+- Friend settings have a page of their own in Settings, Friends, and a friend's page opens with
+  the same quick blur as the other Settings pages; each friend row shows that it opens.
+
+### Fixed
+
+- At dusk the sun dial's sun no longer looks cut off: the crescent fades in.
+- Collaborators can commit on branches; only main requires the owner's identity.
+
 ## 2.1.0 - 2026-12-15
 
 ### Added

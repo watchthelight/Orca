@@ -25,6 +25,7 @@
   import WebControl from "../pod/WebControl.svelte";
   import { pod as words } from "../strings/pod";
   import Invite from "./Invite.svelte";
+  import Chat from "../pod/Chat.svelte";
   import Standby from "./Standby.svelte";
 
   let {
@@ -252,6 +253,8 @@
           </div>
         {/if}
       </div>
+      <!-- The Pod's chat, on the right edge, only while the Pod is open (2.1). -->
+      <Chat {view} {link} onrefused={refused} />
     </div>
 
     <Controls
@@ -288,6 +291,7 @@
   /* The cover is as large as the height allows, and the queue takes the rest of the width.
      The sizes are taken from this box, so the cover and the column it stands in agree. */
   .pod__main {
+    position: relative;
     container-type: size;
     min-height: 0;
     padding: var(--s2) var(--s6) var(--s5);

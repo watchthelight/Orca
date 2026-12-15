@@ -510,6 +510,20 @@ export const pod = {
     from: (name: string): string => (name === "" ? "Note" : `From ${name}`),
     inQueue: (note: string): string => `Note: ${note}`,
   },
+  // The Pod's chat (2.1): only while in a Pod, and gone when it ends.
+  chat: {
+    title: "Pod chat",
+    open: "Open Pod chat",
+    openWith: (n: number): string => (n === 1 ? "Open Pod chat, 1 new message" : `Open Pod chat, ${n} new messages`),
+    close: "Close Pod chat",
+    field: "Message everyone in the Pod",
+    send: "Send",
+    empty: "Say something to everyone here. Nobody keeps the chat after the Pod ends.",
+    off: "Chat needs Orca 2.1 on the host's computer.",
+    you: "You",
+    someone: "Someone who left",
+    failed: "Couldn't send. Try again.",
+  },
   // The card at the end of a Pod.
   recap: {
     title: "This Pod",

@@ -143,6 +143,14 @@ export interface Item {
 export const REACTIONS = ["love", "fire", "laugh", "wow"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
+/** One line of the Pod's chat (crates/session/src/chat.rs). */
+export interface ChatLine {
+  n: number;
+  who: ParticipantId;
+  text: string;
+  at: number;
+}
+
 export interface Reacted {
   who: ParticipantId;
   reaction: Reaction;
@@ -245,6 +253,8 @@ export interface PodView {
   you: ParticipantId;
   /** Whether this side may react and add notes (Orca 2.1): the host, or a guest of a 2.1 host. */
   reactions?: boolean;
+  /** The Pod's chat as this side heard it, oldest first (2.1). In memory only. */
+  chat?: ChatLine[];
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;
@@ -378,6 +388,7 @@ export type Place =
 export type Command =
   | { do: "add"; tracks: Track[]; place: Place; note?: string | null }
   | { do: "react"; item: string; reaction: Reaction; on: boolean }
+  | { do: "chat"; text: string }
   | { do: "move"; item: string; place: Place }
   | { do: "remove"; item: string }
   | { do: "clear" }
