@@ -184,6 +184,8 @@ pub struct GuestSession {
     chat: crate::Chat,
     /// Whose player plays an advertisement now, as the host said.
     adverts: std::collections::BTreeSet<ParticipantId>,
+    /// The questions about tracks that are not queued yet, and their answers (minor 7).
+    asks: crate::Asks,
 }
 
 impl GuestSession {
@@ -211,6 +213,7 @@ impl GuestSession {
             unknown: 0,
             chat: crate::Chat::default(),
             adverts: std::collections::BTreeSet::new(),
+            asks: crate::Asks::default(),
         }
     }
 
@@ -344,6 +347,12 @@ impl GuestSession {
     /// The Pod's chat as this guest heard it.
     pub fn chat(&self) -> &[crate::ChatLine] {
         self.chat.lines()
+    }
+
+    /// The open questions about tracks that are not queued yet, and their answers.
+    #[must_use]
+    pub fn asks(&self) -> &crate::Asks {
+        &self.asks
     }
 
     /// Whose player plays an advertisement now, as the host said.
@@ -684,6 +693,7 @@ impl GuestSession {
                     // That guest's seat is free again.
                     replica.others.remove(&participant.id);
                     self.adverts.remove(&participant.id);
+                    self.asks.left(participant.id);
                     self.others_pictures.remove(&participant.id);
                 } else {
                     replica.others.insert(participant.id, participant.clone());
@@ -696,6 +706,10 @@ impl GuestSession {
             }
             Event::Advert { who, on: false } => {
                 self.adverts.remove(who);
+            }
+            Event::Asked { who, n, tracks } => self.asks.asked(*who, *n, tracks.clone()),
+            Event::Answered { who, asker, n, found } => {
+                self.asks.answered(*who, *asker, *n, found.clone());
             }
             // The queue took these in `apply`, or this build does not know them.
             _ => {}

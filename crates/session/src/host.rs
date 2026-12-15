@@ -211,6 +211,8 @@ pub struct HostSession {
     prepare_until: Option<HostMicros>,
     /// Whose player plays an advertisement now, as each side said.
     adverts: PerPeer<bool>,
+    /// The questions about tracks that are not queued yet, and their answers (minor 7).
+    asks: crate::Asks,
     /// The item is held paused because no player could take it. A late report starts it.
     held: bool,
     /// Items found unplayable since something last played. Stops a repeating queue of such
@@ -250,6 +252,7 @@ impl HostSession {
             failure: PerPeer::both(None),
             prepare_until: None,
             adverts: PerPeer::both(false),
+            asks: crate::Asks::default(),
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
@@ -735,6 +738,8 @@ impl HostSession {
             | Action::React { .. }
             | Action::Chat { .. }
             | Action::Advert { .. }
+            | Action::Ask { .. }
+            | Action::Answer { .. }
             | Action::Unknown => true,
         }
     }
@@ -993,6 +998,19 @@ impl HostSession {
                 }
                 Ok(Outcome::Applied)
             }
+            Action::Ask { n, tracks } => {
+                self.asks.asked(by, n, tracks.clone());
+                self.emit(now, Some(by), op, Event::Asked { who: by, n, tracks }, out);
+                Ok(Outcome::Applied)
+            }
+            Action::Answer { asker, n, found } => {
+                // An answer to a question that is gone is not passed on.
+                if !self.asks.answered(by, asker, n, found.clone()) {
+                    return Ok(Outcome::Noop);
+                }
+                self.emit(now, Some(by), op, Event::Answered { who: by, asker, n, found }, out);
+                Ok(Outcome::Applied)
+            }
             Action::Play => {
                 if stale {
                     return Err(RejectReason::Stale);
@@ -1156,6 +1174,12 @@ impl HostSession {
             .into_iter()
             .any(|who| *self.adverts.get(who) && *self.readiness.get(who) == Readiness::Waiting);
         Some(if advert { until.saturating_add(micros(ADVERT_MS)) } else { until })
+    }
+
+    /// The open questions about tracks that are not queued yet, and their answers.
+    #[must_use]
+    pub fn asks(&self) -> &crate::Asks {
+        &self.asks
     }
 
     /// Whose player plays an advertisement now.
@@ -1352,6 +1376,7 @@ impl HostSession {
         if std::mem::take(self.adverts.get_mut(who)) {
             self.emit(now, None, None, Event::Advert { who, on: false }, out);
         }
+        self.asks.left(who);
         let participant = Participant { id: who, profile: seat.profile, presence: Presence::Gone };
         let change = ParticipantChange::Left;
         self.emit(now, None, None, Event::Participant { participant, change }, out);
