@@ -3,6 +3,7 @@
      on the same list. What it shows is the host's list as last reported. A row that was just
      dragged is shown in its new place until the host has answered. -->
 <script lang="ts">
+  import { body } from "../lib/enter";
   import { tick, untrack } from "svelte";
   import { landing, makeRoom } from "../lib/drag";
   import { WAIT_MS } from "../lib/motion";
@@ -817,7 +818,9 @@
   </header>
 
   {#if current === null && upcoming.length === 0}
-    <div class="queue__empty">
+    <!-- The last track is over, or the queue was cleared: the words come in one fade, and the
+         button under them can be pressed from the first frame. -->
+    <div class="queue__empty" in:body>
       <p>{words.queueEmpty}</p>
       {#if allowed}
         <button class="button button--solid corner" type="button" onclick={onadd}>

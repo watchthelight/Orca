@@ -50,8 +50,43 @@
   </div>
 
   <div class="stage__names" class:stage__names--trouble={trouble !== null}>
+    <!-- The title and the artist change as one, where they stand: the new words are there at
+         once and the old ones fade over them, out of the way of the layout. Another change
+         before that is over takes the old ones away at once. The end of the last track is
+         the same one crossing, to "Nothing is playing", and that keeps the room of a byline
+         and of the reactions, so the cover does not grow by 16 px as the music stops. -->
+    <div class="stage__cross">
+      {#key item === null ? "" : `${item.track.title}\n${item.track.version ?? ""}\n${item.track.artists.join(", ")}`}
+        <div
+          class="stage__who"
+          transition:body
+          onoutrostart={(event) => {
+            const going = event.currentTarget;
+            for (const old of going.parentElement?.querySelectorAll<HTMLElement>(".stage__who[inert]") ?? []) {
+              if (old !== going) old.style.display = "none";
+            }
+          }}
+        >
+          {#if item === null}
+            <h1 class="stage__title stage__title--idle">{words.nothingPlaying}</h1>
+            <div class="stage__byline" aria-hidden="true"></div>
+          {:else}
+            <h1 class="stage__title" title={item.track.title}>
+              {item.track.title}
+              {#if item.track.version !== null}
+                <span class="stage__version">{item.track.version}</span>
+              {/if}
+            </h1>
+            <div class="stage__byline">
+              <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
+              <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
+            </div>
+          {/if}
+        </div>
+      {/key}
+    </div>
     {#if item === null}
-      <h1 class="stage__title stage__title--idle">{words.nothingPlaying}</h1>
+      <div class="stage__room" aria-hidden="true"></div>
       {#if trouble !== null}
         <p class="stage__trouble" role="status">
           <span>{trouble}</span>
@@ -63,34 +98,6 @@
         </p>
       {/if}
     {:else}
-      <!-- The title and the artist change as one, where they stand: the new words are there at
-           once and the old ones fade over them, out of the way of the layout. Another change
-           before that is over takes the old ones away at once. -->
-      <div class="stage__cross">
-        {#key `${item.track.title}\n${item.track.version ?? ""}\n${item.track.artists.join(", ")}`}
-          <div
-            class="stage__who"
-            transition:body
-            onoutrostart={(event) => {
-              const going = event.currentTarget;
-              for (const old of going.parentElement?.querySelectorAll<HTMLElement>(".stage__who[inert]") ?? []) {
-                if (old !== going) old.style.display = "none";
-              }
-            }}
-          >
-            <h1 class="stage__title" title={item.track.title}>
-              {item.track.title}
-              {#if item.track.version !== null}
-                <span class="stage__version">{item.track.version}</span>
-              {/if}
-            </h1>
-            <div class="stage__byline">
-              <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
-              <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
-            </div>
-          </div>
-        {/key}
-      </div>
       <Reactions {view} {link} {onrefused} />
       <Dedication {view} />
       {#if trouble !== null}
@@ -183,6 +190,12 @@
     min-width: 0;
     display: grid;
     gap: var(--s1);
+  }
+
+  /* The room of the reactions while nothing plays, and of the gap before the dedication,
+     whose element is there with or without one. */
+  .stage__room {
+    height: calc(32px + var(--s1));
   }
 
   /* The words that leave lie over the new ones and take no room (Svelte marks what leaves as
