@@ -36,9 +36,9 @@ For 2.0.
   place for the sky must be two numbers in range or both empty, and a refused one is said beside
   the fields with the last good place kept. A setting that could not be read says so with Retry.
   Clear matches is disabled during a Pod, with the reason under it
-  (docs/design/settings-2.0.md). Each category's page lands with the intro's page motion, and
-  the chosen row's ground glides to the new row. The phone panel's QR page and its two choices
-  move the same way, forward and back.
+  (docs/design/settings-2.0.md). One category's page gives way to the next in place with the
+  quick blur, without moving, and the chosen row's ground glides to the new row. The phone
+  panel's QR page and its two choices land with the intro's page motion, forward and back.
 - Everyone sees the whole intro once on the first start of 2.0, people updating from 1.x
   too, and never again unless they reset Orca. Checked in the test machine on a new profile and
   on a profile that 1.9.0 had finished its intro on.

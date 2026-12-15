@@ -7,7 +7,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { PANES, readPlace, step, type Pane } from "../lib/settings";
-  import { arrive } from "../lib/pages";
+  import { label as quickBlur } from "../lib/enter";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
@@ -117,18 +117,9 @@
   let scroller = $state<HTMLElement | null>(null);
   const scrolled = new Map<string, number>();
 
-  /** The way the listener is going, down the list (1) or up it (-1): the page arrives from it. */
-  let way = $state(1);
-  /** Lets the parts of the page that comes in land one after the other (lib/pages.ts). Nothing
-   *  leaves on a timer, so quick presses never stack pages: each one starts the landing again. */
-  function land(node: HTMLElement): void {
-    arrive(node, way);
-  }
-
   async function show(next: Pane, focus = false): Promise<void> {
     if (next === pane && inner === null) return;
     if (scroller !== null) scrolled.set(pane, scroller.scrollTop);
-    way = PANES.indexOf(next) >= PANES.indexOf(pane) ? 1 : -1;
     pane = next;
     inner = null;
     await tick();
@@ -152,14 +143,12 @@
   async function openInner(what: "privacy" | "terms" | "licenses", from: EventTarget | null): Promise<void> {
     opener = from instanceof HTMLElement ? from : null;
     innerFrom = scroller?.scrollTop ?? 0;
-    way = 1;
     inner = what;
     await tick();
     scroller?.scrollTo(0, 0);
   }
 
   async function closeInner(): Promise<void> {
-    way = -1;
     inner = null;
     await tick();
     scroller?.scrollTo(0, innerFrom);
@@ -604,8 +593,11 @@
     bind:this={scroller}
   >
     <div class="settings__column">
+    <!-- One page gives way to the next in place, with the quick blur (lib/enter.ts, label):
+         a page used this often does not move. -->
+    <div class="settings__pages">
     {#key inner ?? pane}
-    <div class="settings__page" use:land>
+    <div class="settings__page" transition:quickBlur>
     {#if inner !== null}
       <header class="settings__inner">
         <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={() => void closeInner()}>
@@ -1174,6 +1166,7 @@
     </div>
     {/key}
     </div>
+    </div>
   </div>
 </div>
 
@@ -1229,7 +1222,12 @@
     pointer-events: none;
   }
 
+  .settings__pages {
+    display: grid;
+  }
+
   .settings__page {
+    grid-area: 1 / 1;
     display: grid;
     align-content: start;
     gap: var(--s6);
