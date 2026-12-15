@@ -84,7 +84,7 @@ fn undo_own(folder: &Path, program: &str) -> bool {
     reached > 0
 }
 
-/// Takes off the mutes that an earlier run of Orca left on Spotify or TIDAL because it was ended
+/// Takes off the mutes that an earlier run of Orca left on Spotify, TIDAL or Qobuz because it was ended
 /// in the middle of a load, or while the listener had muted the player through Orca. `folder`
 /// is the one given as [`super::WinConfig::mute_notes`]. Returns the players it unmuted. Call
 /// it once at startup, before any load.
@@ -92,7 +92,7 @@ fn undo_own(folder: &Path, program: &str) -> bool {
 /// It cannot tell a mute the listener set after that run from the one the load left, and takes
 /// off both.
 pub fn undo_leftover_mutes(folder: &Path) -> Vec<ProviderKind> {
-    [ProviderKind::Spotify, ProviderKind::Tidal]
+    [ProviderKind::Spotify, ProviderKind::Tidal, ProviderKind::Qobuz]
         .into_iter()
         .filter(|provider| {
             program(*provider).is_some_and(|program| {

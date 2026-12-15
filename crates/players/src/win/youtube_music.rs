@@ -45,12 +45,12 @@ const CONFIRM: Duration = Duration::from_secs(2);
 
 /// What the page said, read into the types of the contract.
 #[derive(Debug, Clone, PartialEq)]
-struct Seen {
-    state: PlayerState,
-    id: Option<String>,
-    track: Option<ObservedTrack>,
-    position_ms: Option<u32>,
-    muted: bool,
+pub(super) struct Seen {
+    pub(super) state: PlayerState,
+    pub(super) id: Option<String>,
+    pub(super) track: Option<ObservedTrack>,
+    pub(super) position_ms: Option<u32>,
+    pub(super) muted: bool,
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -65,16 +65,17 @@ fn millis(value: &Value, key: &str) -> Option<u32> {
         .map(|ms| ms.min(f64::from(u32::MAX)) as u32)
 }
 
-/// Reads the answer of the page's `state` question. An advertisement counts as loading: the
+/// Reads the answer of a page's `state` question, for a player that is watched through its
+/// page (YouTube Music, and Qobuz in `super::qobuz`). An advertisement counts as loading: the
 /// track behind it is not playing yet.
-fn read(answer: &Value) -> Seen {
+pub(super) fn read(provider: ProviderKind, answer: &Value) -> Seen {
     let state = match answer.get("state").and_then(Value::as_str) {
         Some("playing") => PlayerState::Playing,
         Some("paused") | Some("ended") => PlayerState::Paused,
         Some("buffering") | Some("advert") => PlayerState::Loading,
         _ => PlayerState::Idle,
     };
-    let id = text(answer, "id").filter(|id| valid_track_id(PROVIDER, id));
+    let id = text(answer, "id").filter(|id| valid_track_id(provider, id));
     let title = text(answer, "title").unwrap_or_default();
     let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
     let track = (id.is_some() && !title.is_empty() && !advert).then(|| ObservedTrack {
@@ -98,7 +99,7 @@ fn read(answer: &Value) -> Seen {
 
 /// Whether what the page shows now differs from what was last published, so that it is
 /// published again.
-fn worth_publishing(last: &Observation, seen: &Seen, now: Instant) -> bool {
+pub(super) fn worth_publishing(last: &Observation, seen: &Seen, now: Instant) -> bool {
     if last.state != seen.state || last.track != seen.track {
         return true;
     }
@@ -152,7 +153,7 @@ impl YoutubeMusicPlayer {
         let deadline = Instant::now() + patience;
         loop {
             if let Ok(answer) = attach::page_state(PROVIDER).await {
-                let seen = read(&answer);
+                let seen = read(PROVIDER, &answer);
                 if test(&seen) {
                     return Some(seen);
                 }
@@ -165,7 +166,7 @@ impl YoutubeMusicPlayer {
     }
 }
 
-fn refused(error: AttachError) -> CommandError {
+pub(super) fn refused(error: AttachError) -> CommandError {
     match error {
         AttachError::Closed | AttachError::Wrong(_) => CommandError::NoPlayer,
         AttachError::Timeout => CommandError::Timeout,
@@ -186,7 +187,7 @@ async fn look(shared: Arc<Shared>) {
         let last = shared.tx.borrow().clone();
         let next = match answer {
             Ok(answer) => {
-                let seen = read(&answer);
+                let seen = read(PROVIDER, &answer);
                 let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
                 shared.advert.store(advert, Ordering::Relaxed);
                 if shared.muted.load(Ordering::Relaxed) && !seen.muted && seen.track.is_some() {
@@ -354,7 +355,7 @@ mod tests {
 
     #[test]
     fn the_page_answer_is_read_into_the_contract() {
-        let seen = read(&answer("playing", 12_000));
+        let seen = read(PROVIDER, &answer("playing", 12_000));
         assert_eq!(seen.state, PlayerState::Playing);
         assert_eq!(seen.id.as_deref(), Some("5w3rRFWzjcM"));
         let track = seen.track.expect("a track");
@@ -366,7 +367,7 @@ mod tests {
 
     #[test]
     fn an_advertisement_is_loading_and_shows_no_track() {
-        let seen = read(&answer("advert", 0));
+        let seen = read(PROVIDER, &answer("advert", 0));
         assert_eq!(seen.state, PlayerState::Loading);
         assert!(seen.track.is_none());
         assert!(seen.position_ms.is_none());
@@ -376,14 +377,14 @@ mod tests {
     fn an_id_that_is_not_one_is_not_taken() {
         let mut odd = answer("paused", 0);
         odd["id"] = json!("not an id at all");
-        let seen = read(&odd);
+        let seen = read(PROVIDER, &odd);
         assert!(seen.id.is_none() && seen.track.is_none());
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_position_that_follows_the_clock_is_not_published_again() {
         let start = Instant::now();
-        let first = read(&answer("playing", 10_000));
+        let first = read(PROVIDER, &answer("playing", 10_000));
         let published = Observation {
             state: first.state,
             track: first.track.clone(),
@@ -391,8 +392,8 @@ mod tests {
             changed: 1,
         };
         let later = start + Duration::from_millis(1_000);
-        assert!(!worth_publishing(&published, &read(&answer("playing", 11_050)), later));
-        assert!(worth_publishing(&published, &read(&answer("playing", 30_000)), later));
-        assert!(worth_publishing(&published, &read(&answer("paused", 11_000)), later));
+        assert!(!worth_publishing(&published, &read(PROVIDER, &answer("playing", 11_050)), later));
+        assert!(worth_publishing(&published, &read(PROVIDER, &answer("playing", 30_000)), later));
+        assert!(worth_publishing(&published, &read(PROVIDER, &answer("paused", 11_000)), later));
     }
 }

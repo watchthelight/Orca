@@ -145,7 +145,34 @@ pub async fn discover() -> Vec<Presence> {
         out.push(found);
     }
     out.push(youtube_music_presence().await);
+    out.push(qobuz_presence(programs.as_deref().unwrap_or_default()).await);
     out
+}
+
+/// How far Qobuz is within reach. Its app lists no media session, so its page says whether it
+/// can be watched and steered. A Qobuz that runs without its debugging port only runs: Orca
+/// cannot ask it anything until it is started again with the port.
+async fn qobuz_presence(programs: &[String]) -> Presence {
+    let provider = ProviderKind::Qobuz;
+    let state = match attach::page_state(provider).await {
+        Ok(answer) if answer.get("state").and_then(|s| s.as_str()) == Some("playing") => {
+            PresenceState::Playing
+        }
+        Ok(_) => PresenceState::Available,
+        Err(attach::AttachError::Closed) => {
+            let wanted = program(provider).unwrap_or_default();
+            if programs.iter().any(|name| name.eq_ignore_ascii_case(wanted)) {
+                PresenceState::Running
+            } else if attach::program_path(provider).is_some() {
+                PresenceState::Installed
+            } else {
+                PresenceState::NotInstalled
+            }
+        }
+        // The app is open and its page has not answered yet.
+        Err(_) => PresenceState::Running,
+    };
+    Presence { provider, state, session_id: None, detail: None }
 }
 
 /// How far YouTube Music is within reach. It runs in a browser window of Orca's, and is told
@@ -190,6 +217,9 @@ pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
     if provider == ProviderKind::YoutubeMusic {
         return launch_youtube_music().await;
     }
+    if provider == ProviderKind::Qobuz {
+        return launch_qobuz().await;
+    }
     let scheme = link_scheme(provider).ok_or(LaunchError::Unsupported(provider))?;
     if !is_running(provider)
         && let Some(path) = attach::program_path(provider)
@@ -204,6 +234,21 @@ pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
 fn is_running(provider: ProviderKind) -> bool {
     let wanted = program(provider).unwrap_or_default();
     running_programs().is_ok_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(wanted)))
+}
+
+/// Starts the Qobuz app with its debugging port. An app that runs already is left as it is,
+/// with or without the port: only one runs at a time, and a second start would hand over to
+/// the first and change nothing. Without the port it is started again by [`restart`], on the
+/// listener's word.
+async fn launch_qobuz() -> Result<(), LaunchError> {
+    let provider = ProviderKind::Qobuz;
+    if is_running(provider) {
+        return Ok(());
+    }
+    let path = attach::program_path(provider)
+        .ok_or_else(|| LaunchError::Failed("the Qobuz app was not found".into()))?;
+    let arguments = attach::arguments(provider).ok_or(LaunchError::Unsupported(provider))?;
+    raw::start_program(&path, &arguments).map_err(|error| LaunchError::Failed(error.to_string()))
 }
 
 /// Opens YouTube Music in a browser window of Orca's: Microsoft Edge in app mode, in its own

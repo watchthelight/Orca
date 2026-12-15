@@ -1,6 +1,8 @@
 // <wtl> project: orca | file: crates/players/src/attach/cdp.rs | author: watchthelight </wtl>
 //! The least of the Chrome DevTools Protocol that Orca needs: list the pages behind a debugging
-//! port on the loopback address, connect to one and evaluate an expression in it.
+//! port on the loopback address, connect to one and evaluate an expression in it. For a page
+//! whose own functions are closed inside its bundle (Qobuz) there is one thing more: handing
+//! the page a variable one of its own functions closes over ([`Page::hand_over`]).
 //!
 //! The port is spoken to on `127.0.0.1` only, in plain HTTP and WebSocket, as the browser offers
 //! it. Every read is bounded in size and in time.
@@ -265,48 +267,162 @@ impl Page {
         self.send(0x1, request.to_string().as_bytes()).await
     }
 
+    /// One request of the protocol, and its `result`. A script that threw is an error.
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, AttachError> {
+        self.asked += 1;
+        let id = self.asked;
+        let request = json!({ "id": id, "method": method, "params": params });
+        self.send(0x1, request.to_string().as_bytes()).await?;
+        loop {
+            let raw = self.receive().await?;
+            let answer: Value =
+                serde_json::from_slice(&raw).map_err(|_| protocol("a message is not JSON"))?;
+            if answer.get("id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+            if let Some(error) = answer.get("error") {
+                let text = error.get("message").and_then(Value::as_str).unwrap_or("refused");
+                return Err(AttachError::Protocol(text.to_owned()));
+            }
+            let result = answer.get("result").ok_or_else(|| protocol("no result"))?;
+            if let Some(thrown) = result.get("exceptionDetails") {
+                let text = thrown
+                    .pointer("/exception/description")
+                    .or_else(|| thrown.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("an exception");
+                return Err(AttachError::Page(text.chars().take(300).collect()));
+            }
+            return Ok(result.clone());
+        }
+    }
+
     /// Evaluates an expression in the page and waits for what it resolves to, as JSON.
     pub(super) async fn evaluate(
         &mut self,
         expression: &str,
         patience: Duration,
     ) -> Result<Value, AttachError> {
-        self.asked += 1;
-        let id = self.asked;
-        let request = json!({
-            "id": id,
-            "method": "Runtime.evaluate",
-            "params": {
-                "expression": expression,
-                "awaitPromise": true,
-                "returnByValue": true,
-                "userGesture": true,
-            },
+        let params = json!({
+            "expression": expression,
+            "awaitPromise": true,
+            "returnByValue": true,
+            "userGesture": true,
         });
         let work = async {
-            self.send(0x1, request.to_string().as_bytes()).await?;
-            loop {
-                let raw = self.receive().await?;
-                let answer: Value =
-                    serde_json::from_slice(&raw).map_err(|_| protocol("a message is not JSON"))?;
-                if answer.get("id").and_then(Value::as_u64) != Some(id) {
-                    continue;
+            let result = self.call("Runtime.evaluate", params).await?;
+            Ok(result.pointer("/result/value").cloned().unwrap_or(Value::Null))
+        };
+        timeout(patience, work).await.map_err(|_| AttachError::Timeout)?
+    }
+
+    /// The properties of an object the page holds, by the handle the protocol gave for it.
+    async fn properties(&mut self, object: &str) -> Result<Value, AttachError> {
+        self.call("Runtime.getProperties", json!({ "objectId": object, "ownProperties": true }))
+            .await
+    }
+
+    /// Shows the page the variables one of its own functions closes over, and lets it keep one.
+    ///
+    /// `anchor` is an expression that resolves to a function of the page. `pick` is the text of
+    /// a function that is called once for every object among the variables of the scopes that
+    /// function was made in, with the object as `this`, and returns a number: more than 0 when
+    /// it kept the object. The scopes are gone through from the outermost in, and the first
+    /// object kept ends it. Returns what `pick` returned for it, or `None` when it kept none.
+    ///
+    /// Nothing of those variables comes back over the port but their names and kinds, which
+    /// the protocol lists: the objects stay in the page, and `pick` is the page's side of it.
+    /// The handles the protocol made are let go at the end.
+    pub(super) async fn hand_over(
+        &mut self,
+        anchor: &str,
+        pick: &str,
+        patience: Duration,
+    ) -> Result<Option<u64>, AttachError> {
+        const GROUP: &str = "orca-hand-over";
+        /// Most scopes and most variables of one scope that are gone through.
+        const MOST_SCOPES: usize = 8;
+        const MOST_VARIABLES: usize = 400;
+        let work = async {
+            let held = self
+                .call(
+                    "Runtime.evaluate",
+                    json!({ "expression": anchor, "awaitPromise": true, "objectGroup": GROUP }),
+                )
+                .await?;
+            let function = held
+                .pointer("/result/objectId")
+                .and_then(Value::as_str)
+                .filter(|_| {
+                    held.pointer("/result/type").and_then(Value::as_str) == Some("function")
+                })
+                .map(str::to_owned);
+            let mut kept = None;
+            if let Some(function) = function {
+                let own = self.properties(&function).await?;
+                let scopes = own
+                    .get("internalProperties")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .find(|one| one.get("name").and_then(Value::as_str) == Some("[[Scopes]]"))
+                    .and_then(|one| one.pointer("/value/objectId"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let scopes = match scopes {
+                    Some(scopes) => self.properties(&scopes).await?,
+                    None => Value::Null,
+                };
+                let closures: Vec<String> = scopes
+                    .get("result")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|scope| {
+                        scope
+                            .pointer("/value/description")
+                            .and_then(Value::as_str)
+                            .is_some_and(|kind| kind.starts_with("Closure"))
+                    })
+                    .filter_map(|scope| scope.pointer("/value/objectId").and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .collect();
+                'scopes: for scope in closures.iter().rev().take(MOST_SCOPES) {
+                    let variables = self.properties(scope).await?;
+                    let objects: Vec<String> = variables
+                        .get("result")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter(|one| {
+                            one.pointer("/value/type").and_then(Value::as_str) == Some("object")
+                        })
+                        .filter_map(|one| one.pointer("/value/objectId").and_then(Value::as_str))
+                        .map(str::to_owned)
+                        .take(MOST_VARIABLES)
+                        .collect();
+                    for object in objects {
+                        let answer = self
+                            .call(
+                                "Runtime.callFunctionOn",
+                                json!({
+                                    "objectId": object,
+                                    "functionDeclaration": pick,
+                                    "awaitPromise": true,
+                                    "returnByValue": true,
+                                }),
+                            )
+                            .await?;
+                        let count = answer.pointer("/result/value").and_then(Value::as_u64);
+                        if let Some(count) = count.filter(|count| *count > 0) {
+                            kept = Some(count);
+                            break 'scopes;
+                        }
+                    }
                 }
-                if let Some(error) = answer.get("error") {
-                    let text = error.get("message").and_then(Value::as_str).unwrap_or("refused");
-                    return Err(AttachError::Protocol(text.to_owned()));
-                }
-                let result = answer.get("result").ok_or_else(|| protocol("no result"))?;
-                if let Some(thrown) = result.get("exceptionDetails") {
-                    let text = thrown
-                        .pointer("/exception/description")
-                        .or_else(|| thrown.get("text"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("an exception");
-                    return Err(AttachError::Page(text.chars().take(300).collect()));
-                }
-                return Ok(result.pointer("/result/value").cloned().unwrap_or(Value::Null));
             }
+            let _ = self.call("Runtime.releaseObjectGroup", json!({ "objectGroup": GROUP })).await;
+            Ok(kept)
         };
         timeout(patience, work).await.map_err(|_| AttachError::Timeout)?
     }
