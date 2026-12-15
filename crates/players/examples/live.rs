@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! live discover
-//! live launch <spotify|tidal>
+//! live launch <spotify|tidal|youtube-music>
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
 //! live search <provider> <text>        ask the player's own catalog, through its page
@@ -23,6 +23,10 @@
 //!                                       then pause. Run scripts/probes/session-watch.ps1 next to
 //!                                       it for the mixer sessions.
 //! ```
+//!
+//!
+//! YouTube Music (`youtube-music` or `ytm`) knows observe, play, pause, seek, volume, mute and
+//! load, through its page alone, and the commands above `observe`.
 //!
 //! Anything audible: set both players to 1 percent first (scripts/probes/app-audio.ps1), keep it
 //! short, and put volume, track, position and window back afterwards.
@@ -76,7 +80,10 @@ fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
     match text.to_ascii_lowercase().as_str() {
         "spotify" => Ok(orca_protocol::ProviderKind::Spotify),
         "tidal" => Ok(orca_protocol::ProviderKind::Tidal),
-        other => Err(format!("unknown provider {other:?}, use spotify or tidal").into()),
+        "youtube-music" | "ytm" => Ok(orca_protocol::ProviderKind::YoutubeMusic),
+        other => {
+            Err(format!("unknown provider {other:?}, use spotify, tidal or youtube-music").into())
+        }
     }
 }
 
@@ -163,6 +170,9 @@ async fn windows_main() -> Result<(), Failure> {
     if command == "attached" {
         println!("{provider:?} page answers: {}", orca_players::attach::reachable(provider).await);
         return Ok(());
+    }
+    if provider == orca_protocol::ProviderKind::YoutubeMusic {
+        return youtube_music(command, &args).await;
     }
     let player = WinMediaPlayer::start(provider).await?;
     println!("capabilities: {:?}", player.capabilities());
@@ -462,4 +472,80 @@ impl Probe {
         use std::sync::atomic::Ordering::Relaxed;
         (SAMPLES.load(Relaxed), EXPOSED.load(Relaxed), MUTED.load(Relaxed))
     }
+}
+
+/// The commands for YouTube Music, which is watched and driven through its page alone.
+#[cfg(windows)]
+async fn youtube_music(command: &str, args: &[String]) -> Result<(), Failure> {
+    use orca_players::{Expect, LoadRequest, Player, YoutubeMusicPlayer};
+    use std::time::Duration;
+    use tokio::time::{Instant, sleep};
+
+    let player = YoutubeMusicPlayer::start();
+    // The first look at the page.
+    sleep(Duration::from_millis(600)).await;
+    println!("capabilities: {:?}", player.capabilities());
+    println!("start: {:?}", player.observe());
+    match command {
+        "observe" => {
+            let seconds: u64 = args.get(2).map_or(Ok(5), |s| s.parse())?;
+            let started = Instant::now();
+            let mut rx = player.watch();
+            let mut count = 0u32;
+            while started.elapsed() < Duration::from_secs(seconds) {
+                if tokio::time::timeout(Duration::from_millis(200), rx.changed()).await.is_ok() {
+                    count += 1;
+                    let seen = rx.borrow().clone();
+                    println!(
+                        "{} {:?} {:?} at {:?}",
+                        clock(),
+                        seen.state,
+                        seen.track.as_ref().map(|t| (&t.title, &t.artists, t.duration_ms)),
+                        seen.position.map(|p| p.ms)
+                    );
+                }
+            }
+            println!("{count} publications in {seconds} s");
+        }
+        "play" => println!("play -> {:?}", player.play().await),
+        "pause" => println!("pause -> {:?}", player.pause().await),
+        "seek" => {
+            let ms: u32 = args.get(2).ok_or("a position is needed")?.parse()?;
+            let started = Instant::now();
+            println!("seek -> {:?} in {} ms", player.seek(ms).await, started.elapsed().as_millis());
+        }
+        "volume" => {
+            if let Some(level) = args.get(2) {
+                println!("set -> {:?}", player.set_volume(level.parse()?).await);
+            }
+            println!("volume {:?}", player.volume().await);
+        }
+        "mute" => {
+            let on = args.get(2).map(String::as_str) != Some("off");
+            println!("mute {on} -> {:?}; held {}", player.set_muted(on).await, player.muted());
+        }
+        "load" => {
+            let id = args.get(2).ok_or("an id is needed")?.clone();
+            let start_ms: u32 = args.get(4).map_or(Ok(0), |s| s.parse())?;
+            let request = LoadRequest {
+                id,
+                steps: 0,
+                start_ms,
+                expect: Expect {
+                    title: flag(args, "--title").unwrap_or_default(),
+                    artists: flag(args, "--artist").into_iter().collect(),
+                    duration_ms: flag(args, "--duration").map_or(Ok(0), |s| s.parse())?,
+                },
+            };
+            let runs: u32 = flag(args, "--runs").map_or(Ok(1), |s| s.parse())?;
+            for run in 0..runs {
+                let result = player.load(&request).await;
+                println!("{} load {run} -> {result:?}", clock());
+                sleep(Duration::from_millis(400)).await;
+                println!("{} after {:?}", clock(), player.observe());
+            }
+        }
+        other => return Err(format!("{other:?} is not a YouTube Music command").into()),
+    }
+    Ok(())
 }

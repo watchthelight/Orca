@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: crates/players/src/win/mod.rs | author: watchthelight </wtl>
 //! The Windows side: Spotify and TIDAL through the system media controls, their link schemes and
-//! the Core Audio session API.
+//! the Core Audio session API, and YouTube Music through its page alone.
 
 mod discover;
 mod held;
@@ -10,10 +10,12 @@ mod player;
 #[allow(unsafe_code)]
 mod raw;
 mod watch;
+mod youtube_music;
 
 pub use discover::{LaunchError, Presence, PresenceState, discover, launch, restart};
 pub use held::undo_leftover_mutes;
 pub use player::{AudioState, StartError, WinConfig, WinMediaPlayer, WinStats};
+pub use youtube_music::YoutubeMusicPlayer;
 
 /// The window that has the keyboard focus now, as a number. Zero when there is none.
 pub fn foreground_window() -> isize {
@@ -34,6 +36,8 @@ fn program(provider: orca_protocol::ProviderKind) -> Option<&'static str> {
     match provider {
         orca_protocol::ProviderKind::Spotify => Some("Spotify.exe"),
         orca_protocol::ProviderKind::Tidal => Some("TIDAL.exe"),
+        // YouTube Music runs in a browser whose program name other windows share: it is told
+        // apart by its page, never by its program.
         _ => None,
     }
 }

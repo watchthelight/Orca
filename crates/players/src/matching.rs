@@ -6,13 +6,18 @@ use orca_protocol::ProviderKind;
 use crate::types::{Expect, ObservedTrack};
 
 /// Whether `id` is shaped like a track id of this provider. Spotify ids are 22 base62 characters.
-/// TIDAL ids are decimal digits. Nothing is opened for an id that fails this, so the id never
+/// TIDAL ids are decimal digits. YouTube Music ids are 11 characters of letters, digits, `-` and
+/// `_`. Nothing is opened for an id that fails this, so the id never
 /// reaches a link.
 pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
     match provider {
         ProviderKind::Spotify => id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
         ProviderKind::Tidal => {
             (1..=19).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+        }
+        ProviderKind::YoutubeMusic => {
+            id.len() == 11
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         }
         // The simulated player takes any non-empty id without whitespace or control characters.
         ProviderKind::Simulated => {
@@ -138,6 +143,17 @@ pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn youtube_music_ids_are_eleven_url_safe_characters() {
+        assert!(valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWzjcM"));
+        assert!(valid_track_id(ProviderKind::YoutubeMusic, "lq1vZxM-Iic"));
+        assert!(valid_track_id(ProviderKind::YoutubeMusic, "a_b-c_d-e_f"));
+        assert!(!valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWzjc"));
+        assert!(!valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWzjcM1"));
+        assert!(!valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWz&cM"));
+        assert!(!valid_track_id(ProviderKind::Spotify, "5w3rRFWzjcM"));
+    }
 
     fn expect() -> Expect {
         Expect {
