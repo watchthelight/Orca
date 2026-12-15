@@ -24,6 +24,13 @@ pub enum Command {
         #[serde(default)]
         note: Option<String>,
     },
+    /// Ask everyone in the Pod whether their service has these tracks, before any of them is
+    /// queued (minor 7): at most `orca_protocol::ASK_MOST`. This side's older question is
+    /// replaced; no tracks takes it back. The answers come in the Pod's state (`who_has`).
+    Ask {
+        /// The tracks, as the search gave them.
+        tracks: Vec<Track>,
+    },
     /// Say something in the Pod's chat (minor 4): one line, at most 500 characters.
     Chat {
         /// What.

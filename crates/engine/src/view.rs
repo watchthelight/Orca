@@ -337,6 +337,11 @@ pub struct PodState {
     pub chat: Vec<orca_session::ChatLine>,
     /// Whose player plays an advertisement now, which the Pod waits for (minor 6).
     pub adverts: Vec<ParticipantId>,
+    /// Whether this side can ask who has a track before it is queued (Orca 2.5): the host, or
+    /// a guest of a host that speaks minor 7.
+    pub can_ask: bool,
+    /// This side's open question about tracks that are not queued, and the answers so far.
+    pub who_has: Option<crate::asked::WhoHas>,
     /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
     /// is not in the list.
     pub pictures: Vec<PictureView>,
@@ -392,6 +397,8 @@ impl PodView {
                 chat_on: false,
                 chat: Vec::new(),
                 adverts: Vec::new(),
+                can_ask: false,
+                who_has: None,
                 pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {

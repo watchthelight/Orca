@@ -285,6 +285,12 @@ impl Guest {
             let effects = self.side.intend(now, OpId::random(), Action::Profile { profile });
             self.carry(now, effects);
         }
+        // Questions are answered only while this side is in the Pod.
+        if self.side.session().stage() == Standing::Joined {
+            self.core.library.asked.follow(self.side.session().asks());
+        } else {
+            self.core.library.asked.stop();
+        }
         for _ in 0..SETTLE_ROUNDS {
             let session = self.side.session();
             let Some(queue) = session.queue() else { break };
@@ -377,6 +383,8 @@ impl Guest {
             chat_on: session.seat().is_some_and(|seat| seat.minor >= 5),
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
+            can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
+            who_has: crate::asked::WhoHas::of(session.asks(), session.you()),
             pictures: pictures(
                 session.host_picture(),
                 [(session.you(), session.picture())]
@@ -423,6 +431,13 @@ impl Guest {
             }
             Local::Attached { item, stamp, link, looked } => {
                 self.core.library.attached(item, stamp, link, looked);
+            }
+            Local::Looked { asker, n, found } => {
+                if self.core.library.asked.still(asker, n) {
+                    // Nobody waits for the answer.
+                    let (reply, _) = tokio::sync::oneshot::channel();
+                    self.intend(now, Action::Answer { asker, n, found }, reply);
+                }
             }
             Local::Volume(volume) => self.core.heard(volume),
             Local::Muted(muted) => self.core.heard_muted(muted),
@@ -551,6 +566,15 @@ impl Guest {
                     })
                     .collect();
                 Action::Add { items, place }
+            }
+            Command::Ask { tracks } => {
+                // A host before 2.5 does not know the question and would call it invalid.
+                if self.side.session().seat().is_some_and(|seat| seat.minor < 7) {
+                    let what = "the host's Orca does not pass questions on".to_owned();
+                    let _ = reply.send(Err(Refusal::Invalid { what }));
+                    return;
+                }
+                Action::Ask { n: self.core.library.asked.next(), tracks }
             }
             Command::Chat { text } => {
                 if self.side.session().seat().is_some_and(|seat| seat.minor < 5) {

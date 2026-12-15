@@ -799,3 +799,72 @@ async fn chat_reaches_both_sides_in_order() {
     let empty = host.command(Command::Chat { text: "   ".into() }).await;
     assert!(empty.is_err(), "{empty:?}");
 }
+
+/// Before a track is queued, a side asks who can play it, and every side answers from its own
+/// catalog. A side whose catalog cannot be asked says neither yes nor no.
+#[tokio::test(start_paused = true)]
+async fn a_question_about_tracks_is_answered_from_every_catalog() {
+    use AvailabilityState::{Matched, Pending, Unavailable};
+    let net = net();
+    let tracks = catalog();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    // The guest's service has two of the three tracks.
+    let fewer = Arc::new(
+        SimCatalog::builder(ProviderKind::Simulated)
+            .entry("blue-hour", "Blue hour", &["Stillwater"], 222_000, Some("USAAA2600001"))
+            .entry("weightless", "Weightless", &["Halcyon"], 246_000, Some("USAAA2600002"))
+            .build(),
+    );
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(fewer)).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    assert!(host_view.borrow().state.can_ask && guest_view.borrow().state.can_ask);
+
+    // The tracks as another service's search gave them: its ids, not this catalog's.
+    let mut asked = vec![track(&tracks, "blue-hour").await, track(&tracks, "night-drive").await];
+    for (track, id) in asked.iter_mut().zip(["11", "12"]) {
+        track.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: id.into() }];
+    }
+    let answers = |view: &PodView| {
+        view.state.who_has.as_ref().map(|has| {
+            has.answers.iter().map(|answer| (answer.who, answer.found.clone())).collect::<Vec<_>>()
+        })
+    };
+    let both = Some(vec![
+        (ParticipantId::HOST, vec![Matched, Matched]),
+        (ParticipantId::GUEST, vec![Matched, Unavailable]),
+    ]);
+    host.command(Command::Ask { tracks: asked.clone() }).await.expect("the host asks");
+    let seen = see(&mut host_view, "both answers at the host", |view| answers(view) == both).await;
+    let has = seen.state.who_has.expect("the host's question");
+    assert_eq!(has.tracks.len(), 2);
+    assert_eq!(has.tracks[0].as_ref().map(|at| at.id.as_str()), Some("11"));
+    // The question is the host's: the guest answered it and shows none of its own.
+    assert_eq!(guest_view.borrow().state.who_has, None);
+
+    // The guest asks too, and the host's question stands beside it.
+    guest.command(Command::Ask { tracks: asked[1..].to_vec() }).await.expect("the guest asks");
+    let one =
+        Some(vec![(ParticipantId::HOST, vec![Matched]), (ParticipantId::GUEST, vec![Unavailable])]);
+    see(&mut guest_view, "both answers at the guest", |view| answers(view) == one).await;
+    assert_eq!(answers(&host_view.borrow()), both);
+
+    // Taken back: nothing of it is left on either side.
+    host.command(Command::Ask { tracks: Vec::new() }).await.expect("taken back");
+    see(&mut host_view, "no question at the host", |view| view.state.who_has.is_none()).await;
+    let many = vec![asked[0].clone(); orca_protocol::ASK_MOST + 1];
+    let refused = host.command(Command::Ask { tracks: many }).await;
+    assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
+
+    // A side with no catalog to ask does not say that it lacks the track.
+    drop((host, guest));
+    let other = self::net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let offline = Resolver::offline(ProviderKind::Simulated);
+    let (host, guest) = open_pod(&other, &host_player, &guest_player, offline).await;
+    let mut host_view = host.view();
+    host.command(Command::Ask { tracks: asked[..1].to_vec() }).await.expect("the host asks");
+    let unknown =
+        Some(vec![(ParticipantId::HOST, vec![Matched]), (ParticipantId::GUEST, vec![Pending])]);
+    see(&mut host_view, "an answer that says not known", |view| answers(view) == unknown).await;
+    drop(guest);
+}

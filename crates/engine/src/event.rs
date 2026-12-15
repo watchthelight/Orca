@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use orca_catalog::ResolveReport;
 use orca_players::Observation;
-use orca_protocol::{ItemId, ProviderRef};
+use orca_protocol::{AvailabilityState, ItemId, ParticipantId, ProviderRef};
 use orca_session::{Answer, Observed};
 use tokio::sync::oneshot;
 
@@ -53,6 +53,15 @@ pub(crate) enum Local {
         link: ProviderRef,
         /// What the catalog said.
         looked: Looked,
+    },
+    /// This side's catalog was asked about the tracks of someone's question (minor 7).
+    Looked {
+        /// Whose question.
+        asker: ParticipantId,
+        /// Which of their questions.
+        n: u32,
+        /// One state for each track, in the question's order.
+        found: Vec<AvailabilityState>,
     },
     /// The player's volume was read.
     Volume(Option<f32>),
