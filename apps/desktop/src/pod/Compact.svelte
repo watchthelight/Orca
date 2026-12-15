@@ -5,6 +5,7 @@
      moving the window, except the controls. Somebody at the door is answered here, and a Pod
      that is over says why. Everything else is in the full window, one control away. -->
 <script lang="ts">
+  import { body } from "../lib/enter";
   import * as frame from "../chrome/window";
   import type { ArtSource } from "../lib/art";
   import { friend, pictureOf, matchDigits, type PodView, type Refusal, type Telemetry } from "../lib/pod";
@@ -74,6 +75,10 @@
   </div>
 
   <div class="compact__side">
+    <!-- A question to let somebody in, the player, or the Pod's end: one takes the other's
+         place in the same box, the two crossing once (lib/enter.ts, body). -->
+    {#key reason !== null ? "over" : asking !== null ? "asks" : "player"}
+    <div class="compact__which" transition:body>
     {#if reason !== null}
       <p class="compact__reason" role="status">{reason}</p>
       <div class="compact__foot">
@@ -177,6 +182,8 @@
         {/if}
       </div>
     {/if}
+    </div>
+    {/key}
 
     <!-- Last in the document, so the keyboard reaches playback before the window. -->
     <div class="compact__window">
@@ -236,9 +243,18 @@
   .compact__side {
     position: relative;
     min-width: 0;
+    min-height: 0;
+    display: grid;
+    padding: 30px var(--s3) var(--s3) 14px;
+  }
+
+  /* What the side shows, in one cell: while two cross they fill the same box. */
+  .compact__which {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    padding: 30px var(--s3) var(--s3) 14px;
   }
 
   .compact__names {

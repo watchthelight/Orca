@@ -7,7 +7,7 @@
 // Nothing here touches the page. The component does the drawing and lib/livesky.ts the sky.
 
 import type { Spring } from "./motion";
-import { skyAt, SUNRISE_ELEVATION } from "./sky";
+import { mixColour, skyAt, SUNRISE_ELEVATION } from "./sky";
 import { sunPosition } from "./sun";
 
 /** The minutes of a day, which is once round the dial. */
@@ -118,15 +118,84 @@ export function dayOf(place: { lat: number; lon: number } | null, today: Date): 
 const RING_STOPS = 72;
 
 /**
- * The ring of the dial as a CSS gradient: at every place on it, the colour the sky has at that
- * time of day. It starts at the top and runs clockwise, as `conic-gradient` does.
+ * The colours of the dial's ring: at every place on it, the colour the sky has at that time of
+ * day, from the top clockwise and back to the top.
  */
-export function ringOf(day: Day): string {
+export function ringColours(day: Day): string[] {
   const colours: string[] = [];
   for (let i = 0; i <= RING_STOPS; i += 1) {
     colours.push(skyAt(day.elevationAt(minutesOf((i * 360) / RING_STOPS))).backing);
   }
-  return `conic-gradient(in oklab, ${colours.join(", ")})`;
+  return colours;
+}
+
+/** How wide the ring's band is, in CSS pixels, and over how much of that its inner edge fades in. */
+const RING_BAND = 16;
+const RING_SOFT = 0.5;
+/** How finely the rim's thinning out is drawn across its one pixel. */
+const RIM_STEPS = 8;
+/** Colours painted between two of the ring's colours, so that the mix between them is Oklab's. */
+const RING_BETWEEN = 8;
+
+/**
+ * Paints the ring into a canvas `side` CSS pixels wide, at `scale` device pixels to one.
+ *
+ * It is painted here, by the processor, and shown as a picture. It was a CSS `conic-gradient`
+ * of 73 colours under a radial mask, which the graphics card draws with three programs of its
+ * own that have to be compiled the first time: 125, 97 and 77 ms on a browser profile that had
+ * never opened the dial, during which the panel stood still for 140 ms (docs/design/
+ * sun-dial-frames.md, "The first opening"). A picture is drawn by a program every page has
+ * used already.
+ *
+ * It is painted the way the style sheet drew it: the gradient, with the middle taken out by a
+ * radial mask that is clear up to 16.5 pixels from the rim and solid from 16. The
+ * gradient mixed its colours in Oklab and a canvas mixes in sRGB, so the colours between two
+ * of the ring's are mixed here and given to the canvas an eighth of a step apart.
+ */
+export function paintRing(canvas: HTMLCanvasElement, colours: readonly string[], side: number, scale: number): void {
+  const px = Math.max(1, Math.round(side * scale));
+  if (canvas.width !== px || canvas.height !== px) {
+    canvas.width = px;
+    canvas.height = px;
+  }
+  // `willReadFrequently` keeps the canvas with the processor: one that the graphics card
+  // draws would need the same programs again.
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (context === null || colours.length < 2) return;
+  const middle = px / 2;
+  context.globalCompositeOperation = "source-over";
+  context.clearRect(0, 0, px, px);
+  // A conic gradient on a canvas starts at three o'clock; the ring starts at the top.
+  const gradient = context.createConicGradient(-Math.PI / 2, middle, middle);
+  const steps = (colours.length - 1) * RING_BETWEEN;
+  for (let step = 0; step <= steps; step += 1) {
+    const at = Math.min(colours.length - 2, Math.floor(step / RING_BETWEEN));
+    const part = step / RING_BETWEEN - at;
+    gradient.addColorStop(step / steps, mixColour(colours[at]!, colours[at + 1]!, part));
+  }
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, px, px);
+  // One mask for both edges. The inner one as the style sheet had it. The rim the way the
+  // browser smooths a round corner: by how far a point is from the edge, over one device
+  // pixel, half of it to each side. A circle filled on the canvas is smoothed by how much of
+  // each point it covers, which comes out a little differently along the rim.
+  const reach = middle + 0.5;
+  const mask = context.createRadialGradient(middle, middle, 0, middle, middle, reach);
+  const clear = Math.max(0, (middle - (RING_BAND + RING_SOFT) * scale) / reach);
+  const solid = Math.max(clear, (middle - RING_BAND * scale) / reach);
+  mask.addColorStop(0, "rgb(0 0 0 / 0)");
+  mask.addColorStop(clear, "rgb(0 0 0 / 0)");
+  mask.addColorStop(solid, "#000");
+  // Over that pixel the ring thins out as the square of the distance: the style sheet rounded
+  // the gradient and its mask alike, and each took its share at the rim.
+  for (let part = 0; part <= RIM_STEPS; part += 1) {
+    const cover = 1 - part / RIM_STEPS;
+    mask.addColorStop((middle - 0.5 + part / RIM_STEPS) / reach, `rgb(0 0 0 / ${(cover * cover).toFixed(4)})`);
+  }
+  context.globalCompositeOperation = "destination-in";
+  context.fillStyle = mask;
+  context.fillRect(0, 0, px, px);
+  context.globalCompositeOperation = "source-over";
 }
 
 /** The parts of a day the dial names, by the twilight bands the sky is keyed to. */

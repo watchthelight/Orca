@@ -53,6 +53,18 @@ pub fn wait_for_exit(_pid: u32, _limit: std::time::Duration) -> bool {
     true
 }
 
+/// Puts the calling thread behind everything else on the computer, in processor time and in its
+/// reads and writes of the disk, for work nobody waits on. True when Windows took it.
+#[cfg(windows)]
+pub fn behind_everything() -> bool {
+    process::behind_everything()
+}
+
+#[cfg(not(windows))]
+pub fn behind_everything() -> bool {
+    false
+}
+
 /// Milliseconds since 1970, or 0 on a clock before it.
 pub fn unix_ms() -> u64 {
     SystemTime::now()

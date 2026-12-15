@@ -95,6 +95,18 @@ body {
   transition: none;
 }
 
+/* Under a hand the root crosses nothing either. What the sky sets on it goes in small steps
+   with the sun: how firm the soft foreground is, how strong the tints are (lib/sky.ts). Those
+   are inherited by every element, and a crossing of 150 ms begun for each step, and for each
+   change of the foreground, had the whole page styled again on a quarter of the frames of a
+   turn, which the browser then stopped to clear away (docs/design/sun-dial-frames.md, "What
+   is cleared away"). The sky itself still turns over that time under a hand, drawn frame for
+   frame, and the foreground changes in the middle of the turn (lib/livesky.ts): the grounds
+   change with it there, in one step. */
+:root:is([data-sky-hand], [data-sky-turn]) {
+  transition: none;
+}
+
 /* The sky a start finds is there at once, and the foreground with it (lib/livesky.ts). */
 :root[data-sky-cut],
 :root[data-sky-cut] body {

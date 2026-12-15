@@ -1,12 +1,13 @@
 {
   "revision": 3,
   "completed": 1,
-  "total": 4,
+  "total": 5,
   "stages": [
     { "id": "shell", "done_ms": 40 },
     { "id": "request", "done_ms": null },
     { "id": "page", "done_ms": null },
-    { "id": "interface", "done_ms": null }
+    { "id": "interface", "done_ms": null },
+    { "id": "sky", "done_ms": null }
   ],
   "stalled": null,
   "failed": { "step": "open_main", "detail": "test input" },

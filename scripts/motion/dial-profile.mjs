@@ -27,6 +27,16 @@
 // The pointer is the page's own, sent through the port. No pointer moves on any desktop, no
 // player is touched and no Pod is made.
 //
+// Switches, all from the environment:
+// - DIAL_TRACE_MORE: more trace categories, comma separated (scripts/motion/dial-pipelines.mjs
+//   wants gpu.dawn and the two skia ones it names).
+// - DIAL_UNREHEARSED=1: do not wait for the dial's unseen rehearsal before a case.
+// - DIAL_OPEN_AT: the time of day, in minutes, the sky is held at for open and close.
+// - DIAL_POINTER_AWAY=1: the pointer leaves the button after it pressed it.
+// - DIAL_STYLE: a style sheet put on the page before a case, for an experiment.
+// - DIAL_EVAL: script run in the page before a case. DIAL_DUMP: an expression whose value at a
+//   case's end is written to <folder>/<case>.dump.json.
+//
 // The traces go to the folder as <case>.trace.json and the folder stays outside the
 // repository: a trace names every process and file path of the computer it was taken on.
 // Prints one JSON object.
@@ -88,6 +98,9 @@ async function pressButton() {
   await mouse("mouseMoved", x, y, 0);
   await mouse("mousePressed", x, y, 1);
   await mouse("mouseReleased", x, y, 0);
+  // A pointer that rests on the button brings its tooltip after a moment, which is a window
+  // of its own and drawn in its own way. `DIAL_POINTER_AWAY=1` takes the pointer off at once.
+  if (process.env.DIAL_POINTER_AWAY === "1") await mouse("mouseMoved", x - 420, y + 320, 0);
 }
 const openness = () => value(`document.querySelector(".sundial").style.getPropertyValue("--p")`);
 async function settle(wanted) {
@@ -124,6 +137,8 @@ const CATEGORIES = [
   "gpu",
   "input",
   "latencyInfo",
+  // More, for a question about one process: `DIAL_TRACE_MORE=skia.gpu,toplevel`.
+  ...(process.env.DIAL_TRACE_MORE ?? "").split(",").filter((name) => name !== ""),
 ];
 
 /** Records a trace of every process of the browser while `act` runs. The page marks where the
@@ -140,6 +155,9 @@ async function traced(name, act) {
   await value(`performance.mark("dial-begin")`);
   const told = await act();
   await value(`performance.mark("dial-end")`);
+  if (process.env.DIAL_DUMP !== undefined) {
+    writeFileSync(`${out}/${name}.dump.json`, JSON.stringify(await value(process.env.DIAL_DUMP)));
+  }
   await wait(300);
   await call("Tracing.end");
   await complete;
@@ -357,6 +375,30 @@ async function holdAt(minutes) {
     if (there === true) break;
   }
   await wait(900);
+  // A question about what one part costs: `DIAL_STYLE=".sundial__ring{display:none}"` adds a
+  // style sheet to the page before anything is measured.
+  if (process.env.DIAL_STYLE !== undefined) {
+    // A sheet made by script: the release pages' policy does not take a style element.
+    await value(`(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync(${JSON.stringify(process.env.DIAL_STYLE)}); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; })()`);
+  }
+  await rehearsed();
+  // And a question the page has to answer itself: `DIAL_EVAL` is run in the page here, and
+  // what `DIAL_DUMP` evaluates to when a case ends is written to <folder>/<case>.dump.json.
+  if (process.env.DIAL_EVAL !== undefined) await value(process.env.DIAL_EVAL);
+}
+
+/** Waits until the dial has drawn itself once unseen (chrome/Sundial.svelte, "The rehearsal"),
+ * which it does a moment after every load. `DIAL_UNREHEARSED=1` does not wait: the case then
+ * begins before the rehearsal has, as it would under a hand that is quicker than it. */
+async function rehearsed() {
+  if (process.env.DIAL_UNREHEARSED === "1") return;
+  for (let i = 0; i < 150; i += 1) {
+    const state = await value(`document.querySelector(".sundial")?.dataset.rehearsed ?? "none"`).catch(() => "none");
+    // A build from before the rehearsal says nothing.
+    if (state === "true" || state === "none") break;
+    await wait(100);
+  }
+  await wait(300);
 }
 
 const before = result.page.held;
@@ -375,7 +417,8 @@ if (cases.includes("idle")) {
 }
 
 if (cases.includes("open") || cases.includes("close")) {
-  await holdAt(540);
+  // `DIAL_OPEN_AT=0` opens it at midnight, on the ground of glass.
+  await holdAt(Number(process.env.DIAL_OPEN_AT ?? "540"));
   const opened = await traced("open", async () => {
     await pressButton();
     await settle("1");
@@ -474,6 +517,12 @@ if (cases.includes("reach")) {
 }
 
 if (cases.includes("look")) {
+  // `DIAL_LOOK_SCALE=1.5` takes the pictures as a display at that scale would show them.
+  const lookScale = Number(process.env.DIAL_LOOK_SCALE ?? "0");
+  if (lookScale > 0) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 740, deviceScaleFactor: lookScale, mobile: false });
+    await wait(600);
+  }
   for (const minutes of LOOK_AT) {
     await holdAt(minutes);
     await wait(2600);

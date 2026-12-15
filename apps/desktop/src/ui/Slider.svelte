@@ -64,28 +64,46 @@
   }
 
   const at = $derived(max > min ? ((Math.min(max, Math.max(min, value)) - min) / (max - min)) * 100 : 0);
+
+  // A gliding slider moves with every frame the screen draws. Moving the range control itself
+  // that often made the browser lay the page out on every frame (one layout for each frame of
+  // a playing track, measured in the window on 2026-12-15). So the control is moved a step at
+  // a time, unseen, and what is seen is drawn over it and moved by `transform` alone, which
+  // needs no layout. While the knob is in the hand the control has the exact value.
+  let inHand = $state(false);
+  const held = $derived(glide && !inHand ? Math.round(value / step) * step : value);
 </script>
 
-<span class="slider" class:slider--quiet={quiet} title={off ?? undefined}>
+<span class="slider" class:slider--quiet={quiet} class:slider--glide={glide} title={off ?? undefined}>
   <input
     class="slider__line"
     type="range"
     {min}
     {max}
     step={glide ? "any" : step}
-    {value}
+    value={held}
     aria-label={label}
     aria-valuetext={valuetext}
     disabled={off !== null}
-    style:--at="{at}%"
+    style:--at={glide ? null : `${at}%`}
     onkeydown={keyed}
+    onpointerdown={() => (inHand = true)}
+    onpointerup={() => (inHand = false)}
+    onpointercancel={() => (inHand = false)}
     oninput={(event) => oninput?.(event.currentTarget.valueAsNumber)}
     onchange={(event) => onchange?.(event.currentTarget.valueAsNumber)}
   />
+  {#if glide}
+    <span class="slider__fill" aria-hidden="true" style:transform="scaleX({at / 100})"></span>
+    <span class="slider__run" aria-hidden="true" style:transform="translateX({at}%)">
+      <span class="slider__knob"></span>
+    </span>
+  {/if}
 </span>
 
 <style>
   .slider {
+    position: relative;
     flex: 1;
     display: flex;
     min-width: 0;
@@ -124,6 +142,71 @@
     scale: 1.2;
   }
 
+  /* A gliding slider: the control's own line is bare and its knob unseen. The part that is
+     played and the knob are drawn over it, in the same places, and take no pointer. */
+  .slider--glide .slider__line::-webkit-slider-runnable-track {
+    background: var(--rule);
+  }
+
+  .slider--glide .slider__line::-webkit-slider-thumb {
+    opacity: 0;
+  }
+
+  .slider__fill,
+  .slider__run {
+    position: absolute;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .slider__fill {
+    inset: 9px 0 auto;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--fg);
+    transform-origin: left center;
+  }
+
+  /* As wide as the knob's centre can travel, so a shift by a share of its own width puts the
+     knob where the control's own knob is. */
+  .slider__run {
+    inset: 0 6px;
+  }
+
+  .slider__knob {
+    position: absolute;
+    left: -6px;
+    top: 4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--fg);
+    transition:
+      scale var(--t-press) var(--ease),
+      opacity var(--t-state) var(--ease);
+  }
+
+  .slider__line:active ~ .slider__run .slider__knob {
+    scale: 1.2;
+  }
+
+  .slider--quiet .slider__knob {
+    opacity: 0;
+  }
+
+  .slider--quiet .slider__line:hover ~ .slider__run .slider__knob,
+  .slider--quiet .slider__line:focus-visible ~ .slider__run .slider__knob {
+    opacity: 1;
+  }
+
+  .slider__line:disabled ~ .slider__fill {
+    opacity: 0.45;
+  }
+
+  .slider__line:disabled ~ .slider__run .slider__knob {
+    opacity: 0;
+  }
+
   .slider--quiet .slider__line::-webkit-slider-thumb {
     opacity: 0;
   }
@@ -154,10 +237,20 @@
     .slider__line::-webkit-slider-thumb {
       background: Highlight;
     }
+
+    .slider--glide .slider__line::-webkit-slider-runnable-track,
+    .slider__fill {
+      background: CanvasText;
+    }
+
+    .slider__knob {
+      background: Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .slider__line::-webkit-slider-thumb {
+    .slider__line::-webkit-slider-thumb,
+    .slider__knob {
       transition: none;
     }
   }

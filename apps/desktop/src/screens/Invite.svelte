@@ -2,7 +2,7 @@
 <!-- Hosting, before the friend is there: who is in the Pod, the code to read out, and the two
      things to copy. When somebody asks to come in, the code makes room for the question. -->
 <script lang="ts">
-  import { soft } from "../lib/enter";
+  import { body, soft } from "../lib/enter";
   import { linkToCopy } from "../lib/invite";
   import { linkShorten } from "../lib/shell";
   import { matchDigits, pictureOf, podIsFull, type PodView, type Refusal } from "../lib/pod";
@@ -27,13 +27,39 @@
   let said = $state<string | null>(null);
   let saidTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const host = $derived(view.host);
-  const guests = $derived(view.guests);
+  /**
+   * The Pod as it stood when Let in was pressed. The player takes this face's place the
+   * moment the friend is in (screens/Pod.svelte), and this face fades away as it was: the
+   * question it showed, not the Pod code that the answered question leaves behind, which was
+   * on show at full strength for a moment before the face had gone. Inert meanwhile.
+   */
+  let held = $state.raw<PodView | null>(null);
+  let heldTimer: ReturnType<typeof setTimeout> | undefined;
+  const seen = $derived(held ?? view);
+
+  async function admit(): Promise<void> {
+    held = view;
+    clearTimeout(heldTimer);
+    // Should the player not come, the face is this Pod's again.
+    heldTimer = setTimeout(() => (held = null), 2500);
+    const refusal = await link.send({ do: "answer", admit: true });
+    if (refusal === null) return;
+    clearTimeout(heldTimer);
+    held = null;
+    onrefused(refusal);
+  }
+
+  const host = $derived(seen.host);
+  const guests = $derived(seen.guests);
   /** More than three places in the row: they go into a grid of four, without the lines. */
   const crowded = $derived(1 + guests.length + (podIsFull(guests) ? 0 : 1) > 3);
   const size = $derived(crowded ? 40 : 56);
-  const asking = $derived(view.asking);
-  const invitation = $derived(view.invitation);
+  const asking = $derived(seen.asking);
+  const invitation = $derived(seen.invitation);
+  /** Which block stands under the people: a change of it is one crossing in one place. */
+  const block = $derived(
+    asking !== null ? "asks" : podIsFull(guests) ? "full" : invitation !== null ? "invites" : "none",
+  );
   const notice = $derived(
     invitation?.notice === null || invitation?.notice === undefined
       ? null
@@ -74,15 +100,18 @@
     saidTimer = setTimeout(() => (said = null), 2400);
   }
 
-  $effect(() => () => clearTimeout(saidTimer));
+  $effect(() => () => {
+    clearTimeout(saidTimer);
+    clearTimeout(heldTimer);
+  });
 </script>
 
 <div class="middle">
-  <div class="invite" transition:soft|global>
+  <div class="invite" inert={held !== null} transition:soft|global>
     <div class="invite__people" class:invite__people--many={crowded}>
       {#if host !== null}
         <div class="invite__person">
-          <Avatar name={host.name} hue={host.avatar.hue} picture={pictureOf(view, host.id)} {size} />
+          <Avatar name={host.name} hue={host.avatar.hue} picture={pictureOf(seen, host.id)} {size} />
           <span class="invite__name">{host.name}</span>
           <span class="invite__line">{words.roleLine(words.services[host.provider], "host")}</span>
         </div>
@@ -90,7 +119,7 @@
       {#each guests as guest (guest.id)}
         <span class="invite__between" aria-hidden="true"></span>
         <div class="invite__person">
-          <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(view, guest.id)} {size} />
+          <Avatar name={guest.name} hue={guest.avatar.hue} picture={pictureOf(seen, guest.id)} {size} />
           <span class="invite__name">{guest.name}</span>
           <span class="invite__line">{words.services[guest.provider]}</span>
         </div>
@@ -110,6 +139,11 @@
       {/if}
     </div>
 
+    <!-- The question, or the code and the link: one takes the other's place where it stands,
+         the two crossing once. The one that leaves lies over the new one and takes no room. -->
+    <div class="invite__blocks">
+    {#key block}
+    <div class="invite__which" transition:body>
     {#if asking !== null}
       <div class="invite__block" role="group" aria-labelledby="invite-asks">
         <p id="invite-asks" class="invite__label">{words.wantsToJoin(asking.name)}</p>
@@ -119,7 +153,7 @@
           <button
             class="button button--solid corner invite__action"
             type="button"
-            onclick={() => void ask({ do: "answer", admit: true })}
+            onclick={() => void admit()}
           >
             {words.admit}
           </button>
@@ -187,15 +221,18 @@
           class="invite__switch"
           type="button"
           role="switch"
-          aria-checked={view.confirm_everyone}
+          aria-checked={seen.confirm_everyone}
           title={words.askFirstTip}
-          onclick={() => void ask({ do: "confirm_everyone", on: !view.confirm_everyone })}
+          onclick={() => void ask({ do: "confirm_everyone", on: !seen.confirm_everyone })}
         >
           <span class="invite__track" aria-hidden="true"></span>
           {words.askFirst}
         </button>
       </div>
     {/if}
+    </div>
+    {/key}
+    </div>
   </div>
 
   <footer class="invite__foot">
@@ -269,6 +306,28 @@
   .invite__line--alone {
     margin-top: var(--s3);
     font: var(--text-body);
+  }
+
+  /* As high as the block with the code, the link and the switch (16 + 48 + 72 + 28 + 40),
+     whichever block stands in it: the question is 52 px shorter, and the people above stood
+     26 px lower while it was asked, and jumped when it was answered. */
+  .invite__blocks {
+    position: relative;
+    width: 100%;
+    min-height: 204px;
+    display: grid;
+    align-content: start;
+  }
+
+  .invite__which {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+  }
+
+  .invite__which:global([inert]) {
+    position: absolute;
+    inset: 0 0 auto;
   }
 
   .invite__block {

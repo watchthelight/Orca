@@ -306,3 +306,220 @@ release build or on Windows 10.
 
 The traces are not in the repository: a trace names every process and path of the computer
 it was taken on.
+
+## The first opening (2026-12-15)
+
+Cause 4 above was left as it was found: on a browser profile that had never drawn the panel,
+the first opening stood still. The design review of 2.2.0 asked for it to be traced (finding
+16). It was, on the branch of that review's changes, a debug build on the development pages,
+WebView2 159, Windows 11, the RTX 5070 through Direct3D 11.
+
+Every cold run starts the program with a new, empty folder for the browser's profile
+(`WEBVIEW2_USER_DATA_FOLDER`), waits four seconds, and records the opening with
+`dial-profile.mjs open` and the trace categories named in `dial-pipelines.mjs`. A warm run
+starts the program again on the folder of a cold run. `dial-frames.mjs` counts the pictures
+and `dial-pipelines.mjs` lists what the graphics process built.
+
+### What it was
+
+The browser draws with Skia's Graphite on Dawn. A way of drawing that was never used before
+needs a render pipeline: shaders are written, Direct3D's compiler compiles them on a worker
+thread, and the main thread of the graphics process waits. In the cold opening it built 25 and
+23 pipelines (runs a and b), and three of them made one task of 142.4 and 143.8 ms:
+
+| Pipeline, as Skia labels it | Built in (a, b) | What draws it |
+| --- | --- | --- |
+| `AnalyticRRectRenderStep + SweepGradientBuffer + sRGB+Gamut+sRGB + Dither` | 125.2, 125.9 ms | The ring: `conic-gradient(in oklab, ...)` of 73 colours in a round box |
+| `AnalyticRRectRenderStep + RadialGradient4 + Dither` | 96.7, 97.6 ms | The ring's `mask: radial-gradient(...)` |
+| `CoverBoundsRenderStep + SweepGradientBuffer + sRGB+Gamut+sRGB + Dither` | 76.7, 76.2 ms | The same gradient, drawn into the masked layer |
+
+The three are compiled side by side, so the wait is as long as the longest. Nothing of it is
+the page's: its main thread's longest task in those openings was 2.0 ms.
+
+### What was changed
+
+The ring is a picture now. `paintRing` in `lib/dial.ts` paints it into a canvas that stays
+with the processor, once when the dial is made and again when the day or the display's scale
+changes, and the browser draws it as it draws any picture. It is painted the way the style
+sheet drew it: the same 73 colours with the colours between them mixed in Oklab, the middle
+taken out by the same radial mask, and the rim thinned out over one device pixel by the
+square of the distance, which is what rounding the gradient and its mask alike came to.
+
+### Before and after
+
+| First opening on a new profile | Before (a, b) | After (2, 3) |
+| --- | --- | --- |
+| Frame interval of the display the window was on | 6.94 ms | 6.06 ms |
+| New pictures missed, of those possible | 28 of 109, 28 of 109 | 16 of 110, 15 of 110 |
+| Longest time between two new pictures | 140.3, 139.1 ms | 27.0, 27.0 ms |
+| Longest task of the graphics process | 142.4, 143.8 ms | 28.8, 28.6 ms |
+| Tasks of the graphics process over 5 ms, together | 242.1, 238.5 ms | 135.4, 147.9 ms |
+| Pipelines built, time on worker threads | 25 in 445.6 ms, 23 in 448.2 ms | 23 in 164.5 ms, 20 in 161.8 ms |
+| Page's main thread, longest task | 2.0, 1.9 ms | 1.8, 2.2 ms |
+
+The window came up on a display of 144 frames a second in the runs before and on one of 165
+in the runs after, so the counts of missed pictures are not on one scale: a stall of 27 ms is
+four frames at 144 and five at 165. The times are.
+
+A warm run, before and after: 0 pictures missed (of 96 and of 110), longest time between two
+7.7 and 7.1 ms.
+
+What is left in a cold opening is seven or eight tasks of 6 to 29 ms, from about twenty
+pipelines of 2 to 22 ms each: the luminance mask of the sun's crescent, the masks' blends, two
+blurs, the fills of the marks, and the ring's picture under the panel's rounded clip (19 to 25
+ms near 400 ms, which the picture brought with it). No single one stands out. They could be
+built ahead by opening the panel once unseen while the program idles after its start. That was
+not done: it is machinery of its own, and the owner has not asked for it.
+
+### The same picture
+
+`dial-profile.mjs look`, before the change and after, at the display's own scale and with
+`DIAL_LOOK_SCALE` at 1.5 and 2: seven times of day, panel shut and open, 14 pictures each,
+compared with Pillow's `ImageChops.difference`.
+
+| Scale | Pictures | Largest difference in any point, of 255 levels |
+| --- | --- | --- |
+| 1 (1100 by 740) | 7 shut, 7 open | shut: none. Open: 2 |
+| 1.5 (1650 by 1110) | 7 shut, 7 open | 2, in the better of two takes |
+| 2 (2200 by 1480) | 7 shut, 7 open | 2, in the better of two takes |
+
+The gradient was dithered and the picture is not, which is the 1 and 2 levels.
+
+At the two larger scales the pictures after the change were taken twice, because a take is
+not steady there: in each take one to two of the 14 pictures differed from the picture before
+by more, 3 levels round the button's sun or 10 to 23 levels over most of the sky, in a
+different picture each time, one of them a picture of the shut panel, where no ring is drawn.
+The two takes of the same build differed from each other in the same way (3 levels in one
+picture, 23 in another). The sky is caught while it settles after the scale is set. Every one
+of the 28 pictures matched the picture before to within 2 levels in at least one take.
+
+### Turning the sun afterwards
+
+Three runs of `dial-profile.mjs drag` on a profile that had drawn the whole day before, at 165
+frames a second, after the change: 742 of 746, 746 of 748 and 748 of 748 frames shown; 7, 6
+and 4 new pictures missed; the longest time between two 33.2, 32.0 and 23.5 ms. Each run has
+one full garbage collection in a frame, of 26.1 ms in the first and 16.3 ms in the third, as
+the runs g and h above had (14.6 and 17.1 ms, with 3 and 4 pictures missed). The graphics
+process's longest task was under 2 ms. The page's main thread took 0.83 ms a frame at the
+median; it was 0.92 ms before the arithmetic for the small text (docs/design/live-sky.md) was
+made to halve its way to the answer, which it now does on every frame the sun moves.
+
+The first drag on a profile that had only opened the panel missed 23 pictures, with a longest
+time between two of 49.6 ms: the night's and the dusk's own programs are built the first time
+the sun goes through them, as cause 4 says. That is not changed.
+
+On the way there: a ring stroked on the canvas differed by up to 77 levels at both edges and 8
+in the band; with the colours between mixed in Oklab and the style sheet's own mask, by up to
+48 at the rim alone; with the rim smoothed by distance, as a round corner is, about the same.
+The square of that was the match.
+
+## Every small stall (2026-12-15)
+
+The owner, after the first opening was traced: "Yes, all stutters should be removed". Three
+were left: about twenty smaller programs of the graphics card built on the first opening, more
+of them on the first turn through dusk and night, and a pause of the garbage collector once in
+every long turn. A fourth came with the night sky of real stars (docs/design/milky-way.md).
+
+All of it was measured in the debug shell on the built pages, served by
+`scripts/e2e/serve-bundle.mjs` under the release's policy, in a window of 1100 by 740 on the
+display at 165 frames a second (6.06 ms a frame). Traces: `scripts/motion/dial-profile.mjs`.
+Frames: `scripts/motion/dial-frames.mjs`. Programs built: `scripts/motion/dial-pipelines.mjs`.
+Style runs and collections: `scripts/motion/dial-collections.py`. A cold run has a new browser
+profile, a warm one a profile that has drawn everything before.
+
+### The rehearsal
+
+The browser builds a program for the graphics card the first time something is drawn in a new
+way, and keeps it. So the dial draws everything once before anyone asks: a second dial,
+mounted inside the real one a moment after the page has come to rest
+(`chrome/Sundial.svelte`, `rehearse`), all but clear (opacity 0.001, in a layer of its own, so
+it is drawn in full and composed to nothing) and inert. It goes the way open and shut in 96
+steps on a solid ground and on glass, crosses between the two in 24, turns the sun once round
+the day, and shows its hover, its cover and its two buttons. `lib/rehearsal.ts` walks the
+style sheet's own transitions through fixed steps, so every stage of a fade is drawn. It
+waits for a page that is visible and still, gives way to a hand at once, and runs again when
+the display's scale changes.
+
+It is not seen: `scripts/motion/dial-unseen.mjs` took 53 and 58 pictures of the window while
+it worked, and 0 differ from the picture after, byte for byte. (With the unseen dial before
+the button in the page, the button's icon was drawn 19 levels differently at its edges while
+it worked: the button was then drawn over a layer of its own. It stands after the button.)
+
+One thing was in the way: a canvas clips what is outside it, and that clip cost a program of
+its own, 17 to 22 ms, on the frame the panel reached its full size. The ring's canvas draws
+nothing outside itself, so it clips nothing now (`overflow: visible`).
+
+Cold profile, one run each:
+
+| | before (development pages) | after (built pages, with the night sky) |
+| --- | --- | --- |
+| Opening: programs built | 22, 162 ms in all | 0 |
+| Opening: pictures missed | 12 of 110 | 0 of 110 |
+| Closing: programs built | 1, 7.3 ms | 0 |
+| Turn of the sun: programs built | 9, 143 ms in all | 3, 1.3 ms in all |
+| Dusk and throw: programs built | not counted apart | 0 and 0 |
+
+### What is cleared away
+
+The pause in a turn was the browser's collector clearing its own heap of styles, 14 to 28 ms
+in one frame. What filled it: every element of the page got a new style on a quarter of the
+frames of a turn. The sky sets two inherited values on the root in small steps with the sun
+(how firm the soft foreground is, how strong the row tints are), and the root crossed to each
+new value, and to each new foreground, over 150 ms: 25 frames of the whole page for every
+step.
+
+- Under a hand the root crosses nothing (`styles/base.css`). The sky still turns at the
+  horizon over 150 ms, drawn frame for frame, and the foreground changes in one step in the
+  middle of that turn (`wear` in `lib/livesky.ts`), where it changed over 150 ms before.
+  Without a hand nothing is different.
+- The firmness goes in steps of 8 percent, rounded up (`FIRM_STEP` in `lib/sky.ts`): fewer
+  steps, and the small text is up to 7 percent nearer the strong foreground than it has to be.
+- The arithmetic for the small text makes no arrays any more (`lib/sky.ts`).
+
+Warm profile, three cases (turn, dusk, throw):
+
+| | before, one run | after, three runs |
+| --- | --- | --- |
+| Full collections in a frame | 24.2; 12.8, 16.3 and 6.1; 27.5 ms | 1.4 to 2.8 ms, 9 of 9 cases |
+| Style runs over the whole page | 196, 204, 83 | 82 to 84, 38 to 40, 44 to 45 |
+| Longest task of the page's thread | 28.5, 19.4, 27.6 ms | 2.9 to 4.2 ms |
+| Pictures missed | 5, 11, 6 | 1 to 3, 6 to 8, 1 |
+
+### The night sky under a hand
+
+With the night sky of real stars a throw of the sun through the night missed 121 to 129 of
+about 350 pictures, and a turn 17 to 24 of 746, in five runs; the page's thread was held for
+40 to 54 ms at a time. The finer map of the Milky Way is cut into tiles, each unpacked on
+the page's thread when it comes into view, and under a hand the sky goes round in seconds:
+every frame wanted new tiles, about a hundred at once, each out of view again before it was
+in.
+
+- While a hand turns the sun no tile is fetched (`fetching` in `lib/nightsky.ts`, set in
+  `chrome/Stars.svelte`). The map that ships shows meanwhile, as it does wherever a tile is
+  not in yet.
+- Two tiles are unpacked at a time, and only tiles that have a place to go.
+
+After, two runs, 25 s after the page loaded: 1 and 0 pictures missed in the turn, 0 and 0 at
+dusk, 0 and 0 in the throw; the longest time between two pictures 7.9 to 10.7 ms; the page's
+thread held for 2.2 to 3.1 ms at most; collections of 1.0 to 1.4 ms. In the 5 s after a throw
+came to rest in the night (`DIAL_DUMP`, counting the page's own frames): 826 frames, the
+longest 6.3 ms apart, and the finer map began to fade in 1.2 s after the release.
+
+### The night sky ahead
+
+The night sky made its context, built its shaders and sent its maps to the card on the first
+dark frame. It does that now when the dark may come soon (`darkAhead` in `lib/livesky.ts`):
+in the rehearsal's quiet moment, and when the pointer comes to the dial. One whole sky is
+drawn and cleared in the same task, so the card has built what draws it. If no dark comes it
+is let go after five minutes, as after a dark that ended. Not measured before and after on
+the real sky. With the context alone made on the first dark frame, that frame held the page's
+thread for 13.2 and 14.7 ms in a throw, and for 5.2 ms with the context made ahead.
+
+### What is left
+
+- A turn begun within a few seconds of the start can meet one collection of what the start
+  left behind: 14.1, 16.4 and 27.1 ms in 3 of 9 cases begun 7 s after the page loaded. 25 s
+  after it, none was over 1.4 ms in 6 of 6.
+- The cold run was not taken again after the tiles were held.
+- Appearance: the two changes named above (the foreground's one step under a hand, the small
+  text's firmness in steps of 8) were not compared picture for picture.

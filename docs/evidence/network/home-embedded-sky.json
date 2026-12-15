@@ -1,0 +1,92 @@
+{
+    "taken":  "2026-12-15T18:29:59Z",
+    "root":  "orcaprobe.exe",
+    "watched_s":  40,
+    "interval_ms":  20,
+    "readings":  977,
+    "readings_with_root":  715,
+    "names":  [
+                  {
+                      "name":  "api.orca.watchthelight.org",
+                      "addresses":  2
+                  },
+                  {
+                      "name":  "github.com",
+                      "addresses":  1
+                  },
+                  {
+                      "name":  "raw.githubusercontent.com",
+                      "addresses":  4
+                  }
+              ],
+    "listening":  [
+
+                  ],
+    "accepted":  [
+
+                 ],
+    "made":  [
+                 {
+                     "process":  "orcaprobe.exe [1]",
+                     "to":  "api.orca.watchthelight.org",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  4167,
+                     "last_ms":  34817,
+                     "readings":  940
+                 },
+                 {
+                     "process":  "orcaprobe.exe [1]",
+                     "to":  "github.com",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  4448,
+                     "last_ms":  4684,
+                     "readings":  6
+                 },
+                 {
+                     "process":  "orcaprobe.exe [1]",
+                     "to":  "loopback",
+                     "named_by":  "",
+                     "port":  43123,
+                     "family":  "v4",
+                     "established":  false,
+                     "first_ms":  4496,
+                     "last_ms":  32290,
+                     "readings":  121
+                 },
+                 {
+                     "process":  "orcaprobe.exe [1]",
+                     "to":  "raw.githubusercontent.com",
+                     "named_by":  "the names given",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  4636,
+                     "last_ms":  4684,
+                     "readings":  2
+                 },
+                 {
+                     "process":  "msedgewebview2.exe [1]",
+                     "to":  "nw-umwatson.events.data.microsoft.com",
+                     "named_by":  "the name cache",
+                     "port":  443,
+                     "family":  "v4",
+                     "established":  true,
+                     "first_ms":  33753,
+                     "last_ms":  34817,
+                     "readings":  26
+                 }
+             ],
+    "udp":  [
+
+            ],
+    "udp_brief_under_ms":  1000,
+    "udp_brief":  [
+
+                  ]
+}

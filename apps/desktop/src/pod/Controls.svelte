@@ -11,6 +11,7 @@
     type Refusal,
     type Telemetry,
   } from "../lib/pod";
+  import { unreadLabel } from "../lib/chat";
   import type { PodLink } from "../lib/session.svelte";
   import { steerOff, stripOf } from "../lib/standing";
   import { pod as words } from "../strings/pod";
@@ -66,6 +67,13 @@
   let level = $state<number | null>(null);
   let levelTimer: ReturnType<typeof setTimeout> | undefined;
   let lastVolumeAt = 0;
+
+  /** What the chat's count says. While it fades out it still says its last number. */
+  let countShown = $state("");
+  $effect(() => {
+    const label = unreadLabel(chatUnread);
+    if (label !== "") countShown = label;
+  });
 
   const phase = $derived(view.playback.timeline.state);
   const running = $derived(phase === "playing");
@@ -162,6 +170,7 @@
     <div class="controls__left">
       {#if strip !== null}
         <button
+          id="controls-sync"
           class="strip corner"
           class:strip--stale={strip.stale}
           type="button"
@@ -236,9 +245,12 @@
           onchange={(value) => volume(value, true)}
         />
       </span>
-      <!-- A dot under the icon says something new was said, as the repeat button's dot says
-           repeat is on. -->
+      <!-- A count on the icon's corner says how much was said since the chat was last open:
+           up to nine, then "9+". It comes in and goes out with the chat's own fades, and a
+           new number takes the old one's place without the count moving. The button's name
+           says the whole number. -->
       <button
+        id="controls-chat"
         class="icon-button corner controls__chat"
         class:controls__chat--new={chatUnread > 0}
         type="button"
@@ -248,9 +260,13 @@
         onclick={onchat}
       >
         <Icon name="chat" />
+        <span class="controls__count" data-shown={chatUnread > 0} aria-hidden="true">
+          {countShown}
+        </span>
       </button>
       {#if onwebcontrol}
         <button
+          id="controls-phone"
           class="icon-button corner"
           type="button"
           aria-label={words.webControl.title}
@@ -426,29 +442,61 @@
     color: var(--fg);
   }
 
-  .controls__chat--new {
+  .controls__chat {
     position: relative;
+  }
+
+  .controls__chat--new {
     color: var(--fg);
   }
 
-  .controls__chat--new::after {
-    content: "";
+  /* The count of new lines: a small solid round on the icon's upper right corner, in the
+     colours of the one solid button, so it reads on every sky and over every cover. One
+     figure makes it a circle, "9+" a short pill. It comes with one change of opacity and
+     goes with one, faster than it came. Nothing else about it moves: a number that goes up
+     is simply the new number, with no pulse, so a count that climbs while somebody reads
+     does not ask to be looked at again and again. */
+  .controls__count {
     position: absolute;
-    bottom: 2px;
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: currentColor;
+    top: 0;
+    left: 17px;
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--solid);
+    color: var(--on-solid);
+    font: var(--text-meta);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--t-exit) var(--ease-exit);
+  }
+
+  .controls__count[data-shown="true"] {
+    opacity: 1;
+    transition: opacity var(--t-state) var(--ease-enter);
   }
 
   @media (forced-colors: active) {
     .controls__play {
       border: 1px solid ButtonText;
     }
+
+    .controls__count {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .controls__play {
+    .controls__play,
+    .controls__count,
+    .controls__count[data-shown="true"] {
       transition: none;
     }
   }

@@ -7,7 +7,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { PANES, readPlace, step, type Pane } from "../lib/settings";
-  import { label as quickBlur } from "../lib/enter";
+  import { body as fadeIn, label as quickBlur, soft } from "../lib/enter";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
@@ -149,22 +149,45 @@
   let inner = $state<"privacy" | "terms" | "licenses" | null>(null);
   /** What the quick blur goes by: a category, a long text, or the friend settings. */
   const pageKey = $derived(inner ?? (pane === "friends" ? `friends-${friendsView}` : pane));
-  let opener: HTMLElement | null = null;
   let innerFrom = 0;
 
-  async function openInner(what: "privacy" | "terms" | "licenses", from: EventTarget | null): Promise<void> {
-    opener = from instanceof HTMLElement ? from : null;
+  /**
+   * Gives the keyboard focus to something in the page that now stands. One page crosses into
+   * the next, so for a moment there are two, and the control that opened a page is not the
+   * one that is there on the way back: it is found again by what it opens (`data-opens`).
+   * Without this the focus fell to the document on Back, and Tab began at the top.
+   */
+  async function focusIn(selector: string): Promise<void> {
+    await tick();
+    const pages = Array.from(scroller?.querySelectorAll<HTMLElement>(".settings__page") ?? []);
+    const standing = [...pages].reverse().find((page) => !page.inert) ?? pages.at(-1);
+    standing?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  }
+
+  async function openInner(what: "privacy" | "terms" | "licenses", _from: EventTarget | null): Promise<void> {
     innerFrom = scroller?.scrollTop ?? 0;
     inner = what;
     await tick();
     scroller?.scrollTo(0, 0);
+    await focusIn(".settings__heading");
   }
 
   async function closeInner(): Promise<void> {
+    const was = inner;
     inner = null;
     await tick();
     scroller?.scrollTo(0, innerFrom);
-    opener?.focus();
+    if (was !== null) await focusIn(`[data-opens="${was}"]`);
+  }
+
+  async function openFriendSettings(): Promise<void> {
+    friendsView = "settings";
+    await focusIn(".settings__heading");
+  }
+
+  async function closeFriendSettings(): Promise<void> {
+    friendsView = "list";
+    await focusIn('[data-opens="friend-settings"]');
   }
 
   /** A policy while it is shown in place of the settings. */
@@ -548,7 +571,9 @@
     if (problem === null) {
       savedName = wanted;
       typed = wanted;
-      nameNotice = { text: podRole !== null ? words.nameSavedInPod : words.nameSaved, problem: false };
+      // Said once, by the mark beside the heading. The line under the field already says when
+      // a saved name shows, and it stays where it is.
+      nameNotice = null;
       feel("name", felt.saved);
     } else {
       nameNotice = { text: problem, problem: true };
@@ -610,7 +635,10 @@
     <div class="settings__column">
     <!-- One page gives way to the next in place, with the quick blur (lib/enter.ts, label):
          a page used this often does not move. -->
-    <div class="settings__pages">
+    <!-- The first page arrives with the screen, softened as the middle of any screen is while
+         it crosses the one before (lib/enter.ts, soft). The pages after it change inside this
+         element, so that blur is not laid over theirs. -->
+    <div class="settings__pages" in:soft|global>
     {#key pageKey}
     <div class="settings__page" transition:quickBlur>
     {#if inner !== null}
@@ -618,7 +646,7 @@
         <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={() => void closeInner()}>
           <Icon name="arrow-left" />
         </button>
-        <h2 class="settings__heading">
+        <h2 class="settings__heading" tabindex="-1">
           {inner === "licenses" ? words.licenses : inner === "privacy" ? help.privacyPolicy : help.terms}
         </h2>
       </header>
@@ -634,11 +662,11 @@
             class="button button--quiet corner settings__back"
             type="button"
             aria-label={words.back}
-            onclick={() => (friendsView = "list")}
+            onclick={() => void closeFriendSettings()}
           >
             <Icon name="arrow-left" />
           </button>
-          <h2 class="settings__heading">{friendWords.settingsTitle}</h2>
+          <h2 class="settings__heading" tabindex="-1">{friendWords.settingsTitle}</h2>
         </header>
       {:else}
         <h2 class="settings__heading">{words.panes[pane]}</h2>
@@ -654,7 +682,7 @@
                   spellcheck="false"
                   autocomplete="off"
                   aria-labelledby="settings-name"
-                  aria-describedby="settings-name-hint settings-name-said"
+                  aria-describedby="settings-name-hint"
                   aria-invalid={tooLong}
                   bind:value={typed}
                   oninput={() => (nameNotice = null)}
@@ -667,11 +695,14 @@
                   {words.saveName}
                 </button>
               </form>
-              <p id="settings-name-said" class="settings__notice" class:settings__problem={nameNotice?.problem} role="status">
-                {nameNotice?.text ?? ""}
-              </p>
-              <p id="settings-name-hint" class="settings__notice" class:settings__problem={tooLong}>
-                {tooLong ? podWords.nameTooLong : `${podWords.nameHint} ${podRole !== null ? words.nameWhenInPod : words.nameWhen}`}
+              <!-- One line under the field, always there, so nothing below moves: why a save
+                   failed, that the name is too long, or else when a saved name shows. -->
+              <p id="settings-name-hint" class="settings__notice" class:settings__problem={tooLong || nameNotice?.problem} role="status">
+                {nameNotice?.problem
+                  ? nameNotice.text
+                  : tooLong
+                    ? podWords.nameTooLong
+                    : `${podWords.nameHint} ${podRole !== null ? words.nameWhenInPod : words.nameWhen}`}
               </p>
             </section>
 
@@ -829,16 +860,10 @@
                 <span class="choice__name">{words.skyLiveName}</span>
               </label>
               <p class="settings__notice">{words.skyLiveLine}</p>
-              <label class="settings__switch">
-                <input
-                  type="checkbox"
-                  checked={coverLight.on}
-                  onchange={(event) => coverLight.set(event.currentTarget.checked)}
-                />
-                <span class="choice__name">{words.coverLightName}</span>
-              </label>
-              <p class="settings__notice">{words.coverLightLine}</p>
               {#if skyOn}
+                <!-- The place belongs to the switch above it and comes with it: these fields
+                     fade in, over the time of a change of state, and nothing else moves. -->
+                <div class="settings__group" in:fadeIn>
                 <button
                   class="button button--line corner"
                   type="button"
@@ -847,51 +872,79 @@
                 >
                   {locating ? words.skyLocating : words.skyUseLocation}
                 </button>
+                <!-- Each number keeps its name above it: a placeholder is gone once the field
+                     is filled, and the two numbers look alike. -->
                 <div class="settings__place">
-                  <input
-                    class="field corner"
-                    type="text"
-                    inputmode="decimal"
-                    spellcheck="false"
-                    autocomplete="off"
-                    aria-label={words.skyLat}
-                    placeholder={words.skyLat}
-                    bind:value={latField}
-                    aria-invalid={placeProblem !== null}
-                    aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
-                    onchange={savePlace}
-                  />
-                  <input
-                    class="field corner"
-                    type="text"
-                    inputmode="decimal"
-                    spellcheck="false"
-                    autocomplete="off"
-                    aria-label={words.skyLon}
-                    placeholder={words.skyLon}
-                    bind:value={lonField}
-                    aria-invalid={placeProblem !== null}
-                    aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
-                    onchange={savePlace}
-                  />
+                  <label class="settings__coord">
+                    <span class="settings__coordname">{words.skyLat}</span>
+                    <input
+                      class="field corner"
+                      type="text"
+                      inputmode="decimal"
+                      spellcheck="false"
+                      autocomplete="off"
+                      bind:value={latField}
+                      aria-invalid={placeProblem !== null}
+                      aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
+                      onchange={savePlace}
+                    />
+                  </label>
+                  <label class="settings__coord">
+                    <span class="settings__coordname">{words.skyLon}</span>
+                    <input
+                      class="field corner"
+                      type="text"
+                      inputmode="decimal"
+                      spellcheck="false"
+                      autocomplete="off"
+                      bind:value={lonField}
+                      aria-invalid={placeProblem !== null}
+                      aria-describedby={placeProblem !== null ? "settings-place-problem" : undefined}
+                      onchange={savePlace}
+                    />
+                  </label>
                 </div>
-                {#if placeProblem !== null}
-                  <p id="settings-place-problem" class="settings__notice settings__problem" role="alert">{placeProblem}</p>
-                {/if}
                 <p class="settings__notice">{words.skyPlaceLine}</p>
-                {#if skyNotice !== null}
-                  <p class="settings__notice" role="status">{skyNotice}</p>
-                {/if}
+                <!-- What became of the place: kept, cleared, found, or why not. The line is
+                     there before anything is said, so saving a place moves nothing under it. -->
+                <p
+                  id="settings-place-problem"
+                  class="settings__notice settings__said"
+                  class:settings__problem={placeProblem !== null}
+                  role="status"
+                >
+                  {placeProblem ?? skyNotice ?? ""}
+                </p>
+                </div>
               {/if}
+              <!-- After the sun and its place, which belong together: what a cover does to
+                   the window is a choice of its own. -->
+              <label class="settings__switch settings__switch--apart">
+                <input
+                  type="checkbox"
+                  checked={coverLight.on}
+                  onchange={(event) => coverLight.set(event.currentTarget.checked)}
+                />
+                <span class="choice__name">{words.coverLightName}</span>
+              </label>
+              <p class="settings__notice">{words.coverLightLine}</p>
             </section>
       {:else if pane === "friends" && friendsView === "list"}
             <!-- The friends first; their settings are a page of their own. -->
             <div class="settings__act">
-              <button class="button button--line corner" type="button" onclick={() => (friendsView = "settings")}>
+              <button class="button button--line corner" type="button" data-opens="friend-settings" onclick={() => void openFriendSettings()}>
                 {friendWords.settingsButton}
               </button>
             </div>
-            {#if friendsNow !== null && !friendsNow.on}
+            {#if friendsUnread}
+              <!-- The friend settings could not be read: said here, with the way to try again,
+                   and not a level further in. Without it the pane held one button and looked
+                   unfinished. -->
+              <div class="settings__act">
+                <p class="settings__notice settings__problem" role="status">{words.readFailed}</p>
+                <button class="button button--line corner" type="button" onclick={readFriends}>{words.retry}</button>
+              </div>
+            {:else if friendsNow !== null && !friendsNow.on}
               <p class="settings__line">{friendWords.offInSettings}</p>
             {/if}
             {#if friendsNow?.on === true}
@@ -993,10 +1046,10 @@
             <section class="settings__group" aria-labelledby="settings-privacy">
               {@render heading("settings-privacy", help.privacyTitle, "privacy", true)}
               <div class="settings__act">
-                <button class="button button--line corner" type="button" onclick={(event) => void openInner("privacy", event.currentTarget)}>
+                <button class="button button--line corner" type="button" data-opens="privacy" onclick={(event) => void openInner("privacy", event.currentTarget)}>
                   {help.privacyPolicy}
                 </button>
-                <button class="button button--line corner" type="button" onclick={(event) => void openInner("terms", event.currentTarget)}>
+                <button class="button button--line corner" type="button" data-opens="terms" onclick={(event) => void openInner("terms", event.currentTarget)}>
                   {help.terms}
                 </button>
               </div>
@@ -1214,7 +1267,7 @@
                   <dd>{words.licenseOf}</dd>
                 </dl>
               {/if}
-              <button class="button button--line corner" type="button" onclick={(event) => void showLicenses(event.currentTarget)}>
+              <button class="button button--line corner" type="button" data-opens="licenses" onclick={(event) => void showLicenses(event.currentTarget)}>
                 {words.showLicenses}
               </button>
               {#if licenseNotice !== null}
@@ -1349,6 +1402,12 @@
     align-items: center;
   }
 
+  /* The heading of a page inside a category takes the focus when the page opens, so the
+     keyboard starts there. It is a place to start from and not a control: no ring. */
+  .settings__heading:focus {
+    outline: none;
+  }
+
   /* A long text in the pane: Back to the category, then its name. */
   .settings__inner {
     display: flex;
@@ -1427,11 +1486,6 @@
   .settings__name {
     flex: 0 1 320px;
     min-width: 0;
-  }
-
-  /* Empty until a save has something to say, without moving what is below. */
-  #settings-name-said:empty {
-    display: none;
   }
 
   .settings__rows {
@@ -1583,15 +1637,37 @@
     margin-top: var(--s3);
   }
 
+  /* One line kept for what a save came to. */
+  .settings__said {
+    min-height: 1lh;
+  }
+
   .settings__place {
     display: flex;
     gap: var(--s2);
     margin-top: var(--s2);
   }
 
-  .settings__place .field {
+  .settings__coord {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+  }
+
+  .settings__coordname {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .settings__coord .field {
+    min-width: 0;
+  }
+
+  /* A choice that does not belong to the one above it stands a group's distance away. */
+  .settings__switch--apart {
+    margin-top: var(--s5);
   }
 
   .settings__details summary {

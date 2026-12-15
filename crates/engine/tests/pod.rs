@@ -7,7 +7,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use orca_catalog::{Catalog, Resolver, SimCatalog};
+use orca_catalog::{Catalog, CatalogError, Resolver, SimCatalog};
 use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Lookup, MemoryNet, Over, Pod, PodView, Refusal,
     Stage,
@@ -361,6 +361,66 @@ async fn a_side_without_a_catalog_names_its_track_by_hand() {
 }
 
 /// A tiny file that passes the picture rules: a WebP RIFF header and some payload.
+#[tokio::test(start_paused = true)]
+async fn a_player_that_is_still_starting_is_asked_until_it_answers() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    // The guest's player takes forty seconds to start. Until then its page has no services to
+    // ask: that is no answer, and says nothing about the track.
+    let starting = catalog();
+    starting
+        .set_failure(Some(CatalogError::Network("the services of the app were not found".into())));
+    let resolver = Resolver::new(starting.clone());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, resolver).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+
+    let mut wanted = track(&starting_free(), "night-drive").await;
+    wanted.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: "4711".into() }];
+    host.command(Command::Add { tracks: vec![wanted], place: Place::End, note: None })
+        .await
+        .expect("added");
+    see(&mut guest_view, "the item at the guest", |view| view.state.queue.current.is_some()).await;
+
+    // In all that time neither side is told that the guest cannot play the track.
+    for second in 0..40 {
+        sleep(Duration::from_secs(1)).await;
+        let mine = guest_view.borrow().state.queue.current.as_ref().map(|item| item.mine.lookup);
+        assert_eq!(mine, Some(Lookup::Looking), "at the guest after {second} s");
+        let theirs = host_view
+            .borrow()
+            .state
+            .queue
+            .current
+            .as_ref()
+            .map(|item| item.availability.get(ParticipantId::GUEST).state);
+        assert_ne!(theirs, Some(AvailabilityState::Unavailable), "at the host after {second} s");
+    }
+
+    // The player is there. The next try finds the track, and the guest plays along.
+    starting.set_failure(None);
+    see(&mut guest_view, "the track found", |view| {
+        view.state.queue.current.as_ref().is_some_and(|item| item.mine.lookup == Lookup::Ready)
+    })
+    .await;
+    see(&mut host_view, "the host told", |view| {
+        view.state.queue.current.as_ref().is_some_and(|item| {
+            item.availability.get(ParticipantId::GUEST).state == AvailabilityState::Matched
+        })
+    })
+    .await;
+    see(&mut guest_view, "the Pod playing", |view| playing(view, "Night drive")).await;
+    sleep(Duration::from_secs(10)).await;
+    assert!(host_player.is_sounding() && guest_player.is_sounding());
+    assert!(apart(&host_player, &guest_player) < 150.0, "{}", apart(&host_player, &guest_player));
+}
+
+/// A catalog that answers, to take a track from.
+fn starting_free() -> SimCatalog {
+    SimCatalog::builder(ProviderKind::Simulated)
+        .entry("night-drive", "Night drive", &["Afterglow"], 318_000, Some("USAAA2600003"))
+        .build()
+}
+
 fn webp(fill: u8) -> Vec<u8> {
     let mut bytes = b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec();
     bytes.extend_from_slice(&[fill; 8]);

@@ -929,6 +929,9 @@ async function scenario() {
       const player = live ? (side === "host" ? set.host : set.guest) : null;
       await window.run((chosen) => {
         localStorage.clear();
+        // The intro is not what this run is about: it counts as seen (lib/profile.ts,
+        // INTRO_SEEN and INTRO_VERSION).
+        localStorage.setItem("orca.intro-seen", "2.0.0");
         if (chosen !== null) localStorage.setItem("orca.player", chosen);
       }, player);
       await window.send("Page.reload");
@@ -1298,6 +1301,11 @@ async function scenario() {
 
   await step("guest leaves and the host keeps the Pod", async () => {
     await windows.guest.click({ kind: "button", name: words.leavePod });
+    // Tracks played: the one who leaves is shown the Pod's card first, and Home after it.
+    await windows.guest.reads(words.over.left);
+    await windows.guest.reads(words.recap.title);
+    await shots("left-card");
+    await windows.guest.click({ kind: "button", name: words.home });
     await windows.guest.reach({ kind: "button", name: home.create }, 20_000);
     const view = await until(
       "the host is alone again",
@@ -1354,8 +1362,13 @@ async function scenario() {
       },
       20_000,
     );
-    await host.reach({ kind: "button", name: home.create }, 20_000);
+    // The host who ended it sees the card as the guest does, each on its own screen.
+    await host.reads(words.over.endedByYou);
+    await host.reads(words.recap.title);
+    await windows.guest.reads(words.recap.title);
     await shots("over");
+    await host.click({ kind: "button", name: words.home });
+    await host.reach({ kind: "button", name: home.create }, 20_000);
     await windows.guest.click({ kind: "button", name: words.home });
     await windows.guest.reach({ kind: "button", name: home.create }, 20_000);
     return { over: view.over };

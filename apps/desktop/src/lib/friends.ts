@@ -187,3 +187,21 @@ export function cancelOf(page: FriendsPage, id: string): "cancel" | "friends" | 
   if (page.outgoing.some((person) => person.id === id)) return "cancel";
   return page.friends.some((friend) => friend.id === id) ? "friends" : "gone";
 }
+
+/**
+ * The friends whose line is not what it was in the reading before: online or not, hosting or
+ * not, and how full the Pod is. They are marked for a moment where they stand
+ * (screens/Friends.svelte). A first reading marks nobody, and neither does somebody who is
+ * new in the list: only a change in a row that was already on show is pointed out.
+ */
+export function changedFriends(before: FriendsPage | null, next: FriendsPage): string[] {
+  if (before === null) return [];
+  const lineOf = (friend: Friend): string => {
+    const hosting = friend.hosting;
+    return `${friend.online}|${hosting === null ? "" : `${hosting.provider} ${hosting.people} ${hosting.seats}`}`;
+  };
+  const was = new Map(before.friends.map((friend) => [friend.id, lineOf(friend)]));
+  return next.friends
+    .filter((friend) => was.has(friend.id) && was.get(friend.id) !== lineOf(friend))
+    .map((friend) => friend.id);
+}

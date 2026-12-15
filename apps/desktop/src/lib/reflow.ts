@@ -67,7 +67,13 @@ export class Reflow {
     for (const animation of this.running.values()) animation.cancel();
     this.running.clear();
 
+    // Every place is read before anything is started. A place read after a row was set
+    // moving makes the browser lay the whole list out again for that one answer, once for
+    // each row, and a skip in a long queue then stalls (docs/design/motion.md, "The queue").
     const present = new Set<string>();
+    const fresh: HTMLElement[] = [];
+    const moved: { element: HTMLElement; dy: number }[] = [];
+    const frame = root.getBoundingClientRect();
     for (const element of this.rows()) {
       const id = element.dataset.id;
       if (id === undefined) continue;
@@ -75,18 +81,29 @@ export class Reflow {
       if (reduced || id === except) continue;
       const before = this.seen.get(id);
       if (before === undefined) {
-        this.track(
-          element,
-          element.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: DURATION.enter,
-            easing: EASE.enter,
-          }),
-        );
+        fresh.push(element);
         continue;
       }
       const now = element.getBoundingClientRect();
       const dy = before.top - now.top;
       if (Math.abs(dy) < STILL) continue;
+      // A row that was out of sight and still is travels unseen: it is left where it lies.
+      const seenBefore = before.top < frame.bottom && before.top + before.height > frame.top;
+      const seenNow = now.top < frame.bottom && now.bottom > frame.top;
+      if (!seenBefore && !seenNow) continue;
+      moved.push({ element, dy });
+    }
+
+    for (const element of fresh) {
+      this.track(
+        element,
+        element.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: DURATION.enter,
+          easing: EASE.enter,
+        }),
+      );
+    }
+    for (const { element, dy } of moved) {
       this.track(
         element,
         element.animate(
@@ -97,12 +114,11 @@ export class Reflow {
     }
 
     if (!reduced) {
-      const origin = root.getBoundingClientRect();
       for (const [id, before] of this.seen) {
         // A row whose element now stands for another row was reused, not removed: its copy
         // would show the wrong row.
         if (present.has(id) || before.element.isConnected) continue;
-        this.leave(root, origin, before);
+        this.leave(root, frame, before);
       }
     }
     this.seen.clear();

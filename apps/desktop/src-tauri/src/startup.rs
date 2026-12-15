@@ -33,11 +33,16 @@ pub enum Stage {
     Page,
     /// The interface built its screen and reported in.
     Interface,
+    /// The night sky's finer map is on disk (skymap.rs). Only a first start waits for it: a map
+    /// kept from before is found in a moment, and a fetch that fails or runs past
+    /// `skymap::FIRST_START_WAIT` completes the stage anyway.
+    Sky,
 }
 
 impl Stage {
     /// Every stage, in the order they normally complete.
-    pub const ALL: [Stage; 4] = [Stage::Shell, Stage::Request, Stage::Page, Stage::Interface];
+    pub const ALL: [Stage; 5] =
+        [Stage::Shell, Stage::Request, Stage::Page, Stage::Interface, Stage::Sky];
 
     const fn index(self) -> usize {
         self as usize
@@ -51,6 +56,7 @@ impl Stage {
             Stage::Request => "request",
             Stage::Page => "page",
             Stage::Interface => "interface",
+            Stage::Sky => "sky",
         }
     }
 }
@@ -161,8 +167,8 @@ impl Tracker {
         }
         *slot = Some(at);
         self.revision += 1;
-        // Only the main window completes the later stages, so it exists.
-        self.main_asked |= stage != Stage::Shell;
+        // Only the main window completes the interface's stages, so it exists.
+        self.main_asked |= matches!(stage, Stage::Request | Stage::Page | Stage::Interface);
         true
     }
 
@@ -356,7 +362,7 @@ mod tests {
     fn a_new_tracker_has_done_nothing() {
         let mut tracker = Tracker::new();
         let snapshot = tracker.snapshot();
-        assert_eq!((snapshot.completed, snapshot.total, snapshot.revision), (0, 4, 0));
+        assert_eq!((snapshot.completed, snapshot.total, snapshot.revision), (0, 5, 0));
         assert!(snapshot.stages.iter().all(|stage| stage.done_ms.is_none()));
         assert_eq!(snapshot.stalled, None);
         assert_eq!(tracker.tick(ms(1)), Next::Wait { until: Some(STALL_NOTICE) });
@@ -375,6 +381,7 @@ mod tests {
         tracker.complete(Stage::Page, ms(560));
         assert_eq!(tracker.snapshot().completed, 3);
         assert_eq!(tracker.tick(ms(560)), Next::Wait { until: Some(STALL_NOTICE) });
+        tracker.complete(Stage::Sky, ms(570));
         tracker.complete(Stage::Interface, ms(580));
         let until = ms(450) + MIN_VISIBLE;
         assert_eq!(tracker.tick(ms(580)), Next::Wait { until: Some(until) });
@@ -397,15 +404,36 @@ mod tests {
     #[test]
     fn stages_may_complete_in_any_order() {
         let mut tracker = Tracker::new();
-        for (n, stage) in
-            [Stage::Interface, Stage::Shell, Stage::Page, Stage::Request].into_iter().enumerate()
+        for (n, stage) in [Stage::Interface, Stage::Sky, Stage::Shell, Stage::Page, Stage::Request]
+            .into_iter()
+            .enumerate()
         {
             assert!(!tracker.is_complete());
             assert_eq!(tracker.snapshot().completed, n);
             tracker.complete(stage, ms(10));
         }
         assert!(tracker.is_complete());
-        assert_eq!(tracker.snapshot().completed, 4);
+        assert_eq!(tracker.snapshot().completed, 5);
+    }
+
+    #[test]
+    fn a_sky_map_found_first_does_not_skip_the_main_window() {
+        let mut tracker = Tracker::new();
+        tracker.complete(Stage::Sky, ms(120));
+        tracker.complete(Stage::Shell, ms(300));
+        tracker.splash_painted(ms(450));
+        assert_eq!(tracker.tick(ms(450)), Next::OpenMain);
+    }
+
+    #[test]
+    fn the_window_waits_for_the_sky_map() {
+        let mut tracker = loading();
+        for stage in [Stage::Request, Stage::Page, Stage::Interface] {
+            tracker.complete(stage, ms(600));
+        }
+        assert_eq!(tracker.tick(ms(2000)), Next::Wait { until: Some(STALL_NOTICE) });
+        tracker.complete(Stage::Sky, ms(3900));
+        assert_eq!(tracker.tick(ms(3900)), Next::Reveal);
     }
 
     #[test]
@@ -528,8 +556,12 @@ mod tests {
         let stalled = tracker.snapshot().stalled.expect("one stage is still open");
         assert_eq!(stalled.stage, "interface");
 
+        tracker.complete(Stage::Interface, ms(11_500));
+        let stalled = tracker.snapshot().stalled.expect("one stage is still open");
+        assert_eq!(stalled.stage, "sky");
+
         // It finishes late after all: the notice goes away and the main window comes up.
-        tracker.complete(Stage::Interface, ms(12_000));
+        tracker.complete(Stage::Sky, ms(12_000));
         assert_eq!(tracker.snapshot().stalled, None);
         assert_eq!(tracker.tick(ms(12_000)), Next::Reveal);
     }
@@ -717,6 +749,7 @@ mod tests {
         let mut tracker = two_stages_in();
         tracker.complete(Stage::Page, ms(400));
         tracker.complete(Stage::Interface, ms(430));
+        tracker.complete(Stage::Sky, ms(330));
         tracker.revealed(ms(781));
         let expected = fixture(include_str!("../../fixtures/startup-finished.json"));
         assert_eq!(as_json(&tracker), expected);

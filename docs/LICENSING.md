@@ -72,6 +72,22 @@ The packages built into Orca keep their own licenses, and their texts ship with 
   the copyright in the art; it is used here with that permission, which matches the Orca Source
   License. A future commercial use of Orca would need the artist's agreement again.
 
+### The night sky's data
+
+- The Milky Way is drawn from NASA's Deep Star Maps 2020 (svs.gsfc.nasa.gov/4851,
+  `milkyway_2020_16k.exr`), by the NASA/Goddard Space Flight Center Scientific Visualization
+  Studio. NASA's visualization is in the public domain. It is built partly from Gaia DR2, which ESA
+  distributes under CC BY-NC 3.0 IGO: free to use and to adapt with credit ("ESA/Gaia/DPAC"), not
+  for commercial use without ESA's leave. Orca is noncommercial, which this fits. A commercial use
+  of Orca would need ESA's agreement first (cosmos.esa.int/web/gaia-users/license says how to ask), or a map without Gaia data.
+- The stars are from the Hipparcos Main Catalogue (ESA 1997), under the same ESA terms, credit
+  ESA.
+- The Yale Bright Star Catalogue was not used: HEASARC offers it for scientific research only and
+  Yale keeps the copyright.
+
+The credits ship in the notices (scripts/notices/build.mjs). The details are in
+docs/design/milky-way.md.
+
 The names and marks of Spotify and TIDAL are not Orca's to license either (see Provider content
 below).
 

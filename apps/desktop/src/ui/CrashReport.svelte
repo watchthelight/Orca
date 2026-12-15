@@ -3,6 +3,7 @@
      a box for what the listener was doing, and the choice to send it or throw it away. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { dialogOut } from "../lib/enter";
   import { crashForget, crashSend, reason, type CrashNote } from "../lib/shell";
   import { help as words } from "../strings/help";
 
@@ -45,6 +46,7 @@
 
 <dialog
   class="report surface corner"
+  out:dialogOut
   aria-labelledby="crash-title"
   bind:this={dialog}
   oncancel={(event) => {

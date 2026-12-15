@@ -188,6 +188,24 @@ async function links(request, env, id, take) {
   return json({ error: "not found" }, 404);
 }
 
+/** The finer maps of the night sky (docs/design/milky-way.md). Whole files only: a request for
+ * part of the sky would tell where and when the listener is. The number in the path is the
+ * version of the files; a changed file gets a new number, so a file never changes under a path. */
+const SKY_PATH = /^\/v1\/sky\/1\/(glow-(?:8|16)k\.bin)$/;
+
+async function sky(request, env, name) {
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "not found" }, 404);
+  const object = await env.SKY.get(name);
+  if (object === null) return json({ error: "not found" }, 404);
+  const headers = {
+    "content-type": "application/octet-stream",
+    "content-length": String(object.size),
+    "cache-control": "public, max-age=31536000, immutable",
+    etag: object.httpEtag,
+  };
+  return new Response(request.method === "HEAD" ? null : object.body, { headers });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -211,6 +229,12 @@ export default {
         if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
       }
       return control(request, env, rest);
+    }
+    const map = SKY_PATH.exec(url.pathname);
+    if (map !== null) {
+      const { success } = await env.SOCIAL.limit({ key: `sky:${who}` });
+      if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
+      return sky(request, env, map[1]);
     }
     const link = LINK_PATH.exec(url.pathname);
     if (link !== null) {

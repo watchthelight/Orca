@@ -350,6 +350,27 @@ folders.
 Not taken again: `home-release.json`, because no release build has the argument yet,
 `pod-sim.json`, and everything listed as not taken again above.
 
+### Taken with the sky maps
+
+On 2026-12-15 the shell got a request of its own: the night sky's finer maps, fetched whole from
+`api.orca.watchthelight.org` at launch (`apps/desktop/src-tauri/src/skymap.rs`,
+`../../design/milky-way.md`). The record of a first start was taken with the embedded debug
+build of branch `milky-way`, again as `orcaprobe.exe`, with `ORCA_DEV_PLAYER=sim`,
+`ORCA_DEV_ACCOUNTS=off`, an empty WebView2 profile and an empty map folder
+(`ORCA_DEV_SKY_DIR`), started 4 s into a watch of 40 s.
+
+| Record | Taken | What it says |
+| --- | --- | --- |
+| `home-embedded-sky.json` | 18:29:59 | `orca.exe` itself: to `api.orca.watchthelight.org` on port 443 from 4167 ms, 0.2 s after the start, to the end of the watch; to `github.com` and `raw.githubusercontent.com` for a quarter of a second at the start; loopback port 43123. No listening port, no UDP socket. The WebView2 processes: one connection, to `nw-umwatson.events.data.microsoft.com`, from 33753 ms. |
+| `home-embedded-sky-net-log.txt` | the same run | No request from the pages' browser. The only name is the rule's own `~notfound`. One UDP socket of the IPv6 check, 0 bytes. |
+
+The probe counts connections by far end, so the two map downloads and the report service share
+the one row for `api.orca.watchthelight.org`; the record cannot tell them apart. The shell's own
+log of that run is what says the maps were fetched. The pages' browser asked for nothing: the maps
+reach the page from the shell, as covers do. The connection to `nw-umwatson` began when the watch
+ended the program by force (`timeout`, 30 s after the start); it looks like Windows' report of a
+program that ended badly, and was not looked into further.
+
 ## Not measured
 
 "Check for updates" (decision 0008) is not in these records. At a press it asks `github.com`

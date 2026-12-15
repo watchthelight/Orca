@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/friends.test.ts | author: watchthelight </wtl>
 import { describe, expect, it } from "vitest";
 import { friends as words } from "../strings/friends";
-import { cancelOf, changeThenRead, cleanCode, type FriendsPage } from "./friends";
+import { cancelOf, changedFriends, changeThenRead, cleanCode, type Friend, type FriendsPage } from "./friends";
 
 describe("a change to the friends and the read after it", () => {
   const list = { friends: ["Sam"] };
@@ -77,5 +77,37 @@ describe("the words of a friend request", () => {
 
   it("read a typed code whatever its spacing and case", () => {
     expect(cleanCode(" kvxp-qmrt ")).toBe("KVXPQMRT");
+  });
+});
+
+describe("who is marked after the list was read again", () => {
+  const friend = (id: string, online: boolean, people: number | null = null): Friend => ({
+    id,
+    name: id,
+    hue: 0,
+    has_picture: false,
+    since_ms: 0,
+    online,
+    hosting: people === null ? null : { provider: "spotify", people, seats: 8 },
+    together: null,
+  });
+  const page = (...friends: Friend[]): FriendsPage => ({ friends, incoming: [], outgoing: [] });
+
+  it("is nobody at the first reading", () => {
+    expect(changedFriends(null, page(friend("a", true)))).toEqual([]);
+  });
+
+  it("is nobody when the list is as it was", () => {
+    expect(changedFriends(page(friend("a", true, 2)), page(friend("a", true, 2)))).toEqual([]);
+  });
+
+  it("is whoever came online, began to host, or whose Pod filled", () => {
+    const before = page(friend("a", false), friend("b", true), friend("c", true, 2), friend("d", true));
+    const after = page(friend("a", true), friend("b", true, 1), friend("c", true, 3), friend("d", true));
+    expect(changedFriends(before, after)).toEqual(["a", "b", "c"]);
+  });
+
+  it("is not somebody who is new in the list", () => {
+    expect(changedFriends(page(friend("a", true)), page(friend("a", true), friend("b", true)))).toEqual([]);
   });
 });

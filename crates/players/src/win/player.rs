@@ -574,6 +574,7 @@ impl WinMediaPlayer {
         request: &LoadRequest,
         guard: &mut MuteGuard,
         started: Instant,
+        windows: Windows<'_>,
     ) -> Result<Loaded, LoadError> {
         let config = &self.shared.config;
         let provider = self.shared.provider;
@@ -652,6 +653,12 @@ impl WinMediaPlayer {
                         _ => Some(Ok(track)),
                     }
                 };
+            // The player answers a link by bringing its window up and taking the focus, also from
+            // the taskbar and from the notification area. From here to the end of the link's part
+            // the window is put back the moment it comes up.
+            let _keeper = config
+                .restore_focus
+                .then(|| WindowKeeper::start(windows.stood.to_vec(), windows.foreground));
             // Open the link, and once more if nothing happens in the first half of the time: a link
             // handed to a player that is busy can get lost.
             let mut first = None;
@@ -977,12 +984,8 @@ impl Player for WinMediaPlayer {
             return Err(LoadError::Unavailable(format!("{:?} is not a track id", request.id)));
         }
         let before = raw::foreground_window();
-        // Windows of the player that are minimized now. Opening a link restores them.
-        let minimized: Vec<isize> = raw::player_windows(self.program())
-            .into_iter()
-            .filter(|w| w.minimized)
-            .map(|w| w.hwnd)
-            .collect();
+        // Windows of the player that are out of sight now. Opening a link brings them up.
+        let stood = out_of_sight(self.program());
         // A mute that an earlier run left behind comes off first, so that the guard does not
         // take it for the state to put back.
         if let Some(folder) = &config.mute_notes {
@@ -992,10 +995,12 @@ impl Player for WinMediaPlayer {
         let total = config.link_timeout
             + Duration::from_secs(10)
             + config.step_timeout.saturating_mul(request.steps);
-        let mut result = match timeout(total, self.load_inner(request, &mut guard, started)).await {
-            Ok(result) => result,
-            Err(_) => Err(timed_out(self.shared.provider, "the whole load")),
-        };
+        let windows = Windows { stood: &stood, foreground: before };
+        let mut result =
+            match timeout(total, self.load_inner(request, &mut guard, started, windows)).await {
+                Ok(result) => result,
+                Err(_) => Err(timed_out(self.shared.provider, "the whole load")),
+            };
         // A failed load must not leave the player making sound when the mute comes off.
         if result.is_err()
             && let Ok(session) = self.session()
@@ -1027,13 +1032,10 @@ impl Player for WinMediaPlayer {
         guard.release();
         keep_level(self.program(), Arc::clone(&self.shared.wake));
         if config.restore_focus {
-            // Put back what the link changed: a player window that was minimized goes down again,
-            // and the window that had the focus gets it back.
-            for window in minimized {
-                if !raw::is_minimized(window) {
-                    raw::minimize_window(window);
-                }
-            }
+            // Put back what the link changed: a player window that was out of sight goes down
+            // again, if the watch during the link (`WindowKeeper`) left one up, and the window
+            // that had the focus gets it back.
+            put_back(&stood);
             let restored = Self::restore_focus(before).await;
             if let Ok(loaded) = &mut result {
                 loaded.focus_restored = restored;
@@ -1174,6 +1176,136 @@ fn keep_muted(program: &'static str, turns: Arc<AtomicU64>, turn: u64) {
             sleep(MUTE_LOOK).await;
         }
     });
+}
+
+/// How a window of the player stood before a load, if it was out of sight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stood {
+    /// On the taskbar.
+    Minimized,
+    /// Hidden: the player was closed to the notification area.
+    Hidden,
+}
+
+/// What a load has to put back around the player: its windows that were out of sight, and the
+/// window that had the focus.
+#[derive(Clone, Copy)]
+struct Windows<'a> {
+    stood: &'a [(isize, Stood)],
+    foreground: isize,
+}
+
+/// The windows of the player that are out of sight now, with how each stands.
+fn out_of_sight(program: &str) -> Vec<(isize, Stood)> {
+    raw::player_windows(program)
+        .into_iter()
+        .filter_map(|window| {
+            if !window.shown {
+                Some((window.hwnd, Stood::Hidden))
+            } else if window.minimized {
+                Some((window.hwnd, Stood::Minimized))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Takes down every one of these windows that has come up since. A window that was minimized
+/// is minimized again. One that was hidden goes to the taskbar and not back into hiding: the
+/// player thinks it is on show now, and a window hidden behind its back could be one its own
+/// icon no longer brings up. Returns whether a window had come up.
+fn put_back(stood: &[(isize, Stood)]) -> bool {
+    let mut any = false;
+    for &(window, how) in stood {
+        if !raw::is_up(window) {
+            continue;
+        }
+        match how {
+            Stood::Minimized => raw::minimize_window(window),
+            Stood::Hidden => raw::minimize_quietly(window),
+        }
+        any = true;
+    }
+    any
+}
+
+/// How often the player's windows are looked at while a link is being opened.
+const KEEP_EVERY: Duration = Duration::from_millis(30);
+
+/// Watches the player's windows for as long as it lives, and puts each back the moment it comes
+/// up, with the focus. Without it a window the link brought up stayed up until the whole load
+/// was over, which is seconds (a listener, 2026-12-15: "i have spotify minimized but when the
+/// song changes it brings spotify up").
+struct WindowKeeper(JoinHandle<()>);
+
+impl WindowKeeper {
+    fn start(stood: Vec<(isize, Stood)>, foreground: isize) -> Self {
+        Self(tokio::spawn(async move {
+            if stood.is_empty() {
+                return;
+            }
+            loop {
+                let came_up = put_back(&stood);
+                // The player can also take the focus without coming up: a minimized Spotify
+                // held it for about a tenth of a second (docs/evidence/e2e/player-window.md).
+                let now = raw::foreground_window();
+                let taken = came_up || stood.iter().any(|&(window, _)| window == now);
+                if taken && foreground != 0 && now != foreground {
+                    raw::focus_window(foreground);
+                }
+                sleep(KEEP_EVERY).await;
+            }
+        }))
+    }
+}
+
+impl Drop for WindowKeeper {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    fn own_program() -> String {
+        let path = std::env::current_exe().expect("the test's own program");
+        path.file_name().expect("a file name").to_string_lossy().into_owned()
+    }
+
+    fn stood(window: isize) -> Vec<(isize, Stood)> {
+        out_of_sight(&own_program()).into_iter().filter(|(w, _)| *w == window).collect()
+    }
+
+    #[test]
+    fn a_window_that_was_hidden_goes_to_the_taskbar_when_it_comes_up() {
+        let window = raw::test_window();
+        let before = stood(window);
+        assert_eq!(before, vec![(window, Stood::Hidden)]);
+        // Still hidden: nothing to put back.
+        assert!(!put_back(&before));
+        raw::show_quietly(window);
+        assert!(raw::is_up(window));
+        assert!(put_back(&before));
+        assert!(raw::is_minimized(window, true));
+    }
+
+    #[test]
+    fn a_window_that_was_minimized_is_minimized_again_and_one_on_show_is_left_alone() {
+        let window = raw::test_window();
+        raw::show_quietly(window);
+        // On show before the load: not Orca's to take down.
+        assert!(stood(window).is_empty());
+        raw::minimize_quietly(window);
+        let before = stood(window);
+        assert_eq!(before, vec![(window, Stood::Minimized)]);
+        raw::show_quietly(window);
+        assert!(raw::is_up(window));
+        assert!(put_back(&before));
+        assert!(raw::is_minimized(window, true));
+    }
 }
 
 #[cfg(test)]

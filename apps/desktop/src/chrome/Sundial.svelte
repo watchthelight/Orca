@@ -21,7 +21,8 @@
     minutesNow,
     minutesOf,
     phaseOf,
-    ringOf,
+    paintRing,
+    ringColours,
     shortest,
     slowAt,
     springStep,
@@ -29,23 +30,41 @@
     wrapMinutes,
   } from "../lib/dial";
   import { coverLight } from "../lib/coverlight.svelte";
-  import { holdSky, moveSky, releaseSky, skyNow, watchSky, type SkyState } from "../lib/livesky";
+  import { darkAhead, holdSky, moveSky, releaseSky, skyNow, watchSky, type SkyState } from "../lib/livesky";
   import { reducedMotion, SPRING_SMOOTH, SPRING_SNAPPY } from "../lib/motion";
+  import { handBusy, nextFrame, pageMoving, sweep, walkTransitions, watchHand } from "../lib/rehearsal";
   import { sky as words } from "../strings/sky";
   import Icon from "../ui/Icon.svelte";
+  import Self from "./Sundial.svelte";
 
   let {
-    covered = false,
-    artwork = false,
+    covered: coveredNow = false,
+    artwork: artworkNow = false,
+    rehearsal = false,
+    onrehearsed = undefined,
   }: {
     /** A cover is the light behind the window, so the sky does not show and the sun rests. */
     covered?: boolean;
     /** A cover is there that could light the window: only then can the sky be hidden. */
     artwork?: boolean;
+    /** This dial is the one nobody sees: it draws every state once and says when it is done
+     * (see "The rehearsal" below). It moves no sky and takes no press and no key. */
+    rehearsal?: boolean;
+    onrehearsed?: (() => void) | undefined;
   } = $props();
+
+  /** What the unseen dial acts out in place of what is so: a cover, a pointer on the button,
+   * a sun that was moved, and the ground it is drawn on. */
+  let acted = $state({ covered: false, artwork: false, apart: false, hovered: false, ground: "" });
+  const covered = $derived(rehearsal ? acted.covered : coveredNow);
+  const artwork = $derived(rehearsal ? acted.artwork : artworkNow);
+  /** Two dials in one page: the names the unseen one gives its parts are its own. */
+  const named = $derived(rehearsal ? "-rehearsal" : "");
 
   // The panel's own measures, in its pixels. The stylesheet below has the same numbers.
   const SIZE = 280;
+  /** How far the ring stands in from the panel's edge. The style below says the same. */
+  const RING_INSET = 26;
   const BUTTON = 32;
   const MIDDLE = SIZE / 2;
   /** The middle line of the ring the sun rides on. */
@@ -99,10 +118,23 @@
   let last = 0;
 
   const day = $derived(sky.day);
-  const ring = $derived(ringOf(day));
+  const ring = $derived(ringColours(day));
+  /** The ring is a picture, painted when the day or the display's scale changes (lib/dial.ts). */
+  let ringCanvas = $state<HTMLCanvasElement | null>(null);
+  let ringScale = $state(typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
+  $effect(() => {
+    const again = (): void => {
+      ringScale = devicePixelRatio;
+    };
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  });
+  $effect(() => {
+    if (ringCanvas !== null) paintRing(ringCanvas, ring, SIZE - 2 * RING_INSET, ringScale);
+  });
   const phase = $derived(phaseOf(day, minutes));
   /** The sun moved off what the sky would show by itself. */
-  const apart = $derived(sky.source === "hand" || moving !== "rest");
+  const apart = $derived(rehearsal ? acted.apart : sky.source === "hand" || moving !== "rest");
   const shape = $derived(sunShape(day.elevationAt(minutes)));
   /** What the line under the clock says: the kind of light, or why the sky does not show. */
   const light = $derived(
@@ -353,6 +385,8 @@
 
   function show(wanted: boolean): void {
     if (open === wanted) return;
+    if (wanted) interrupt();
+    if (wanted && !rehearsal) darkAhead();
     open = wanted;
     if (reducedMotion()) {
       at = wanted ? 1 : 0;
@@ -381,7 +415,135 @@
     }
   });
 
+  // The rehearsal.
+  //
+  // The first time the browser draws something in a new way, its graphics process builds a
+  // program for it and waits: on a browser profile that never drew the dial, the opening stood
+  // still for up to 29 ms seven or eight times, and the first turn of the sun through dusk
+  // for 50 (docs/design/sun-dial-frames.md). The programs are kept from then on. So a second
+  // dial is put in the same place, all but perfectly clear (`.sundial__rehearsal`), and goes
+  // through everything this one can draw: both grounds, the way open and shut on each, the
+  // crossing between them, the sun at every hour, a cover, the two buttons. It runs once after
+  // the window has come to rest and again when the display's scale changes, steps back while a
+  // hand is busy, and is gone the moment this dial is pressed.
+
+  /** The unseen dial is there and at work. */
+  let rehearsing = $state(false);
+  /** The scale of the display the last finished rehearsal was drawn for. 0: none yet. */
+  let rehearsedAt = $state(0);
+  let waitTimer = 0;
+  /** The page has been as it is since then: a rehearsal waits a moment after the start. */
+  let waitingSince = 0;
+
+  /** How many frames one way open or shut is walked in, and a crossing between two states. */
+  const WAY_STEPS = 96;
+  const CROSS_STEPS = 24;
+  /** How long after the page came, at the least, and how long a rehearsal waits for the page
+   * to stand still before it goes ahead beside whatever still moves. */
+  const REHEARSE_AFTER = 1200;
+  const REHEARSE_ANYWAY = 30_000;
+
+  function plan(): void {
+    if (rehearsal || typeof window === "undefined") return;
+    window.clearTimeout(waitTimer);
+    waitingSince = performance.now();
+    const look = (): void => {
+      if (rehearsing || rehearsedAt === devicePixelRatio) return;
+      const waited = performance.now() - waitingSince;
+      const still =
+        document.visibilityState === "visible" &&
+        !open &&
+        p === 0 &&
+        moving === "rest" &&
+        !handBusy(500) &&
+        (waited > REHEARSE_ANYWAY || !pageMoving());
+      if (waited >= REHEARSE_AFTER && still) {
+        // The same quiet moment serves the night sky, which has a context and maps to make.
+        darkAhead();
+        rehearsing = true;
+      }
+      else waitTimer = window.setTimeout(look, 250);
+    };
+    waitTimer = window.setTimeout(look, REHEARSE_AFTER);
+  }
+
+  /** This dial is wanted: the unseen one goes at once, and comes back when all is quiet. */
+  function interrupt(): void {
+    if (!rehearsing) return;
+    rehearsing = false;
+    plan();
+  }
+
+  /** What the unseen dial does, a frame for every state. */
+  async function rehearse(alive: () => boolean): Promise<boolean> {
+    const shown = async (): Promise<void> => {
+      await nextFrame();
+      // A hand that is busy gets every frame for itself.
+      while (alive() && handBusy(300)) await new Promise((done) => window.setTimeout(done, 100));
+    };
+    const cross = async (): Promise<void> => {
+      if (root !== undefined) await walkTransitions(root, CROSS_STEPS, shown);
+    };
+    const way = async (to: 0 | 1): Promise<void> => {
+      open = to === 1;
+      for (const here of sweep(1 - to, to, WAY_STEPS)) {
+        p = here;
+        await shown();
+        if (!alive()) return;
+      }
+    };
+    const from = minutes;
+    // Open on the solid ground, across to the glass one and shut there; then the same from the
+    // other side. Every way and every crossing is drawn on both.
+    for (const [first, second] of [
+      ["solid", "glass"],
+      ["glass", "solid"],
+    ] as const) {
+      acted.ground = first;
+      await cross();
+      acted.hovered = true;
+      await way(1);
+      // The sun once round the day: its rays, its crescent, the clock.
+      for (const hour of sweep(0, 24, 24)) {
+        minutes = wrapMinutes(from + hour * 60);
+        await shown();
+        if (!alive()) return false;
+      }
+      acted.hovered = false;
+      acted.apart = true;
+      await cross();
+      acted.artwork = true;
+      await cross();
+      acted.covered = true;
+      await cross();
+      acted.ground = second;
+      await cross();
+      acted.covered = false;
+      acted.artwork = false;
+      acted.apart = false;
+      await cross();
+      await way(0);
+      if (!alive()) return false;
+    }
+    return alive();
+  }
+
   onMount(() => {
+    if (rehearsal) {
+      let live = true;
+      void rehearse(() => live).then((done) => {
+        if (done) onrehearsed?.();
+      });
+      return () => {
+        live = false;
+      };
+    }
+    watchHand();
+    plan();
+    const rescale = (): void => {
+      if (rehearsedAt !== 0 && rehearsedAt !== devicePixelRatio && !rehearsing) plan();
+    };
+    window.addEventListener("resize", rescale);
     const unwatch = watchSky((state) => {
       sky = state;
       if (moving === "rest") minutes = state.minutes ?? state.day.still;
@@ -392,6 +554,8 @@
     window.addEventListener("pointerdown", outside, true);
     return () => {
       unwatch();
+      window.clearTimeout(waitTimer);
+      window.removeEventListener("resize", rescale);
       window.removeEventListener("pointerdown", outside, true);
       cancelAnimationFrame(frame);
       // A sun that was still under way is put down where it is.
@@ -404,10 +568,16 @@
 <span
   class="sundial"
   bind:this={root}
+  class:ground-solid={acted.ground === "solid"}
+  class:ground-glass={acted.ground === "glass"}
   data-open={open}
   data-covered={covered}
   data-moving={moving}
+  data-hovered={acted.hovered}
+  data-rehearsed={rehearsal ? undefined : rehearsedAt !== 0}
   data-tauri-drag-region="false"
+  inert={rehearsal}
+  aria-hidden={rehearsal ? "true" : undefined}
   style:--p={p}
   onkeydown={(event) => {
     if (event.key === "Escape" && open) {
@@ -424,7 +594,7 @@
 >
   <div
     class="sundial__panel"
-    id="sundial-panel"
+    id="sundial-panel{named}"
     role="group"
     aria-label={words.dial}
     inert={!open}
@@ -432,7 +602,7 @@
     <div class="sundial__plate surface corner"></div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="sundial__face" bind:this={face} onpointerdown={pressRing}>
-      <div class="sundial__ring" style:background={ring}></div>
+      <canvas class="sundial__ring" bind:this={ringCanvas} aria-hidden="true"></canvas>
       <svg class="sundial__marks" viewBox="0 0 {SIZE} {SIZE}" aria-hidden="true">
         {#if night !== null}
           <path class="sundial__night" d={night.shade} />
@@ -503,7 +673,7 @@
       onkeydown={key}
     >
       <svg viewBox="-22 -22 44 44" aria-hidden="true">
-        <mask id="sundial-bite" maskUnits="userSpaceOnUse" x="-22" y="-22" width="44" height="44">
+        <mask id="sundial-bite{named}" maskUnits="userSpaceOnUse" x="-22" y="-22" width="44" height="44">
           <rect x="-22" y="-22" width="44" height="44" fill="white" />
           <circle cx="4" cy="-3.5" r="6" fill="black" />
         </mask>
@@ -511,7 +681,7 @@
         <!-- The crescent is always there; the rest of the disc fades out over it as the sun goes
              under. A bite that slid in from the edge only nicked it at dusk, and read as a sun
              cut off by its frame (2026-12-15). -->
-        <circle r="6.5" fill="currentColor" mask="url(#sundial-bite)" />
+        <circle r="6.5" fill="currentColor" mask="url(#sundial-bite{named})" />
         <circle r="6.5" fill="currentColor" opacity={1 - shape.moon} />
         <g
           stroke="currentColor"
@@ -534,11 +704,27 @@
     aria-label={open ? words.close : words.dial}
     title={open ? words.close : words.dial}
     aria-expanded={open}
-    aria-controls="sundial-panel"
+    aria-controls="sundial-panel{named}"
+    onpointerenter={() => {
+      if (!rehearsal) darkAhead();
+    }}
     onclick={() => show(!open)}
   >
     <Icon name="x" />
   </button>
+  <!-- After the button, so that the button is not drawn over a layer of its own: over one it
+       was drawn again a little differently for as long as the unseen dial worked. -->
+  {#if rehearsing}
+    <span class="sundial__rehearsal">
+      <Self
+        rehearsal
+        onrehearsed={() => {
+          rehearsedAt = devicePixelRatio;
+          rehearsing = false;
+        }}
+      />
+    </span>
+  {/if}
 </span>
 
 <style>
@@ -552,6 +738,32 @@
     flex: none;
     width: 32px;
     height: 32px;
+  }
+
+  /* The dial nobody sees (the rehearsal, in the script above): in the same place, and so
+     nearly clear that it changes no point of the window. It is a layer of its own, so what is
+     in it is drawn as it would be seen, and only the layer is laid down clear. Under one part
+     in 2500 the browser would not draw it at all. */
+  .sundial__rehearsal {
+    position: absolute;
+    inset: 0;
+    opacity: 0.001;
+    will-change: opacity;
+    pointer-events: none;
+  }
+
+  /* The two kinds of ground the unseen dial is drawn on, whatever the sky is: one of its own
+     colour, and one of glass that the blurred window shows through, as at night and over
+     artwork (styles/tokens.css, --panel and --panel-blur). What counts is the kind, solid or
+     see-through, blurred or not: nobody sees the colour. */
+  .sundial.ground-solid {
+    --panel: #fff8e4;
+    --panel-blur: none;
+  }
+
+  .sundial.ground-glass {
+    --panel: rgb(20 20 40 / 0.5);
+    --panel-blur: blur(16px);
   }
 
   /* The button stays where it is and takes the press, open or closed. Open, it is the corner
@@ -580,7 +792,8 @@
     transition: background-color var(--t-press) var(--ease);
   }
 
-  .sundial__button:hover {
+  .sundial__button:hover,
+  .sundial[data-hovered="true"] > .sundial__button {
     background: var(--wash);
   }
 
@@ -609,7 +822,7 @@
     pointer-events: none;
   }
 
-  .sundial[data-open="true"] .sundial__panel {
+  .sundial[data-open="true"] > .sundial__panel {
     pointer-events: auto;
   }
 
@@ -645,9 +858,15 @@
   /* The ring: every hour in the colour its sky has. */
   .sundial__ring {
     position: absolute;
-    inset: 26px;
-    border-radius: 50%;
-    mask: radial-gradient(closest-side, transparent calc(100% - 16.5px), #000 calc(100% - 16px));
+    top: 26px;
+    left: 26px;
+    width: calc(100% - 52px);
+    height: calc(100% - 52px);
+    /* A canvas is cut off at its own box unless it is told otherwise, and nothing of this one
+       is outside it. The cut cost a program of its own on the frame the panel came to rest,
+       where the box does not lie on whole pixels: 17 to 22 ms the first time
+       (docs/design/sun-dial-frames.md, "The rehearsal"). */
+    overflow: visible;
   }
 
   .sundial__marks {
@@ -784,23 +1003,24 @@
     cursor: grab;
   }
 
-  .sundial:has(.sundial__button:hover) .sundial__sun,
-  .sundial[data-open="true"] .sundial__sun {
+  .sundial:has(> .sundial__button:hover) > .sundial__panel > .sundial__sun,
+  .sundial[data-hovered="true"] > .sundial__panel > .sundial__sun,
+  .sundial[data-open="true"] > .sundial__panel > .sundial__sun {
     color: var(--fg);
   }
 
-  .sundial[data-moving="hand"] .sundial__sun {
+  .sundial[data-moving="hand"] > .sundial__panel > .sundial__sun {
     cursor: grabbing;
   }
 
   /* Behind a cover the sky does not show: the sun and the ring stand back, and the sun is not
      to be taken. */
-  .sundial[data-covered="true"] .sundial__sun {
+  .sundial[data-covered="true"] > .sundial__panel > .sundial__sun {
     opacity: 0.45;
     cursor: default;
   }
 
-  .sundial[data-covered="true"] .sundial__ring {
+  .sundial[data-covered="true"] > .sundial__panel > .sundial__face > .sundial__ring {
     opacity: 0.45;
   }
 

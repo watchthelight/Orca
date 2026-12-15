@@ -5,6 +5,7 @@
      Pod ends or it leaves (crates/session/src/chat.rs). It is drawn from the player's own parts:
      the panel head, the people row's picture and name, the queue's foot and the shared field. -->
 <script lang="ts">
+  import { afterSent, atEnd } from "../lib/chat";
   import { pictureOf, type ChatLine, type Participant, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
@@ -14,17 +15,20 @@
   let {
     view,
     link,
+    draft = $bindable(""),
     onclose,
     onrefused,
   }: {
     view: PodView;
     link: PodLink;
+    /** What is written and not sent. The Pod screen keeps it, so that closing the chat does
+     *  not throw it away; it goes with the Pod. */
+    draft?: string;
     onclose: () => void;
     onrefused: (refusal: Refusal) => void;
   } = $props();
 
   const MAX = 500;
-  let text = $state("");
   let sending = $state(false);
   let failed = $state(false);
   let list = $state<HTMLElement | null>(null);
@@ -53,10 +57,24 @@
     return person(who)?.name ?? words.chat.someone;
   }
 
-  // The newest line stays in view when one comes.
+  // A new line comes into view when the listener wrote it or is reading the end of the list.
+  // Whoever has scrolled up to read stays where they are, and a view that brings no new line,
+  // as one comes about every second, moves nothing.
+  let newest = -1;
+  let reading = false;
+  $effect.pre(() => {
+    void lines;
+    reading = list !== null && !atEnd(list);
+  });
   $effect(() => {
-    void lines.length;
-    queueMicrotask(() => list?.scrollTo({ top: list.scrollHeight }));
+    const last = lines.at(-1);
+    const n = last?.n ?? 0;
+    if (n === newest) return;
+    const opened = newest === -1;
+    newest = n;
+    if (opened || !reading || last?.who === view.you) {
+      queueMicrotask(() => list?.scrollTo({ top: list.scrollHeight }));
+    }
   });
 
   $effect(() => {
@@ -64,18 +82,21 @@
   });
 
   async function send(): Promise<void> {
-    const said = text.trim();
+    const sent = draft;
+    const said = sent.trim();
     if (said === "" || sending || !on) return;
     sending = true;
     failed = false;
     const refusal = await link.send({ do: "chat", text: said });
     sending = false;
     if (refusal !== null) {
+      // The line stays in the field to be sent again.
       failed = true;
       onrefused(refusal);
       return;
     }
-    text = "";
+    // Only the line that went is taken out: what was typed while it was on its way stays.
+    draft = afterSent(draft, sent);
   }
 </script>
 
@@ -130,9 +151,9 @@
       placeholder={on ? words.chat.field : words.chat.off}
       disabled={!on}
       bind:this={field}
-      bind:value={text}
+      bind:value={draft}
       onkeydown={(event) => {
-        if (event.key === "Escape" && text === "") onclose();
+        if (event.key === "Escape" && draft === "") onclose();
       }}
     />
     <button
@@ -140,7 +161,7 @@
       type="submit"
       aria-label={words.chat.send}
       title={words.chat.send}
-      aria-disabled={!on || sending || text.trim() === ""}
+      aria-disabled={!on || sending || draft.trim() === ""}
     >
       <Icon name="send" />
     </button>

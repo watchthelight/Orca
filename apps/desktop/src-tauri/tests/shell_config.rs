@@ -48,6 +48,7 @@ const MAIN_COMMANDS: &[&str] = &[
     "track_link",
     "cover",
     "player_cover",
+    "sky_map",
     "quit_orca",
     "sync_presets",
     "take_invitation",
@@ -218,7 +219,9 @@ fn the_shipped_content_policy_is_the_strict_one() {
         "style-src": "'self'",
         "img-src": "'self' data: blob:",
         "font-src": "'self'",
-        "connect-src": "ipc: https://ipc.localhost",
+        // 'self' lets a page read the files that ship with it: the night sky's maps
+        // (docs/design/milky-way.md). Nothing from elsewhere: the finer maps come from the shell.
+        "connect-src": "'self' ipc: https://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'"

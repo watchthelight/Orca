@@ -11,6 +11,10 @@ listener can choose to send from Orca, and nothing else
 | `POST /v1/crash` | the listener presses Send in the crash window | the same |
 | `POST /v1/usage` | at most once a day, only after the listener switched usage counts on | D1 database `orca-usage`, 400 days |
 
+It also hands out the night sky's finer maps (docs/design/milky-way.md), read-only, from the R2
+bucket `orca-sky`: `GET /v1/sky/1/glow-8k.bin` and `GET /v1/sky/1/glow-16k.bin`. Only whole
+files; nothing is written or kept for them.
+
 What the service never keeps: IP addresses, headers, cookies, or any id for a computer or a
 person. The address of a request is the key of the rate limit (ten reports a minute) and is
 written nowhere. A report holds a reply address only when the listener typed one.
@@ -26,6 +30,9 @@ and the account id in `CLOUDFLARE_ACCOUNT_ID`.
 cd services/reports
 pnpm dlx wrangler@4 r2 bucket create orca-reports
 pnpm dlx wrangler@4 r2 bucket lifecycle add orca-reports keep-90-days --expire-days 90
+pnpm dlx wrangler@4 r2 bucket create orca-sky
+pnpm dlx wrangler@4 r2 object put orca-sky/glow-8k.bin --file <built>/glow-8k.bin --remote
+pnpm dlx wrangler@4 r2 object put orca-sky/glow-16k.bin --file <built>/glow-16k.bin --remote
 pnpm dlx wrangler@4 d1 create orca-usage        # put the id into wrangler.jsonc
 pnpm dlx wrangler@4 d1 migrations apply orca-usage --remote
 pnpm dlx wrangler@4 secret put NOTIFY_TO        # a destination address verified in Email Routing

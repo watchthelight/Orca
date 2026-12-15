@@ -3,6 +3,7 @@
      on the same list. What it shows is the host's list as last reported. A row that was just
      dragged is shown in its new place until the host has answered. -->
 <script lang="ts">
+  import { body } from "../lib/enter";
   import { tick, untrack } from "svelte";
   import { landing, makeRoom } from "../lib/drag";
   import { WAIT_MS } from "../lib/motion";
@@ -179,10 +180,20 @@
     if (!dragging) return;
     let frame = 0;
     let last = performance.now();
+    // Where the list stands is read once for the carrying and again only when it can have
+    // changed. Read on every frame, it made the browser lay the page out on every frame,
+    // between the row's move and its drawing, and the row trailed the pointer.
+    listBox = null;
+    const stale = (): void => {
+      listBox = null;
+    };
+    const watch = new ResizeObserver(stale);
+    if (list !== null) watch.observe(list);
+    window.addEventListener("resize", stale);
     const step = (now: number): void => {
       const carried = untrack(() => drag);
       if (carried !== null && list !== null) {
-        const box = list.getBoundingClientRect();
+        const box = boxOfList(list);
         const into = Math.max(box.top + EDGE - carried.y, carried.y - (box.bottom - EDGE));
         if (into > 0) {
           const way = carried.y < box.top + EDGE ? -1 : 1;
@@ -206,8 +217,18 @@
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("resize", stale);
+      watch.disconnect();
+      listBox = null;
     };
   });
+
+  /** Where the list stands in the window while a row is carried, read once (see above). */
+  let listBox: DOMRect | null = null;
+  function boxOfList(of: HTMLElement): DOMRect {
+    listBox ??= of.getBoundingClientRect();
+    return listBox;
+  }
 
   // What the other listeners did to the queue is said for a screen reader, and the row they
   // added or moved is marked for a moment. It is read from queues the host described and from
@@ -473,7 +494,7 @@
     if (drag === null || list === null) return;
     const row = rowOf(drag.id);
     if (row === null) return;
-    const frame = list.getBoundingClientRect();
+    const frame = dragging ? boxOfList(list) : list.getBoundingClientRect();
     const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-upcoming]"));
     const at = y - frame.top + list.scrollTop;
     let to = rows.length;
@@ -797,7 +818,9 @@
   </header>
 
   {#if current === null && upcoming.length === 0}
-    <div class="queue__empty">
+    <!-- The last track is over, or the queue was cleared: the words come in one fade, and the
+         button under them can be pressed from the first frame. -->
+    <div class="queue__empty" in:body>
       <p>{words.queueEmpty}</p>
       {#if allowed}
         <button class="button button--solid corner" type="button" onclick={onadd}>
@@ -825,61 +848,56 @@
   {/if}
 
   <footer class="queue__foot">
-    {#if clearing && allowed}
-      <span class="queue__sum">{words.clearQuestion}</span>
+    <span class="queue__sum">
+      {#if clearing && allowed}
+        {words.clearQuestion}
+      {:else if upcoming.length > 0}
+        {words.summary(upcoming.length, minutes(view.queue.upcoming_ms))}
+      {/if}
+    </span>
+    {#if allowed}
       <span class="queue__tools">
-        <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
-          {words.clearQueue}
+        {#if clearing}
+          <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
+            {words.clearQueue}
+          </button>
+        {/if}
+        {#if upcoming.length > 0 || clearing}
+          <!-- One button in one place for both words: what stands under the pointer after
+               "Clear queue" was pressed is "Cancel", so a second press in the same place, or a
+               double click, clears nothing. The queue is cleared by the button beside it. -->
+          <button
+            class="button button--quiet corner queue__word queue__swap"
+            type="button"
+            onclick={() => (clearing = !clearing)}
+          >
+            <span data-shown={!clearing}>{words.clearQueue}</span>
+            <span data-shown={clearing}>{words.cancel}</span>
+          </button>
+        {/if}
+        <button
+          class="icon-button corner"
+          type="button"
+          aria-label={words.shuffle}
+          aria-disabled={upcoming.length < 2}
+          title={words.shuffle}
+          onclick={() => void shuffle()}
+        >
+          <Icon name="shuffle" size={18} />
         </button>
         <button
-          class="button button--quiet corner queue__word"
+          class="icon-button corner queue__repeat"
           type="button"
-          onclick={() => (clearing = false)}
+          aria-label={words.repeats[view.queue.repeat]}
+          aria-pressed={view.queue.repeat !== "off"}
+          title={words.repeats[view.queue.repeat]}
+          onclick={() => void ask({ do: "repeat", mode: nextRepeat[view.queue.repeat] })}
         >
-          {words.cancel}
+          <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
         </button>
       </span>
     {:else}
-      <span class="queue__sum">
-        {#if upcoming.length > 0}
-          {words.summary(upcoming.length, minutes(view.queue.upcoming_ms))}
-        {/if}
-      </span>
-      {#if allowed}
-        <span class="queue__tools">
-          {#if upcoming.length > 0}
-            <button
-              class="button button--quiet corner queue__word"
-              type="button"
-              onclick={() => (clearing = true)}
-            >
-              {words.clearQueue}
-            </button>
-          {/if}
-          <button
-            class="icon-button corner"
-            type="button"
-            aria-label={words.shuffle}
-            aria-disabled={upcoming.length < 2}
-            title={words.shuffle}
-            onclick={() => void shuffle()}
-          >
-            <Icon name="shuffle" size={18} />
-          </button>
-          <button
-            class="icon-button corner queue__repeat"
-            type="button"
-            aria-label={words.repeats[view.queue.repeat]}
-            aria-pressed={view.queue.repeat !== "off"}
-            title={words.repeats[view.queue.repeat]}
-            onclick={() => void ask({ do: "repeat", mode: nextRepeat[view.queue.repeat] })}
-          >
-            <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
-          </button>
-        </span>
-      {:else}
-        <span class="note queue__locked">{queueReason}</span>
-      {/if}
+      <span class="note queue__locked">{queueReason}</span>
     {/if}
   </footer>
   <p id="queue-keys" class="sr">{words.rowKeys}</p>
@@ -1080,6 +1098,12 @@
     text-align: right;
   }
 
+  /* On the tint of the row that plays the soft foreground would fall under 4.5 to 1 on a
+     deep sky: its time is in the strong one (lib/sky.test.ts). */
+  .row--current .row__time {
+    color: var(--fg);
+  }
+
   .row__adder {
     display: grid;
     width: 18px;
@@ -1168,6 +1192,21 @@
 
   .queue__word {
     font: var(--text-meta);
+  }
+
+  /* Both words in one place, the button as wide as the wider: it does not move or change
+     size when the word changes, and the pointer that pressed one is on the other. */
+  .queue__swap {
+    display: inline-grid;
+    justify-items: center;
+  }
+
+  .queue__swap > span {
+    grid-area: 1 / 1;
+  }
+
+  .queue__swap > span[data-shown="false"] {
+    visibility: hidden;
   }
 
   /* Repeat is on: the icon takes the full text color and a dot under it. */

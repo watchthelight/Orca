@@ -169,8 +169,30 @@ export function measure(pixels: Uint8ClampedArray): { brightness: number; satura
   };
 }
 
+/** The covers measured last, by address. The stage and the surroundings each ask for the cover
+ * that plays, at the same moment: the second one gets the first one's answer and the picture is
+ * decoded, drawn and softened once. A cover that could not be read is asked for again. */
+const prepared = new Map<string, Promise<Prepared | null>>();
+const PREPARED_KEPT = 4;
+
 /** Loads and decodes a picture and measures it for the backdrop (see `measure`). */
-export async function prepare(url: string): Promise<Prepared | null> {
+export function prepare(url: string): Promise<Prepared | null> {
+  const known = prepared.get(url);
+  if (known !== undefined) return known;
+  const made = readCover(url);
+  prepared.set(url, made);
+  void made.then((ready) => {
+    if (ready === null && prepared.get(url) === made) prepared.delete(url);
+  });
+  while (prepared.size > PREPARED_KEPT) {
+    const oldest = prepared.keys().next().value;
+    if (oldest === undefined) break;
+    prepared.delete(oldest);
+  }
+  return made;
+}
+
+async function readCover(url: string): Promise<Prepared | null> {
   const image = new Image();
   image.decoding = "async";
   image.src = url;

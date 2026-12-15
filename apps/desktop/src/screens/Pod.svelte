@@ -127,6 +127,24 @@
     document.getElementById("queue-add")?.focus();
   }
 
+  /** What is written in the chat and not sent. It outlives the chat panel and goes with the
+   *  Pod: this screen is the Pod's. */
+  let chatDraft = $state("");
+
+  /**
+   * Closes a panel from inside it, by its back button or Escape, and gives the keyboard focus
+   * back to the control that opens it (pod/Controls.svelte), by its id: the panel's own
+   * buttons leave the page with it, and focus would fall to the document.
+   */
+  async function closePanel(opener: string): Promise<void> {
+    panel = "queue";
+    await tick();
+    const within = document.activeElement;
+    // Somebody who already went elsewhere stays there.
+    if (within !== null && within !== document.body && within.isConnected && within.closest(".pod__panel") === null) return;
+    document.getElementById(opener)?.focus({ preventScroll: true });
+  }
+
   function refused(refusal: Refusal): void {
     say(refusalWords(view, refusal));
   }
@@ -149,14 +167,8 @@
   let split = $state<HTMLElement | null>(null);
   let stageMove: Animation | undefined;
 
-  /**
-   * Shows or hides the queue. The stage moves and grows into its new place instead of jumping
-   * there: measured where it is drawn, so a second press while it moves turns it around from
-   * where it is (docs/design/motion.md).
-   */
-  async function toggleQueue(): Promise<void> {
-    const stage = split?.firstElementChild;
-    const before = stage instanceof HTMLElement ? stage.getBoundingClientRect() : null;
+  /** Shows or hides the queue. The stage moves with it (`moveStage`). */
+  function toggleQueue(): void {
     if (beside) {
       queueShown = false;
       panel = "queue";
@@ -164,9 +176,30 @@
       queueShown = true;
     }
     storeQueueHidden(!queueShown);
-    if (!(stage instanceof HTMLElement) || before === null || reducedMotion()) return;
-    await tick();
+  }
+
+  /**
+   * The column beside the stage came or went, whoever asked: the queue's own button, or Chat,
+   * Sync, the phone or Add tracks opened and closed while the queue is hidden. The stage moves
+   * and grows into its new place instead of jumping there: measured where it is drawn, so a
+   * second press while it moves turns it around from where it is (docs/design/motion.md). A
+   * change of panel with the column standing moves nothing, and the panel is there at once.
+   */
+  let besideWas = untrack(() => beside);
+  $effect.pre(() => {
+    const now = beside;
+    if (now === besideWas) return;
+    besideWas = now;
+    // Before the page changes: this is where the stage is drawn now.
+    const stage = split?.firstElementChild;
+    if (!(stage instanceof HTMLElement) || reducedMotion()) return;
+    const before = stage.getBoundingClientRect();
+    void tick().then(() => moveStage(stage, before));
+  });
+
+  function moveStage(stage: HTMLElement, before: DOMRect): void {
     stageMove?.cancel();
+    if (!stage.isConnected) return;
     const after = stage.getBoundingClientRect();
     if (after.width === 0) return;
     const scale = before.width / after.width;
@@ -256,17 +289,17 @@
                 {telemetry}
                 {presets}
                 {link}
-                onclose={() => (panel = "queue")}
+                onclose={() => void closePanel("controls-sync")}
                 onrefused={refused}
               />
               </div>
             {:else if panel === "control"}
               <div class="pod__panel" transition:panelMotion>
-                <WebControl role={view.role} onclose={() => (panel = "queue")} />
+                <WebControl role={view.role} onclose={() => void closePanel("controls-phone")} />
               </div>
             {:else if panel === "chat"}
               <div class="pod__panel" transition:panelMotion>
-                <Chat {view} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+                <Chat {view} {link} bind:draft={chatDraft} onclose={() => void closePanel("controls-chat")} onrefused={refused} />
               </div>
             {/if}
             <!-- Kept while another panel stands in its place, so its scroll and focus survive.

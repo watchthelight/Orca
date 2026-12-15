@@ -4,6 +4,88 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.3.0 - 2026-12-15
+
+From the design review of 2.2.0 (docs/design/audit-2.2.0.md) and a review of every movement
+in the window.
+
+### Added
+
+- The night sky is the real one: 8874 stars from ESA's Hipparcos catalog and the Milky Way from
+  NASA's Deep Star Maps, where they stand over your place at this moment, turning with the
+  earth. They come out only in full dark. Finer maps for large and sharp screens (17.5 and
+  60.8 MB) are fetched once from Orca's own service on the first start, as a step of the
+  loading window ("Night sky ready"), and kept on disk.
+
+### Fixed
+
+- Pod chat: what you type while a message is on its way stays in the field, and so does a
+  draft when the chat is closed and opened again. The list no longer jumps to the newest
+  message while you read further up.
+- Small text (times in the queue, a player's state, the version) reads on every sky. At sunset
+  and under the high blue it was too faint, most of all on the row that plays.
+- A skip in a long queue no longer stalls, a row you carry keeps up with the pointer, and a
+  playing track no longer makes the window work on every frame.
+- Search results in Add tracks show as soon as they are there. They used to wait for their
+  covers and then rise one by one, and a row could be pressed before it was seen.
+- Back and Escape give the keyboard focus back to what opened the chat, Sync, Phone, the
+  policies and the friend settings.
+- Saving your name says "Saved" once and moves nothing below it.
+- With reduced motion a new cover appears in one cut.
+- A track is no longer called unavailable for someone whose player was still starting when
+  it was looked up. It stays "looking" and is asked about until the player answers. In 2.2.0
+  it could stay unavailable for the whole Pod.
+- The sun dial no longer stands still for a moment the first time it is opened after Orca
+  is installed or the browser under it is updated (12 of 110 pictures missed before, none
+  now), and turning the sun no longer stops once in a turn (a pause of 14 to 28 ms before,
+  under 3 ms now). While you turn the sun across the horizon the text changes colour in one
+  step, where it faded.
+- A player that was minimized, or closed to the notification area, no longer stays up over
+  what you were doing when the track changes. It is put back the moment it comes up. This
+  happens with a Spotify or TIDAL that was started outside Orca, whose tracks load through a
+  link: "Restart" on Spotify's row on Home makes Orca load them without the window moving at
+  all.
+- Ending or leaving a Pod shows the Pod's recap before Home, if a track played. Until now
+  the host who ended it and a guest who left never saw it.
+- With the queue hidden, opening Pod chat, Sync or the phone panel moves the cover aside in
+  one movement. It used to jump there, by up to 432 px in a large window.
+- "Clear queue" asks with Cancel where you pressed and "Clear queue" beside it. The question
+  used to move the button by 6 px, and a double click cleared the queue.
+- Add tracks: the note under the results keeps its place when you change the tab, and an
+  album, a playlist or an artist takes the list's place in one fade. Back returns to where
+  you had scrolled to, with the keyboard on what you had opened.
+- A dialog that is answered (Remove friend, Close window, End Pod and quit, Send logs, the
+  crash report) fades out and gives the keyboard back to what opened it. It used to be cut
+  away.
+- Home: what can be done about the player ("Open", "Restart") stands on the player's row.
+  As a line of its own it pushed Create a Pod down by 18 px when it came.
+- Now playing: the title and the artist change together, and the cover keeps its size when
+  a track has no heart and when the last track ends. It used to grow by 11 and by 16 px.
+- Reactions: pressing one no longer dims all four. Only the one pressed waits, and only when
+  its answer is late.
+- Let in: the request stays as it was until the player has taken its place. For a moment it
+  used to show the Pod code. After Decline the code takes the request's place where it stood.
+- Friends: reading the list again marks the friend whose line changed for a moment, and
+  everybody keeps their place.
+- Mute and repeat show their new state in the frame of the press.
+- The phone panel: the two ways to connect and the code take each other's place in one fade.
+  The code used to slide in part by part.
+
+### Changed
+
+- The chat button counts what was said since the chat was last open, up to "9+", where it
+  showed a dot. The count goes when the chat opens. A number that goes up does not pulse.
+- Settings: the first page gets the same soft arrival as the ones after it, and saving a
+  place in Sky moves nothing under it.
+- A track saved to your library is confirmed by the word alone, without the ring around the
+  heart.
+- Settings, Sky: the place stands under "Follow the sun", and latitude and longitude keep
+  their names when filled in.
+- Settings, Friends: when the friend settings cannot be read, the pane says so, with Retry.
+- Sync: the preset, the settings and Resync come first, the measurements after them.
+- A guest's menu says whom a right is about: "Guests can change the queue".
+- Reaction buttons keep their width when a count appears, and have rounded corners.
+
 ## 2.2.0 - 2026-12-15
 
 ### Added

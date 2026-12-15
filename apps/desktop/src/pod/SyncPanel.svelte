@@ -158,51 +158,8 @@
   </header>
 
   <div class="sync__body">
-    {#if telemetry !== null}
-      {#if telemetry.relay_ignored}
-        <p class="sync__note" role="status">{words.relayIgnored}</p>
-      {/if}
-      <dl class="sync__facts">
-        <dt title={words.tips.transport}>{words.transport}</dt>
-        <dd>{telemetry.path === null ? words.notMeasured : words.paths[telemetry.path.kind]}</dd>
-        <dt title={words.tips.latency}>{words.latency}</dt>
-        <dd>{rtt === null ? words.notMeasured : words.ms(ms(rtt))}</dd>
-        {#if telemetry.pings !== null}
-          <dt title={words.tips.jitter}>{words.jitter}</dt>
-          <dd>
-            {telemetry.pings.jitter_us === null
-              ? words.notMeasured
-              : words.ms(ms(telemetry.pings.jitter_us))}
-          </dd>
-        {/if}
-        <dt title={words.tips.offset}>{words.offset}</dt>
-        <dd class:sync__stale={clockNumbers?.stale} title={clockNumbers?.stale ? words.strip.stale : undefined}>
-          {clockNumbers === null
-            ? words.notMeasured
-            : words.plusMinus(ms(clockNumbers.offset_us), ms(clockNumbers.uncertainty_us))}
-        </dd>
-        <dt title={words.tips.drift}>{words.drift}</dt>
-        <dd>
-          {telemetry.mine.error_ms === null ? words.notMeasured : words.signedMs(telemetry.mine.error_ms)}
-        </dd>
-        {#each others(view) as person (person.id)}
-          {@const report = reportOf(view, telemetry, person.id)}
-          {#if report !== null}
-            <dt>{words.driftOf(person.name)}</dt>
-            <dd>{report.error_ms === null ? words.notMeasured : words.signedMs(report.error_ms)}</dd>
-          {/if}
-        {/each}
-        <dt title={words.tips.playLatency}>{words.playLatency}</dt>
-        <dd>{words.ms(telemetry.mine.play_latency_ms)}</dd>
-        <dt>{words.corrections}</dt>
-        <dd>{telemetry.mine.corrections}</dd>
-        <dt>{words.lastCorrection}</dt>
-        <dd>
-          {telemetry.mine.last_correction_ago_ms === null
-            ? words.never
-            : words.secondsAgo(Math.round(telemetry.mine.last_correction_ago_ms / 1000))}
-        </dd>
-      </dl>
+    {#if telemetry?.relay_ignored}
+      <p class="sync__note" role="status">{words.relayIgnored}</p>
     {/if}
 
     {#if tuning !== null && presets !== null}
@@ -308,8 +265,55 @@
       {#if exported !== null}
         <p class="note" role="status">{exported}</p>
       {/if}
-      <p class="note">{words.reported}</p>
     </div>
+
+    <!-- What was measured comes last. Whoever opens this panel to correct something finds the
+         preset, the three settings and Resync first; in a small window the measurements took
+         the whole first view and pushed those under the edge. -->
+    {#if telemetry !== null}
+      <dl class="sync__facts">
+        <dt title={words.tips.transport}>{words.transport}</dt>
+        <dd>{telemetry.path === null ? words.notMeasured : words.paths[telemetry.path.kind]}</dd>
+        <dt title={words.tips.latency}>{words.latency}</dt>
+        <dd>{rtt === null ? words.notMeasured : words.ms(ms(rtt))}</dd>
+        {#if telemetry.pings !== null}
+          <dt title={words.tips.jitter}>{words.jitter}</dt>
+          <dd>
+            {telemetry.pings.jitter_us === null
+              ? words.notMeasured
+              : words.ms(ms(telemetry.pings.jitter_us))}
+          </dd>
+        {/if}
+        <dt title={words.tips.offset}>{words.offset}</dt>
+        <dd class:sync__stale={clockNumbers?.stale} title={clockNumbers?.stale ? words.strip.stale : undefined}>
+          {clockNumbers === null
+            ? words.notMeasured
+            : words.plusMinus(ms(clockNumbers.offset_us), ms(clockNumbers.uncertainty_us))}
+        </dd>
+        <dt title={words.tips.drift}>{words.drift}</dt>
+        <dd>
+          {telemetry.mine.error_ms === null ? words.notMeasured : words.signedMs(telemetry.mine.error_ms)}
+        </dd>
+        {#each others(view) as person (person.id)}
+          {@const report = reportOf(view, telemetry, person.id)}
+          {#if report !== null}
+            <dt>{words.driftOf(person.name)}</dt>
+            <dd>{report.error_ms === null ? words.notMeasured : words.signedMs(report.error_ms)}</dd>
+          {/if}
+        {/each}
+        <dt title={words.tips.playLatency}>{words.playLatency}</dt>
+        <dd>{words.ms(telemetry.mine.play_latency_ms)}</dd>
+        <dt>{words.corrections}</dt>
+        <dd>{telemetry.mine.corrections}</dd>
+        <dt>{words.lastCorrection}</dt>
+        <dd>
+          {telemetry.mine.last_correction_ago_ms === null
+            ? words.never
+            : words.secondsAgo(Math.round(telemetry.mine.last_correction_ago_ms / 1000))}
+        </dd>
+      </dl>
+    {/if}
+    <p class="note">{words.reported}</p>
   </div>
 </section>
 

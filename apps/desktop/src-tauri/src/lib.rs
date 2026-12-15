@@ -30,6 +30,7 @@ pub mod players;
 pub mod pod;
 mod scheme;
 mod short_link;
+mod skymap;
 pub mod startup;
 mod tray;
 mod update;
@@ -884,6 +885,13 @@ async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, Strin
     pods.cover(&address).await.map(Response::new)
 }
 
+/// The bytes of the night sky's finer map for a window that needs `level` (skymap.rs), once the
+/// work started at launch has the maps on disk. Empty when no finer map is needed or held.
+#[tauri::command]
+async fn sky_map(maps: State<'_, skymap::SkyMaps>, level: u32) -> Result<Response, String> {
+    skymap::map(maps.inner().clone(), level).await.map(Response::new)
+}
+
 /// The bytes of the cover the player shows with `title`. An empty answer means there is none.
 #[tauri::command(async)]
 fn player_cover(player: players::Player, title: String) -> Result<Response, String> {
@@ -1370,6 +1378,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .manage(short_link::Shortened::default())
         .manage(opened)
         .manage(Seen::default())
+        .manage(skymap::SkyMaps::default())
         .manage(CloseAsked::default())
         .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
@@ -1404,6 +1413,7 @@ pub fn run(launched: Instant) -> ExitCode {
             track_link,
             cover,
             player_cover,
+            sky_map,
             quit_orca,
             sync_presets,
             take_invitation,
@@ -1518,6 +1528,12 @@ pub fn run(launched: Instant) -> ExitCode {
             std::thread::Builder::new()
                 .name("orca-leftover-mute".into())
                 .spawn(move || undo_leftover_mutes(&handle))?;
+            // Before any window is shown, so the finer sky map is on disk before the sky can be
+            // turned to night (skymap.rs). A first start waits for it in the loading window.
+            let sky = app.handle().clone();
+            skymap::start(app.handle(), app.state::<Arc<Shell>>().launched, move || {
+                advance(&sky, Stage::Sky);
+            });
             advance(app.handle(), Stage::Shell);
             diag::send_usage_later();
             diag::dev_crash();

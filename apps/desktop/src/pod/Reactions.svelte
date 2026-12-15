@@ -3,6 +3,7 @@
      this side did; a second press takes it back. A guest whose host is older sees them off,
      with the reason. -->
 <script lang="ts">
+  import { WAIT_MS } from "../lib/motion";
   import { REACTIONS, reactionsOn, type PodView, type Reaction, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
@@ -20,8 +21,12 @@
 
   const item = $derived(view.queue.current);
   const on = $derived(reactionsOn(view));
-  /** A press that is on its way, so a second one does not cross it. */
-  let busy = $state<Reaction | null>(null);
+  /** The presses that are on their way, so a second one on the same reaction does not cross
+   * the first. The other three stay as they are and can be pressed meanwhile. */
+  const busy = new Set<Reaction>();
+  /** The ones whose answer has taken long enough to be shown as waiting (lib/motion.ts,
+   * WAIT_MS). An answer that comes sooner, as nearly all do, shows nothing. */
+  let waiting = $state<Reaction[]>([]);
 
   function count(reaction: Reaction): number {
     return (item?.reactions ?? []).filter((r) => r.reaction === reaction).length;
@@ -34,10 +39,13 @@
   const ICONS = { love: "heart", fire: "fire", laugh: "laugh", wow: "wow" } as const;
 
   async function press(reaction: Reaction): Promise<void> {
-    if (item === null || busy !== null) return;
-    busy = reaction;
+    if (item === null || busy.has(reaction)) return;
+    busy.add(reaction);
+    const late = setTimeout(() => (waiting = [...waiting, reaction]), WAIT_MS);
     const refusal = await link.send({ do: "react", item: item.id, reaction, on: !mine(reaction) });
-    busy = null;
+    clearTimeout(late);
+    busy.delete(reaction);
+    waiting = waiting.filter((one) => one !== reaction);
     if (refusal !== null) onrefused(refusal);
   }
 </script>
@@ -50,11 +58,13 @@
       <button
         class="reactions__one corner"
         class:reactions__one--mine={own}
+        class:reactions__one--waiting={waiting.includes(reaction)}
         type="button"
         aria-pressed={own}
+        aria-busy={waiting.includes(reaction)}
         aria-label={words.reactions.button(words.reactions.names[reaction], n, own)}
         title={on ? words.reactions.names[reaction] : words.reactions.off}
-        disabled={!on || busy !== null}
+        disabled={!on}
         onclick={() => void press(reaction)}
       >
         <Icon name={own && reaction === "love" ? "heart-on" : ICONS[reaction]} size={18} />
@@ -74,10 +84,14 @@
   .reactions__one {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    min-width: 36px;
+    /* Wide enough for the picture and a count, with or without one: a first reaction does
+       not widen its button and push the others along. */
+    width: 44px;
     height: 32px;
-    padding: 0 var(--s2);
+    padding: 0;
+    --r: var(--r-row);
     border: 1px solid var(--rule-soft);
     background: transparent;
     color: var(--fg-soft);
@@ -86,6 +100,7 @@
     transition:
       background var(--t-state) var(--ease-ambient),
       color var(--t-state) var(--ease-ambient),
+      opacity var(--t-state) var(--ease-ambient),
       transform var(--t-press) var(--ease-ambient);
   }
 
@@ -106,6 +121,11 @@
 
   .reactions__one:disabled {
     cursor: default;
+    opacity: 0.5;
+  }
+
+  /* Only the one that was pressed waits, and only once its answer is late. */
+  .reactions__one--waiting {
     opacity: 0.5;
   }
 

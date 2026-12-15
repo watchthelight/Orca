@@ -48,7 +48,7 @@ describe("parseSnapshot", () => {
   it("refuses a count that disagrees with the stage list", () => {
     expect(parseSnapshot({ ...loading, completed: 3 })).toBeNull();
     expect(parseSnapshot({ ...loading, completed: 5 })).toBeNull();
-    expect(parseSnapshot({ ...loading, total: 5 })).toBeNull();
+    expect(parseSnapshot({ ...loading, total: 6 })).toBeNull();
     expect(parseSnapshot({ ...loading, stages: loading.stages.slice(1) })).toBeNull();
   });
 
@@ -107,6 +107,7 @@ describe("timeline", () => {
       { what: { stage: "shell" }, at_ms: 40 },
       { what: "splash_painted", at_ms: 180 },
       { what: { stage: "request" }, at_ms: 220 },
+      { what: { stage: "sky" }, at_ms: 330 },
       { what: { stage: "page" }, at_ms: 400 },
       { what: { stage: "interface" }, at_ms: 430 },
       { what: "revealed", at_ms: 781 },
@@ -120,6 +121,7 @@ describe("timeline", () => {
       { what: { stage: "request" }, at_ms: 220 },
       { what: { stage: "page" }, at_ms: null },
       { what: { stage: "interface" }, at_ms: null },
+      { what: { stage: "sky" }, at_ms: null },
       { what: "revealed", at_ms: null },
     ]);
   });
@@ -136,6 +138,7 @@ describe("timeline", () => {
       { stage: "request" },
       { stage: "page" },
       { stage: "interface" },
+      { stage: "sky" },
       "splash_painted",
       "revealed",
     ]);
@@ -153,8 +156,8 @@ describe("fraction", () => {
   });
 
   it("is the share of stages done", () => {
-    expect(fraction(must(loading))).toBe(0.5);
-    expect(fraction(must(stalled))).toBe(0.75);
+    expect(fraction(must(loading))).toBe(0.4);
+    expect(fraction(must(stalled))).toBe(0.6);
     expect(fraction(must(finished))).toBe(1);
   });
 

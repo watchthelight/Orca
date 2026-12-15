@@ -86,6 +86,35 @@ export function soft(node: Element): BothWays {
   return screenWays(node, soften);
 }
 
+/**
+ * A body of content that takes another's place in one spot, inside a panel that stays: the
+ * results of Add tracks when the tab changes or an album is opened. The two cross once, over
+ * the time of a change of state, opacity only. The one leaving is inert meanwhile. Used as one
+ * transition for both ways (`transition:`), so a body that has to leave while it is still
+ * arriving fades from the opacity it has.
+ */
+export function body(_node: Element): BothWays {
+  return () => ({ duration: motionMs(DURATION.state), easing: (t) => t, css: fade });
+}
+
+/**
+ * A dialog that was answered, going (`out:`). It stays the page's modal dialog while it fades,
+ * so nothing under it can be pressed through it, and is closed at the end while it is still in
+ * the page, which is when the browser gives the keyboard focus back to what opened it. The
+ * fade itself is the style sheet's (`dialog.leaving`, styles/ui.css), over the time a menu
+ * takes to close. Without this the screen that showed the dialog took it out of the page at
+ * once, and the exit the style sheet has for a closed dialog never ran.
+ */
+export function dialogOut(node: Element): { duration: number; tick: (t: number) => void } {
+  node.classList.add("leaving");
+  return {
+    duration: motionMs(DURATION.menuOut),
+    tick: (t) => {
+      if (t === 0 && node instanceof HTMLDialogElement && node.open) node.close();
+    },
+  };
+}
+
 /** A label on a control whose label changed: the two cross in one place. */
 export function label(_node: Element): BothWays {
   return (way) =>

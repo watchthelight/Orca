@@ -142,6 +142,40 @@ async fn windows_main() -> Result<(), Failure> {
         }
         return Ok(());
     }
+    if command == "starting" {
+        // The same search asked four times a second while the player starts, for as many
+        // seconds as the third argument says: what a lookup gets in that time, and whether it
+        // counts as no answer (asked again) or as an answer (docs/evidence/e2e/
+        // lookup-while-starting.md). Start the player right before, or right after.
+        let text = args.get(2).ok_or("a search text is needed")?;
+        let seconds: u64 = args.get(3).and_then(|n| n.parse().ok()).unwrap_or(30);
+        let began = std::time::Instant::now();
+        let mut last = String::new();
+        while began.elapsed() < Duration::from_secs(seconds) {
+            let question = orca_players::attach::Question::Search(text, 5);
+            let said = match orca_players::attach::lookup(provider, question).await {
+                Ok(rows) => format!(
+                    "answered: {} tracks, first {}",
+                    rows.len(),
+                    rows.first().map_or("none".to_owned(), |row| row["title"].to_string())
+                ),
+                Err(error) => format!(
+                    "{}: {error}",
+                    if error.unanswered() {
+                        "no answer, asked again"
+                    } else {
+                        "an answer, the end"
+                    }
+                ),
+            };
+            if said != last {
+                println!("+{:.1} s  {said}", began.elapsed().as_secs_f32());
+                last = said;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        return Ok(());
+    }
     if command == "liked" || command == "like" {
         // Spotify's Liked Songs, through the app's own library service (decision 0015).
         let ids: Vec<String> = if command == "like" {
