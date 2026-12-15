@@ -4,7 +4,7 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 2.1.0 - unreleased
+## 2.1.0 - 2026-12-15
 
 ### Added
 
@@ -22,6 +22,7 @@ Protocol-breaking changes are called out under their own heading.
 ### Changed
 
 - Remove deletes the time together for both friends; the question says so.
+- The privacy policy says what "Keep our time together" stores, and where reactions and notes go.
 
 ### Protocol
 

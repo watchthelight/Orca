@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 14 December 2026. This applies to Orca 1.5.0 and later.
+Last changed on 15 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -57,6 +57,11 @@ people only as described above, only when you use friends.
 your version of Orca, your Orca id if you use friends, the queue (titles, artists, who added
 each track), and whether you are playing, paused, and in step. When your computers connect
 directly, they also see your public IP address, the way any direct connection does.
+
+Reactions you give to a track and a note you add to a track (from version 2.1.0) go to everyone
+in the Pod with the queue, and to the phone of anyone using Web Control in it; with Web Control
+on any network they pass through Orca's relay like the rest of what the phone shows, and the
+relay keeps nothing. Orca does not keep them after the Pod ends.
 
 **The relay servers.** Pods connect through public relay servers run by n0, the makers of the
 networking library Orca uses. They see the computers' IP addresses, when you are connected and
@@ -121,10 +126,17 @@ signed with your Orca id, and the service keeps:
   service and the number of people under Join a Pod, and can ask to join; the invitation is
   handed only to someone who asks, and Orca asks you before anyone comes in. The listing goes
   when the Pod ends, or two and a half minutes after Orca last renewed it.
+- if "Keep our time together on Orca's service" is on (from version 2.1.0), and only with
+  friends who turned it on too: the time you listened together, the number of Pods, the first
+  and last time, the days you were in a Pod together, and the titles and artists of the songs
+  that played while you were both in a Pod, with how long each played; which songs you both
+  loved (a track code only); and your own time in Pods per month. Your friend sees the same
+  numbers. Turning it off deletes all of it, for every friend; removing a friend deletes what you
+  kept with them, for both of you.
 
 Your friends see your name, color, picture, whether you are online (only if you show it) and
-whether you host a Pod. The service never learns what you listen to, and the time you spend
-together is counted only on your computer. The service also sees your IP address with each
+whether you host a Pod. With "Keep our time together" off, the service never learns what you
+listen to, and the time you spend together is counted only on your computer. The service also sees your IP address with each
 request, uses it to limit how many requests one address can make, and does not store it.
 "Forget my Orca id" in Settings deletes everything the service keeps about you, your friendships
 and requests included, and the counts on your computer. The service also deletes everything about
@@ -172,6 +184,7 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
   place stops it using one.
 - Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
 - Sign out of Discord in Settings, Profile. Your picture then stays until you choose another.
+- Keep our time together on Orca's service: off unless you turn it on in Settings, Friends.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.
