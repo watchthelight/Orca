@@ -904,13 +904,17 @@
                     />
                   </label>
                 </div>
-                {#if placeProblem !== null}
-                  <p id="settings-place-problem" class="settings__notice settings__problem" role="alert">{placeProblem}</p>
-                {/if}
                 <p class="settings__notice">{words.skyPlaceLine}</p>
-                {#if skyNotice !== null}
-                  <p class="settings__notice" role="status">{skyNotice}</p>
-                {/if}
+                <!-- What became of the place: kept, cleared, found, or why not. The line is
+                     there before anything is said, so saving a place moves nothing under it. -->
+                <p
+                  id="settings-place-problem"
+                  class="settings__notice settings__said"
+                  class:settings__problem={placeProblem !== null}
+                  role="status"
+                >
+                  {placeProblem ?? skyNotice ?? ""}
+                </p>
                 </div>
               {/if}
               <!-- After the sun and its place, which belong together: what a cover does to
@@ -1631,6 +1635,11 @@
     align-items: center;
     gap: var(--s3);
     margin-top: var(--s3);
+  }
+
+  /* One line kept for what a save came to. */
+  .settings__said {
+    min-height: 1lh;
   }
 
   .settings__place {
