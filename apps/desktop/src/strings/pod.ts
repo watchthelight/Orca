@@ -278,6 +278,14 @@ export const pod = {
   searchFailed: (reason: string): string => `Search failed (${reason}).`,
   added: "Added",
   adding: "Adding\u2026",
+  // Who can play a result before it is queued (2.5). `you` stands in the list as "you".
+  has: {
+    you: "you",
+    available: (names: string): string => `Available for ${names}.`,
+    other: (names: string): string => `Another version for ${names}.`,
+    unavailable: (names: string): string => `Unavailable for ${names}.`,
+    unknown: (names: string): string => `Not known yet for ${names}.`,
+  },
   close: "Close",
 
   // A track this side cannot play.

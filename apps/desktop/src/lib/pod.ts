@@ -269,6 +269,13 @@ export interface PodView {
    * waits for. Absent from a version before 2.2.
    */
   adverts?: ParticipantId[];
+  /**
+   * Whether this side can ask who has a track before it is queued (2.5): the host, or a guest
+   * of a host that speaks protocol minor 7.
+   */
+  can_ask?: boolean;
+  /** This side's open question about tracks that are not queued, and the answers so far. */
+  who_has?: WhoHas | null;
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;
@@ -280,6 +287,14 @@ export interface PodView {
   player: PlayerView;
   /** The pictures people chose, host first. Someone without one is not listed. */
   pictures?: PictureView[];
+}
+
+/** A question about tracks that are not queued (2.5), and who answered what. */
+export interface WhoHas {
+  /** The tracks asked about, each by the first id it carries. */
+  tracks: (ProviderRef | null)[];
+  /** One state per track, in the same order. `pending` means the side could not tell. */
+  answers: { who: ParticipantId; found: AvailabilityState[] }[];
 }
 
 export interface PictureView {
@@ -403,6 +418,8 @@ export type Command =
   | { do: "add"; tracks: Track[]; place: Place; note?: string | null }
   | { do: "react"; item: string; reaction: Reaction; on: boolean }
   | { do: "chat"; text: string }
+  /** Asks who in the Pod has these tracks (2.5), ten at most. No tracks takes the question back. */
+  | { do: "ask"; tracks: Track[] }
   | { do: "move"; item: string; place: Place }
   | { do: "remove"; item: string }
   | { do: "clear" }

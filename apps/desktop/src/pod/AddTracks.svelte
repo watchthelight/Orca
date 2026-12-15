@@ -5,7 +5,7 @@
      Songs opens in place, with Add all. It stands where the queue stands, and goes away when it
      is closed. -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { ArtSource } from "../lib/art";
   import {
     isLibraryFailure,
@@ -30,6 +30,7 @@
   } from "../lib/shell";
   import { library as libWords } from "../strings/library";
   import { pod as words } from "../strings/pod";
+  import { forget, marksOf, merge, refKey, saysOf, seatSign, wanted, type Known, type WhoIsThere } from "../lib/whohas";
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
   import { WAIT_MS } from "../lib/motion";
@@ -45,9 +46,15 @@
     link,
     off,
     notes = false,
+    who = null,
     onclose,
     onrefused,
   }: {
+    /**
+     * The people in the Pod and what was answered about this side's question, where rows can
+     * show who has a track before it is queued (2.5). Null where nobody can be asked.
+     */
+    who?: WhoIsThere | null;
     reach: Reach | null;
     art: ArtSource;
     link: PodLink;
@@ -61,6 +68,10 @@
 
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
+  /** How long the rows on show have to stand before the Pod is asked about them. */
+  const ASK_REST_MS = 350;
+  /** A row that got no answer is asked about again this much later at the earliest. */
+  const ASK_AGAIN_MS = 15_000;
   /** A note for the next song added, shown to everyone when it starts. 80 characters at most,
    *  as the protocol takes. */
   let note = $state("");
@@ -253,6 +264,84 @@
   /** The results on show belong to another text than the one in the field: from the first
    * keystroke, during the rest before the search and while it runs. They cannot be added. */
   const stale = $derived(busy || text.trim() !== shownFor);
+
+  // Who has a track before it is queued (2.5).
+  /** What was answered so far, kept for as long as the panel is open. */
+  let known = $state.raw<Known>({});
+  /** The people the answers are from, to tell when somebody else took a seat. */
+  let signs: Record<number, string> = {};
+  /** When each row was last asked about, by its name (lib/whohas.ts, refKey). */
+  const askedAt = new Map<string, number>();
+  /** Whether a question of this side may be open at the Pod. */
+  let asking = false;
+  /** Counts the times the list was moved, so the rows on show are looked at again. */
+  let moved = $state(0);
+
+  $effect(() => {
+    const there = who;
+    if (there === null) return;
+    untrack(() => {
+      let next = known;
+      const now: Record<number, string> = {};
+      for (const person of there.people) {
+        const sign = seatSign(person);
+        now[person.id] = sign;
+        const was = signs[person.id];
+        if (was !== undefined && was !== sign) {
+          next = forget(next, person.id);
+          askedAt.clear();
+        }
+      }
+      signs = now;
+      known = merge(next, there.answers);
+    });
+  });
+
+  /** The tracks of the rows that are on show in the list right now. */
+  function onShow(): Track[] {
+    if (results === null) return [];
+    const frame = results.getBoundingClientRect();
+    const byKey = new Map<string, Track>();
+    for (const hit of [...(hits ?? []), ...(opened?.kind === "shelf" ? opened.tracks : [])]) {
+      const key = refKey(hit.track);
+      if (key !== null) byKey.set(key, hit.track);
+    }
+    const shown: Track[] = [];
+    for (const row of results.querySelectorAll<HTMLElement>(".add__body:not([inert]) [data-ref]")) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
+      const track = byKey.get(row.dataset.ref ?? "");
+      if (track !== undefined) shown.push(track);
+    }
+    return shown;
+  }
+
+  // The Pod is asked about the rows on show once they have stood for a moment: after a search,
+  // after the list was moved, and when somebody new is there to answer.
+  /** Who is there to answer, as text: the Pod's state comes anew with every change in it, and the
+   * wait below must not start over with each of them. */
+  const seats = $derived(who === null ? null : who.people.map((person) => `${person.id}:${seatSign(person)}`).join("\n"));
+  $effect(() => {
+    void [hits, opened, moved, known, tab];
+    if (seats === null || stale) return;
+    const timer = setTimeout(() => {
+      const there = untrack(() => who);
+      if (there === null) return;
+      const now = Date.now();
+      const recent = new Set([...askedAt].filter(([, at]) => now - at < ASK_AGAIN_MS).map(([key]) => key));
+      const tracks = wanted(onShow(), untrack(() => known), there.people.map((person) => person.id), recent);
+      if (tracks.length === 0) return;
+      for (const track of tracks) askedAt.set(refKey(track) ?? "", now);
+      asking = true;
+      void link.send({ do: "ask", tracks });
+    }, ASK_REST_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // The question goes with the panel.
+  $effect(() => () => {
+    if (asking) void link.send({ do: "ask", tracks: [] });
+  });
 
   /**
    * A search is under way while the results of the one before are still on show. They are
@@ -637,6 +726,7 @@
   <ul class="add__list" class:add__list--stale={fromSearch && stale}>
     {#each list as hit, index (`${keyOf(hit)}:${index}`)}
       {@const id = idOn(hit)}
+      {@const marks = who === null ? null : marksOf(hit.track, known, who.people, who.you, who.picture)}
       <TrackRow
         {hit}
         key={`${keyOf(hit)}-${index}`}
@@ -646,6 +736,8 @@
         off={off ?? (fromSearch && stale ? words.searching : null)}
         liked={id !== null && id in liked ? (liked[id] ?? null) : null}
         playlists={id === null ? null : editable}
+        has={marks}
+        hasSaid={marks === null || who === null ? "" : saysOf(marks, who.you, words.has)}
         heartRoom={id !== null && player !== null && reachable}
         playlistRoom={id !== null && reachable}
         onadd={(place) => void addOne(hit, place, fromSearch)}
@@ -751,7 +843,12 @@
     <div></div>
   {/if}
 
-  <div class="add__results" aria-busy={busy || libraryBusy || (opened?.busy ?? false)} bind:this={results}>
+  <div
+    class="add__results"
+    aria-busy={busy || libraryBusy || (opened?.busy ?? false)}
+    bind:this={results}
+    onscroll={() => (moved += 1)}
+  >
     <!-- Always there, so a change of its words is announced. -->
     <p class="note add__state" class:add__state--empty={said === null} role="status">{said ?? ""}</p>
 

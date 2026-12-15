@@ -3,6 +3,8 @@
      can be done with it. Play next and Add put it into the Pod's queue. The heart and Add to
      playlist change the listener's own library, on their press, where it can be reached. -->
 <script lang="ts">
+  import Avatar from "../ui/Avatar.svelte";
+  import { refKey, type Mark } from "../lib/whohas";
   import type { ArtSource } from "../lib/art";
   import type { Shelf } from "../lib/library";
   import { clock, type Hit, type Place } from "../lib/pod";
@@ -23,6 +25,8 @@
     playlists,
     heartRoom = false,
     playlistRoom = false,
+    has = null,
+    hasSaid = "",
     onadd,
     onlike,
     onaddto,
@@ -45,6 +49,14 @@
     heartRoom?: boolean;
     /** The same for the way into a playlist. */
     playlistRoom?: boolean;
+    /**
+     * Who in the Pod can play the track, before it is queued (2.5): one mark for each person,
+     * there from the first frame and filled in as the answers come. Null where nobody can be
+     * asked, and then the row shows no marks.
+     */
+    has?: readonly Mark[] | null;
+    /** The same in words. */
+    hasSaid?: string;
     onadd: (place: Place) => void;
     onlike: () => void;
     onaddto: (playlist: Shelf) => void;
@@ -144,6 +156,19 @@
   {:else if heartRoom}
     <span class="hit__icon hit__room" aria-hidden="true"></span>
   {/if}
+  {#if has !== null}
+    <!-- One disc for each person in the Pod: whole when their service has the track, struck
+         through when it does not, faint while nothing is known. The discs keep their place,
+         so an answer that comes moves nothing. They stand by the track's length, where the
+         buttons that come under the pointer do not cover them. -->
+    <span class="hit__has" role="img" aria-label={hasSaid} title={hasSaid} data-ref={refKey(hit.track)}>
+      {#each has as mark (mark.id)}
+        <span class="hit__who" data-has={mark.has}>
+          <Avatar name={mark.name} hue={mark.hue} picture={mark.picture} size={18} />
+        </span>
+      {/each}
+    </span>
+  {/if}
   <span class="hit__time">{clock(hit.track.duration_ms)}</span>
 </li>
 
@@ -225,6 +250,66 @@
   .hit__icon {
     width: 28px;
     height: 28px;
+  }
+
+  /* Who in the Pod can play the track. */
+  .hit__has {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding-left: 5px;
+  }
+
+  .hit__who {
+    position: relative;
+    display: block;
+    margin-left: -5px;
+    border-radius: 50%;
+    /* A ring in the row's ground keeps two discs that overlap apart. */
+    box-shadow: 0 0 0 1.5px var(--bg);
+    transition: opacity var(--t-state) var(--ease), filter var(--t-state) var(--ease);
+  }
+
+  .hit__who[data-has="unknown"] {
+    opacity: 0.28;
+  }
+
+  .hit__who[data-has="no"] {
+    opacity: 0.55;
+    filter: grayscale(1);
+  }
+
+  /* Struck through: the answer is a shape, and not a color alone. */
+  .hit__who[data-has="no"]::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: 50%;
+    background: linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      var(--fg) calc(50% - 1px),
+      var(--fg) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
+  }
+
+  @media (forced-colors: active) {
+    .hit__who[data-has="no"]::after {
+      background: linear-gradient(
+        to top right,
+        transparent calc(50% - 1px),
+        CanvasText calc(50% - 1px),
+        CanvasText calc(50% + 1px),
+        transparent calc(50% + 1px)
+      );
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hit__who {
+      transition: none;
+    }
   }
 
   /* The room of a control that has not come yet. */

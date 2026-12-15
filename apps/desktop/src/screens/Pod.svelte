@@ -12,7 +12,8 @@
   import { reducedMotion, SPRING_SMOOTH, springDuration, springEasing } from "../lib/motion";
   import { screen as panelMotion } from "../lib/enter";
   import { recapOf } from "../lib/recap";
-  import { panelFor, reactionsOn, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
+  import { panelFor, people, pictureOf, reactionsOn, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
+  import { asks, type WhoIsThere } from "../lib/whohas";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
   import { queueOff, refusalWords } from "../lib/standing";
@@ -82,6 +83,12 @@
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const hosting = $derived(view.role === "host");
+  /** Who can be asked whether their service has a track, for the rows of Add tracks (2.5). */
+  const whoIsThere = $derived<WhoIsThere | null>(
+    asks(view)
+      ? { people: people(view), you: view.you, answers: view.who_has ?? null, picture: (of) => pictureOf(view, of) }
+      : null,
+  );
   const beside = $derived(queueShown || panel !== "queue");
 
   /** The newest chat line seen with the chat open; what came after it is new (2.1). */
@@ -278,6 +285,7 @@
                 {link}
                 off={queueOff(view)}
                 notes={reactionsOn(view)}
+                who={whoIsThere}
                 onclose={closeAdd}
                 onrefused={refused}
               />

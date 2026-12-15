@@ -243,6 +243,15 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
         })),
         command.place,
       );
+    case "ask":
+      // Who has these tracks (2.5): the question stands at once, the answers follow (`send`).
+      return {
+        ...view,
+        who_has:
+          command.tracks.length === 0
+            ? null
+            : { tracks: command.tracks.map((track) => track.refs[0] ?? null), answers: [] },
+      };
     case "chat": {
       // The Pod's chat (2.1): the line joins this side's copy, in memory only.
       const chat = view.chat ?? [];
@@ -427,6 +436,7 @@ export class LabPod implements PodLink {
       ...view,
       reactions: view.reactions ?? true,
       chat_on: view.chat_on ?? true,
+      can_ask: view.can_ask ?? true,
       adverts: view.adverts ?? (wishes.adverts ?? []).filter((seat): seat is ParticipantId => seat >= 0 && seat <= 7),
       // A few made-up lines of chat to look at: two people, the second with two in a row.
       chat: view.chat ?? [
@@ -538,9 +548,41 @@ export class LabPod implements PodLink {
   }
 
   send(command: Command): Promise<Refusal | null> {
+    if (command.do === "ask") this.#answerLater(command.tracks);
     if (this.#ahead) return this.#sendAhead(command);
     if (this.#lag === 0) return Promise.resolve(this.#answer(command));
     return new Promise((resolve) => setTimeout(() => resolve(this.#answer(command)), this.#lag));
+  }
+
+  /**
+   * The made-up answers to a question about tracks: this side's own service has them all, and
+   * the others answer one after the other, a quarter of a second apart. Which track somebody
+   * lacks follows from its title and the seat, so a row always shows the same; the last seat
+   * of a Pod of four or more never answers, as a side before 2.5 would not.
+   */
+  #answerLater(tracks: Track[]): void {
+    if (tracks.length === 0) return;
+    const refs = tracks.map((track) => track.refs[0] ?? null);
+    const asked = JSON.stringify(refs);
+    const seats = [this.view.host, ...this.view.guests].filter((person) => person !== null);
+    const silent = seats.length >= 4 ? seats.at(-1)?.id : undefined;
+    const weight = (title: string): number => [...title].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+    seats.forEach((person, at) => {
+      if (person.id === silent) return;
+      setTimeout(
+        () => {
+          const now = this.view.who_has;
+          if (now === null || now === undefined || JSON.stringify(now.tracks) !== asked) return;
+          const found = tracks.map((track) => {
+            if (person.id === this.view.you) return "matched" as const;
+            const lot = (weight(track.title) + person.id * 3) % 5;
+            return lot === 0 ? ("unavailable" as const) : lot === 1 ? ("alternative" as const) : ("matched" as const);
+          });
+          this.view = { ...this.view, who_has: { ...now, answers: [...now.answers, { who: person.id, found }] } };
+        },
+        250 * (at + 1),
+      );
+    });
   }
 
   /** Another listener's command, carried out at once as the host's list would show it. */
