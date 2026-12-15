@@ -119,6 +119,12 @@ await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "youtub
   const seen = await call(kai, "GET", "/v1/friends");
   check("a youtube music pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "youtube_music", seen.data);
 }
+// And one on Qobuz (Orca 2.5).
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "qobuz", people: 1, seats: 3 } });
+{
+  const seen = await call(kai, "GET", "/v1/friends");
+  check("a qobuz pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "qobuz", seen.data);
+}
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 check("eight of eight cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
 // A guest leaves: the host lists seven of eight and the Pod opens again (audit-2.0, not run live).
