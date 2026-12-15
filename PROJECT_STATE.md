@@ -8,8 +8,15 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- `v2.0.0` is tagged on 2026-12-14 on the owner's word ("this is our final release of version
-  2 ... Do not make a trail build, release everything fully"), with no trial run. It holds Pods
+- The latest published release is `v2.0.0`, published on 2026-12-15 (UTC) on the owner's word
+  ("this is our final release of version 2 ... Do not make a trail build, release everything
+  fully"), with no trial run: the tag at `b251382`, built by run 49431324374 (build, verify and
+  draft all passed). Before publishing: the sums held, Authenticode valid with a timestamp and
+  the same signer as 1.9.0, version 2.0.0, `gh attestation verify` ended with 0, `update verify`
+  held for the 20271376 bytes, all 7 scripts callable. The program was not started by hand;
+  `verify` started it on its own machine. After publishing, `latest.json` read 2.0.0 and
+  `update -- fetch 1.9.0` was offered 2.0.0 after 283 ms and got the released `Orca.exe`,
+  SHA-256 `d484baa240eeb2fd4ec348a9c3081fa87d0a79489012d9e3ba8bd32133ac298d`. It holds Pods
   of eight (protocol minor 3, so 1.9 and 2.0 do not share Pods), the local mute, Settings as a
   list of seven, the name shown at once in a running Pod, Friends and the picture in the intro,
   the Discord status and the Discord picture (docs/design/discord-presence.md), and the dial
