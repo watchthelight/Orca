@@ -153,7 +153,29 @@
   };
 
   /** A new picture goes to the other side of a running Pod at once. */
+  /**
+   * Tells the friends service who this side is now: the name, the color and the picture, while
+   * friends are on. The service keeps what it was told last, and friends read it from there, so
+   * a name given or changed after friends were turned on (the intro asks about friends before
+   * the name) would otherwise never reach them. Sent at start too, which mends an entry that
+   * was told no name by an earlier version. A failure waits for the next change or start.
+   */
+  async function tellFriends(): Promise<void> {
+    const current = name.trim();
+    if (current === "") return;
+    const now = await shell.friendsState().catch(() => null);
+    if (now === null || !now.on) return;
+    await shell
+      .friendsSet({ on: true, showOnline: now.show_online, listPod: now.list_pod, name: current, hue: storedHue() })
+      .catch(() => {});
+  }
+
+  onMount(() => {
+    void tellFriends();
+  });
+
   function pictureChanged(bytes: Uint8Array | null): void {
+    void tellFriends();
     if (view === null || view.stage === "over") return;
     void session.send({ do: "set_picture", image: bytes === null ? null : Array.from(bytes) });
   }
@@ -394,6 +416,7 @@
   function named(value: string): void {
     name = value;
     storeName(value);
+    void tellFriends();
     if (screen !== "name") return;
     if (after === "create") {
       screen = "home";
@@ -412,6 +435,7 @@
       return settingsWords.notSaved(shell.reason(error));
     }
     name = value;
+    void tellFriends();
     if (view === null || view.stage === "over") return null;
     const refusal = await session.send({ do: "rename", name: value });
     return refusal === null ? null : settingsWords.nameNotInPod(refusalWords(view, refusal));
