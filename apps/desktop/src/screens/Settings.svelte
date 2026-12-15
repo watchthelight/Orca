@@ -7,6 +7,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { PANES, readPlace, step, type Pane } from "../lib/settings";
+  import { arrive } from "../lib/pages";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
@@ -116,8 +117,18 @@
   let scroller = $state<HTMLElement | null>(null);
   const scrolled = new Map<string, number>();
 
+  /** The way the listener is going, down the list (1) or up it (-1): the page arrives from it. */
+  let way = $state(1);
+  /** Lets the parts of the page that comes in land one after the other (lib/pages.ts). Nothing
+   *  leaves on a timer, so quick presses never stack pages: each one starts the landing again. */
+  function land(node: HTMLElement): void {
+    arrive(node, way);
+  }
+
   async function show(next: Pane, focus = false): Promise<void> {
+    if (next === pane && inner === null) return;
     if (scroller !== null) scrolled.set(pane, scroller.scrollTop);
+    way = PANES.indexOf(next) >= PANES.indexOf(pane) ? 1 : -1;
     pane = next;
     inner = null;
     await tick();
@@ -141,12 +152,14 @@
   async function openInner(what: "privacy" | "terms" | "licenses", from: EventTarget | null): Promise<void> {
     opener = from instanceof HTMLElement ? from : null;
     innerFrom = scroller?.scrollTop ?? 0;
+    way = 1;
     inner = what;
     await tick();
     scroller?.scrollTo(0, 0);
   }
 
   async function closeInner(): Promise<void> {
+    way = -1;
     inner = null;
     await tick();
     scroller?.scrollTo(0, innerFrom);
@@ -563,6 +576,8 @@
       <h1 class="settings__title">{words.title}</h1>
     </div>
     <div class="settings__list" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={keys}>
+      <!-- The ground of the chosen category: one block that glides to the row chosen. -->
+      <span class="settings__glide corner" aria-hidden="true" style:translate="0 {PANES.indexOf(pane) * 38}px"></span>
       {#each PANES as each (each)}
         <button
           bind:this={tabs[each]}
@@ -589,6 +604,8 @@
     bind:this={scroller}
   >
     <div class="settings__column">
+    {#key inner ?? pane}
+    <div class="settings__page" use:land>
     {#if inner !== null}
       <header class="settings__inner">
         <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={() => void closeInner()}>
@@ -1155,6 +1172,8 @@
       {/if}
     {/if}
     </div>
+    {/key}
+    </div>
   </div>
 </div>
 
@@ -1193,8 +1212,27 @@
   }
 
   .settings__list {
+    position: relative;
     display: grid;
     gap: 2px;
+  }
+
+  /* Rows are 36 px with 2 px between them: the block moves 38 px a row, on the shared move
+     time and curve. */
+  .settings__glide {
+    --r: var(--r-row);
+    position: absolute;
+    inset: 0 0 auto;
+    height: 36px;
+    background: var(--wash-strong);
+    transition: translate var(--t-move) var(--ease);
+    pointer-events: none;
+  }
+
+  .settings__page {
+    display: grid;
+    align-content: start;
+    gap: var(--s6);
   }
 
   /* A category: one row of plain words. The chosen one lies in a ground of its own. */
@@ -1216,8 +1254,11 @@
     color: var(--fg);
   }
 
+  .settings__tab {
+    position: relative;
+  }
+
   .settings__tab[aria-selected="true"] {
-    background: var(--wash-strong);
     color: var(--fg);
     font: var(--text-strong);
   }
@@ -1503,6 +1544,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .settings__glide,
     .settings__tab,
     .settings__bar::-webkit-progress-value {
       transition: none;

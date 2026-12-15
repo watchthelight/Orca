@@ -14,6 +14,7 @@
   } from "../lib/shell";
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
+  import { arrive } from "../lib/pages";
 
   // The phone is the remote of whoever turns this on: a guest's phone does what the guest may
   // do, through the host. What each way of connecting sends is said before it is started (the
@@ -23,6 +24,12 @@
   let opened = $state<WebControlOpened | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** Forward (1) to the QR, back (-1) to the two choices: the page lands from that side, as the
+   *  intro's and Settings' pages do (lib/pages.ts). A new change restarts it, so it never stacks. */
+  let way = $state(1);
+  function land(node: HTMLElement): void {
+    arrive(node, way);
+  }
 
   // Which network the open room is reached over, read back from its URL.
   const relayOn = $derived(opened !== null && opened.url.includes("api.orca.watchthelight.org"));
@@ -39,7 +46,9 @@
     busy = true;
     error = null;
     try {
-      opened = await webControlStart(mode);
+      const started = await webControlStart(mode);
+      way = 1;
+      opened = started;
     } catch (e) {
       error = words.webControl.failed(String(e));
     } finally {
@@ -53,6 +62,7 @@
     } catch {
       /* already off */
     }
+    way = -1;
     opened = null;
   }
 
@@ -73,7 +83,8 @@
     <h2 id="wc-title" class="wc__title">{words.webControl.title}</h2>
   </header>
 
-  <div class="wc__body">
+  {#key opened !== null}
+  <div class="wc__body" use:land>
     {#if opened}
       <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
       <div class="wc__qr">{@html qr}</div>
@@ -99,6 +110,7 @@
       </p>
     {/if}
   </div>
+  {/key}
 </section>
 
 <style>
