@@ -37,7 +37,7 @@
   import { discordPresence } from "../lib/discord.svelte";
   import type { FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
-  import Friends from "./Friends.svelte";
+  import SettingsFriends from "./SettingsFriends.svelte";
   import { intro } from "../strings/intro";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
@@ -953,12 +953,7 @@
                    choice, so the numbers are read again when it changes. -->
               {#key friendsNow.share_stats}
                 <section class="settings__group">
-                  <Friends
-                    embedded
-                    onback={() => {}}
-                    onsettings={() => {}}
-                    onjoinhost={(id) => onjoinhost?.(id)}
-                  />
+                  <SettingsFriends onjoinhost={(id) => onjoinhost?.(id)} />
                 </section>
               {/key}
             {/if}

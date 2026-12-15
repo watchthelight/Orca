@@ -8,10 +8,7 @@
     cancelOf,
     changeThenRead,
     cleanCode,
-    dayOf,
     type Asked,
-    type Friend,
-    type FriendsSummary,
     type FriendCode,
     type FriendsDesk,
     type FriendsPage,
@@ -25,13 +22,10 @@
     friendsList,
     friendsRemove,
     friendsState,
-    friendsStats,
-    friendsSummary,
     reason as why,
   } from "../lib/shell";
   import { friends as words } from "../strings/friends";
   import FriendFace from "../ui/FriendFace.svelte";
-  import FriendPage from "../ui/FriendPage.svelte";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
 
@@ -39,7 +33,6 @@
     onback,
     onsettings,
     onjoinhost,
-    embedded = false,
     desk = {
       state: friendsState,
       list: friendsList,
@@ -47,12 +40,8 @@
       ask: friendsAsk,
       answer: friendsAnswer,
       remove: friendsRemove,
-      stats: friendsStats,
-      summary: friendsSummary,
     },
   }: {
-    /** Inside Settings' Friends category: no title row of its own. */
-    embedded?: boolean;
     /** Where the friends come from: the shell, unless the design laboratory hands in its own. */
     desk?: FriendsDesk;
     onback: () => void;
@@ -73,9 +62,6 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let codeText = $state<HTMLElement | null>(null);
   let removing = $state<{ id: string; name: string } | null>(null);
-  /** The friend whose page is open, or null for the list. */
-  let opened = $state<Friend | null>(null);
-  let summary = $state<FriendsSummary | null>(null);
 
   async function load(): Promise<void> {
     notice = null;
@@ -87,20 +73,6 @@
     } catch (error) {
       notice = words.failed(why(error));
     }
-    summary = desk.summary === undefined ? null : await desk.summary().catch(() => null);
-  }
-
-  /** The streak a row shows: the service's while both share stats, else this computer's. */
-  function streakOf(friend: Friend): number {
-    return Math.max(friend.streak ?? 0, friend.local_streak ?? 0);
-  }
-
-  /** When the two were last in a Pod together, by the service or this computer. */
-  function lastOf(friend: Friend): number | null {
-    const kept = friend.last_together_ms ?? null;
-    const here = friend.together !== null && friend.together.last_ms > 0 ? friend.together.last_ms : null;
-    if (kept === null) return here;
-    return here === null ? kept : Math.max(kept, here);
   }
 
   /**
@@ -182,10 +154,9 @@
   });
 </script>
 
-<div class="friends" class:friends--embedded={embedded}>
+<div class="friends">
   <!-- The column scrolls inside the whole width, so the back arrow left of the title is not cut off. -->
   <div class="friends__column">
-    {#if !embedded}
     <header class="middle__head">
       <button class="icon-button corner" type="button" aria-label={words.back} title={words.back} onclick={onback}>
         <Icon name="arrow-left" />
@@ -197,34 +168,11 @@
         </button>
       {/if}
     </header>
-    {/if}
-
-    {#if opened !== null && desk.stats !== undefined}
-      {@const friend = opened}
-      <FriendPage
-        {friend}
-        load={desk.stats}
-        {busy}
-        onback={() => (opened = null)}
-        onremove={() => (removing = { id: friend.id, name: friend.name })}
-      />
-    {:else}
 
     {#if standing !== null && !standing.on}
       <p class="friends__line">{words.offLine}</p>
       <button class="button button--solid corner" type="button" onclick={onsettings}>{words.toSettings}</button>
     {:else if standing !== null}
-      {#if summary !== null}
-        <section class="friends__group friends__month" aria-labelledby="friends-month">
-          <h2 id="friends-month" class="friends__label">
-            {words.monthTitle}{#if summary.local}<span class="friends__tag">{words.thisComputer}</span>{/if}
-          </h2>
-          <p class="friends__big">{words.monthTime(summary.pod_ms)}</p>
-          <p class="friends__line">
-            {summary.most === null ? words.monthNobody : words.monthMost(summary.most.name, summary.most.ms)}
-          </p>
-        </section>
-      {/if}
       <section class="friends__group" aria-labelledby="friends-code">
         <h2 id="friends-code" class="friends__label">{words.yourCode}</h2>
         <p class="friends__line">{words.codeLine}</p>
@@ -322,17 +270,9 @@
           {:else}
             <ul class="friends__list">
               {#each page.friends as friend (friend.id)}
-                {@const last = lastOf(friend)}
-                {@const streak = streakOf(friend)}
                 <li class="friends__person">
                   <FriendFace person={friend} />
-                  <button
-                    class="friends__text friends__open"
-                    type="button"
-                    aria-label={words.openFriend(friend.name)}
-                    disabled={desk.stats === undefined}
-                    onclick={() => (opened = friend)}
-                  >
+                  <span class="friends__text">
                     <span class="friends__name">{friend.name}</span>
                     <span class="friends__sub">
                       <span class="friends__dot" class:friends__dot--on={friend.online} aria-hidden="true"></span>
@@ -344,13 +284,7 @@
                     <span class="friends__sub">
                       {friend.together === null ? words.neverTogether : words.together(friend.together.listened_ms, friend.together.pods)}
                     </span>
-                    {#if last !== null}
-                      <span class="friends__sub">{words.lastTogether(dayOf(last))}</span>
-                    {/if}
-                    {#if streak >= 2}
-                      <span class="friends__sub">{words.streak(streak)}</span>
-                    {/if}
-                  </button>
+                  </span>
                   {#if friend.hosting !== null && friend.hosting.people < friend.hosting.seats}
                     <button class="button button--solid corner" type="button" aria-label="{words.join}: {friend.name}" onclick={() => onjoinhost(friend.id)}>
                       {words.join}
@@ -384,8 +318,6 @@
       {/if}
     {/if}
 
-    {/if}
-
     {#if removing !== null}
       {@const gone = removing}
       <Question
@@ -395,7 +327,6 @@
         cancel={words.removeNo}
         onconfirm={() => {
           removing = null;
-          opened = null;
           void act(() => desk.remove(gone.id));
         }}
         oncancel={() => (removing = null)}
@@ -405,49 +336,6 @@
 </div>
 
 <style>
-  /* A friend's row opens their page (2.1). */
-  .friends__open {
-    display: grid;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .friends__open:disabled {
-    cursor: default;
-  }
-
-  .friends__open:focus-visible {
-    outline: 2px solid var(--fg);
-    outline-offset: 2px;
-  }
-
-  .friends__tag {
-    margin-left: var(--s2);
-    color: var(--fg-soft);
-    font: var(--text-meta);
-  }
-
-  .friends__big {
-    margin: 0;
-    font: var(--text-strong);
-  }
-
-  .friends--embedded {
-    height: auto;
-    overflow: visible;
-  }
-
-  .friends--embedded .friends__column {
-    padding: 0;
-    max-width: none;
-  }
-
   /* A group's label stands under the screen's title in weight and size, as in Settings. */
   .friends__label {
     font: var(--text-meta);
