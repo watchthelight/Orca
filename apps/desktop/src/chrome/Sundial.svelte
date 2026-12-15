@@ -453,20 +453,11 @@
       <div class="sundial__read">
         <span class="sundial__clock">{clock}</span>
         <span class="sundial__phase">{light}</span>
-        <!-- The sun's own way back, once it was moved off the sky the window would show. -->
-        <button
-          class="button button--quiet corner sundial__back"
-          type="button"
-          data-shown={apart && !covered}
-          tabindex={apart && !covered ? 0 : -1}
-          aria-hidden={!(apart && !covered)}
-          onclick={giveBack}
-        >
-          {sky.follows ? words.follow : words.sunrise}
-        </button>
         <!-- The one switch between the sky and the cover of the track that plays, named by what
              the next press does. There only while there is a cover to light the window: with
-             none, the sky cannot be hidden. The same choice as in Settings. -->
+             none, the sky cannot be hidden. The same choice as in Settings. It stands right
+             under the kind of light, in one place for both of its names, so a press never moves
+             it from under the pointer. -->
         <button
           class="button button--line corner sundial__toggle"
           type="button"
@@ -476,6 +467,18 @@
           onclick={() => coverLight.set(!covered)}
         >
           {covered ? words.show : words.hide}
+        </button>
+        <!-- The sun's own way back, once it was moved off the sky the window would show. Under
+             the switch, or in its place where there is none. -->
+        <button
+          class="button button--quiet corner sundial__back"
+          type="button"
+          data-shown={apart && !covered}
+          tabindex={apart && !covered ? 0 : -1}
+          aria-hidden={!(apart && !covered)}
+          onclick={giveBack}
+        >
+          {sky.follows ? words.follow : words.sunrise}
         </button>
       </div>
     </div>
@@ -680,10 +683,11 @@
   .sundial__read {
     position: absolute;
     left: 50%;
-    /* Clock, kind of light, the sun's way back and the sky's switch: the two buttons keep their
-       places while hidden, so nothing moves when one comes, and the four together stand clear
-       of the ring's marks. */
-    top: 88px;
+    /* Clock, kind of light, the sky's switch and the sun's way back. The four together stand
+       clear of the ring's marks: the hour marks end 80 pixels from the middle, and no corner of
+       the four comes nearer to them than 5 (`scripts/motion/sun-dial.mjs read`). The way back
+       keeps its place while hidden, so nothing moves when it comes. */
+    top: 84px;
     translate: -50% 0;
     display: grid;
     justify-items: center;
@@ -701,8 +705,10 @@
     color: var(--fg-soft);
   }
 
+  /* Both buttons are lower than a button elsewhere, so that two of them fit inside the ring. */
   .sundial__back {
-    margin-top: var(--s2);
+    height: 28px;
+    margin-top: var(--s1);
     font: var(--text-meta);
     opacity: 0;
     visibility: hidden;
@@ -721,10 +727,21 @@
       background-color var(--t-press) var(--ease);
   }
 
-  /* The switch between the sky and the cover: under the clock, shown the same way as the sun's
-     way back, and there only while a cover could light the window. */
-  .sundial__toggle {
+  /* Under the switch the way back stands a little closer. */
+  .sundial__toggle[data-shown="true"] + .sundial__back {
     margin-top: 2px;
+  }
+
+  /* The switch between the sky and the cover: under the kind of light, shown the same way as
+     the sun's way back, and there only while a cover could light the window. Without one it
+     takes no room, and the way back stands where it would. */
+  .sundial__toggle {
+    position: absolute;
+    top: 46px;
+    left: 50%;
+    translate: -50% 0;
+    height: 28px;
+    padding: 0 var(--s3);
     font: var(--text-meta);
     font-weight: 600;
     opacity: 0;
@@ -736,6 +753,11 @@
   }
 
   .sundial__toggle[data-shown="true"] {
+    position: relative;
+    top: 0;
+    left: 0;
+    translate: none;
+    margin-top: var(--s1);
     opacity: 1;
     visibility: visible;
     transition:
