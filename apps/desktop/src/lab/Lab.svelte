@@ -325,7 +325,7 @@
             ...first,
             id: (at + 1) as ParticipantId,
             name: names[at] ?? first.name,
-            provider: (["spotify", "youtube_music", "tidal", "qobuz"] as const)[at % 4] ?? "spotify",
+            provider: (["spotify", "youtube_music", "tidal", "qobuz", "apple_music"] as const)[at % 5] ?? "spotify",
             avatar: { hue: (40 + 47 * at) % 360 },
             presence: "here" as const,
           });
@@ -473,6 +473,7 @@
             { player: "tidal", available: true, signedIn: false, waiting: false, throughPlayer: false },
             { player: "youtube_music", available: true, signedIn: false, waiting: false, throughPlayer: true },
             { player: "qobuz", available: true, signedIn: false, waiting: false, throughPlayer: true },
+            { player: "apple_music", available: true, signedIn: false, waiting: false, throughPlayer: true },
           ])),
         signIn: () => Promise.resolve(),
         cancel: () => Promise.resolve(),

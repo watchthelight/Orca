@@ -8,6 +8,7 @@ const providerNames: Record<string, string> = {
   tidal: "TIDAL",
   youtube_music: "YouTube Music",
   qobuz: "Qobuz",
+  apple_music: "Apple Music",
   simulated: "Test player",
 };
 

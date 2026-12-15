@@ -7,6 +7,7 @@ const names: Record<string, string> = {
   tidal: "TIDAL",
   youtube_music: "YouTube Music",
   qobuz: "Qobuz",
+  apple_music: "Apple Music",
 };
 
 export const library = {

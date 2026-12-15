@@ -8,6 +8,7 @@ export type Provider =
   | "tidal"
   | "youtube_music"
   | "qobuz"
+  | "apple_music"
   | "simulated"
   | "none"
   | "other";
