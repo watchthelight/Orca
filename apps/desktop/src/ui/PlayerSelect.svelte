@@ -13,11 +13,11 @@
   import { players as words } from "../strings/players";
   import Icon from "./Icon.svelte";
   import ProviderMark from "./ProviderMark.svelte";
+  import Swap from "./Swap.svelte";
 
   let {
     statuses,
     selected,
-    notice,
     onselect,
     onopen,
     onrestart,
@@ -25,8 +25,6 @@
     /** Null until the first reading, and when a reading failed. */
     statuses: readonly PlayerStatus[] | null;
     selected: Player;
-    /** A reading or an opening that failed, in words, or null. */
-    notice: string | null;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
     /** Close the player and start it with the port Orca loads exact tracks through. */
@@ -35,6 +33,15 @@
 
   let menu = $state<HTMLElement | null>(null);
   let open = $state(false);
+
+  /** What can be done about the chosen player from here, if anything. */
+  const action = $derived(
+    presenceOf(statuses, selected) === "not_running"
+      ? "open"
+      : onrestart !== undefined && needsRestart(statuses, selected)
+        ? "restart"
+        : null,
+  );
 
   function stateOf(player: Player): string {
     const presence = presenceOf(statuses, player);
@@ -85,12 +92,35 @@
   >
     <span class="sr">{words.label}</span>
     <ProviderMark player={selected} />
-    <span class="player__text">
-      <span class="player__name">{words.names[selected]}</span>
-      <span class="player__state" title={hintOf(selected)}>{stateOf(selected)}</span>
+    <!-- The name and the state change where they stand, the old words crossing the new. -->
+    <span class="player__text" class:player__text--short={action !== null}>
+      <span class="player__name"><Swap start text={words.names[selected]} /></span>
+      <span class="player__state" title={hintOf(selected)}><Swap start text={stateOf(selected)} /></span>
     </span>
     <Icon name="chevron-down" />
   </button>
+  <!-- What can be done about the player stands on its row, beside its name: a line of its own
+       under the row pushed Create a Pod down by 18 px whenever it came. -->
+  {#if action === "open"}
+    <button
+      class="button button--quiet corner player__act"
+      type="button"
+      aria-label={words.open(words.names[selected])}
+      onclick={() => onopen(selected)}
+    >
+      {words.openShort}
+    </button>
+  {:else if action === "restart"}
+    <button
+      class="button button--quiet corner player__act"
+      type="button"
+      aria-label={words.restart(words.names[selected])}
+      title={words.restartWhy(words.names[selected])}
+      onclick={() => onrestart?.(selected)}
+    >
+      {words.restartShort}
+    </button>
+  {/if}
 
   <div
     id="player-menu"
@@ -121,24 +151,11 @@
     {/each}
   </div>
 
-  {#if presenceOf(statuses, selected) === "not_running"}
-    <button class="button button--quiet corner player__open" type="button" onclick={() => onopen(selected)}>
-      {words.open(words.names[selected])}
-    </button>
-  {/if}
-  {#if onrestart !== undefined && needsRestart(statuses, selected)}
-    <button class="button button--quiet corner player__open" type="button" onclick={() => onrestart(selected)}>
-      {words.restart(words.names[selected])}
-    </button>
-    <p class="player__notice player__notice--why">{words.restartWhy(words.names[selected])}</p>
-  {/if}
-  <p class="player__notice" class:player__notice--empty={notice === null} role="status">
-    {notice ?? ""}
-  </p>
 </div>
 
 <style>
   .player {
+    position: relative;
     display: grid;
     justify-items: start;
   }
@@ -231,38 +248,24 @@
     outline-offset: -2px;
   }
 
-  .player__open {
-    margin: var(--s1) 0 0 calc(36px + var(--s3));
+  /* On the row, before the chevron, in the middle of its height. */
+  .player__act {
+    position: absolute;
+    top: 12px;
+    right: calc(var(--s3) + 20px);
+    height: 32px;
     color: var(--fg);
     font: var(--text-strong);
   }
 
-  .player__notice--why {
-    margin-left: calc(36px + var(--s3));
-    max-width: 44ch;
-  }
-
-  .player__notice {
-    margin: var(--s1) 0 0;
-    font: var(--text-meta);
-    color: var(--fg-soft);
-    user-select: text;
-    -webkit-user-select: text;
+  /* The words make room for it. */
+  .player__text--short {
+    padding-right: 84px;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .player__pick {
       transition: none;
     }
-  }
-  /* Kept in the page while empty, so a screen reader announces the words when they come. */
-  .player__notice--empty {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 </style>

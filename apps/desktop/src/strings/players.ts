@@ -20,6 +20,9 @@ export const players = {
   presence,
   open: (name: string): string => `Open ${name}`,
   restart: (name: string): string => `Restart ${name}`,
+  /** The same two on the player's own row, where its name stands beside them. */
+  openShort: "Open",
+  restartShort: "Restart",
   /** Under the restart button. The player was started outside Orca. */
   restartWhy: (name: string): string =>
     `${name} wasn't started by Orca, so tracks load through a link. Restart ${name} to load them directly. This stops what it's playing.`,

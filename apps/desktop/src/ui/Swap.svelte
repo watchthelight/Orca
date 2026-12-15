@@ -5,10 +5,18 @@
 <script lang="ts">
   import { label } from "../lib/enter";
 
-  let { text }: { text: string } = $props();
+  let {
+    text,
+    start = false,
+  }: {
+    text: string;
+    /** The labels begin at the same edge, where they stand in a line of text and not in the
+     * middle of a button. */
+    start?: boolean;
+  } = $props();
 </script>
 
-<span class="swap">
+<span class="swap" class:swap--start={start}>
   {#key text}
     <span class="swap__label" transition:label>{text}</span>
   {/key}
@@ -18,6 +26,10 @@
   .swap {
     display: inline-grid;
     justify-items: center;
+  }
+
+  .swap--start {
+    justify-items: start;
   }
 
   .swap__label {

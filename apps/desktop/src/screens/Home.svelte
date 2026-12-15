@@ -9,8 +9,9 @@
 <script lang="ts">
   import { soft } from "../lib/enter";
   import { WAIT_MS } from "../lib/motion";
-  import type { Player, PlayerStatus } from "../lib/players";
+  import { needsRestart, type Player, type PlayerStatus } from "../lib/players";
   import { home as words } from "../strings/home";
+  import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
   import Swap from "../ui/Swap.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -70,7 +71,7 @@
 <div class="home" class:home--waiting={waiting}>
   <div class="home__stack" transition:soft|global>
     <div class="home__rest" inert={creating}>
-      <PlayerSelect {statuses} {selected} {notice} {onselect} {onopen} {onrestart} />
+      <PlayerSelect {statuses} {selected} {onselect} {onopen} {onrestart} />
     </div>
     <div class="home__actions">
       <button
@@ -100,9 +101,17 @@
       </button>
     </div>
     <p class="sr" role="status">{waiting ? podWords.connecting : ""}</p>
-    <p id="home-failure" class="home__failure" class:home__failure--empty={failure === null} role="status">
-      {failure ?? ""}
-    </p>
+    <!-- Everything that is said about the player and about a Pod that could not be made hangs
+         under the stack: lines that come and go there move neither button. -->
+    <div class="home__under">
+      {#if onrestart !== undefined && needsRestart(statuses, selected)}
+        <p class="home__said">{playerWords.restartWhy(playerWords.names[selected])}</p>
+      {/if}
+      <p class="home__said" class:home__said--empty={notice === null} role="status">{notice ?? ""}</p>
+      <p id="home-failure" class="home__said" class:home__said--empty={failure === null} role="status">
+        {failure ?? ""}
+      </p>
+    </div>
   </div>
 
   <footer class="home__foot home__rest" inert={creating}>
@@ -157,10 +166,15 @@
     display: grid;
   }
 
-  .home__failure {
+  .home__under {
     position: absolute;
     top: calc(100% + var(--s4));
     width: 100%;
+    display: grid;
+    gap: var(--s1);
+  }
+
+  .home__said {
     font: var(--text-meta);
     text-align: center;
     user-select: text;
@@ -182,7 +196,7 @@
     color: var(--fg-soft);
   }
   /* Kept in the page while empty, so a screen reader announces the words when they come. */
-  .home__failure--empty {
+  .home__said--empty {
     position: absolute;
     width: 1px;
     height: 1px;
