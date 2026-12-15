@@ -32,12 +32,15 @@
     friendsSummary,
     reason as why,
   } from "../lib/shell";
-  import { friends as words } from "../strings/friends";
+  import { friends as baseWords } from "../strings/friends";
   import FriendFace from "../ui/FriendFace.svelte";
   import FriendPage from "../ui/FriendPage.svelte";
   import { label as quickBlur } from "../lib/enter";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
+  import { tick } from "svelte";
+  import { ab } from "../lib/preview";
+  import { friendsWords } from "../strings/settings-ab";
 
   let {
     onjoinhost,
@@ -54,12 +57,18 @@
   }: {
 
     /** Where the friends come from: the shell, unless the design laboratory hands in its own. */
-    desk?: FriendsDesk;
+    desk?: FriendsDesk | undefined;
     /** Asks to join the Pod a friend hosts. */
     onjoinhost: (id: string) => void;
   } = $props();
 
+  /** PREVIEW (lib/preview.ts): pair 1 orders the tab, pair 2 words it. */
+  const order = ab(1);
+  const words = friendsWords(ab(2), baseWords);
+
   let standing = $state<FriendsState | null>(null);
+  /** The list could not be read: said where the list would be, with Retry (pairs 1a and 1b). */
+  let unread = $state<string | null>(null);
   let page = $state<FriendsPage | null>(null);
   let code = $state<FriendCode | null>(null);
   let typed = $state("");
@@ -79,11 +88,13 @@
     notice = null;
     standing = await desk.state().catch(() => null);
     if (standing?.on !== true) return;
+    unread = null;
     try {
       page = await desk.list();
       stale = false;
     } catch (error) {
-      notice = words.failed(why(error));
+      if (order === "current") notice = words.failed(why(error));
+      else unread = words.failed(why(error));
     }
     summary = desk.summary === undefined ? null : await desk.summary().catch(() => null);
   }
@@ -175,38 +186,52 @@
 
   $effect(() => () => clearTimeout(copiedTimer));
 
+  /** Reads the list again: for Refresh where Settings puts it (pairs 1a and 1b). */
+  export function reload(): void {
+    void load();
+  }
+
+  /** Where the list stood when a friend was opened, so Back returns to that row (1a, 1b). */
+  let returnTo: { id: string; top: number } | null = null;
+  let rootNode = $state<HTMLElement | null>(null);
+  const paneOf = (): HTMLElement | null => rootNode?.closest<HTMLElement>(".settings__pane") ?? null;
+
+  async function openFriend(friend: Friend): Promise<void> {
+    if (order === "current") {
+      opened = friend;
+      return;
+    }
+    returnTo = { id: friend.id, top: paneOf()?.scrollTop ?? 0 };
+    opened = friend;
+    await tick();
+    paneOf()?.scrollTo(0, 0);
+    rootNode?.querySelector<HTMLElement>(".page__head button")?.focus();
+  }
+
+  async function closeFriend(): Promise<void> {
+    opened = null;
+    if (order === "current" || returnTo === null) return;
+    const back = returnTo;
+    returnTo = null;
+    await tick();
+    paneOf()?.scrollTo(0, back.top);
+    rootNode?.querySelector<HTMLElement>(`[data-friend="${back.id}"]`)?.focus();
+  }
+
   onMount(() => {
     void load();
   });
 </script>
 
-<div class="friends friends--embedded">
+<div class="friends friends--embedded" bind:this={rootNode}>
   <div class="friends__column">
-    {#if standing?.on === true && opened === null}
+    {#if order === "current" && standing?.on === true && opened === null}
       <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} onclick={() => void load()}>
         {words.refresh}
       </button>
     {/if}
 
-    <!-- The list and a friend's page give way to each other in place, with the quick blur of
-         the other Settings pages (lib/enter.ts, label). -->
-    <div class="friends__views">
-    {#key opened?.id ?? "list"}
-    <div class="friends__view" transition:quickBlur>
-    {#if opened !== null && desk.stats !== undefined}
-      {@const friend = opened}
-      <FriendPage
-        {friend}
-        load={desk.stats}
-        {busy}
-        onback={() => (opened = null)}
-        onremove={() => (removing = { id: friend.id, name: friend.name })}
-      />
-    {:else}
-
-    {#if standing !== null && !standing.on}
-      <p class="friends__line">{words.offLine}</p>
-    {:else if standing !== null}
+    {#snippet month()}
       {#if summary !== null}
         <section class="friends__group friends__month" aria-labelledby="friends-month">
           <h2 id="friends-month" class="friends__label">
@@ -218,25 +243,53 @@
           </p>
         </section>
       {/if}
+    {/snippet}
+
+    {#snippet codeRow()}
+      <div class="friends__row">
+        {#if code !== null}
+          <span class="friends__code" aria-live="polite" bind:this={codeText}>{code.code}</span>
+          <button class="button button--line corner friends__copy" type="button" onclick={() => void copyCode()}>
+            {copied === "copied" ? words.codeCopied : words.copyCode}
+          </button>
+        {/if}
+        <button class="button button--line corner" type="button" disabled={busy} onclick={() => void makeCode()}>
+          {code === null ? words.newCode : words.anotherCode}
+        </button>
+      </div>
+      <p class="friends__notice" class:friends__notice--none={copied !== "failed"} role="status">
+        {copied === "failed" ? words.codeNotCopied : copied === "copied" ? words.codeCopied : ""}
+      </p>
+    {/snippet}
+
+    {#snippet yourCode()}
       <section class="friends__group" aria-labelledby="friends-code">
         <h2 id="friends-code" class="friends__label">{words.yourCode}</h2>
-        <p class="friends__line">{words.codeLine}</p>
-        <div class="friends__row">
-          {#if code !== null}
-            <span class="friends__code" aria-live="polite" bind:this={codeText}>{code.code}</span>
-            <button class="button button--line corner friends__copy" type="button" onclick={() => void copyCode()}>
-              {copied === "copied" ? words.codeCopied : words.copyCode}
-            </button>
-          {/if}
-          <button class="button button--line corner" type="button" disabled={busy} onclick={() => void makeCode()}>
-            {code === null ? words.newCode : words.anotherCode}
-          </button>
-        </div>
-        <p class="friends__notice" class:friends__notice--none={copied !== "failed"} role="status">
-          {copied === "failed" ? words.codeNotCopied : copied === "copied" ? words.codeCopied : ""}
-        </p>
+        {#if words.codeLine !== ""}<p class="friends__line">{words.codeLine}</p>{/if}
+        {@render codeRow()}
       </section>
+    {/snippet}
 
+    {#snippet addField()}
+      <div class="friends__row">
+        <input
+          class="field corner friends__field"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="characters"
+          maxlength="12"
+          aria-label={words.addField}
+          placeholder={words.addField}
+          bind:value={typed}
+        />
+        <button class="button button--solid corner" type="submit" disabled={busy || cleanCode(typed).length !== 8}>
+          {words.add}
+        </button>
+      </div>
+    {/snippet}
+
+    {#snippet addForm(withCode: boolean)}
       <form
         class="friends__group"
         aria-labelledby="friends-add"
@@ -257,24 +310,18 @@
         }}
       >
         <h2 id="friends-add" class="friends__label">{words.addTitle}</h2>
-        <div class="friends__row">
-          <input
-            class="field corner friends__field"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="characters"
-            maxlength="12"
-            aria-label={words.addField}
-            placeholder={words.addField}
-            bind:value={typed}
-          />
-          <button class="button button--solid corner" type="submit" disabled={busy || cleanCode(typed).length !== 8}>
-            {words.add}
-          </button>
-        </div>
+        {@render addField()}
+        {#if withCode}
+          <!-- 1b: your own code in the same group, one line under the field. -->
+          <div class="friends__own">
+            <span class="friends__line">{words.yourCode}{words.codeLine !== "" ? `. ${words.codeLine}` : ""}</span>
+          </div>
+          {@render codeRow()}
+        {/if}
       </form>
+    {/snippet}
 
+    {#snippet notices()}
       {#if notice !== null}
         <p class="friends__notice" role="status">{notice}</p>
       {/if}
@@ -286,30 +333,42 @@
           </button>
         </p>
       {/if}
+      {#if unread !== null}
+        <div class="friends__stale">
+          <p class="friends__notice" role="alert">{unread}</p>
+          <button class="button button--line corner" type="button" disabled={busy} onclick={() => void load()}>
+            {words.retry}
+          </button>
+        </div>
+      {/if}
+    {/snippet}
 
+    {#snippet requests()}
+      {#if page !== null && page.incoming.length > 0}
+        <section class="friends__group" aria-labelledby="friends-in">
+          <h2 id="friends-in" class="friends__label">{words.incoming}</h2>
+          <ul class="friends__list">
+            {#each page.incoming as person (person.id)}
+              <li class="friends__person">
+                <FriendFace {person} />
+                <span class="friends__name">{person.name}</span>
+                <button class="button button--solid corner" type="button" aria-label="{words.accept}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
+                  {words.accept}
+                </button>
+                <button class="button button--line corner" type="button" aria-label="{words.decline}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, false))}>
+                  {words.decline}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/snippet}
+
+    {#snippet people(heading: boolean)}
       {#if page !== null}
-        {#if page.incoming.length > 0}
-          <section class="friends__group" aria-labelledby="friends-in">
-            <h2 id="friends-in" class="friends__label">{words.incoming}</h2>
-            <ul class="friends__list">
-              {#each page.incoming as person (person.id)}
-                <li class="friends__person">
-                  <FriendFace {person} />
-                  <span class="friends__name">{person.name}</span>
-                  <button class="button button--solid corner" type="button" aria-label="{words.accept}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
-                    {words.accept}
-                  </button>
-                  <button class="button button--line corner" type="button" aria-label="{words.decline}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, false))}>
-                    {words.decline}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
         <section class="friends__group" aria-labelledby="friends-all">
-          <h2 id="friends-all" class="friends__label">{words.title}</h2>
+          <h2 id="friends-all" class="friends__label" class:friends__unseen={!heading}>{words.title}</h2>
           {#if page.friends.length === 0}
             <p class="friends__line">{words.none}</p>
           {:else}
@@ -322,9 +381,10 @@
                   <button
                     class="friends__text friends__open"
                     type="button"
+                    data-friend={friend.id}
                     aria-label={words.openFriend(friend.name)}
                     disabled={desk.stats === undefined}
-                    onclick={() => (opened = friend)}
+                    onclick={() => void openFriend(friend)}
                   >
                     <span class="friends__name">
                       {friend.name}
@@ -360,26 +420,80 @@
             </ul>
           {/if}
         </section>
-
-        {#if page.outgoing.length > 0}
-          <section class="friends__group" aria-labelledby="friends-out">
-            <h2 id="friends-out" class="friends__label">{words.outgoing}</h2>
-            <ul class="friends__list">
-              {#each page.outgoing as person (person.id)}
-                <li class="friends__person">
-                  <FriendFace {person} />
-                  <span class="friends__name">{person.name}</span>
-                  <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void cancelRequest(person)}>
-                    {words.cancelRequest}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
       {/if}
-    {/if}
+    {/snippet}
 
+    {#snippet outgoing()}
+      {#if page !== null && page.outgoing.length > 0}
+        <section class="friends__group" aria-labelledby="friends-out">
+          <h2 id="friends-out" class="friends__label">{words.outgoing}</h2>
+          <ul class="friends__list">
+            {#each page.outgoing as person (person.id)}
+              <li class="friends__person">
+                <FriendFace {person} />
+                <span class="friends__name">{person.name}</span>
+                <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void cancelRequest(person)}>
+                  {words.cancelRequest}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/snippet}
+
+    <!-- The list and a friend's page give way to each other in place, with the quick blur of
+         the other Settings pages (lib/enter.ts, label). -->
+    <div class="friends__views">
+    {#key opened?.id ?? "list"}
+    <div class="friends__view" transition:quickBlur>
+    {#if opened !== null && desk.stats !== undefined}
+      {@const friend = opened}
+      <FriendPage
+        {friend}
+        load={desk.stats}
+        {busy}
+        onback={() => void closeFriend()}
+        onremove={() => (removing = { id: friend.id, name: friend.name })}
+      />
+    {:else if standing !== null && !standing.on}
+      <p class="friends__line">{words.offLine}</p>
+    {:else if standing !== null}
+      {@const empty = page !== null && page.friends.length === 0 && page.incoming.length === 0}
+      {#if order === "current"}
+        {@render month()}
+        {@render yourCode()}
+        {@render addForm(false)}
+        {@render notices()}
+        {@render requests()}
+        {@render people(true)}
+        {@render outgoing()}
+      {:else if order === "a"}
+        <!-- 1a: the people first; adding someone and your own code after them, unless there
+             is nobody yet, when they come first. The month last. -->
+        {@render notices()}
+        {#if empty || page === null}
+          {@render addForm(false)}
+          {@render yourCode()}
+          {@render people(true)}
+        {:else}
+          {@render requests()}
+          {@render people(true)}
+          {@render outgoing()}
+          {@render addForm(false)}
+          {@render yourCode()}
+        {/if}
+        {@render month()}
+      {:else}
+        <!-- 1b: requests, then one group to add someone with your own code under it, then
+             the people. The month last. -->
+        {@render notices()}
+        {@render requests()}
+        {@render addForm(true)}
+        {@render people(true)}
+        {@render outgoing()}
+        {@render month()}
+      {/if}
     {/if}
     </div>
     {/key}
@@ -566,6 +680,17 @@
   /* The word on the button changes; the button does not change its width with it. */
   .friends__copy {
     min-width: 88px;
+  }
+  .friends__own {
+    margin-top: var(--s1);
+  }
+  .friends__unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .friends__list {
     list-style: none;

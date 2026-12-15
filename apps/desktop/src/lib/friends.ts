@@ -113,6 +113,21 @@ export interface FriendsDesk {
   summary?: () => Promise<FriendsSummary>;
 }
 
+/** What Settings asks about the friends choices. The app gives it the shell's commands; the
+ *  design laboratory hands in its own. */
+export interface FriendSettingsDesk {
+  state: () => Promise<FriendsState>;
+  set: (choice: {
+    on: boolean;
+    showOnline: boolean;
+    listPod: boolean;
+    shareStats?: boolean;
+    name: string;
+    hue: number;
+  }) => Promise<FriendsState>;
+  forget: () => Promise<void>;
+}
+
 /** A date as the friends list shows it: "15 Dec 2026". */
 export function dayOf(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });

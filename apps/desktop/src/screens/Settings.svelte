@@ -27,7 +27,7 @@
   import { brand } from "../strings/brand";
   import { players as playerWords } from "../strings/players";
   import { pod as podWords } from "../strings/pod";
-  import { settings as words } from "../strings/settings";
+  import { settings as settingsBase } from "../strings/settings";
   import { confirm as felt } from "../strings/confirm";
   import Confirm from "../ui/Confirm.svelte";
   import privacyText from "../../../../docs/legal/privacy.md?raw";
@@ -35,15 +35,25 @@
   import { reason as why, usageSet, usageState, skyLocate, type UsageState } from "../lib/shell";
   import { friendsForget, friendsSet, friendsState, discordState, type DiscordState } from "../lib/shell";
   import { discordPresence } from "../lib/discord.svelte";
-  import type { FriendsState } from "../lib/friends";
-  import { friends as friendWords } from "../strings/friends";
+  import type { FriendSettingsDesk, FriendsDesk, FriendsState } from "../lib/friends";
+  import { friends as friendsBase } from "../strings/friends";
   import SettingsFriends from "./SettingsFriends.svelte";
   import { intro } from "../strings/intro";
-  import { help, SUPPORT_EMAIL } from "../strings/help";
+  import { help as helpBase, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
   import PictureChoice from "../ui/PictureChoice.svelte";
   import { storedHue } from "../lib/profile";
-  import { picture as pictureWords } from "../strings/picture";
+  import { picture as pictureBase } from "../strings/picture";
+  import { ab } from "../lib/preview";
+  import {
+    friendsWords as wordFriends,
+    helpWords as wordHelp,
+    nameWords,
+    pictureWords as wordPicture,
+    settingsWords as wordSettings,
+  } from "../strings/settings-ab";
+  import { DURATION, EASE, SOFT_PX, motionMs } from "../lib/motion";
+  import type { NameResult } from "../lib/settings";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
@@ -69,7 +79,13 @@
     onback,
     onjoinhost,
     pane: startPane = "profile",
+    friendsDesk,
+    friendSettings = { state: friendsState, set: friendsSet, forget: friendsForget },
   }: {
+    /** Where the friends list comes from: the shell, unless the design laboratory hands in its own. */
+    friendsDesk?: FriendsDesk | undefined;
+    /** Where the friends choices are read and saved: the shell, unless the laboratory hands in its own. */
+    friendSettings?: FriendSettingsDesk;
     /** Asks to join the Pod a friend hosts, from the Friends category. */
     onjoinhost?: ((id: string) => void) | undefined;
     /** The category shown first: the way in chooses it (lib/settings.ts, paneFor). */
@@ -87,7 +103,7 @@
     /** Called with a name that can be used as it is. */
     /** Keeps a name that fits, and shows it in the Pod that runs. Resolves with null, or with
      * why it was not kept or not shown, in words. */
-    onname: (name: string) => Promise<string | null>;
+    onname: (name: string) => Promise<NameResult>;
     onselect: (player: Player) => void;
     onopen: (player: Player) => void;
     /** The license texts that came with this copy. Rejects with "missing" when none did. */
@@ -113,6 +129,45 @@
     onback: () => void;
   } = $props();
 
+  // PREVIEW (lib/preview.ts, docs/design/settings-ab.md): which variant of each pair shows.
+  const order = ab(1);
+  const wording = ab(2);
+  const rhythm = ab(3);
+  const motion = ab(4);
+  const words = wordSettings(wording, settingsBase);
+  const friendWords = wordFriends(wording, friendsBase);
+  const help = wordHelp(wording, helpBase);
+  const pictureWords = wordPicture(wording, pictureBase);
+  const named = nameWords(wording);
+
+  /** 4a: the glide leads and the page changes at once. 4b: the page leads, fading in from the
+   *  frame on screen, and the ground of the chosen row moves at once. Current: both. */
+  const noMove = (_node: Element) => () => ({ duration: 0 });
+  const pageMove = motion === "current" ? quickBlur : noMove;
+  let pagesNode = $state<HTMLElement | null>(null);
+  let pageAnimation: Animation | null = null;
+  function arrive(): void {
+    const node = pagesNode;
+    if (motion !== "b" || node === null) return;
+    // Retarget from what is on screen: a page still arriving starts the next one from there.
+    let opacity = 0;
+    let blur = SOFT_PX;
+    if (pageAnimation !== null && pageAnimation.playState === "running") {
+      const now = getComputedStyle(node);
+      opacity = Number.parseFloat(now.opacity);
+      const found = /blur\(([\d.]+)px\)/.exec(now.filter);
+      blur = Number.parseFloat(found?.[1] ?? "0");
+      pageAnimation.cancel();
+    }
+    pageAnimation = node.animate(
+      [
+        { opacity, filter: `blur(${blur}px)` },
+        { opacity: 1, filter: "blur(0px)" },
+      ],
+      { duration: motionMs(DURATION.state), easing: EASE.enter },
+    );
+  }
+
   // svelte-ignore state_referenced_locally
   let pane = $state<Pane>(startPane);
   /** Within Friends: the list, or the page of friend settings (2.1). Back to the list whenever
@@ -132,6 +187,7 @@
     if (scroller !== null) scrolled.set(pane, scroller.scrollTop);
     pane = next;
     inner = null;
+    arrive();
     await tick();
     scroller?.scrollTo(0, scrolled.get(next) ?? 0);
     if (focus) tabs[next]?.focus();
@@ -195,13 +251,14 @@
   });
 
   let friendsNow = $state<FriendsState | null>(null);
+  let friendsList = $state<{ reload: () => void } | null>(null);
   let friendsBusy = $state(false);
   let friendsNotice = $state<string | null>(null);
   let forgetAsked = $state(false);
   let friendsUnread = $state(false);
 
   function readFriends(): void {
-    friendsState().then(
+    friendSettings.state().then(
       (found) => {
         friendsNow = found;
         friendsUnread = false;
@@ -225,7 +282,7 @@
     friendsBusy = true;
     friendsNotice = null;
     try {
-      friendsNow = await friendsSet({
+      friendsNow = await friendSettings.set({
         on: change.on ?? friendsNow.on,
         showOnline: change.showOnline ?? friendsNow.show_online,
         listPod: change.listPod ?? friendsNow.list_pod,
@@ -236,7 +293,7 @@
       feel("friends", felt.saved);
     } catch (error) {
       friendsNotice = friendWords.failed(why(error));
-      friendsNow = await friendsState().catch(() => null);
+      friendsNow = await friendSettings.state().catch(() => null);
     }
     friendsBusy = false;
   }
@@ -246,12 +303,12 @@
     friendsBusy = true;
     friendsNotice = null;
     try {
-      await friendsForget();
+      await friendSettings.forget();
       friendsNotice = friendWords.forgotten;
     } catch (error) {
       friendsNotice = friendWords.failed(why(error));
     }
-    friendsNow = await friendsState().catch(() => null);
+    friendsNow = await friendSettings.state().catch(() => null);
     friendsBusy = false;
   }
 
@@ -543,15 +600,30 @@
     if (!nameFits(typed) || !nameChanged || savingName) return;
     savingName = true;
     const wanted = typed.trim();
-    const problem = await onname(wanted);
+    const result = await onname(wanted);
     savingName = false;
-    if (problem === null) {
+    if (named !== null) {
+      // 2a, 2b: one confirmation, in the line under the field, worded by what happened.
+      if (result === null) {
+        savedName = wanted;
+        typed = wanted;
+        nameNotice = { text: named.saved(podRole !== null), problem: false };
+      } else if (result.kept) {
+        savedName = wanted;
+        typed = wanted;
+        nameNotice = { text: named.refused(result.why), problem: true };
+      } else {
+        nameNotice = { text: named.notSaved(result.why), problem: true };
+      }
+      return;
+    }
+    if (result === null) {
       savedName = wanted;
       typed = wanted;
       nameNotice = { text: podRole !== null ? words.nameSavedInPod : words.nameSaved, problem: false };
       feel("name", felt.saved);
     } else {
-      nameNotice = { text: problem, problem: true };
+      nameNotice = { text: result.kept ? words.nameNotInPod(result.why) : words.notSaved(result.why), problem: true };
     }
   }
 
@@ -570,7 +642,7 @@
   </div>
 {/snippet}
 
-<div class="settings">
+<div class="settings" class:settings--r24={rhythm === "a"} class:settings--r32={rhythm === "b"}>
   <!-- The list of categories never scrolls: Back and every category stay in view. -->
   <nav class="settings__side" aria-label={words.title}>
     <div class="settings__top">
@@ -581,7 +653,13 @@
     </div>
     <div class="settings__list" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={keys}>
       <!-- The ground of the chosen category: one block that glides to the row chosen. -->
-      <span class="settings__glide corner" aria-hidden="true" style:translate="0 {PANES.indexOf(pane) * 38}px"></span>
+      <span
+        class="settings__glide corner"
+        class:settings__glide--still={motion === "b"}
+        class:settings__glide--lead={motion === "a"}
+        aria-hidden="true"
+        style:translate="0 {PANES.indexOf(pane) * 38}px"
+      ></span>
       {#each PANES as each (each)}
         <button
           bind:this={tabs[each]}
@@ -610,9 +688,9 @@
     <div class="settings__column">
     <!-- One page gives way to the next in place, with the quick blur (lib/enter.ts, label):
          a page used this often does not move. -->
-    <div class="settings__pages">
+    <div class="settings__pages" bind:this={pagesNode}>
     {#key pageKey}
-    <div class="settings__page" transition:quickBlur>
+    <div class="settings__page" transition:pageMove>
     {#if inner !== null}
       <header class="settings__inner">
         <button class="button button--quiet corner settings__back" type="button" aria-label={words.back} onclick={() => void closeInner()}>
@@ -640,13 +718,27 @@
           </button>
           <h2 class="settings__heading">{friendWords.settingsTitle}</h2>
         </header>
+      {:else if pane === "friends" && order !== "current"}
+        <!-- 1a, 1b: Refresh and Friend settings stand in the title's row, so the list starts
+             one row higher. -->
+        <div class="settings__titlerow">
+          <h2 class="settings__heading">{words.panes[pane]}</h2>
+          {#if friendsNow?.on === true}
+            <button class="button button--quiet corner" type="button" onclick={() => friendsList?.reload()}>
+              {friendWords.refresh}
+            </button>
+          {/if}
+          <button class="button button--line corner" type="button" onclick={() => (friendsView = "settings")}>
+            {friendWords.settingsButton}
+          </button>
+        </div>
       {:else}
         <h2 class="settings__heading">{words.panes[pane]}</h2>
       {/if}
       {#if pane === "profile"}
             <!-- First in Profile, so it is the first thing Settings shows: saved in one step. -->
             <section class="settings__group" aria-labelledby="settings-name">
-              {@render heading("settings-name", podWords.nameTitle, "name")}
+              {@render heading("settings-name", podWords.nameTitle, named === null ? "name" : "none")}
               <form class="settings__namerow" onsubmit={(event) => void saveName(event)}>
                 <input
                   class="field corner settings__name"
@@ -667,19 +759,30 @@
                   {words.saveName}
                 </button>
               </form>
+              {#if named !== null}
+                <!-- 2a, 2b: one line in a place of its own height, so nothing below moves. It says
+                     when the name shows, then what became of a save, until the field is typed in. -->
+                <p id="settings-name-said" class="settings__notice settings__said" class:settings__problem={tooLong || nameNotice?.problem} role="status">
+                  {tooLong ? podWords.nameTooLong : (nameNotice?.text ?? named.hint(podRole !== null))}
+                </p>
+                <span id="settings-name-hint" hidden></span>
+              {:else}
               <p id="settings-name-said" class="settings__notice" class:settings__problem={nameNotice?.problem} role="status">
                 {nameNotice?.text ?? ""}
               </p>
               <p id="settings-name-hint" class="settings__notice" class:settings__problem={tooLong}>
                 {tooLong ? podWords.nameTooLong : `${podWords.nameHint} ${podRole !== null ? words.nameWhenInPod : words.nameWhen}`}
               </p>
+              {/if}
             </section>
 
             <section class="settings__group" aria-labelledby="settings-picture">
               {@render heading("settings-picture", pictureWords.title, "picture")}
-              <p class="settings__line">{pictureWords.line}</p>
+              {#if pictureWords.line !== ""}
+                <p class="settings__line">{pictureWords.line}</p>
+              {/if}
               {#if podRole !== null}
-                <p class="settings__notice">{words.pictureNow}</p>
+                <p class="settings__notice">{named === null ? words.pictureNow : named.hint(true)}</p>
               {/if}
               <PictureChoice
                 {desk}
@@ -728,7 +831,7 @@
             {#if signIns === null || signIns.length > 0}
             <section class="settings__group" aria-labelledby="settings-accounts">
               {@render heading("settings-accounts", words.signInTitle, "accounts")}
-              <p class="settings__line">{words.accountsLine}</p>
+              {#if words.accountsLine !== ""}<p class="settings__line">{words.accountsLine}</p>{/if}
               {#if signIns !== null}
                 <div class="settings__rows">
                   {#each signIns as account (account.player)}
@@ -792,7 +895,7 @@
 
             <section class="settings__group" aria-labelledby="settings-matches">
               {@render heading("settings-matches", words.matches, "matches")}
-              <p class="settings__line">{words.matchesLine}</p>
+              {#if words.matchesLine !== ""}<p class="settings__line">{words.matchesLine}</p>{/if}
               <div class="settings__act">
                 <button
                   class="button button--line corner"
@@ -810,6 +913,89 @@
               {#if podRole !== null}
                 <p id="settings-matches-why" class="settings__notice">{words.matchesInPod}</p>
               {/if}
+            </section>
+      {:else if pane === "sky" && rhythm !== "current"}
+            <!-- 3a, 3b: the place belongs to Follow the sun and stands under it, with its fields
+                 named above them so a filled field still says what it holds. Cover light is a
+                 group of its own. -->
+            <section class="settings__group" aria-labelledby="settings-sun">
+              {@render heading("settings-sun", words.skyLiveName, "sky", true)}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={skyOn}
+                  onchange={(event) => {
+                    skyOn = event.currentTarget.checked;
+                    storeSkyLive(skyOn);
+                    releaseSky();
+                  }}
+                />
+                <span class="choice__name">{words.skyLiveName}</span>
+              </label>
+              {#if words.skyLiveLine !== ""}<p class="settings__notice">{words.skyLiveLine}</p>{/if}
+              {#if skyOn}
+                <div class="settings__place settings__place--named">
+                  <label class="settings__field">
+                    <span class="settings__fieldname">{words.skyLat}</span>
+                    <input
+                      class="field corner"
+                      type="text"
+                      inputmode="decimal"
+                      spellcheck="false"
+                      autocomplete="off"
+                      bind:value={latField}
+                      aria-invalid={placeProblem !== null}
+                      aria-describedby="settings-place-line{placeProblem !== null ? ' settings-place-problem' : ''}"
+                      onchange={savePlace}
+                    />
+                  </label>
+                  <label class="settings__field">
+                    <span class="settings__fieldname">{words.skyLon}</span>
+                    <input
+                      class="field corner"
+                      type="text"
+                      inputmode="decimal"
+                      spellcheck="false"
+                      autocomplete="off"
+                      bind:value={lonField}
+                      aria-invalid={placeProblem !== null}
+                      aria-describedby="settings-place-line{placeProblem !== null ? ' settings-place-problem' : ''}"
+                      onchange={savePlace}
+                    />
+                  </label>
+                  <button
+                    class="button button--line corner settings__locate"
+                    type="button"
+                    disabled={locating}
+                    onclick={() => void useMyLocation()}
+                  >
+                    {locating ? words.skyLocating : words.skyUseLocation}
+                  </button>
+                </div>
+                {#if placeProblem !== null}
+                  <p id="settings-place-problem" class="settings__notice settings__problem" role="alert">{placeProblem}</p>
+                {/if}
+                <p id="settings-place-line" class="settings__notice">{words.skyPlaceLine}</p>
+                {#if skyNotice !== null}
+                  <p class="settings__notice" role="status">{skyNotice}</p>
+                {/if}
+              {/if}
+            </section>
+
+            <section class="settings__group" aria-labelledby="settings-cover">
+              {@render heading("settings-cover", words.coverLightName, "cover", true)}
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={coverLight.on}
+                  onchange={(event) => {
+                    coverLight.set(event.currentTarget.checked);
+                    feel("cover", felt.saved);
+                  }}
+                />
+                <span class="choice__name">{words.coverLightName}</span>
+              </label>
+              {#if words.coverLightLine !== ""}<p class="settings__notice">{words.coverLightLine}</p>{/if}
             </section>
       {:else if pane === "sky"}
             <section class="settings__group" aria-labelledby="settings-sky">
@@ -886,11 +1072,13 @@
             </section>
       {:else if pane === "friends" && friendsView === "list"}
             <!-- The friends first; their settings are a page of their own. -->
+            {#if order === "current"}
             <div class="settings__act">
               <button class="button button--line corner" type="button" onclick={() => (friendsView = "settings")}>
                 {friendWords.settingsButton}
               </button>
             </div>
+            {/if}
             {#if friendsNow !== null && !friendsNow.on}
               <p class="settings__line">{friendWords.offInSettings}</p>
             {/if}
@@ -899,7 +1087,7 @@
                    choice, so the numbers are read again when it changes. -->
               {#key friendsNow.share_stats}
                 <section class="settings__group">
-                  <SettingsFriends onjoinhost={(id) => onjoinhost?.(id)} />
+                  <SettingsFriends bind:this={friendsList} desk={friendsDesk} onjoinhost={(id) => onjoinhost?.(id)} />
                 </section>
               {/key}
             {/if}
@@ -1174,7 +1362,7 @@
                   </p>
                 {/if}
               </div>
-              <p class="settings__line">{help.sendLogsLine}</p>
+              {#if help.sendLogsLine !== ""}<p class="settings__line">{help.sendLogsLine}</p>{/if}
               <div class="settings__act">
                 <button class="button button--line corner" type="button" onclick={onlogs}>{help.sendLogs}</button>
                 <button
@@ -1347,6 +1535,83 @@
     min-height: 32px;
     display: flex;
     align-items: center;
+  }
+
+  /* 1a, 1b: the category's name with the list's two buttons at the right of its row. */
+  .settings__titlerow {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .settings__titlerow > .settings__heading {
+    margin-right: auto;
+  }
+
+  /* 2a, 2b: the one line under the name field keeps its height whatever it says. */
+  .settings__said {
+    min-height: 32px;
+  }
+
+  /* 3a, 3b: the place's two fields are named above them, with Use my location beside them. */
+  .settings__place--named {
+    align-items: end;
+  }
+
+  .settings__field {
+    display: grid;
+    gap: var(--s1);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .settings__fieldname {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .settings__locate {
+    flex: none;
+  }
+
+  /* 3a: 8 px inside a group, 24 px between groups and between the settings of one group.
+     3b: the same with 32 px. Margins that broke the rhythm are taken out. */
+  .settings--r24 {
+    --between: 24px;
+  }
+
+  .settings--r32 {
+    --between: 32px;
+  }
+
+  .settings:is(.settings--r24, .settings--r32) .settings__page {
+    gap: var(--between);
+  }
+
+  .settings:is(.settings--r24, .settings--r32) .settings__group {
+    gap: var(--s2);
+  }
+
+  .settings:is(.settings--r24, .settings--r32) .settings__switch {
+    margin-top: 0;
+  }
+
+  .settings:is(.settings--r24, .settings--r32) .settings__group > .settings__switch:not(:nth-child(-n + 2)) {
+    margin-top: calc(var(--between) - var(--s2));
+  }
+
+  .settings:is(.settings--r24, .settings--r32) .settings__act,
+  .settings:is(.settings--r24, .settings--r32) .settings__place {
+    margin-top: 0;
+  }
+
+  /* 4a: the ground arrives with the enter curve. 4b: it is where the choice is at once. */
+  .settings__glide--lead {
+    transition-timing-function: var(--ease-enter);
+  }
+
+  .settings__glide--still {
+    transition: none;
   }
 
   /* A long text in the pane: Back to the category, then its name. */

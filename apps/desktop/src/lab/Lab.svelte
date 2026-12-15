@@ -35,6 +35,8 @@
   import Name from "../screens/Name.svelte";
   import Pod from "../screens/Pod.svelte";
   import Settings from "../screens/Settings.svelte";
+  import { PANES, type Pane } from "../lib/settings";
+  import { settings as settingsWords } from "../strings/settings";
   import { players as playerWords } from "../strings/players";
   import { pod as words } from "../strings/pod";
   import Question from "../ui/Question.svelte";
@@ -212,6 +214,58 @@
       return Promise.resolve();
     },
   };
+  // Settings with made-up friends: one request and twelve friends, Kai first and hosting a Pod
+  // with room. `friends=empty`: nobody yet. `friends=fail`: the first read of the list fails and
+  // Retry works. `friends=down`: every read fails. `role=host` or `role=guest`: Settings opened
+  // in a Pod. `namefail=1`: the Pod refuses a new name. `pane=<category>`: the category shown.
+  const friendsWish = wishes.get("friends");
+  const twelve = ["Kai", "A friend with a very long name that does not fit", "Ren", "Ash", "Kit", "Lee", "Max", "Ivy", "Jun", "Ola", "Pia", "Teo"];
+  let settingsReads = 0;
+  const settingsFriendsDesk: FriendsDesk = {
+    ...friendsDesk,
+    list: () => {
+      settingsReads += 1;
+      if (friendsWish === "down" || (friendsWish === "fail" && settingsReads === 1)) {
+        return Promise.reject(new Error("network"));
+      }
+      if (friendsWish === "empty") return Promise.resolve({ friends: [], incoming: [], outgoing: [] });
+      return Promise.resolve({
+        friends: twelve.map((who, at) => ({
+          ...sample(`f${at + 1}`, who, (200 + 29 * at) % 360),
+          since_ms: 0,
+          online: at % 3 === 0,
+          hosting: at === 0 ? { provider: "spotify", people: 2, seats: 8 } : null,
+          together: at < 6 ? { listened_ms: 12_000_000 - at * 1_500_000, pods: 7 - at, tracks: 120, first_ms: 0, last_ms: 0 } : null,
+          last_together_ms: at < 6 ? Date.UTC(2026, 11, 14 - at) : null,
+          streak: at === 0 ? 4 : 0,
+          shares_stats: at < 3,
+        })),
+        incoming: [sample("i1", "Noor", 120)],
+        outgoing: [],
+      });
+    },
+  };
+  let labFriendsState = $state({ on: true, show_online: true, list_pod: false, share_stats: true, id: "lab" as string | null, chosen: true });
+  const friendSettingsDesk = {
+    state: () => Promise.resolve({ ...labFriendsState }),
+    set: (choice: { on: boolean; showOnline: boolean; listPod: boolean; shareStats?: boolean }) => {
+      labFriendsState = {
+        ...labFriendsState,
+        on: choice.on,
+        show_online: choice.showOnline,
+        list_pod: choice.listPod,
+        share_stats: choice.shareStats ?? labFriendsState.share_stats,
+      };
+      return Promise.resolve({ ...labFriendsState });
+    },
+    forget: () => {
+      labFriendsState = { ...labFriendsState, on: false, id: null };
+      return Promise.resolve();
+    },
+  };
+  const roleWish = wishes.get("role");
+  const settingsRole = roleWish === "host" || roleWish === "guest" ? roleWish : null;
+  const paneWish = wishes.get("pane");
   const surroundings = new Surroundings();
   // Asked for in the address, the compact player is a layout in a window that keeps its size.
   // Otherwise its control works as it does in the app.
@@ -423,7 +477,15 @@
       {statuses}
       {selected}
       notice={null}
-      onname={async () => null}
+      pane={paneWish !== null && (PANES as readonly string[]).includes(paneWish) ? (paneWish as Pane) : "profile"}
+      podRole={settingsRole}
+      friendsDesk={settingsFriendsDesk}
+      friendSettings={friendSettingsDesk}
+      onjoinhost={() => ((window as unknown as { __joined?: number }).__joined = Date.now())}
+      onname={async () =>
+        wishes.get("namefail") !== null && settingsRole !== null
+          ? { kept: true, why: "the host didn't answer in time" }
+          : null}
       onselect={(player) => (selected = player)}
       onopen={nothing}
       desk={{
