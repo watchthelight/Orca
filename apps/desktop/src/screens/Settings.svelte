@@ -1335,9 +1335,18 @@
 
   /* A group named only for a screen reader takes no room until it has a change to confirm. */
   .settings__head.settings__head--quiet {
+    position: relative;
     min-height: 0;
     height: 0;
     overflow: visible;
+  }
+
+  /* Its "Saved" stands at the right end of the category's title row above, where nothing else
+     is, and never on the group's first line. */
+  .settings__head--quiet > :global(.confirm) {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--s2));
   }
 
   .settings__group:has(> .settings__head--quiet) {
