@@ -44,6 +44,12 @@ that time. What holds today:
   - Friends lists and a friend's page without pop-in, and nothing that loads late moving the
     layout: Passed simulation, 33 lab states and a walk through a test copy with the simulated
     player (docs/evidence/layout-shift.md, `scripts/motion/layout-shift.mjs`).
+  - Playlist covers that showed the browser's broken picture (the owner's report of the same
+    day): the cover cache let a cover go while it was on its way to its row. With the first
+    100 playlists of his library (98 different covers, read from the Spotify app without
+    playing anything) `scripts/probes/cover-list.mjs` showed rows 1 and 2 broken before the
+    fix and none of 100, and none of 118 for the whole list, after it. Passed simulation: the
+    development build's loader with the real addresses, not the list in his own window.
   - A player Orca starts opens behind it: Passed live for Qobuz, TIDAL, YouTube Music and
     Apple Music; Partially supported for Spotify, whose cold start has not been run again
     (docs/evidence/e2e/open-behind.md).

@@ -47,6 +47,11 @@ There is no 2.4.0.
 - Add tracks: the rows no longer move down and back while a second search runs, and a row keeps
   the room of its heart and playlist buttons before they are there.
 - Join a Pod: the line under a friend's Pod keeps its height when its words arrive.
+- Your library: the first playlists of a long list no longer show a broken picture. Orca kept
+  96 covers and let the oldest go even while it was still on its way to its row; with a
+  hundred playlists drawn at once, the first two lost theirs. A cover that is on its way or
+  was just asked for is kept now, there is room for 300, and a cover that cannot be drawn
+  shows the plain tile and is asked for once more.
 - YouTube Music: Orca now sees what a small correction of the player's place did (a new place
   is passed on when it differs by 60 ms, where it took 400), and a track loads and starts while
   the window is hidden or was minimized before its first track. Neither change has been run
