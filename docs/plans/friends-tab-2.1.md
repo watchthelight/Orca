@@ -135,7 +135,8 @@ turns the switch off, on Remove and with "Forget my Orca id". "Your choices" gai
 
 ## What needs Bash's OK
 
-- Storing track titles and artists, and Pod times, on the service: a new kind of data.
+- Storing track titles and artists, and Pod times, on the service: approved by Bash on
+  2026-12-15 ("Storing anything on the server is fine"). The privacy policy still has to say it.
 - The default of shared stats (planned: off) and the consent line's words.
 - The privacy policy change.
 - The D1 migration and the Worker deploy to production. Both come before the client release,
