@@ -189,6 +189,34 @@ person;
 `/v1/friends/<id>/stats` gains `loved` (count) and `streak`, `longest`; `/v1/friends` gains
 `streak`. All in migration 0004, which is not on the service yet.
 
+## Privacy policy draft (waits for Bash's OK)
+
+In docs/legal/privacy.md, under "Friends, online status and listed Pods", a new item at the end
+of the list:
+
+> - if "Keep our time together on Orca's service" is on, and only with friends who turned it on
+>   too: the time you listened together, the number of Pods, the first and last time, the days
+>   you were in a Pod together, and the titles and artists of the songs that played while you
+>   were both in a Pod, with how long each played; which songs you both loved (a track code
+>   only); and your own time in Pods per month. Your friend sees the same numbers. Turning it
+>   off deletes all of it, for every friend; removing a friend deletes what you kept with them,
+>   for both of you.
+
+and the paragraph after the list changes from "The service never learns what you listen to,
+and the time you spend together is counted only on your computer." to:
+
+> With "Keep our time together" off, the service never learns what you listen to, and the time
+> you spend together is counted only on your computer.
+
+Under the Pod section, one more sentence:
+
+> Reactions you give to a track and a note you add to a track go to everyone in the Pod with the
+> queue, and to the phone of anyone using Web Control in it; with Web Control on any network
+> they pass through Orca's relay like the rest of what the phone shows, and the relay keeps
+> nothing. Orca does not keep them after the Pod ends.
+
+"Your choices" gains: "Keep our time together on Orca's service (off unless you turn it on)."
+
 ## What needs Bash's OK
 
 - Storing track titles and artists, and Pod times, on the service: Bash said on 2026-12-15
