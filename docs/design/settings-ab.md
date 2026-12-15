@@ -167,3 +167,20 @@ Findings in 2.1.0, sorted:
 - Scaling and window sizes are emulated, apart from the one 880x600 at 150 percent check.
 - The 150 percent stills were taken; motion was measured at 100 percent only.
 - The test machine draws at 60 Hz; the 165 Hz display of the development machine was not used.
+
+## Integrated
+
+The four picks are the plain code since commit "settings: fold in picks 1a 2b 3a 4a, preview
+code removed". The `ab=` address word, lib/preview.ts and strings/settings-ab.ts are gone; the
+2B wording now stands in strings/settings.ts, friends.ts, help.ts and picture.ts, and the lines
+2B leaves out (Follow the sun's line, Track matches, Send logs, the picture line) are out of the
+markup. Two 2B lines were kept longer than the preview so they still say what is kept:
+Friend settings' opening line and "Keep our time together".
+
+After the change: svelte-check 0 errors 0 warnings, vitest 316 passed and 1 expected fail,
+`cargo test --workspace` 568 passed 0 failed. One still per pair was taken again from the
+rebuilt laboratory in the test machine (`settings-ab.mjs ... integrated`, 1100x740 and 880x600
+at 150 percent emulated) and looked at: Friends with requests first and the buttons in the
+title row, the empty and failed lists, the refused name on one line, Friend settings and
+Privacy in the short wording, and Sky with named fields. Those stills stay outside the
+repository; the side-by-side pictures above are the record.
