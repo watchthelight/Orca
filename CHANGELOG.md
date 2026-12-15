@@ -21,6 +21,10 @@ Protocol-breaking changes are called out under their own heading.
 
 ### Fixed
 
+- A track that fails to load is tried once more by itself a few seconds later, and a player
+  that ran off the end of a track while the Pod was still in it gets the track again, once.
+  Only a track that still won't load is reported as unavailable. Resync stays for when what you
+  hear doesn't match what the player shows.
 - At dusk the sun dial's sun no longer looks cut off: the crescent fades in.
 - Collaborators can commit on branches; only main requires the owner's identity.
 

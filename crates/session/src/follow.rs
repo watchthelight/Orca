@@ -41,6 +41,13 @@ const STUCK_US: u64 = 5_000_000;
 const MOST_BACKOFF: u32 = 4;
 /// The most times one item is loaded in one generation.
 const MOST_LOADS: u8 = 3;
+/// A load that failed is tried once more by itself, this long after (2.1.2). Only when that
+/// fails too does the Pod hear of it.
+const RETRY_US: u64 = 3_000_000;
+const AUTO_RETRIES: u8 = 1;
+/// A player that went off the end of its track is given the track again once, when the Pod
+/// still stands at least this far before the end of the player's own copy (2.1.2).
+const RELOAD_ROOM_MS: i64 = 5_000;
 /// A track that stops or changes this close to its end did that by itself, in milliseconds.
 const NEAR_END_MS: i64 = 2_500;
 /// The player is paused this long before its own end of the track, in milliseconds, so that it
@@ -299,9 +306,17 @@ pub struct Follower {
     preview: bool,
     /// Loads asked for in this generation.
     loads: u8,
-    /// The player went past its own end of the track. The track is not loaded again until the
-    /// timeline changes.
+    /// The player went past its own end of the track. The track is loaded again only when the
+    /// Pod is still well inside the player's copy of it, and once; else not until the timeline
+    /// changes.
     finished: bool,
+    /// The length of the player's copy of the track that it went off the end of.
+    finished_ms: Option<u32>,
+    /// The track was loaded again after the player went off its end, in this generation.
+    reloaded: bool,
+    /// Loads of this generation tried again by themselves, and when the next one is due.
+    retries: u8,
+    retry_at: Option<u64>,
     busy: Option<Busy>,
     next_id: u64,
     /// What the last command left the player doing: playing or not.
@@ -373,6 +388,10 @@ impl Follower {
             preview: false,
             loads: 0,
             finished: false,
+            finished_ms: None,
+            reloaded: false,
+            retries: 0,
+            retry_at: None,
             busy: None,
             next_id: 1,
             believed: None,
@@ -479,6 +498,9 @@ impl Follower {
                 self.force = false;
                 self.started = None;
                 self.loads = 0;
+                self.retries = 0;
+                self.retry_at = None;
+                self.reloaded = false;
                 self.ineffective = 0;
                 self.stuck_until = 0;
                 self.controller.stop();
@@ -579,7 +601,15 @@ impl Follower {
                     timeline.item == Some(item) && timeline.generation == busy.generation
                 });
                 if let Some(timeline) = current {
-                    self.report(timeline.generation, Some(reason), &mut out);
+                    if self.retries < AUTO_RETRIES {
+                        // Tried once more by itself a moment later; the Pod hears of it only if
+                        // that fails too.
+                        self.retries += 1;
+                        self.retry_at = Some(now.saturating_add(RETRY_US));
+                    } else {
+                        self.retry_at = None;
+                        self.report(timeline.generation, Some(reason), &mut out);
+                    }
                 }
             }
             (Command::Play, Done::Ok) => {
@@ -885,6 +915,10 @@ impl Follower {
     fn again(&mut self) {
         self.failed = None;
         self.finished = false;
+        self.finished_ms = None;
+        self.reloaded = false;
+        self.retries = 0;
+        self.retry_at = None;
         self.loads = 0;
         self.tries = 0;
         self.ineffective = 0;
@@ -922,9 +956,11 @@ impl Follower {
             let other = self.seen.shows == Shows::Other;
             let by_itself =
                 self.parked || (self.believed == Some(true) && self.near_end(target, since));
+            let length = self.track_ms;
             self.forget();
             if by_itself {
                 self.finished = true;
+                self.finished_ms = length;
                 if other && self.seen.state == PlayerState::Playing {
                     self.issue(now, Command::Pause, Purpose::Place, timeline.generation, out);
                 }
@@ -1002,9 +1038,37 @@ impl Follower {
                 self.report(generation, Some(LoadFailure::Unavailable), out);
                 false
             }
-            // A load that failed is not tried again by itself, and a track the player has
-            // played to its end is not loaded again. `resync` does both.
-            Playable::Yes if self.failed == Some((item, generation)) || self.finished => false,
+            // A load that failed is tried once more by itself a moment later (2.1.2); after that
+            // only `resync` tries it again.
+            Playable::Yes if self.failed == Some((item, generation)) => match self.retry_at {
+                Some(at) if now >= at => {
+                    self.retry_at = None;
+                    self.failed = None;
+                    true
+                }
+                Some(at) => {
+                    self.wake_at(at);
+                    false
+                }
+                None => false,
+            },
+            // A track the player went off the end of is loaded again once, when the Pod still
+            // stands well inside the player's copy of it: the player ran ahead of the Pod. A
+            // copy shorter than the Pod's track is left alone, so this never loops.
+            Playable::Yes if self.finished => {
+                let room = self
+                    .finished_ms
+                    .zip(self.expected_us(&timeline, now))
+                    .is_some_and(|(length, us)| us / 1000 + RELOAD_ROOM_MS < i64::from(length));
+                if room && !self.reloaded {
+                    self.reloaded = true;
+                    self.finished = false;
+                    self.finished_ms = None;
+                    true
+                } else {
+                    false
+                }
+            }
             Playable::Yes if self.loads >= MOST_LOADS => {
                 self.report(generation, Some(LoadFailure::Player), out);
                 false

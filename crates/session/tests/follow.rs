@@ -405,13 +405,15 @@ fn a_track_this_side_does_not_have_is_reported_and_left_alone() {
     assert_eq!(rig.commands(), [Command::Load { item: B, start_ms: 0 }]);
 }
 
+/// A load that keeps failing is tried once more by itself, then reported and left alone until
+/// the listener asks for a resync (2.1.2).
 #[test]
-fn a_load_that_failed_is_tried_again_only_when_asked() {
+fn a_load_that_keeps_failing_is_tried_once_more_then_reported() {
     let mut rig = Rig::new(Manners::LIKE_SPOTIFY);
     rig.deck.disc(A, Disc { fail: Some(LoadFailure::Player), ..Disc::of(LENGTH) });
     rig.set(preparing(1, A, rig.host()), LENGTH, Playable::Yes);
     rig.run(60_000);
-    assert_eq!(loads(&rig), 1);
+    assert_eq!(loads(&rig), 2);
     assert_eq!(
         rig.readies().iter().map(outcome).collect::<Vec<_>>(),
         [(1, ReadyOutcome::Failed, Some(LoadFailure::Player))]
@@ -420,8 +422,46 @@ fn a_load_that_failed_is_tried_again_only_when_asked() {
     rig.deck.disc(A, Disc::of(LENGTH));
     rig.resync();
     rig.run(3_000);
-    assert_eq!(loads(&rig), 2);
+    assert_eq!(loads(&rig), 3);
     assert_eq!(rig.readies().last().map(outcome), Some((1, ReadyOutcome::Ready, None)));
+}
+
+/// A load that fails once and works the second time is never reported as a failure (2.1.2).
+#[test]
+fn a_load_that_fails_once_is_tried_again_by_itself() {
+    for manners in BOTH {
+        let mut rig = Rig::new(manners);
+        rig.deck.disc(A, Disc { fail: Some(LoadFailure::Timeout), ..Disc::of(LENGTH) });
+        rig.set(preparing(1, A, rig.host()), LENGTH, Playable::Yes);
+        // Both test players are done failing by 2.5 s; the retry is due 3 s after that.
+        rig.run(2_500);
+        assert_eq!(loads(&rig), 1);
+        assert!(rig.readies().is_empty(), "{:?}", rig.readies());
+        rig.deck.disc(A, Disc::of(LENGTH));
+        rig.run(6_000);
+        assert_eq!(loads(&rig), 2);
+        assert_eq!(
+            rig.readies().iter().map(outcome).collect::<Vec<_>>(),
+            [(1, ReadyOutcome::Ready, None)]
+        );
+        assert_eq!(rig.deck.on(), Some(On::Item(A)));
+    }
+}
+
+/// A player that runs off the end of the track while the Pod is still in the middle of it gets
+/// the track again, once, where the Pod is (2.1.2).
+#[test]
+fn a_player_that_ran_ahead_off_the_end_gets_the_track_again() {
+    let (mut rig, timeline) = started(Manners::LIKE_SPOTIFY);
+    // The listener drags to the end of the track and the player runs off it before the Pod has
+    // answered the move, which it never does.
+    let reports = rig.deck.drag(rig.now, LENGTH - 200);
+    rig.take(reports);
+    rig.run(10_000);
+    assert_eq!(loads(&rig), 2, "{:?}", rig.commands());
+    assert_eq!(rig.deck.on(), Some(On::Item(A)));
+    assert_eq!(rig.deck.state(), PlayerState::Playing);
+    assert!(rig.error_ms(&timeline).abs() < 300, "{}", rig.error_ms(&timeline));
 }
 
 #[test]
