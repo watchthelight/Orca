@@ -237,9 +237,29 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
     case "add":
       return withAdded(
         view,
-        command.tracks.map((track) => itemFor(track, me)),
+        command.tracks.map((track, at) => ({
+          ...itemFor(track, me),
+          note: at === 0 ? (command.note ?? null) : null,
+        })),
         command.place,
       );
+    case "react": {
+      // Reactions (2.1): give or take back this side's one on the item, wherever it stands.
+      const change = (item: Item): Item => {
+        if (item.id !== command.item) return item;
+        const rest = (item.reactions ?? []).filter((r) => !(r.who === me && r.reaction === command.reaction));
+        return { ...item, reactions: command.on ? [...rest, { who: me, reaction: command.reaction }] : rest };
+      };
+      return {
+        ...view,
+        queue: {
+          ...queue,
+          history: queue.history.map(change),
+          current: queue.current === null ? null : change(queue.current),
+          upcoming: queue.upcoming.map(change),
+        },
+      };
+    }
     case "move": {
       const moved = queue.upcoming.find((item) => item.id === command.item);
       if (moved === undefined) return view;
@@ -394,7 +414,8 @@ export class LabPod implements PodLink {
       };
     }
 
-    this.view = view;
+    // A Pod of 2.1 sides: reactions and notes on (lib/pod.ts, reactionsOn).
+    this.view = { ...view, reactions: view.reactions ?? true };
     this.viewAt = performance.now();
     if (this.#ahead) {
       this.#host = view;
