@@ -8,6 +8,14 @@ Last updated: 2026-12-15.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
+- `v2.2.0` was published on 2026-12-15 14:48 UTC on the owner's word: the tag at `8bae603`,
+  run 49564156440 (build, verify, draft passed); sums, Authenticode valid with the same signer
+  as 2.1.2, version 2.2.0, attestation, `update verify` for 20889360 bytes, all 10 scripts
+  callable, started once in the test machine; after publishing `update -- fetch 2.1.2` got the
+  released `Orca.exe`, SHA-256
+  `ceb2c8f8f738b669ff5935ea82ba2e804ce25bf2482296805007bd4d5cf91089`. It holds YouTube Music as
+  a third player, the advertisements shown to the Pod (protocol minor 6) and the lookup that
+  is tried again. The network records were not taken again for it.
 - `v2.0.1` was published on 2026-12-15 on the owner's word, with no trial run: the tag at
   `af21527`, run 49434846708 (build, verify, draft passed); sums, Authenticode valid with the
   same signer, version 2.0.1, attestation, `update verify` for 20277520 bytes, 7 scripts
