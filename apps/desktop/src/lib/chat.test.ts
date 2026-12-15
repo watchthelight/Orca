@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/chat.test.ts | author: watchthelight </wtl>
 import { describe, expect, it } from "vitest";
-import { afterSent, atEnd } from "./chat";
+import { afterSent, atEnd, unreadLabel } from "./chat";
 
 describe("the chat field after a send", () => {
   it("is empty when nothing was typed meanwhile", () => {
@@ -25,5 +25,20 @@ describe("the chat list and a new line", () => {
     expect(atEnd({ scrollTop: 273, scrollHeight: 673, clientHeight: 400 })).toBe(true);
     expect(atEnd({ scrollTop: 240, scrollHeight: 673, clientHeight: 400 })).toBe(true);
     expect(atEnd({ scrollTop: 0, scrollHeight: 673, clientHeight: 400 })).toBe(false);
+  });
+});
+
+describe("the count on the chat button", () => {
+  it("counts out up to nine and says there are more after that", () => {
+    expect(unreadLabel(1)).toBe("1");
+    expect(unreadLabel(9)).toBe("9");
+    expect(unreadLabel(10)).toBe("9+");
+    expect(unreadLabel(240)).toBe("9+");
+  });
+
+  it("says nothing when nothing is new", () => {
+    expect(unreadLabel(0)).toBe("");
+    expect(unreadLabel(-2)).toBe("");
+    expect(unreadLabel(Number.NaN)).toBe("");
   });
 });

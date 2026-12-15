@@ -21,3 +21,13 @@ const NEAR_END = 48;
 export function atEnd(list: { scrollTop: number; scrollHeight: number; clientHeight: number }): boolean {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= NEAR_END;
 }
+
+/** The most new lines the chat button counts out. Past that it says so many "and more". */
+export const UNREAD_MOST = 9;
+
+/** What the chat button's count says for this many new lines: "3", and "9+" from ten on.
+ * Nothing for none. */
+export function unreadLabel(count: number): string {
+  if (!Number.isFinite(count) || count < 1) return "";
+  return count > UNREAD_MOST ? `${UNREAD_MOST}+` : String(Math.floor(count));
+}

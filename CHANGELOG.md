@@ -31,6 +31,8 @@ From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
 
 ### Changed
 
+- The chat button counts what was said since the chat was last open, up to "9+", where it
+  showed a dot. The count goes when the chat opens.
 - Settings, Sky: the place stands under "Follow the sun", and latitude and longitude keep
   their names when filled in.
 - Settings, Friends: when the friend settings cannot be read, the pane says so, with Retry.
