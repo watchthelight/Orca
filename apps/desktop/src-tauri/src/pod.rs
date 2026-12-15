@@ -29,7 +29,9 @@ use orca_catalog::{
 use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
 };
-use orca_players::{Player as MediaPlayer, SimConfig, SimPlayer, WinConfig, WinMediaPlayer};
+use orca_players::{
+    Player as MediaPlayer, SimConfig, SimPlayer, WinConfig, WinMediaPlayer, YoutubeMusicPlayer,
+};
 use orca_protocol::{
     Avatar, Permissions, Profile, ProviderKind, ProviderRef, Track, Validate, invite::Invitation,
 };
@@ -515,7 +517,7 @@ impl Shelf {
             return Self { resolver, search: Some(catalog), others: Vec::new() };
         }
         let mut reachable: Vec<Arc<dyn Catalog>> = Vec::new();
-        for kind in [ProviderKind::Tidal, ProviderKind::Spotify] {
+        for kind in [ProviderKind::Tidal, ProviderKind::Spotify, ProviderKind::YoutubeMusic] {
             let mut links: Vec<Arc<dyn Catalog>> = Vec::new();
             if let Some(page) = PageCatalog::new(kind, ask_player(kind)) {
                 links.push(Arc::new(page));
@@ -524,9 +526,10 @@ impl Shelf {
                 links.push(signed_in);
             } else if kind == ProviderKind::Tidal {
                 links.extend(TidalCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
-            } else {
+            } else if kind == ProviderKind::Spotify {
                 links.extend(SpotifyCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
             }
+            // YouTube Music has no web API Orca uses: its catalog is its page alone.
             if let Some(chain) = Chain::new(links) {
                 reachable.push(Arc::new(chain));
             }
@@ -545,6 +548,9 @@ impl Shelf {
             (Some(folder), ProviderKind::Tidal) => {
                 resolver.with_cache_file(folder.join(MATCHES_TIDAL))
             }
+            (Some(folder), ProviderKind::YoutubeMusic) => {
+                resolver.with_cache_file(folder.join(MATCHES_YOUTUBE_MUSIC))
+            }
             _ => resolver,
         };
         let search = own.or_else(|| others.first().cloned());
@@ -553,15 +559,16 @@ impl Shelf {
 }
 
 /// The files that keep, for each service, which of its tracks was matched to a track of the
-/// other one.
+/// others.
 const MATCHES_SPOTIFY: &str = "matches-spotify.json";
 const MATCHES_TIDAL: &str = "matches-tidal.json";
+const MATCHES_YOUTUBE_MUSIC: &str = "matches-youtube-music.json";
 
 /// Removes the match files in `folder` and says how many there were. A file that is not there
 /// is not a failure.
 pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
     let mut removed = 0;
-    for name in [MATCHES_SPOTIFY, MATCHES_TIDAL] {
+    for name in [MATCHES_SPOTIFY, MATCHES_TIDAL, MATCHES_YOUTUBE_MUSIC] {
         match std::fs::remove_file(folder.join(name)) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -599,6 +606,8 @@ async fn media_player(
     let provider = match player {
         Player::Spotify => ProviderKind::Spotify,
         Player::Tidal => ProviderKind::Tidal,
+        // Watched and driven through its page alone; it needs no start of its own.
+        Player::YoutubeMusic => return Ok(Arc::new(YoutubeMusicPlayer::start())),
     };
     let config = WinConfig { mute_notes: notes, ..WinConfig::default() };
     match WinMediaPlayer::start_with(provider, config).await {

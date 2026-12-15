@@ -586,14 +586,14 @@ async fn library_add(
 ) -> Result<(), library::LibraryFailure> {
     accounts.add_to_playlist(player, playlist, ids).await
 }
-/// How the sign-in to each music service stands. Spotify has none: it counts as signed in
-/// while the Spotify app runs with the port Orca opens (decision 0015).
+/// How the sign-in to each music service stands. Spotify and YouTube Music have none in Orca:
+/// each counts as signed in while its window runs with the port Orca opens (decision 0015,
+/// decision 0020).
 #[tauri::command]
 async fn accounts(accounts: State<'_, Accounts>) -> Result<Vec<accounts::Account>, ()> {
     let mut list = accounts.list();
-    let spotify = orca_players::attach::reachable(orca_protocol::ProviderKind::Spotify).await;
     for account in list.iter_mut().filter(|account| account.through_player) {
-        account.signed_in = spotify;
+        account.signed_in = orca_players::attach::reachable(account.player.kind()).await;
     }
     Ok(list)
 }

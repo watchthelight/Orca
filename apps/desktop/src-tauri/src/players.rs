@@ -22,16 +22,19 @@ use windows::System::Diagnostics::ProcessDiagnosticInfo;
 pub enum Player {
     Spotify,
     Tidal,
+    YoutubeMusic,
 }
 
 impl Player {
-    pub const ALL: [Self; 2] = [Self::Spotify, Self::Tidal];
+    pub const ALL: [Self; 3] = [Self::Spotify, Self::Tidal, Self::YoutubeMusic];
 
-    /// File name of the player's program.
-    const fn program(self) -> &'static str {
+    /// File name of the player's program. YouTube Music has none of its own: it runs in a
+    /// browser window, and is known by its page.
+    const fn program(self) -> Option<&'static str> {
         match self {
-            Self::Spotify => "Spotify.exe",
-            Self::Tidal => "TIDAL.exe",
+            Self::Spotify => Some("Spotify.exe"),
+            Self::Tidal => Some("TIDAL.exe"),
+            Self::YoutubeMusic => None,
         }
     }
 
@@ -44,6 +47,10 @@ impl Player {
             Self::Spotify => id == "Spotify.exe" || id.starts_with("SpotifyAB.SpotifyMusic_"),
             // Windows 11 names the TIDAL app by its shortcut, Windows 10 by its program file.
             Self::Tidal => id == "com.squirrel.TIDAL.TIDAL" || id.eq_ignore_ascii_case("TIDAL.exe"),
+            // Edge names a page opened as an app by its address: "MSEdge.music.youtube.com_/"
+            // and the profile, read in the test machine on 2026-12-15 with Edge 159. Only the
+            // cover is read through it; state and track come from the page.
+            Self::YoutubeMusic => id.starts_with("MSEdge.music.youtube.com_"),
         }
     }
 
@@ -52,6 +59,7 @@ impl Player {
         match self {
             Self::Spotify => ProviderKind::Spotify,
             Self::Tidal => ProviderKind::Tidal,
+            Self::YoutubeMusic => ProviderKind::YoutubeMusic,
         }
     }
 }
@@ -78,9 +86,13 @@ pub struct PlayerStatus {
 
 /// Where a player stands, given the two lists.
 fn presence(player: Player, programs: &[String], sessions: &[String]) -> Presence {
+    let Some(program) = player.program() else {
+        // Read from its page in `status_with_ports`.
+        return Presence::NotRunning;
+    };
     if sessions.iter().any(|id| player.owns_session(id)) {
         Presence::Connected
-    } else if programs.iter().any(|name| name.eq_ignore_ascii_case(player.program())) {
+    } else if programs.iter().any(|name| name.eq_ignore_ascii_case(program)) {
         Presence::Running
     } else {
         Presence::NotRunning
@@ -128,7 +140,13 @@ pub async fn status_with_ports() -> Result<Vec<PlayerStatus>, String> {
         .await
         .map_err(|error| format!("the reading stopped: {error}"))??;
     for status in &mut statuses {
-        if status.presence != Presence::NotRunning {
+        if status.player == Player::YoutubeMusic {
+            // The page is the player: it answers, or the player is not open.
+            status.direct = orca_players::attach::reachable(status.player.kind()).await;
+            if status.direct {
+                status.presence = Presence::Connected;
+            }
+        } else if status.presence != Presence::NotRunning {
             status.direct = orca_players::attach::reachable(status.player.kind()).await;
         }
     }
