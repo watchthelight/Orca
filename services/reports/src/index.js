@@ -7,7 +7,8 @@
 //   POST /v1/usage  the usage counts, for a listener who switched them on (once a day at most).
 //   PUT  /v1/links/<id>       a short link's sealed invitation, kept for a day at most.
 //   POST /v1/links/<id>/take  hands it over once and deletes it.
-//   /v1/me, /v1/friends, /v1/people, /v1/listed: friends, online status and listed Pods, each
+//   /v1/me, /v1/friends, /v1/people, /v1/listed, /v1/together: friends, online status, listed
+//     Pods and time together, each
 //     request signed with the person's Orca id (src/friends.js).
 //
 // Logs and crash notes are kept in the R2 bucket for 90 days (a lifecycle rule on the bucket)
@@ -217,7 +218,7 @@ export default {
       if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
       return links(request, env, link[1], link[2] !== undefined);
     }
-    if (/^\/v1\/(me|friends|people|listed)(\/|$)/.test(url.pathname)) {
+    if (/^\/v1\/(me|friends|people|listed|together)(\/|$)/.test(url.pathname)) {
       const { success } = await env.SOCIAL.limit({ key: `social:${who}` });
       if (!success) return json({ error: "too many requests, try again in a minute" }, 429);
       return social(request, env, url);

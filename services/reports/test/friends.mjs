@@ -123,7 +123,59 @@ kaiList = await call(kai, "GET", "/v1/friends");
 const held = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
 check("more than eight is held to eight", held?.people === 8 && held?.seats === 8, held);
 
+// Time together kept on the service (docs/plans/friends-tab-2.1.md). The service lets one
+// address make 60 friends requests a minute, so the test waits for a fresh minute first.
+await new Promise((done) => setTimeout(done, 61000));
+const podId = "a".repeat(64);
+const month = new Date().toISOString().slice(0, 7);
+const t0 = Date.now() - 20 * 60 * 1000;
+const t1 = Date.now() - 60 * 1000;
+const report = (ms, tracks, withId) => ({
+  pods: [{ pod: podId, first_ms: t0, last_ms: t1, ms, month, with: [{ id: withId, ms, tracks }] }],
+});
+const profile = (who, extra) => call(who, "PUT", "/v1/me", { name: who.name, hue: who.hue, picture: webp, show_online: who !== sam, ...extra });
+check("a report with stats off is refused", (await call(kai, "POST", "/v1/together", report(1000, [], ren.id))).status === 409);
+await profile(kai, { share_stats: true });
+const songA = { track: "spotify:track:a", title: "Song A", artist: "Artist One" };
+const songB = { track: "spotify:track:b", title: "Song B", artist: "Artist Two" };
+check("Kai reports with stats on", (await call(kai, "POST", "/v1/together", report(600000, [{ ...songA, ms: 200000 }], ren.id))).status === 200);
+let renStats = await call(kai, "GET", `/v1/friends/${ren.id}/stats`);
+check("nothing is kept while Ren does not share", renStats.data.shared === false, renStats.data);
+await profile(ren, { share_stats: true });
+await call(kai, "POST", "/v1/together", report(600000, [{ ...songA, ms: 200000 }], ren.id));
+await call(ren, "POST", "/v1/together", report(540000, [{ ...songA, ms: 250000 }, { ...songB, ms: 20000 }], kai.id));
+await call(kai, "POST", "/v1/together", report(600000, [{ ...songA, ms: 200000 }], ren.id));
+const fromKai = await call(kai, "GET", `/v1/friends/${ren.id}/stats`);
+const fromRen = await call(ren, "GET", `/v1/friends/${kai.id}/stats`);
+check("the larger report counts, once, sent twice", fromKai.data.listened_ms === 600000 && fromKai.data.pods === 1, fromKai.data);
+check("both friends read the same numbers", JSON.stringify(fromKai.data) === JSON.stringify(fromRen.data), [fromKai.data, fromRen.data]);
+check("a track counts at its larger report, one under 30 s does not", fromKai.data.tracks.length === 1 && fromKai.data.tracks[0].ms === 250000, fromKai.data.tracks);
+check("artists add up from tracks", fromKai.data.artists[0]?.artist === "Artist One", fromKai.data.artists);
+await call(kai, "PUT", "/v1/me", { name: "Kai", hue: 200, picture: webp, show_online: true });
+check("a profile without the field (an older copy) leaves it on", (await call(kai, "GET", `/v1/friends/${ren.id}/stats`)).data.shared === true);
+kaiList = await call(kai, "GET", "/v1/friends");
+const renRow = kaiList.data.friends.find((f) => f.name === "Ren");
+check("the list says when they were last together and who shares", renRow?.last_together_ms === t1 && renRow?.shares_stats === true, renRow);
+const sum = await call(kai, "GET", `/v1/me/summary?month=${month}`);
+check("the summary has the month's Pod time and the friend of the month", sum.data.pod_ms === 600000 && sum.data.most?.id === ren.id, sum.data);
+const tooLong = report(3 * 3600 * 1000, [], ren.id);
+check("more time than the Pod lasted is refused", (await call(kai, "POST", "/v1/together", tooLong)).status === 400);
+check("a report about a stranger is ignored", (await call(kai, "POST", "/v1/together", report(1000, [], stranger.id))).status === 200);
+await profile(ren, { share_stats: false });
+await profile(ren, { share_stats: true });
+renStats = await call(kai, "GET", `/v1/friends/${ren.id}/stats`);
+check("turning it off deletes what was kept for both", renStats.data.shared === true && renStats.data.listened_ms === 0, renStats.data);
+check("a stranger cannot read stats", (await call(stranger, "GET", `/v1/friends/${ren.id}/stats`)).status === 404);
+await profile(sam, { share_stats: true });
+await call(kai, "POST", "/v1/together", report(300000, [], sam.id));
+check("Kai and Sam have time kept", (await call(kai, "GET", `/v1/friends/${sam.id}/stats`)).data.listened_ms === 300000);
+
 check("Kai ends the friendship with Sam", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
+await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
+await call(kai, "POST", "/v1/friends/ask", { id: sam.id });
+const again = await call(kai, "GET", `/v1/friends/${sam.id}/stats`);
+check("friends again start at zero: Remove deleted it for both", again.data.listened_ms === 0, again.data);
+check("Kai ends it again", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
 check("Sam no longer has Kai", (await call(sam, "GET", "/v1/friends")).data.friends.length === 0);
 
 for (const who of [kai, ren, sam, stranger]) await call(who, "DELETE", "/v1/me");
