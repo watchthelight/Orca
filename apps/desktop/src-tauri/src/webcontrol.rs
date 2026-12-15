@@ -56,6 +56,9 @@ const NONCE_MARK: &str = "__orca_nonce__";
 #[derive(Default)]
 pub struct WebControl {
     slot: Mutex<Option<Live>>,
+    /// The app's look as the page last told it (`web_control_theme`), handed to the phone with
+    /// every state so the phone wears the same sky. Null until the page told one.
+    theme: std::sync::Mutex<Value>,
 }
 
 struct Live {
@@ -97,6 +100,18 @@ pub struct Opened {
 impl WebControl {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Keeps the app's look for the phone, as `theme_of` cleans it. Something that is not a
+    /// theme is dropped and the last good one stays.
+    pub fn set_theme(&self, theme: &Value) {
+        if let Some(clean) = theme_of(theme) {
+            *self.theme.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = clean;
+        }
+    }
+
+    fn theme(&self) -> Value {
+        self.theme.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Turns Web Control on: binds the listener on the home network, makes a fresh token, and
@@ -445,7 +460,47 @@ fn repeat_mode(mode: Value) -> Option<RepeatMode> {
 /// The Pod's state for the phone, shared by both transports, of at most `limit` bytes.
 async fn state_value(app: &AppHandle, limit: usize) -> Value {
     let view = serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null);
-    phone_state(&view, limit)
+    let mut state = phone_state(&view, limit);
+    if let Some(fields) = state.as_object_mut() {
+        fields.insert("theme".into(), app.state::<WebControl>().theme());
+    }
+    state
+}
+
+/// The app's look, with only what the phone's page reads and only colours in it: the mode
+/// (`sunrise`, `sky` or `cover`), whether the ink is pale, the six colours of the sky, the
+/// ground under a cover, and the foreground, rule and solid colours. A colour is a short CSS
+/// colour (`#hex`, `rgb(...)`, `oklab(...)` and the like) and nothing else.
+fn theme_of(theme: &Value) -> Option<Value> {
+    let colour = |value: &Value| -> Option<String> {
+        let text = value.as_str()?.trim();
+        let plain = text.len() <= 64
+            && text.bytes().all(|b| b.is_ascii_alphanumeric() || b" #(),./%-".contains(&b));
+        // Only the forms a computed colour takes: never `url(...)` or anything else that fetches.
+        let lower = text.to_ascii_lowercase();
+        let shaped =
+            ["#", "rgb(", "rgba(", "hsl(", "hsla(", "oklab(", "oklch(", "lab(", "lch(", "color("]
+                .iter()
+                .any(|start| lower.starts_with(start));
+        (plain && shaped).then(|| text.to_owned())
+    };
+    let mode = match theme["mode"].as_str()? {
+        "sunrise" => "sunrise",
+        "sky" => "sky",
+        "cover" => "cover",
+        _ => return None,
+    };
+    let stops: Vec<String> =
+        theme["stops"].as_array()?.iter().map(colour).collect::<Option<_>>()?;
+    if stops.len() != 6 {
+        return None;
+    }
+    let mut out =
+        serde_json::json!({ "mode": mode, "dark": theme["dark"].as_bool()?, "stops": stops });
+    for name in ["ground", "fg", "fgSoft", "rule", "ruleSoft", "solid", "onSolid"] {
+        out[name] = Value::String(colour(&theme[name])?);
+    }
+    Some(out)
 }
 
 /// What the phone's page reads of a Pod, and nothing else: the track that plays, the tracks to
@@ -822,6 +877,32 @@ mod tests {
         assert_eq!(guest["may"], serde_json::json!({ "queue": true, "playback": false }));
         let locked = phone_state(&view("guest", false, false), usize::MAX);
         assert_eq!(locked["may"], serde_json::json!({ "queue": false, "playback": false }));
+    }
+
+    #[test]
+    fn the_phone_gets_only_colours_of_the_theme() {
+        let good = serde_json::json!({
+            "mode": "sky", "dark": true,
+            "stops": ["#101820", "rgb(20 30 40)", "#203040", "#304050", "#405060", "#506070"],
+            "ground": "#171b1e", "fg": "#ece7df", "fgSoft": "rgb(236 231 223 / 0.78)",
+            "rule": "rgb(255 255 255 / 0.2)", "ruleSoft": "rgb(255 255 255 / 0.11)",
+            "solid": "#ece7dd", "onSolid": "#1c2f47", "extra": "dropped",
+        });
+        let clean = theme_of(&good).expect("a theme");
+        assert_eq!(clean["mode"], "sky");
+        assert!(clean.get("extra").is_none());
+        let mut bad = good.clone();
+        bad["fg"] = serde_json::json!("red; background: url(x)");
+        assert!(theme_of(&bad).is_none());
+        let mut fetch = good.clone();
+        fetch["ground"] = serde_json::json!("url(x)");
+        assert!(theme_of(&fetch).is_none());
+        let mut short = good.clone();
+        short["stops"] = serde_json::json!(["#fff"]);
+        assert!(theme_of(&short).is_none());
+        let mut mode = good;
+        mode["mode"] = serde_json::json!("other");
+        assert!(theme_of(&mode).is_none());
     }
 
     #[test]

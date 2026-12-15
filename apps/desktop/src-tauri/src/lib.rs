@@ -738,6 +738,12 @@ fn usage_set(on: bool) {
     diag::usage_set(on);
 }
 
+/// The app's look, for the phone of Web Control to wear (webcontrol.rs, `theme_of`).
+#[tauri::command]
+fn web_control_theme(control: State<'_, webcontrol::WebControl>, theme: serde_json::Value) {
+    control.set_theme(&theme);
+}
+
 /// Orca in Discord's activity status (discord.rs): what the page wants shown.
 #[tauri::command]
 fn discord_set(discord: State<'_, discord::Discord>, on: bool, pod: Option<(u8, u8)>) {
@@ -1417,6 +1423,7 @@ pub fn run(launched: Instant) -> ExitCode {
             crash_forget,
             usage_state,
             usage_set,
+            web_control_theme,
             discord_set,
             discord_state,
             discord_account,

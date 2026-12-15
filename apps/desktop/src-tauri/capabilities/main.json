@@ -73,6 +73,7 @@
     "allow-crash-forget",
     "allow-usage-state",
     "allow-usage-set",
+    "allow-web-control-theme",
     "allow-discord-set",
     "allow-discord-state",
     "allow-discord-account",

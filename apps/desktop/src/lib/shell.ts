@@ -361,6 +361,11 @@ export function usageSet(on: boolean): Promise<void> {
   return invoke("usage_set", { on });
 }
 
+/** Tells the shell the app's look, for the phone of Web Control (lib/remotetheme.ts). */
+export function webControlTheme(theme: object): Promise<void> {
+  return invoke("web_control_theme", { theme });
+}
+
 /** Whether this copy can show Orca in Discord, and whether Discord has it now. */
 export interface DiscordState {
   available: boolean;

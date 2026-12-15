@@ -45,6 +45,7 @@
   import Settings from "./screens/Settings.svelte";
   import { paneFor, type Entry, type Pane } from "./lib/settings";
   import { reducedMotion } from "./lib/motion";
+  import { startRemoteTheme } from "./lib/remotetheme";
   import { players as playerWords } from "./strings/players";
   import { pod as podWords } from "./strings/pod";
   import { settings as settingsWords } from "./strings/settings";
@@ -531,6 +532,9 @@
     const count = headCount;
     void shell.discordSet(discordPresence.on, count === null ? null : [count, SEATS]).catch(() => {});
   });
+
+  // The phone of Web Control wears the window's look, live (lib/remotetheme.ts).
+  onMount(startRemoteTheme);
 
   // The live sky follows the sun while the app runs (lib/livesky.ts).
   onMount(() => {
