@@ -31,10 +31,15 @@ The Friends category in Settings becomes the place for all of it, with four part
    I'm online" on, and "Last Pod together" (a date).
 3. Friend page (one press on a row; same quick blur as the other Settings pages): hours
    listened together, Pods shared, first time together, top shared artists and top shared
-   tracks (five each), and Remove and Block at the bottom.
+   tracks (five each), and Remove at the bottom.
 4. Managing: requests in (Accept, Decline), requests sent and the day's friend code or link
-   (with Copy and Take back), Add by code or link, Remove, Block, and the blocked list with
-   Unblock.
+   (with Copy and Take back), Add by code or link, and Remove. There is no blocking (Bash,
+   2026-12-15: "Just unfriending. No blocking needed").
+
+For a friend who has not turned shared stats on, "Last Pod together", the friend page's hours,
+Pods and first time, and the summary header still show, from this computer's own count
+(`together.json`, as today), marked "On this computer" (Bash, 2026-12-15: "yes it should show").
+The top artists and tracks need shared stats and are left out for that friend.
 
 The Friends screen from Home stays as the quick way in and opens this category (the way
 "Open Settings" already does).
@@ -64,10 +69,6 @@ CREATE TABLE person_pods (
   id TEXT NOT NULL, pod TEXT NOT NULL, month TEXT NOT NULL, ms INTEGER NOT NULL,
   PRIMARY KEY (id, pod)
 );
-CREATE TABLE blocks (
-  by_id TEXT NOT NULL, whom TEXT NOT NULL, since_ms INTEGER NOT NULL,
-  PRIMARY KEY (by_id, whom)
-);
 ALTER TABLE people ADD COLUMN share_stats INTEGER NOT NULL DEFAULT 0;
 ```
 
@@ -76,18 +77,17 @@ New and changed endpoints (all signed, as today):
 | Endpoint | What it does |
 | --- | --- |
 | `POST /v1/together` | A batch of this side's counts, cumulative per Pod: `[{ pod, with: [ids], ms, first_ms, last_ms, tracks: [{ track, title, artist, ms }] }]`, plus `{ pod, ms }` for the person's own time. Upserts `ms_x = MAX(ms_x, sent)`. |
-| `GET /v1/friends` | Gains `last_together_ms` per friend, `blocked` and `sent` lists. |
+| `GET /v1/friends` | Gains `last_together_ms` per friend and the `sent` list. |
 | `GET /v1/friends/<id>/stats` | Hours, Pods, first time, top 5 artists and tracks, for a friend who also shares stats. |
 | `GET /v1/me/summary?month=YYYY-MM` | Your Pod hours in that month and the friend with most time together. |
 | `PUT /v1/me` | Gains `share_stats`. |
-| `POST /v1/blocks`, `DELETE /v1/blocks/<id>` | Block and unblock. |
 | `DELETE /v1/friends/<id>` | Also deletes the pair's `pair_pods` and `pair_tracks`. |
-| `DELETE /v1/me` | Also deletes every row with that id in the new tables, and blocks by and of it. |
+| `DELETE /v1/me` | Also deletes every row with that id in the new tables. |
 
 Checks the Worker keeps: a Pod's `ms` is at most its `last_ms - first_ms` plus a minute and at
 most 24 hours; at most 8 people and 500 tracks a batch; titles and artists cleaned and cut to
 200 characters like names; a pair row is written only while the two are friends and both have
-`share_stats` on; nothing is written for a blocked pair.
+`share_stats` on.
 
 ## Counting without double counting
 
@@ -106,15 +106,11 @@ most 24 hours; at most 8 people and 500 tracks a batch; titles and artists clean
   Pod keyed `import` per friend. Both sides' imports land in the same row and the `MAX` rule
   keeps the larger, so the history is not doubled. After that the local file is only a cache.
 
-## Remove and block
+## Remove
 
 - Remove: the friendship ends and the pair's stats are deleted on the server for both. The
   friend page warns first ("Your time together with Sam will be deleted for both of you").
   Local caches drop the pair at the next list read. Adding each other again starts at zero.
-- Block: as remove, and also: no request, code or `id` ask from that person reaches you, your
-  listed Pods are hidden from them, your picture is not served to them, and they see nothing
-  of you (they are not told they are blocked; a request to you simply stays sent). Unblock lifts
-  that and restores nothing.
 - Forget my Orca id: deletes everything above for that id, as today for the rest.
 
 ## Opt-ins and defaults
@@ -125,7 +121,7 @@ most 24 hours; at most 8 people and 500 tracks a batch; titles and artists clean
   asked once on the first visit to the Friends tab with the consent line in full. Stats for a
   pair are kept only while both have it on, so nobody's listening is stored because of the
   other's choice. Off: nothing new is sent, and the rows already kept for you are deleted. While
-  it is off the tab shows what this computer counted, as today.
+  it is off, or the friend has it off, the tab shows what this computer counted (above).
 - The default is off because it is a new kind of data on the server: the titles and artists of
   what two friends played together, and when.
 
@@ -135,8 +131,7 @@ Under "Friends, online status and listed Pods", a new paragraph: with "Keep our 
 on, and only for friends who also turned it on, the service keeps per friend the time listened
 together, the number of Pods, the first and last time, and the titles and artists of tracks
 played while both were in a Pod; and for you, your Pod time per month. It is deleted when either
-turns the switch off, on Remove, on Block and with "Forget my Orca id". Also: the service keeps
-the list of people you blocked. "Your choices" gains the switch and Block.
+turns the switch off, on Remove and with "Forget my Orca id". "Your choices" gains the switch.
 
 ## What needs Bash's OK
 
@@ -149,7 +144,7 @@ the list of people you blocked. "Your choices" gains the switch and Block.
 
 ## Size and order
 
-Rough size: Worker and migration 500 to 700 lines with its tests (`test/friends.mjs`); shell
+Rough size: Worker and migration 400 to 600 lines with its tests (`test/friends.mjs`); shell
 300 to 400 (cumulative counters per Pod and friend, the batch sender, the import); Settings
 Friends category 600 to 800 (list, friend page, managing, header); policy and docs 100.
 About three working sessions.
@@ -157,12 +152,12 @@ About three working sessions.
 1. Migration and Worker endpoints, tested with `wrangler dev` and `test/friends.mjs` locally.
 2. Shell: per-Pod cumulative counts, `POST /v1/together` every few minutes and at the Pod's
    end, the one-time import, all off until the switch is on.
-3. Settings Friends category, part one: list, managing, block, from data that exists today.
+3. Settings Friends category, part one: list, managing and remove, from data that exists
+   today, with the local counts.
 4. Part two: friend page and summary header from the new endpoints.
 5. Privacy policy and the consent line; Bash reads them.
 6. Deploy the Worker on Bash's word, check it against 2.0 and 2.1 copies.
 7. Release 2.1.
 
-Open questions for Bash: whether "Last Pod together" and the header should show for friends
-without shared stats (from this computer's count only), and whether blocking should also end a
-Pod the blocked person is in.
+Answered by Bash on 2026-12-15: the local counts show for friends without shared stats, and
+there is no blocking, only unfriending.
