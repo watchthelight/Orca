@@ -306,7 +306,7 @@ impl Host {
                 self.carry(now, effects);
             }
             Local::Resolved { item, stamp, report } => {
-                self.core.library.resolved(item, stamp, report);
+                self.core.library.resolved(now, item, stamp, report);
             }
             Local::Attached { item, stamp, link, looked } => {
                 self.core.library.attached(item, stamp, link, looked);

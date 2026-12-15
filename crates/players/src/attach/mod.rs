@@ -440,10 +440,12 @@ fn codes_are_plain(codes: &Value) -> bool {
 /// The script without the comment lines at its top, which an expression cannot start with
 /// inside the parentheses the call is built from.
 fn script_body(script: &str) -> &str {
+    // Line by line with their endings, so a file with Windows line endings is cut at the same
+    // place as one without.
     let start = script
-        .lines()
+        .split_inclusive('\n')
         .take_while(|line| line.starts_with("//") || line.trim().is_empty())
-        .map(|line| line.len() + 1)
+        .map(str::len)
         .sum::<usize>();
     script.get(start..).unwrap_or(script).trim_end()
 }
@@ -454,6 +456,14 @@ mod tests {
 
     const PLAYERS: [ProviderKind; 3] =
         [ProviderKind::Spotify, ProviderKind::Tidal, ProviderKind::YoutubeMusic];
+
+    #[test]
+    fn a_script_with_windows_line_endings_starts_at_the_function() {
+        let script = "// a header\r\n//\r\n// that ends with a word\r\n\r\nasync (a) => {\r\n  return a;\r\n}\r\n";
+        assert_eq!(script_body(script), "async (a) => {\r\n  return a;\r\n}");
+        let plain = script.replace("\r\n", "\n");
+        assert_eq!(script_body(&plain), "async (a) => {\n  return a;\n}");
+    }
 
     #[test]
     fn the_scripts_start_at_the_function() {
