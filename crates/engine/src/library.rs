@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use orca_catalog::{CatalogError, CatalogTrack, ResolveReport, Resolver, matching};
+use orca_catalog::{CatalogError, CatalogTrack, ResolveReport, Resolver, Source, matching};
 use orca_players::{Expect, LoadRequest, valid_track_id};
 use orca_protocol::{
     Availability, AvailabilityState, ItemId, OpId, ParticipantId, ProviderKind, ProviderRef, Track,
@@ -40,8 +40,25 @@ const LOOKUP_LIMIT: Duration = Duration::from_secs(45);
 /// in microseconds, times the number of the try: a player that is busy loading a track answers
 /// late, and a player that was closed may be open a moment later.
 const AGAIN_US: u64 = 3_000_000;
-/// How often such a lookup is asked again.
-const AGAIN_TRIES: u8 = 3;
+/// The longest wait between two tries while the player may just be starting.
+const AGAIN_MOST_US: u64 = 15_000_000;
+/// After this many tries the player is not just starting: the lookup is asked at a slow pace,
+/// for as long as its item is in the queue. It is never given up: no answer is not a no, and
+/// a track that was called unavailable after three tries in 18 seconds stayed that way for the
+/// whole Pod when the player took longer than that to start (2.2.0, the owner's report of
+/// 2026-12-15).
+const AGAIN_QUICK_TRIES: u8 = 10;
+/// The slow pace.
+const AGAIN_SLOW_US: u64 = 60_000_000;
+
+/// How long after a try that got no answer the next one is made, in microseconds.
+fn again_after(tries: u8) -> u64 {
+    if tries > AGAIN_QUICK_TRIES {
+        AGAIN_SLOW_US
+    } else {
+        AGAIN_US.saturating_mul(u64::from(tries.max(1))).min(AGAIN_MOST_US)
+    }
+}
 /// How often the Pod is told about one item before the engine stops trying.
 const REPORT_TRIES: u8 = 3;
 /// What was found is told to the Pod at this pace at most. The host takes 20 intents a second
@@ -232,8 +249,14 @@ impl Library {
                 break;
             }
             let Some(entry) = self.entries.get_mut(id) else { continue };
-            let again = entry.again_at.is_some_and(|at| now >= at);
-            if entry.looking || (entry.found.is_some() && !again) {
+            // A lookup starts for an item that was never asked about, and for one whose
+            // time to be asked again has come. One that waits for that time is left alone,
+            // whether it has an earlier answer or none.
+            let due = match entry.again_at {
+                Some(at) => now >= at,
+                None => entry.found.is_none(),
+            };
+            if entry.looking || !due {
                 continue;
             }
             entry.again_at = None;
@@ -340,34 +363,30 @@ impl Library {
         }
         entry.looking = false;
         entry.tries = 0;
-        // No answer is not a no: unless something was found, the lookup is asked again later.
-        let unanswered = report.as_ref().is_none_or(|report| {
-            report.resolution.found.is_none()
-                && report.cause.as_ref().is_some_and(CatalogError::passes)
+        // No answer is not a no: a lookup that ran out of time, or whose catalog could not be
+        // asked or did not answer, is asked again later.
+        // A side with no catalog to ask at all is another matter: that does not change by
+        // waiting, and its listener names the track by hand.
+        let answer = report.filter(|report| {
+            report.resolution.found.is_some()
+                || report.source == Source::NoLookup
+                || !report.cause.as_ref().is_some_and(CatalogError::passes)
         });
+        let Some(report) = answer else {
+            // What was known before stands, and with nothing known the item stays one that is
+            // being looked for: this side has not learned that it cannot play it, and the Pod
+            // is not told so.
+            entry.agains = entry.agains.saturating_add(1);
+            entry.again_at = Some(now.saturating_add(again_after(entry.agains)));
+            return;
+        };
         entry.again_at = None;
-        if unanswered && entry.agains < AGAIN_TRIES {
-            entry.agains += 1;
-            entry.again_at = Some(now.saturating_add(AGAIN_US * u64::from(entry.agains)));
-        } else if !unanswered {
-            entry.agains = 0;
-        }
-        entry.found = Some(match report {
-            Some(report) => Found {
-                availability: report.resolution.availability,
-                track: report.resolution.found,
-                by_hand: false,
-                loose: false,
-            },
-            None => Found {
-                availability: Availability {
-                    state: AvailabilityState::Unavailable,
-                    confidence: None,
-                },
-                track: None,
-                by_hand: false,
-                loose: false,
-            },
+        entry.agains = 0;
+        entry.found = Some(Found {
+            availability: report.resolution.availability,
+            track: report.resolution.found,
+            by_hand: false,
+            loose: false,
         });
     }
 
@@ -494,6 +513,11 @@ impl Library {
             if missing && !entry.looking {
                 entry.found = None;
             }
+            // One that waits to be asked again is asked now.
+            if entry.found.is_none() && !entry.looking {
+                entry.again_at = None;
+                entry.agains = 0;
+            }
             entry.tries = 0;
         }
     }
@@ -570,6 +594,27 @@ fn shown_title(title: &str, version: Option<&str>) -> String {
             format!("{title} ({version})")
         }
         _ => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod again_tests {
+    use super::{AGAIN_MOST_US, AGAIN_QUICK_TRIES, AGAIN_SLOW_US, again_after};
+
+    #[test]
+    fn the_first_tries_come_close_together_and_none_is_the_last() {
+        assert_eq!(again_after(1), 3_000_000);
+        assert_eq!(again_after(2), 6_000_000);
+        assert_eq!(again_after(5), AGAIN_MOST_US);
+        assert_eq!(again_after(AGAIN_QUICK_TRIES), AGAIN_MOST_US);
+        assert_eq!(again_after(AGAIN_QUICK_TRIES + 1), AGAIN_SLOW_US);
+        assert_eq!(again_after(u8::MAX), AGAIN_SLOW_US);
+        // A player that takes two minutes to start is asked eleven times in them.
+        let asked = (1..=u8::MAX).scan(0_u64, |at, tries| {
+            *at += again_after(tries);
+            Some(*at)
+        });
+        assert_eq!(asked.take_while(|at| *at <= 120_000_000).count(), 10);
     }
 }
 

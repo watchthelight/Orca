@@ -626,27 +626,33 @@ fn sim_delay(player: &Arc<dyn MediaPlayer>) -> Option<i32> {
 /// Asks the player's own page for tracks. A player that does not run with its debugging port
 /// answers "not ready", and the next catalog in the chain is asked.
 fn ask_player(provider: ProviderKind) -> AskPage {
-    use orca_players::attach::{self, AttachError, Question};
+    use orca_players::attach::{self, Question};
     Arc::new(move |question: PageQuestion| {
         Box::pin(async move {
             let asked = match &question {
                 PageQuestion::Search { text, limit } => Question::Search(text, *limit),
                 PageQuestion::Id(id) => Question::Id(id),
             };
-            attach::lookup(provider, asked).await.map_err(|error| match error {
-                AttachError::Closed | AttachError::Wrong(_) => CatalogError::NotReady,
-                // A page that is busy, loading a track for one, answers late or says that its
-                // service did not answer. That passes: the lookup is asked again.
-                AttachError::Timeout => {
-                    CatalogError::Network("the player did not answer in time".into())
-                }
-                AttachError::Refused(why) if why.contains("did not answer") => {
-                    CatalogError::Network(why.chars().take(200).collect())
-                }
-                other => CatalogError::BadResponse(other.to_string().chars().take(200).collect()),
-            })
+            attach::lookup(provider, asked).await.map_err(|error| lookup_error(&error))
         })
     })
+}
+
+/// What a failed question to a player's page means for a lookup. A player that could not be
+/// asked, or did not get to answer, has not said that it lacks the track: that passes, and the
+/// lookup is asked again (`CatalogError::passes`). Only an answer of a shape this version does
+/// not know is an end.
+fn lookup_error(error: &orca_players::attach::AttachError) -> CatalogError {
+    use orca_players::attach::AttachError;
+    match error {
+        AttachError::Closed | AttachError::Wrong(_) => CatalogError::NotReady,
+        // A page that is busy, loading a track for one, answers late or says that its service
+        // did not answer. A page that is starting throws, or has no services yet.
+        error if error.unanswered() => {
+            CatalogError::Network(error.to_string().chars().take(200).collect())
+        }
+        other => CatalogError::BadResponse(other.to_string().chars().take(200).collect()),
+    }
 }
 
 /// `ORCA_DEV_PLAYER=sim` puts a simulated player and a made-up catalog in place of the real
@@ -811,7 +817,41 @@ fn count_pod(running: &Running) {
 }
 #[cfg(test)]
 mod tests {
-    use super::{CatalogError, FindFailure, MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches};
+    use super::{
+        CatalogError, FindFailure, MATCHES_SPOTIFY, MATCHES_TIDAL, forget_matches, lookup_error,
+    };
+    use orca_players::attach::AttachError;
+
+    #[test]
+    fn a_player_that_is_starting_has_not_said_no() {
+        // What Spotify's page answered in its first five seconds on 2026-12-15, and the like.
+        for error in [
+            AttachError::Closed,
+            AttachError::Wrong("another page".into()),
+            AttachError::Timeout,
+            AttachError::Page("TypeError: Cannot read properties of null".into()),
+            AttachError::Refused("the services of the app were not found".into()),
+            AttachError::Refused("the catalog service of the app was not found".into()),
+            AttachError::Refused("the store of the app was not found".into()),
+            AttachError::Refused("the page's service was not found".into()),
+            AttachError::Refused("Spotify did not answer the search".into()),
+        ] {
+            assert!(lookup_error(&error).passes(), "{error} has to be asked again");
+        }
+    }
+
+    #[test]
+    fn an_answer_of_an_unknown_shape_is_an_end() {
+        for error in [
+            AttachError::Refused(
+                "the services of the app have a shape this version of Orca does not know".into(),
+            ),
+            AttachError::Refused("a question this script does not know".into()),
+            AttachError::Protocol("no result".into()),
+        ] {
+            assert!(!lookup_error(&error).passes(), "{error} is not asked again");
+        }
+    }
 
     /// Asks the players that run on this machine with their debugging ports, with no sign-in
     /// and no development credentials: a search in each, and each side's version of the

@@ -45,6 +45,25 @@ pub enum AttachError {
     Refused(String),
 }
 
+impl AttachError {
+    /// Whether the player could not be asked or did not get to answer, as against an answer
+    /// that says no. The same question may get an answer a moment later.
+    ///
+    /// A player that is starting has its port open before its page is there, and its page
+    /// before the services in it: for some seconds a question is thrown out by a page with no
+    /// body yet, or refused because a service "was not found" (5 s on a fast computer, measured
+    /// on Spotify 1.3.13 on 2026-12-15; docs/evidence/e2e/lookup-while-starting.md). None of
+    /// that says anything about the track that was asked for. A refusal that names a shape this
+    /// version does not know is another matter: asking again will not change it.
+    pub fn unanswered(&self) -> bool {
+        match self {
+            Self::Closed | Self::Wrong(_) | Self::Timeout | Self::Page(_) => true,
+            Self::Refused(why) => why.contains("did not answer") || why.contains("not found"),
+            Self::Protocol(_) => false,
+        }
+    }
+}
+
 fn protocol(what: &str) -> AttachError {
     AttachError::Protocol(what.to_owned())
 }
@@ -290,5 +309,27 @@ impl Page {
             }
         };
         timeout(patience, work).await.map_err(|_| AttachError::Timeout)?
+    }
+}
+
+#[cfg(test)]
+mod unanswered_tests {
+    use super::AttachError;
+
+    #[test]
+    fn a_page_that_is_not_there_yet_has_not_answered() {
+        assert!(AttachError::Closed.unanswered());
+        assert!(AttachError::Timeout.unanswered());
+        assert!(AttachError::Page("TypeError".into()).unanswered());
+        assert!(AttachError::Refused("the services of the app were not found".into()).unanswered());
+        assert!(AttachError::Refused("TIDAL did not answer the search".into()).unanswered());
+    }
+
+    #[test]
+    fn a_shape_this_version_does_not_know_is_an_answer() {
+        let shape = "the search answer has a shape this version of Orca does not know";
+        assert!(!AttachError::Refused(shape.into()).unanswered());
+        assert!(!AttachError::Refused("a question this script does not know".into()).unanswered());
+        assert!(!AttachError::Protocol("no result".into()).unanswered());
     }
 }
