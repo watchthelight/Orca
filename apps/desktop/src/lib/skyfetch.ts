@@ -1,7 +1,8 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/skyfetch.ts | author: watchthelight </wtl>
-// The night sky's finer map (docs/design/milky-way.md), which does not ship in the program. The
-// shell makes sure of it right after launch, for the largest display, and keeps it on disk
-// (src-tauri/src/skymap.rs); the page's own browser reaches no other computer. The page checks
+// The night sky's finer maps (docs/design/milky-way.md), which do not ship in the program. The
+// shell makes sure of them right after launch, up to the largest display's, and keeps them on
+// disk (src-tauri/src/skymap.rs); the page's own browser reaches no other computer. The page asks
+// for the one its window needs. The page checks
 // the bytes again before they go to the GPU.
 
 import { readTileFile } from "./skytiles";
@@ -19,17 +20,19 @@ export async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The finer map, or null where no display needs one. Rejects if it cannot be had or is not the
- * file it should be; the sky then stays at the map that ships. */
+/** The finer map for a window that needs `level`, or null where none is needed or held. It may
+ * be another level than asked for, when that one could not be had. Rejects if it cannot be had
+ * or is not the file it should be; the sky then stays at the map that ships. */
 export async function heldSkyMap(
-  get: () => Promise<ArrayBuffer> = skyMap,
+  level: number,
+  get: (level: number) => Promise<ArrayBuffer> = skyMap,
 ): Promise<{ level: number; buffer: ArrayBuffer } | null> {
-  const buffer = await get();
+  const buffer = await get(level);
   if (buffer.byteLength === 0) return null;
-  const level = readTileFile(buffer).width;
-  const sha256 = SKY_FILES[level];
+  const held = readTileFile(buffer).width;
+  const sha256 = SKY_FILES[held];
   if (sha256 === undefined || (await sha256Hex(buffer)) !== sha256) {
-    throw new Error(`sky map of ${level}: not the file it should be`);
+    throw new Error(`sky map of ${held}: not the file it should be`);
   }
-  return { level, buffer };
+  return { level: held, buffer };
 }

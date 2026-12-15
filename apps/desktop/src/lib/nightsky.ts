@@ -425,8 +425,10 @@ export class NightSky {
     return Math.round(base + tint + stars + detail);
   }
 
-  /** The tiles of the finer level that one frame shows, from a grid of points across the window
-   * and one tile round each, so a turning sky finds its next tiles already there. */
+  /** The tiles of the finer level that one frame shows where it shows at all, from a grid of
+   * points across the window and one tile round each, so a turning sky finds its next tiles
+   * already there. A point where one pixel spans two texels or more is left out: the shader
+   * gives the finer level no weight there, and a tile it would not draw must not take a layer. */
   private tilesInView(frame: SkyFrame, width: number, height: number, scale: number): Set<number> {
     const detail = this.detailLevel!;
     const { columns: across, rows: down } = detail.file;
@@ -438,6 +440,9 @@ export class NightSky {
         const x = ((i / steps - 0.5) * width) / scale;
         const y = ((j / steps - 0.5) * height) / scale;
         const rho2 = x * x + y * y;
+        // Radians of sky per pixel here (stereographic), times texels per radian along a
+        // meridian, the least a pixel can span: the shader's measure is never below it.
+        if ((4 / (4 + rho2) / scale) * ((down * detail.file.tile) / Math.PI) >= 2) continue;
         const up = (4 - rho2) / (4 + rho2);
         const half = (1 + up) / 2;
         const h = [-x * half, y * half, up];

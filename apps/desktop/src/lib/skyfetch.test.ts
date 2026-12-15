@@ -18,13 +18,22 @@ describe("the finer sky map", () => {
     expect(await sha256Hex(new ArrayBuffer(0))).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   });
 
-  it("is nothing where no display needs one", async () => {
-    expect(await heldSkyMap(async () => new ArrayBuffer(0))).toBeNull();
+  it("is nothing where none is needed or held", async () => {
+    expect(await heldSkyMap(8192, async () => new ArrayBuffer(0))).toBeNull();
+  });
+
+  it("asks the shell for the level the window needs", async () => {
+    const asked: number[] = [];
+    await heldSkyMap(16384, async (level) => {
+      asked.push(level);
+      return new ArrayBuffer(0);
+    });
+    expect(asked).toEqual([16384]);
   });
 
   it("refuses bytes that are not the file", async () => {
-    await expect(heldSkyMap(async () => new Uint8Array([1, 2, 3]).buffer)).rejects.toThrow();
-    await expect(heldSkyMap(async () => head(8192))).rejects.toThrow("not the file it should be");
+    await expect(heldSkyMap(8192, async () => new Uint8Array([1, 2, 3]).buffer)).rejects.toThrow();
+    await expect(heldSkyMap(8192, async () => head(8192))).rejects.toThrow("not the file it should be");
   });
 
   it("knows only the two levels that do not ship", () => {

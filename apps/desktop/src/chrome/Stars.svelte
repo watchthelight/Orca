@@ -183,21 +183,41 @@
     });
   }
 
-  /** The finer map for this computer, once the shell has it (asked for at mount), or null. */
-  let held: ArrayBuffer | null = null;
+  /** The finer map this window needs, once the shell has given it, or null. Only that one is
+   * held: a window that needs 8192 does not carry the 16384 map (61 MB) and its tiles. */
+  let held: { level: number; buffer: ArrayBuffer } | null = null;
 
-  /** The finer map goes to the GPU where this window needs more than the map that ships, and
-   * away where it does not. It starts unseen and fades in once its tiles are in (draw). */
+  /** The level last asked of the shell, so a size that needs the same map asks once. */
+  let askedFor = 4096;
+
+  /** The finer map the window needs: asked of the shell whatever the hour, so it is in hand
+   * before the night, and let go when the window no longer needs one. On the GPU only while the
+   * sky is lit; it starts unseen there and fades in once its tiles are in (draw). */
   function wantDetail(): void {
-    if (sky === null || held === null) return;
-    const needed = levelFor(width, height, [4096, 8192, 16384]) > 4096;
-    if (needed && !sky.hasDetail()) {
-      sky.detail(held);
+    const level = levelFor(width, height, [4096, 8192, 16384]);
+    if (level !== askedFor) {
+      askedFor = level;
+      if (sky?.hasDetail() === true) sky.dropDetail();
+      held = null;
+      fineFrom = null;
+      if (level > 4096) {
+        // The shell has been making sure of the maps since launch (src-tauri/src/skymap.rs).
+        const asked = performance.now();
+        void heldSkyMap(level)
+          .then((map) => {
+            if (askedFor !== level || map === null) return;
+            held = map;
+            // For scripts/probes/sky-ahead.mjs: when the page had the finer map.
+            performance.measure(`orca:night-sky map ${map.level} in hand`, { start: asked });
+            wantDetail();
+          })
+          .catch((error: unknown) => console.warn("night sky map:", error));
+      }
+    }
+    if (sky !== null && held !== null && !sky.hasDetail()) {
+      sky.detail(held.buffer);
       fineFrom = null;
       ask();
-    } else if (!needed && sky.hasDetail()) {
-      sky.dropDetail();
-      fineFrom = null;
     }
   }
 
@@ -238,19 +258,8 @@
 
   onMount(() => {
     if (window.matchMedia("(forced-colors: active)").matches) return;
+    // The first size it is given asks for the finer map it needs (wantDetail).
     if (canvas !== undefined) sizes?.observe(canvas, { box: "device-pixel-content-box" });
-    // The shell has been making sure of the finer map since launch (src-tauri/src/skymap.rs).
-    // Asked for now, whatever the hour, so it is in hand before the first night.
-    const asked = performance.now();
-    void heldSkyMap()
-      .then((map) => {
-        if (map === null) return;
-        held = map.buffer;
-        // For scripts/probes/sky-ahead.mjs: when the page had the finer map.
-        performance.measure(`orca:night-sky map ${map.level} in hand`, { start: asked });
-        wantDetail();
-      })
-      .catch((error: unknown) => console.warn("night sky map:", error));
     const unwatch = watchSky((now) => {
       skyState = now;
       ask();
