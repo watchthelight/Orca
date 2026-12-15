@@ -55,7 +55,12 @@ covers the work at hand before changing anything, and quote it when a requiremen
   shares. On his word of the same day Qobuz is a fourth player: Orca starts the Qobuz desktop
   app with a debugging port and does the same three things through its page, after handing the
   page its own table of modules, since the app keeps its functions inside its bundle. Its mute
-  is the mixer's (docs/decisions/0021-qobuz-through-its-page.md). The port is used for those
+  is the mixer's (docs/decisions/0021-qobuz-through-its-page.md). On his word of the same day
+  Apple Music's web player is a fifth player, opened like YouTube Music's page in an Edge app
+  window of Orca's with a profile of its own, which is kept so the listener stays signed in;
+  for a player that is a web page the connection also asks the browser to treat the page as
+  one on show while a track is loaded or started, since a browser holds back the sound of a
+  hidden page (docs/decisions/0023-apple-music-through-its-page.md). The port is used for those
   things and nothing else. No cookie, token or account
   detail is read through it, and Orca itself sends no request to a private address: the player
   asks its own service, as it does for its search field. A new use of the port needs the owner's word and a decision record first.
