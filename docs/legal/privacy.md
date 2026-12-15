@@ -70,6 +70,14 @@ relay keeps nothing. Orca does not keep them after the Pod ends.
 Messages you write in a Pod's chat (from version 2.1.2) go to everyone in the Pod over the Pod's
 connection. Orca does not send them to us and does not keep them after the Pod ends.
 
+While Add tracks is open in a Pod with someone else in it (from version 2.5.0), Orca asks the
+others' copies whether their music service has the tracks in the list you are looking at, so
+each row can show who can play it. For that, the titles, artists and ids of up to ten of those
+tracks at a time go to everyone in the Pod over the Pod's connection, and each copy looks them
+up at its own music service, as it does for a track in the queue. The same happens with the
+tracks someone else is looking at: your copy looks them up and answers with found, not found
+or not known. Orca does not send any of this to us and does not keep it after the Pod ends.
+
 **The relay servers.** Pods connect through public relay servers run by n0, the makers of the
 networking library Orca uses. They see the computers' IP addresses, when you are connected and
 how much is sent. They cannot read what is sent: it is encrypted between you.
