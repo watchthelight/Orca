@@ -8,6 +8,14 @@ Protocol-breaking changes are called out under their own heading.
 
 From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
 
+### Added
+
+- The night sky is the real one: 8874 stars from ESA's Hipparcos catalog and the Milky Way from
+  NASA's Deep Star Maps, where they stand over your place at this moment, turning with the
+  earth. They come out only in full dark. Finer maps for large and sharp screens (17.5 and
+  60.8 MB) are fetched once from Orca's own service on the first start, as a step of the
+  loading window ("Night sky ready"), and kept on disk.
+
 ### Fixed
 
 - Pod chat: what you type while a message is on its way stays in the field, and so does a

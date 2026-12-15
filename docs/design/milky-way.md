@@ -96,24 +96,33 @@ the dark ends.
 Finer levels exist, built by the same script: 8192 by 4096 (17.5 MB) and 16384 by 8192
 (60.8 MB). A window needs a finer one where its pixels at the corners are smaller than the
 4096 map's texels (`levelFor`): 1650 by 1110 device pixels (1100 by 740 at 150 percent) wants
-8192, a 2560 by 1440 display filled wants 16384. Where a pixel spans more than two texels the
-shader leaves the finer level out by itself, so holding the 16384 map does no harm in a small
-window.
+8192, a 2560 by 1440 display filled wants 16384. The page holds only the level its window
+needs. Holding a finer one than that costs: the 16384 map in a 1100 by 740 window took the
+page 4.9 ms a draw against 0.1 ms, because the tiles in view outnumbered the 400 layers on the
+GPU and were fetched again at every draw, and where a pixel spans two texels or more the shader
+gives that level no weight, so the window showed less than the 8192 map would have. The page
+also asks only for tiles where the finer level has weight (`tilesInView`).
 
-They do not ship. Right after launch, before the window is shown, a thread of low priority in
-the shell (`src-tauri/src/skymap.rs`) picks the level for the largest display the computer has,
-whatever the window's size and whatever the hour, and makes sure of that map: kept on disk from
-before and checked, or fetched whole from Orca's own service
-(`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` or `glow-16k.bin`, R2 bucket
+They do not ship. Right after launch, before the window is shown, a thread in the shell
+(`src-tauri/src/skymap.rs`) picks the level for the largest display the computer has, whatever
+the window's size and whatever the hour, and makes sure of that map and every finer level under
+it: kept on disk from before and checked, or fetched whole from Orca's own service
+(`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` and `glow-16k.bin`, R2 bucket
 `orca-sky`, services/reports), checked for size and SHA-256, and kept in the program's data
-folder (`%LOCALAPPDATA%\<app id>\sky`). The loading window waits for it as one of its steps
-("Night sky ready", stage `sky` in `startup.rs`), so on a first start the download is part of
-the loading and the window comes up with the map on disk. A map kept from before is checked
-in well under the time the loading window is up anyway. A fetch that fails, or runs past nine
-seconds (`FIRST_START_WAIT`, under the loading window's stall notice), lets the window come up
-without it; the fetch goes on, and the map fades in when it comes. The page asks for it when it starts (`sky_map`, which
-waits for that work), checks the hash again (`lib/skyfetch.ts`) and keeps the bytes, so the
-first night never waits for the network or the disk.
+folder (`%LOCALAPPDATA%\<app id>\sky`). The two are fetched side by side, at normal priority;
+checking maps already on disk runs in the thread's background mode, behind everything else.
+
+The loading window waits for them as one of its steps ("Night sky ready", stage `sky` in
+`startup.rs`), so on a first start the download is part of the loading and the window comes up
+with the maps on disk. Maps kept from before are checked in well under the time the loading
+window is up anyway. A fetch that fails, or runs past nine seconds (`FIRST_START_WAIT`, under the
+loading window's stall notice), lets the window come up without it; the fetch goes on, and the
+map fades in when it comes.
+
+The page asks for the map its window needs as soon as it has a size, and again when a new size
+needs another level (`sky_map` with the level, which waits for the work at launch). It checks the
+hash again (`lib/skyfetch.ts`) and keeps the bytes, so no night waits for the network or the
+disk. A window that shrinks below the need lets the map go.
 
 Until the map is in hand the sky is drawn with the map that ships, as before. When the map comes
 in, its tiles in view are put on the GPU first, unseen, and then it fades in over the sky's own
@@ -126,9 +135,10 @@ request carries no cookie and nothing about the listener, and it is always the w
 the tiles in view, because which tiles are in view tells the place and the hour. When the fetch
 fails the sky stays at the level that ships until the next start. A debug build can be given
 another folder for the maps (`ORCA_DEV_SKY_DIR`), so a measurement can start from an empty one.
+docs/evidence/network has the record of a first start's connections.
 
-How soon the map is there is measured in docs/evidence/night-sky.md. On a first start the
-loading takes as long as the 60.8 MB file needs on the line, up to the nine seconds.
+How soon the maps are there, and what holding them costs, is measured in
+docs/evidence/night-sky.md.
 
 ## Sources and licenses
 
