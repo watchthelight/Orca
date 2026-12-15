@@ -138,7 +138,11 @@ pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdi
         return Verdict::Match;
     }
     let near = |target: u32| seen.duration_ms.abs_diff(target) <= 1_500;
-    if expect.duration_ms > seen.duration_ms + tolerance_ms && (near(30_000) || near(60_000)) {
+    // A preview is 30 or 60 seconds long, and 90 in Apple Music's web player for someone who is
+    // not signed in (read on 2026-12-15: 89977 ms for two tracks).
+    if expect.duration_ms > seen.duration_ms + tolerance_ms
+        && (near(30_000) || near(60_000) || near(90_000))
+    {
         return Verdict::Preview;
     }
     Verdict::Mismatch(format!(
@@ -150,6 +154,21 @@ pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_of_ninety_seconds_is_a_preview_and_not_another_track() {
+        let expect =
+            Expect { title: "Sweden".into(), artists: vec!["C418".into()], duration_ms: 215_500 };
+        let seen = |duration_ms| ObservedTrack {
+            title: "Sweden".into(),
+            artists: vec!["C418".into()],
+            album: None,
+            duration_ms,
+        };
+        assert_eq!(verify(&expect, &seen(90_000), 2_000), Verdict::Preview);
+        assert_eq!(verify(&expect, &seen(89_977), 2_000), Verdict::Preview);
+        assert!(matches!(verify(&expect, &seen(120_000), 2_000), Verdict::Mismatch(_)));
+    }
 
     #[test]
     fn qobuz_ids_are_numbers_a_script_holds_exactly() {

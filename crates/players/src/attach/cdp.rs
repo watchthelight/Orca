@@ -267,6 +267,20 @@ impl Page {
         self.send(0x1, request.to_string().as_bytes()).await
     }
 
+    /// Has the page behave as one that is on show, for as long as this connection lasts.
+    ///
+    /// A browser holds back the sound of a page that is hidden and has never played: a window
+    /// that opened behind another one, or was minimized before its first track. The track then
+    /// stayed "loading" until somebody looked at the window (seen with Apple Music's page behind
+    /// a full-screen window on 2026-12-15: `readyState` 0 for as long as the page was hidden,
+    /// and playing a second after this was asked). It also keeps the page's timers at their
+    /// usual pace while a script waits on them. Nothing is read by it and nothing on screen
+    /// changes: the window stays where it is.
+    pub(super) async fn as_on_show(&mut self) -> Result<(), AttachError> {
+        let asked = self.call("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }));
+        timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
+    }
+
     /// One request of the protocol, and its `result`. A script that threw is an error.
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, AttachError> {
         self.asked += 1;

@@ -72,6 +72,18 @@ struct Target {
     control: &'static str,
 }
 
+/// For a player that is a web page in a browser window: has the page behave as one that is on
+/// show while this connection lasts (`cdp::Page::as_on_show`), so a track loads and starts in a
+/// window that is behind another or minimized. A browser that refuses is asked the rest all the
+/// same: the window may well be on show.
+async fn on_show(provider: ProviderKind, page: &mut cdp::Page) {
+    if web_page(provider).is_some()
+        && let Err(error) = page.as_on_show().await
+    {
+        log::debug!(target: "orca::players", "{provider:?}: the page was not made to behave as one on show: {error}");
+    }
+}
+
 /// One press of a player's own control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Control {
@@ -344,6 +356,7 @@ pub(crate) async fn load(
     let target = target(provider).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
+    on_show(provider, &mut page).await;
     let id = serde_json::to_string(id).map_err(|_| AttachError::Protocol("the id".into()))?;
     // YouTube Music without Premium plays an advertisement in front of many tracks. Its script
     // waits that out, and is given the time for two of them.
@@ -371,6 +384,9 @@ pub(crate) async fn control(
     let target = target(provider).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
+    if matches!(what, Control::Play | Control::Seek(_)) {
+        on_show(provider, &mut page).await;
+    }
     let (op, value) = match what {
         Control::Play => ("play", 0.0),
         Control::Pause => ("pause", 0.0),
