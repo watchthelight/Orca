@@ -39,11 +39,10 @@ From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
   now), and turning the sun no longer stops once in a turn (a pause of 14 to 28 ms before,
   under 3 ms now). While you turn the sun across the horizon the text changes colour in one
   step, where it faded.
-
-### Added
-
-- The night sky shows the real stars and the Milky Way as they stand over your place at that
-  moment, turning with the earth (docs/design/milky-way.md).
+- A player that was minimized, or closed to the notification area, no longer stays up over
+  what you were doing when the track changes. It is put back the moment it comes up. This
+  happens with a Spotify or TIDAL that was started outside Orca, whose tracks load through a
+  link: "Restart Spotify" on Home makes Orca load them without the window moving at all.
 
 ### Changed
 

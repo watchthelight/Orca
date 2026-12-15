@@ -34,7 +34,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
-    SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+    SW_SHOWMINNOACTIVE, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
@@ -353,10 +353,12 @@ pub fn focus_window(target: isize) -> bool {
     }
 }
 
-/// A top-level window of the player.
+/// A top-level window of the player with a title, on show or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerWindow {
     pub hwnd: isize,
+    /// Not hidden. A minimized window is shown in this sense: it has its place on the taskbar.
+    pub shown: bool,
     pub minimized: bool,
 }
 
@@ -368,7 +370,8 @@ unsafe extern "system" fn collect_window(window: HWND, list: LPARAM) -> BOOL {
     BOOL(1)
 }
 
-/// The visible top-level windows with a title that belong to a process of this program.
+/// The top-level windows with a title that belong to a process of this program, hidden ones
+/// too: a player closed to the notification area keeps its window and hides it.
 pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
     let mut all: Vec<isize> = Vec::new();
     // SAFETY: the callback only pushes into `all`, which outlives the call.
@@ -381,30 +384,97 @@ pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
         let window = HWND(raw_handle as *mut c_void);
         // SAFETY: only window handles are passed. A handle that went stale in between makes the
         // calls fail or answer false, which skips it.
-        let (pid, minimized) = unsafe {
-            if !IsWindowVisible(window).as_bool()
-                || GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.0.is_null())
+        let (pid, shown, minimized) = unsafe {
+            if GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.0.is_null())
                 || GetWindowTextLengthW(window) == 0
             {
                 continue;
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(window, Some(&mut pid));
-            (pid, IsIconic(window).as_bool())
+            (pid, IsWindowVisible(window).as_bool(), IsIconic(window).as_bool())
         };
         let name = names.entry(pid).or_insert_with(|| exe_name(pid));
         if name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(program)) {
-            found.push(PlayerWindow { hwnd: raw_handle, minimized });
+            found.push(PlayerWindow { hwnd: raw_handle, shown, minimized });
         }
     }
     found
 }
 
-/// Whether the window exists and is minimized.
-pub fn is_minimized(target: isize) -> bool {
+/// Whether the window exists and is up: not hidden and not minimized.
+pub fn is_up(target: isize) -> bool {
     let window = HWND(target as *mut c_void);
     // SAFETY: only a window handle is passed; a stale one answers false.
-    unsafe { IsWindow(Some(window)).as_bool() && IsIconic(window).as_bool() }
+    unsafe {
+        IsWindow(Some(window)).as_bool()
+            && IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool()
+    }
+}
+
+/// For tests: a top-level window of this process with a title, hidden, one pixel large and
+/// off every display.
+#[cfg(test)]
+pub fn test_window() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+    };
+    use windows::core::w;
+    // SAFETY: a window of a system class, made on the calling thread with constant arguments.
+    let window = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("orca window test"),
+            WS_OVERLAPPEDWINDOW,
+            -32000,
+            -32000,
+            1,
+            1,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    window.expect("a window").0 as isize
+}
+
+/// For tests: shows a window without making it the active one.
+#[cfg(test)]
+pub fn show_quietly(target: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
+    // SAFETY: only a window handle is passed.
+    unsafe {
+        let _ = ShowWindow(HWND(target as *mut c_void), SW_SHOWNOACTIVATE);
+    }
+}
+
+/// For tests: whether the window is minimized, and then destroys it if asked.
+#[cfg(test)]
+pub fn is_minimized(target: isize, destroy: bool) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only a window handle is passed, and the window is the test's own.
+    unsafe {
+        let minimized = IsWindowVisible(window).as_bool() && IsIconic(window).as_bool();
+        if destroy {
+            let _ = DestroyWindow(window);
+        }
+        minimized
+    }
+}
+
+/// Minimizes a window without making any window the active one.
+pub fn minimize_quietly(target: isize) {
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only a window handle is passed; a stale one is checked first.
+    unsafe {
+        if IsWindow(Some(window)).as_bool() {
+            let _ = ShowWindow(window, SW_SHOWMINNOACTIVE);
+        }
+    }
 }
 
 /// Minimizes a window, which hands the focus to the next window in the stacking order.
