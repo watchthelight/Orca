@@ -92,6 +92,11 @@ for a run that is ended in between. The listener's own mute in Orca is the mixer
 The app writes its position down about every ten seconds, with the time it did. The control
 script carries the position forward from that, and Orca asks four times a second.
 
+The app's own seek goes to a whole second: it rounds the place it is given before it tells its
+sound engine. A playing track is therefore sent to the next whole second at the moment it
+ought to be there, which takes up to a second (`timed_seek`). A paused one goes to the nearest
+whole second, and the follower puts it right once it plays.
+
 ## Links, matching, covers
 
 - `https://open.qobuz.com/track/<id>` and `https://play.qobuz.com/track/<id>` are read as Qobuz
@@ -121,3 +126,8 @@ in the mixer and its own volume at 0 for the run, through `crates/players/exampl
 
 The listener's queue of 30 tracks, track, position and volume were put back afterwards by hand
 through the page.
+
+A Pod with the host on Qobuz and a guest on Spotify, both on that machine and both silent,
+passed all twelve steps of `scripts/e2e/qobuz-pod.mjs`: tracks matched in both directions, the
+host's follower at 34 ms, a seek, a skip and a pause followed by both.
+docs/evidence/e2e/qobuz.md has the numbers and the two faults the run found.
