@@ -237,11 +237,22 @@ button[aria-disabled="true"] { cursor: default; }
   button:active { transform: none; }
   .toast { transform: translate(-50%, 0); }
 }
+/* Reactions to the playing track, and its note (Orca 2.1). */
+.reacts { display: flex; gap: 8px; }
+.reacts .react { flex: 1; gap: 6px; padding: 10px 0; font-size: 15px; color: var(--fg-soft); }
+.reacts .react svg { width: 20px; height: 20px; }
+.reacts .react.mine { color: var(--fg); background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.reacts .react.mine svg path { fill: currentColor; }
+.reacts .react[aria-disabled="true"] { opacity: .6; }
+.dedication { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--rule-soft); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.dedication .from { color: var(--fg-soft); font-size: 13px; }
 /* /control:style */
 </style></head><body>
 <!-- control:body -->
 <h1>Orca</h1>
 <div class="np"><div class="art" id="art"></div><div class="now"><div class="title" id="title"></div><div class="artist" id="artist"></div></div></div>
+<p class="dedication" id="dedication" hidden></p>
+<div class="reacts" id="reacts" role="group" aria-label="Reactions" hidden></div>
 <div class="bar"><i id="fill"></i></div>
 <div class="row">
   <button id="prev" aria-label="Previous"></button>
@@ -315,6 +326,10 @@ function svgIcon(inner) { return '<svg viewBox="0 0 20 20" fill="none" stroke="c
 var FILL = 'fill="currentColor" stroke="none"';
 // The page's own drawings. They are the only markup that is ever parsed from a string.
 var IC = {
+  love: svgIcon('<path d="M10 16s-6-3.6-6-8a3.2 3.2 0 0 1 6-1.6A3.2 3.2 0 0 1 16 8c0 4.4-6 8-6 8z"/>'),
+  fire: svgIcon('<path d="M10 16.5c-3 0-5-2-5-4.8 0-2.6 2-4 2.6-6.7 1.6 1 2.4 2.5 2.4 4 .9-.6 1.4-1.6 1.5-2.8 2 1.4 3.5 3.4 3.5 5.6 0 2.7-2 4.7-5 4.7z"/>'),
+  laugh: svgIcon('<path d="M10 16.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM7 8.5h.01M13 8.5h.01M6.8 11.2c.7 1.6 1.9 2.4 3.2 2.4s2.5-.8 3.2-2.4z"/>'),
+  wow: svgIcon('<path d="M10 3.5l1.9 4 4.3.5-3.2 2.9.9 4.3L10 13l-3.9 2.2.9-4.3-3.2-2.9 4.3-.5z"/>'),
   prev: svgIcon('<path ' + FILL + ' d="M15.5 5.2v9.6a.5.5 0 0 1-.78.42l-7.2-4.8a.5.5 0 0 1 0-.84l7.2-4.8a.5.5 0 0 1 .78.42z"/><path d="M5 5v10"/>'),
   next: svgIcon('<path ' + FILL + ' d="M4.5 5.2v9.6a.5.5 0 0 0 .78.42l7.2-4.8a.5.5 0 0 0 0-.84l-7.2-4.8a.5.5 0 0 0-.78.42z"/><path d="M15 5v10"/>'),
   play: svgIcon('<path ' + FILL + ' d="M7 4.2v11.6a.6.6 0 0 0 .92.5l9.1-5.8a.6.6 0 0 0 0-1L7.92 3.7A.6.6 0 0 0 7 4.2z"/>'),
@@ -706,6 +721,57 @@ function applyTheme(t) {
   root.setProperty("--glass-strong", t.dark ? "rgb(255 255 255 / 0.16)" : "rgb(255 255 255 / 0.42)");
   document.documentElement.classList.toggle("dark", !!t.dark);
 }
+// Reactions to the playing track and its note (Orca 2.1). The four buttons show how many gave
+// each and whether this side did; a second press takes it back. A note shows for six seconds
+// when its track starts. Both need a Pod that has them (v.react).
+var REACTS = [["love", "Love"], ["fire", "Fire"], ["laugh", "Funny"], ["wow", "Wow"]];
+var reactBusy = false;
+var shownNoteOf = null;
+function renderReacts(v, cur) {
+  var box = byId("reacts");
+  var on = !!(v && v.react && cur);
+  box.hidden = !on;
+  if (!on) return;
+  var all = (cur && cur.reactions) || [];
+  while (box.firstChild) box.removeChild(box.firstChild);
+  REACTS.forEach(function (pair) {
+    var kind = pair[0], name = pair[1];
+    var n = 0, mine = false;
+    all.forEach(function (r) { if (r.reaction === kind) { n += 1; if (r.who === v.you) mine = true; } });
+    var b = el("button", "react" + (mine ? " mine" : ""));
+    b.type = "button";
+    b.setAttribute("aria-pressed", mine ? "true" : "false");
+    b.setAttribute("aria-label", name + (n > 0 ? ", " + n : "") + (mine ? ", yours" : ""));
+    b.appendChild(icon(kind));
+    if (n > 0) b.appendChild(el("span", "", String(n)));
+    if (reactBusy) b.setAttribute("aria-disabled", "true");
+    b.addEventListener("click", function () {
+      if (reactBusy) return;
+      reactBusy = true;
+      send({ do: "react", item: cur.id, reaction: kind, on: !mine }).then(function (r) {
+        reactBusy = false;
+        if (r && r.ok === true) pollSoon(); else toast("Couldn't react. Try again.", true);
+      }, function () { reactBusy = false; toast("No response. Try again.", true); });
+    });
+    box.appendChild(b);
+  });
+}
+function renderNote(v, cur) {
+  var id = cur ? cur.id : null;
+  if (id === shownNoteOf) return;
+  shownNoteOf = id;
+  var p = byId("dedication");
+  clearTimeout(renderNote.t);
+  var note = cur && typeof cur.note === "string" ? cur.note : "";
+  if (!note) { p.hidden = true; return; }
+  var from = "";
+  ((v && v.names) || []).forEach(function (who) { if (who.id === cur.added_by) from = String(who.name || ""); });
+  while (p.firstChild) p.removeChild(p.firstChild);
+  p.appendChild(el("span", "from", from ? "From " + from : "Note"));
+  p.appendChild(el("span", "", note));
+  p.hidden = false;
+  renderNote.t = setTimeout(function () { p.hidden = true; }, 6000);
+}
 function render(v) {
   if (v && v.theme) applyTheme(v.theme);
   lastView = v;
@@ -721,10 +787,14 @@ function render(v) {
     if (!playWaits) { playing = false; if (lastPlay !== false) showPlay(false); }
     byId("fill").style.width = "0";
     showLocks(null);
+    renderReacts(null, null);
+    renderNote(null, null);
     return;
   }
   showLocks(v.may);
   var cur = get(v, "queue.current");
+  renderReacts(v, cur);
+  renderNote(v, cur);
   setText("title", String(get(cur, "track.title") || "Nothing is playing"));
   setText("artist", (get(cur, "track.artists") || []).join(", "));
   var art = String(get(cur, "track.artwork") || "");

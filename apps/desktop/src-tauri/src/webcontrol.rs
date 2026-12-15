@@ -540,7 +540,23 @@ fn phone_state(view: &Value, limit: usize) -> Value {
         .as_array()
         .map(|rows| rows.iter().map(item).collect())
         .unwrap_or_default();
-    let current = if queue["current"].is_null() { Value::Null } else { item(&queue["current"]) };
+    let current = if queue["current"].is_null() {
+        Value::Null
+    } else {
+        // The playing track also carries its note and its reactions (Orca 2.1).
+        let mut now = item(&queue["current"]);
+        now["note"] = queue["current"]["note"].clone();
+        now["reactions"] = queue["current"]["reactions"].clone();
+        now["added_by"] = queue["current"]["added_by"].clone();
+        now
+    };
+    // Names by seat, for the note's "From ...".
+    let names: Vec<Value> = [&view["host"]]
+        .into_iter()
+        .chain(view["guests"].as_array().into_iter().flatten())
+        .filter(|p| !p.is_null())
+        .map(|p| serde_json::json!({ "id": p["id"], "name": p["name"] }))
+        .collect();
     // What this side may do in the Pod. The phone is the remote of whoever runs this copy of
     // Orca: a host may do everything, a guest what the host's two locks leave.
     let host = view["role"] == "host";
@@ -549,6 +565,9 @@ fn phone_state(view: &Value, limit: usize) -> Value {
     let state = |rows: &[Value]| -> Value {
         serde_json::json!({
             "may": may,
+            "you": view["you"],
+            "react": view["reactions"].as_bool().unwrap_or(false),
+            "names": names,
             "position_ms": view["position_ms"],
             "playback": { "timeline": { "state": view["playback"]["timeline"]["state"] } },
             "queue": {
@@ -991,6 +1010,27 @@ mod tests {
             assert!(!text.contains(absent), "{absent} is not for the phone");
         }
         assert!(phone_state(&Value::Null, usize::MAX).is_null());
+    }
+
+    #[test]
+    fn the_phone_gets_the_playing_tracks_note_reactions_and_the_names() {
+        let mut view = view_with(1);
+        view["you"] = serde_json::json!(0);
+        view["reactions"] = serde_json::json!(true);
+        view["host"] = serde_json::json!({ "id": 0, "name": "Bash" });
+        view["guests"] = serde_json::json!([{ "id": 1, "name": "Sage" }]);
+        view["queue"]["current"]["note"] = serde_json::json!("for the drive");
+        view["queue"]["current"]["reactions"] =
+            serde_json::json!([{ "who": 1, "reaction": "love" }]);
+        let state = phone_state(&view, usize::MAX);
+        let now = &state["queue"]["current"];
+        assert_eq!(now["note"], "for the drive");
+        assert_eq!(now["reactions"][0]["reaction"], "love");
+        assert_eq!(now["added_by"], 1);
+        assert_eq!((state["you"].clone(), state["react"].clone()), (0.into(), true.into()));
+        assert_eq!(state["names"][1]["name"], "Sage");
+        // An upcoming row does not carry them.
+        assert!(state["queue"]["upcoming"][0].get("note").is_none());
     }
 
     #[test]
