@@ -8,6 +8,25 @@ Last updated: 2026-12-15.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
+- The latest published release is `v2.3.0`, published 2026-12-15 20:06 UTC on the owner's word
+  ("Publish signed 2.3.0 directly when done", "no trial build"): the tag at `bb19f9f`, run
+  49631780814 (build, verify, draft passed); sums, Authenticode valid with a timestamp and the
+  same signer as 2.2.0, version 2.3.0, attestation, `update verify` for 26503440 bytes, all 10
+  scripts callable (`scripts/probes/embedded-scripts.mjs`), started once in the test machine
+  (window drawn); after publishing `latest.json` read 2.3.0 and `update -- fetch 2.2.0` was
+  offered 2.3.0 after 296 ms and got the released `Orca.exe`, SHA-256
+  `1d5feb22c39a89c06f779751262af76d7bd566e8fe4e1d681dccb1c59a33f39f`. It holds the real night
+  sky (stars and Milky Way, the finer maps fetched on the first start), the recap for whoever
+  ends or leaves a Pod, the player window put back after a link load, the lookup that waits
+  for a player that is still starting, the chat count, the design review of 2.2.0
+  (docs/design/audit-2.2.0.md) and sixteen corrections to movement in the window
+  (CHANGELOG.md). The program is 5.6 MB larger than 2.2.0, for the sky maps inside it. Not
+  tried before publishing: a real player with the released program, and the network records
+  were not taken again by this session (the night sky's first start is on record,
+  docs/evidence/network). Not in it: TIDAL's Normalize volume and the loud start.
+  Next version: 2.5.0, on the owner's word of the same day: Qobuz as a fourth player, the
+  YouTube Music to Spotify lookup of one named track, and who a search result is available
+  for before it is added.
 - `v2.2.0` was published on 2026-12-15 14:48 UTC on the owner's word: the tag at `8bae603`,
   run 49564156440 (build, verify, draft passed); sums, Authenticode valid with the same signer
   as 2.1.2, version 2.2.0, attestation, `update verify` for 20889360 bytes, all 10 scripts
