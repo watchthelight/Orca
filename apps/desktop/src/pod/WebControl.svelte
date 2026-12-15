@@ -14,7 +14,7 @@
   } from "../lib/shell";
   import { pod as words } from "../strings/pod";
   import Icon from "../ui/Icon.svelte";
-  import { arrive } from "../lib/pages";
+  import { body } from "../lib/enter";
 
   // The phone is the remote of whoever turns this on: a guest's phone does what the guest may
   // do, through the host. What each way of connecting sends is said before it is started (the
@@ -24,12 +24,9 @@
   let opened = $state<WebControlOpened | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
-  /** Forward (1) to the QR, back (-1) to the two choices: the page lands from that side, as the
-   *  intro's and Settings' pages do (lib/pages.ts). A new change restarts it, so it never stacks. */
-  let way = $state(1);
-  function land(node: HTMLElement): void {
-    arrive(node, way);
-  }
+  /** Whether it is known yet if the room is open. Until then the panel shows neither face, so
+   *  a room that is open is not shown as two choices for a moment first. */
+  let known = $state(false);
 
   // Which network the open room is reached over, read back from its URL.
   const relayOn = $derived(opened !== null && opened.url.includes("api.orca.watchthelight.org"));
@@ -40,15 +37,14 @@
     } catch {
       opened = null;
     }
+    known = true;
   });
 
   async function start(mode: WebControlMode): Promise<void> {
     busy = true;
     error = null;
     try {
-      const started = await webControlStart(mode);
-      way = 1;
-      opened = started;
+      opened = await webControlStart(mode);
     } catch (e) {
       error = words.webControl.failed(String(e));
     } finally {
@@ -62,7 +58,6 @@
     } catch {
       /* already off */
     }
-    way = -1;
     opened = null;
   }
 
@@ -83,8 +78,13 @@
     <h2 id="wc-title" class="wc__title">{words.webControl.title}</h2>
   </header>
 
+  <!-- The two choices and the code take each other's place in one crossing, in the time of a
+       change of state (lib/enter.ts, body). Nothing slides and nothing comes part by part: the
+       code is where it will stay from its first frame, so a phone can be held up to it at once. -->
+  <div class="wc__bodies">
+  {#if known}
   {#key opened !== null}
-  <div class="wc__body" use:land>
+  <div class="wc__body" transition:body>
     {#if opened}
       <!-- The QR is drawn from the room's own address and token; no outside resource is loaded. -->
       <div class="wc__qr">{@html qr}</div>
@@ -111,6 +111,8 @@
     {/if}
   </div>
   {/key}
+  {/if}
+  </div>
 </section>
 
 <style>
@@ -144,6 +146,16 @@
     scrollbar-color: var(--rule) transparent;
     max-width: 420px;
     padding: var(--s2) var(--s2) var(--s4) 0;
+  }
+
+  /* Both faces in one cell: while they cross, neither pushes the other. */
+  .wc__bodies {
+    min-height: 0;
+    display: grid;
+  }
+
+  .wc__bodies > .wc__body {
+    grid-area: 1 / 1;
   }
 
   .wc__body p {
