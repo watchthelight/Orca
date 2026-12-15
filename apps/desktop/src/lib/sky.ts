@@ -210,6 +210,11 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => {
   return fromOklab([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
 };
 
+/** Two colours mixed in Oklab, as the sky itself is mixed: `part` of the way from the first. */
+export function mixColour(from: string, to: string, part: number): string {
+  return hex(mix(rgb(from), rgb(to), part));
+}
+
 /** The sky for one sun elevation, mixed between the two anchors it falls between. */
 export function skyAt(elevation: number): Sky {
   const first = ANCHORS[0]!;

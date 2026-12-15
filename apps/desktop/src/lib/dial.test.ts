@@ -10,7 +10,7 @@ import {
   FOLLOW_S,
   minutesOf,
   phaseOf,
-  ringOf,
+  ringColours,
   shortest,
   slowAt,
   springStep,
@@ -135,8 +135,8 @@ describe("the parts of the even day", () => {
 
 describe("the ring", () => {
   it("is drawn in the sky's own colours, and closes on itself", () => {
-    const ring = ringOf(EVEN_DAY);
-    const colours = ring.match(/#[0-9a-f]{6}/g) ?? [];
+    const colours = ringColours(EVEN_DAY);
+    for (const colour of colours) expect(colour).toMatch(/^#[0-9a-f]{6}$/);
     expect(colours.length).toBe(73);
     expect(colours[0]).toBe(colours[72]);
     expect(colours[0]).toBe(skyAt(50).backing);

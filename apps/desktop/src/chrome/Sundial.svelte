@@ -21,7 +21,8 @@
     minutesNow,
     minutesOf,
     phaseOf,
-    ringOf,
+    paintRing,
+    ringColours,
     shortest,
     slowAt,
     springStep,
@@ -46,6 +47,8 @@
 
   // The panel's own measures, in its pixels. The stylesheet below has the same numbers.
   const SIZE = 280;
+  /** How far the ring stands in from the panel's edge. The style below says the same. */
+  const RING_INSET = 26;
   const BUTTON = 32;
   const MIDDLE = SIZE / 2;
   /** The middle line of the ring the sun rides on. */
@@ -99,7 +102,20 @@
   let last = 0;
 
   const day = $derived(sky.day);
-  const ring = $derived(ringOf(day));
+  const ring = $derived(ringColours(day));
+  /** The ring is a picture, painted when the day or the display's scale changes (lib/dial.ts). */
+  let ringCanvas = $state<HTMLCanvasElement | null>(null);
+  let ringScale = $state(typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
+  $effect(() => {
+    const again = (): void => {
+      ringScale = devicePixelRatio;
+    };
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  });
+  $effect(() => {
+    if (ringCanvas !== null) paintRing(ringCanvas, ring, SIZE - 2 * RING_INSET, ringScale);
+  });
   const phase = $derived(phaseOf(day, minutes));
   /** The sun moved off what the sky would show by itself. */
   const apart = $derived(sky.source === "hand" || moving !== "rest");
@@ -432,7 +448,7 @@
     <div class="sundial__plate surface corner"></div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="sundial__face" bind:this={face} onpointerdown={pressRing}>
-      <div class="sundial__ring" style:background={ring}></div>
+      <canvas class="sundial__ring" bind:this={ringCanvas} aria-hidden="true"></canvas>
       <svg class="sundial__marks" viewBox="0 0 {SIZE} {SIZE}" aria-hidden="true">
         {#if night !== null}
           <path class="sundial__night" d={night.shade} />
@@ -645,9 +661,10 @@
   /* The ring: every hour in the colour its sky has. */
   .sundial__ring {
     position: absolute;
-    inset: 26px;
-    border-radius: 50%;
-    mask: radial-gradient(closest-side, transparent calc(100% - 16.5px), #000 calc(100% - 16px));
+    top: 26px;
+    left: 26px;
+    width: calc(100% - 52px);
+    height: calc(100% - 52px);
   }
 
   .sundial__marks {
