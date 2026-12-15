@@ -261,9 +261,7 @@
       >
         <Icon name="chat" />
         <span class="controls__count" data-shown={chatUnread > 0} aria-hidden="true">
-          {#key countShown}
-            <span class="controls__number">{countShown}</span>
-          {/key}
+          {countShown}
         </span>
       </button>
       {#if onwebcontrol}
@@ -454,9 +452,10 @@
 
   /* The count of new lines: a small solid round on the icon's upper right corner, in the
      colours of the one solid button, so it reads on every sky and over every cover. One
-     figure makes it a circle, "9+" a short pill. It fades in a little under its size and
-     fades out faster than it came, as everything that opens here does (docs/design/motion.md,
-     "Dialogs and menus"): never from nothing, and with no spring. */
+     figure makes it a circle, "9+" a short pill. It comes with one change of opacity and
+     goes with one, faster than it came. Nothing else about it moves: a number that goes up
+     is simply the new number, with no pulse, so a count that climbs while somebody reads
+     does not ask to be looked at again and again. */
   .controls__count {
     position: absolute;
     top: 0;
@@ -474,31 +473,12 @@
     font-variant-numeric: tabular-nums;
     pointer-events: none;
     opacity: 0;
-    scale: 0.97;
-    transition:
-      opacity var(--t-exit) var(--ease-exit),
-      scale var(--t-exit) var(--ease-exit);
+    transition: opacity var(--t-exit) var(--ease-exit);
   }
 
   .controls__count[data-shown="true"] {
     opacity: 1;
-    scale: 1;
-    transition:
-      opacity var(--t-enter) var(--ease-enter),
-      scale var(--t-enter) var(--ease-enter);
-  }
-
-  /* A new number comes up into the old one's place. */
-  .controls__number {
-    grid-area: 1 / 1;
-    animation: count-in var(--t-state) var(--ease-enter);
-  }
-
-  @keyframes count-in {
-    from {
-      opacity: 0.4;
-      translate: 0 2px;
-    }
+    transition: opacity var(--t-state) var(--ease-enter);
   }
 
   @media (forced-colors: active) {
@@ -518,10 +498,6 @@
     .controls__count,
     .controls__count[data-shown="true"] {
       transition: none;
-    }
-
-    .controls__number {
-      animation: none;
     }
   }
 </style>
