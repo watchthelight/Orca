@@ -4,6 +4,30 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.1.0 - unreleased
+
+### Added
+
+- Friends in Settings: this month's Pod time and the friend you listened with most, each
+  friend's streak and last Pod together, and a page per friend with hours together, Pods, the
+  first time, songs you both loved, the streak, and top tracks and artists.
+- "Keep our time together on Orca's service" (off until turned on): with a friend who turned it
+  on too, the time together follows you to another computer. Turning it off or removing the
+  friend deletes it. Without it, the numbers are this computer's own count.
+- Reactions in a Pod: love, fire, funny and wow on the track that plays, also from the phone.
+- Notes on a song you add, shown to everyone when it starts.
+- A recap when a Pod ends: songs played, the top three, the most-reacted song, who added what.
+- The phone page wears the window's live sky, ink and cover light, and follows it as it changes.
+
+### Changed
+
+- Remove deletes the time together for both friends; the question says so.
+
+### Protocol
+
+- Minor version 4: reactions and notes. A 2.1 copy and a 2.0 copy still share a Pod (minor 3);
+  reactions and notes are off between them, with the reason on the buttons.
+
 ## 2.0.2 - 2026-12-15
 
 ### Fixed
