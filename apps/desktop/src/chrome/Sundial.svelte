@@ -505,10 +505,14 @@
       <svg viewBox="-22 -22 44 44" aria-hidden="true">
         <mask id="sundial-bite" maskUnits="userSpaceOnUse" x="-22" y="-22" width="44" height="44">
           <rect x="-22" y="-22" width="44" height="44" fill="white" />
-          <circle cx={15 - 11 * shape.moon} cy={-15 + 11.5 * shape.moon} r="6" fill="black" />
+          <circle cx="4" cy="-3.5" r="6" fill="black" />
         </mask>
         <circle class="sundial__halo" r="10" />
+        <!-- The crescent is always there; the rest of the disc fades out over it as the sun goes
+             under. A bite that slid in from the edge only nicked it at dusk, and read as a sun
+             cut off by its frame (2026-12-15). -->
         <circle r="6.5" fill="currentColor" mask="url(#sundial-bite)" />
+        <circle r="6.5" fill="currentColor" opacity={1 - shape.moon} />
         <g
           stroke="currentColor"
           stroke-width="1.75"

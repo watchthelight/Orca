@@ -149,8 +149,8 @@ const smooth = (from: number, to: number, value: number): number => {
 
 /**
  * How the sun itself is drawn at an elevation. By day it has its rays. They draw in as it nears
- * the horizon, and under it a bite is taken out of the disc until a crescent is left. Both
- * run from 0 to 1 and change with every fraction of a degree, so nothing flips.
+ * the horizon, and under it the disc fades to a crescent (chrome/Sundial.svelte). Both run from
+ * 0 to 1 and change with every fraction of a degree, so nothing flips.
  */
 export function sunShape(elevation: number): { rays: number; moon: number } {
   return { rays: smooth(-4, 6, elevation), moon: 1 - smooth(-12, -2, elevation) };
