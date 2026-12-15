@@ -5,7 +5,7 @@
      Songs opens in place, with Add all. It stands where the queue stands, and goes away when it
      is closed. -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { ArtSource } from "../lib/art";
   import {
     isLibraryFailure,
@@ -33,6 +33,7 @@
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
   import { WAIT_MS } from "../lib/motion";
+  import { body } from "../lib/enter";
   import { rowIn } from "../lib/pages";
   import { confirm as felt } from "../strings/confirm";
   import Confirm from "../ui/Confirm.svelte";
@@ -80,6 +81,8 @@
 
   // Search.
   let field = $state<HTMLInputElement | null>(null);
+  /** The list that scrolls. */
+  let results = $state<HTMLElement | null>(null);
   let text = $state("");
   let hits = $state.raw<Hit[] | null>(null);
   let foundAlbums = $state.raw<Shelf[]>([]);
@@ -390,8 +393,57 @@
     editable: false,
   };
 
+  /**
+   * Where the first list stood when something in it was opened, and what was pressed: Back
+   * puts the list and the keyboard focus there again. An album opened from an artist keeps
+   * the first list's place, which is where Back goes.
+   */
+  let cameFrom: { top: number; opener: string | null } | null = null;
+
+  /** The one body of results that is on show: a change of it is one crossing (lib/enter.ts). */
+  const bodyKey = $derived(
+    opened === null ? `tab:${tab}` : opened.kind === "shelf" ? `shelf:${opened.shelf.kind}:${opened.shelf.id}` : `artist:${opened.ref.id}`,
+  );
+
+  // The body that leaves stays where it was seen while it fades. Without this it would be
+  // moved first, by the tabs and the search field going from above it or by the list's new
+  // scroll place, and fade from there.
+  let leaving: { body: HTMLElement; top: number } | null = null;
+  $effect.pre(() => {
+    void bodyKey;
+    // Before the page changes: the body on show, and where it is drawn.
+    const now = results?.querySelector<HTMLElement>(".add__body:not([inert])") ?? null;
+    leaving = now === null ? null : { body: now, top: now.getBoundingClientRect().top };
+  });
+  $effect(() => {
+    void bodyKey;
+    // Before the next picture, after the list has its new scroll place.
+    requestAnimationFrame(() => {
+      const left = leaving;
+      leaving = null;
+      if (left === null || !left.body.isConnected || !left.body.inert) return;
+      const moved = left.top - left.body.getBoundingClientRect().top;
+      if (Math.abs(moved) > 0.5) left.body.style.translate = `0 ${moved}px`;
+    });
+  });
+
+  function leaveList(): void {
+    if (opened === null) {
+      const pressed = document.activeElement;
+      cameFrom = {
+        top: results?.scrollTop ?? 0,
+        opener: pressed instanceof HTMLElement ? (pressed.dataset.opens ?? null) : null,
+      };
+    }
+    // What was opened begins at its top.
+    void tick().then(() => {
+      if (results !== null) results.scrollTop = 0;
+    });
+  }
+
   async function openShelf(shelf: Shelf): Promise<void> {
     if (player === null) return;
+    leaveList();
     openNotice = null;
     addAllSaid = null;
     opened = { kind: "shelf", shelf, tracks: [], next: null, busy: true };
@@ -417,6 +469,7 @@
 
   async function openArtist(ref: ArtistRef): Promise<void> {
     if (player === null) return;
+    leaveList();
     openNotice = null;
     addAllSaid = null;
     opened = { kind: "artist", ref, page: null, busy: true };
@@ -472,6 +525,23 @@
       opened = null;
       openNotice = null;
       addAllSaid = null;
+      const from = cameFrom;
+      cameFrom = null;
+      if (from === null) return;
+      // The first list is back in the page after this: it stands where it stood, and the
+      // focus is on what was pressed, if that is still there.
+      void tick().then(() => {
+        if (results === null) return;
+        results.scrollTop = from.top;
+        if (from.opener === null) return;
+        for (const one of results.querySelectorAll<HTMLElement>("[data-opens]")) {
+          // The body that leaves is still in the page for a moment, and inert.
+          if (one.dataset.opens === from.opener && one.closest("[inert]") === null) {
+            one.focus({ preventScroll: true });
+            break;
+          }
+        }
+      });
     } else {
       onclose();
     }
@@ -503,7 +573,12 @@
 
 {#snippet shelfRow(shelf: Shelf)}
   <li use:rowIn>
-    <button class="shelf corner" type="button" onclick={() => void openShelf(shelf)}>
+    <button
+      class="shelf corner"
+      type="button"
+      data-opens={`${shelf.kind}:${shelf.id}`}
+      onclick={() => void openShelf(shelf)}
+    >
       {#if shelf.kind === "liked"}
         <span class="shelf__liked corner" aria-hidden="true"><Icon name="heart-on" size={18} /></span>
       {:else}
@@ -528,7 +603,12 @@
 
 {#snippet artistRow(person: ArtistRef)}
   <li use:rowIn>
-    <button class="shelf corner" type="button" onclick={() => void openArtist(person)}>
+    <button
+      class="shelf corner"
+      type="button"
+      data-opens={`artist:${person.id}`}
+      onclick={() => void openArtist(person)}
+    >
       <span class="shelf__round">
         <Cover
           load={() => art.thumb(shelfTrack(person.name), person.artwork)}
@@ -659,27 +739,20 @@
     <div></div>
   {/if}
 
-  {#if notes}
-    <label class="add__note">
-      <span class="note">{words.note.label}</span>
-      <input
-        class="field corner add__note-field"
-        type="text"
-        maxlength={NOTE_MAX}
-        autocomplete="off"
-        placeholder={words.note.placeholder}
-        title={words.note.hint}
-        bind:value={note}
-      />
-    </label>
-  {:else}
-    <div></div>
-  {/if}
-
-  <div class="add__results" aria-busy={busy || libraryBusy || (opened?.busy ?? false)}>
+  <div class="add__results" aria-busy={busy || libraryBusy || (opened?.busy ?? false)} bind:this={results}>
     <!-- Always there, so a change of its words is announced. -->
     <p class="note add__state" class:add__state--empty={said === null} role="status">{said ?? ""}</p>
 
+    <!-- One body at a time: the search's results, the library, or what was opened. A change of
+         it is one crossing in one place, and its rows do not fade again inside it. -->
+    {#key bodyKey}
+    <div
+      class="add__body"
+      in:body
+      out:body
+      onintrostart={(event) => event.currentTarget.setAttribute("data-arriving", "")}
+      onintroend={(event) => event.currentTarget.removeAttribute("data-arriving")}
+    >
     {#if opened !== null}
       {#if openNotice !== null}
         <p class="note add__line">{openNotice}</p>
@@ -806,7 +879,28 @@
         <p class="note add__line">{libWords.loading}</p>
       {/if}
     {/if}
+    </div>
+    {/key}
   </div>
+
+  <!-- Under the list, where nothing above it can move it: the tabs and the search field come
+       and go with what is on show. -->
+  {#if notes}
+    <label class="add__note">
+      <span class="note">{words.note.label}</span>
+      <input
+        class="field corner add__note-field"
+        type="text"
+        maxlength={NOTE_MAX}
+        autocomplete="off"
+        placeholder={words.note.placeholder}
+        title={words.note.hint}
+        bind:value={note}
+      />
+    </label>
+  {:else}
+    <div></div>
+  {/if}
 </section>
 
 <style>
@@ -814,14 +908,14 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   }
 
   /* A note for the next song added (Orca 2.1). */
   .add__note {
     display: grid;
     gap: 2px;
-    margin: var(--s2) var(--s1) 0 var(--s2);
+    margin: var(--s2) var(--s1) var(--s1) var(--s2);
   }
 
   .add__note-field {
@@ -914,12 +1008,22 @@
   .add__results {
     min-height: 0;
     margin-top: var(--s3);
+    /* One column, the bodies in one cell: while two cross they stand in the same place. */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--rule) transparent;
   }
 
+  .add__body {
+    grid-area: 2 / 1;
+    min-width: 0;
+  }
+
   .add__state {
+    grid-area: 1 / 1;
     padding: var(--s2);
     user-select: text;
     -webkit-user-select: text;

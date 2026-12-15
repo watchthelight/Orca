@@ -70,5 +70,8 @@ export function staggerMs(index: number): number {
 export function rowIn(row: HTMLElement): void {
   const duration = motionMs(DURATION.state);
   if (duration === 0) return;
+  // A whole body that is arriving fades as one (lib/enter.ts, `body`): its rows do not fade
+  // a second time inside it.
+  if (row.closest("[data-arriving]") !== null) return;
   row.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration, easing: "linear" });
 }

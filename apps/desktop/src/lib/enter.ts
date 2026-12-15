@@ -86,6 +86,15 @@ export function soft(node: Element): BothWays {
   return screenWays(node, soften);
 }
 
+/**
+ * A body of content that takes another's place in one spot, inside a panel that stays: the
+ * results of Add tracks when the tab changes or an album is opened. The two cross once, over
+ * the time of a change of state, opacity only. The one leaving is inert meanwhile.
+ */
+export function body(_node: Element): BothWays {
+  return () => ({ duration: motionMs(DURATION.state), easing: (t) => t, css: fade });
+}
+
 /** A label on a control whose label changed: the two cross in one place. */
 export function label(_node: Element): BothWays {
   return (way) =>
