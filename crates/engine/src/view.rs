@@ -329,6 +329,9 @@ pub struct PodState {
     /// Whether this side may react and add notes: always on the host, and on a guest whose host
     /// speaks protocol minor 4 (Orca 2.1).
     pub reactions: bool,
+    /// The Pod's chat as this side heard it, oldest first (minor 4). In memory only, and gone
+    /// with the Pod.
+    pub chat: Vec<orca_session::ChatLine>,
     /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
     /// is not in the list.
     pub pictures: Vec<PictureView>,
@@ -381,6 +384,7 @@ impl PodView {
                 permissions: Permissions::default(),
                 confirm_everyone: false,
                 reactions: false,
+                chat: Vec::new(),
                 pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {

@@ -710,3 +710,32 @@ async fn a_note_travels_with_its_track_and_reactions_reach_both_sides() {
         host.command(Command::Add { tracks: two, place: Place::End, note: too_long }).await;
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 }
+
+/// The Pod's chat (minor 4, Orca 2.1): what the host and the guest say reaches both sides in
+/// order, a guest may chat whatever the host's locks say, and a line over 500 characters is
+/// refused.
+#[tokio::test(start_paused = true)]
+async fn chat_reaches_both_sides_in_order() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    let locked = Permissions { queue: false, playback: false };
+    host.command(Command::Permissions { permissions: locked }).await.expect("permissions");
+    see(&mut guest_view, "the locks", |view| view.state.permissions == locked).await;
+    host.command(Command::Chat { text: "  hello there  ".into() }).await.expect("the host says");
+    guest.command(Command::Chat { text: "hi".into() }).await.expect("the guest says");
+    let said = |view: &PodView| {
+        view.state.chat.iter().map(|line| (line.who, line.text.clone())).collect::<Vec<_>>()
+    };
+    let both = vec![
+        (ParticipantId::HOST, "hello there".to_owned()),
+        (ParticipantId::GUEST, "hi".to_owned()),
+    ];
+    see(&mut host_view, "both lines at the host", |view| said(view) == both).await;
+    see(&mut guest_view, "both lines at the guest", |view| said(view) == both).await;
+    let long = guest.command(Command::Chat { text: "x".repeat(501) }).await;
+    assert!(matches!(long, Err(Refusal::Rejected { .. } | Refusal::Invalid { .. })), "{long:?}");
+    let empty = host.command(Command::Chat { text: "   ".into() }).await;
+    assert!(empty.is_err(), "{empty:?}");
+}

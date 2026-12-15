@@ -64,6 +64,7 @@ impl Queue {
             | Event::Readiness { .. }
             | Event::Participant { .. }
             | Event::Permissions { .. }
+            | Event::Chat { .. }
             | Event::Unknown => return Ok(false),
         }
         Ok(true)

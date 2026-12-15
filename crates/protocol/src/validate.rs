@@ -32,6 +32,9 @@ pub const MAX_REFS: usize = 4;
 /// A dedication on a queued track: characters, and bytes of UTF-8.
 pub const MAX_NOTE_CHARS: usize = 80;
 pub const MAX_NOTE_BYTES: usize = 240;
+/// A line of Pod chat: characters, and bytes of UTF-8.
+pub const MAX_CHAT_CHARS: usize = 500;
+pub const MAX_CHAT_BYTES: usize = 1500;
 /// Longest track, one day.
 pub const MAX_DURATION_MS: u32 = 86_400_000;
 /// Items in one `add`.
@@ -121,6 +124,14 @@ pub(crate) fn display_name(value: &str, field: &'static str) -> Result<(), Inval
 pub(crate) fn note(value: &str, field: &'static str) -> Result<(), Invalid> {
     text(value, MAX_NOTE_BYTES, field)?;
     ensure(value.chars().count() <= MAX_NOTE_CHARS, field, "too many characters")?;
+    ensure(!value.chars().any(is_direction_mark), field, "contains a text direction mark")?;
+    ensure(value.trim() == value, field, "starts or ends with white space")
+}
+
+/// A line of Pod chat: one line of text, at most 500 characters, no direction marks.
+pub(crate) fn chat(value: &str, field: &'static str) -> Result<(), Invalid> {
+    text(value, MAX_CHAT_BYTES, field)?;
+    ensure(value.chars().count() <= MAX_CHAT_CHARS, field, "too many characters")?;
     ensure(!value.chars().any(is_direction_mark), field, "contains a text direction mark")?;
     ensure(value.trim() == value, field, "starts or ends with white space")
 }

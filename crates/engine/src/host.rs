@@ -266,6 +266,7 @@ impl Host {
             permissions: session.permissions(),
             confirm_everyone: session.confirm_everyone(),
             reactions: true,
+            chat: session.chat().to_vec(),
             pictures: pictures(
                 session.picture(),
                 ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
@@ -667,6 +668,11 @@ impl Host {
             }
             Command::React { item, reaction, on } => {
                 self.act(now, Action::React { item, reaction, on })
+            }
+            Command::Chat { text } => {
+                let (result, effects) = self.side.say(now, text.trim().to_owned());
+                self.carry(now, effects);
+                result.map_err(Refusal::rejected)
             }
             Command::Move { item, place } => self.act(now, Action::Move { item, place }),
             Command::Remove { item } => self.act(now, Action::Remove { item }),

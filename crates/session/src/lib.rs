@@ -13,12 +13,14 @@
 //! what happened and what time it is, and does what they answer. That keeps every rule about a
 //! Pod in one place and lets the tests run a whole Pod in memory.
 
+mod chat;
 mod follow;
 mod guest;
 mod host;
 mod ops;
 mod side;
 
+pub use chat::{CHAT_KEEP, Chat, ChatLine};
 pub use follow::{
     Command, Done, FollowOutput, FollowStatus, Follower, Playable, Seen, Shows, Target,
 };

@@ -24,6 +24,11 @@ pub enum Command {
         #[serde(default)]
         note: Option<String>,
     },
+    /// Say something in the Pod's chat (minor 4): one line, at most 500 characters.
+    Chat {
+        /// What.
+        text: String,
+    },
     /// Give or take back one of this side's reactions to an item (minor 4).
     React {
         /// The item.

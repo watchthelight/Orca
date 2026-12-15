@@ -179,6 +179,9 @@ pub struct GuestSession {
     others_pictures: BTreeMap<ParticipantId, PictureBytes>,
     resyncs: u64,
     unknown: u64,
+    /// The Pod's chat as this guest heard it. Kept outside the replica, so a resync does not
+    /// lose it.
+    chat: crate::Chat,
 }
 
 impl GuestSession {
@@ -204,6 +207,7 @@ impl GuestSession {
             others_pictures: BTreeMap::new(),
             resyncs: 0,
             unknown: 0,
+            chat: crate::Chat::default(),
         }
     }
 
@@ -334,6 +338,11 @@ impl GuestSession {
     }
 
     /// What the guest may do.
+    /// The Pod's chat as this guest heard it.
+    pub fn chat(&self) -> &[crate::ChatLine] {
+        self.chat.lines()
+    }
+
     pub fn permissions(&self) -> Option<Permissions> {
         self.replica.as_ref().map(|replica| replica.permissions)
     }
@@ -638,6 +647,7 @@ impl GuestSession {
             return self.resync();
         }
         replica.seq = envelope.seq;
+        let mut said = None;
         match &envelope.ev {
             Event::Transition { timeline, .. } => {
                 replica.timeline = *timeline;
@@ -671,8 +681,12 @@ impl GuestSession {
                 }
             }
             Event::Permissions { permissions } => replica.permissions = *permissions,
+            Event::Chat { who, text } => said = Some((*who, text.clone())),
             // The queue took these in `apply`, or this build does not know them.
             _ => {}
+        }
+        if let Some((who, text)) = said {
+            self.chat.push(who, text, envelope.at);
         }
         Vec::new()
     }

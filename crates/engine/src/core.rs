@@ -61,6 +61,7 @@ pub(crate) struct Facts<'a> {
     pub(crate) permissions: Permissions,
     pub(crate) confirm_everyone: bool,
     pub(crate) reactions: bool,
+    pub(crate) chat: Vec<orca_session::ChatLine>,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
@@ -401,6 +402,7 @@ impl Core {
             permissions: facts.permissions,
             confirm_everyone: facts.confirm_everyone,
             reactions: facts.reactions,
+            chat: facts.chat,
             pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {

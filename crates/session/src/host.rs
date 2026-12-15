@@ -186,6 +186,8 @@ struct Waiting {
 /// The host's session.
 #[derive(Clone, Debug)]
 pub struct HostSession {
+    /// The Pod's chat (minor 4), in memory only.
+    chat: crate::Chat,
     pod: PodId,
     created_unix_ms: u64,
     profile: Profile,
@@ -230,6 +232,7 @@ impl HostSession {
             profile: config.profile,
             permissions: config.permissions,
             confirm_everyone: config.confirm_everyone,
+            chat: crate::Chat::default(),
             grace_ms: config.grace_ms,
             answer_ms: config.answer_ms,
             prepare_ms: config.prepare_ms,
@@ -719,10 +722,12 @@ impl HostSession {
             | Action::Skip { .. }
             | Action::Previous { .. }
             | Action::Jump { .. } => self.permissions.playback,
-            // A reaction changes nothing in the queue, so the host's locks leave it alone.
+            // A reaction or a chat line changes nothing in the queue, so the host's locks leave
+            // it alone.
             Action::Availability { .. }
             | Action::Profile { .. }
             | Action::React { .. }
+            | Action::Chat { .. }
             | Action::Unknown => true,
         }
     }
@@ -766,6 +771,31 @@ impl HostSession {
     }
 
     /// Change what the guest may do.
+    /// The host says something in the Pod's chat.
+    pub fn say(&mut self, now: HostMicros, text: String) -> Result<Vec<HostOutput>, RejectReason> {
+        let mut out = Vec::new();
+        if self.over.is_some() {
+            return Err(RejectReason::Other);
+        }
+        let action = Action::Chat { text };
+        action.validate().map_err(|_| RejectReason::Invalid)?;
+        let Action::Chat { text } = action else { return Err(RejectReason::Invalid) };
+        self.chat.push(ParticipantId::HOST, text.clone(), now);
+        self.emit(
+            now,
+            Some(ParticipantId::HOST),
+            None,
+            Event::Chat { who: ParticipantId::HOST, text },
+            &mut out,
+        );
+        Ok(out)
+    }
+
+    /// The Pod's chat, as said in this Pod.
+    pub fn chat(&self) -> &[crate::ChatLine] {
+        self.chat.lines()
+    }
+
     pub fn set_permissions(
         &mut self,
         now: HostMicros,
@@ -937,6 +967,11 @@ impl HostSession {
             Action::React { item, reaction, on } => {
                 let edit = self.queue.set_reaction(item, by, reaction, on)?;
                 Ok(self.publish(now, by, op, edit, out))
+            }
+            Action::Chat { text } => {
+                self.chat.push(by, text.clone(), now);
+                self.emit(now, Some(by), op, Event::Chat { who: by, text }, out);
+                Ok(Outcome::Applied)
             }
             Action::Play => {
                 if stale {

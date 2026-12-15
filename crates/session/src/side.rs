@@ -398,6 +398,18 @@ impl HostSide {
         (result, self.after(now, out))
     }
 
+    /// The host says something in the Pod's chat (minor 4).
+    pub fn say(
+        &mut self,
+        now: HostMicros,
+        text: String,
+    ) -> (Result<(), RejectReason>, Vec<HostEffect>) {
+        match self.session.say(now, text) {
+            Ok(out) => (Ok(()), self.after(now, out)),
+            Err(reason) => (Err(reason), Vec::new()),
+        }
+    }
+
     /// Change what the guest may do.
     pub fn set_permissions(
         &mut self,

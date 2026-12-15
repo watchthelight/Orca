@@ -633,6 +633,12 @@ pub enum Action {
         /// The new profile.
         profile: Profile,
     },
+    /// Say something in the Pod's chat (minor 4). The host passes it to everyone; nobody
+    /// keeps it after the Pod.
+    Chat {
+        /// One line, at most 500 characters.
+        text: String,
+    },
     /// Give or take back one of the sender's reactions to an item (minor 4).
     React {
         /// Which.
@@ -817,6 +823,13 @@ pub enum Event {
     Permissions {
         /// The new permissions.
         permissions: Permissions,
+    },
+    /// Someone said something in the Pod's chat (minor 4). A version before 2.1 skips it.
+    Chat {
+        /// Who.
+        who: ParticipantId,
+        /// What, one line.
+        text: String,
     },
     /// Someone gave or took back a reaction to an item (minor 4). A version before 2.1 skips
     /// it; the queue check does not cover reactions, so that changes nothing for it.
@@ -1266,6 +1279,7 @@ impl Validate for Action {
             | Self::Jump { .. }
             | Self::React { .. }
             | Self::Unknown => Ok(()),
+            Self::Chat { text } => validate::chat(text, "action.text"),
         }
     }
 }
@@ -1379,6 +1393,7 @@ impl Validate for Event {
             | Self::Permissions { .. }
             | Self::Reacted { .. }
             | Self::Unknown => Ok(()),
+            Self::Chat { text, .. } => validate::chat(text, "ev.text"),
         }
     }
 }
