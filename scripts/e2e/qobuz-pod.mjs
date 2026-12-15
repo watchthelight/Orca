@@ -4,8 +4,14 @@
 // guest's copy finds them in Spotify's catalog; then the guest adds a track of Spotify's and the
 // host's copy finds it in Qobuz's. So this is the test of matching in both directions.
 //
-//   node scripts/e2e/qobuz-pod.mjs <host:port>,<spotify guest:port>
+//   node scripts/e2e/qobuz-pod.mjs <host:port>,<guest:port>
 //      [--artist "C418"] [--guest-query "C418 Wet Hands"] [--listen 20] [--out dir]
+//      [--host-player qobuz] [--guest-player spotify] [--muted]
+//
+// With --host-player and --guest-player the same steps run for any two players, as
+// `--host-player apple_music --guest-player qobuz` for Apple Music's web player
+// (docs/decisions/0023-apple-music-through-its-page.md). With --muted each copy mutes its own
+// player for the Pod as its first command, through Orca's own mute.
 //
 // The copies are debug builds with the pages inside and the real attach scripts, started with
 // ORCA_DEV_MANY=1, ORCA_DEV_ACCOUNTS=off and their own ORCA_DEV_DEBUG_PORT and data folders.
@@ -14,8 +20,8 @@
 // volume rule), and put the volume, the track and the position back afterwards. A load
 // replaces Qobuz's play queue.
 //
-// Steps: a Pod on Qobuz, the guest joins on Spotify; the host searches Qobuz and adds three
-// tracks; both copies are read until both play the same item, with the guest's match for each;
+// Steps: a Pod on Qobuz, the guest joins on Spotify; the host searches Qobuz, asks the Pod who
+// has the first three tracks before any is queued (docs/decisions/0022), and adds them; both copies are read until both play the same item, with the guest's match for each;
 // both followers are read for --listen seconds; a seek; a skip; the guest searches Spotify and
 // adds one track, and the host's match for it is read; a pause. result.json and pictures of the
 // two pages go to --out (default target/e2e/qobuz-pod).
@@ -31,13 +37,19 @@ const option = (name, fallback) => {
 };
 const addresses = (args[0] ?? "").split(",").filter(Boolean);
 if (addresses.length !== 2) {
-  console.error("usage: node scripts/e2e/qobuz-pod.mjs <host:port>,<spotify guest:port>");
+  console.error("usage: node scripts/e2e/qobuz-pod.mjs <host:port>,<guest:port> [--host-player qobuz] [--guest-player spotify]");
   process.exit(2);
 }
 const out = option("out", path.join("target", "e2e", "qobuz-pod"));
 const artist = option("artist", "C418");
 const guestQuery = option("guest-query", "C418 Wet Hands");
 const listenSeconds = Number(option("listen", "20"));
+const hostPlayer = option("host-player", "qobuz");
+const guestPlayer = option("guest-player", "spotify");
+const muted = args.includes("--muted");
+const NAMES = { spotify: "Spotify", tidal: "TIDAL", youtube_music: "YouTube Music", qobuz: "Qobuz", apple_music: "Apple Music" };
+const hostName = NAMES[hostPlayer] ?? hostPlayer;
+const guestName = NAMES[guestPlayer] ?? guestPlayer;
 const MAIN_PAGE = /^https?:\/\/tauri\.localhost\/(index\.html)?([?#].*)?$/;
 
 /** One page behind a debugging port, by its address. */
@@ -129,7 +141,7 @@ class Copy extends Page {
   }
 }
 
-const copies = [new Copy("Host", addresses[0], "qobuz"), new Copy("Spotify guest", addresses[1], "spotify")];
+const copies = [new Copy("Host", addresses[0], hostPlayer), new Copy(`${guestName} guest`, addresses[1], guestPlayer)];
 const [host, guest] = copies;
 const result = { steps: [], matches: [], followers: null, failed: null };
 const step = async (what, work) => {
@@ -173,13 +185,13 @@ try {
     }
     return seen;
   });
-  await step("the host creates a Pod on Qobuz", async () => {
-    await host.invoke("pod_create", { player: "qobuz", name: "Host", hue: 250 });
+  await step(`the host creates a Pod on ${hostName}`, async () => {
+    await host.invoke("pod_create", { player: hostPlayer, name: "Host", hue: 250 });
     await until(host, "an open Pod", (view) => view.stage === "open" && view.invitation?.link != null);
   });
-  await step("the guest joins on Spotify", async () => {
+  await step(`the guest joins on ${guestName}`, async () => {
     const link = (await until(host, "a link", (view) => view.invitation?.link != null)).invitation.link;
-    await guest.invoke("pod_join", { player: "spotify", name: "Guest", hue: 130, invitation: link });
+    await guest.invoke("pod_join", { player: guestPlayer, name: "Guest", hue: 130, invitation: link });
     const stop = Date.now() + 60_000;
     while (Date.now() < stop) {
       const view = await host.view();
@@ -189,11 +201,26 @@ try {
     }
     await until(guest, "itself in the Pod", (view) => view.stage === "open");
   });
-  const tracks = await step(`the host searches Qobuz for "${artist}"`, async () => {
+  if (muted) {
+    await step("each copy mutes its own player", async () => {
+      for (const copy of copies) await copy.invoke("pod_command", { command: { do: "mute", muted: true } });
+      const views = await Promise.all(copies.map((copy) => until(copy, "its mute", (view) => view.player?.muted === true, 15_000)));
+      return views.length;
+    });
+  }
+  const tracks = await step(`the host searches ${hostName} for "${artist}"`, async () => {
     const hits = await host.invoke("track_search", { query: artist });
     const own = (Array.isArray(hits) ? hits : []).filter((hit) => hit.track.artists.includes(artist));
     if (own.length < 3) throw new Error(`${own.length} tracks by ${artist} among ${hits?.length ?? 0} hits`);
     return own.slice(0, 3).map((hit) => hit.track);
+  });
+  await step("before any is queued, both sides say whether they have the three tracks", async () => {
+    await host.invoke("pod_command", { command: { do: "ask", tracks } });
+    const answered = (view) => (view.who_has?.answers ?? []).length === 2;
+    const view = await until(host, "both answers to the question", answered, 60_000);
+    await host.invoke("pod_command", { command: { do: "ask", tracks: [] } });
+    result.asked = view.who_has.answers;
+    return result.asked;
   });
   const first = await step("three tracks are added and the first plays on both", async () => {
     await host.invoke("pod_command", { command: { do: "add", tracks, place: { at: "end" } } });
@@ -202,7 +229,7 @@ try {
     for (const copy of copies) await copy.picture(`${copy.player}-playing.png`);
     return views.map((view) => view.queue.current.track.title);
   });
-  await step("the guest's match for Qobuz's tracks", async () => {
+  await step(`the guest's match for ${hostName}'s tracks`, async () => {
     result.matches = matchesOf(await host.view());
     return result.matches;
   });
@@ -251,7 +278,7 @@ try {
     const views = await Promise.all(copies.map((copy) => until(copy, "the next track", next, 120_000)));
     return views.map((view) => view.queue.current.track.title);
   });
-  await step(`the guest searches Spotify for "${guestQuery}" and adds the first track`, async () => {
+  await step(`the guest searches ${guestName} for "${guestQuery}" and adds the first track`, async () => {
     const hits = await guest.invoke("track_search", { query: guestQuery });
     if (!Array.isArray(hits) || hits.length === 0) throw new Error("no hits");
     const track = hits[0].track;
@@ -279,6 +306,6 @@ try {
   await host.invoke("pod_command", { command: { do: "pause" } }).catch(() => {});
 }
 await writeFile(path.join(out, "result.json"), JSON.stringify(result, null, 2));
-console.log(JSON.stringify({ matches: result.matches, followers: result.followers, failed: result.failed }, null, 2));
+console.log(JSON.stringify({ asked: result.asked ?? null, matches: result.matches, followers: result.followers, failed: result.failed }, null, 2));
 for (const copy of copies) copy.close();
 process.exit(result.failed === null ? 0 : 1);

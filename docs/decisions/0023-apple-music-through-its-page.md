@@ -45,9 +45,15 @@ All three find the page's player, its MusicKit instance, and check what they rel
   pauses it, moves it to the wanted place and puts the volume back.
 - `apple-music-control.js`: play, pause, seek, volume, mute, and what the player shows. The
   player tells its place in whole seconds; the element that plays the sound has it to the
-  millisecond, and is read where its length and place agree with the player's. The page has no
-  mute that can be read back, so Orca's mute is the volume at 0 with the level it had kept in
-  the page.
+  millisecond, and the place is read from it where its length and place agree with the
+  player's. The length stays the player's own figure, the one the loading script gives: Orca
+  tells one track from another by title, artists and length, and a length that changed made
+  it take the same track for another and for the listener skipping (seen on 2026-12-15). The
+  page has no mute that can be read back, so Orca's mute is the volume at 0 with the level it
+  had kept in the page's own storage (one number, under `orca.mute.level`). The player keeps
+  its volume over a restart of its window, so the level has to last as long. A page found
+  muted that way while Orca holds no mute is unmuted: a window closed while muted would
+  otherwise come back silent.
 
 ## A hidden window
 
