@@ -4,9 +4,7 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## Unreleased
-
-For 2.0.
+## 2.0.0 - 2026-12-14
 
 ### Added
 
@@ -54,7 +52,6 @@ For 2.0.
   corner is gone.
 - The phone panel, once Web Control runs, shows only the code, the address for a phone that
   cannot scan, and Stop. What each way of connecting sends is still said before it starts.
-
 - A window on a fast display that is not the main one draws at that display's rate: 165
   pictures a second where it drew 60, measured on a 165 Hz display beside a 60 Hz main one
   (docs/design/sun-dial-frames.md).
@@ -63,6 +60,14 @@ For 2.0.
 
 ### Fixed
 
+- Text on the Pod screen can be read at sunrise and sunset with the cover not lighting the
+  window. The sky turns from its light side to its dark side at the horizon, so one foreground
+  reads on all of it: the dark ink on the six colours of the last light stood at 8.4 down to
+  5.4 to 1, where 1.9.0 had 8.4 down to 1.3 (docs/design/live-sky.md). Passed simulation. While
+  the sky turns, in its 2 s fade or 150 ms under a hand, it passes colours no ink reads on.
+- "Show the sky" and "Hide the sky" in the sun dial stand in the middle under the kind of
+  light, clear of the hour marks and the ring, in all 30 measured sizes and scales
+  (docs/design/sun-dial.md).
 - The sun dial missed frames while the sun was dragged: every frame restyled the whole window
   (270 elements) to repaint the sky. The sky's colours now go only to the few places that draw
   them (11 elements a frame), and on a computer with a graphics card at 165 Hz no frame was

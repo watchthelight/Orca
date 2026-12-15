@@ -8,7 +8,20 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- The latest published release is `v1.9.0`, published on 2026-12-14 on the owner's word ("Merge
+- `v2.0.0` is tagged on 2026-12-14 on the owner's word ("this is our final release of version
+  2 ... Do not make a trail build, release everything fully"), with no trial run. It holds Pods
+  of eight (protocol minor 3, so 1.9 and 2.0 do not share Pods), the local mute, Settings as a
+  list of seven, the name shown at once in a running Pod, Friends and the picture in the intro,
+  the Discord status and the Discord picture (docs/design/discord-presence.md), and the dial
+  session's horizon turn and sky switch. The Discord app id is the repository variable
+  `ORCA_DISCORD_CLIENT_ID`. Not retaken before it: the network records
+  (docs/evidence/network/README.md); 2.0 adds Discord's local pipe and, once the Discord picture
+  is chosen, discord.com and cdn.discordapp.com. Not run on the owner's word ("everything works
+  except for the things i specified"): the upgrade from 1.9 with friends on and off, a rename in
+  a Pod as host and guest, the Discord head count up and down. The Discord picture sign-in ran
+  against a stand-in only; the first real one is its proof. docs/design/audit-2.0.md lists the
+  gaps still open (tray "In sync", credit after a seat is reused, the lost host after naming).
+- Before it, the latest published release was `v1.9.0`, published on 2026-12-14 on the owner's word ("Merge
   and release the next build fully"), the tag at `00679d3`, built by run 49383465853 after a
   trial run (49380564192). Before publishing: sums, Authenticode valid, version 1.9.0,
   attestation, `update verify` for the 20127504 bytes, all 7 scripts callable, started in the
@@ -16,7 +29,7 @@ that time. What holds today:
   `Orca.exe`, SHA-256 `0ce70a9a7895d19dfbf04997b18c83ad4217afaac7df6cfcecc8fa5f692117c1`. It holds: the sun dial, a blue day, stars, the cover as a choice, Orca's own
   window buttons, and the fix of the sky fade that did not fade in 1.8.3
   (docs/design/sun-dial.md, docs/design/live-sky.md).
-  Known in 1.9.0, Failed: with "Light the window with the cover" turned off (it is on unless
+  Known in 1.9.0, Failed, fixed in 2.0.0 (Passed simulation, docs/design/live-sky.md): with "Light the window with the cover" turned off (it is on unless
   turned off), the Pod screen at the horizon hours stands on the magenta side of the sky, and
   its track title, people row and telemetry line cannot be read in the dark ink there. Worked
   out from the colours in lib/sky.ts with the WCAG formula, not read from a capture: the dark
