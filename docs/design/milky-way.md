@@ -106,7 +106,12 @@ whatever the window's size and whatever the hour, and makes sure of that map: ke
 before and checked, or fetched whole from Orca's own service
 (`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` or `glow-16k.bin`, R2 bucket
 `orca-sky`, services/reports), checked for size and SHA-256, and kept in the program's data
-folder (`%LOCALAPPDATA%\<app id>\sky`). The page asks for it when it starts (`sky_map`, which
+folder (`%LOCALAPPDATA%\<app id>\sky`). The loading window waits for it as one of its steps
+("Night sky ready", stage `sky` in `startup.rs`), so on a first start the download is part of
+the loading and the window comes up with the map on disk. A map kept from before is checked
+in well under the time the loading window is up anyway. A fetch that fails, or runs past nine
+seconds (`FIRST_START_WAIT`, under the loading window's stall notice), lets the window come up
+without it; the fetch goes on, and the map fades in when it comes. The page asks for it when it starts (`sky_map`, which
 waits for that work), checks the hash again (`lib/skyfetch.ts`) and keeps the bytes, so the
 first night never waits for the network or the disk.
 
@@ -123,8 +128,7 @@ fails the sky stays at the level that ships until the next start. A debug build 
 another folder for the maps (`ORCA_DEV_SKY_DIR`), so a measurement can start from an empty one.
 
 How soon the map is there is measured in docs/evidence/night-sky.md. On a first start the
-60.8 MB file takes as long as the line needs, which on the development machine is longer than
-the window takes to appear.
+loading takes as long as the 60.8 MB file needs on the line, up to the nine seconds.
 
 ## Sources and licenses
 

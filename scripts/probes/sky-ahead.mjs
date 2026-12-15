@@ -1,6 +1,7 @@
 // <wtl> project: orca | file: scripts/probes/sky-ahead.mjs | author: watchthelight </wtl>
 // Measures that the night sky's finer map (docs/design/milky-way.md) is on disk before the
-// window can be used, and so before the sky can be turned to night: Orca starts with an empty
+// window can be used (the loading window waits for it on a first start, so the two can fall in
+// the same millisecond), and so before the sky can be turned to night: Orca starts with an empty
 // map folder (`ORCA_DEV_SKY_DIR`) and an empty WebView2 profile, and the shell's own log says
 // when the window was shown (`revealed_ms`) and when the map was on disk. A second start with the
 // same folder must find it kept. Then the page is put at night and the map is watched coming in:
@@ -109,7 +110,7 @@ const result = { folder: maps };
   const { child, seen } = launch();
   const { run, close } = await connect();
   for (let i = 0; i < 300 && (seen.revealedMs === null || seen.map === null); i += 1) await wait(100);
-  result.first = { ...seen, beforeShown: seen.map?.onDiskMs !== undefined && seen.revealedMs !== null ? seen.map.onDiskMs < seen.revealedMs : null };
+  result.first = { ...seen, beforeShown: seen.map?.onDiskMs !== undefined && seen.revealedMs !== null ? seen.map.onDiskMs <= seen.revealedMs : null };
   result.first.pageAtDay = await run(measures);
   // Night, with the map already in hand: it must fade in, not pop.
   await run(`localStorage.setItem("sky.live","1");localStorage.setItem("sky.lat","40");localStorage.setItem("sky.lon","${nightLongitude()}");localStorage.removeItem("sky.held");location.reload();1`);
@@ -127,7 +128,7 @@ const result = { folder: maps };
   const { run, close } = await connect();
   for (let i = 0; i < 300 && (seen.revealedMs === null || seen.map === null); i += 1) await wait(100);
   await wait(6000);
-  result.second = { ...seen, beforeShown: seen.map?.onDiskMs !== undefined && seen.revealedMs !== null ? seen.map.onDiskMs < seen.revealedMs : null };
+  result.second = { ...seen, beforeShown: seen.map?.onDiskMs !== undefined && seen.revealedMs !== null ? seen.map.onDiskMs <= seen.revealedMs : null };
   result.second.page = await run(measures);
   close();
   child.kill();
