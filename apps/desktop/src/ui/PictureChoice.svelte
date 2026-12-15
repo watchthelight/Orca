@@ -246,7 +246,8 @@
           {words.discordSignOut}
         </button>
       {/if}
-      <Confirm said={felt_ > 0 ? felt.saved : null} stamp={felt_} />
+      <!-- Beside the buttons, out of the row's flow, so the buttons keep the middle line. -->
+      <span class="picture__felt"><Confirm said={felt_ > 0 ? felt.saved : null} stamp={felt_} /></span>
     </div>
     {#if discordNotice !== null}
       <p class="picture__small" class:picture__problem={discordNotice.problem} role="status">{discordNotice.text}</p>
@@ -285,9 +286,17 @@
   }
 
   .picture__choices {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: var(--s2);
+  }
+
+  .picture__felt {
+    position: absolute;
+    left: calc(100% + var(--s2));
+    top: 50%;
+    translate: 0 -50%;
   }
 
   .picture__small {

@@ -59,7 +59,6 @@ export const intro = {
     "The one exception: Orca checks for updates when it starts and once a day. You can turn that off in Settings.",
   ],
   usageChoice: "Send usage counts to help improve Orca",
-  usageNote: "The counts carry no name, account or id. You can change this in Settings.",
   usageNotRead: (detail: string): string => `Couldn't read this choice: ${detail}`,
   usageNotSaved: (detail: string): string => `Couldn't save this choice: ${detail}`,
   agreeBefore: "By using Orca you agree to the ",

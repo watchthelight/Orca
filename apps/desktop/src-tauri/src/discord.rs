@@ -239,6 +239,16 @@ async fn serve<P>(
                     if body["cmd"] == "SET_ACTIVITY" {
                         let ok = body["evt"] != "ERROR";
                         shown.send_replace(ok && now.on);
+                        // Counts only, as Discord was given them.
+                        log::info!(
+                            "discord: activity {}: {}",
+                            if ok { "taken" } else { "refused" },
+                            match (now.on, now.pod) {
+                                (false, _) => "cleared".to_owned(),
+                                (true, None) => "orca".to_owned(),
+                                (true, Some((people, seats))) => format!("in a pod, {people} of {seats}"),
+                            }
+                        );
                         if !ok {
                             log::info!("discord: activity refused: {}", body["data"]["message"].as_str().unwrap_or("no reason"));
                         }

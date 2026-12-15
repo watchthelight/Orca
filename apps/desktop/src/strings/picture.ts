@@ -34,7 +34,7 @@ export const picture = {
     if (why === "player_closed") return `Open ${service} from Orca first.`;
     if (why === "cancelled") return `The ${service} sign-in was cancelled.`;
     if (why === "busy") return "Another sign-in is waiting for your browser. Finish or cancel it first.";
-    if (why.startsWith("network")) return `Couldn't reach ${service}. Your picture stays as it was. Try again later.`;
+    if (why.startsWith("network")) return `Couldn't reach ${service}. Try again later.`;
     return `Couldn't get your ${service} picture: ${why}.`;
   },
 };

@@ -285,7 +285,6 @@
               <span>{words.usageChoice}</span>
               <Confirm said={success.at === "usage" ? felt.saved : null} stamp={success.stamp} />
             </label>
-            <p class="intro__small">{words.usageNote}</p>
             {#if usageError !== null}
               <p class="intro__small" role="alert">{usageError}</p>
             {/if}
@@ -295,13 +294,11 @@
                 type="checkbox"
                 checked={discordPresence.on}
                 disabled={discordAvailable === false}
-                aria-describedby="intro-discord-line"
                 onchange={(event) => chooseDiscord(event.currentTarget)}
               />
               <span>{settingsWords.discordName}</span>
               <Confirm said={success.at === "discord" ? felt.saved : null} stamp={success.stamp} />
             </label>
-            <p id="intro-discord-line" class="intro__small">{settingsWords.discordLine}</p>
             {#if discordAvailable === false}
               <p class="intro__small">{settingsWords.discordUnavailable}</p>
             {/if}
@@ -372,6 +369,14 @@
     grid-area: 1 / 1;
   }
 
+  /* A page's own control (the picture chooser) spans the page and centres itself on the same
+     line as the heading. */
+  .intro__picture {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+  }
+
   .intro__step {
     align-self: center;
     justify-self: center;
@@ -430,8 +435,11 @@
     margin-inline: auto;
   }
 
+  /* Two choices of one width, so the space between them is on the middle line. */
   .intro__choices {
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     justify-content: center;
     gap: var(--s3);
     margin-top: var(--s3);
