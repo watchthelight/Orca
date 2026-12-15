@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 ## State on 2026-12-14
 
@@ -24,6 +24,15 @@ that time. What holds today:
   chat line in the privacy policy and the follower's retry of a failed load. `v2.1.1` was built
   but never published; its draft stays a draft. Next version: TIDAL's Normalize volume and
   Orca's start handling.
+- YouTube Music is on `main` since 2026-12-15 (PR #30, merge `f501d88`; the closed scripts in
+  Orca-attach PR #1), unreleased, for 2.2.0 (CHANGELOG "2.2.0 - unreleased"). Orca opens it in
+  an Edge app window of its own and drives it through its page
+  (docs/decisions/0020-youtube-music-through-its-page.md); protocol minor 6 tells the Pod whose
+  player plays an advertisement, and the host waits for it. Measured in the test machine:
+  docs/evidence/e2e/youtube-music.md. The friends service that lists a YouTube Music Pod under
+  its name was deployed the same day (version `45da66ea`). Not tested: YouTube Music against
+  Spotify or TIDAL on real players, a Premium window, Chrome, Windows 10. A release now carries
+  ten closed scripts, and the probe and the release copy loop expect ten.
   Before it, `v2.1.0`, published 2026-12-15 02:36 UTC on the owner's word,
   no trial run: the tag at `5cef8dc`, run 49445630203 (build, verify, draft passed); sums,
   Authenticode valid with the same signer, version 2.1.0, attestation, `update verify` for
