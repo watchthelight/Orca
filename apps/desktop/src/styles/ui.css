@@ -343,12 +343,15 @@ dialog.leaving::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .button,
   .icon-button,
+  .icon-button[aria-pressed],
   dialog,
   dialog[open],
+  dialog.leaving,
   [popover],
   :popover-open,
   dialog::backdrop,
-  dialog[open]::backdrop {
+  dialog[open]::backdrop,
+  dialog.leaving::backdrop {
     transition: none;
   }
 }
