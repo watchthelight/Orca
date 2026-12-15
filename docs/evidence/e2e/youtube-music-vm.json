@@ -1,0 +1,199 @@
+{
+  "steps": [
+    {
+      "what": "both pages are up",
+      "ms": 28,
+      "value": [
+        null,
+        null
+      ]
+    },
+    {
+      "what": "the host's copy opens YouTube Music when it is not open",
+      "ms": 1677,
+      "value": "opened by Orca"
+    },
+    {
+      "what": "the host's copy sees YouTube Music with its port",
+      "ms": 425,
+      "value": [
+        {
+          "player": "spotify",
+          "presence": "not_running",
+          "direct": false
+        },
+        {
+          "player": "tidal",
+          "presence": "connected",
+          "direct": false
+        },
+        {
+          "player": "youtube_music",
+          "presence": "connected",
+          "direct": true
+        }
+      ]
+    },
+    {
+      "what": "the host creates a Pod on YouTube Music",
+      "ms": 582,
+      "value": {
+        "provider": "youtube_music",
+        "state": "absent",
+        "caps": [],
+        "follow": "following",
+        "preview": false,
+        "parked": false,
+        "volume": null,
+        "muted": false,
+        "showing": null
+      }
+    },
+    {
+      "what": "the guest joins",
+      "ms": 465,
+      "value": null
+    },
+    {
+      "what": "the host searches YouTube Music for \"C418 Sweden\"",
+      "ms": 397,
+      "value": [
+        {
+          "isrc": null,
+          "title": "Sweden",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 216000,
+          "explicit": false,
+          "year": null,
+          "refs": [
+            {
+              "provider": "youtube_music",
+              "id": "5w3rRFWzjcM"
+            }
+          ]
+        },
+        {
+          "isrc": null,
+          "title": "Living Mice",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 178000,
+          "explicit": false,
+          "year": null,
+          "refs": [
+            {
+              "provider": "youtube_music",
+              "id": "SF0SohPjmiU"
+            }
+          ]
+        },
+        {
+          "isrc": null,
+          "title": "Haggstrom",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 204000,
+          "explicit": false,
+          "year": null,
+          "refs": [
+            {
+              "provider": "youtube_music",
+              "id": "X9oPIMxTY5w"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "what": "the host adds three tracks and the first plays on both",
+      "ms": 48008,
+      "value": [
+        "Sweden",
+        "Sweden"
+      ]
+    },
+    {
+      "what": "the host's follower is read for 30 s",
+      "ms": 30117,
+      "value": {
+        "samples": 58,
+        "median_ms": 80,
+        "min_ms": 80,
+        "max_ms": 81,
+        "lock": "locked",
+        "corrections": 0
+      }
+    },
+    {
+      "what": "a skip plays the second track on both",
+      "ms": 1305,
+      "value": [
+        "Living Mice",
+        "Living Mice"
+      ]
+    },
+    {
+      "what": "a pause holds both",
+      "ms": 2065,
+      "value": "paused"
+    },
+    {
+      "what": "a play goes on",
+      "ms": 3066,
+      "value": null
+    }
+  ],
+  "adverts": {
+    "host": [
+      {
+        "at_ms": 2707,
+        "adverts": []
+      },
+      {
+        "at_ms": 4427,
+        "adverts": [
+          0
+        ]
+      },
+      {
+        "at_ms": 50349,
+        "adverts": []
+      }
+    ],
+    "guest": [
+      {
+        "at_ms": 2711,
+        "adverts": []
+      },
+      {
+        "at_ms": 4678,
+        "adverts": [
+          0
+        ]
+      },
+      {
+        "at_ms": 50351,
+        "adverts": []
+      }
+    ]
+  },
+  "follower": {
+    "samples": 58,
+    "median_ms": 80,
+    "min_ms": 80,
+    "max_ms": 81,
+    "lock": "locked",
+    "corrections": 0
+  },
+  "failed": null
+}
