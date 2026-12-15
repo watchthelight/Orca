@@ -437,6 +437,8 @@
     background: var(--rule-soft);
   }
 
+  /* A row as wide as the pane gives less than a button does: at the buttons' 0.97 its ends
+     would move by several pixels (docs/design/motion.md, "Press"). */
   .friends__open:active:not(:disabled) {
     transform: scale(0.99);
   }

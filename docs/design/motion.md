@@ -207,6 +207,10 @@ shared buttons, the play buttons, the player picker and the tabs of Add tracks d
 that cannot work does not move, and the window's own buttons in the title bar keep the feel of
 Windows' own.
 
+A row that opens something is as wide as its pane. At 0.97 its ends would move by several
+pixels, which reads as the row jumping. A friend's row in Settings gives to 0.99 for that
+reason: the same answer to the press, at the size of the thing pressed.
+
 ### Pages
 
 The intro's pages share one place. The page going away slides 28 px the way the listener is
@@ -313,6 +317,36 @@ screens cross on it.
 
 Not measured: a real display at another refresh rate, and the real program with a real player
 (the Pod in these cases is made up).
+
+### Layout work after the design review of 2026-12-15
+
+The review of 2.2.0 traced the compiled pages in Linux Chromium and found two places where the
+page was laid out far more often than it changed (findings 02 and 15). Both were measured again
+in the program's own window before and after the fix: a debug build on the development pages,
+WebView2 159, Windows 11, a 165 Hz display at 150 percent, the design laboratory's Pod with
+simulated players. The numbers are Chromium's own counters (`Performance.getMetrics` over the
+debugging port: `LayoutCount`, `LayoutDuration`, `RecalcStyleDuration`), read before and after
+the stretch of time named. One run each.
+
+| What | Before | After |
+| --- | --- | --- |
+| A track playing, nothing touched, 2 s (24 tracks to come) | 289 layouts, 169 ms; style 129 ms | 4 layouts, 3 ms; style 10 ms |
+| The same Pod paused, 2 s | 0 layouts | 0 layouts |
+| One skip, 1.2 s, 8 tracks to come | not measured here (the review: 11 layouts with script) | 9 layouts, 5 ms |
+| One skip, 1.2 s, 24 tracks to come | not measured here (the review: 27) | 9 layouts, 7 ms |
+| One skip, 1.2 s, 72 tracks to come | 178 layouts, 194 ms, with the reads already in one pass | 9 layouts, 15 ms |
+
+The playing track: the position slider was a range control whose value and fill were set on
+every frame, and each set was a layout. Now the control is moved a second at a time, unseen,
+and the played part and the knob are drawn over it and moved by `transform` (`ui/Slider.svelte`,
+`glide`). The skip: `lib/reflow.ts` read each row's place right after it set the row before it
+moving, which made the browser lay the list out once for every row; it now reads every place
+first and leaves rows alone that were out of sight and still are. The 72-track row "before" was
+taken after that change and before the slider's, so it shows the slider's share alone.
+
+The edge loop of a carried row read the list's place on every frame (finding 07); it now reads
+it once for the carrying and again when the list changes size (`pod/Queue.svelte`). That one is
+not measured here.
 
 ## Taking the measurements again
 
