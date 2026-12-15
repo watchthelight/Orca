@@ -179,10 +179,20 @@
     if (!dragging) return;
     let frame = 0;
     let last = performance.now();
+    // Where the list stands is read once for the carrying and again only when it can have
+    // changed. Read on every frame, it made the browser lay the page out on every frame,
+    // between the row's move and its drawing, and the row trailed the pointer.
+    listBox = null;
+    const stale = (): void => {
+      listBox = null;
+    };
+    const watch = new ResizeObserver(stale);
+    if (list !== null) watch.observe(list);
+    window.addEventListener("resize", stale);
     const step = (now: number): void => {
       const carried = untrack(() => drag);
       if (carried !== null && list !== null) {
-        const box = list.getBoundingClientRect();
+        const box = boxOfList(list);
         const into = Math.max(box.top + EDGE - carried.y, carried.y - (box.bottom - EDGE));
         if (into > 0) {
           const way = carried.y < box.top + EDGE ? -1 : 1;
@@ -206,8 +216,18 @@
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("resize", stale);
+      watch.disconnect();
+      listBox = null;
     };
   });
+
+  /** Where the list stands in the window while a row is carried, read once (see above). */
+  let listBox: DOMRect | null = null;
+  function boxOfList(of: HTMLElement): DOMRect {
+    listBox ??= of.getBoundingClientRect();
+    return listBox;
+  }
 
   // What the other listeners did to the queue is said for a screen reader, and the row they
   // added or moved is marked for a moment. It is read from queues the host described and from
@@ -473,7 +493,7 @@
     if (drag === null || list === null) return;
     const row = rowOf(drag.id);
     if (row === null) return;
-    const frame = list.getBoundingClientRect();
+    const frame = dragging ? boxOfList(list) : list.getBoundingClientRect();
     const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-upcoming]"));
     const at = y - frame.top + list.scrollTop;
     let to = rows.length;
