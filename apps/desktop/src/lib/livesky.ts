@@ -11,10 +11,14 @@
 // The dial in the title bar (chrome/Sundial.svelte, docs/design/sun-dial.md) sets the sun to a
 // time of day by hand. That goes through here too: a time that is held takes the place of the
 // present, and everything else is the same sky.
+//
+// At the horizon the sky turns from its light side to its dark one in one step (lib/sky.ts), and
+// the foreground with it. The page's slow fade carries the real sun across. Under a hand there is
+// no fade, so the turn is drawn here, over the time the foreground takes to change.
 
 import { angleOf, dayOf, minutesNow, type Day } from "./dial";
 import { skyHeld, skyLive, skyPlace, storeSkyHeld } from "./profile";
-import { applySky, msOf } from "./sky";
+import { mixSky, msOf, paintSky, skyAt, type Sky } from "./sky";
 
 const VARS = [
   "--sun-light",
@@ -48,6 +52,12 @@ let hand: number | null = null;
 /** The time of day and the elevation the sky was last painted for. Null while the static
  * Sunrise shows. */
 let drawn: string | null = null;
+/** The sky as the last painting left it on the window, and whether the sky it was painted for
+ * is the dark one. */
+let shown: Sky | null = null;
+let dark: boolean | null = null;
+/** The turn at the horizon while it is drawn: the sky it began from, when, and for how long. */
+let turn: { from: Sky; began: number; ms: number } | null = null;
 const watchers = new Set<(state: SkyState) => void>();
 
 let kept: { key: string; day: Day } | null = null;
@@ -126,19 +136,79 @@ function clear(): void {
   const style = document.documentElement.style;
   for (const name of VARS) style.removeProperty(name);
   wear(null);
+  endTurn();
   drawn = null;
+  shown = null;
+  dark = null;
+}
+
+/**
+ * How long the sky takes to turn at the horizon under a hand: the time the foreground takes to
+ * change (`--t-state`, styles/base.css), so the foreground changes half way across. Nothing for
+ * whoever asked Windows for less motion, and where there is no stylesheet: there it is a cut.
+ */
+function turnMs(): number {
+  if (typeof requestAnimationFrame !== "function") return 0;
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  return msOf(getComputedStyle(document.documentElement).getPropertyValue("--t-state"));
+}
+
+function endTurn(): void {
+  turn = null;
+  delete document.documentElement.dataset.skyTurn;
+}
+
+/** Draws the turn on, one frame after the other, until it is over. The document carries
+ * `data-sky-turn` meanwhile, which keeps the slow fade off whether the hand is still on the dial
+ * or not (styles/base.css). */
+function turnOn(): void {
+  requestAnimationFrame(() => {
+    if (turn === null) return;
+    draw(skyNow());
+    if (turn !== null) turnOn();
+  });
+}
+
+/** Paints the sky for what is to show, or clears it. */
+function draw(state: SkyState): void {
+  if (state.elevation === null) {
+    clear();
+    return;
+  }
+  const sky = skyAt(state.elevation);
+  if (dark !== null && dark !== sky.pale) {
+    // The sun crossed the horizon. Under a hand the turn begins from what is on the window,
+    // also where that is an earlier turn half way. Without a hand the page's fade does it.
+    const ms = hand !== null && shown !== null ? turnMs() : 0;
+    if (ms > 0 && shown !== null) {
+      const running = turn !== null;
+      turn = { from: shown, began: performance.now(), ms };
+      document.documentElement.dataset.skyTurn = "";
+      if (!running) turnOn();
+    } else {
+      endTurn();
+    }
+  }
+  dark = sky.pale;
+  const turning = turn !== null;
+  let now = sky;
+  if (turn !== null) {
+    const part = (performance.now() - turn.began) / turn.ms;
+    if (part >= 1) endTurn();
+    else now = mixSky(turn.from, sky, part);
+  }
+  const key = `${state.minutes} ${state.elevation}`;
+  if (!turning && key === drawn) return;
+  paintSky(now, angleOf(state.minutes ?? 0));
+  shown = now;
+  wear(sky.ink === "pale" ? "night" : sky.ink === "blue" ? "blue" : "day");
+  drawn = key;
 }
 
 /** Reads the settings and paints the sky for right now, or clears it. */
 function paint(): void {
   const state = skyNow();
-  if (state.elevation === null) {
-    clear();
-  } else if (`${state.minutes} ${state.elevation}` !== drawn) {
-    const sky = applySky(state.elevation, angleOf(state.minutes ?? 0));
-    wear(sky.ink === "pale" ? "night" : sky.ink === "blue" ? "blue" : "day");
-    drawn = `${state.minutes} ${state.elevation}`;
-  }
+  draw(state);
   for (const watcher of watchers) watcher(state);
 }
 

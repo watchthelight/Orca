@@ -1,11 +1,13 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/sky.test.ts | author: watchthelight </wtl>
 // The sky ramp: day stays light with a dark foreground, night turns dark with a pale one, and the
 // mix between anchors never leaves the range. The day is blue, the low sun is Orca's own Sunrise,
-// the stars wait for the dark, and the light is on the side the sun is on.
+// the stars wait for the dark, and the light is on the side the sun is on. At every elevation the
+// foreground the sky asks for reads on every colour of it.
 
 import { describe, expect, it } from "vitest";
 
-import { msOf, skyAt, skyVars, SUNRISE_ELEVATION } from "./sky";
+import tokens from "../styles/tokens.css?raw";
+import { mixSky, msOf, skyAt, skyVars, SUNRISE_ELEVATION, TURN, type Ink } from "./sky";
 
 /** A rough lightness of a #rrggbb colour, 0 to 255. */
 function lightness(hex: string): number {
@@ -83,6 +85,120 @@ describe("sky", () => {
     const vars = skyVars(skyAt(0));
     expect(vars["--sun-light"]).toMatch(/^#[0-9a-f]{6}$/);
     expect(vars["--sky-backing"]).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+type Rgb = [number, number, number];
+
+/** A colour as tokens.css writes it: `#rrggbb`, or `rgb(r g b / a)` with its strength. */
+function colourOf(text: string): { rgb: Rgb; alpha: number } {
+  const six = /^#([0-9a-f]{6})$/i.exec(text.trim());
+  if (six !== null) {
+    const n = Number.parseInt(six[1]!, 16);
+    return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], alpha: 1 };
+  }
+  const found = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(text.trim());
+  if (found === null) throw new Error(`not a colour: ${text}`);
+  return { rgb: [Number(found[1]), Number(found[2]), Number(found[3])], alpha: Number(found[4] ?? 1) };
+}
+
+/** The value a token has inside one rule of tokens.css. */
+function tokenIn(rule: string, name: string): string {
+  const from = tokens.indexOf(`${rule} {`);
+  if (from < 0) throw new Error(`tokens.css has no rule ${rule}`);
+  const body = tokens.slice(from, tokens.indexOf("\n}", from));
+  const found = new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(body);
+  if (found?.[1] === undefined) throw new Error(`${rule} has no ${name}`);
+  return found[1];
+}
+
+/** The rule of tokens.css that holds the foreground each sky asks for (lib/livesky.ts). */
+const RULE: Record<Ink, string> = { warm: ":root", blue: ':root[data-sky="blue"]', pale: ':root[data-sky="night"]' };
+
+const channel = (c: number): number => {
+  const s = c / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+const luminance = ([r, g, b]: Rgb): number => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+
+/** The contrast of a foreground token on a ground, by the WCAG formula. A foreground that is
+ * not solid is laid over the ground first. */
+function contrast(ink: Ink, token: string, ground: string): number {
+  const fg = colourOf(tokenIn(RULE[ink], token));
+  const bg = colourOf(ground).rgb;
+  const laid = fg.rgb.map((c, i) => c * fg.alpha + bg[i]! * (1 - fg.alpha)) as Rgb;
+  const a = luminance(laid);
+  const b = luminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** Every elevation from straight overhead to the middle of the night, a tenth of a degree apart,
+ * and close to the turn on both sides of it. */
+function everyElevation(): number[] {
+  const all: number[] = [TURN + 0.001, TURN - 0.001];
+  for (let tenth = 900; tenth >= -900; tenth -= 1) all.push(tenth / 10);
+  return all;
+}
+
+describe("the foreground on the sky", () => {
+  // Text stands on every part of the window, so the foreground has to read on all six colours
+  // and on the flat colour of the compact window. 4.5 to 1 is what WCAG asks of text. The soft
+  // foreground is held at 3.2, where it stood on the far end of the noon sky before the sky
+  // turned at the horizon: no hour may be worse than noon.
+  it("reads on every colour of the sky at every elevation", () => {
+    let least = { fg: Infinity, soft: Infinity };
+    for (const elevation of everyElevation()) {
+      const sky = skyAt(elevation);
+      for (const ground of [...sky.stops, sky.backing]) {
+        const fg = contrast(sky.ink, "--fg", ground);
+        const soft = contrast(sky.ink, "--fg-soft", ground);
+        if (fg < 4.5 || soft < 3.2) {
+          throw new Error(`at ${elevation} degrees on ${ground}: ${fg.toFixed(2)} and ${soft.toFixed(2)} to 1`);
+        }
+        least = { fg: Math.min(least.fg, fg), soft: Math.min(least.soft, soft) };
+      }
+    }
+    expect(least.fg).toBeGreaterThanOrEqual(4.5);
+    expect(least.soft).toBeGreaterThanOrEqual(3.2);
+  });
+
+  it("turns at the horizon, and mixes nothing across", () => {
+    expect(skyAt(TURN).pale).toBe(false);
+    expect(skyAt(TURN + 0.001).pale).toBe(false);
+    expect(skyAt(TURN - 0.001).pale).toBe(true);
+    // Hard orange to the far side with the sun on the horizon, the red of the afterglow under it.
+    expect(skyAt(TURN).stops).toEqual(["#ffd9a8", "#ffc083", "#ffab6b", "#fea365", "#fd9e61", "#fc9b5f"]);
+    expect(skyAt(TURN - 0.001).stops[0]).toBe("#b43a4e");
+    // On each side of the turn the sky moves by little.
+    expect(lightness(skyAt(TURN + 0.5).stops[5]!)).toBeGreaterThan(150);
+    expect(lightness(skyAt(TURN - 0.5).stops[0]!)).toBeLessThan(110);
+  });
+
+  it("is darker the further the colour is from the sun, on both sides of the turn", () => {
+    for (const elevation of [3, 1, TURN, -0.5, -2, -4, -9]) {
+      const stops = skyAt(elevation).stops.map((stop) => luminance(colourOf(stop).rgb));
+      for (let i = 1; i < stops.length; i += 1) expect(stops[i]).toBeLessThanOrEqual(stops[i - 1]!);
+    }
+  });
+});
+
+describe("a sky between two", () => {
+  it("is the first at 0 and the second at 1, with the second's foreground all the way", () => {
+    const light = skyAt(TURN);
+    const dark = skyAt(TURN - 0.001);
+    expect(mixSky(light, dark, 0).stops).toEqual(light.stops);
+    expect(mixSky(light, dark, 1).stops).toEqual(dark.stops);
+    expect(mixSky(light, dark, 1).backing).toBe(dark.backing);
+    expect(mixSky(light, dark, 0.2).pale).toBe(true);
+    expect(mixSky(light, dark, -1).stops).toEqual(light.stops);
+    expect(mixSky(light, dark, 2).stops).toEqual(dark.stops);
+  });
+
+  it("passes between them colour for colour", () => {
+    const half = mixSky(skyAt(TURN), skyAt(TURN - 0.001), 0.5);
+    const middle = lightness(half.stops[0]!);
+    expect(middle).toBeLessThan(lightness(skyAt(TURN).stops[0]!));
+    expect(middle).toBeGreaterThan(lightness(skyAt(TURN - 0.001).stops[0]!));
   });
 });
 

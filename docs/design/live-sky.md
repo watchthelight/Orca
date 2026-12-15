@@ -28,11 +28,50 @@ policy. Without a place the sky holds the daytime Sunrise it always had.
 `lib/sky.ts` keeps a short list of anchor skies, each tied to a sun elevation on the same scale the
 twilight bands use: 0 at the horizon, -6 civil, -12 nautical, -18 astronomical. For a given
 elevation it finds the two anchors the sun falls between and mixes them in Oklab, so the ramp stays
-even and never greys in the middle. There are ten: at 50 degrees and above the clear blue of a
-high day, at 24 a softer blue, at 12 a low day whose light has warmed round the sun, at 7 the
-static Sunrise itself, at 3 the golden hour, at 0 the horizon, at -4 civil dusk, at -9 the
-blue hour, at -15 deep navy, at -18 and below near black. The horizon anchor is the
-aggressive one: apricot over orange over red into magenta.
+even and never greys in the middle. There are eleven: at 50 degrees and above the clear blue of
+a high day, at 24 a softer blue, at 12 a low day whose light has warmed round the sun, at 7 the
+static Sunrise itself, at 3 the golden hour, at 0 the horizon, which has two (below), at -4
+civil dusk, at -9 the blue hour, at -15 deep navy, at -18 and below near black.
+
+## The turn at the horizon
+
+Text stands on every part of the window, and the page wears one foreground at a time. Up to
+1.9.0 the sky near the horizon ran from apricot on the sun's side to magenta on the far side,
+and no one foreground can be read on both. With the cover not lighting the window, the Pod
+screen's title, its people and its line of measurements could not be read on the far side at
+those hours. A colour of middling lightness, the orange-red and the red of that sky, is read
+in neither foreground.
+
+So the sky turns at the horizon (`TURN` in `lib/sky.ts`, 0 degrees), and the horizon has two
+skies. With the sun on it or above, every colour is light enough for the dark foreground: the
+golden hour and the last of the light run from apricot round the sun to a hard orange, and no
+deeper. With the sun under it, every colour is dark enough for the pale one: the red of the
+afterglow on the sun's side, falling through rose into violet. Nothing is mixed between the
+two. The red and the magenta that stood on the far side of the horizon sky are the sky just
+under the horizon now.
+
+`lib/sky.test.ts` holds it: at every tenth of a degree from straight overhead to the middle of
+the night, and a thousandth of a degree on either side of the turn, the foreground the sky
+asks for stands at 4.5 to 1 or better on all six colours and on the flat colour of the compact
+window, and the soft foreground at 3.2 or better. 4.5 is what WCAG asks of text. 3.2 is where
+the soft foreground stood on the far end of the noon sky before, so no hour is worse than
+noon. The test reads the foregrounds from `styles/tokens.css`, so a change to either side
+fails it. docs/design/sun-dial.md has what the real program showed.
+
+How the sky gets across:
+
+- With the real sun the page's slow fade (`--t-sky`, 2 s) carries it, and the foreground is
+  put on in the middle of the fade ("The foreground", below).
+- Under a hand on the dial there is no fade. The turn is drawn frame for frame over the time
+  the foreground takes to change (`--t-state`, 150 ms; `draw` in `lib/livesky.ts`, with
+  `data-sky-turn` on the root while it runs), so the foreground takes its one step half way
+  across, as it does on the page's own grounds. A hand that goes back over the horizon half
+  way through starts the turn again from what is on the window.
+- For whoever asked Windows for less motion it is a cut.
+
+What it costs: the window no longer shows apricot and magenta at once, and for the two seconds
+of the fade, or the 150 ms under a hand, the sky passes through the colours no foreground
+reads on. It cannot be held there: every time of day the dial can hold lies on one side.
 
 The anchor at 7 degrees is the static Sunrise, colour for colour (`SUNRISE_ELEVATION`;
 `lib/sky.test.ts` holds the six stops and the backing equal to the stylesheet's). So a sky that

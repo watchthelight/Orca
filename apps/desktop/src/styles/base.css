@@ -88,8 +88,10 @@ body {
 
 /* While a hand turns the sun on the dial (chrome/Sundial.svelte) the sky is painted for every
    frame of the movement, and the slow fade above would hold the colours back behind the hand.
-   There the colours are the hand's, on the frame it moves. */
-:root[data-sky-hand] body {
+   There the colours are the hand's, on the frame it moves. The same while the sky turns at the
+   horizon under a hand (lib/livesky.ts), which is drawn frame for frame too. */
+:root[data-sky-hand] body,
+:root[data-sky-turn] body {
   transition: none;
 }
 

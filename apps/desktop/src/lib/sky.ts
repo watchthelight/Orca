@@ -10,6 +10,13 @@
 // sky is lightest round the sun and deepest across from it. Which side that is comes from where
 // the sun stands on the clock of the day (`skyVars`), so the light turns round the window with
 // the sun.
+//
+// One foreground has to read on all six colours, because text stands on every part of the window.
+// No foreground reads on a colour of middling lightness, and a sky that ran from apricot to
+// magenta had such colours at every hour near the horizon. So the sky turns at the horizon
+// (`TURN`): above it every colour is light enough for the dark foreground, under it every colour
+// is dark enough for the pale one, and nothing is mixed across. sky.test.ts holds the contrast at
+// every elevation.
 
 /** Which of the foregrounds reads on a sky: the cool dark one on the blue of the day, the warm
  * dark one of Sunrise on a low sun, the pale one in the dark. */
@@ -49,6 +56,10 @@ const stops = (a: string, b: string, c: string, d: string, e: string, f: string)
 /** The elevation at which the sky is the static Sunrise, colour for colour (styles/tokens.css).
  * The dial rests the sun there while Sunrise shows (lib/dial.ts). */
 export const SUNRISE_ELEVATION = 7;
+
+/** The elevation the sky turns at, from the last of the light to the first of the dark: the
+ * horizon. At it and above, the sky is the light one. */
+export const TURN = 0;
 
 /**
  * A time as a stylesheet gives it back, in milliseconds: "2000ms" and "2s" are the same time,
@@ -100,26 +111,37 @@ const ANCHORS: Anchor[] = [
     ink: "warm",
   },
   {
-    // Golden hour.
+    // Golden hour: apricot round the sun and orange away from it.
     at: 3,
-    stops: stops("#ffeccf", "#ffd59a", "#ffb774", "#fb9459", "#e9774f", "#cf5f49"),
+    stops: stops("#ffeccf", "#ffdcab", "#ffc98b", "#ffb774", "#fda667", "#fc9b5f"),
     backing: rgb("#ffd59a"),
     ground: rgb("#17191c"),
     ink: "warm",
   },
   {
-    // The sun on the horizon: the aggressive band. Apricot over orange over red into magenta.
-    at: 0,
-    stops: stops("#ffd9a8", "#ffab6b", "#f97857", "#e2524f", "#b83c5e", "#7c2f61"),
-    backing: rgb("#ff9a66"),
+    // The sun on the horizon, the last of the light: hard orange from side to side. It is as
+    // deep as a sky may be under the dark foreground.
+    at: TURN,
+    stops: stops("#ffd9a8", "#ffc083", "#ffab6b", "#fea365", "#fd9e61", "#fc9b5f"),
+    backing: rgb("#ffab6b"),
     ground: rgb("#141015"),
     ink: "warm",
   },
   {
-    // Civil dusk: red and rose falling into violet.
+    // The sun just under the horizon, the first of the dark: the red of the afterglow on the
+    // sun's side, falling through rose into violet. It is as light as a sky may be under the
+    // pale foreground.
+    at: TURN,
+    stops: stops("#b43a4e", "#a93a5c", "#963763", "#7c3063", "#5e2b5f", "#452554"),
+    backing: rgb("#963763"),
+    ground: rgb("#110d15"),
+    ink: "pale",
+  },
+  {
+    // Civil dusk: rose falling into violet.
     at: -4,
-    stops: stops("#e98a63", "#d05f5f", "#a9456a", "#7c3568", "#512a60", "#331f4b"),
-    backing: rgb("#8a3f62"),
+    stops: stops("#9c3a5e", "#853664", "#6c3166", "#562b60", "#402556", "#331f4b"),
+    backing: rgb("#6c3166"),
     ground: rgb("#0f0c16"),
     ink: "pale",
   },
@@ -204,7 +226,10 @@ export function skyAt(elevation: number): Sky {
     for (let i = 0; i < ANCHORS.length - 1; i++) {
       const a = ANCHORS[i]!;
       const b = ANCHORS[i + 1]!;
-      if (elevation <= a.at && elevation >= b.at) {
+      // The two skies at the turn are not mixed: the one above it ends there and the one under
+      // it begins.
+      if (a.at === b.at) continue;
+      if (elevation <= a.at && elevation >= b.at && (elevation >= TURN || a.at <= TURN)) {
         hi = a;
         lo = b;
         break;
@@ -228,21 +253,47 @@ export function skyAt(elevation: number): Sky {
 }
 
 /**
- * Paints the sky for one sun elevation onto an element's colour variables (the document root by
- * default), which the body's gradient and backing read. `bearing` is where the sun stands on
- * the clock of the day, in degrees clockwise from the top (lib/dial.ts): the light side of the
- * window is that side. Without one the light keeps the side the static Sunrise has. Returns the
- * sky it drew.
+ * A sky part of the way from one to another, 0 to 1, colour for colour in Oklab. The foreground
+ * and the stars are the second sky's: whoever draws the way across says when the foreground
+ * changes (lib/livesky.ts).
  */
+export function mixSky(from: Sky, to: Sky, t: number): Sky {
+  const part = Math.min(1, Math.max(0, t));
+  const between = (a: string, b: string): string => hex(mix(rgb(a), rgb(b), part));
+  return {
+    stops: from.stops.map((stop, i) => between(stop, to.stops[i]!)) as Sky["stops"],
+    backing: between(from.backing, to.backing),
+    ground: between(from.ground, to.ground),
+    ink: to.ink,
+    pale: to.pale,
+    stars: to.stars,
+  };
+}
+
+/**
+ * Paints a sky onto an element's colour variables (the document root by default), which the
+ * body's gradient and backing read. `bearing` is where the sun stands on the clock of the day,
+ * in degrees clockwise from the top (lib/dial.ts): the light side of the window is that side.
+ * Without one the light keeps the side the static Sunrise has.
+ */
+export function paintSky(
+  sky: Sky,
+  bearing: number | null = null,
+  root: HTMLElement = document.documentElement,
+): void {
+  const vars = skyVars(sky, bearing);
+  for (const name in vars) root.style.setProperty(name, vars[name]!);
+  if (bearing === null) root.style.removeProperty("--sky-angle");
+}
+
+/** Paints the sky for one sun elevation, as `paintSky` does. Returns the sky it drew. */
 export function applySky(
   elevation: number,
   bearing: number | null = null,
   root: HTMLElement = document.documentElement,
 ): Sky {
   const sky = skyAt(elevation);
-  const vars = skyVars(sky, bearing);
-  for (const name in vars) root.style.setProperty(name, vars[name]!);
-  if (bearing === null) root.style.removeProperty("--sky-angle");
+  paintSky(sky, bearing, root);
   return sky;
 }
 
