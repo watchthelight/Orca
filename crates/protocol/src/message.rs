@@ -654,10 +654,31 @@ pub enum Action {
         /// Playing one now, or done.
         on: bool,
     },
+    /// Ask everyone in the Pod whether their service has these tracks, before any of them is
+    /// queued (minor 7). The newest question of a sender takes the place of its older one, and
+    /// one without tracks takes the question back.
+    Ask {
+        /// Chosen by the sender and growing, so an answer can name its question.
+        n: u32,
+        /// At most [`ASK_MOST`] tracks.
+        tracks: Vec<Track>,
+    },
+    /// Answer someone's question from the sender's own catalog (minor 7).
+    Answer {
+        /// Whose question.
+        asker: ParticipantId,
+        /// Which of their questions.
+        n: u32,
+        /// One state for each track of the question, in its order.
+        found: Vec<AvailabilityState>,
+    },
     /// An action this build does not know. The host rejects it as invalid.
     #[serde(other)]
     Unknown,
 }
+
+/// The most tracks one question may name ([`Action::Ask`]).
+pub const ASK_MOST: usize = 10;
 
 /// A request to the host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -856,6 +877,27 @@ pub enum Event {
         who: ParticipantId,
         /// Playing one now, or done.
         on: bool,
+    },
+    /// Someone asks who can play these tracks (minor 7). A version before 2.5 skips it and
+    /// never answers; it changes nothing in the queue or the timeline.
+    Asked {
+        /// Who asks.
+        who: ParticipantId,
+        /// Which of their questions.
+        n: u32,
+        /// The tracks, none when the question was taken back.
+        tracks: Vec<Track>,
+    },
+    /// Someone answered a question from their own catalog (minor 7).
+    Answered {
+        /// Who answers.
+        who: ParticipantId,
+        /// Whose question.
+        asker: ParticipantId,
+        /// Which of their questions.
+        n: u32,
+        /// One state for each track of the question, in its order.
+        found: Vec<AvailabilityState>,
     },
     /// An event this build does not know. It is skipped, and the queue check tells whether that
     /// mattered.
@@ -1295,6 +1337,19 @@ impl Validate for Action {
             | Self::Advert { .. }
             | Self::Unknown => Ok(()),
             Self::Chat { text } => validate::chat(text, "action.text"),
+            Self::Ask { tracks, .. } => {
+                ensure(
+                    tracks.len() <= ASK_MOST,
+                    "action.tracks",
+                    "too many tracks in one question",
+                )?;
+                tracks.iter().try_for_each(Validate::validate)
+            }
+            Self::Answer { found, .. } => ensure(
+                found.len() <= ASK_MOST,
+                "action.found",
+                "more answers than a question holds",
+            ),
         }
     }
 }
@@ -1410,6 +1465,13 @@ impl Validate for Event {
             | Self::Advert { .. }
             | Self::Unknown => Ok(()),
             Self::Chat { text, .. } => validate::chat(text, "ev.text"),
+            Self::Asked { tracks, .. } => {
+                ensure(tracks.len() <= ASK_MOST, "ev.tracks", "too many tracks in one question")?;
+                tracks.iter().try_for_each(Validate::validate)
+            }
+            Self::Answered { found, .. } => {
+                ensure(found.len() <= ASK_MOST, "ev.found", "more answers than a question holds")
+            }
         }
     }
 }

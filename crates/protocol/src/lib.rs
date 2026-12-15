@@ -19,8 +19,8 @@ pub mod validate;
 pub use check::Check;
 pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId, SEATS};
 pub use message::{
-    Ack, Action, Admit, Avatar, Capability, EndReason, Ended, Event, EventEnvelope, FollowMode,
-    GuestMessage, Hello, HostMessage, Intent, LoadFailure, LockState, NewItem, Outcome,
+    ASK_MOST, Ack, Action, Admit, Avatar, Capability, EndReason, Ended, Event, EventEnvelope,
+    FollowMode, GuestMessage, Hello, HostMessage, Intent, LoadFailure, LockState, NewItem, Outcome,
     Participant, ParticipantChange, PeerStatus, Pending, Permissions, Picture, PictureBytes, Place,
     PlayState, PlayerState, Presence, Profile, Proof, QueueSnapshot, Readiness, Ready,
     ReadyOutcome, RefuseReason, Refused, RejectReason, RepeatMode, Snapshot, Timeline,
@@ -45,7 +45,11 @@ pub const MAJOR: u8 = 1;
 /// minor 4 and does not know it, so a guest offers chat only when the host speaks minor 5.
 /// Minor 6 (Orca 2.2) adds YouTube Music's advertisements: a side says when its player plays
 /// one, the host tells everyone and waits for it. A guest says so only to a host of minor 6.
-pub const MINOR: u16 = 6;
+/// Minor 7 (Orca 2.5) adds the question before a track is queued: a side asks who can play a
+/// few tracks it is looking at, the host passes the question on, and every side of minor 7
+/// answers from its own catalog. A side asks only a host of minor 7; an older side never
+/// answers, and nothing is said about it.
+pub const MINOR: u16 = 7;
 /// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca
 /// 2.0) and a minor 4 side agree on 3, and reactions and notes are left out between them.
 pub const MIN_MINOR: u16 = 3;
