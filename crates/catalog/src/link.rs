@@ -9,11 +9,13 @@ const SPOTIFY_ID_LEN: usize = 22;
 const TIDAL_ID_MAX_DIGITS: usize = 12;
 /// Length of a YouTube video id: 11 characters of letters, digits, `-` and `_`.
 const YOUTUBE_ID_LEN: usize = 11;
+/// Longest Qobuz track id, in digits: a number the app's page holds exactly.
+const QOBUZ_ID_MAX_DIGITS: usize = 15;
 /// Longest text that is looked at. Anything longer is not a track link.
 const MAX_LINK_BYTES: usize = 512;
 
-/// Reads a track address: a web link or an app link of Spotify or TIDAL, or a YouTube Music or
-/// YouTube link.
+/// Reads a track address: a web link or an app link of Spotify or TIDAL, a YouTube Music or
+/// YouTube link, or a Qobuz link.
 ///
 /// Accepted forms:
 /// - `https://open.spotify.com/track/<id>`, also with an `intl-xx/` prefix and a query or fragment
@@ -26,9 +28,13 @@ const MAX_LINK_BYTES: usize = 512;
 /// - `https://music.youtube.com/watch?v=<id>`, the same under `www.youtube.com`, `youtube.com`
 ///   and `m.youtube.com`, with any other query parameters around it, and `https://youtu.be/<id>`
 ///   (YouTube's share links). YouTube Music plays the same ids as YouTube.
+/// - `https://open.qobuz.com/track/<id>` (Qobuz's share links) and
+///   `https://play.qobuz.com/track/<id>` (its web player), with a trailing slash, a query or a
+///   fragment
 ///
-/// Spotify ids are 22 base62 characters, TIDAL ids are 1 to 12 digits and YouTube ids are 11
-/// characters of letters, digits, `-` and `_`. Anything else gives
+/// Spotify ids are 22 base62 characters, TIDAL ids are 1 to 12 digits, YouTube ids are 11
+/// characters of letters, digits, `-` and `_`, and Qobuz ids are 1 to 15 digits that do not
+/// start with 0. Anything else gives
 /// `None`. The scheme and host are matched without regard to case, ids are matched exactly.
 pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
     let text = text.trim();
@@ -89,6 +95,10 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
             [id] => youtube(id),
             _ => None,
         },
+        "open.qobuz.com" | "play.qobuz.com" => match segments.as_slice() {
+            ["track", id] => qobuz(id),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -127,6 +137,17 @@ pub fn is_tidal_id(id: &str) -> bool {
 pub fn is_youtube_music_id(id: &str) -> bool {
     id.len() == YOUTUBE_ID_LEN
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Whether `id` has the form of a Qobuz track id.
+pub fn is_qobuz_id(id: &str) -> bool {
+    (1..=QOBUZ_ID_MAX_DIGITS).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && !id.starts_with('0')
+}
+
+fn qobuz(id: &str) -> Option<ProviderRef> {
+    is_qobuz_id(id).then(|| ProviderRef { provider: ProviderKind::Qobuz, id: id.to_owned() })
 }
 
 fn youtube(id: &str) -> Option<ProviderRef> {
@@ -212,6 +233,33 @@ mod tests {
         }
         assert_eq!(parse_track_link("tidal://track/1"), tidal_ref("1"));
         assert_eq!(parse_track_link("tidal://track/123456789012"), tidal_ref("123456789012"));
+    }
+
+    #[test]
+    fn qobuz_forms() {
+        let wanted = Some(ProviderRef { provider: ProviderKind::Qobuz, id: "124039560".into() });
+        for link in [
+            "https://open.qobuz.com/track/124039560",
+            "https://open.qobuz.com/track/124039560/",
+            "https://play.qobuz.com/track/124039560",
+            "https://play.qobuz.com/track/124039560?utm=share#top",
+            "HTTPS://OPEN.QOBUZ.COM/track/124039560",
+        ] {
+            assert_eq!(parse_track_link(link), wanted, "{link}");
+        }
+        for link in [
+            "https://open.qobuz.com/album/h80cdzfqvh8oc",
+            "https://open.qobuz.com/track/0124039560",
+            "https://open.qobuz.com/track/12403956a",
+            "https://open.qobuz.com/track/1234567890123456",
+            "https://open.qobuz.com/track/",
+            "https://www.qobuz.com/fr-fr/album/ordinary-songs-2-snails-house/h80cdzfqvh8oc",
+            "https://open.qobuz.com.evil.example/track/124039560",
+            "http://open.qobuz.com/track/124039560",
+            "qobuzapp://track/124039560",
+        ] {
+            assert_eq!(parse_track_link(link), None, "{link}");
+        }
     }
 
     #[test]

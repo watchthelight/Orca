@@ -24,7 +24,7 @@ use crate::error::CatalogError;
 use crate::sanitize::{
     RawTrack, build_track, clean_text, normalize_isrc, safe_artwork, safe_id, year_of,
 };
-use crate::{Catalog, CatalogTrack, is_spotify_id, is_tidal_id, is_youtube_music_id};
+use crate::{Catalog, CatalogTrack, is_qobuz_id, is_spotify_id, is_tidal_id, is_youtube_music_id};
 
 /// Most hits one search brings back.
 const MAX_LIMIT: usize = 20;
@@ -64,10 +64,16 @@ impl fmt::Debug for PageCatalog {
 }
 
 impl PageCatalog {
-    /// A catalog for Spotify, TIDAL or YouTube Music. `None` for any other provider.
+    /// A catalog for Spotify, TIDAL, YouTube Music or Qobuz. `None` for any other provider.
     pub fn new(provider: ProviderKind, ask: AskPage) -> Option<Self> {
-        matches!(provider, ProviderKind::Spotify | ProviderKind::Tidal | ProviderKind::YoutubeMusic)
-            .then_some(Self { provider, ask })
+        matches!(
+            provider,
+            ProviderKind::Spotify
+                | ProviderKind::Tidal
+                | ProviderKind::YoutubeMusic
+                | ProviderKind::Qobuz
+        )
+        .then_some(Self { provider, ask })
     }
 
     async fn rows(&self, question: PageQuestion) -> Result<Vec<CatalogTrack>, CatalogError> {
@@ -80,6 +86,7 @@ impl PageCatalog {
             ProviderKind::Spotify => is_spotify_id(id),
             ProviderKind::Tidal => is_tidal_id(id),
             ProviderKind::YoutubeMusic => is_youtube_music_id(id),
+            ProviderKind::Qobuz => is_qobuz_id(id),
             _ => false,
         }
     }
@@ -112,6 +119,14 @@ impl Catalog for PageCatalog {
 
     async fn by_isrc(&self, isrc: &str) -> Result<Vec<CatalogTrack>, CatalogError> {
         let Some(code) = normalize_isrc(isrc) else { return Ok(Vec::new()) };
+        if self.provider == ProviderKind::Qobuz {
+            // Qobuz's search finds a recording by its code written out, and its rows carry
+            // their code (read on Qobuz 8.3.0 on 2026-12-15): only rows with this code count.
+            let question = PageQuestion::Search { text: code.clone(), limit: MAX_LIMIT };
+            let mut found = self.rows(question).await?;
+            found.retain(|hit| hit.track.isrc.as_deref() == Some(code.as_str()));
+            return Ok(found);
+        }
         if self.provider != ProviderKind::Spotify {
             return Ok(Vec::new());
         }
@@ -142,6 +157,7 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
         ProviderKind::Spotify => is_spotify_id(&id),
         ProviderKind::Tidal => is_tidal_id(&id),
         ProviderKind::YoutubeMusic => is_youtube_music_id(&id),
+        ProviderKind::Qobuz => is_qobuz_id(&id),
         _ => false,
     };
     if !ok {
@@ -173,6 +189,7 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
             &cover,
             &["yt3.googleusercontent.com", "lh3.googleusercontent.com", "i.ytimg.com"],
         ),
+        ProviderKind::Qobuz => safe_artwork(&cover, &["static.qobuz.com"]),
         _ => None,
     });
     let album_id = text("albumId").as_deref().and_then(safe_id);
