@@ -11,11 +11,13 @@ const TIDAL_ID_MAX_DIGITS: usize = 12;
 const YOUTUBE_ID_LEN: usize = 11;
 /// Longest Qobuz track id, in digits: a number the app's page holds exactly.
 const QOBUZ_ID_MAX_DIGITS: usize = 15;
+/// Longest Apple Music song id, in digits: a number the page holds exactly.
+const APPLE_MUSIC_ID_MAX_DIGITS: usize = 15;
 /// Longest text that is looked at. Anything longer is not a track link.
 const MAX_LINK_BYTES: usize = 512;
 
 /// Reads a track address: a web link or an app link of Spotify or TIDAL, a YouTube Music or
-/// YouTube link, or a Qobuz link.
+/// YouTube link, a Qobuz link, or an Apple Music link.
 ///
 /// Accepted forms:
 /// - `https://open.spotify.com/track/<id>`, also with an `intl-xx/` prefix and a query or fragment
@@ -31,10 +33,14 @@ const MAX_LINK_BYTES: usize = 512;
 /// - `https://open.qobuz.com/track/<id>` (Qobuz's share links) and
 ///   `https://play.qobuz.com/track/<id>` (its web player), with a trailing slash, a query or a
 ///   fragment
+/// - `https://music.apple.com/<cc>/song/<name>/<id>` and
+///   `https://music.apple.com/<cc>/album/<name>/<album>?i=<id>` (Apple Music's share links for a
+///   song, the second naming it on its album), also without the name or the two-letter
+///   storefront, and under `geo.music.apple.com`. An album link without `i=` names no track.
 ///
 /// Spotify ids are 22 base62 characters, TIDAL ids are 1 to 12 digits, YouTube ids are 11
-/// characters of letters, digits, `-` and `_`, and Qobuz ids are 1 to 15 digits that do not
-/// start with 0. Anything else gives
+/// characters of letters, digits, `-` and `_`, and Qobuz and Apple Music ids are 1 to 15 digits
+/// that do not start with 0. Anything else gives
 /// `None`. The scheme and host are matched without regard to case, ids are matched exactly.
 pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
     let text = text.trim();
@@ -99,6 +105,32 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
             ["track", id] => qobuz(id),
             _ => None,
         },
+        "music.apple.com" | "geo.music.apple.com" => {
+            // The storefront comes first: two letters.
+            let segments = match segments.as_slice() {
+                [first, tail @ ..]
+                    if first.len() == 2 && first.bytes().all(|b| b.is_ascii_alphabetic()) =>
+                {
+                    tail
+                }
+                all => all,
+            };
+            match segments {
+                ["song", id] | ["song", _, id] => apple_music(id),
+                ["album", _] | ["album", _, _] => {
+                    let ids: Vec<&str> = query
+                        .unwrap_or_default()
+                        .split('&')
+                        .filter_map(|pair| pair.strip_prefix("i="))
+                        .collect();
+                    match ids.as_slice() {
+                        [id] => apple_music(id),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -144,6 +176,18 @@ pub fn is_qobuz_id(id: &str) -> bool {
     (1..=QOBUZ_ID_MAX_DIGITS).contains(&id.len())
         && id.bytes().all(|b| b.is_ascii_digit())
         && !id.starts_with('0')
+}
+
+/// Whether `id` has the form of an Apple Music song id in its catalog.
+pub fn is_apple_music_id(id: &str) -> bool {
+    (1..=APPLE_MUSIC_ID_MAX_DIGITS).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && !id.starts_with('0')
+}
+
+fn apple_music(id: &str) -> Option<ProviderRef> {
+    is_apple_music_id(id)
+        .then(|| ProviderRef { provider: ProviderKind::AppleMusic, id: id.to_owned() })
 }
 
 fn qobuz(id: &str) -> Option<ProviderRef> {
@@ -233,6 +277,40 @@ mod tests {
         }
         assert_eq!(parse_track_link("tidal://track/1"), tidal_ref("1"));
         assert_eq!(parse_track_link("tidal://track/123456789012"), tidal_ref("123456789012"));
+    }
+
+    #[test]
+    fn apple_music_forms() {
+        let wanted =
+            Some(ProviderRef { provider: ProviderKind::AppleMusic, id: "1514721178".into() });
+        for link in [
+            "https://music.apple.com/us/album/twinklestar/1514721177?i=1514721178",
+            "https://music.apple.com/us/album/twinklestar/1514721177?i=1514721178&uo=4",
+            "https://music.apple.com/jp/album/1514721177?i=1514721178",
+            "https://music.apple.com/album/twinklestar/1514721177?i=1514721178#top",
+            "https://music.apple.com/us/song/twinklestar/1514721178",
+            "https://music.apple.com/us/song/1514721178/",
+            "https://geo.music.apple.com/us/song/twinklestar/1514721178?app=music",
+            "HTTPS://Music.Apple.com/us/song/twinklestar/1514721178",
+        ] {
+            assert_eq!(parse_track_link(link), wanted, "{link}");
+        }
+        for link in [
+            // An album, a playlist and an artist name no track.
+            "https://music.apple.com/us/album/twinklestar/1514721177",
+            "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb",
+            "https://music.apple.com/us/artist/snails-house/1009583263",
+            // Two tracks, an id that is not a number, one that starts with 0, one too long.
+            "https://music.apple.com/us/album/a/1?i=2&i=3",
+            "https://music.apple.com/us/song/twinklestar/i.AbCd1234",
+            "https://music.apple.com/us/song/twinklestar/0151472117",
+            "https://music.apple.com/us/song/twinklestar/1234567890123456",
+            "https://music.apple.com.evil.example/us/song/twinklestar/1514721178",
+            "http://music.apple.com/us/song/twinklestar/1514721178",
+            "https://itunes.apple.com/us/album/twinklestar/1514721177?i=1514721178",
+        ] {
+            assert_eq!(parse_track_link(link), None, "{link}");
+        }
     }
 
     #[test]
