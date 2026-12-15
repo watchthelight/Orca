@@ -4,7 +4,7 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 2.2.0 - unreleased
+## 2.2.0 - 2026-12-15
 
 ### Added
 
@@ -20,6 +20,11 @@ Protocol-breaking changes are called out under their own heading.
 
 - Minor 6: a side says when its player plays an advertisement, and the host tells everyone. A
   side older than 2.2 skips it, and shows a YouTube Music listener as "Another player".
+
+### Fixed
+
+- A track that a player could not look up while it was busy, loading the first track of a Pod
+  for one, was marked unavailable for good. Orca now asks again a few seconds later.
 
 ### Changed
 
