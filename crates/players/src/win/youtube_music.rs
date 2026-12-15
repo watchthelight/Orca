@@ -36,8 +36,10 @@ const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
 /// How often the page is asked what it shows.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// How far the page's position may be from the last one carried forward before it is published
-/// again. The page reads to the millisecond; a question takes a few.
-const POSITION_SLACK_MS: u32 = 400;
+/// again. The page reads to the millisecond; a question takes a few. It has to be well under
+/// what the follower corrects by: at 400 ms a correction of 140 ms was never published, the
+/// follower went on reading the old error and corrected again (seen with Qobuz on 2026-12-15).
+pub(super) const POSITION_SLACK_MS: u32 = 60;
 /// Lengths may differ by this much and still be the same track. The catalog rounds to a second.
 const DURATION_TOLERANCE_MS: u32 = 2_000;
 /// What a command waits for the page to show it was done.
@@ -351,6 +353,34 @@ mod tests {
             "artists": ["C418"], "album": "Minecraft - Volume Alpha",
             "durationMs": 215_000, "positionMs": position, "level": 0.5, "muted": false,
         })
+    }
+
+    #[test]
+    fn a_small_correction_is_published() {
+        let now = Instant::now();
+        let track = ObservedTrack {
+            title: "Sweden".into(),
+            artists: vec!["C418".into()],
+            album: None,
+            duration_ms: 215_000,
+        };
+        let last = Observation {
+            state: PlayerState::Playing,
+            track: Some(track.clone()),
+            position: Some(Position { ms: 30_000, at: now }),
+            changed: 1,
+        };
+        let seen = |ms| Seen {
+            state: PlayerState::Playing,
+            id: Some("5w3rRFWzjcM".into()),
+            track: Some(track.clone()),
+            position_ms: Some(ms),
+            muted: false,
+        };
+        // Where the last one says: nothing new. 140 ms off, as after a correction: published.
+        assert!(!worth_publishing(&last, &seen(30_020), now));
+        assert!(worth_publishing(&last, &seen(29_860), now));
+        assert!(worth_publishing(&last, &seen(30_140), now));
     }
 
     #[test]

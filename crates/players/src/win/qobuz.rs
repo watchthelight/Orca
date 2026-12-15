@@ -12,6 +12,12 @@
 //! and TIDAL: a load holds the app muted until the track is paused, and the listener's own
 //! mute is kept on every session the app opens.
 //!
+//! The app's own seek goes to a whole second: it rounds what it is given before it tells its
+//! sound engine (read on Qobuz 8.3.0 on 2026-12-15). A correction of a fraction of a second
+//! can therefore not be asked for as a place. It is asked for as a moment instead: Orca waits
+//! until the track ought to be at the next whole second and sends that second then
+//! ([`timed_seek`]).
+//!
 //! The page is asked what it shows a few times a second. The app writes its position down
 //! every ten seconds or so; the script carries it forward, and a publication is made when the
 //! state or the track changes, or when the position is not where the last one says.
@@ -43,6 +49,22 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 const DURATION_TOLERANCE_MS: u32 = 2_000;
 /// What a command waits for the page to show it was done.
 const CONFIRM: Duration = Duration::from_secs(2);
+/// From sending a seek to the sound being there: the question to the page and the app's own
+/// way to its sound engine. The app's record of its position was 10 ms behind a seek on the
+/// development machine on 2026-12-15, and a question took about 5.
+const SEEK_TAKES_MS: u32 = 20;
+
+/// Where and when to send a seek so that a playing track is at `position_ms` now: the next
+/// whole second the track can be sent to in time, and how long to wait before sending it.
+/// `None` when that second is too near the end of the track, and the place is sent as it is.
+fn timed_seek(position_ms: u32, length_ms: u32) -> Option<(u32, Duration)> {
+    let second = position_ms.saturating_add(SEEK_TAKES_MS).div_ceil(1000).checked_mul(1000)?;
+    if length_ms != 0 && second.saturating_add(2000) >= length_ms {
+        return None;
+    }
+    let wait = second - position_ms - SEEK_TAKES_MS.min(second - position_ms);
+    Some((second, Duration::from_millis(u64::from(wait))))
+}
 
 /// Holds the app muted in the mixer for the length of a load, and puts every session back as it
 /// was on every path out. A process that is ended drops nothing: the note on disk is how the
@@ -254,14 +276,29 @@ impl Player for QobuzPlayer {
         attach::control(PROVIDER, Control::Pause).await.map(|_| ()).map_err(refused)
     }
 
+    /// A paused track goes to the whole second nearest to `position_ms`, which is where the
+    /// app puts it. A playing one is sent to the next whole second at the moment it ought to
+    /// be there, so that it is at `position_ms` now to within a few milliseconds; that takes
+    /// up to a second, in which the track plays on where it was.
     async fn seek(&self, position_ms: u32) -> Result<(), CommandError> {
-        attach::control(PROVIDER, Control::Seek(position_ms)).await.map_err(refused)?;
-        self.shown(CONFIRM, |seen| {
-            seen.position_ms.is_some_and(|ms| ms.abs_diff(position_ms) <= 1_500)
-        })
-        .await
-        .map(|_| ())
-        .ok_or(CommandError::Timeout)
+        let asked = Instant::now();
+        let (playing, length_ms) = {
+            let now = self.rx.borrow();
+            (
+                now.state == PlayerState::Playing,
+                now.track.as_ref().map_or(0, |track| track.duration_ms),
+            )
+        };
+        let mut target = position_ms;
+        if playing && let Some((second, wait)) = timed_seek(position_ms, length_ms) {
+            tokio::time::sleep_until(asked + wait).await;
+            target = second;
+        }
+        attach::control(PROVIDER, Control::Seek(target)).await.map_err(refused)?;
+        self.shown(CONFIRM, |seen| seen.position_ms.is_some_and(|ms| ms.abs_diff(target) <= 1_500))
+            .await
+            .map(|_| ())
+            .ok_or(CommandError::Timeout)
     }
 
     async fn volume(&self) -> Option<f32> {
@@ -335,6 +372,19 @@ mod tests {
         assert_eq!(seen.state, PlayerState::Loading);
         assert_eq!(seen.id.as_deref(), Some("124039560"));
         assert!(seen.track.is_none());
+    }
+
+    #[test]
+    fn a_seek_is_sent_as_the_next_whole_second_at_its_moment() {
+        // 3374 ms now: 4000 is sent 606 ms from now, 20 ms before the track ought to be there.
+        assert_eq!(timed_seek(3_374, 200_000), Some((4_000, Duration::from_millis(606))));
+        // Too close to a whole second to be sent in time: the one after.
+        assert_eq!(timed_seek(3_990, 200_000), Some((5_000, Duration::from_millis(990))));
+        assert_eq!(timed_seek(3_980, 200_000), Some((4_000, Duration::ZERO)));
+        assert_eq!(timed_seek(4_000, 200_000), Some((5_000, Duration::from_millis(980))));
+        // A length that is not known does not stop it; the end of the track does.
+        assert_eq!(timed_seek(3_374, 0), Some((4_000, Duration::from_millis(606))));
+        assert_eq!(timed_seek(197_500, 200_000), None);
     }
 
     #[test]
