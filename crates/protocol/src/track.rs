@@ -115,4 +115,33 @@ pub struct QueueItem {
     pub track: Track,
     /// What each side's provider can do with it.
     pub availability: PerPeer<Availability>,
+    /// A note from whoever added it, shown to everyone when it starts (minor 4). Versions
+    /// before 2.1 neither send nor read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Who reacted to it, and how (minor 4). Not part of the queue check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reacted>,
+}
+
+/// A reaction to a track that plays (minor 4). Drawn as icons in the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reaction {
+    Love,
+    Fire,
+    Laugh,
+    Wow,
+}
+
+impl Reaction {
+    /// All of them, in the order the interface shows them.
+    pub const ALL: [Self; 4] = [Self::Love, Self::Fire, Self::Laugh, Self::Wow];
+}
+
+/// One person's reaction to an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Reacted {
+    pub who: ParticipantId,
+    pub reaction: Reaction,
 }

@@ -176,15 +176,22 @@ async fn run(out: Out) {
     out.telemetry("telemetry-idle", &host);
 
     // The host adds the first track and the guest three more.
-    host.command(Command::Add { tracks: vec![track(&tracks, "sim-1").await], place: Place::End })
-        .await
-        .expect("the host adds");
+    host.command(Command::Add {
+        tracks: vec![track(&tracks, "sim-1").await],
+        place: Place::End,
+        note: None,
+    })
+    .await
+    .expect("the host adds");
     let more = vec![
         track(&tracks, "sim-2").await,
         track(&tracks, "sim-3").await,
         track(&tracks, "sim-4").await,
     ];
-    guest.command(Command::Add { tracks: more, place: Place::End }).await.expect("the guest adds");
+    guest
+        .command(Command::Add { tracks: more, place: Place::End, note: None })
+        .await
+        .expect("the guest adds");
     // A track only another service knows: this side cannot find it.
     let foreign = Track {
         artwork: None,
@@ -198,7 +205,7 @@ async fn run(out: Out) {
         year: None,
         refs: vec![ProviderRef { provider: ProviderKind::Tidal, id: "1".into() }],
     };
-    host.command(Command::Add { tracks: vec![foreign], place: Place::End })
+    host.command(Command::Add { tracks: vec![foreign], place: Place::End, note: None })
         .await
         .expect("the host adds a track of another service");
     see(&mut host_view, "the first track playing", |view| {

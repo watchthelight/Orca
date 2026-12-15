@@ -526,12 +526,27 @@ impl Guest {
         let now = self.core.now();
         let Some((command, reply)) = self.core.shared(command, reply) else { return };
         let action = match command {
-            Command::Add { tracks, place } => {
+            Command::Add { tracks, place, note } => {
+                let note = note.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
                 let items = tracks
                     .into_iter()
-                    .map(|track| NewItem { id: ItemId::random(), track })
+                    .enumerate()
+                    .map(|(at, track)| NewItem {
+                        id: ItemId::random(),
+                        track,
+                        note: if at == 0 { note.clone() } else { None },
+                    })
                     .collect();
                 Action::Add { items, place }
+            }
+            Command::React { item, reaction, on } => {
+                // A host before 2.1 does not know reactions and would call them invalid.
+                if self.side.session().seat().is_some_and(|seat| seat.minor < 4) {
+                    let what = "the host's Orca does not have reactions".to_owned();
+                    let _ = reply.send(Err(Refusal::Invalid { what }));
+                    return;
+                }
+                Action::React { item, reaction, on }
             }
             Command::Move { item, place } => Action::Move { item, place },
             Command::Remove { item } => Action::Remove { item },

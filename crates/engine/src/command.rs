@@ -2,7 +2,8 @@
 //! What the interface can ask of a Pod, and why a request did nothing.
 
 use orca_protocol::{
-    ItemId, ParticipantId, Permissions, Place, ProviderRef, RejectReason, RepeatMode, Track,
+    ItemId, ParticipantId, Permissions, Place, ProviderRef, Reaction, RejectReason, RepeatMode,
+    Track,
 };
 use orca_sync::Tuning;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,18 @@ pub enum Command {
         tracks: Vec<Track>,
         /// Where they go.
         place: Place,
+        /// A dedication on the first of them, shown to everyone when it starts (minor 4).
+        #[serde(default)]
+        note: Option<String>,
+    },
+    /// Give or take back one of this side's reactions to an item (minor 4).
+    React {
+        /// The item.
+        item: ItemId,
+        /// Which reaction.
+        reaction: Reaction,
+        /// Given, or taken back.
+        on: bool,
     },
     /// Move an item.
     Move {

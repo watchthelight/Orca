@@ -213,6 +213,10 @@ pub struct ItemView {
     pub availability: PerPeer<Availability>,
     /// What this side found for it.
     pub mine: Mine,
+    /// The note of whoever added it, shown when it starts (minor 4).
+    pub note: Option<String>,
+    /// Who reacted to it, and how (minor 4).
+    pub reactions: Vec<orca_protocol::Reacted>,
 }
 
 /// The queue: one line with a mark.

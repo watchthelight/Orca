@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use orca_protocol::{Event, ItemId, QueueItem};
+use orca_protocol::{Event, ItemId, QueueItem, Reacted};
 
 use crate::{CAPACITY, Entry, Queue};
 
@@ -50,6 +50,14 @@ impl Queue {
             Event::Availability { item, who, availability } => {
                 let entry = self.entry_mut(*item).ok_or(ApplyError::Missing)?;
                 *entry.item.availability.get_mut(*who) = *availability;
+            }
+            Event::Reacted { item, who, reaction, on } => {
+                let entry = self.entry_mut(*item).ok_or(ApplyError::Missing)?;
+                let reactions = &mut entry.item.reactions;
+                reactions.retain(|r| !(r.who == *who && r.reaction == *reaction));
+                if *on {
+                    reactions.push(Reacted { who: *who, reaction: *reaction });
+                }
             }
             Event::Transition { timeline, .. } => self.mark(timeline.item)?,
             Event::Timeline { .. }

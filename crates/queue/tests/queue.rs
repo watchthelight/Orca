@@ -31,6 +31,7 @@ fn new(number: u128) -> NewItem {
             year: None,
             refs: Vec::new(),
         },
+        note: None,
     }
 }
 

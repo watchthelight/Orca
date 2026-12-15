@@ -17,7 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::HostMicros;
 use crate::check::Check;
 use crate::ids::{ItemId, OpId, ParticipantId, PerPeer, PodId};
-use crate::track::{Availability, AvailabilityState, ProviderKind, QueueItem, Track};
+use crate::track::{Availability, AvailabilityState, ProviderKind, QueueItem, Reaction, Track};
 use crate::validate::{
     self, Invalid, MAX_ADD_ITEMS, MAX_APP_BYTES, MAX_ARTIST_BYTES, MAX_ARTISTS, MAX_CAPS,
     MAX_DURATION_MS, MAX_PICTURE_BYTES, MAX_QUEUE_ITEMS, MAX_REFS, MAX_TITLE_BYTES,
@@ -560,6 +560,9 @@ pub struct NewItem {
     pub id: ItemId,
     /// The recording.
     pub track: Track,
+    /// A note for everyone, shown when the item starts (minor 4). A host before 2.1 drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// What a participant asks the host to do.
@@ -629,6 +632,15 @@ pub enum Action {
     Profile {
         /// The new profile.
         profile: Profile,
+    },
+    /// Give or take back one of the sender's reactions to an item (minor 4).
+    React {
+        /// Which.
+        item: ItemId,
+        /// Which reaction.
+        reaction: Reaction,
+        /// Given, or taken back.
+        on: bool,
     },
     /// An action this build does not know. The host rejects it as invalid.
     #[serde(other)]
@@ -805,6 +817,18 @@ pub enum Event {
     Permissions {
         /// The new permissions.
         permissions: Permissions,
+    },
+    /// Someone gave or took back a reaction to an item (minor 4). A version before 2.1 skips
+    /// it; the queue check does not cover reactions, so that changes nothing for it.
+    Reacted {
+        /// Which item.
+        item: ItemId,
+        /// Who.
+        who: ParticipantId,
+        /// Which reaction.
+        reaction: Reaction,
+        /// Given, or taken back.
+        on: bool,
     },
     /// An event this build does not know. It is skipped, and the queue check tells whether that
     /// mattered.
@@ -1149,6 +1173,14 @@ impl Validate for QueueItem {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.added_unix_ms, "added_unix_ms")?;
         self.track.validate()?;
+        if let Some(note) = &self.note {
+            validate::note(note, "note")?;
+        }
+        ensure(
+            self.reactions.len() <= crate::SEATS * Reaction::ALL.len(),
+            "reactions",
+            "too many",
+        )?;
         self.availability.0.iter().try_for_each(Validate::validate)
     }
 }
@@ -1198,11 +1230,17 @@ impl Validate for Action {
             Self::Add { items, place } => {
                 ensure(!items.is_empty(), "action.items", "empty")?;
                 ensure(items.len() <= MAX_ADD_ITEMS, "action.items", "too many")?;
+                // A note belongs to one song: an add carries at most one.
+                let notes = items.iter().filter(|item| item.note.is_some()).count();
+                ensure(notes <= 1, "action.items.note", "more than one")?;
                 let mut seen = HashSet::with_capacity(items.len());
                 for item in items {
                     ensure(seen.insert(item.id), "action.items", "the same id twice")?;
                     ensure(!place.names(item.id), "action.place", "names a new item")?;
                     item.track.validate()?;
+                    if let Some(note) = &item.note {
+                        validate::note(note, "action.items.note")?;
+                    }
                 }
                 place.validate()
             }
@@ -1226,6 +1264,7 @@ impl Validate for Action {
             | Self::Skip { .. }
             | Self::Previous { .. }
             | Self::Jump { .. }
+            | Self::React { .. }
             | Self::Unknown => Ok(()),
         }
     }
@@ -1336,7 +1375,10 @@ impl Validate for Event {
                 )
             }
             Self::Participant { participant, .. } => participant.validate(),
-            Self::Repeat { .. } | Self::Permissions { .. } | Self::Unknown => Ok(()),
+            Self::Repeat { .. }
+            | Self::Permissions { .. }
+            | Self::Reacted { .. }
+            | Self::Unknown => Ok(()),
         }
     }
 }

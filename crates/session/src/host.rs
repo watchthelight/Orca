@@ -10,11 +10,11 @@ use std::collections::{BTreeMap, HashSet};
 
 use orca_protocol::{
     Ack, Action, Admit, Check, EndReason, Ended, Event, EventEnvelope, GuestMessage, Hello,
-    HostMessage, HostMicros, Intent, ItemId, LoadFailure, MINOR, OpId, Outcome, Participant,
-    ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Picture, PictureBytes,
-    Place, PlayState, PodId, Presence, Profile, Readiness, Ready, ReadyOutcome, RefuseReason,
-    RejectReason, RepeatMode, Snapshot, Timeline, TimelineCause, TransitionReason, Validate,
-    Welcome, close,
+    HostMessage, HostMicros, Intent, ItemId, LoadFailure, MIN_MINOR, MINOR, OpId, Outcome,
+    Participant, ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Picture,
+    PictureBytes, Place, PlayState, PodId, Presence, Profile, Readiness, Ready, ReadyOutcome,
+    RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, TimelineCause, TransitionReason,
+    Validate, Welcome, close,
 };
 use orca_queue::{Edit, Position, Queue};
 
@@ -429,7 +429,7 @@ impl HostSession {
             return Knock::Refuse(RefuseReason::Closed);
         }
         // Every side has to know every seat a Pod holds (decisions 0013 and 0019).
-        if hello.minor < MINOR {
+        if hello.minor < MIN_MINOR {
             return Knock::Refuse(RefuseReason::Version);
         }
         if let Some(who) = self.seat_of(&key) {
@@ -719,7 +719,11 @@ impl HostSession {
             | Action::Skip { .. }
             | Action::Previous { .. }
             | Action::Jump { .. } => self.permissions.playback,
-            Action::Availability { .. } | Action::Profile { .. } | Action::Unknown => true,
+            // A reaction changes nothing in the queue, so the host's locks leave it alone.
+            Action::Availability { .. }
+            | Action::Profile { .. }
+            | Action::React { .. }
+            | Action::Unknown => true,
         }
     }
 
@@ -930,6 +934,10 @@ impl HostSession {
                 Ok(self.publish(now, by, op, edit, out))
             }
             Action::Profile { profile } => Ok(self.set_profile(now, by, op, profile, out)),
+            Action::React { item, reaction, on } => {
+                let edit = self.queue.set_reaction(item, by, reaction, on)?;
+                Ok(self.publish(now, by, op, edit, out))
+            }
             Action::Play => {
                 if stale {
                     return Err(RejectReason::Stale);

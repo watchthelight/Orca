@@ -364,6 +364,8 @@ impl Core {
             track: item.track.clone(),
             availability: item.availability,
             mine: self.library.mine(item.id),
+            note: item.note.clone(),
+            reactions: item.reactions.clone(),
         }
     }
 

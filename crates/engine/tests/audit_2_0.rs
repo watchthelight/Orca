@@ -128,8 +128,12 @@ async fn a_replacement_guest_does_not_inherit_the_credit_of_a_track() {
     let tracks = catalog();
     let blue = tracks.by_id("blue-hour").await.expect("answers").expect("has it").track;
     let weightless = tracks.by_id("weightless").await.expect("answers").expect("has it").track;
-    kai.command(Command::Add { tracks: vec![blue], place: Place::End }).await.expect("added");
-    kai.command(Command::Add { tracks: vec![weightless], place: Place::End }).await.expect("added");
+    kai.command(Command::Add { tracks: vec![blue], place: Place::End, note: None })
+        .await
+        .expect("added");
+    kai.command(Command::Add { tracks: vec![weightless], place: Place::End, note: None })
+        .await
+        .expect("added");
     let before = see(&mut host_view, "both tracks queued", |view| {
         view.state.queue.current.is_some() && !view.state.queue.upcoming.is_empty()
     })

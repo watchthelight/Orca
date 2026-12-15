@@ -352,7 +352,11 @@ impl World {
     pub fn add(&mut self, items: &[(ItemId, u32)]) {
         let items = items
             .iter()
-            .map(|(id, duration_ms)| NewItem { id: *id, track: track("A track", *duration_ms) })
+            .map(|(id, duration_ms)| NewItem {
+                id: *id,
+                track: track("A track", *duration_ms),
+                note: None,
+            })
             .collect();
         let result = self.host_act(Action::Add { items, place: Place::End });
         assert_eq!(result, Ok(Outcome::Applied));

@@ -369,6 +369,11 @@ mod tests {
         "\"".repeat(bytes)
     }
 
+    /// The longest note there may be: 80 characters of three bytes each.
+    fn largest_note() -> String {
+        "\u{20ac}".repeat(crate::validate::MAX_NOTE_CHARS)
+    }
+
     fn largest_track() -> Track {
         Track {
             // The longest cover address the rules allow. It is plain ASCII, so nothing in it is
@@ -422,7 +427,12 @@ mod tests {
             generation: crate::validate::MAX_SAFE_INTEGER,
             action: Action::Add {
                 items: (0..MAX_ADD_ITEMS)
-                    .map(|i| NewItem { id: ItemId::from_u128(i as u128), track: largest_track() })
+                    .map(|i| NewItem {
+                        id: ItemId::from_u128(i as u128),
+                        track: largest_track(),
+                        // One note an add, on its first item.
+                        note: (i == 0).then(largest_note),
+                    })
                     .collect(),
                 place: Place::Between {
                     after: ItemId::from_u128(u128::MAX),
@@ -438,6 +448,16 @@ mod tests {
             added_unix_ms: crate::validate::MAX_SAFE_INTEGER,
             track: largest_track(),
             availability: PerPeer::both(Availability::CERTAIN),
+            note: Some(largest_note()),
+            // Every seat with every reaction.
+            reactions: ParticipantId::ALL
+                .into_iter()
+                .flat_map(|who| {
+                    crate::track::Reaction::ALL
+                        .into_iter()
+                        .map(move |reaction| crate::track::Reacted { who, reaction })
+                })
+                .collect(),
         };
         let participant =
             |id| Participant { id, profile: largest_profile(), presence: Presence::Reconnecting };

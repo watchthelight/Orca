@@ -29,6 +29,9 @@ pub const MAX_VERSION_BYTES: usize = 100;
 pub const MAX_REF_BYTES: usize = 64;
 /// Provider ids on one track.
 pub const MAX_REFS: usize = 4;
+/// A dedication on a queued track: characters, and bytes of UTF-8.
+pub const MAX_NOTE_CHARS: usize = 80;
+pub const MAX_NOTE_BYTES: usize = 240;
 /// Longest track, one day.
 pub const MAX_DURATION_MS: u32 = 86_400_000;
 /// Items in one `add`.
@@ -110,6 +113,14 @@ const fn is_direction_mark(c: char) -> bool {
 pub(crate) fn display_name(value: &str, field: &'static str) -> Result<(), Invalid> {
     text(value, MAX_NAME_BYTES, field)?;
     ensure(value.chars().count() <= MAX_NAME_CHARS, field, "too many characters")?;
+    ensure(!value.chars().any(is_direction_mark), field, "contains a text direction mark")?;
+    ensure(value.trim() == value, field, "starts or ends with white space")
+}
+
+/// A dedication as a person typed it: one line, like a name, at most 80 characters.
+pub(crate) fn note(value: &str, field: &'static str) -> Result<(), Invalid> {
+    text(value, MAX_NOTE_BYTES, field)?;
+    ensure(value.chars().count() <= MAX_NOTE_CHARS, field, "too many characters")?;
     ensure(!value.chars().any(is_direction_mark), field, "contains a text direction mark")?;
     ensure(value.trim() == value, field, "starts or ends with white space")
 }

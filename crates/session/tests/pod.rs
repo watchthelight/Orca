@@ -177,7 +177,7 @@ fn a_guest_of_an_older_version_is_refused() {
 #[test]
 fn the_guest_edits_the_queue_and_both_hold_the_same() {
     let mut world = pod();
-    let items = vec![NewItem { id: D, track: track("Another", LONG) }];
+    let items = vec![NewItem { id: D, track: track("Another", LONG), note: None }];
     let added = world.guest_act(Action::Add { items, place: Place::Next });
     let moved = world.guest_act(Action::Move { item: C, place: Place::Before { item: D } });
     let removed = world.guest_act(Action::Remove { item: B });
@@ -278,7 +278,7 @@ fn a_guest_without_the_right_is_told_no() {
     world.run(200);
     assert_eq!(world.guest.session().permissions(), Some(permissions));
     let add = world.guest_act(Action::Add {
-        items: vec![NewItem { id: D, track: track("Another", LONG) }],
+        items: vec![NewItem { id: D, track: track("Another", LONG), note: None }],
         place: Place::End,
     });
     let pause = world.guest_act(Action::Pause);

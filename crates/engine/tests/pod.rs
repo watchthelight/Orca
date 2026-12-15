@@ -15,7 +15,7 @@ use orca_engine::{
 use orca_players::{Player, SimConfig, SimPlayer};
 use orca_protocol::{
     AvailabilityState, Avatar, EndReason, ParticipantId, Permissions, Place, PlayState, Presence,
-    ProviderKind, ProviderRef, RejectReason, Track,
+    ProviderKind, ProviderRef, Reaction, RejectReason, Track,
     invite::{Code, Invitation},
 };
 use orca_sync::Tuning;
@@ -191,7 +191,10 @@ async fn a_pod_from_its_code_to_its_end() {
 
     // The guest adds two tracks. The first one starts on both players.
     let two = vec![track(&tracks, "blue-hour").await, track(&tracks, "weightless").await];
-    guest.command(Command::Add { tracks: two, place: Place::End }).await.expect("tracks added");
+    guest
+        .command(Command::Add { tracks: two, place: Place::End, note: None })
+        .await
+        .expect("tracks added");
     see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
     let shown = see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
     assert_eq!(shown.state.queue.upcoming.len(), 1);
@@ -312,7 +315,9 @@ async fn a_side_without_a_catalog_names_its_track_by_hand() {
 
     let mut wanted = track(&tracks, "night-drive").await;
     wanted.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: "4711".into() }];
-    host.command(Command::Add { tracks: vec![wanted], place: Place::End }).await.expect("added");
+    host.command(Command::Add { tracks: vec![wanted], place: Place::End, note: None })
+        .await
+        .expect("added");
 
     // The guest finds nothing, says so, and the host sees it.
     let missing = see(&mut guest_view, "nothing found", |view| {
@@ -535,7 +540,7 @@ async fn eight_people_hold_one_queue_in_time_and_a_free_seat_opens_again() {
     // The last guest adds a track. It plays on all eight players, close together, for a minute.
     let one = vec![track(&tracks, "blue-hour").await];
     let last = guests.last().expect("a last guest");
-    last.command(Command::Add { tracks: one, place: Place::End }).await.expect("added");
+    last.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
     see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
     for guest in &guests {
         let mut view = guest.view();
@@ -587,7 +592,10 @@ async fn a_mute_is_this_computers_alone_and_the_music_stays_in_time() {
     let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
     let (mut host_view, mut guest_view) = (host.view(), guest.view());
     let two = vec![track(&tracks, "blue-hour").await, track(&tracks, "weightless").await];
-    guest.command(Command::Add { tracks: two, place: Place::End }).await.expect("tracks added");
+    guest
+        .command(Command::Add { tracks: two, place: Place::End, note: None })
+        .await
+        .expect("tracks added");
     see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
     sleep(Duration::from_secs(5)).await;
 
@@ -634,7 +642,7 @@ async fn a_new_name_shows_in_the_pod_at_once_and_the_music_stays_in_time() {
     let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
     let (mut host_view, mut guest_view) = (host.view(), guest.view());
     let one = vec![track(&tracks, "blue-hour").await];
-    host.command(Command::Add { tracks: one, place: Place::End }).await.expect("added");
+    host.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
     see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
 
     guest.command(Command::Rename { name: "  Samuel ".into() }).await.expect("renamed");
@@ -660,4 +668,45 @@ async fn a_new_name_shows_in_the_pod_at_once_and_the_music_stays_in_time() {
     let gap = apart(&host_player, &guest_player);
     assert!(gap < 60.0, "the guest is {gap} ms from the host after the renames");
     assert!(playing(&guest_view.borrow(), "Blue hour"));
+}
+
+/// Reactions and dedications (minor 4, Orca 2.1): a note on an added track reaches the other
+/// side with the item, a reaction from the guest shows on both sides even when the guest may
+/// not change the queue, and pressing it again takes it back.
+#[tokio::test(start_paused = true)]
+async fn a_note_travels_with_its_track_and_reactions_reach_both_sides() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    let tracks = catalog();
+    let one = vec![track(&tracks, "blue-hour").await];
+    let note = Some("  for the drive home  ".to_owned());
+    host.command(Command::Add { tracks: one, place: Place::End, note }).await.expect("added");
+    let seen = see(&mut guest_view, "the guest playing", |view| playing(view, "Blue hour")).await;
+    let current = seen.state.queue.current.expect("a current item");
+    assert_eq!(current.note.as_deref(), Some("for the drive home"));
+
+    let listen_only = Permissions { queue: false, playback: false };
+    host.command(Command::Permissions { permissions: listen_only }).await.expect("permissions");
+    see(&mut guest_view, "the new permissions", |view| view.state.permissions == listen_only).await;
+    let love = Command::React { item: current.id, reaction: Reaction::Love, on: true };
+    guest.command(love.clone()).await.expect("a guest may react");
+    let loved = |view: &PodView| {
+        view.state.queue.current.as_ref().is_some_and(|item| {
+            item.reactions
+                .iter()
+                .any(|r| r.who == ParticipantId::GUEST && r.reaction == Reaction::Love)
+        })
+    };
+    see(&mut host_view, "the love at the host", loved).await;
+    see(&mut guest_view, "the love at the guest", loved).await;
+    let back = Command::React { item: current.id, reaction: Reaction::Love, on: false };
+    guest.command(back).await.expect("taken back");
+    see(&mut host_view, "no love at the host", |view| !loved(view)).await;
+    let too_long = Some("x".repeat(81));
+    let two = vec![track(&tracks, "weightless").await];
+    let refused =
+        host.command(Command::Add { tracks: two, place: Place::End, note: too_long }).await;
+    assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 }

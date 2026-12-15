@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use orca_protocol::{
     Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
-    Intent, MINOR, OpId, Outcome, Participant, ParticipantChange, ParticipantId, PeerStatus,
-    PerPeer, Permissions, Picture, PictureBytes, PodId, Presence, Profile, Proof, Readiness, Ready,
-    RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, Validate,
+    Intent, MIN_MINOR, MINOR, OpId, Outcome, Participant, ParticipantChange, ParticipantId,
+    PeerStatus, PerPeer, Permissions, Picture, PictureBytes, PodId, Presence, Profile, Proof,
+    Readiness, Ready, RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, Validate,
     clock::{ClockPacket, PING_LEN},
     close,
 };
@@ -517,7 +517,7 @@ impl GuestSession {
                     return self.violation();
                 }
                 // A host of an older minor version knows fewer seats (decisions 0013 and 0019).
-                if welcome.minor < MINOR {
+                if welcome.minor < MIN_MINOR {
                     return self.finish(Finish::Refused(RefuseReason::Version));
                 }
                 let moved = self

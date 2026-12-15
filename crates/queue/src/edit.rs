@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use orca_protocol::{
     Availability, Check, Event, ItemId, NewItem, ParticipantId, PerPeer, Place, QueueItem,
-    RejectReason, RepeatMode, Validate, validate::MAX_ADD_ITEMS,
+    Reaction, RejectReason, RepeatMode, Validate, validate::MAX_ADD_ITEMS,
 };
 
 use crate::{CAPACITY, Queue};
@@ -82,6 +82,8 @@ impl Queue {
                 added_unix_ms: now_unix_ms,
                 track: new.track,
                 availability: PerPeer::both(Availability::PENDING),
+                note: new.note,
+                reactions: Vec::new(),
             })
             .collect();
         events.push(Event::Added { items, after });
@@ -166,6 +168,23 @@ impl Queue {
             return Ok(Edit::Noop);
         }
         self.commit(vec![Event::Availability { item, who, availability }])
+    }
+
+    /// Give or take back one of a person's reactions to an item. Reactions do not change the
+    /// queue's order or revision.
+    pub fn set_reaction(
+        &mut self,
+        item: ItemId,
+        who: ParticipantId,
+        reaction: Reaction,
+        on: bool,
+    ) -> Result<Edit, RejectReason> {
+        let known = self.item(item).ok_or(RejectReason::Gone)?;
+        let has = known.reactions.iter().any(|r| r.who == who && r.reaction == reaction);
+        if has == on {
+            return Ok(Edit::Noop);
+        }
+        self.commit(vec![Event::Reacted { item, who, reaction, on }])
     }
 
     /// Which item the mark goes to when the current one is over and the listener has not asked

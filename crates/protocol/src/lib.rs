@@ -26,7 +26,9 @@ pub use message::{
     ReadyOutcome, RefuseReason, Refused, RejectReason, RepeatMode, Snapshot, Timeline,
     TimelineCause, TransitionReason, Welcome,
 };
-pub use track::{Availability, AvailabilityState, ProviderKind, ProviderRef, QueueItem, Track};
+pub use track::{
+    Availability, AvailabilityState, ProviderKind, ProviderRef, QueueItem, Reacted, Reaction, Track,
+};
 pub use validate::{Invalid, Validate};
 
 /// ALPN of the Pod endpoint. The trailing number is the major protocol version.
@@ -37,8 +39,13 @@ pub const ALPN_DOORBELL: &[u8] = b"orca/doorbell/1";
 pub const MAJOR: u8 = 1;
 /// Highest minor version this build speaks within major version 1. Minor 3 is the Pod of eight
 /// (docs/decisions/0019-eight-person-pods.md): its seats and per-seat arrays are not the ones a
-/// minor 2 side reads, so the two refuse each other with `version`.
-pub const MINOR: u16 = 3;
+/// minor 2 side reads, so the two refuse each other with `version`. Minor 4 (Orca 2.1) adds
+/// reactions and notes on queued tracks; a minor 3 side skips them, and they are used only
+/// when both sides speak minor 4.
+pub const MINOR: u16 = 4;
+/// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca
+/// 2.0) and a minor 4 side agree on 3, and reactions and notes are left out between them.
+pub const MIN_MINOR: u16 = 3;
 
 /// Close codes for the QUIC connection.
 pub mod close {

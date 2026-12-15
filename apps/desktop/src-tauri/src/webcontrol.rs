@@ -366,7 +366,7 @@ async fn command_value(app: &AppHandle, value: &Value) -> Value {
             let track = value.get("track").cloned().unwrap_or(Value::Null);
             match serde_json::from_value::<Track>(track) {
                 // The engine checks the track before it goes into the queue.
-                Ok(track) => Command::Add { tracks: vec![track], place: Place::End },
+                Ok(track) => Command::Add { tracks: vec![track], place: Place::End, note: None },
                 Err(_) => return serde_json::json!({"ok": false, "why": "track"}),
             }
         }
@@ -378,6 +378,14 @@ async fn command_value(app: &AppHandle, value: &Value) -> Value {
             Some(item) => Command::Jump { item },
             None => return serde_json::json!({"ok": false, "why": "item"}),
         },
+        "react" => {
+            let reaction = value.get("reaction").cloned().map(serde_json::from_value);
+            let on = value.get("on").and_then(Value::as_bool);
+            match (item_id(value), reaction, on) {
+                (Some(item), Some(Ok(reaction)), Some(on)) => Command::React { item, reaction, on },
+                _ => return serde_json::json!({"ok": false, "why": "reaction"}),
+            }
+        }
         "remove" => match item_id(value) {
             Some(item) => Command::Remove { item },
             None => return serde_json::json!({"ok": false, "why": "item"}),
