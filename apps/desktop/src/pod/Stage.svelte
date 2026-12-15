@@ -9,7 +9,9 @@
   import { troubleOf } from "../lib/standing";
   import { pod as words } from "../strings/pod";
   import Artwork from "./Artwork.svelte";
+  import Dedication from "./Dedication.svelte";
   import Like from "./Like.svelte";
+  import Reactions from "./Reactions.svelte";
 
   let {
     view,
@@ -70,6 +72,8 @@
         <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
         <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
       </div>
+      <Reactions {view} {link} {onrefused} />
+      <Dedication {view} />
       {#if trouble !== null}
         <p class="stage__trouble" role="status">
           <span>{trouble}</span>

@@ -326,6 +326,9 @@ pub struct PodState {
     pub permissions: Permissions,
     /// Host: a join by link also needs the host's yes.
     pub confirm_everyone: bool,
+    /// Whether this side may react and add notes: always on the host, and on a guest whose host
+    /// speaks protocol minor 4 (Orca 2.1).
+    pub reactions: bool,
     /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
     /// is not in the list.
     pub pictures: Vec<PictureView>,
@@ -377,6 +380,7 @@ impl PodView {
                 away_until_ms: None,
                 permissions: Permissions::default(),
                 confirm_everyone: false,
+                reactions: false,
                 pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {

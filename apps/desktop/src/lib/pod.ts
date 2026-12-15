@@ -133,6 +133,25 @@ export interface Item {
   track: Track;
   availability: PerPeer<Availability>;
   mine: Mine;
+  /** A note from whoever added it, shown when it starts (protocol minor 4, Orca 2.1). */
+  note?: string | null;
+  /** Who reacted to it, and how (minor 4). */
+  reactions?: Reacted[];
+}
+
+/** The four reactions, in the order the interface shows them. */
+export const REACTIONS = ["love", "fire", "laugh", "wow"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export interface Reacted {
+  who: ParticipantId;
+  reaction: Reaction;
+}
+
+/** Whether this Pod can react and carry notes: both sides speak minor 4. The host always can;
+ *  its older guests simply do not see them. */
+export function reactionsOn(view: PodView): boolean {
+  return view.reactions === true;
 }
 
 export interface Queue {
@@ -224,6 +243,8 @@ export interface PodView {
   guests: Participant[];
   /** The seat this side holds. */
   you: ParticipantId;
+  /** Whether this side may react and add notes (Orca 2.1): the host, or a guest of a 2.1 host. */
+  reactions?: boolean;
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;
@@ -355,7 +376,8 @@ export type Place =
   | { at: "between"; after: string; before: string };
 
 export type Command =
-  | { do: "add"; tracks: Track[]; place: Place }
+  | { do: "add"; tracks: Track[]; place: Place; note?: string | null }
+  | { do: "react"; item: string; reaction: Reaction; on: boolean }
   | { do: "move"; item: string; place: Place }
   | { do: "remove"; item: string }
   | { do: "clear" }

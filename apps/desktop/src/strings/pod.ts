@@ -492,4 +492,32 @@ export const pod = {
     failed: (why: string): string =>
       `Web Control didn't start (${why}). Try again, or use the other option.`,
   },
+  // Reactions to the track that plays (Orca 2.1).
+  reactions: {
+    group: "Reactions",
+    names: { love: "Love", fire: "Fire", laugh: "Funny", wow: "Wow" },
+    // The button's name to a screen reader, with how many gave it.
+    button: (name: string, count: number, mine: boolean): string =>
+      `${name}${count > 0 ? `, ${count}` : ""}${mine ? ", yours" : ""}`,
+    off: "Reactions need Orca 2.1 on the host's computer.",
+  },
+  // A note on a track someone adds, shown to everyone when it starts.
+  note: {
+    label: "Note for everyone",
+    placeholder: "Optional. Shown when the song starts.",
+    hint: "Goes with the next song you add.",
+    off: "Notes need Orca 2.1 on the host's computer.",
+    from: (name: string): string => (name === "" ? "Note" : `From ${name}`),
+    inQueue: (note: string): string => `Note: ${note}`,
+  },
+  // The card at the end of a Pod.
+  recap: {
+    title: "This Pod",
+    played: (n: number): string => (n === 1 ? "1 song played" : `${n} songs played`),
+    top: "Top tracks",
+    most: "Most reactions",
+    added: "Who added what",
+    count: (n: number): string => (n === 1 ? "1 song" : `${n} songs`),
+    someone: "Someone",
+  },
 } as const;

@@ -10,7 +10,8 @@
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
   import { reducedMotion, SPRING_SMOOTH, springDuration, springEasing } from "../lib/motion";
-  import { panelFor, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
+  import { recapOf } from "../lib/recap";
+  import { panelFor, reactionsOn, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
   import type { PodLink } from "../lib/session.svelte";
   import { queueOff, refusalWords } from "../lib/standing";
@@ -62,6 +63,14 @@
     /** Starts the music player. Missing where that cannot be done. */
     onopenplayer?: (() => void) | undefined;
   } = $props();
+
+  // The Pod as it last stood while open, for the card at its end (lib/recap.ts): the end's own
+  // view may no longer hold the queue.
+  let lastOpen = $state<PodView | null>(null);
+  $effect(() => {
+    if (view.stage === "open") lastOpen = view;
+  });
+  const recap = $derived(view.stage === "over" && lastOpen !== null ? recapOf(lastOpen) : null);
 
   /** How long a line about something that did not work stays. */
   const NOTICE_MS = 6000;
@@ -192,7 +201,7 @@
   <!-- The faces of a Pod stand in one place, and one gives way to the next as screens do. -->
   <Surface key={faceKey}>
   {#if view.stage === "over"}
-    <Standby {view} onhome={onleave} {onjoin} />
+    <Standby {view} onhome={onleave} {onjoin} {recap} />
   {:else if !hosting && (view.stage === "connecting" || view.stage === "waiting")}
     <Standby {view} onhome={onleave} />
   {:else if hosting && face === "invite"}
@@ -220,6 +229,7 @@
                 {art}
                 {link}
                 off={queueOff(view)}
+                notes={reactionsOn(view)}
                 onclose={closeAdd}
                 onrefused={refused}
               />

@@ -60,6 +60,7 @@ pub(crate) struct Facts<'a> {
     pub(crate) away_until_ms: Option<u64>,
     pub(crate) permissions: Permissions,
     pub(crate) confirm_everyone: bool,
+    pub(crate) reactions: bool,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
@@ -399,6 +400,7 @@ impl Core {
             away_until_ms: facts.away_until_ms,
             permissions: facts.permissions,
             confirm_everyone: facts.confirm_everyone,
+            reactions: facts.reactions,
             pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {

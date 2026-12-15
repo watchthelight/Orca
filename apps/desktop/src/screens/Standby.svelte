@@ -4,7 +4,9 @@
 <script lang="ts">
   import { soft } from "../lib/enter";
   import { matchDigits, type PodView } from "../lib/pod";
+  import type { Recap as RecapData } from "../lib/recap";
   import { overReason } from "../lib/standing";
+  import Recap from "../pod/Recap.svelte";
   import { home } from "../strings/home";
   import { pod as words } from "../strings/pod";
 
@@ -12,7 +14,10 @@
     view,
     onhome,
     onjoin,
+    recap = null,
   }: {
+    /** The card of the Pod that ended, when a song played in it (Orca 2.1). */
+    recap?: RecapData | null;
     /** Null while the shell is still putting the Pod together. */
     view: PodView | null;
     /** Leaves whatever there is and goes back to the start. Missing while that cannot be done. */
@@ -50,6 +55,9 @@
       {/if}
     {:else}
       <p class="standby__line standby__line--reason">{reason}</p>
+      {#if recap !== null}
+        <Recap {recap} />
+      {/if}
       <div class="standby__actions">
         {#if failedJoin && onjoin !== undefined}
           <button class="button button--solid corner middle__action" type="button" onclick={onjoin}>

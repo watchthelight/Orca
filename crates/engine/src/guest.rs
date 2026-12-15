@@ -372,6 +372,8 @@ impl Guest {
             away_until_ms: session.away_until().map(|until| until / 1000),
             permissions: session.permissions().unwrap_or_default(),
             confirm_everyone: false,
+            // Reactions and notes need a host of minor 4 (Orca 2.1).
+            reactions: session.seat().is_some_and(|seat| seat.minor >= 4),
             pictures: pictures(
                 session.host_picture(),
                 [(session.you(), session.picture())]

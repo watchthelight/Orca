@@ -43,6 +43,7 @@
     art,
     link,
     off,
+    notes = false,
     onclose,
     onrefused,
   }: {
@@ -51,6 +52,8 @@
     link: PodLink;
     /** Why nothing can be added from here right now, or null. */
     off: string | null;
+    /** Whether a note can go with a track: the Pod speaks protocol minor 4 (Orca 2.1). */
+    notes?: boolean;
     onclose: () => void;
     onrefused: (refusal: Refusal) => void;
   } = $props();
@@ -59,6 +62,11 @@
   const REST_MS = 280;
   /** The longest results wait for their covers before they show. */
   const COVERS_MS = 1200;
+  /** A note for the next song added, shown to everyone when it starts. 80 characters at most,
+   *  as the protocol takes. */
+  let note = $state("");
+  const NOTE_MAX = 80;
+
   /** Most tracks one add carries, as the protocol allows. */
   const ADD_BATCH = 50;
 
@@ -300,7 +308,10 @@
       const keys = part.map(keyOf);
       for (const key of keys) sending.add(key);
       const timer = setTimeout(() => (slow = [...slow, ...keys]), WAIT_MS);
-      const refusal = await link.send({ do: "add", tracks, place });
+      // The note goes with the first song of the first part, and is then used up.
+      const said = at === 0 && notes ? note.trim() : "";
+      const refusal = await link.send({ do: "add", tracks, place, note: said === "" ? null : said });
+      if (refusal === null && said !== "") note = "";
       clearTimeout(timer);
       for (const key of keys) sending.delete(key);
       slow = slow.filter((key) => !keys.includes(key));
@@ -674,6 +685,23 @@
     <div></div>
   {/if}
 
+  {#if notes}
+    <label class="add__note">
+      <span class="note">{words.note.label}</span>
+      <input
+        class="field corner add__note-field"
+        type="text"
+        maxlength={NOTE_MAX}
+        autocomplete="off"
+        placeholder={words.note.placeholder}
+        title={words.note.hint}
+        bind:value={note}
+      />
+    </label>
+  {:else}
+    <div></div>
+  {/if}
+
   <div class="add__results" aria-busy={busy || libraryBusy || (opened?.busy ?? false)}>
     <!-- Always there, so a change of its words is announced. -->
     <p class="note add__state" class:add__state--empty={said === null} role="status">{said ?? ""}</p>
@@ -812,7 +840,18 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  }
+
+  /* A note for the next song added (Orca 2.1). */
+  .add__note {
+    display: grid;
+    gap: 2px;
+    margin: var(--s2) var(--s1) 0 var(--s2);
+  }
+
+  .add__note-field {
+    width: 100%;
   }
 
   .add__head {

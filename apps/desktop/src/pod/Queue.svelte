@@ -663,6 +663,9 @@
       <span class="row__text">
         <span class="row__title">{item.track.title}</span>
         <span class="row__by">{second(item)}</span>
+        {#if item.note}
+          <span class="row__note" title={item.note}>{words.note.inQueue(item.note)}</span>
+        {/if}
       </span>
     </button>
     <span class="row__actions">
@@ -1000,7 +1003,8 @@
   }
 
   .row__title,
-  .row__by {
+  .row__by,
+  .row__note {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1013,6 +1017,13 @@
 
   .row__by {
     font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  /* A dedication from whoever added the track (Orca 2.1). */
+  .row__note {
+    font: var(--text-meta);
+    font-style: italic;
     color: var(--fg-soft);
   }
 

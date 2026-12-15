@@ -265,6 +265,7 @@ impl Host {
             away_until_ms: None,
             permissions: session.permissions(),
             confirm_everyone: session.confirm_everyone(),
+            reactions: true,
             pictures: pictures(
                 session.picture(),
                 ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
