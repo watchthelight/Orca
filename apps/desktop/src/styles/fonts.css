@@ -19,11 +19,16 @@
    numeral setting on an element back. And the packages also name an older file format that
    WebView2 never needs. The ranges are the packages' own (@fontsource-variable/dm-sans,
    @fontsource-variable/cormorant-garamond and @fontsource/dm-mono, all 5.3.1).
-   src/styles/type.test.js holds this file, the tokens and the stylesheets to each other. */
+   src/styles/type.test.js holds this file, the tokens and the stylesheets to each other.
+
+   `font-display: block`: the files are in the program and are there within the first frames, so
+   text waits for its face and is never drawn in another one first. Drawn in the fallback and
+   then swapped, every label changed its width a few pixels in the first 150 ms of a page and
+   moved its neighbours (scripts/motion/layout-shift.mjs). */
 @font-face {
   font-family: "DM Sans Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 100 1000;
   src: url("../../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-ext-opsz-normal.woff2")
     format("woff2-variations");
@@ -33,7 +38,7 @@
 @font-face {
   font-family: "DM Sans Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 100 1000;
   src: url("../../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2")
     format("woff2-variations");
@@ -43,7 +48,7 @@
 @font-face {
   font-family: "Cormorant Garamond Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 300 700;
   font-feature-settings: "lnum";
   src: url("../../node_modules/@fontsource-variable/cormorant-garamond/files/cormorant-garamond-cyrillic-ext-wght-normal.woff2")
@@ -54,7 +59,7 @@
 @font-face {
   font-family: "Cormorant Garamond Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 300 700;
   font-feature-settings: "lnum";
   src: url("../../node_modules/@fontsource-variable/cormorant-garamond/files/cormorant-garamond-cyrillic-wght-normal.woff2")
@@ -65,7 +70,7 @@
 @font-face {
   font-family: "Cormorant Garamond Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 300 700;
   font-feature-settings: "lnum";
   src: url("../../node_modules/@fontsource-variable/cormorant-garamond/files/cormorant-garamond-vietnamese-wght-normal.woff2")
@@ -76,7 +81,7 @@
 @font-face {
   font-family: "Cormorant Garamond Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 300 700;
   font-feature-settings: "lnum";
   src: url("../../node_modules/@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-ext-wght-normal.woff2")
@@ -87,7 +92,7 @@
 @font-face {
   font-family: "Cormorant Garamond Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 300 700;
   font-feature-settings: "lnum";
   src: url("../../node_modules/@fontsource-variable/cormorant-garamond/files/cormorant-garamond-latin-wght-normal.woff2")
@@ -98,7 +103,7 @@
 @font-face {
   font-family: "DM Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 400;
   src: url("../../node_modules/@fontsource/dm-mono/files/dm-mono-latin-ext-400-normal.woff2")
     format("woff2");
@@ -108,7 +113,7 @@
 @font-face {
   font-family: "DM Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 400;
   src: url("../../node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2")
     format("woff2");
@@ -118,7 +123,7 @@
 @font-face {
   font-family: "DM Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 500;
   src: url("../../node_modules/@fontsource/dm-mono/files/dm-mono-latin-ext-500-normal.woff2")
     format("woff2");
@@ -128,7 +133,7 @@
 @font-face {
   font-family: "DM Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: block;
   font-weight: 500;
   src: url("../../node_modules/@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2")
     format("woff2");

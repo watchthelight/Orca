@@ -21,6 +21,8 @@
     off,
     liked,
     playlists,
+    heartRoom = false,
+    playlistRoom = false,
     onadd,
     onlike,
     onaddto,
@@ -39,6 +41,10 @@
     liked: boolean | null;
     /** The listener's playlists that tracks can be added to, or null where there are none to reach. */
     playlists: Shelf[] | null;
+    /** The heart can still come: its room is kept, so the row does not move when it does. */
+    heartRoom?: boolean;
+    /** The same for the way into a playlist. */
+    playlistRoom?: boolean;
     onadd: (place: Place) => void;
     onlike: () => void;
     onaddto: (playlist: Shelf) => void;
@@ -101,6 +107,8 @@
           {/each}
         {/if}
       </div>
+    {:else if playlistRoom}
+      <span class="hit__icon hit__room" aria-hidden="true"></span>
     {/if}
     <button
       class="button button--quiet corner hit__word"
@@ -133,6 +141,8 @@
     >
       <Icon name={liked ? "heart-on" : "heart"} size={16} />
     </button>
+  {:else if heartRoom}
+    <span class="hit__icon hit__room" aria-hidden="true"></span>
   {/if}
   <span class="hit__time">{clock(hit.track.duration_ms)}</span>
 </li>
@@ -215,6 +225,12 @@
   .hit__icon {
     width: 28px;
     height: 28px;
+  }
+
+  /* The room of a control that has not come yet. */
+  .hit__room {
+    flex: none;
+    display: block;
   }
 
   .hit__word {

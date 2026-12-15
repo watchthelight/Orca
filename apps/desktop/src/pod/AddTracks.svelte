@@ -254,6 +254,16 @@
    * keystroke, during the rest before the search and while it runs. They cannot be added. */
   const stale = $derived(busy || text.trim() !== shownFor);
 
+  /**
+   * A search is under way while the results of the one before are still on show. They are
+   * dimmed, which says it; the line that says it in words is then for the screen reader only.
+   * In the list's flow it pushed the rows down for as long as the search took, and they came
+   * back up with the answer (scripts/motion/layout-shift.mjs).
+   */
+  const searchingOver = $derived(
+    busy && notice === null && hits !== null && hits.length + foundAlbums.length + foundArtists.length > 0,
+  );
+
   /** What the one status line says: a failure, the search under way, or nothing found. */
   const status = $derived(
     notice ??
@@ -636,6 +646,8 @@
         off={off ?? (fromSearch && stale ? words.searching : null)}
         liked={id !== null && id in liked ? (liked[id] ?? null) : null}
         playlists={id === null ? null : editable}
+        heartRoom={id !== null && player !== null && reachable}
+        playlistRoom={id !== null && reachable}
         onadd={(place) => void addOne(hit, place, fromSearch)}
         onlike={() => void toggleLike(hit)}
         onaddto={(playlist) => void addTo(hit, playlist)}
@@ -810,7 +822,7 @@
         {/if}
       {/if}
     {:else if tab === "search"}
-      <p class="note add__state" class:add__state--empty={status === ""} role="status">{status}</p>
+      <p class="note add__state" class:add__state--empty={status === "" || searchingOver} role="status">{status}</p>
       {#if notice === null && hits !== null}
         {#if hits.length > 0}
           {#if foundAlbums.length > 0 || foundArtists.length > 0}

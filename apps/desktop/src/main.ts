@@ -17,6 +17,16 @@ window.addEventListener("unhandledrejection", (event) => {
 const target = document.getElementById("app");
 if (target === null) throw new Error("index.html has no #app element");
 
+// The faces Orca ships are read before the first screen is built, so text is laid out once.
+// Built first and given its faces a moment later, every label changed its width by a few
+// pixels and moved what stood beside it (scripts/motion/layout-shift.mjs). The files are in
+// the program; a face that does not come within half a second is not waited for.
+const FACES = ['400 14px "DM Sans Variable"', '600 28px "Cormorant Garamond Variable"', '400 14px "DM Mono"', '500 14px "DM Mono"'];
+await Promise.race([
+  Promise.all(FACES.map((face) => document.fonts.load(face))).catch(() => null),
+  new Promise((done) => setTimeout(done, 500)),
+]);
+
 // The design laboratory shows any screen in any state from made-up data. It exists on the
 // development server only: a built page has no laboratory in it, whatever its address says.
 const lab = import.meta.env.DEV ? new URLSearchParams(location.search).get("lab") : null;
