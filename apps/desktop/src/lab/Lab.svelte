@@ -159,7 +159,7 @@
                 ...sample("f1", "Kai", 200),
                 since_ms: 0,
                 online: true,
-                hosting: { provider: "spotify", people: 2, seats: 3 },
+                hosting: { provider: "spotify", people: 2, seats: 8 },
                 together: { listened_ms: 12_000_000, pods: 7, tracks: 120, first_ms: 0, last_ms: 0 },
               },
               { ...sample("f2", "A friend with a very long name that does not fit", 30), since_ms: 0, online: false, hosting: null, together: null },

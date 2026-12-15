@@ -4,6 +4,18 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.0.1 - 2026-12-15
+
+### Fixed
+
+- The picture page, in the intro and in Settings, shows its ways to a picture as one stack of
+  buttons of one width, with their own padding: the music services' and Discord's. "Use my
+  color instead" and "Sign out of Discord" stand on their own quiet line under them.
+- The Pod's row of people says "Invite someone" where it said "Invite one more", from the days
+  of smaller Pods, and the button goes when the Pod is full at eight.
+- The tray reads every guest of a Pod: it says "Reconnecting" or "Disconnected" when any guest
+  is, where it read only the first, and "Waiting for someone to join" before anybody is in.
+
 ## 2.0.0 - 2026-12-14
 
 ### Added

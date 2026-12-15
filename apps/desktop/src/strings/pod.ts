@@ -152,9 +152,9 @@ export const pod = {
   newCode: "New code",
   newLink: "New link",
   emptySeat: "Your friend",
-  waitingForFriend: "Waiting for your friend",
+  waitingForFriend: "Waiting for someone to join",
   /** The empty seat once one guest is in: a Pod takes eight people. */
-  inviteAnother: "Invite one more",
+  inviteAnother: "Invite someone",
   inviteFirst: "Invite someone",
   /** Names as a sentence says them. */
   together: (names: string[]): string =>
@@ -181,9 +181,9 @@ export const pod = {
   guestMenuOf: (name: string): string => `${name}, guest options`,
   inSync: "In sync",
   reconnecting: "Reconnecting\u2026",
-  /** One or two people whose connection dropped, by name. */
+  /** The people whose connection dropped, by name. */
   isReconnecting: (names: string): string => `${names} reconnecting\u2026`,
-  /** One or two people who are gone, by name. */
+  /** The people who are gone, by name. */
   isDisconnected: (names: string): string => `${names} disconnected`,
   disconnected: "Disconnected",
   syncing: "Syncing\u2026",

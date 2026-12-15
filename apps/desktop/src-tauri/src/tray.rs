@@ -62,7 +62,7 @@ mod words {
     pub const WAITING_FOR_HOST: &str = "Waiting for host";
     pub const RECONNECTING: &str = "Reconnecting\u{2026}";
     pub const DISCONNECTED: &str = "Disconnected";
-    pub const WAITING_FOR_FRIEND: &str = "Waiting for your friend";
+    pub const WAITING_FOR_FRIEND: &str = "Waiting for someone to join";
     pub const IN_SYNC: &str = "In sync";
     pub const SYNCING: &str = "Syncing\u{2026}";
     pub const CONNECTED: &str = "Connected";
@@ -86,7 +86,8 @@ pub(crate) struct Facts {
     over: bool,
     /// The name of somebody who asks the host to join.
     asking: Option<String>,
-    /// The other person, while somebody holds the other seat.
+    /// How the others stand: for a host the guest who stands worst (gone, then reconnecting,
+    /// then here) of up to seven, for a guest the host. `None` while nobody else is in.
     friend: Option<Presence>,
     /// Whether this side may start and stop playback.
     may_play: bool,
@@ -101,17 +102,23 @@ pub(crate) struct Facts {
 impl Facts {
     /// Reads them from the engine's view and the follower's state.
     pub(crate) fn of(state: &PodState, lock: LockState) -> Self {
+        let rank = |presence: &Presence| match presence {
+            Presence::Gone => 2,
+            Presence::Reconnecting => 1,
+            Presence::Here => 0,
+        };
         let friend = match state.role {
-            // The host's tray speaks of the first guest; a guest's of the host.
-            Role::Host => state.guests.first(),
-            Role::Guest => state.host.as_ref(),
+            // The host's tray speaks of the guest who stands worst, so one dropped guest of
+            // seven is not hidden behind six who are here; a guest's tray of the host.
+            Role::Host => state.guests.iter().map(|guest| guest.presence).max_by_key(rank),
+            Role::Guest => state.host.as_ref().map(|host| host.presence),
         };
         Self {
             role: state.role,
             stage: state.stage,
             over: state.over.is_some(),
             asking: state.asking.as_ref().map(|asking| asking.name.clone()),
-            friend: friend.map(|person| person.presence),
+            friend,
             may_play: state.role == Role::Host || state.permissions.playback,
             current: state.queue.current.is_some(),
             play: state.playback.timeline.state,

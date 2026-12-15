@@ -183,47 +183,38 @@
           : words.usingFrom(sourceName(current.source))}
     </span>
   </div>
-  {#if only !== "discord"}
-  <div class="picture__choices">
-    {#each signedIn as account (account.player)}
-      <button
-        class="button button--line corner"
-        type="button"
-        disabled={busy !== null}
-        onclick={() => void use(account.player)}
-      >
-        {busy === account.player ? words.fetching : words.useFrom(playerWords.names[account.player])}
-      </button>
-    {/each}
-    {#if current !== null}
-      <button class="button button--quiet corner" type="button" disabled={busy !== null} onclick={() => void color()}>
-        {words.useColor}
-      </button>
-    {/if}
-  </div>
-  {#if signedIn.length === 0}
+  {#if only !== "discord" && signedIn.length === 0}
     <p class="picture__small">{words.signInFirst}</p>
-    <div class="picture__choices">
-      {#each signable as account (account.player)}
+  {/if}
+  <!-- The ways to a picture, one stack of buttons of one width: the widest one's. -->
+  <div class="picture__choices">
+    {#if only !== "discord"}
+      {#each signedIn as account (account.player)}
         <button
           class="button button--line corner"
           type="button"
-          disabled={!account.available}
-          title={account.available ? undefined : words.notInBuild(playerWords.names[account.player])}
-          onclick={() => void signIn(account.player)}
+          disabled={busy !== null}
+          onclick={() => void use(account.player)}
         >
-          {words.signIn(playerWords.names[account.player])}
+          {busy === account.player ? words.fetching : words.useFrom(playerWords.names[account.player])}
         </button>
       {/each}
-    </div>
-    {#if missing.length > 0}
-      <p class="picture__small">{words.notInBuild(missing.join(" and "))}</p>
+      {#if signedIn.length === 0}
+        {#each signable as account (account.player)}
+          <button
+            class="button button--line corner"
+            type="button"
+            disabled={!account.available}
+            title={account.available ? undefined : words.notInBuild(playerWords.names[account.player])}
+            onclick={() => void signIn(account.player)}
+          >
+            {words.signIn(playerWords.names[account.player])}
+          </button>
+        {/each}
+      {/if}
     {/if}
-  {/if}
-  {/if}
-  {#if only !== "music" && discord !== null}
-    <!-- Discord: off until picked. A copy without Orca's Discord app says why. -->
-    <div class="picture__choices">
+    {#if only !== "music" && discord !== null}
+      <!-- Discord: off until picked. A copy without Orca's Discord app says why. -->
       {#if fromDiscord}
         <button class="button button--line corner" type="button" disabled={discordBusy !== null} onclick={() => void useDiscord(true)}>
           {discordBusy === "refresh" ? words.fetching : words.discordRefresh}
@@ -241,14 +232,29 @@
             : discord.signed_in ? words.discordUse : only === "discord" ? words.discordConnect : words.discordUse}
         </button>
       {/if}
-      {#if discord.signed_in}
+    {/if}
+    <!-- Beside the stack, out of its flow, so the buttons keep their line. -->
+    <span class="picture__felt"><Confirm said={felt_ > 0 ? felt.saved : null} stamp={felt_} /></span>
+  </div>
+  <!-- The quiet ways back, on their own line under the buttons. -->
+  {#if (current !== null && only !== "discord") || (only !== "music" && discord?.signed_in)}
+    <div class="picture__quiet">
+      {#if current !== null && only !== "discord"}
+        <button class="button button--quiet corner" type="button" disabled={busy !== null} onclick={() => void color()}>
+          {words.useColor}
+        </button>
+      {/if}
+      {#if only !== "music" && discord?.signed_in}
         <button class="button button--quiet corner" type="button" disabled={discordBusy !== null} onclick={() => void leaveDiscord()}>
           {words.discordSignOut}
         </button>
       {/if}
-      <!-- Beside the buttons, out of the row's flow, so the buttons keep the middle line. -->
-      <span class="picture__felt"><Confirm said={felt_ > 0 ? felt.saved : null} stamp={felt_} /></span>
     </div>
+  {/if}
+  {#if only !== "discord" && signedIn.length === 0 && missing.length > 0}
+    <p class="picture__small">{words.notInBuild(missing.join(" and "))}</p>
+  {/if}
+  {#if only !== "music" && discord !== null}
     {#if discordNotice !== null}
       <p class="picture__small" class:picture__problem={discordNotice.problem} role="status">{discordNotice.text}</p>
     {/if}
@@ -285,11 +291,25 @@
     color: var(--fg-soft);
   }
 
+  /* One stack, every button as wide as the widest, with the buttons' own padding. */
   .picture__choices {
     position: relative;
+    display: grid;
+    grid-auto-flow: row;
+    width: max-content;
+    max-width: 100%;
+    gap: var(--s2);
+  }
+
+  .picture__choices > :global(.button) {
+    justify-content: center;
+  }
+
+  .picture__quiet {
     display: flex;
     flex-wrap: wrap;
     gap: var(--s2);
+    margin-top: calc(-1 * var(--s1));
   }
 
   .picture__felt {
@@ -304,18 +324,14 @@
     color: var(--fg-soft);
   }
 
-  /* Centered: the picture and its line, the words and the buttons all stand on the middle
-     line. The buttons share one width, the widest one's, so the space between two of them is
-     on that line too. */
+  /* Centered: the picture and its line, the words, the stack of buttons and the quiet line
+     under it all stand on the middle line. */
   .picture--centered {
     justify-items: center;
     text-align: center;
   }
 
-  .picture--centered .picture__choices {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+  .picture--centered .picture__quiet {
     justify-content: center;
   }
 </style>
