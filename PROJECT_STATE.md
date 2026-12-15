@@ -14,7 +14,13 @@ that time. What holds today:
   callable; after publishing `update -- fetch 2.0.0` was offered 2.0.1 and got the released
   `Orca.exe`, SHA-256 `76d1ad9b91fb4b974bc56b582e356a87ce8635bb7ae97ad002acdc4357ed3c6e`. It
   holds the picture buttons as one stack, "Invite someone", and a tray that reads every guest.
-  `v2.0.2` follows it with the friends name fix (CHANGELOG.md).
+  The latest published release is `v2.0.2`, published 2026-12-15 01:31 UTC on the owner's
+  word, no trial run: the tag at `40ace98`, run 49437137754 (build, verify, draft passed); sums,
+  Authenticode valid with the same signer, version 2.0.2, attestation, `update verify` for
+  20273936 bytes, 7 scripts callable; after publishing `update -- fetch 2.0.1` was offered 2.0.2
+  and got the released `Orca.exe`, SHA-256
+  `988a385bc5a45dadbbd07c0e8ffaa8a8ea9ff3f6362be15e2b0dacfecde164cd`. It holds the friends name
+  fix: the name, color and picture go to the friends service at start and on every change.
 - Before it, `v2.0.0`, published on 2026-12-15 (UTC) on the owner's word
   ("this is our final release of version 2 ... Do not make a trail build, release everything
   fully"), with no trial run: the tag at `b251382`, built by run 49431324374 (build, verify and
