@@ -121,6 +121,15 @@
     scale var(--t-state) var(--ease);
 }
 
+/* A switch that is only an icon (mute, repeat, a panel's button) shows its new state in the
+   frame of the press: the picture changes at once, and its colour with it, not 100 ms after.
+   The ground under the pointer and the press still ease. */
+.icon-button[aria-pressed] {
+  transition:
+    background-color var(--t-press) var(--ease),
+    scale var(--t-state) var(--ease);
+}
+
 .icon-button:hover {
   background: var(--wash);
   color: var(--fg);
