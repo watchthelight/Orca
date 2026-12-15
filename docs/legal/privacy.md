@@ -63,7 +63,7 @@ in the Pod with the queue, and to the phone of anyone using Web Control in it; w
 on any network they pass through Orca's relay like the rest of what the phone shows, and the
 relay keeps nothing. Orca does not keep them after the Pod ends.
 
-Messages you write in a Pod's chat (from version 2.1.1) go to everyone in the Pod over the Pod's
+Messages you write in a Pod's chat (from version 2.1.2) go to everyone in the Pod over the Pod's
 connection. Orca does not send them to us and does not keep them after the Pod ends.
 
 **The relay servers.** Pods connect through public relay servers run by n0, the makers of the

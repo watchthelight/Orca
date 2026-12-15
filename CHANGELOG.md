@@ -4,12 +4,14 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 2.1.1 - 2026-12-15
+## 2.1.2 - 2026-12-15
+
+2.1.1 was built but not released; everything it had is here.
 
 ### Added
 
-- Pod chat: a tab on the right edge of the player opens a panel where everyone in the Pod can
-  write, with each person's picture and name. It travels over the Pod's own connection, nobody
+- Pod chat: the chat button in the player's controls opens the chat in the queue's place, where
+  everyone in the Pod can write, with each person's picture and name. It travels over the Pod's own connection, nobody
   keeps it, and it is gone when the Pod ends or you leave. It needs Orca 2.1 on the host.
 
 ### Changed
