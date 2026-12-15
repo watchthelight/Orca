@@ -35,3 +35,30 @@ The 6.1 ms frames are the display's 165 Hz; the sky adds no frames of its own be
 The GPU and memory figures come from the Windows performance counters (`GPU Process Memory`,
 `GPU Engine`) and `Get-Process` for the copy's own WebView2 processes, found by its own profile
 folder.
+
+## The finer map, ahead of the night
+
+Taken 2026-12-15 by `node scripts/probes/sky-ahead.mjs` on the same machine, same build kind.
+Its largest display wants the 16384 map (60.8 MB). The first start has an empty map folder and an
+empty WebView2 profile, the second the same ones again. The times come from the shell's own log
+(`revealed_ms` of the startup line, and the `orca::sky` line), counted from launch.
+
+| Start | Window shown | Map on disk | Before the window? |
+| --- | --- | --- | --- |
+| First, nothing on disk | 1013 ms | 3891 ms (fetched) | no |
+| Second, same folder | 1245 ms | 329 ms (kept from before, checked) | yes |
+
+The first start misses. The line itself is the limit: `curl` took 2.2 and 2.8 s for the same
+file from the same address (22 to 27 MB/s), longer than the window takes to appear. Until the
+map is on disk the sky shows the map that ships, and the map fades in when it comes.
+
+In the page, at night, with a 1100 by 740 window at 100 percent. In the first start the page was
+put at night and loaded again after the map was on disk; the second start was at night from the
+beginning.
+
+| What | First start | Second start |
+| --- | --- | --- |
+| Page has the map (`sky_map`, read and hash checked) | 702 ms after the page asked | 729 ms |
+| Fade-in of the map, start to end | 2005 ms | 2011 ms |
+
+The fade is `--t-sky` (2000 ms).

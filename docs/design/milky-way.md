@@ -94,24 +94,37 @@ Nothing is loaded before the first dark, and the GPU's memory is given back five
 the dark ends.
 
 Finer levels exist, built by the same script: 8192 by 4096 (17.5 MB) and 16384 by 8192
-(60.8 MB). They matter only where a window needs more than 11.4 pixels per degree at its
-corners: a window much larger than 1100 by 740 at 150 percent, or a 4K screen filled. The
-renderer takes one in tiles and holds only those in view, at most 400 (27 MB of GPU memory).
+(60.8 MB). A window needs a finer one where its pixels at the corners are smaller than the
+4096 map's texels (`levelFor`): 1650 by 1110 device pixels (1100 by 740 at 150 percent) wants
+8192, a 2560 by 1440 display filled wants 16384. Where a pixel spans more than two texels the
+shader leaves the finer level out by itself, so holding the 16384 map does no harm in a small
+window.
 
-They do not ship. The first time a window needs one, the shell fetches it whole from Orca's own
-service (`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` or `glow-16k.bin`, R2 bucket
-`orca-sky`, services/reports), checks its size and SHA-256, and keeps it in the program's data
-folder (`%LOCALAPPDATA%\<app id>\sky`), so it is fetched once per computer
-(`src-tauri/src/skymap.rs`, the command `sky_map`). The page gets the bytes as it gets a cover
-and checks the hash again (`lib/skyfetch.ts`). The page's own browser still reaches no other
-computer: no name resolves in it (`NO_NAMES` in lib.rs), and the content policy's
-`connect-src` has `'self'` only, for the files that ship.
+They do not ship. Right after launch, before the window is shown, a thread of low priority in
+the shell (`src-tauri/src/skymap.rs`) picks the level for the largest display the computer has,
+whatever the window's size and whatever the hour, and makes sure of that map: kept on disk from
+before and checked, or fetched whole from Orca's own service
+(`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` or `glow-16k.bin`, R2 bucket
+`orca-sky`, services/reports), checked for size and SHA-256, and kept in the program's data
+folder (`%LOCALAPPDATA%\<app id>\sky`). The page asks for it when it starts (`sky_map`, which
+waits for that work), checks the hash again (`lib/skyfetch.ts`) and keeps the bytes, so the
+first night never waits for the network or the disk.
 
-The request carries no cookie and nothing about the listener, and it is always the whole file,
-never the tiles in view, because which tiles are in view tells the place and the hour. When the
-fetch fails the sky stays at the level that ships and asks again at the next change of size. In
-a development build a folder can stand in for the service
-(`localStorage["orca.dev.skyTiles"]`).
+Until the map is in hand the sky is drawn with the map that ships, as before. When the map comes
+in, its tiles in view are put on the GPU first, unseen, and then it fades in over the sky's own
+time and ease (`--t-sky`, `--ease-ambient`), so a map that arrives in the middle of a night
+does not pop in. Under reduced motion, and while the sky is not lit, it is there at once.
+
+The page's own browser still reaches no other computer: no name resolves in it (`NO_NAMES` in
+lib.rs), and the content policy's `connect-src` has `'self'` only, for the files that ship. The
+request carries no cookie and nothing about the listener, and it is always the whole file, never
+the tiles in view, because which tiles are in view tells the place and the hour. When the fetch
+fails the sky stays at the level that ships until the next start. A debug build can be given
+another folder for the maps (`ORCA_DEV_SKY_DIR`), so a measurement can start from an empty one.
+
+How soon the map is there is measured in docs/evidence/night-sky.md. On a first start the
+60.8 MB file takes as long as the line needs, which on the development machine is longer than
+the window takes to appear.
 
 ## Sources and licenses
 
