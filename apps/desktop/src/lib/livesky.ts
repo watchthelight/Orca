@@ -31,6 +31,8 @@ const VARS = [
   "--art-ground",
   "--stars",
   "--sky-angle",
+  "--soft-firm",
+  "--tint-hold",
 ];
 
 /** What the sky shows and why. */

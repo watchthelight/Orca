@@ -131,15 +131,24 @@
 
   /* Sunrise foreground. Warm brown, never black. */
   --fg: #49372d;
-  --fg-soft: #6b5749;
+  /* The soft foreground as it was drawn, and as it is worn: moved toward the strong one as far
+     as the sky asks (`--soft-firm`, lib/sky.ts `firmOf`), so that the small text set in it
+     reads at 4.5 to 1 on every colour of every sky. The two numbers here are the static
+     Sunrise's; the live sky sets its own on this element (lib/sky.test.ts holds them equal). */
+  --fg-soft-drawn: #6b5749;
+  --soft-firm: 24%;
+  --fg-soft: color-mix(in srgb, var(--fg) var(--soft-firm), var(--fg-soft-drawn));
+  /* How much of their strength the row tints keep (lib/sky.ts `holdOf`): they step back where
+     a tinted row would take the strong foreground under 4.5 to 1. */
+  --tint-hold: 1;
   --rule: rgb(169 139 114 / 0.45);
   --rule-soft: rgb(169 139 114 / 0.26);
   --solid: #4a3a30;
   --solid-hover: #3f3129;
   --solid-press: #352922;
   --on-solid: #fff6df;
-  --wash: rgb(73 55 45 / 0.06);
-  --wash-strong: rgb(73 55 45 / 0.11);
+  --wash: rgb(73 55 45 / calc(0.06 * var(--tint-hold)));
+  --wash-strong: rgb(73 55 45 / calc(0.11 * var(--tint-hold)));
   /* A faint lightening under an outlined control, so it reads as a surface on the peach end. */
   --lift: rgb(255 255 255 / 0.24);
   --lift-hover: rgb(255 255 255 / 0.42);
@@ -256,6 +265,8 @@
 /* Luminous: the artwork is the light, and the foreground turns pale. */
 [data-env="luminous"] {
   --fg: #f7f2e9;
+  /* Over artwork the soft foreground is as drawn: the cover's own ground is held dark enough
+     for it (lib/art.ts), and the sky's firmness does not reach here. */
   --fg-soft: rgb(247 242 233 / 0.85);
   --rule: rgb(255 255 255 / 0.22);
   --rule-soft: rgb(255 255 255 / 0.12);
@@ -282,16 +293,16 @@
    raised surface to a cool white. As with the night sky below, artwork sets its own on the app
    element and wins there. */
 :root[data-sky="blue"] {
-  --fg: #1c2f47;
-  --fg-soft: #34495f;
+  --fg: #102037;
+  --fg-soft-drawn: #34495f;
   --rule: rgb(38 68 104 / 0.4);
   --rule-soft: rgb(38 68 104 / 0.22);
   --solid: #1e3350;
   --solid-hover: #182b45;
   --solid-press: #13233a;
   --on-solid: #f3f9ff;
-  --wash: rgb(22 46 78 / 0.07);
-  --wash-strong: rgb(22 46 78 / 0.13);
+  --wash: rgb(22 46 78 / calc(0.07 * var(--tint-hold)));
+  --wash-strong: rgb(22 46 78 / calc(0.13 * var(--tint-hold)));
   --lift: rgb(255 255 255 / 0.3);
   --lift-hover: rgb(255 255 255 / 0.48);
   --panel: #f5faff;
@@ -307,15 +318,15 @@
    app element and wins there, so this only reaches the Sunrise foreground. */
 :root[data-sky="night"] {
   --fg: #ece7df;
-  --fg-soft: rgb(236 231 223 / 0.78);
+  --fg-soft-drawn: rgb(236 231 223 / 0.78);
   --rule: rgb(255 255 255 / 0.2);
   --rule-soft: rgb(255 255 255 / 0.11);
   --solid: #ece7dd;
   --solid-hover: #fffaf0;
   --solid-press: #d9d4ca;
   --on-solid: #1a1826;
-  --wash: rgb(255 255 255 / 0.07);
-  --wash-strong: rgb(255 255 255 / 0.14);
+  --wash: rgb(255 255 255 / calc(0.07 * var(--tint-hold)));
+  --wash-strong: rgb(255 255 255 / calc(0.14 * var(--tint-hold)));
   --lift: rgb(255 255 255 / 0.06);
   --lift-hover: rgb(255 255 255 / 0.12);
   --panel: rgb(20 20 40 / 0.5);

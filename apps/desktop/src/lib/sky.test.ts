@@ -7,7 +7,22 @@
 import { describe, expect, it } from "vitest";
 
 import tokens from "../styles/tokens.css?raw";
-import { mixSky, msOf, skyAt, skyVars, SUNRISE_ELEVATION, TURN, type Ink } from "./sky";
+import {
+  colourOf,
+  contrastOn,
+  firmOf,
+  holdOf,
+  INKS,
+  mixInk,
+  mixSky,
+  msOf,
+  skyAt,
+  skyVars,
+  SUNRISE_ELEVATION,
+  TEXT_CONTRAST,
+  TURN,
+  type Ink,
+} from "./sky";
 
 /** A rough lightness of a #rrggbb colour, 0 to 255. */
 function lightness(hex: string): number {
@@ -88,20 +103,6 @@ describe("sky", () => {
   });
 });
 
-type Rgb = [number, number, number];
-
-/** A colour as tokens.css writes it: `#rrggbb`, or `rgb(r g b / a)` with its strength. */
-function colourOf(text: string): { rgb: Rgb; alpha: number } {
-  const six = /^#([0-9a-f]{6})$/i.exec(text.trim());
-  if (six !== null) {
-    const n = Number.parseInt(six[1]!, 16);
-    return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], alpha: 1 };
-  }
-  const found = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(text.trim());
-  if (found === null) throw new Error(`not a colour: ${text}`);
-  return { rgb: [Number(found[1]), Number(found[2]), Number(found[3])], alpha: Number(found[4] ?? 1) };
-}
-
 /** The value a token has inside one rule of tokens.css. */
 function tokenIn(rule: string, name: string): string {
   const from = tokens.indexOf(`${rule} {`);
@@ -115,21 +116,21 @@ function tokenIn(rule: string, name: string): string {
 /** The rule of tokens.css that holds the foreground each sky asks for (lib/livesky.ts). */
 const RULE: Record<Ink, string> = { warm: ":root", blue: ':root[data-sky="blue"]', pale: ':root[data-sky="night"]' };
 
-const channel = (c: number): number => {
-  const s = c / 255;
-  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-};
-const luminance = ([r, g, b]: Rgb): number => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+/** A tint as tokens.css writes it, `rgb(r g b / calc(a * var(--tint-hold)))`, at full strength. */
+function tintIn(rule: string, name: string): string {
+  const found = /^rgb\((\d+ \d+ \d+) \/ calc\(([\d.]+) \* var\(--tint-hold\)\)\)$/.exec(tokenIn(rule, name));
+  if (found === null) throw new Error(`${rule} ${name} is not a tint held by --tint-hold`);
+  return `rgb(${found[1]} / ${found[2]})`;
+}
 
-/** The contrast of a foreground token on a ground, by the WCAG formula. A foreground that is
- * not solid is laid over the ground first. */
-function contrast(ink: Ink, token: string, ground: string): number {
-  const fg = colourOf(tokenIn(RULE[ink], token));
-  const bg = colourOf(ground).rgb;
-  const laid = fg.rgb.map((c, i) => c * fg.alpha + bg[i]! * (1 - fg.alpha)) as Rgb;
-  const a = luminance(laid);
-  const b = luminance(bg);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const solid = (text: string): [number, number, number] => colourOf(text).slice(0, 3) as [number, number, number];
+
+/** One colour laid over a solid one. */
+function laid(tint: string, part: number, ground: string): [number, number, number] {
+  const [r, g, b, a] = colourOf(tint);
+  const under = solid(ground);
+  const strength = a * part;
+  return [r, g, b].map((c, i) => c * strength + under[i]! * (1 - strength)) as [number, number, number];
 }
 
 /** Every elevation from straight overhead to the middle of the night, a tenth of a degree apart,
@@ -141,25 +142,67 @@ function everyElevation(): number[] {
 }
 
 describe("the foreground on the sky", () => {
-  // Text stands on every part of the window, so the foreground has to read on all six colours
-  // and on the flat colour of the compact window. 4.5 to 1 is what WCAG asks of text. The soft
-  // foreground is held at 3.2, where it stood on the far end of the noon sky before the sky
-  // turned at the horizon: no hour may be worse than noon.
-  it("reads on every colour of the sky at every elevation", () => {
-    let least = { fg: Infinity, soft: Infinity };
+  it("is the same in the style sheet as in the arithmetic", () => {
+    for (const ink of ["warm", "blue", "pale"] as const) {
+      expect(tokenIn(RULE[ink], "--fg")).toBe(INKS[ink].fg);
+      expect(tokenIn(RULE[ink], "--fg-soft-drawn")).toBe(INKS[ink].soft);
+      expect(tintIn(RULE[ink], "--wash")).toBe(INKS[ink].wash);
+      expect(tintIn(RULE[ink], "--wash-strong")).toBe(INKS[ink].washStrong);
+    }
+    // The soft foreground is worn as a mix of the two, as `mixInk` mixes them.
+    expect(tokenIn(":root", "--fg-soft")).toBe(
+      "color-mix(in srgb, var(--fg) var(--soft-firm), var(--fg-soft-drawn))",
+    );
+    // Without the live sky the window wears the static Sunrise, with its numbers.
+    const sunrise = skyAt(SUNRISE_ELEVATION);
+    expect(tokenIn(":root", "--soft-firm")).toBe(`${firmOf(sunrise)}%`);
+    expect(tokenIn(":root", "--tint-hold")).toBe(String(holdOf(sunrise)));
+    expect(skyVars(sunrise)["--soft-firm"]).toBe(`${firmOf(sunrise)}%`);
+    expect(skyVars(sunrise)["--tint-hold"]).toBe(String(holdOf(sunrise)));
+  });
+
+  // Text stands on every part of the window, so both foregrounds have to read on all six
+  // colours and on the flat colour of the compact window: 4.5 to 1, what WCAG asks of text.
+  // The soft one carries 12 px text (times, states, the version). Until 2.2.0 it was held at
+  // 3.2 only, and a time on the row that plays stood at 2.9 at sunset (the design review of
+  // 2026-12-15, finding 03). Now it goes toward the strong one as far as the sky asks, and the
+  // row tints step back where they would take the strong one under the mark.
+  it("reads on every colour of the sky at every elevation, on a tinted row too", () => {
+    const least = { fg: Infinity, soft: Infinity, softHover: Infinity, fgPlaying: Infinity };
     for (const elevation of everyElevation()) {
       const sky = skyAt(elevation);
+      const ink = INKS[sky.ink];
+      const hold = holdOf(sky);
+      const soft = mixInk(colourOf(ink.fg), colourOf(ink.soft), firmOf(sky) / 100);
       for (const ground of [...sky.stops, sky.backing]) {
-        const fg = contrast(sky.ink, "--fg", ground);
-        const soft = contrast(sky.ink, "--fg-soft", ground);
-        if (fg < 4.5 || soft < 3.2) {
-          throw new Error(`at ${elevation} degrees on ${ground}: ${fg.toFixed(2)} and ${soft.toFixed(2)} to 1`);
+        const now = {
+          fg: contrastOn(colourOf(ink.fg), solid(ground)),
+          soft: contrastOn(soft, solid(ground)),
+          // A row under the pointer, and the row that plays, whose time is in the strong one.
+          softHover: contrastOn(soft, laid(ink.wash, hold, ground)),
+          fgPlaying: contrastOn(colourOf(ink.fg), laid(ink.washStrong, hold, ground)),
+        };
+        for (const name of Object.keys(now) as (keyof typeof now)[]) {
+          if (now[name] < TEXT_CONTRAST) {
+            throw new Error(`at ${elevation} degrees on ${ground}: ${name} is ${now[name].toFixed(2)} to 1`);
+          }
+          least[name] = Math.min(least[name], now[name]);
         }
-        least = { fg: Math.min(least.fg, fg), soft: Math.min(least.soft, soft) };
       }
     }
-    expect(least.fg).toBeGreaterThanOrEqual(4.5);
-    expect(least.soft).toBeGreaterThanOrEqual(3.2);
+    for (const value of Object.values(least)) expect(value).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+  });
+
+  it("leaves the soft foreground as drawn where the sky lets it, and the tints whole by day and night", () => {
+    expect(firmOf(skyAt(-18))).toBe(0);
+    expect(firmOf(skyAt(-40))).toBe(0);
+    for (const elevation of [90, 50, 24, 12, SUNRISE_ELEVATION, 3, TURN + 0.001, -9, -18]) {
+      expect(holdOf(skyAt(elevation))).toBe(1);
+    }
+    // Right under the horizon the afterglow is as light as a sky gets under the pale
+    // foreground: there the tint all but goes, for the minutes it lasts.
+    expect(holdOf(skyAt(TURN - 0.001))).toBeLessThan(0.5);
+    expect(holdOf(skyAt(TURN - 0.001))).toBeGreaterThan(0);
   });
 
   it("turns at the horizon, and mixes nothing across", () => {
@@ -176,7 +219,7 @@ describe("the foreground on the sky", () => {
 
   it("is darker the further the colour is from the sun, on both sides of the turn", () => {
     for (const elevation of [3, 1, TURN, -0.5, -2, -4, -9]) {
-      const stops = skyAt(elevation).stops.map((stop) => luminance(colourOf(stop).rgb));
+      const stops = skyAt(elevation).stops.map((stop) => contrastOn([0, 0, 0, 1], solid(stop)));
       for (let i = 1; i < stops.length; i += 1) expect(stops[i]).toBeLessThanOrEqual(stops[i - 1]!);
     }
   });

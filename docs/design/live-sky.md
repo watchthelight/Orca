@@ -163,3 +163,24 @@ intro page has none (`src/strings/strings.test.ts`).
 
 Not tested: a real answer from Windows' location service. The test machine has none, so the
 button was only seen to fail there and in the laboratory, with the line for it.
+
+## Small text on a deep sky
+
+The soft foreground carries 12 px text: times in the queue, a player's state, the version. Until
+2.2.0 it was one colour for each sky and was held at 3.2 to 1, and the design review of
+2026-12-15 measured 2.90 to 1 for the time on the row that plays at sunset (finding 03). Now:
+
+- The soft foreground is a mix. `--fg-soft-drawn` is the colour as drawn, and `--soft-firm` says
+  how far it goes toward `--fg`, in percent. `firmOf` in `lib/sky.ts` finds the least that holds
+  4.5 to 1 on all six colours of the sky and the compact window's ground, bare and under the
+  tint of a row the pointer is on. At night it is 0, on the static Sunrise 24, at the horizon 84,
+  under the high blue 76.
+- The row tints (`--wash`, `--wash-strong`) carry `--tint-hold`, 0 to 1. `holdOf` lowers it where
+  a tinted row would take the strong foreground under 4.5 to 1: only right under the horizon,
+  where the afterglow is as light as a sky gets under the pale foreground (0.1 at the turn, 0.5
+  by 4 degrees under, whole from 9). The row that plays keeps its mark there.
+- The time on the row that plays is in the strong foreground.
+- The blue foreground went from `#1c2f47` to `#102037`, so the high blue keeps its tints whole.
+
+`lib/sky.test.ts` checks every tenth of a degree, and that the style sheet and the arithmetic
+hold the same colours. Over artwork (Luminous) nothing changed.

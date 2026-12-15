@@ -1100,6 +1100,12 @@
     text-align: right;
   }
 
+  /* On the tint of the row that plays the soft foreground would fall under 4.5 to 1 on a
+     deep sky: its time is in the strong one (lib/sky.test.ts). */
+  .row--current .row__time {
+    color: var(--fg);
+  }
+
   .row__adder {
     display: grid;
     width: 18px;

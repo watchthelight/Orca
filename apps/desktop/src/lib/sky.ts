@@ -297,6 +297,110 @@ export function applySky(
   return sky;
 }
 
+/**
+ * The foregrounds, as styles/tokens.css has them for each sky (lib/sky.test.ts holds the two
+ * together): the strong one, the soft one as it was drawn, and the two tints a row can lie
+ * under, on hover and as the row that plays.
+ */
+export const INKS: Record<Ink, { fg: string; soft: string; wash: string; washStrong: string }> = {
+  warm: { fg: "#49372d", soft: "#6b5749", wash: "rgb(73 55 45 / 0.06)", washStrong: "rgb(73 55 45 / 0.11)" },
+  blue: { fg: "#102037", soft: "#34495f", wash: "rgb(22 46 78 / 0.07)", washStrong: "rgb(22 46 78 / 0.13)" },
+  pale: {
+    fg: "#ece7df",
+    soft: "rgb(236 231 223 / 0.78)",
+    wash: "rgb(255 255 255 / 0.07)",
+    washStrong: "rgb(255 255 255 / 0.14)",
+  },
+};
+
+/** What WCAG asks of ordinary text against its ground. The soft foreground carries 12 px text
+ * (times, states, the version), so it is held to this too. */
+export const TEXT_CONTRAST = 4.5;
+
+type Rgba = [number, number, number, number];
+
+/** A colour as tokens.css writes it: `#rrggbb`, or `rgb(r g b / a)` with its strength. */
+export function colourOf(text: string): Rgba {
+  const six = /^#([0-9a-f]{6})$/i.exec(text.trim());
+  if (six !== null) return [...rgb(`#${six[1]!}`), 1];
+  const found = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(text.trim());
+  if (found === null) throw new Error(`not a colour: ${text}`);
+  return [Number(found[1]), Number(found[2]), Number(found[3]), Number(found[4] ?? 1)];
+}
+
+/** One colour laid over a solid one. */
+const over = ([r, g, b, a]: Rgba, ground: Rgb): Rgb => [
+  r * a + ground[0] * (1 - a),
+  g * a + ground[1] * (1 - a),
+  b * a + ground[2] * (1 - a),
+];
+
+const luminance = (colour: Rgb): number => {
+  const [r, g, b] = colour.map((c) => toLin(c)) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/** The contrast of a foreground on a solid ground, by the WCAG formula. A foreground that is
+ * not solid is laid over the ground first. */
+export function contrastOn(fg: Rgba, ground: Rgb): number {
+  const a = luminance(over(fg, ground));
+  const b = luminance(ground);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** Two colours mixed as CSS `color-mix(in srgb, a part, b)` mixes them: channel by channel,
+ * each weighed by its own strength. */
+export function mixInk(a: Rgba, b: Rgba, part: number): Rgba {
+  const alpha = a[3] * part + b[3] * (1 - part);
+  if (alpha === 0) return [0, 0, 0, 0];
+  const at = (i: 0 | 1 | 2): number => (a[i] * a[3] * part + b[i] * b[3] * (1 - part)) / alpha;
+  return [at(0), at(1), at(2), alpha];
+}
+
+/** A tint at a part of its strength. */
+const eased = ([r, g, b, a]: Rgba, part: number): Rgba => [r, g, b, a * part];
+
+/**
+ * How much of their strength the row tints keep on this sky, 0 to 1 in tenths. A tint moves
+ * the ground toward the foreground's side (dark tints under the dark foregrounds would do the
+ * opposite, and these are not: the pale tint lightens, the dark ones darken a ground that the
+ * dark ink stands on), so text on a tinted row reads worse than beside it. Where the sky is as
+ * deep as it gets under its foreground the tint steps back, so the strong foreground still
+ * reads on the row that plays, which keeps its mark.
+ */
+export function holdOf(sky: Sky): number {
+  const ink = INKS[sky.ink];
+  const fg = colourOf(ink.fg);
+  const strong = colourOf(ink.washStrong);
+  const stops = [...sky.stops, sky.backing].map(rgb);
+  for (let tenths = 10; tenths > 0; tenths -= 1) {
+    const tint = eased(strong, tenths / 10);
+    if (stops.every((stop) => contrastOn(fg, over(tint, stop)) >= TEXT_CONTRAST + 0.05)) return tenths / 10;
+  }
+  return 0;
+}
+
+/**
+ * How far the soft foreground has to go toward the strong one on this sky, in whole percent,
+ * so that small text in it reads: on every colour of the sky, bare and under the tint of a row
+ * the pointer is on. 0 leaves the soft foreground as it was drawn. Where the sky is as deep as
+ * it gets under its foreground, at the horizon and at high noon, the soft one all but becomes
+ * the strong one, and the difference between them is carried by size and weight alone.
+ */
+export function firmOf(sky: Sky): number {
+  const ink = INKS[sky.ink];
+  const fg = colourOf(ink.fg);
+  const soft = colourOf(ink.soft);
+  const wash = eased(colourOf(ink.wash), holdOf(sky));
+  const grounds = [...sky.stops, sky.backing].flatMap((stop) => [rgb(stop), over(wash, rgb(stop))]);
+  for (let percent = 0; percent < 100; percent += 1) {
+    const mixed = mixInk(fg, soft, percent / 100);
+    // A little over the mark, so that rounding in the browser's own mix does not fall under it.
+    if (grounds.every((ground) => contrastOn(mixed, ground) >= TEXT_CONTRAST + 0.05)) return percent;
+  }
+  return 100;
+}
+
 /** The CSS the live sky sets on the carrier element, from a sky and the side the sun is on. The
  * gradient runs away from the sun, so its angle is the sun's bearing turned half round. */
 export function skyVars(sky: Sky, bearing: number | null = null): Record<string, string> {
@@ -311,6 +415,8 @@ export function skyVars(sky: Sky, bearing: number | null = null): Record<string,
     "--sky-backing": sky.backing,
     "--art-ground": sky.ground,
     "--stars": sky.stars.toFixed(3),
+    "--soft-firm": `${firmOf(sky)}%`,
+    "--tint-hold": String(holdOf(sky)),
   };
   if (bearing !== null) vars["--sky-angle"] = `${((((bearing + 180) % 360) + 360) % 360).toFixed(2)}deg`;
   return vars;
