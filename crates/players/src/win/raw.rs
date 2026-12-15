@@ -9,7 +9,9 @@
 //! Only session volume and mute are read or written. No audio is captured.
 //!
 //! One more call starts a player's program with an argument, in a way that hands it none of
-//! this process's open files.
+//! this process's open files, and asks it to show its window without taking the keyboard.
+//! Where a player takes it anyway, its window is put behind the one that had it
+//! (`place_behind`, `focus_window`).
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -26,15 +28,19 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
 };
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Threading::{
     AttachThreadInput, CreateProcessW, GetCurrentThreadId, OpenProcess, PROCESS_CREATION_FLAGS,
     PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW, STARTUPINFOW,
+    QueryFullProcessImageNameW, STARTF_USESHOWWINDOW, STARTUPINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
-    SW_SHOWMINNOACTIVE, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetForegroundWindow, SetWindowPos, ShowWindow, SwitchToThisWindow,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
@@ -262,8 +268,9 @@ pub fn unmute(program: &str) -> windows::core::Result<usize> {
 
 /// Starts a program with Orca's own arguments and lets it go. The program gets none of this
 /// process's handles: a player that kept, say, the pipe a test reads Orca through would hold it
-/// open for as long as the player runs.
-pub fn start_program(path: &Path, arguments: &[String]) -> windows::core::Result<()> {
+/// open for as long as the player runs. It is asked to show its first window without making
+/// it the active one, which a program is free to ignore. Returns the id of the process.
+pub fn start_program(path: &Path, arguments: &[String]) -> windows::core::Result<u32> {
     let program: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // The command line names the program again, in quotes, as the convention has it. Each
     // argument is one of Orca's own and holds no quote. One with a space in it, a folder under a
@@ -286,7 +293,12 @@ pub fn start_program(path: &Path, arguments: &[String]) -> windows::core::Result
         }
     }
     line.push(0);
-    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        dwFlags: STARTF_USESHOWWINDOW,
+        wShowWindow: SW_SHOWNOACTIVATE.0 as u16,
+        ..Default::default()
+    };
     let mut started = PROCESS_INFORMATION::default();
     // SAFETY: both strings end in a zero and outlive the call, the command line is writable as
     // the call asks, and the two structures are valid for it. No handle is inherited.
@@ -307,7 +319,7 @@ pub fn start_program(path: &Path, arguments: &[String]) -> windows::core::Result
         let _ = CloseHandle(started.hThread);
         let _ = CloseHandle(started.hProcess);
     }
-    Ok(())
+    Ok(started.dwProcessId)
 }
 
 /// The window that has the keyboard focus, as a number. Zero when there is none.
@@ -342,14 +354,30 @@ pub fn focus_window(target: isize) -> bool {
         let mine = GetCurrentThreadId();
         let attached =
             holder != 0 && holder != mine && AttachThreadInput(mine, holder, true).as_bool();
-        if !SetForegroundWindow(window).as_bool() {
+        let set = SetForegroundWindow(window).as_bool();
+        if !set {
             // Windows refused. This older call asks the shell to switch instead.
             SwitchToThisWindow(window, true);
         }
         if attached {
             let _ = AttachThreadInput(mine, holder, false);
         }
+        log::debug!(target: "orca::players", "focus: joined the holder's queue {attached}, set {set}");
         GetForegroundWindow() == window
+    }
+}
+
+/// Asks Windows to give the focus to a window, without joining anybody's input queue. Windows
+/// decides, and does it a moment later when it does. It is the second try where
+/// [`focus_window`] did not get through: joining the queue of a program that is busy starting
+/// can leave the request waiting on that program.
+pub fn ask_focus(target: isize) {
+    let window = HWND(target as *mut c_void);
+    // SAFETY: only a window handle is passed; a stale one is checked first.
+    unsafe {
+        if IsWindow(Some(window)).as_bool() {
+            let _ = SetForegroundWindow(window);
+        }
     }
 }
 
@@ -370,15 +398,67 @@ unsafe extern "system" fn collect_window(window: HWND, list: LPARAM) -> BOOL {
     BOOL(1)
 }
 
+/// Whose windows are asked for: every process of a program, or one process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner<'a> {
+    /// By the file name of the program.
+    Program(&'a str),
+    /// By the id of a process Orca started, with the processes that one started: a browser
+    /// whose program name other windows share. The browser Orca starts hands over to a
+    /// process of its own and ends (Edge 159, 2026-12-15), and the window is that one's.
+    Process(u32),
+}
+
+/// The ids of `root` and of every process that descends from it, as Windows lists them now. A
+/// process keeps the id of the one that started it after that one has ended.
+fn process_tree(root: u32) -> Vec<u32> {
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    // SAFETY: the snapshot handle is checked and closed, and the entry is sized as the calls ask.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return vec![root];
+        };
+        let mut entry =
+            PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            pairs.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    let mut tree = vec![root];
+    let mut at = 0;
+    while at < tree.len() {
+        let parent = tree[at];
+        for (process, started_by) in &pairs {
+            if *started_by == parent && *process != 0 && !tree.contains(process) {
+                tree.push(*process);
+            }
+        }
+        at += 1;
+    }
+    tree
+}
+
 /// The top-level windows with a title that belong to a process of this program, hidden ones
 /// too: a player closed to the notification area keeps its window and hides it.
 pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
+    windows_of(Owner::Program(program))
+}
+
+/// The top-level windows with a title that belong to `owner`, hidden ones too.
+pub fn windows_of(owner: Owner<'_>) -> Vec<PlayerWindow> {
     let mut all: Vec<isize> = Vec::new();
     // SAFETY: the callback only pushes into `all`, which outlives the call.
     unsafe {
         let _ = EnumWindows(Some(collect_window), LPARAM(&mut all as *mut Vec<isize> as isize));
     }
     let mut names: HashMap<u32, Option<String>> = HashMap::new();
+    let tree = match owner {
+        Owner::Process(root) => process_tree(root),
+        Owner::Program(_) => Vec::new(),
+    };
     let mut found = Vec::new();
     for raw_handle in all {
         let window = HWND(raw_handle as *mut c_void);
@@ -394,12 +474,40 @@ pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
             GetWindowThreadProcessId(window, Some(&mut pid));
             (pid, IsWindowVisible(window).as_bool(), IsIconic(window).as_bool())
         };
-        let name = names.entry(pid).or_insert_with(|| exe_name(pid));
-        if name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(program)) {
+        let owned = match owner {
+            Owner::Process(_) => tree.contains(&pid),
+            Owner::Program(program) => names
+                .entry(pid)
+                .or_insert_with(|| exe_name(pid))
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(program)),
+        };
+        if owned {
             found.push(PlayerWindow { hwnd: raw_handle, shown, minimized });
         }
     }
     found
+}
+
+/// Puts a window right behind another one in the stacking order. Neither becomes the active
+/// window, and neither is moved or resized. Returns whether Windows did it.
+pub fn place_behind(target: isize, front: isize) -> bool {
+    let (window, front) = (HWND(target as *mut c_void), HWND(front as *mut c_void));
+    // SAFETY: only window handles are passed; stale ones are checked first.
+    unsafe {
+        IsWindow(Some(window)).as_bool()
+            && IsWindow(Some(front)).as_bool()
+            && SetWindowPos(
+                window,
+                Some(front),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .is_ok()
+    }
 }
 
 /// Whether the window exists and is up: not hidden and not minimized.
