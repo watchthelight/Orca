@@ -23,7 +23,7 @@ export const intro = {
   pictureNone: "Keep my color",
   pictureFrom: (service: string): string => `Use my ${service} picture`,
   pictureSignIn: (service: string): string => `Sign in to ${service}`,
-  pictureLater: "You can change this in Settings.",
+  pictureLater: "You can change it, or refresh your Discord picture, anytime in Settings > Profile.",
   // The sky that follows the sun. The second line is the consent: what is read, when, where it
   // is kept and that it goes nowhere. Nothing is asked of Windows before the button is pressed.
   skyTitle: "Follow the sun",
@@ -40,11 +40,6 @@ export const intro = {
     "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.",
   // Friends. The consent is the line Settings shows, whole (strings/friends.ts, settingsLine),
   // so it is read before the yes. Nothing is sent until the yes.
-  // The Discord picture. The consent (what Orca gets) is the chooser's own line.
-  discordTitle: "Your Discord picture",
-  discordLine: "Use your Discord profile picture in Orca, so the people in your Pod see the same face as in Discord.",
-  discordSkip: "Not now",
-  discordLater: "You can refresh it or sync it again anytime in Settings > Profile.",
   friendsTitle: "Friends",
   friendsNo: "Not now",
   friendsOn: "Friends are on.",

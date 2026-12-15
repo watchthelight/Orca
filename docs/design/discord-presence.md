@@ -76,7 +76,7 @@ the picture choice says the build has no sign-in for Discord.
 
 ## The Discord picture
 
-Profile in Settings, and its own page in the intro (after the picture page, before privacy).
+Profile in Settings, and the intro's one picture page (just before privacy), beside the music services' pictures.
 Off until picked.
 
 - Connect signs in to Discord in the browser with the authorization code and PKCE, asking for

@@ -15,7 +15,7 @@ For 2.0.
   counts, never a track or a name. It goes to the Discord app on your computer, and Orca carries
   on unchanged when Discord is not running (docs/design/discord-presence.md).
 - Your Discord profile picture as your picture, off until you pick it in Settings (Profile) or
-  on its own page of the intro. Discord is asked only who you are (`identify`), and Refresh
+  on the intro's picture page, which offers it beside the music services' pictures. Discord is asked only who you are (`identify`), and Refresh
   takes the picture again after you change it in Discord. When Discord or the network is out,
   the last picture stays and the reason is said beside the button.
 - The intro asks whether to use friends, with the same consent line as Settings, and keeps a

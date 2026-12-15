@@ -12,7 +12,7 @@
   import { introSteps } from "../lib/intro";
   import { refreshLiveSky } from "../lib/livesky";
   import { skyLive, skyPlace, storeSkyLive, storeSkyPlace } from "../lib/profile";
-  import { discordAccount, discordState, friendsSet, friendsState, openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
+  import { discordState, friendsSet, friendsState, openPage, reason, skyLocate, usageSet, usageState } from "../lib/shell";
   import { storedHue, storedName } from "../lib/profile";
   import type { FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
@@ -28,27 +28,16 @@
   let {
     pages = "all",
     picture = undefined,
-    discordPicture = undefined,
     ondone,
   }: {
     /** All of the intro, or only the pages that are new to somebody who saw an earlier one. */
     pages?: "all" | "new";
     /** The step about the listener's picture, when this build can offer one. */
     picture?: Snippet | undefined;
-    /** The Discord picture page's chooser (ui/PictureChoice.svelte with only="discord"). */
-    discordPicture?: Snippet | undefined;
     ondone: () => void;
   } = $props();
 
-  /** Whether this copy can connect Discord; the page is left out when it cannot. */
-  let canDiscord = $state(false);
-  onMount(() => {
-    discordAccount().then(
-      (found) => (canDiscord = found.available),
-      () => (canDiscord = false),
-    );
-  });
-  const steps = $derived(introSteps(pages, picture !== undefined, canDiscord && discordPicture !== undefined));
+  const steps = $derived(introSteps(pages, picture !== undefined));
   let at = $state(0);
   const step = $derived(steps[Math.min(at, steps.length - 1)] ?? "welcome");
   /** The saved choice, read when the intro opens. Null until it is known. */
@@ -224,12 +213,6 @@
             <p class="intro__line">{words.pictureLine}</p>
             <div class="intro__picture">{@render picture()}</div>
             <p class="intro__small">{words.pictureLater}</p>
-          {:else if step === "discord" && discordPicture !== undefined}
-            <h1 class="intro__title">{words.discordTitle}</h1>
-            <p class="intro__line">{words.discordLine}</p>
-            <div class="intro__picture">{@render discordPicture()}</div>
-            <button class="button button--quiet corner intro__skip" type="button" onclick={() => go(1)}>{words.discordSkip}</button>
-            <p class="intro__small">{words.discordLater}</p>
           {:else if step === "sky"}
             <h1 class="intro__title">{words.skyTitle}</h1>
             <p class="intro__line">{words.skyLine}</p>
@@ -428,11 +411,6 @@
     display: flex;
     justify-content: center;
     min-height: 24px;
-  }
-
-  .intro__skip {
-    justify-self: center;
-    margin-inline: auto;
   }
 
   /* Two choices of one width, so the space between them is on the middle line. */
