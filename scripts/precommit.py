@@ -6,7 +6,8 @@
   ORCA_PRECOMMIT_FULL=1                    also run the doc tests and the tests marked #[ignore] (network, players)
   ORCA_PRECOMMIT_SKIP_TESTS=1              skip the test suites (lint and scans still run; for WIP commits only)
 
-Steps: git identity must be watchthelight <admin@watchthelight.org>; staged paths are checked against a
+Steps: on main, git identity must be watchthelight <admin@watchthelight.org> (other people
+commit on branches and come in by pull request: the main ruleset on GitHub requires it); staged paths are checked against a
 denylist (nothing from .claude/, no transcripts, keys, env files, backups or credentials); the secret scan,
 header check and slop lint run on the staged files; then the test suites the staged files touch: cargo fmt,
 clippy and cargo test for Rust, the desktop app's type check and tests for apps/, compileall for Python, and the
@@ -92,8 +93,14 @@ def main():
     scrub_env()
     name = git("config", "user.name").strip()
     email = git("config", "user.email").strip()
-    if (name, email) != IDENTITY:
-        print(f"git identity is {name} <{email}>; set user.name/user.email to {IDENTITY[0]} <{IDENTITY[1]}> locally")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    # Only the owner commits on main. Anyone else works on a branch and opens a pull request,
+    # which GitHub's ruleset on main requires (Bash, 2026-12-15), so the identity rule is main's.
+    if branch == "main" and (name, email) != IDENTITY:
+        print(
+            f"git identity is {name} <{email}>; on main only {IDENTITY[0]} <{IDENTITY[1]}> commits."
+            " Make a branch (git switch -c <name>) and open a pull request."
+        )
         return 1
     staged = staged_paths()
     if not staged:
