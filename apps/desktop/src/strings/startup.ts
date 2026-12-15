@@ -13,6 +13,7 @@ const stages: Record<string, StageWords> = {
   request: { done: "Interface requested", waitingFor: "the main window to begin loading" },
   page: { done: "Interface loaded", waitingFor: "the interface to load" },
   interface: { done: "Interface ready", waitingFor: "the interface to draw itself" },
+  sky: { done: "Night sky ready", waitingFor: "the night sky to download, once" },
 };
 
 /** Finishes "Orca couldn't start: ...". */

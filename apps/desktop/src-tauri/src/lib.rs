@@ -1529,8 +1529,11 @@ pub fn run(launched: Instant) -> ExitCode {
                 .name("orca-leftover-mute".into())
                 .spawn(move || undo_leftover_mutes(&handle))?;
             // Before any window is shown, so the finer sky map is on disk before the sky can be
-            // turned to night (skymap.rs).
-            skymap::start(app.handle(), app.state::<Arc<Shell>>().launched);
+            // turned to night (skymap.rs). A first start waits for it in the loading window.
+            let sky = app.handle().clone();
+            skymap::start(app.handle(), app.state::<Arc<Shell>>().launched, move || {
+                advance(&sky, Stage::Sky);
+            });
             advance(app.handle(), Stage::Shell);
             diag::send_usage_later();
             diag::dev_crash();

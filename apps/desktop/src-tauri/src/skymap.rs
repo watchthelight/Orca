@@ -185,8 +185,16 @@ fn make_sure(folder: &std::path::Path, level: u32) -> Result<(PathBuf, bool), St
 
 /// Starts the work on its own thread of low priority. Called from setup, before any window is
 /// shown; `launched` is when the program started, for the log line a measurement reads.
-pub fn start(app: &AppHandle, launched: Instant) {
+/// How long a first start waits for the finer map before the window is shown anyway. Under the
+/// loading window's stall notice (`startup::STALL_NOTICE`), so a slow line never brings up the
+/// offer to close Orca. A fetch still running then goes on, and the map fades in when it comes.
+pub const FIRST_START_WAIT: Duration = Duration::from_secs(9);
+
+/// Starts making sure of the finer map. `settled` is called once: when the map is on disk, when
+/// it cannot be had, when no display needs it, or after [`FIRST_START_WAIT`], whichever is first.
+pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send + 'static) {
     let maps = app.state::<SkyMaps>().inner().clone();
+    let settled = Settled::new(settled);
     // The largest display, by its pixels: a window may be made to fill any of them.
     let level = app
         .available_monitors()
@@ -197,9 +205,22 @@ pub fn start(app: &AppHandle, launched: Instant) {
         .unwrap_or(SHIPPED);
     if level == SHIPPED {
         maps.set(Held::NotNeeded);
+        settled.call();
         return;
     }
     let folder = folder(app);
+    let late = settled.clone();
+    let timer = std::thread::Builder::new().name("orca-sky-wait".into()).spawn(move || {
+        std::thread::sleep(FIRST_START_WAIT);
+        if late.call() {
+            log::info!(target: "orca::sky", "sky map {level} still coming: the window is shown without it");
+        }
+    });
+    if timer.is_err() {
+        // Without the timer a stuck fetch would hold the window: do not wait for it at all.
+        settled.call();
+    }
+    let done = settled.clone();
     let spawned = std::thread::Builder::new().name("orca-sky-map".into()).spawn(move || {
         orca_diag::behind_everything();
         let held = match folder.and_then(|folder| make_sure(&folder, level)) {
@@ -218,9 +239,33 @@ pub fn start(app: &AppHandle, launched: Instant) {
             }
         };
         maps.set(held);
+        done.call();
     });
     if let Err(error) = spawned {
         app.state::<SkyMaps>().set(Held::Failed(format!("no thread: {error}")));
+        settled.call();
+    }
+}
+
+/// A callback that runs once, from whichever thread gets to it first.
+#[derive(Clone)]
+struct Settled(Arc<Mutex<Option<Callback>>>);
+
+type Callback = Box<dyn FnOnce() + Send>;
+
+impl Settled {
+    fn new(f: impl FnOnce() + Send + 'static) -> Self {
+        Self(Arc::new(Mutex::new(Some(Box::new(f)))))
+    }
+
+    /// Runs the callback if no one has. Returns whether this call ran it.
+    fn call(&self) -> bool {
+        let f = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let ran = f.is_some();
+        if let Some(f) = f {
+            f();
+        }
+        ran
     }
 }
 
