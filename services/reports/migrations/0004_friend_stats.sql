@@ -35,6 +35,24 @@ CREATE TABLE pair_tracks (
   PRIMARY KEY (a, b, pod, track)
 );
 
+-- Songs two friends both loved in a Pod, by track key only (an ISRC or the title's words, as
+-- the shell's track_key makes it): the count is all that shows.
+CREATE TABLE pair_loved (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  track TEXT NOT NULL,
+  PRIMARY KEY (a, b, track)
+);
+
+-- Days, YYYY-MM-DD in UTC, two friends were in a Pod together while something played: the
+-- listening streak.
+CREATE TABLE pair_days (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  day TEXT NOT NULL,
+  PRIMARY KEY (a, b, day)
+);
+
 -- A person's own time in Pods, for "Your Pod hours this month". `month` is YYYY-MM in UTC.
 CREATE TABLE person_pods (
   id TEXT NOT NULL,

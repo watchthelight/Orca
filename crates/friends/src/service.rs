@@ -81,6 +81,9 @@ pub struct Friend {
     /// When the two last shared a Pod, as the service kept it.
     #[serde(default)]
     pub last_together_ms: Option<u64>,
+    /// Days in a row together, as the service keeps it while both share stats.
+    #[serde(default)]
+    pub streak: u32,
 }
 
 /// One of the tracks two friends listened to most.
@@ -109,6 +112,11 @@ pub struct SharedStats {
     pub last_ms: Option<u64>,
     pub tracks: Vec<TopTrack>,
     pub artists: Vec<TopArtist>,
+    /// Songs both loved.
+    pub loved: u64,
+    /// Days in a row together now, and the longest run.
+    pub streak: u32,
+    pub longest: u32,
 }
 
 /// The friend someone spent most of a month's Pods with.
@@ -350,7 +358,12 @@ impl Service {
                                 json!({ "track": track, "title": t.title, "artist": t.artist, "ms": t.ms })
                             })
                             .collect();
-                        json!({ "id": id, "ms": pair.ms, "tracks": tracks })
+                        json!({
+                            "id": id, "ms": pair.ms, "tracks": tracks,
+                            "loved": pair.loved.iter().take(60).collect::<Vec<_>>(),
+                            // The service takes three days a Pod: the last three.
+                            "days": pair.days.iter().rev().take(3).collect::<Vec<_>>(),
+                        })
                     })
                     .collect();
                 json!({

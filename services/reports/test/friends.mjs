@@ -151,6 +151,22 @@ check("the larger report counts, once, sent twice", fromKai.data.listened_ms ===
 check("both friends read the same numbers", JSON.stringify(fromKai.data) === JSON.stringify(fromRen.data), [fromKai.data, fromRen.data]);
 check("a track counts at its larger report, one under 30 s does not", fromKai.data.tracks.length === 1 && fromKai.data.tracks[0].ms === 250000, fromKai.data.tracks);
 check("artists add up from tracks", fromKai.data.artists[0]?.artist === "Artist One", fromKai.data.artists);
+// Songs both loved and the days together: either side may say so, and a key sent twice counts
+// once. Yesterday and today make a streak of two.
+const today = new Date().toISOString().slice(0, 10);
+const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+const withLove = (who, other, loved, days) => ({
+  pods: [{ pod: podId, first_ms: t0, last_ms: t1, ms: 600000, month, with: [{ id: other.id, ms: 600000, tracks: [], loved, days }] }],
+});
+await call(kai, "POST", "/v1/together", withLove(kai, ren, ["isrc:A"], [yesterday, today]));
+await call(ren, "POST", "/v1/together", withLove(ren, kai, ["isrc:A"], [today]));
+const lovedStats = await call(ren, "GET", `/v1/friends/${kai.id}/stats`);
+check("a song both loved counts once", lovedStats.data.loved === 1, lovedStats.data);
+check("yesterday and today make a streak of two", lovedStats.data.streak === 2 && lovedStats.data.longest === 2, lovedStats.data);
+const renList = await call(ren, "GET", "/v1/friends");
+check("the list has the streak", renList.data.friends.find((f) => f.id === kai.id)?.streak === 2, renList.data.friends);
+const farDay = await call(kai, "POST", "/v1/together", withLove(kai, ren, [], ["2001-01-01"]));
+check("a day far from the Pod is refused", farDay.status === 400, farDay);
 await call(kai, "PUT", "/v1/me", { name: "Kai", hue: 200, picture: webp, show_online: true });
 check("a profile without the field (an older copy) leaves it on", (await call(kai, "GET", `/v1/friends/${ren.id}/stats`)).data.shared === true);
 kaiList = await call(kai, "GET", "/v1/friends");

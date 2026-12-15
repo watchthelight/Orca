@@ -150,8 +150,9 @@ Added on 2026-12-15. The phone page already wears the window's live sky (7145c4b
 - The phone remote shows the four buttons under the track and sends `react` like its other
   commands. The person reacting is whoever runs that copy of Orca.
 - Loved together: a track counts when both friends loved the same queue item. It goes into the
-  Pod's running totals (`pair_tracks.loved_a`, `loved_b`) with shared stats on, and into this
-  computer's count (`Together.loved`) either way. The friend page shows "Songs you both loved".
+  Pod's running totals with shared stats on (the service keeps the track key only, in
+  `pair_loved`), and into this computer's count (`Together.loved`) either way. The friend page
+  shows "Songs you both loved".
 
 ### Pod recap
 
@@ -182,8 +183,9 @@ Added on 2026-12-15. The phone page already wears the window's live sky (7145c4b
 
 ### Server changes for these
 
-`pair_tracks` gains `loved_a` and `loved_b` (0 or 1); new table `pair_days (a, b, day)`;
-`/v1/together` takes `loved: true` on a track and `days: [YYYY-MM-DD]` per person;
+New tables `pair_loved (a, b, track)` and `pair_days (a, b, day)`; `/v1/together` takes
+`loved: [track keys]` and `days: [YYYY-MM-DD]` (at most three, within a day of the Pod) per
+person;
 `/v1/friends/<id>/stats` gains `loved` (count) and `streak`, `longest`; `/v1/friends` gains
 `streak`. All in migration 0004, which is not on the service yet.
 

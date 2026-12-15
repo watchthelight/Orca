@@ -4,7 +4,7 @@
 //! the report service as well, so they follow the person to another computer; nothing else of
 //! this file does (docs/plans/friends-tab-2.1.md).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,63 @@ pub struct Together {
     /// When they first and last shared a Pod, in milliseconds since 1970.
     pub first_ms: u64,
     pub last_ms: u64,
+    /// Tracks both loved in a Pod (2.1), by track key.
+    #[serde(default)]
+    pub loved: BTreeSet<String>,
+    /// Days, YYYY-MM-DD in UTC, they were in a Pod together while something played (2.1).
+    #[serde(default)]
+    pub days: BTreeSet<String>,
+}
+
+/// How many days a person's count keeps, for streaks.
+const KEEP_DAYS: usize = 400;
+
+impl Together {
+    /// Songs both loved, on this computer.
+    pub fn loved_count(&self) -> u32 {
+        u32::try_from(self.loved.len()).unwrap_or(u32::MAX)
+    }
+
+    /// The current and the longest run of days in a row, on this computer.
+    pub fn streaks(&self, today: &str) -> (u32, u32) {
+        streaks(self.days.iter().map(String::as_str), today)
+    }
+}
+
+/// The current run of days in a row (ending today or yesterday) and the longest, from days in
+/// YYYY-MM-DD form. Days that do not read are skipped.
+pub fn streaks<'a>(days: impl Iterator<Item = &'a str>, today: &str) -> (u32, u32) {
+    let numbers: BTreeSet<i64> = days.filter_map(day_number).collect();
+    let (mut longest, mut run, mut last) = (0u32, 0u32, None::<i64>);
+    for &day in &numbers {
+        run = if last == Some(day - 1) { run + 1 } else { 1 };
+        longest = longest.max(run);
+        last = Some(day);
+    }
+    let Some(today) = day_number(today) else { return (0, longest) };
+    let current = match last {
+        Some(end) if end == today || end == today - 1 => run,
+        _ => 0,
+    };
+    (current, longest)
+}
+
+/// Days since 1970-01-01 for YYYY-MM-DD (Howard Hinnant's days_from_civil).
+fn day_number(text: &str) -> Option<i64> {
+    let mut parts = text.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let mp = (month + 9) % 12;
+    let day_of_year = (153 * mp + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
 }
 
 /// How many people go in one import report: the service takes 20 Pods a report.
@@ -47,6 +104,10 @@ pub struct PairTally {
     pub ms: u64,
     /// By track key (`track_key`).
     pub tracks: BTreeMap<String, TrackTally>,
+    /// Tracks both loved in this Pod, by track key.
+    pub loved: BTreeSet<String>,
+    /// Days of this Pod, YYYY-MM-DD in UTC, while something played.
+    pub days: BTreeSet<String>,
 }
 
 /// The running totals of one Pod, as this computer counted them. Sent whole each time, so a
@@ -166,6 +227,35 @@ impl Ledger {
                 });
                 played.ms = played.ms.saturating_add(ms);
             }
+        }
+    }
+
+    /// Notes a day two people were in a Pod together while something played, in their counts
+    /// and in the Pod's running totals.
+    pub fn day_with(&mut self, pod: &str, id: OrcaId, day: &str) {
+        let counts = self.people.entry(id.hex()).or_default();
+        if counts.days.insert(day.to_owned()) && counts.days.len() > KEEP_DAYS {
+            let oldest = counts.days.iter().next().cloned();
+            if let Some(oldest) = oldest {
+                counts.days.remove(&oldest);
+            }
+        }
+        if let Some(tally) = self.pods.get_mut(pod)
+            && let Some(pair) = tally.with.get_mut(&id.hex())
+            && pair.days.insert(day.to_owned())
+        {
+            tally.unsent = true;
+        }
+    }
+
+    /// Notes a track both loved in a Pod.
+    pub fn loved_with(&mut self, pod: &str, id: OrcaId, track: &str) {
+        self.people.entry(id.hex()).or_default().loved.insert(track.to_owned());
+        if let Some(tally) = self.pods.get_mut(pod)
+            && let Some(pair) = tally.with.get_mut(&id.hex())
+            && pair.loved.insert(track.to_owned())
+        {
+            tally.unsent = true;
         }
     }
 
@@ -370,6 +460,34 @@ mod tests {
         assert_eq!((rows[0].ms, rows[0].pods), (100_000, 1));
         assert_eq!(ledger.most_in("2026-12"), Some((kai, 50_000)));
         assert_eq!(ledger.most_in("2026-11"), None);
+    }
+
+    #[test]
+    fn a_streak_is_days_in_a_row_ending_today_or_yesterday() {
+        let days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-10", "2026-12-11"];
+        assert_eq!(streaks(days.into_iter(), "2026-12-12"), (2, 3));
+        assert_eq!(streaks(days.into_iter(), "2026-12-11"), (2, 3));
+        assert_eq!(streaks(days.into_iter(), "2026-12-13"), (0, 3));
+        // Across a month and a year.
+        let turn = ["2026-12-31", "2027-01-01", "2027-02-28", "2027-03-01"];
+        assert_eq!(streaks(turn.into_iter(), "2027-03-01"), (2, 2));
+        assert_eq!(streaks(std::iter::empty(), "2027-03-01"), (0, 0));
+    }
+
+    #[test]
+    fn loves_and_days_go_into_the_count_and_the_pod() {
+        let kai = OrcaId([6; 32]);
+        let mut ledger = Ledger::default();
+        ledger.tally("p3", "2026-12", 1000, 15_000, &[kai], None);
+        ledger.sent(&ledger.unsent());
+        ledger.loved_with("p3", kai, "isrc:X");
+        ledger.day_with("p3", kai, "2026-12-15");
+        let unsent = ledger.unsent();
+        assert_eq!(unsent.len(), 1, "a new love or day sends the Pod again");
+        let pair = &unsent[0].1.with[&kai.hex()];
+        assert!(pair.loved.contains("isrc:X") && pair.days.contains("2026-12-15"));
+        let counts = ledger.get(kai).expect("counted");
+        assert_eq!((counts.loved_count(), counts.streaks("2026-12-15")), (1, (1, 1)));
     }
 
     #[test]

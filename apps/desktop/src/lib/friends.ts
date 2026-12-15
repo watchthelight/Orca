@@ -46,6 +46,11 @@ export interface Friend extends Person {
   shares_stats?: boolean;
   /** When the two last shared a Pod, as the service kept it. */
   last_together_ms?: number | null;
+  /** Days in a row together, as the service keeps it while both share stats. */
+  streak?: number;
+  /** The same, and songs both loved, as this computer counted them. */
+  local_streak?: number;
+  local_loved?: number;
 }
 
 /** Time together with one friend, as the service keeps it while both share stats. */
@@ -57,12 +62,18 @@ export interface SharedStats {
   last_ms: number | null;
   tracks: { title: string; artist: string; ms: number }[];
   artists: { artist: string; ms: number }[];
+  loved: number;
+  streak: number;
+  longest: number;
 }
 
 /** One friend's page: the service's numbers, and this computer's own count. */
 export interface FriendStats {
   shared: SharedStats | null;
   local: Together | null;
+  local_streak: number;
+  local_longest: number;
+  local_loved: number;
 }
 
 /** The Friends tab's header. `local` says the numbers are this computer's own count. */

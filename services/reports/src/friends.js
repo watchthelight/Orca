@@ -39,6 +39,9 @@ const MAX_POD_MS = 24 * HOUR_MS;
 const MAX_TEXT = 200;
 const MIN_TRACK_MS = 30 * 1000;
 const TOP = 5;
+const MAX_LOVED = 60;
+const MAX_DAYS = 400;
+const DAY_MS = 24 * HOUR_MS;
 const ID = /^[0-9a-f]{64}$/;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const PROVIDERS = new Set(["spotify", "tidal", "simulated", "other"]);
@@ -166,6 +169,8 @@ function forgetStats(db, me) {
     db.prepare("DELETE FROM pair_pods WHERE a = ?1 OR b = ?1").bind(me),
     db.prepare("DELETE FROM pair_tracks WHERE a = ?1 OR b = ?1").bind(me),
     db.prepare("DELETE FROM person_pods WHERE id = ?").bind(me),
+    db.prepare("DELETE FROM pair_loved WHERE a = ?1 OR b = ?1").bind(me),
+    db.prepare("DELETE FROM pair_days WHERE a = ?1 OR b = ?1").bind(me),
   ];
 }
 
@@ -175,7 +180,31 @@ function forgetPair(db, one, other) {
   return [
     db.prepare("DELETE FROM pair_pods WHERE a = ? AND b = ?").bind(a, b),
     db.prepare("DELETE FROM pair_tracks WHERE a = ? AND b = ?").bind(a, b),
+    db.prepare("DELETE FROM pair_loved WHERE a = ? AND b = ?").bind(a, b),
+    db.prepare("DELETE FROM pair_days WHERE a = ? AND b = ?").bind(a, b),
   ];
+}
+
+/** Days since 1970 for YYYY-MM-DD, or null. */
+function dayNumber(text) {
+  if (typeof text !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== text ? null : Math.round(ms / DAY_MS);
+}
+
+/** The current run of days in a row, ending today or yesterday (UTC), and the longest. */
+function streaksOf(days, now) {
+  const numbers = [...new Set(days.map(dayNumber).filter((n) => n !== null))].sort((x, y) => x - y);
+  let longest = 0;
+  let run = 0;
+  let last = null;
+  for (const day of numbers) {
+    run = last === day - 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    last = day;
+  }
+  const today = Math.floor(now / DAY_MS);
+  return { streak: last === today || last === today - 1 ? run : 0, longest };
 }
 
 async function forgetMe(db, me) {
@@ -317,8 +346,18 @@ function reportedPod(row, now) {
       if (key === null || title === null || played === null) return null;
       tracks.push({ key, title, artist, ms: played });
     }
+    // Songs both loved, and the days of this Pod: within a day of its first and last time.
+    const loved = Array.isArray(other?.loved) ? other.loved.map(textOf) : [];
+    const days = Array.isArray(other?.days) ? other.days : [];
+    const low = Math.floor(first / DAY_MS) - 1;
+    const high = Math.floor(last / DAY_MS) + 1;
+    const daysOk = days.every((day) => {
+      const n = dayNumber(day);
+      return n !== null && n >= low && n <= high;
+    });
+    if (loved.length > MAX_LOVED || loved.some((key) => key === null) || days.length > 3 || !daysOk) return null;
     if (id === null || ms === null || pods === null) return null;
-    people.push({ id, ms, pods, tracks });
+    people.push({ id, ms, pods, tracks, loved, days });
   }
   return { pod, first, last, own, month, people };
 }
@@ -371,6 +410,14 @@ async function together(db, me, body, now) {
           )
           .bind(a, b, pod.pod, other.ms, other.pods, pod.first, pod.last),
       );
+      for (const key of other.loved) {
+        statements.push(
+          db.prepare("INSERT OR IGNORE INTO pair_loved (a, b, track) VALUES (?, ?, ?)").bind(a, b, key),
+        );
+      }
+      for (const day of other.days) {
+        statements.push(db.prepare("INSERT OR IGNORE INTO pair_days (a, b, day) VALUES (?, ?, ?)").bind(a, b, day));
+      }
       for (const track of other.tracks) {
         statements.push(
           db
@@ -398,12 +445,13 @@ async function bothShare(db, me, other) {
   return row !== null && row.n === 2;
 }
 
-/** Time together with one friend: hours, Pods, first and last time, top artists and tracks. */
-async function stats(db, me, other) {
+/** Time together with one friend: hours, Pods, first and last time, top artists and tracks,
+ *  songs both loved and the listening streak. */
+async function stats(db, me, other, now) {
   if (!(await areFriends(db, me, other))) return refuse(404, "not found");
   if (!(await bothShare(db, me, other))) return json({ shared: false });
   const [a, b] = pair(me, other);
-  const [totals, tracks, artists] = await db.batch([
+  const [totals, tracks, artists, loved, days] = await db.batch([
     db
       .prepare(
         `SELECT COALESCE(SUM(MAX(ms_a, ms_b)), 0) AS ms, COALESCE(SUM(MAX(pods_a, pods_b)), 0) AS pods,
@@ -423,8 +471,11 @@ async function stats(db, me, other) {
          WHERE a = ? AND b = ? AND artist != '' GROUP BY artist HAVING ms >= ? ORDER BY ms DESC LIMIT ?`,
       )
       .bind(a, b, MIN_TRACK_MS, TOP),
+    db.prepare("SELECT COUNT(*) AS n FROM pair_loved WHERE a = ? AND b = ?").bind(a, b),
+    db.prepare("SELECT day FROM pair_days WHERE a = ? AND b = ? ORDER BY day DESC LIMIT ?").bind(a, b, MAX_DAYS),
   ]);
   const row = totals.results[0] ?? {};
+  const { streak, longest } = streaksOf(days.results.map((d) => d.day), now);
   return json({
     shared: true,
     listened_ms: row.ms ?? 0,
@@ -433,6 +484,9 @@ async function stats(db, me, other) {
     last_ms: row.last_ms ?? null,
     tracks: tracks.results.map((t) => ({ title: t.title, artist: t.artist, ms: t.ms })),
     artists: artists.results.map((t) => ({ artist: t.artist, ms: t.ms })),
+    loved: loved.results[0]?.n ?? 0,
+    streak,
+    longest,
   });
 }
 
@@ -497,6 +551,18 @@ async function list(db, me, now) {
     )
     .bind(me)
     .all();
+  // Streaks, from the days kept with each friend who shares stats.
+  const since = new Date(now - MAX_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const days = await db
+    .prepare("SELECT a, b, day FROM pair_days WHERE (a = ?1 OR b = ?1) AND day >= ?2")
+    .bind(me, since)
+    .all();
+  const daysOf = new Map();
+  for (const d of days.results) {
+    const other = d.a === me ? d.b : d.a;
+    if (!daysOf.has(other)) daysOf.set(other, []);
+    daysOf.get(other).push(d.day);
+  }
   return json({
     friends: friends.results.map((row) => ({
       ...person(row, now),
@@ -504,6 +570,7 @@ async function list(db, me, now) {
       online: row.show_online === 1 && row.online_until_ms > now,
       shares_stats: row.share_stats === 1,
       last_together_ms: row.together_ms ?? null,
+      streak: streaksOf(daysOf.get(row.id) ?? [], now).streak,
       hosting:
         row.listed_until === null
           ? null
@@ -585,7 +652,7 @@ export async function social(request, env, url, now = Date.now()) {
   if (path === "/v1/friends" && method === "GET") return list(db, me, now);
   if (path === "/v1/together" && method === "POST") return together(db, me, body, now);
   if (path === "/v1/me/summary" && method === "GET") return summary(db, me, url.searchParams.get("month"), now);
-  if ((match = /^\/v1\/friends\/([0-9a-f]{64})\/stats$/.exec(path)) && method === "GET") return stats(db, me, match[1]);
+  if ((match = /^\/v1\/friends\/([0-9a-f]{64})\/stats$/.exec(path)) && method === "GET") return stats(db, me, match[1], now);
   if ((match = /^\/v1\/friends\/([0-9a-f]{64})$/.exec(path)) && method === "DELETE") return unfriend(db, me, match[1]);
   if ((match = /^\/v1\/people\/([0-9a-f]{64})\/picture$/.exec(path)) && method === "GET") return picture(db, me, match[1], now);
   if (path === "/v1/listed" && method === "GET") return listedPods(db, me, now);
@@ -605,6 +672,8 @@ export async function tidy(env, now = Date.now()) {
     db.prepare("DELETE FROM pair_pods WHERE a IN (SELECT id FROM people WHERE seen_ms < ?1) OR b IN (SELECT id FROM people WHERE seen_ms < ?1)").bind(old),
     db.prepare("DELETE FROM pair_tracks WHERE a IN (SELECT id FROM people WHERE seen_ms < ?1) OR b IN (SELECT id FROM people WHERE seen_ms < ?1)").bind(old),
     db.prepare("DELETE FROM person_pods WHERE id IN (SELECT id FROM people WHERE seen_ms < ?1)").bind(old),
+    db.prepare("DELETE FROM pair_loved WHERE a IN (SELECT id FROM people WHERE seen_ms < ?1) OR b IN (SELECT id FROM people WHERE seen_ms < ?1)").bind(old),
+    db.prepare("DELETE FROM pair_days WHERE a IN (SELECT id FROM people WHERE seen_ms < ?1) OR b IN (SELECT id FROM people WHERE seen_ms < ?1)").bind(old),
     db.prepare("DELETE FROM people WHERE seen_ms < ?").bind(old),
   ]);
 }

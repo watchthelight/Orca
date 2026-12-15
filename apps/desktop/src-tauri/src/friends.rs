@@ -61,6 +61,9 @@ pub struct FriendRow {
     #[serde(flatten)]
     pub friend: orca_friends::Friend,
     pub together: Option<Together>,
+    /// Days in a row together and songs both loved, as this computer counted them.
+    pub local_streak: u32,
+    pub local_loved: u32,
 }
 
 /// One friend's page: what the service keeps when both share stats, and what this computer
@@ -69,6 +72,10 @@ pub struct FriendRow {
 pub struct FriendStats {
     pub shared: Option<SharedStats>,
     pub local: Option<Together>,
+    /// From this computer's count: days in a row now, the longest run, songs both loved.
+    pub local_streak: u32,
+    pub local_longest: u32,
+    pub local_loved: u32,
 }
 
 /// The header of the Friends tab: own Pod time this month and the friend of the month, from
@@ -209,9 +216,8 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// YYYY-MM in UTC for a time in milliseconds since 1970.
-fn month_of(ms: u64) -> String {
-    // Days to a civil date (Howard Hinnant's algorithm), to keep a calendar crate out.
+/// YYYY-MM-DD in UTC for a time in milliseconds since 1970.
+fn day_of(ms: u64) -> String {
     let days = (ms / 86_400_000) as i64 + 719_468;
     let era = days.div_euclid(146_097);
     let day_of_era = days - era * 146_097;
@@ -219,9 +225,15 @@ fn month_of(ms: u64) -> String {
         (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let mp = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}")
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// YYYY-MM in UTC for a time in milliseconds since 1970.
+fn month_of(ms: u64) -> String {
+    day_of(ms)[..7].to_owned()
 }
 
 fn provider_word(provider: ProviderKind) -> &'static str {
@@ -437,7 +449,10 @@ impl Friends {
             .map(|friend| {
                 let together =
                     OrcaId::parse(&friend.person.id).and_then(|id| inner.ledger.get(id).cloned());
-                FriendRow { friend, together }
+                let today = day_of(now_ms());
+                let (local_streak, local_loved) =
+                    together.as_ref().map_or((0, 0), |t| (t.streaks(&today).0, t.loved_count()));
+                FriendRow { friend, together, local_streak, local_loved }
             })
             .collect();
         Ok(FriendsPage { friends, incoming, outgoing })
@@ -491,7 +506,10 @@ impl Friends {
         } else {
             None
         };
-        Ok(FriendStats { shared, local })
+        let (local_streak, local_longest) =
+            local.as_ref().map_or((0, 0), |t| t.streaks(&day_of(now_ms())));
+        let local_loved = local.as_ref().map_or(0, Together::loved_count);
+        Ok(FriendStats { shared, local, local_streak, local_longest, local_loved })
     }
 
     /// The header: this month's Pod time and the friend of the month.
@@ -665,13 +683,13 @@ impl Friends {
         if inner.counting.pod != pod {
             inner.counting = Counting { pod, ..Counting::default() };
         }
-        let others: BTreeMap<OrcaId, ()> = state
+        // Everyone else here with an Orca id, and their seat, to read their reactions.
+        let others: BTreeMap<OrcaId, orca_protocol::ParticipantId> = state
             .host
             .iter()
             .chain(state.guests.iter())
             .filter(|p| p.id != state.you && p.presence == Presence::Here)
-            .filter_map(|p| p.profile.orca_id.as_deref().and_then(OrcaId::parse))
-            .map(|id| (id, ()))
+            .filter_map(|p| Some((p.profile.orca_id.as_deref().and_then(OrcaId::parse)?, p.id)))
             .collect();
         let playing = state.playback.timeline.state == PlayState::Playing;
         let item = state.playback.timeline.item.map(|id| format!("{id:?}"));
@@ -702,6 +720,21 @@ impl Friends {
             let ids: Vec<OrcaId> = others.keys().copied().collect();
             let track = playing_now.as_ref().map(|(k, t, a)| (k.as_str(), t.as_str(), a.as_str()));
             inner.ledger.tally(key, &month_of(at), at, listened, &ids, track);
+            let today = day_of(at);
+            // A song both loved: this side and the other gave the current item a love.
+            let loves = state.queue.current.as_ref().map_or(&[][..], |item| &item.reactions[..]);
+            let loved_by = |who| {
+                loves.iter().any(|r| r.who == who && r.reaction == orca_protocol::Reaction::Love)
+            };
+            for (id, seat) in &others {
+                inner.ledger.day_with(key, *id, &today);
+                if loved_by(state.you)
+                    && loved_by(*seat)
+                    && let Some((track, _, _)) = playing_now.as_ref()
+                {
+                    inner.ledger.loved_with(key, *id, track);
+                }
+            }
         }
         for id in others.keys() {
             let first = inner.counting.met.insert(*id);
@@ -740,7 +773,7 @@ pub async fn run(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::month_of;
+    use super::{day_of, month_of};
 
     #[test]
     fn a_time_reads_as_its_utc_month() {
@@ -750,5 +783,7 @@ mod tests {
         // 2026-12-31 23:59:59 UTC and one second later.
         assert_eq!(month_of(1_798_761_599_000), "2026-12");
         assert_eq!(month_of(1_798_761_600_000), "2027-01");
+        assert_eq!(day_of(1_709_208_000_000), "2024-02-29");
+        assert_eq!(day_of(1_798_761_599_000), "2026-12-31");
     }
 }

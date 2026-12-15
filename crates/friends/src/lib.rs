@@ -19,7 +19,7 @@ pub use service::{
 };
 pub use together::{
     IMPORT_AT_ONCE, ImportRow, Ledger, LedgerFile, PairTally, PodTally, Together, TrackTally,
-    pod_key, track_key,
+    pod_key, streaks, track_key,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
