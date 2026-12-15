@@ -8,7 +8,11 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "api.orca.watchthelight.org", "custom_domain": true }],
-  "r2_buckets": [{ "binding": "REPORTS", "bucket_name": "orca-reports" }],
+  // REPORTS is private. SKY holds the night sky's finer maps, which anyone may fetch.
+  "r2_buckets": [
+    { "binding": "REPORTS", "bucket_name": "orca-reports" },
+    { "binding": "SKY", "bucket_name": "orca-sky" }
+  ],
   // The Web Control relay's pairing channel (docs/decisions/0017-web-control-over-the-relay.md).
   "durable_objects": {
     "bindings": [{ "name": "CONTROL", "class_name": "ControlRoom" }]

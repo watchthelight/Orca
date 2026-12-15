@@ -82,7 +82,7 @@
   style:--t-in="{IN_MS}ms"
   style:--backing={BACKING}
 >
-  <Stars />
+  <Stars covered={drawn === "luminous"} />
   {@render backdrop?.()}
   <div class="app__backing" aria-hidden="true"></div>
   <main class="app__screen">

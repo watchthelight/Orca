@@ -30,6 +30,7 @@ pub mod players;
 pub mod pod;
 mod scheme;
 mod short_link;
+mod skymap;
 pub mod startup;
 mod tray;
 mod update;
@@ -884,6 +885,13 @@ async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, Strin
     pods.cover(&address).await.map(Response::new)
 }
 
+/// The bytes of one of the night sky's finer maps (skymap.rs): kept on this computer, or fetched
+/// whole from Orca's service the first time a window needs it.
+#[tauri::command]
+async fn sky_map(app: AppHandle, level: u32) -> Result<Response, String> {
+    skymap::map(&app, level).await.map(Response::new)
+}
+
 /// The bytes of the cover the player shows with `title`. An empty answer means there is none.
 #[tauri::command(async)]
 fn player_cover(player: players::Player, title: String) -> Result<Response, String> {
@@ -1404,6 +1412,7 @@ pub fn run(launched: Instant) -> ExitCode {
             track_link,
             cover,
             player_cover,
+            sky_map,
             quit_orca,
             sync_presets,
             take_invitation,
