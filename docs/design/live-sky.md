@@ -65,7 +65,9 @@ How the sky gets across:
 - Under a hand on the dial there is no fade. The turn is drawn frame for frame over the time
   the foreground takes to change (`--t-state`, 150 ms; `draw` in `lib/livesky.ts`, with
   `data-sky-turn` on the root while it runs), so the foreground takes its one step half way
-  across, as it does on the page's own grounds. A hand that goes back over the horizon half
+  across, as it does on the page's own grounds. It is one step: under a hand the root crosses
+  nothing, because a crossing of inherited values styles the whole page on every frame
+  (docs/design/sun-dial-frames.md, "What is cleared away"). A hand that goes back over the horizon half
   way through starts the turn again from what is on the window.
 - For whoever asked Windows for less motion it is a cut.
 
@@ -174,8 +176,8 @@ The soft foreground carries 12 px text: times in the queue, a player's state, th
 - The soft foreground is a mix. `--fg-soft-drawn` is the colour as drawn, and `--soft-firm` says
   how far it goes toward `--fg`, in percent. `firmOf` in `lib/sky.ts` finds the least that holds
   4.5 to 1 on all six colours of the sky and the compact window's ground, bare and under the
-  tint of a row the pointer is on. At night it is 0, on the static Sunrise 24, at the horizon 84,
-  under the high blue 76.
+  tint of a row the pointer is on, in steps of 8 percent, rounded up. At night it is 0, on the
+  static Sunrise 24, at the horizon 88, under the high blue 80.
 - The row tints (`--wash`, `--wash-strong`) carry `--tint-hold`, 0 to 1. `holdOf` lowers it where
   a tinted row would take the strong foreground under 4.5 to 1: only right under the horizon,
   where the afterglow is as light as a sky gets under the pale foreground (0.1 at the turn, 0.5

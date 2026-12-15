@@ -4,7 +4,7 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 2.2.1 - unreleased
+## 2.3.0 - unreleased
 
 From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
 
@@ -27,7 +27,15 @@ From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
   it was looked up. It stays "looking" and is asked about until the player answers. In 2.2.0
   it could stay unavailable for the whole Pod.
 - The sun dial no longer stands still for a moment the first time it is opened after Orca
-  is installed or the browser under it is updated (140 ms before, 27 ms now). It looks the same.
+  is installed or the browser under it is updated (12 of 110 pictures missed before, none
+  now), and turning the sun no longer stops once in a turn (a pause of 14 to 28 ms before,
+  under 3 ms now). While you turn the sun across the horizon the text changes colour in one
+  step, where it faded.
+
+### Added
+
+- The night sky shows the real stars and the Milky Way as they stand over your place at that
+  moment, turning with the earth (docs/design/milky-way.md).
 
 ### Changed
 
