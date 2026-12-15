@@ -24,6 +24,11 @@ Protocol-breaking changes are called out under their own heading.
 - Remove deletes the time together for both friends; the question says so.
 - The privacy policy says what "Keep our time together" stores, and where reactions and notes go.
 
+### Fixed
+
+- The "Saved" note in Settings no longer covers the first line of Friends, Music player, Sky,
+  Privacy and Updates: it stands at the right end of the category's title row.
+
 ### Protocol
 
 - Minor version 4: reactions and notes. A 2.1 copy and a 2.0 copy still share a Pod (minor 3);
