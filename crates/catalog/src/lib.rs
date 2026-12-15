@@ -56,7 +56,8 @@ pub use link::{is_spotify_id, is_tidal_id, parse_track_link};
 pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
 pub use page_library::{AskLibrary, LibraryAnswer, PageLibrary, PageProfile};
 pub use picture::{
-    MAX_PICTURE_BYTES, PictureError, fetch_picture, spotify_picture_url, tidal_picture_url,
+    MAX_PICTURE_BYTES, PictureError, discord_picture, discord_picture_stand_in, fetch_picture,
+    spotify_picture_url, tidal_picture_url,
 };
 pub use resolver::{FAILURE_TTL, Resolution, ResolveReport, Resolver, Source};
 pub use sanitize::normalize_isrc;
@@ -68,8 +69,9 @@ pub use store::WindowsCredentialStore;
 pub use store::{MemoryTokenStore, TokenStore};
 pub use tidal::TidalCatalog;
 pub use token::{
-    AuthCodeSource, AuthConfig, ClientCredentials, DEFAULT_SIGN_IN_WAIT, EXPIRY_MARGIN,
-    SPOTIFY_REDIRECT_PORT, SPOTIFY_SCOPES, SignIn, TIDAL_REDIRECT_PORT, TIDAL_SCOPES, TokenSource,
+    AuthCodeSource, AuthConfig, ClientCredentials, DEFAULT_SIGN_IN_WAIT, DISCORD_HOSTS,
+    DISCORD_REDIRECT_PORT, DISCORD_SCOPES, EXPIRY_MARGIN, SPOTIFY_REDIRECT_PORT, SPOTIFY_SCOPES,
+    SignIn, TIDAL_REDIRECT_PORT, TIDAL_SCOPES, TokenSource,
 };
 
 /// One track as a provider's catalog knows it.

@@ -588,6 +588,38 @@ async fn account_sign_in(
     accounts.sign_in(player).await
 }
 
+/// How the Discord sign-in (for the Discord picture) stands.
+#[tauri::command]
+fn discord_account(accounts: State<'_, Accounts>) -> accounts::DiscordAccount {
+    accounts.discord_state()
+}
+
+/// Opens Discord's sign-in page in the browser, asking for `identify` only, and waits for it.
+#[tauri::command]
+async fn discord_sign_in(accounts: State<'_, Accounts>) -> Result<(), accounts::SignInFailure> {
+    accounts.discord_sign_in().await
+}
+
+/// Forgets the Discord sign-in. The kept picture stays.
+#[tauri::command]
+async fn discord_sign_out(accounts: State<'_, Accounts>) -> Result<(), String> {
+    accounts.discord_sign_out().await
+}
+
+/// The listener's Discord picture as Discord has it now, as the original file. Fails as
+/// `account_picture` does.
+#[tauri::command]
+async fn discord_picture(accounts: State<'_, Accounts>) -> Result<Response, String> {
+    use orca_catalog::PictureError;
+    accounts.discord_picture().await.map(Response::new).map_err(|error| match error {
+        PictureError::NotSignedIn => "not_signed_in".to_owned(),
+        PictureError::NeedsSignInAgain => "sign_in_again".to_owned(),
+        PictureError::NoPicture => "no_picture".to_owned(),
+        PictureError::PlayerClosed => "player_closed".to_owned(),
+        PictureError::Network(why) => format!("network: {why}"),
+    })
+}
+
 /// Ends the wait of a sign-in that was started.
 #[tauri::command]
 fn account_cancel(accounts: State<'_, Accounts>) {
@@ -634,7 +666,7 @@ fn avatar_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), S
         .get("source")
         .and_then(|value| value.to_str().ok())
         .and_then(avatar::Source::parse)
-        .ok_or_else(|| "the source is spotify or tidal".to_owned())?;
+        .ok_or_else(|| "the source is spotify, tidal or discord".to_owned())?;
     avatar::save(&app, source, bytes)
 }
 
@@ -1387,6 +1419,10 @@ pub fn run(launched: Instant) -> ExitCode {
             usage_set,
             discord_set,
             discord_state,
+            discord_account,
+            discord_sign_in,
+            discord_sign_out,
+            discord_picture,
             open_page,
             link_shorten,
             account_picture,

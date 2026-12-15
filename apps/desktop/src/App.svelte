@@ -639,7 +639,11 @@
 {/snippet}
 
 {#snippet introPicture()}
-  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} centered />
+  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} centered only="music" />
+{/snippet}
+
+{#snippet introDiscordPicture()}
+  <PictureChoice {desk} {name} hue={storedHue()} onchanged={pictureChanged} centered only="discord" />
 {/snippet}
 
 <Frame
@@ -669,7 +673,7 @@
       onopenplayer={podPlayer === null ? undefined : () => void open(podPlayer)}
     />
   {:else if showIntro && !connecting}
-    <Intro pages={introOwes === "new" ? "new" : "all"} picture={introPicture} ondone={introDone} />
+    <Intro pages={introOwes === "new" ? "new" : "all"} picture={introPicture} discordPicture={introDiscordPicture} ondone={introDone} />
   {:else if screen === "settings" && !connecting}
     {@render settings(closeSettings)}
   {:else if screen === "name" && !connecting}

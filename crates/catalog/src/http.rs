@@ -138,6 +138,11 @@ impl Http {
         Self::build(max_body, &ALLOWED_HOSTS, true).expect("the test client builds")
     }
 
+    /// A client for a stand-in service on this computer: plain `http` to `127.0.0.1` only.
+    pub(crate) fn loopback_only(max_body: usize) -> Result<Self, CatalogError> {
+        Self::build(max_body, &[], true)
+    }
+
     fn build(
         max_body: usize,
         hosts: &'static [&'static str],

@@ -28,6 +28,8 @@ pub const MAX_AVATAR_BYTES: usize = 32 * 1024;
 pub enum Source {
     Spotify,
     Tidal,
+    /// The listener's Discord picture, which they asked to follow (Profile, "Refresh").
+    Discord,
 }
 
 impl Source {
@@ -35,6 +37,7 @@ impl Source {
         match text {
             "spotify" => Some(Self::Spotify),
             "tidal" => Some(Self::Tidal),
+            "discord" => Some(Self::Discord),
             _ => None,
         }
     }
@@ -218,6 +221,7 @@ mod tests {
     fn sources_are_named_by_the_two_services() {
         assert_eq!(Source::parse("spotify"), Some(Source::Spotify));
         assert_eq!(Source::parse("tidal"), Some(Source::Tidal));
+        assert_eq!(Source::parse("discord"), Some(Source::Discord));
         assert_eq!(Source::parse("facebook"), None);
     }
 }

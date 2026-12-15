@@ -45,25 +45,54 @@ friends and online status, are off until turned on. So this is off too, and offe
 intro's privacy page with the same line as Settings, saved to the same value (`discord.presence`
 in the page's storage, lib/profile.ts).
 
-## The Discord application: not made yet
+## The Discord application
 
-Discord shows an activity under the name and art of a Discord application. None exists for Orca
-(no entry in the vault, no note). Making one needs the owner's Discord sign-in, so it was not
-made. What has to be made, at https://discord.com/developers/applications :
+Bash made it on 2026-12-14: name Orca, the whale as the app icon. Its Application ID (the
+client id, a public value) is kept out of the repository like the music services' ids: the
+release workflow reads it from the repository
+variable `ORCA_DISCORD_CLIENT_ID`, set the same day; a run reads the environment variable of
+that name first. One application serves both the status and the picture sign-in.
 
-1. New Application, named `Orca` (the name Discord shows in the status).
-2. Rich Presence, Art Assets: upload the Orca icon, at least 512 by 512 PNG
-   (`apps/desktop/src-tauri/icons/icon.png` scaled up from the source art, or the source art
-   itself), with the key `orca`. The code asks for that key.
-3. Optional: App Icon set to the same picture, and a description.
-4. Copy the Application ID (a number; public, not a secret). Give it to the build as
-   `ORCA_DISCORD_CLIENT_ID`: a repository variable read by the release workflow like
-   `ORCA_SPOTIFY_CLIENT_ID`, or the environment variable when Orca starts for a test copy.
+No client secret exists anywhere in Orca: not in the program, the repository or CI. A desktop
+program cannot keep one.
 
-No client secret, bot or OAuth redirect is needed; local presence uses the id only.
+What the Developer Portal must have, at https://discord.com/developers/applications , Orca:
 
-Until the id is built in, the switches in Settings and in the intro are disabled and say "This copy of Orca can't
-show itself in Discord: it was built without Orca's Discord app id."
+1. Rich Presence, Art Assets: the Orca icon uploaded with the key `orca`, at least 512 by 512.
+   The status asks for `large_image: "orca"`; the app icon alone is not an art asset, and
+   Discord shows no picture for a key it does not have.
+2. OAuth2, Redirects: `http://127.0.0.1:43119/callback`, exactly (the picture sign-in's
+   loopback address, `DISCORD_REDIRECT_PORT` in crates/catalog/src/token.rs).
+3. OAuth2, Public Client: on. Discord's OAuth2 page accepts a code exchange with the client id
+   and an S256 PKCE verifier and no secret (token auth method `none`), and accepts a refresh
+   that way "only for applications configured as public clients". The same page also says every
+   call needs a secret, so the first live sign-in is the proof; if Discord refuses the exchange
+   without a secret, the exchange would have to go through Orca's Worker, which needs Bash's
+   word before any deploy.
+
+Until a copy has the id, the switches in Settings and in the intro are disabled and say "This
+copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.", and
+the picture choice says the build has no sign-in for Discord.
+
+## The Discord picture
+
+Profile in Settings, and its own page in the intro (after the picture page, before privacy).
+Off until picked.
+
+- Connect signs in to Discord in the browser with the authorization code and PKCE, asking for
+  `identify` only. The line before the press says what Orca gets: the user id, name and picture,
+  of which it keeps the picture. The refresh token is kept in the Windows Credential Manager
+  (entry `orca-discord-refresh-token`), as TIDAL's is.
+- The picture: `GET https://discord.com/api/v10/users/@me`, then the PNG at
+  `cdn.discordapp.com/avatars/<id>/<hash>.png?size=256`, or Discord's default picture for an
+  account without one. Id and hash are checked to be plain before an address is made
+  (`discord_picture_from`, crates/catalog/src/picture.rs). Only those two hosts are reachable.
+- It is shrunk and kept exactly as a music account's picture is (`avatar_save`, source
+  `discord`), and reaches the Pod the same way.
+- Refresh takes it again. Discord or the network out, a cancelled or expired sign-in, or a
+  sign-out: the last picture stays and the reason is said beside the button.
+- Local RPC was not used: its AUTHORIZE is open only to approved apps and up to 50 testers, and
+  its token route needs the client secret (Discord's RPC page).
 
 ## Checks
 

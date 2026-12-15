@@ -81,6 +81,11 @@ mod windows_store {
             Self { user: format!("catalog-{name}-refresh-token") }
         }
 
+        /// The entry for a sign-in that is not a music service's, such as Discord's.
+        pub fn named(name: &str) -> Self {
+            Self { user: format!("orca-{name}-refresh-token") }
+        }
+
         fn entry(&self) -> Result<keyring::Entry, CatalogError> {
             keyring::Entry::new(SERVICE, &self.user)
                 .map_err(|e| CatalogError::Store(format!("credential store: {e}")))

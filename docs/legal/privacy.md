@@ -99,6 +99,13 @@ it has out of how many seats. Orca sends no track, no name and nothing else, and
 goes to us. The Discord app then shows it in your status to the people Discord shows your
 status to, under Discord's own privacy policy.
 
+**Your Discord picture**, only if you choose "Use my Discord picture" in Settings or in the
+intro. Orca signs you in to Discord in your browser and asks Discord only who you are (the
+`identify` permission). Discord gives Orca your user id, user name and picture; Orca keeps the
+picture, and the sign-in in the Windows Credential Manager so that Refresh can take the picture
+again. Your password never reaches Orca. "Sign out of Discord" forgets the sign-in; the picture
+stays until you choose another.
+
 **Friends, online status and listed Pods**, only if you turn friends on in Settings. They use
 Orca's report service, `api.orca.watchthelight.org`, run for us by Cloudflare. Each request is
 signed with your Orca id, and the service keeps:
@@ -164,6 +171,7 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Turn the live sky off in Settings, or leave it off; it is off until you turn it on. Clearing the
   place stops it using one.
 - Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
+- Sign out of Discord in Settings, Profile. Your picture then stays until you choose another.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.
 - Delete Orca's folder (above) to remove everything Orca kept on your computer.

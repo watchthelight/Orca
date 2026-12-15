@@ -14,6 +14,10 @@ For 2.0.
   Orca with its icon, and "In a Pod" with the head count as "3 of 8" while you are in one. Only
   counts, never a track or a name. It goes to the Discord app on your computer, and Orca carries
   on unchanged when Discord is not running (docs/design/discord-presence.md).
+- Your Discord profile picture as your picture, off until you pick it in Settings (Profile) or
+  on its own page of the intro. Discord is asked only who you are (`identify`), and Refresh
+  takes the picture again after you change it in Discord. When Discord or the network is out,
+  the last picture stays and the reason is said beside the button.
 - The intro asks whether to use friends, with the same consent line as Settings, and keeps a
   choice made in 1.9.
 - A name changed in Settings shows at once in the Pod you are in, as host or guest, through the

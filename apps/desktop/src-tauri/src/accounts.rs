@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use orca_catalog::{
     AuthCodeSource, AuthConfig, Catalog, DEFAULT_SIGN_IN_WAIT, Library, PictureError, TidalCatalog,
-    TokenSource, TokenStore, WindowsCredentialStore, fetch_picture, tidal_picture_url,
+    TokenSource, TokenStore, WindowsCredentialStore, discord_picture, discord_picture_stand_in,
+    fetch_picture, tidal_picture_url,
 };
 use orca_protocol::ProviderKind;
 use serde::Serialize;
@@ -62,6 +63,10 @@ pub enum SignInFailure {
 #[derive(Debug, Default)]
 pub struct Accounts {
     tidal: Option<AuthCodeSource>,
+    /// The Discord sign-in, for the listener's Discord picture only (scope `identify`), with
+    /// the stand-in address of a test machine when there is one.
+    discord: Option<(AuthCodeSource, Option<String>)>,
+    discord_waiting: Mutex<Option<Arc<Notify>>>,
     /// The sign-in that waits for its browser, and what ends the wait early.
     waiting: Mutex<Option<(Player, Arc<Notify>)>>,
 }
@@ -71,8 +76,9 @@ impl Accounts {
     /// every service unavailable: a run with the stand-in players does not touch the
     /// credential store.
     pub fn open(quiet: bool) -> Self {
+        let discord = discord_source(quiet);
         if quiet {
-            return Self::default();
+            return Self { discord, ..Self::default() };
         }
         let source = |config: AuthConfig| {
             let store: Arc<dyn TokenStore> = Arc::new(WindowsCredentialStore::new(config.provider));
@@ -93,6 +99,64 @@ impl Accounts {
                 .map(AuthConfig::tidal)
                 .and_then(source),
             waiting: Mutex::new(None),
+            discord,
+            discord_waiting: Mutex::new(None),
+        }
+    }
+
+    /// How the Discord sign-in stands: whether this copy has one, and whether it is signed in
+    /// or waits for the browser.
+    pub fn discord_state(&self) -> DiscordAccount {
+        DiscordAccount {
+            available: self.discord.is_some(),
+            signed_in: self.discord.as_ref().is_some_and(|(source, _)| source.is_signed_in()),
+            waiting: self.discord_waiting.lock().unwrap_or_else(PoisonError::into_inner).is_some(),
+        }
+    }
+
+    /// Opens Discord's sign-in page in the browser, asking for `identify` only, and waits for it.
+    pub async fn discord_sign_in(&self) -> Result<(), SignInFailure> {
+        let (source, _) = self.discord.as_ref().ok_or(SignInFailure::Unavailable)?;
+        let stop = Arc::new(Notify::new());
+        {
+            let mut waiting = self.discord_waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            if waiting.is_some() {
+                return Err(SignInFailure::Busy);
+            }
+            *waiting = Some(Arc::clone(&stop));
+        }
+        let outcome = async {
+            let failed = |detail: String| SignInFailure::Failed { detail };
+            let started = source.begin_sign_in().await.map_err(|error| failed(error.to_string()))?;
+            open_in_browser(started.authorize_url()).map_err(failed)?;
+            tokio::select! {
+                done = started.finish(DEFAULT_SIGN_IN_WAIT) => done.map_err(|error| failed(error.to_string())),
+                () = stop.notified() => Err(SignInFailure::Cancelled),
+            }
+        }
+        .await;
+        *self.discord_waiting.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        outcome
+    }
+
+    /// Forgets the Discord sign-in. The picture taken from it stays until another is chosen.
+    pub async fn discord_sign_out(&self) -> Result<(), String> {
+        match &self.discord {
+            Some((source, _)) => source.sign_out().await.map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    /// The listener's Discord picture as Discord has it now.
+    pub async fn discord_picture(&self) -> Result<Vec<u8>, PictureError> {
+        let (source, stand_in) = self.discord.as_ref().ok_or(PictureError::NotSignedIn)?;
+        if !source.is_signed_in() {
+            return Err(PictureError::NotSignedIn);
+        }
+        let tokens: Arc<dyn TokenSource> = Arc::new(source.clone());
+        match stand_in {
+            Some(base) => discord_picture_stand_in(tokens, base).await,
+            None => discord_picture(tokens).await,
         }
     }
 
@@ -159,6 +223,11 @@ impl Accounts {
         if let Some((_, stop)) = self.waiting() {
             stop.notify_one();
         }
+        if let Some(stop) =
+            self.discord_waiting.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        {
+            stop.notify_one();
+        }
     }
 
     /// Forgets the listener at one service: the kept refresh token goes.
@@ -223,6 +292,44 @@ impl Accounts {
             Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
         };
         Some(catalog)
+    }
+}
+
+/// How the Discord sign-in stands, for Settings and the intro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DiscordAccount {
+    pub available: bool,
+    pub signed_in: bool,
+    pub waiting: bool,
+}
+
+/// The Discord sign-in, when this copy has Orca's Discord app id (the one the Discord status
+/// uses). A debug build in a test machine can be pointed at a stand-in on this computer with
+/// `ORCA_DEV_DISCORD=http://127.0.0.1:<port>`; it keeps its sign-in apart from a real one. A
+/// quiet start has a Discord sign-in only with a stand-in.
+fn discord_source(quiet: bool) -> Option<(AuthCodeSource, Option<String>)> {
+    let id = client_id("ORCA_DISCORD_CLIENT_ID", option_env!("ORCA_DISCORD_CLIENT_ID"))?;
+    let config = AuthConfig::discord(id);
+    #[cfg(debug_assertions)]
+    if let Some(base) =
+        std::env::var("ORCA_DEV_DISCORD").ok().filter(|b| b.starts_with("http://127.0.0.1:"))
+    {
+        let store: Arc<dyn TokenStore> =
+            Arc::new(WindowsCredentialStore::named("discord-stand-in"));
+        return AuthCodeSource::discord_stand_in(config, &base, store)
+            .ok()
+            .map(|source| (source, Some(base)));
+    }
+    if quiet {
+        return None;
+    }
+    let store: Arc<dyn TokenStore> = Arc::new(WindowsCredentialStore::named("discord"));
+    match AuthCodeSource::discord(config, store) {
+        Ok(source) => Some((source, None)),
+        Err(error) => {
+            log::warn!(target: "orca::shell", "the Discord sign-in is not available: {error}");
+            None
+        }
     }
 }
 

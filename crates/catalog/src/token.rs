@@ -31,6 +31,17 @@ use crate::store::TokenStore;
 pub const SPOTIFY_REDIRECT_PORT: u16 = 43117;
 /// Port of the loopback redirect for TIDAL. Register `http://127.0.0.1:43118/callback`.
 pub const TIDAL_REDIRECT_PORT: u16 = 43118;
+/// Port of the loopback redirect for Discord. Register `http://127.0.0.1:43119/callback`.
+pub const DISCORD_REDIRECT_PORT: u16 = 43119;
+/// Discord's sign-in and token addresses. The token call carries the client id and the PKCE
+/// verifier and no secret: Discord takes that from an app set up as a public client.
+const DISCORD_AUTHORIZE: &str = "https://discord.com/oauth2/authorize";
+const DISCORD_TOKEN: &str = "https://discord.com/api/oauth2/token";
+/// The only host the Discord sign-in talks to.
+pub const DISCORD_HOSTS: [&str; 1] = ["discord.com"];
+/// What Orca asks Discord for: who the listener is, which is the user id, name and picture.
+/// Nothing else: no email, no servers, no messages.
+pub const DISCORD_SCOPES: [&str; 1] = ["identify"];
 
 /// A token is renewed this long before it runs out, so that a call that starts with a fresh token
 /// does not fail halfway because of the clock.
@@ -293,6 +304,20 @@ impl AuthConfig {
     }
 }
 
+impl AuthConfig {
+    /// Discord, for the listener's profile picture only (`identify`), on port 43119. It is not a
+    /// music service: `provider` is `None`, and the source is made with
+    /// [`AuthCodeSource::discord`].
+    pub fn discord(client_id: impl Into<String>) -> Self {
+        Self {
+            provider: ProviderKind::None,
+            client_id: client_id.into(),
+            scopes: DISCORD_SCOPES.iter().map(|scope| (*scope).to_owned()).collect(),
+            redirect_port: DISCORD_REDIRECT_PORT,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Tokens {
     access: Option<Cached>,
@@ -339,6 +364,36 @@ impl AuthCodeSource {
         };
         let urls = (parse(authorize)?, parse(token)?);
         Self::with_parts(config, urls.0, urls.1, Http::new()?, Arc::new(SystemClock), store)
+    }
+
+    /// A Discord sign-in (`AuthConfig::discord`), which may call only discord.com.
+    pub fn discord(config: AuthConfig, store: Arc<dyn TokenStore>) -> Result<Self, CatalogError> {
+        let http = Http::for_hosts(&DISCORD_HOSTS, crate::http::MAX_BODY_BYTES)?;
+        Self::with_parts(
+            config,
+            parse(DISCORD_AUTHORIZE)?,
+            parse(DISCORD_TOKEN)?,
+            http,
+            Arc::new(SystemClock),
+            store,
+        )
+    }
+
+    /// A Discord sign-in against a stand-in at `base` on this computer (`http://127.0.0.1:...`),
+    /// for test machines: `base/oauth2/authorize` and `base/api/oauth2/token`. Nothing else is
+    /// reachable through it.
+    pub fn discord_stand_in(
+        config: AuthConfig,
+        base: &str,
+        store: Arc<dyn TokenStore>,
+    ) -> Result<Self, CatalogError> {
+        let base = base.trim_end_matches('/');
+        let http = Http::loopback_only(crate::http::MAX_BODY_BYTES)?;
+        let (authorize, token) = (
+            parse(&format!("{base}/oauth2/authorize"))?,
+            parse(&format!("{base}/api/oauth2/token"))?,
+        );
+        Self::with_parts(config, authorize, token, http, Arc::new(SystemClock), store)
     }
 
     fn with_parts(

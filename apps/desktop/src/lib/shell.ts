@@ -219,7 +219,33 @@ export function accountPicture(player: Player): Promise<ArrayBuffer> {
 }
 
 /** Where the kept picture came from. */
-export type AvatarSource = "spotify" | "tidal";
+export type AvatarSource = "spotify" | "tidal" | "discord";
+
+/** How the Discord sign-in (for the Discord picture) stands. */
+export interface DiscordAccount {
+  available: boolean;
+  signed_in: boolean;
+  waiting: boolean;
+}
+
+export function discordAccount(): Promise<DiscordAccount> {
+  return invoke<DiscordAccount>("discord_account");
+}
+
+/** Opens Discord's sign-in in the browser (scope `identify`) and waits. Rejects with a
+ * `SignInFailure` (lib/accounts.ts, signInFailure). */
+export function discordSignIn(): Promise<void> {
+  return invoke("discord_sign_in");
+}
+
+export function discordSignOut(): Promise<void> {
+  return invoke("discord_sign_out");
+}
+
+/** The Discord picture as Discord has it now. Rejects as `accountPicture` does. */
+export function discordPicture(): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("discord_picture");
+}
 
 /** The kept picture. `source` is null when the note about it is gone. */
 export type SavedAvatar = { source: AvatarSource | null; bytes: Uint8Array };

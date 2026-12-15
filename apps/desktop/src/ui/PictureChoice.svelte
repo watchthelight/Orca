@@ -3,12 +3,32 @@
      signed in to, or their color. With both services signed in, they pick one. The picture is
      fetched only when a button asks for it. Every service has its sign-in button; one this
      build cannot sign in to is disabled and says why. In the intro the whole of it is centered,
-     and the buttons in a row are of one width, so the space between them is on the middle. -->
+     and the buttons in a row are of one width, so the space between them is on the middle.
+     Discord's picture is one more choice, off until picked: connecting signs in to Discord in
+     the browser (scope `identify` only) and takes the picture; Refresh takes it again. When
+     Discord or the network fails, or the sign-in is gone, the last picture stays and the reason
+     is said beside the button. `only` shows the music services or Discord alone, for the
+     intro's two pages. -->
 <script lang="ts">
   import type { Account, AccountDesk } from "../lib/accounts";
   import { pictureAddress, shrink } from "../lib/picture";
   import type { Player } from "../lib/players";
-  import { accountPicture, avatarClear, avatarGet, avatarSave, reason, type AvatarSource } from "../lib/shell";
+  import {
+    accountPicture,
+    avatarClear,
+    avatarGet,
+    avatarSave,
+    discordAccount,
+    discordPicture,
+    discordSignIn,
+    discordSignOut,
+    reason,
+    type AvatarSource,
+    type DiscordAccount,
+  } from "../lib/shell";
+  import { signInFailure } from "../lib/accounts";
+  import Confirm from "./Confirm.svelte";
+  import { confirm as felt } from "../strings/confirm";
   import { players as playerWords } from "../strings/players";
   import { picture as words } from "../strings/picture";
   import Avatar from "./Avatar.svelte";
@@ -19,7 +39,10 @@
     hue,
     onchanged,
     centered = false,
+    only = "all",
   }: {
+    /** Which choices show: all of them (Settings), the music services or Discord alone. */
+    only?: "all" | "music" | "discord";
     desk: AccountDesk;
     name: string;
     hue: number;
@@ -34,7 +57,14 @@
   let busy = $state<Player | "color" | null>(null);
   let notice = $state<string | null>(null);
 
+  let discord = $state<DiscordAccount | null>(null);
+  let discordBusy = $state<"connect" | "refresh" | "out" | null>(null);
+  /** Beside the Discord buttons: what the last press came to. */
+  let discordNotice = $state<{ text: string; problem: boolean } | null>(null);
+  let felt_ = $state(0);
+
   async function refresh(): Promise<void> {
+    discord = await discordAccount().catch(() => null);
     accounts = await desk.list().catch(() => []);
     const saved = await avatarGet().catch(() => null);
     current = saved === null ? null : { source: saved.source, address: pictureAddress(saved.bytes) };
@@ -58,6 +88,58 @@
       busy = null;
     }
   }
+
+  /** Takes the Discord picture and keeps it, as a music service's picture is kept. */
+  async function takeDiscord(again: boolean): Promise<void> {
+    const bytes = await shrink(await discordPicture());
+    await avatarSave("discord", bytes);
+    current = { source: "discord", address: pictureAddress(bytes) };
+    onchanged?.(bytes);
+    discordNotice = again ? { text: words.discordRefreshed, problem: false } : null;
+    felt_ += 1;
+  }
+
+  /** Connect (signing in first when needed) or Refresh: one press. A failure keeps the picture. */
+  async function useDiscord(again: boolean): Promise<void> {
+    discordBusy = again ? "refresh" : "connect";
+    discordNotice = null;
+    try {
+      if (!(discord?.signed_in ?? false)) {
+        try {
+          await discordSignIn();
+        } catch (error) {
+          const failure = signInFailure(error);
+          throw failure.kind === "failed" ? `network: ${failure.detail}` : failure.kind;
+        } finally {
+          discord = await discordAccount().catch(() => discord);
+        }
+      }
+      await takeDiscord(again);
+    } catch (error) {
+      const why = typeof error === "string" ? error : reason(error);
+      discordNotice = { text: `${words.failed("Discord", why)} ${current?.source === "discord" ? words.discordKept : ""}`.trim(), problem: true };
+    } finally {
+      discordBusy = null;
+      discord = await discordAccount().catch(() => discord);
+    }
+  }
+
+  async function leaveDiscord(): Promise<void> {
+    discordBusy = "out";
+    discordNotice = null;
+    try {
+      await discordSignOut();
+      discordNotice = { text: words.discordKept, problem: false };
+    } catch (error) {
+      discordNotice = { text: reason(error), problem: true };
+    } finally {
+      discordBusy = null;
+      discord = await discordAccount().catch(() => discord);
+    }
+  }
+
+  const fromDiscord = $derived(current?.source === "discord");
+  const sourceName = (source: AvatarSource): string => (source === "discord" ? "Discord" : playerWords.names[source]);
 
   async function color(): Promise<void> {
     busy = "color";
@@ -98,9 +180,10 @@
         ? words.usingColor
         : current.source === null
           ? words.usingPicture
-          : words.usingFrom(playerWords.names[current.source])}
+          : words.usingFrom(sourceName(current.source))}
     </span>
   </div>
+  {#if only !== "discord"}
   <div class="picture__choices">
     {#each signedIn as account (account.player)}
       <button
@@ -137,6 +220,45 @@
       <p class="picture__small">{words.notInBuild(missing.join(" and "))}</p>
     {/if}
   {/if}
+  {/if}
+  {#if only !== "music" && discord !== null}
+    <!-- Discord: off until picked. A copy without Orca's Discord app says why. -->
+    <div class="picture__choices">
+      {#if fromDiscord}
+        <button class="button button--line corner" type="button" disabled={discordBusy !== null} onclick={() => void useDiscord(true)}>
+          {discordBusy === "refresh" ? words.fetching : words.discordRefresh}
+        </button>
+      {:else}
+        <button
+          class="button button--line corner"
+          type="button"
+          disabled={!discord.available || discordBusy !== null || busy !== null}
+          title={discord.available ? undefined : words.notInBuild("Discord")}
+          onclick={() => void useDiscord(false)}
+        >
+          {discordBusy === "connect"
+            ? discord.signed_in ? words.fetching : words.discordWaiting
+            : discord.signed_in ? words.discordUse : only === "discord" ? words.discordConnect : words.discordUse}
+        </button>
+      {/if}
+      {#if discord.signed_in}
+        <button class="button button--quiet corner" type="button" disabled={discordBusy !== null} onclick={() => void leaveDiscord()}>
+          {words.discordSignOut}
+        </button>
+      {/if}
+      <Confirm said={felt_ > 0 ? felt.saved : null} stamp={felt_} />
+    </div>
+    {#if discordNotice !== null}
+      <p class="picture__small" class:picture__problem={discordNotice.problem} role="status">{discordNotice.text}</p>
+    {/if}
+    {#if !discord.available}
+      <p class="picture__small">{words.notInBuild("Discord")}</p>
+    {:else if fromDiscord}
+      <p class="picture__small">{words.discordAgain}</p>
+    {:else if !discord.signed_in}
+      <p class="picture__small">{words.discordWhat}</p>
+    {/if}
+  {/if}
   {#if notice !== null}
     <p class="picture__small" role="status">{notice}</p>
   {/if}
@@ -152,6 +274,10 @@
     display: flex;
     align-items: center;
     gap: var(--s3);
+  }
+
+  .picture__problem {
+    color: var(--fg);
   }
 
   .picture__line {

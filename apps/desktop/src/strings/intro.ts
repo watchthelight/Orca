@@ -40,6 +40,11 @@ export const intro = {
     "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.",
   // Friends. The consent is the line Settings shows, whole (strings/friends.ts, settingsLine),
   // so it is read before the yes. Nothing is sent until the yes.
+  // The Discord picture. The consent (what Orca gets) is the chooser's own line.
+  discordTitle: "Your Discord picture",
+  discordLine: "Use your Discord profile picture in Orca, so the people in your Pod see the same face as in Discord.",
+  discordSkip: "Not now",
+  discordLater: "You can refresh it or sync it again anytime in Settings > Profile.",
   friendsTitle: "Friends",
   friendsNo: "Not now",
   friendsOn: "Friends are on.",

@@ -72,6 +72,80 @@ pub async fn tidal_picture_url(tokens: Arc<dyn TokenSource>) -> Result<String, P
     tidal_at(&api, TIDAL_BASE).await
 }
 
+/// Discord's API and image hosts, the only ones the Discord picture uses.
+const DISCORD_API: &str = "https://discord.com/api/v10";
+const DISCORD_API_HOSTS: [&str; 1] = ["discord.com"];
+const DISCORD_CDN_HOSTS: [&str; 1] = ["cdn.discordapp.com"];
+
+/// The Discord profile picture of the account behind `tokens` (the `identify` scope), as a PNG
+/// of 256 pixels. An account with no picture of its own gets Discord's default one, as Discord
+/// shows it.
+pub async fn discord_picture(tokens: Arc<dyn TokenSource>) -> Result<Vec<u8>, PictureError> {
+    let api = Api::new(
+        Http::for_hosts(&DISCORD_API_HOSTS, MAX_PICTURE_BYTES).map_err(network)?,
+        tokens,
+        None,
+    );
+    let cdn = Http::for_hosts(&DISCORD_CDN_HOSTS, MAX_PICTURE_BYTES).map_err(network)?;
+    discord_picture_with(&api, DISCORD_API, &cdn, None).await
+}
+
+/// The same against a stand-in at `base` on this computer (`http://127.0.0.1:...`), for test
+/// machines: `base/api/v10/users/@me`, and the picture at the same place under `base/cdn`.
+pub async fn discord_picture_stand_in(
+    tokens: Arc<dyn TokenSource>,
+    base: &str,
+) -> Result<Vec<u8>, PictureError> {
+    let base = base.trim_end_matches('/');
+    let api = Api::new(Http::loopback_only(MAX_PICTURE_BYTES).map_err(network)?, tokens, None);
+    let cdn = Http::loopback_only(MAX_PICTURE_BYTES).map_err(network)?;
+    discord_picture_with(&api, &format!("{base}/api/v10"), &cdn, Some(&format!("{base}/cdn"))).await
+}
+
+async fn discord_picture_with(
+    api: &Api,
+    api_base: &str,
+    cdn: &Http,
+    cdn_base: Option<&str>,
+) -> Result<Vec<u8>, PictureError> {
+    require_token(api).await?;
+    let url = url_at(api_base, "/users/@me", &[])?;
+    let answer = match api.get(&url, "application/json").await {
+        Ok(answer) => answer,
+        Err(CatalogError::Auth(_)) => return Err(PictureError::NotSignedIn),
+        Err(other) => return Err(network(other)),
+    };
+    let mut address = discord_picture_from(&parse(&answer.body)?).ok_or(PictureError::NoPicture)?;
+    if let Some(base) = cdn_base {
+        address = address.replacen("https://cdn.discordapp.com", base, 1);
+    }
+    fetch_with(cdn, &address).await
+}
+
+/// The picture address out of a `/users/@me` answer. The id is digits and the hash letters,
+/// digits and `_`, or the address is not made.
+fn discord_picture_from(doc: &Value) -> Option<String> {
+    let id = doc.get("id")?.as_str()?;
+    if id.is_empty() || id.len() > 24 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match doc.get("avatar").and_then(Value::as_str) {
+        Some(hash)
+            if !hash.is_empty()
+                && hash.len() <= 64
+                && hash.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
+        {
+            Some(format!("https://cdn.discordapp.com/avatars/{id}/{hash}.png?size=256"))
+        }
+        Some(_) => None,
+        None => {
+            // Discord's own default for an account without a picture: (id >> 22) % 6.
+            let index = id.parse::<u64>().ok()? >> 22;
+            Some(format!("https://cdn.discordapp.com/embed/avatars/{}.png", index % 6))
+        }
+    }
+}
+
 /// The bytes of the picture at `address`, at most 2 MiB, from an image host only.
 pub async fn fetch_picture(address: &str) -> Result<Vec<u8>, PictureError> {
     let http = Http::for_hosts(&ARTWORK_HOSTS, MAX_PICTURE_BYTES).map_err(network)?;
@@ -222,6 +296,34 @@ fn pick<'a>(candidates: impl Iterator<Item = (&'a str, Option<u64>)>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_discord_picture_address_is_made_only_from_a_plain_id_and_hash() {
+        let doc = serde_json::json!({ "id": "4194304001234", "avatar": "8342729096ea3675442027381ff50dfe" });
+        assert_eq!(
+            discord_picture_from(&doc).as_deref(),
+            Some(
+                "https://cdn.discordapp.com/avatars/4194304001234/8342729096ea3675442027381ff50dfe.png?size=256"
+            )
+        );
+        // No picture of their own: Discord's default for the id.
+        let plain = serde_json::json!({ "id": "4194304001234", "avatar": null });
+        let index = (4_194_304_001_234_u64 >> 22) % 6;
+        assert_eq!(
+            discord_picture_from(&plain),
+            Some(format!("https://cdn.discordapp.com/embed/avatars/{index}.png"))
+        );
+        // Anything that could change the address is refused.
+        assert_eq!(
+            discord_picture_from(&serde_json::json!({ "id": "1/../2", "avatar": "ab" })),
+            None
+        );
+        assert_eq!(
+            discord_picture_from(&serde_json::json!({ "id": "1", "avatar": "ab/../c" })),
+            None
+        );
+        assert_eq!(discord_picture_from(&serde_json::json!({ "avatar": "ab" })), None);
+    }
     use crate::testutil::{MockReply, MockServer, StaticToken};
 
     /// Handwritten in the shape of the Web API reference. The first image is on a Facebook
