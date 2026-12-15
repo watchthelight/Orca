@@ -4,6 +4,14 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.1.3 - unreleased
+
+### Changed
+
+- The panels beside the cover (the queue, Pod chat, Add tracks, Sync and Phone) open and close
+  with one motion: the one arriving fades in as the one leaving fades out, in the same place.
+  Pod chat had none. Reduced motion turns it off.
+
 ## 2.1.2 - 2026-12-15
 
 2.1.1 was built but not released; everything it had is here.

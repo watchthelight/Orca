@@ -10,6 +10,7 @@
   import type { ArtSource } from "../lib/art";
   import type { CompactPlayer } from "../lib/compact.svelte";
   import { reducedMotion, SPRING_SMOOTH, springDuration, springEasing } from "../lib/motion";
+  import { screen as panelMotion } from "../lib/enter";
   import { recapOf } from "../lib/recap";
   import { panelFor, reactionsOn, type PodView, type Presets, type Reach, type Refusal, type Telemetry } from "../lib/pod";
   import { queueHidden, storeQueueHidden } from "../lib/profile";
@@ -234,7 +235,10 @@
         <Stage {view} {art} {link} {onopenplayer} onrefused={refused} />
         {#if beside}
           <div class="pod__beside">
+            <!-- Every panel in this column comes and goes the same way: the one arriving fades in
+                 a moment after the one leaving has begun to fade out, both in the same place. -->
             {#if panel === "add"}
+              <div class="pod__panel" transition:panelMotion>
               <AddTracks
                 {reach}
                 {art}
@@ -244,7 +248,9 @@
                 onclose={closeAdd}
                 onrefused={refused}
               />
+              </div>
             {:else if panel === "sync"}
+              <div class="pod__panel" transition:panelMotion>
               <SyncPanel
                 {view}
                 {telemetry}
@@ -253,13 +259,19 @@
                 onclose={() => (panel = "queue")}
                 onrefused={refused}
               />
+              </div>
             {:else if panel === "control"}
-              <WebControl role={view.role} onclose={() => (panel = "queue")} />
+              <div class="pod__panel" transition:panelMotion>
+                <WebControl role={view.role} onclose={() => (panel = "queue")} />
+              </div>
             {:else if panel === "chat"}
-              <Chat {view} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+              <div class="pod__panel" transition:panelMotion>
+                <Chat {view} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+              </div>
             {/if}
-            <!-- Kept while another panel stands in its place, so its scroll and focus survive. -->
-            <div class="pod__queue" hidden={panel !== "queue"}>
+            <!-- Kept while another panel stands in its place, so its scroll and focus survive.
+                 It fades with the same timings as the panels (lib/enter.ts, `screen`). -->
+            <div class="pod__queue" data-away={panel !== "queue"} inert={panel !== "queue"}>
               <Queue {view} {art} {link} onadd={() => (panel = "add")} onrefused={refused} />
             </div>
           </div>
@@ -322,20 +334,41 @@
     justify-content: center;
   }
 
+  /* The panels stand on one another in one cell, so one arriving and one leaving never push
+     each other. */
   .pod__beside {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
     padding-left: var(--s5);
     border-left: 1px solid var(--rule-soft);
   }
 
-  .pod__queue {
-    height: 100%;
+  .pod__beside > :global(*) {
+    grid-area: 1 / 1;
+    min-width: 0;
     min-height: 0;
   }
 
-  .pod__queue[hidden] {
-    display: none;
+  .pod__panel {
+    height: 100%;
+  }
+
+  /* The same as `screen` in lib/enter.ts: in on the enter curve after its lag, out faster on the
+     exit curve. */
+  .pod__queue {
+    height: 100%;
+    min-height: 0;
+    transition: opacity var(--t-screen) var(--ease-enter) var(--t-screen-lag);
+  }
+
+  .pod__queue[data-away="true"] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--t-screen-out) var(--ease-exit),
+      visibility 0s linear var(--t-screen-out);
   }
 
   .pod__said {
@@ -357,20 +390,9 @@
     clip-path: inset(50%);
   }
 
-  /* A panel beside the cover, the queue coming back included, fades in where it stands. It
-     replaces the one before at once, so a quick change of mind is never held up. */
-  .pod__beside > :global(*) {
-    transition: opacity var(--t-enter) var(--ease-enter);
-  }
-
-  @starting-style {
-    .pod__beside > :global(*) {
-      opacity: 0;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .pod__beside > :global(*) {
+    .pod__queue,
+    .pod__queue[data-away="true"] {
       transition: none;
     }
   }
