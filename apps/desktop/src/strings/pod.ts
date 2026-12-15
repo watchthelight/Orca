@@ -197,8 +197,9 @@ export const pod = {
   },
   syncing: "Syncing\u2026",
   resync: "Resync",
-  mayQueue: "Can change the queue",
-  mayPlay: "Can control playback",
+  // Each says whom it is about: the menu is opened on one guest, and these hold for all.
+  mayQueue: "Guests can change the queue",
+  mayPlay: "Guests can control playback",
   removeGuest: "Remove from Pod",
   /** The removal item in one guest's menu: it is about that person only. */
   removeNamed: (name: string): string => `Remove ${name} from Pod`,

@@ -121,8 +121,11 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    /* The picture behind is named as its own rule names it: a plainer selector lost to that
+       rule, and the old picture kept its timed drop behind the new one. */
     .backdrop,
     .backdrop__art,
+    .backdrop__art:not(.backdrop__art--front),
     .backdrop__art--front {
       transition: none;
       animation: none;

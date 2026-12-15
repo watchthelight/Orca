@@ -74,10 +74,14 @@
   .reactions__one {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    min-width: 36px;
+    /* Wide enough for the picture and a count, with or without one: a first reaction does
+       not widen its button and push the others along. */
+    width: 44px;
     height: 32px;
-    padding: 0 var(--s2);
+    padding: 0;
+    --r: var(--r-row);
     border: 1px solid var(--rule-soft);
     background: transparent;
     color: var(--fg-soft);
