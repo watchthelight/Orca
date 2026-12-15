@@ -59,5 +59,10 @@ three.
 Tested in simulation: `orca-session` (`a_question_about_tracks_reaches_everyone_and_so_do_the_answers`),
 `orca-engine` (`a_question_about_tracks_is_answered_from_every_catalog`, with a catalog that
 lacks a track and one that cannot be asked), `apps/desktop/src/lib/whohas.test.ts`, and two test
-copies with simulated players through the real engine and transport on one computer. Not
-tested against a live music service.
+copies with simulated players through the real engine and transport on one computer.
+
+Against live services the question was asked once, through the command and not through the
+page: a host on Apple Music's web player asked about three of its tracks with a guest on
+Qobuz, and both seats answered "matched" for all three in 422 ms
+(docs/evidence/e2e/apple-music.md). The marks on the rows of Add tracks have not been seen
+with live players, and neither has a track that one side lacks.

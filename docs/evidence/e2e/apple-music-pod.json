@@ -1,0 +1,409 @@
+{
+  "steps": [
+    {
+      "what": "the two pages are up",
+      "ms": 34,
+      "value": [
+        null,
+        null
+      ]
+    },
+    {
+      "what": "each copy sees its player with its port",
+      "ms": 59,
+      "value": {
+        "apple_music": {
+          "player": "apple_music",
+          "presence": "connected",
+          "direct": true
+        },
+        "qobuz": {
+          "player": "qobuz",
+          "presence": "connected",
+          "direct": true
+        }
+      }
+    },
+    {
+      "what": "the host creates a Pod on Apple Music",
+      "ms": 3168,
+      "value": null
+    },
+    {
+      "what": "the guest joins on Qobuz",
+      "ms": 426,
+      "value": null
+    },
+    {
+      "what": "each copy mutes its own player",
+      "ms": 18,
+      "value": 2
+    },
+    {
+      "what": "the host searches Apple Music for \"C418\"",
+      "ms": 461,
+      "value": [
+        {
+          "isrc": "TCAAW1157080",
+          "title": "Mice on Venus",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 281500,
+          "explicit": null,
+          "year": 2009,
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867885438"
+            }
+          ]
+        },
+        {
+          "isrc": "TCAAW1157071",
+          "title": "Subwoofer Lullaby",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 208563,
+          "explicit": null,
+          "year": 2009,
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867885418"
+            }
+          ]
+        },
+        {
+          "isrc": "TCABR1368227",
+          "title": "Blind Spots",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Beta",
+          "version": null,
+          "duration_ms": 332500,
+          "explicit": null,
+          "year": 2009,
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867890093"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "what": "before any is queued, both sides say whether they have the three tracks",
+      "ms": 422,
+      "value": [
+        {
+          "who": 0,
+          "found": [
+            "matched",
+            "matched",
+            "matched"
+          ]
+        },
+        {
+          "who": 1,
+          "found": [
+            "matched",
+            "matched",
+            "matched"
+          ]
+        }
+      ]
+    },
+    {
+      "what": "three tracks are added and the first plays on both",
+      "ms": 2970,
+      "value": [
+        "Mice on Venus",
+        "Mice on Venus"
+      ]
+    },
+    {
+      "what": "the guest's match for Apple Music's tracks",
+      "ms": 3,
+      "value": [
+        {
+          "title": "Mice on Venus",
+          "isrc": "TCAAW1157080",
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867885438"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Subwoofer Lullaby",
+          "isrc": "TCAAW1157071",
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867885418"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Blind Spots",
+          "isrc": "TCABR1368227",
+          "refs": [
+            {
+              "provider": "apple_music",
+              "id": "1867890093"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Wet Hands",
+          "isrc": "TCAAW1157082",
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554210"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "what": "both followers are read for 30 s",
+      "ms": 30238,
+      "value": [
+        {
+          "name": "Host",
+          "samples": 59,
+          "median_ms": 49,
+          "min_ms": 49,
+          "max_ms": 50,
+          "lock": "locked",
+          "corrections": 0
+        },
+        {
+          "name": "Qobuz guest",
+          "samples": 59,
+          "median_ms": 32,
+          "min_ms": 32,
+          "max_ms": 133,
+          "lock": "locked",
+          "corrections": 1
+        }
+      ]
+    },
+    {
+      "what": "a seek to 1:30 is followed by both",
+      "ms": 2044,
+      "value": [
+        90067,
+        91202
+      ]
+    },
+    {
+      "what": "a skip plays the next track on both",
+      "ms": 2050,
+      "value": [
+        "Subwoofer Lullaby",
+        "Subwoofer Lullaby"
+      ]
+    },
+    {
+      "what": "the guest searches Qobuz for \"C418 Wet Hands\" and adds the first track",
+      "ms": 452,
+      "value": {
+        "title": "Wet Hands",
+        "isrc": "TCAAW1157082",
+        "refs": [
+          {
+            "provider": "qobuz",
+            "id": "382554210"
+          }
+        ],
+        "availability": [
+          {
+            "state": "matched",
+            "confidence": 100
+          },
+          {
+            "state": "matched",
+            "confidence": 100
+          }
+        ]
+      }
+    },
+    {
+      "what": "a pause holds both",
+      "ms": 124,
+      "value": null
+    }
+  ],
+  "matches": [
+    {
+      "title": "Mice on Venus",
+      "isrc": "TCAAW1157080",
+      "refs": [
+        {
+          "provider": "apple_music",
+          "id": "1867885438"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Subwoofer Lullaby",
+      "isrc": "TCAAW1157071",
+      "refs": [
+        {
+          "provider": "apple_music",
+          "id": "1867885418"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Blind Spots",
+      "isrc": "TCABR1368227",
+      "refs": [
+        {
+          "provider": "apple_music",
+          "id": "1867890093"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Wet Hands",
+      "isrc": "TCAAW1157082",
+      "refs": [
+        {
+          "provider": "qobuz",
+          "id": "382554210"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    }
+  ],
+  "followers": [
+    {
+      "name": "Host",
+      "samples": 59,
+      "median_ms": 49,
+      "min_ms": 49,
+      "max_ms": 50,
+      "lock": "locked",
+      "corrections": 0
+    },
+    {
+      "name": "Qobuz guest",
+      "samples": 59,
+      "median_ms": 32,
+      "min_ms": 32,
+      "max_ms": 133,
+      "lock": "locked",
+      "corrections": 1
+    }
+  ],
+  "failed": null,
+  "asked": [
+    {
+      "who": 0,
+      "found": [
+        "matched",
+        "matched",
+        "matched"
+      ]
+    },
+    {
+      "who": 1,
+      "found": [
+        "matched",
+        "matched",
+        "matched"
+      ]
+    }
+  ]
+}
