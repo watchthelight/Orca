@@ -748,8 +748,7 @@
     {#key bodyKey}
     <div
       class="add__body"
-      in:body
-      out:body
+      transition:body
       onintrostart={(event) => event.currentTarget.setAttribute("data-arriving", "")}
       onintroend={(event) => event.currentTarget.removeAttribute("data-arriving")}
     >

@@ -4,6 +4,7 @@
      one thing that is wrong on this side, when something is. -->
 <script lang="ts">
   import type { ArtSource } from "../lib/art";
+  import { body } from "../lib/enter";
   import type { PodView, Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { troubleOf } from "../lib/standing";
@@ -62,15 +63,33 @@
         </p>
       {/if}
     {:else}
-      <h1 class="stage__title" title={item.track.title}>
-        {item.track.title}
-        {#if item.track.version !== null}
-          <span class="stage__version">{item.track.version}</span>
-        {/if}
-      </h1>
-      <div class="stage__byline">
-        <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
-        <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
+      <!-- The title and the artist change as one, where they stand: the new words are there at
+           once and the old ones fade over them, out of the way of the layout. Another change
+           before that is over takes the old ones away at once. -->
+      <div class="stage__cross">
+        {#key `${item.track.title}\n${item.track.version ?? ""}\n${item.track.artists.join(", ")}`}
+          <div
+            class="stage__who"
+            transition:body
+            onoutrostart={(event) => {
+              const going = event.currentTarget;
+              for (const old of going.parentElement?.querySelectorAll<HTMLElement>(".stage__who[inert]") ?? []) {
+                if (old !== going) old.style.display = "none";
+              }
+            }}
+          >
+            <h1 class="stage__title" title={item.track.title}>
+              {item.track.title}
+              {#if item.track.version !== null}
+                <span class="stage__version">{item.track.version}</span>
+              {/if}
+            </h1>
+            <div class="stage__byline">
+              <p class="stage__by" title={item.track.artists.join(", ")}>{item.track.artists.join(", ")}</p>
+              <Like provider={view.player.provider} id={item.mine.id ?? null} title={item.track.title} />
+            </div>
+          </div>
+        {/key}
       </div>
       <Reactions {view} {link} {onrefused} />
       <Dedication {view} />
@@ -154,14 +173,36 @@
     -webkit-user-select: text;
   }
 
+  .stage__cross {
+    position: relative;
+    min-width: 0;
+    display: grid;
+  }
+
+  .stage__who {
+    min-width: 0;
+    display: grid;
+    gap: var(--s1);
+  }
+
+  /* The words that leave lie over the new ones and take no room (Svelte marks what leaves as
+     inert): the layout is the new words' from the first frame. */
+  .stage__who:global([inert]) {
+    position: absolute;
+    inset: 0 0 auto;
+  }
+
   /* The strongest text on the screen while something plays. */
-  /* The artist and the heart start where the title does. */
+  /* The artist and the heart start where the title does. The line is as high as the heart
+     whether the track has one or not: without that a track with no heart made the line 11 px
+     lower, the cover 11 px larger and the title 11 px further down. */
   .stage__byline {
     display: flex;
     align-items: center;
     justify-content: start;
     gap: var(--s2);
     min-width: 0;
+    min-height: 32px;
   }
 
   .stage__byline .stage__by {
