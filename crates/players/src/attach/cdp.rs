@@ -126,6 +126,19 @@ pub(super) struct Page {
 impl Page {
     /// Connects to the page with this target id.
     pub(super) async fn open(port: u16, target: &str) -> Result<Self, AttachError> {
+        Self::open_at(port, "page", target).await
+    }
+
+    /// Connects to the browser itself, whose id `/json/version` names.
+    pub(super) async fn open_browser(port: u16) -> Result<Self, AttachError> {
+        let version = get_json(port, "/json/version").await?;
+        let address =
+            version.get("webSocketDebuggerUrl").and_then(Value::as_str).unwrap_or_default();
+        let id = address.rsplit('/').next().unwrap_or_default();
+        Self::open_at(port, "browser", id).await
+    }
+
+    async fn open_at(port: u16, kind: &str, target: &str) -> Result<Self, AttachError> {
         if target.is_empty() || !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(protocol("the page id is not one"));
         }
@@ -134,7 +147,7 @@ impl Page {
             // The key only has to be 16 bytes in base64. Nothing here depends on it: the answer
             // comes from the port that was just asked what it is.
             let request = format!(
-                "GET /devtools/page/{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+                "GET /devtools/{kind}/{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
                  Upgrade: websocket\r\nConnection: Upgrade\r\n\
                  Sec-WebSocket-Key: b3JjYS1hdHRhY2gtMDAwMQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
             );
@@ -223,6 +236,14 @@ impl Page {
 
     async fn read(&mut self, into: &mut [u8]) -> Result<(), AttachError> {
         self.stream.read_exact(into).await.map(|_| ()).map_err(|_| AttachError::Closed)
+    }
+
+    /// Asks the browser to close all its windows and end, and does not wait for an answer: the
+    /// connection ends with the browser.
+    pub(super) async fn close_browser(&mut self) -> Result<(), AttachError> {
+        self.asked += 1;
+        let request = json!({ "id": self.asked, "method": "Browser.close" });
+        self.send(0x1, request.to_string().as_bytes()).await
     }
 
     /// Evaluates an expression in the page and waits for what it resolves to, as JSON.

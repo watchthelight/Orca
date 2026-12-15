@@ -144,7 +144,31 @@ pub async fn discover() -> Vec<Presence> {
         }
         out.push(found);
     }
+    out.push(youtube_music_presence().await);
     out
+}
+
+/// How far YouTube Music is within reach. It runs in a browser window of Orca's, and is told
+/// apart by its page on the debugging port, never by a program name or a media session that
+/// other browser windows share.
+async fn youtube_music_presence() -> Presence {
+    let provider = ProviderKind::YoutubeMusic;
+    let state = match attach::page_state(provider).await {
+        Ok(answer) if answer.get("state").and_then(|s| s.as_str()) == Some("playing") => {
+            PresenceState::Playing
+        }
+        Ok(_) => PresenceState::Available,
+        Err(attach::AttachError::Closed) => {
+            if attach::program_path(provider).is_some() {
+                PresenceState::Installed
+            } else {
+                PresenceState::NotInstalled
+            }
+        }
+        // The window is open but shows no page of its own yet, or the page did not answer.
+        Err(_) => PresenceState::Running,
+    };
+    Presence { provider, state, session_id: None, detail: None }
 }
 
 /// Opens a link through Windows, the way a browser link opens.
@@ -163,11 +187,14 @@ pub(super) async fn open_link(link: &str) -> Result<(), LaunchError> {
 /// (`crate::attach`). Otherwise it is opened through its link scheme, as a browser link would.
 /// A player that runs already is brought up as it is: it keeps running with or without the port.
 pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
+    if provider == ProviderKind::YoutubeMusic {
+        return launch_youtube_music().await;
+    }
     let scheme = link_scheme(provider).ok_or(LaunchError::Unsupported(provider))?;
     if !is_running(provider)
         && let Some(path) = attach::program_path(provider)
-        && let Some(argument) = attach::argument(provider)
-        && raw::start_program(&path, &argument).is_ok()
+        && let Some(arguments) = attach::arguments(provider)
+        && raw::start_program(&path, &arguments).is_ok()
     {
         return Ok(());
     }
@@ -179,9 +206,36 @@ fn is_running(provider: ProviderKind) -> bool {
     running_programs().is_ok_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(wanted)))
 }
 
+/// Opens YouTube Music in a browser window of Orca's: Microsoft Edge in app mode, in its own
+/// profile, with its debugging port. A window that is open already is left as it is; a second
+/// start would open a second window in the same browser.
+async fn launch_youtube_music() -> Result<(), LaunchError> {
+    let provider = ProviderKind::YoutubeMusic;
+    if attach::reachable(provider).await {
+        return Ok(());
+    }
+    let path = attach::program_path(provider)
+        .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
+    let arguments = attach::arguments(provider)
+        .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
+    raw::start_program(&path, &arguments).map_err(|error| LaunchError::Failed(error.to_string()))
+}
+
 /// Closes the player and starts it again with its debugging port. This ends what the player is
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
+    if provider == ProviderKind::YoutubeMusic {
+        // Only the browser Orca opened is closed, through its own port.
+        if attach::close_browser(provider).await.is_ok() {
+            for _ in 0..40 {
+                if !attach::reachable(provider).await {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        }
+        return launch_youtube_music().await;
+    }
     let name = program(provider).ok_or(LaunchError::Unsupported(provider))?;
     if attach::program_path(provider).is_none() {
         return Err(LaunchError::Failed("the player's program was not found".into()));

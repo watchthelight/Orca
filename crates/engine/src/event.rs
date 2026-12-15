@@ -24,6 +24,8 @@ pub(crate) enum Local {
         observation: Observation,
         /// The same, as the session takes it.
         seen: Observed,
+        /// The player plays an advertisement now.
+        advert: bool,
     },
     /// A command for the player ended.
     Done {

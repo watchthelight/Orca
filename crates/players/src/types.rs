@@ -178,6 +178,11 @@ pub trait Player: Send + Sync + std::fmt::Debug {
     /// goes on playing, on the Pod's timeline, and its own volume is left as it is. A held mute
     /// outlasts loads and covers sessions the player opens later.
     async fn set_muted(&self, muted: bool) -> Result<(), CommandError>;
+    /// Whether the player plays an advertisement in front of the track now (YouTube Music
+    /// without Premium). The Pod waits for it and tells everyone.
+    fn advert(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

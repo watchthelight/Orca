@@ -376,6 +376,7 @@ impl Guest {
             reactions: session.seat().is_some_and(|seat| seat.minor >= 4),
             chat_on: session.seat().is_some_and(|seat| seat.minor >= 5),
             chat: session.chat().to_vec(),
+            adverts: session.adverts(),
             pictures: pictures(
                 session.host_picture(),
                 [(session.you(), session.picture())]
@@ -400,10 +401,18 @@ impl Guest {
     fn local(&mut self, event: Local) {
         let now = self.core.now();
         match event {
-            Local::Saw { observation, seen } => {
+            Local::Saw { observation, seen, advert } => {
                 self.core.saw(observation);
                 let effects = self.side.saw(now, seen);
                 self.carry(now, effects);
+                // Only a host of minor 6 (Orca 2.2) knows the word; an older one would refuse it.
+                let knows = self.side.session().seat().is_some_and(|seat| seat.minor >= 6);
+                if knows && advert != self.core.told_advert {
+                    self.core.told_advert = advert;
+                    // Nobody waits for the answer.
+                    let (reply, _) = tokio::sync::oneshot::channel();
+                    self.intend(now, Action::Advert { on: advert }, reply);
+                }
             }
             Local::Done { id, answer } => {
                 let effects = self.side.done(now, id, answer);

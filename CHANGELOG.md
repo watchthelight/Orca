@@ -4,7 +4,22 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 2.1.3 - unreleased
+## 2.2.0 - unreleased
+
+### Added
+
+- YouTube Music as a third player. Orca opens it in a Microsoft Edge window of its own ("Open
+  YouTube Music" in Settings, Music player), searches its catalog, loads the exact track, and
+  plays, pauses, seeks and sets its volume through its page. YouTube and YouTube Music links
+  can be pasted into Add tracks. Sign in to Google in that window for Premium.
+- Advertisements: YouTube Music without Premium plays them before some tracks. The Pod waits
+  for them, up to a minute more, and everyone sees "Playing an ad" under that person's name and
+  "Waiting for an ad to finish" beside End Pod. Orca never skips or mutes them.
+
+### Protocol
+
+- Minor 6: a side says when its player plays an advertisement, and the host tells everyone. A
+  side older than 2.2 skips it, and shows a YouTube Music listener as "Another player".
 
 ### Changed
 

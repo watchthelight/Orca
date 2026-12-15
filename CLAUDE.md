@@ -47,10 +47,14 @@ covers the work at hand before changing anything, and quote it when a requiremen
   on his word of the same day, to search the player's own catalog and read one track's details
   (docs/decisions/0009-the-players-own-catalogs.md) and, on his word of 2026-12-13 ("3: move
   them."), to press the player's own play, pause, seek and volume controls
-  (docs/decisions/0011-the-players-own-controls.md). The port is used for those three things and
-  nothing else. No cookie, token or account detail is read through it, and Orca itself sends no
-  request to a private address: the player asks its own service, as it does for its search
-  field. A new use of the port needs the owner's word and a decision record first.
+  (docs/decisions/0011-the-players-own-controls.md). On his word of 2026-12-15 YouTube Music is a
+  third player: Orca opens its page in a Microsoft Edge app window of its own, with its own
+  profile and a debugging port, and does the same three things through that page, plus its mute,
+  and closes only that browser to restart it (docs/decisions/0020-youtube-music-through-its-page.md).
+  It never goes through the mixer or by the name `msedge.exe`, which the owner's own Edge
+  shares. The port is used for those things and nothing else. No cookie, token or account
+  detail is read through it, and Orca itself sends no request to a private address: the player
+  asks its own service, as it does for its search field. A new use of the port needs the owner's word and a decision record first.
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.

@@ -13,7 +13,7 @@ export const intro = {
   start: "Done",
   aboutTitle: "How Orca works",
   aboutLines: [
-    "Orca plays the same music for up to eight people at the same moment, each on their own Spotify or TIDAL.",
+    "Orca plays the same music for up to eight people at the same moment, each on their own Spotify, TIDAL or YouTube Music.",
     "Start a Pod and send the invitation, or join a Pod with one you got.",
     "No audio is sent between you. Each of you hears the music from your own app.",
   ],

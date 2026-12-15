@@ -35,6 +35,8 @@ pub use cdp::AttachError;
 
 /// What the script may take: finding the track, loading it, the first seek.
 const SCRIPT_PATIENCE: Duration = Duration::from_secs(14);
+/// What YouTube Music's load may wait for the advertisements in front of a track.
+const ADVERT_PATIENCE: Duration = Duration::from_secs(70);
 /// What one press of play, pause, seek or volume may take.
 const CONTROL_PATIENCE: Duration = Duration::from_secs(3);
 /// What a read or change of the listener's library may take.
@@ -72,6 +74,9 @@ pub(crate) enum Control {
     Volume(f32),
     /// Reads the player's own volume.
     Level,
+    /// The player's own mute. Only YouTube Music is muted through its page: its sound plays
+    /// from the browser, whose mixer entry other pages share.
+    Mute(bool),
 }
 
 /// A question to a player's own catalog.
@@ -101,6 +106,16 @@ fn target(provider: ProviderKind) -> Option<Target> {
             catalog: include_str!(concat!(env!("OUT_DIR"), "/tidal-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/tidal-control.js")),
         }),
+        // YouTube Music is a web page. Orca opens it in Microsoft Edge in app mode, with its own
+        // profile, and the page is told apart by its address. Any Chromium names itself so.
+        ProviderKind::YoutubeMusic => Some(Target {
+            port: 43123,
+            agent: "Chrome/",
+            page: YOUTUBE_MUSIC,
+            script: include_str!(concat!(env!("OUT_DIR"), "/youtube-music.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/youtube-music-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/youtube-music-control.js")),
+        }),
         _ => None,
     }
 }
@@ -110,14 +125,45 @@ pub fn port(provider: ProviderKind) -> Option<u16> {
     target(provider).map(|t| t.port)
 }
 
-/// The argument that makes the player open its debugging port.
-pub fn argument(provider: ProviderKind) -> Option<String> {
-    port(provider).map(|port| format!("--remote-debugging-port={port}"))
+/// Where YouTube Music lives, and the address its window opens at.
+pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
+
+/// The arguments that start the player with its debugging port. For YouTube Music they also
+/// open the page as an app window of its own, in a browser profile of its own: a browser that
+/// runs already would otherwise take the request into its own window and ignore the port, and
+/// Edge and Chrome refuse the port on the listener's everyday profile. The window may start a
+/// track without a click in it first: it is a player that Orca presses play on, and a browser
+/// otherwise holds back the sound of a page nobody clicked in (seen in the test machine on
+/// 2026-12-15: a fresh page left the track loaded and not started).
+pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
+    let port = port(provider)?;
+    let mut out = vec![format!("--remote-debugging-port={port}")];
+    if provider == ProviderKind::YoutubeMusic {
+        let profile = youtube_music_profile()?;
+        out.extend([
+            format!("--user-data-dir={}", profile.display()),
+            format!("--app={YOUTUBE_MUSIC}"),
+            "--autoplay-policy=no-user-gesture-required".to_owned(),
+            "--no-first-run".to_owned(),
+            "--no-default-browser-check".to_owned(),
+        ]);
+    }
+    Some(out)
+}
+
+/// The browser profile of Orca's YouTube Music window: its sign-in, its settings, nothing else.
+pub fn youtube_music_profile() -> Option<PathBuf> {
+    Some(
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+            .join("org.watchthelight.orca")
+            .join("youtube-music"),
+    )
 }
 
 /// Where the player's program is for this user: the installed program, or for a Spotify from the
 /// Microsoft Store the name Windows keeps for it among the user's app aliases. A start through
-/// that name passes the argument on, as measured with Spotify 1.3.13 from the Store.
+/// that name passes the argument on, as measured with Spotify 1.3.13 from the Store. YouTube
+/// Music opens in Microsoft Edge, which every Windows 10 and 11 has, or else in Google Chrome.
 pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
     let places = match provider {
         ProviderKind::Spotify => vec![
@@ -129,6 +175,25 @@ pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
         ],
         ProviderKind::Tidal => {
             vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TIDAL").join("TIDAL.exe")]
+        }
+        ProviderKind::YoutubeMusic => {
+            let under = |root: &str, parts: &[&str]| {
+                std::env::var_os(root).map(|root| {
+                    parts.iter().fold(PathBuf::from(root), |path, part| path.join(part))
+                })
+            };
+            let edge = ["Microsoft", "Edge", "Application", "msedge.exe"];
+            let chrome = ["Google", "Chrome", "Application", "chrome.exe"];
+            [
+                under("ProgramFiles(x86)", &edge),
+                under("ProgramFiles", &edge),
+                under("ProgramFiles", &chrome),
+                under("ProgramFiles(x86)", &chrome),
+                under("LOCALAPPDATA", &chrome),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
         }
         _ => return None,
     };
@@ -184,8 +249,15 @@ pub(crate) async fn load(
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
     let id = serde_json::to_string(id).map_err(|_| AttachError::Protocol("the id".into()))?;
-    let expression = format!("({})({id}, {start_ms})", script_body(target.script));
-    let answer = page.evaluate(&expression, SCRIPT_PATIENCE).await?;
+    // YouTube Music without Premium plays an advertisement in front of many tracks. Its script
+    // waits that out, and is given the time for two of them.
+    let (more, patience) = if provider == ProviderKind::YoutubeMusic {
+        (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
+    } else {
+        (String::new(), SCRIPT_PATIENCE)
+    };
+    let expression = format!("({})({id}, {start_ms}{more})", script_body(target.script));
+    let answer = page.evaluate(&expression, patience).await?;
     if answer.get("ok").and_then(Value::as_bool) == Some(true) {
         let length = answer.get("durationMs").and_then(Value::as_u64);
         return Ok(length.and_then(|ms| u32::try_from(ms).ok()).filter(|ms| *ms > 0));
@@ -209,6 +281,7 @@ pub(crate) async fn control(
         Control::Seek(ms) => ("seek", f64::from(ms)),
         Control::Volume(level) => ("volume", f64::from(level.clamp(0.0, 1.0))),
         Control::Level => ("level", 0.0),
+        Control::Mute(on) => ("mute", if on { 1.0 } else { 0.0 }),
     };
     let expression = format!("({})(\"{op}\", {value})", script_body(target.control));
     let answer = page.evaluate(&expression, CONTROL_PATIENCE).await?;
@@ -218,6 +291,39 @@ pub(crate) async fn control(
     }
     let level = answer.get("level").and_then(Value::as_f64);
     Ok(level.filter(|level| (0.0..=1.0).contains(level)).map(|level| level as f32))
+}
+
+/// Closes the browser that Orca opened for the player, through its debugging port: its windows
+/// and nothing else. Only YouTube Music runs in a browser of its own; for the others this does
+/// nothing and says so.
+pub async fn close_browser(provider: ProviderKind) -> Result<(), AttachError> {
+    if provider != ProviderKind::YoutubeMusic {
+        return Err(AttachError::Refused(
+            "only the YouTube Music window is closed this way".into(),
+        ));
+    }
+    let target = target(provider).ok_or(AttachError::Closed)?;
+    // The page has to be the player's, so that a browser someone else opened on the port is
+    // never closed.
+    page_of(&target).await?;
+    let mut browser = cdp::Page::open_browser(target.port).await?;
+    browser.close_browser().await
+}
+
+/// What the player's page shows now, for a player that is watched through its page alone
+/// (YouTube Music): `state`, `id`, `title`, `artists`, `album`, `durationMs`, `positionMs`,
+/// `level` and `muted`, unchecked. The caller checks every field.
+pub(crate) async fn page_state(provider: ProviderKind) -> Result<Value, AttachError> {
+    let target = target(provider).ok_or(AttachError::Closed)?;
+    let page = page_of(&target).await?;
+    let mut page = cdp::Page::open(target.port, &page).await?;
+    let expression = format!("({})(\"state\", 0)", script_body(target.control));
+    let answer = page.evaluate(&expression, CONTROL_PATIENCE).await?;
+    if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+        let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
+        return Err(AttachError::Refused(why.chars().take(200).collect()));
+    }
+    Ok(answer)
 }
 
 /// Asks the player's own catalog, through its page. Each row is what the page said about one
@@ -346,9 +452,12 @@ fn script_body(script: &str) -> &str {
 mod tests {
     use super::*;
 
+    const PLAYERS: [ProviderKind; 3] =
+        [ProviderKind::Spotify, ProviderKind::Tidal, ProviderKind::YoutubeMusic];
+
     #[test]
     fn the_scripts_start_at_the_function() {
-        for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
+        for provider in PLAYERS {
             let target = target(provider).expect("both players have a target");
             for script in [target.script, target.catalog, target.control, SPOTIFY_LIBRARY] {
                 assert!(script_body(script).starts_with("async ("), "{provider:?}");
@@ -366,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_control_scripts_know_the_same_requests() {
-        for provider in [ProviderKind::Spotify, ProviderKind::Tidal] {
+        for provider in PLAYERS {
             let body = script_body(target(provider).expect("a target").control);
             if is_placeholder(body) {
                 continue;
@@ -380,8 +489,23 @@ mod tests {
 
     #[test]
     fn each_player_has_its_own_port_and_argument() {
-        assert_ne!(port(ProviderKind::Spotify), port(ProviderKind::Tidal));
-        assert_eq!(argument(ProviderKind::Tidal).as_deref(), Some("--remote-debugging-port=43121"));
+        let ports = PLAYERS.map(|provider| port(provider).expect("a port"));
+        assert!(ports.iter().enumerate().all(|(i, a)| ports[i + 1..].iter().all(|b| a != b)));
+        assert_eq!(
+            arguments(ProviderKind::Tidal),
+            Some(vec!["--remote-debugging-port=43121".into()])
+        );
+    }
+
+    #[test]
+    fn youtube_music_opens_as_an_app_in_its_own_profile() {
+        let Some(all) = arguments(ProviderKind::YoutubeMusic) else { return };
+        assert_eq!(all[0], "--remote-debugging-port=43123");
+        assert!(
+            all.iter().any(|a| a.starts_with("--user-data-dir=") && a.ends_with("youtube-music"))
+        );
+        assert!(all.contains(&format!("--app={YOUTUBE_MUSIC}")));
+        assert!(all.iter().all(|a| !a.contains('"')));
     }
 
     #[test]

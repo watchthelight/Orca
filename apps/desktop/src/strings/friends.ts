@@ -6,6 +6,7 @@ import { hoursOf } from "../lib/friends";
 const providerNames: Record<string, string> = {
   spotify: "Spotify",
   tidal: "TIDAL",
+  youtube_music: "YouTube Music",
   simulated: "Test player",
 };
 

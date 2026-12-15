@@ -648,6 +648,12 @@ pub enum Action {
         /// Given, or taken back.
         on: bool,
     },
+    /// The sender's player started or stopped playing an advertisement in front of the track
+    /// (minor 6). YouTube Music without Premium does that; the Pod waits for it and says so.
+    Advert {
+        /// Playing one now, or done.
+        on: bool,
+    },
     /// An action this build does not know. The host rejects it as invalid.
     #[serde(other)]
     Unknown,
@@ -841,6 +847,14 @@ pub enum Event {
         /// Which reaction.
         reaction: Reaction,
         /// Given, or taken back.
+        on: bool,
+    },
+    /// Someone's player started or stopped playing an advertisement (minor 6). A version before
+    /// 2.2 skips it; it changes nothing in the queue or the timeline.
+    Advert {
+        /// Whose player.
+        who: ParticipantId,
+        /// Playing one now, or done.
         on: bool,
     },
     /// An event this build does not know. It is skipped, and the queue check tells whether that
@@ -1278,6 +1292,7 @@ impl Validate for Action {
             | Self::Previous { .. }
             | Self::Jump { .. }
             | Self::React { .. }
+            | Self::Advert { .. }
             | Self::Unknown => Ok(()),
             Self::Chat { text } => validate::chat(text, "action.text"),
         }
@@ -1392,6 +1407,7 @@ impl Validate for Event {
             Self::Repeat { .. }
             | Self::Permissions { .. }
             | Self::Reacted { .. }
+            | Self::Advert { .. }
             | Self::Unknown => Ok(()),
             Self::Chat { text, .. } => validate::chat(text, "ev.text"),
         }

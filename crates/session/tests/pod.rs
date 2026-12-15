@@ -5,7 +5,7 @@ mod support;
 
 use orca_protocol::{
     Action, Admit, GuestMessage, HostMessage, ItemId, NewItem, Outcome, ParticipantId, Permissions,
-    Place, Proof, RefuseReason, RejectReason,
+    Place, PlayState, Proof, RefuseReason, RejectReason,
 };
 use orca_session::{ANSWER_MS, Door, Finish, HostEffect, HostOutput, Proven, Stage, To};
 use support::{
@@ -307,4 +307,59 @@ fn a_missed_event_is_made_up_from_a_snapshot() {
     assert_eq!(world.guest.session().resyncs(), 1);
     assert!(same_queue(&world));
     assert_eq!(world.guest.session().seq(), world.host.session().seq());
+}
+
+/// YouTube Music without Premium plays an advertisement in front of a track. The side whose
+/// player does so says it, and the host tells everyone, so every screen can say whose
+/// advertisement the Pod waits for.
+#[test]
+fn everyone_hears_whose_player_plays_an_advertisement() {
+    let mut world = pod();
+    let guest = world.guest.session().you();
+    world.guest_act(Action::Advert { on: true });
+    world.run(500);
+    assert_eq!(world.host.session().adverts(), [guest]);
+    assert_eq!(world.guest.session().adverts(), [guest]);
+    // The host's own player says it through the host's own side.
+    assert_eq!(world.host_act(Action::Advert { on: true }), Ok(Outcome::Applied));
+    assert_eq!(world.host_act(Action::Advert { on: true }), Ok(Outcome::Noop));
+    world.run(500);
+    assert_eq!(world.guest.session().adverts(), [ParticipantId::HOST, guest]);
+    world.guest_act(Action::Advert { on: false });
+    world.host_act(Action::Advert { on: false }).expect("taken back");
+    world.run(500);
+    assert!(world.host.session().adverts().is_empty());
+    assert!(world.guest.session().adverts().is_empty());
+}
+
+/// The next track waits for a side whose player plays an advertisement, past the usual time
+/// for a load, and starts once the advertisement is over.
+#[test]
+fn the_pod_waits_for_an_advertisement_and_not_for_ever() {
+    let mut world = pod();
+    // The guest's player takes 40 s to hold the next track: an advertisement plays first.
+    world.guest_deck.manners.load_us = 40_000_000;
+    world.host_act(Action::Skip { item: A }).expect("the host may skip");
+    world.guest_act(Action::Advert { on: true });
+    world.run(25_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing, "still waiting at 25 s");
+    assert!(world.host.session().adverts().contains(&world.guest.session().you()));
+    // The advertisement is over and the guest's player holds the track.
+    world.guest_act(Action::Advert { on: false });
+    world.run(17_000);
+    assert_eq!(world.timeline().state, PlayState::Playing);
+    assert!(world.both_on(B), "both players hold the next track");
+}
+
+/// A side that leaves while its player plays an advertisement is not waited for any more.
+#[test]
+fn an_advertisement_goes_with_the_side_that_leaves() {
+    let mut world = pod();
+    world.guest_act(Action::Advert { on: true });
+    world.run(500);
+    assert_eq!(world.host.session().adverts().len(), 1);
+    world.redial_ms = None;
+    world.cut();
+    world.run(u64::from(orca_session::GRACE_MS) + 2_000);
+    assert!(world.host.session().adverts().is_empty());
 }

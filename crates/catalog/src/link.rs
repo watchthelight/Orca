@@ -7,10 +7,13 @@ use orca_protocol::{ProviderKind, ProviderRef};
 const SPOTIFY_ID_LEN: usize = 22;
 /// Longest TIDAL track id, in digits.
 const TIDAL_ID_MAX_DIGITS: usize = 12;
+/// Length of a YouTube video id: 11 characters of letters, digits, `-` and `_`.
+const YOUTUBE_ID_LEN: usize = 11;
 /// Longest text that is looked at. Anything longer is not a track link.
 const MAX_LINK_BYTES: usize = 512;
 
-/// Reads a track address: a web link or an app link of Spotify or TIDAL.
+/// Reads a track address: a web link or an app link of Spotify or TIDAL, or a YouTube Music or
+/// YouTube link.
 ///
 /// Accepted forms:
 /// - `https://open.spotify.com/track/<id>`, also with an `intl-xx/` prefix and a query or fragment
@@ -20,8 +23,12 @@ const MAX_LINK_BYTES: usize = 512;
 ///   `www.tidal.com`, each also with `/u` at the end (TIDAL's own share links), a trailing
 ///   slash, a query or a fragment
 /// - `tidal://track/<id>`
+/// - `https://music.youtube.com/watch?v=<id>`, the same under `www.youtube.com`, `youtube.com`
+///   and `m.youtube.com`, with any other query parameters around it, and `https://youtu.be/<id>`
+///   (YouTube's share links). YouTube Music plays the same ids as YouTube.
 ///
-/// Spotify ids are 22 base62 characters and TIDAL ids are 1 to 12 digits. Anything else gives
+/// Spotify ids are 22 base62 characters, TIDAL ids are 1 to 12 digits and YouTube ids are 11
+/// characters of letters, digits, `-` and `_`. Anything else gives
 /// `None`. The scheme and host are matched without regard to case, ids are matched exactly.
 pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
     let text = text.trim();
@@ -36,6 +43,7 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
     }
     let rest = strip_prefix_ci(text, "https://")?;
     let (host, path) = rest.split_once('/')?;
+    let query = path.split_once('?').map(|(_, query)| query.split('#').next().unwrap_or_default());
     let path = cut_tail(path);
     let segments: Vec<&str> = path.split('/').collect();
     match host.to_ascii_lowercase().as_str() {
@@ -63,6 +71,24 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
                 _ => None,
             }
         }
+        "music.youtube.com" | "www.youtube.com" | "youtube.com" | "m.youtube.com" => {
+            if segments.as_slice() != ["watch"] {
+                return None;
+            }
+            let ids: Vec<&str> = query
+                .unwrap_or_default()
+                .split('&')
+                .filter_map(|pair| pair.strip_prefix("v="))
+                .collect();
+            match ids.as_slice() {
+                [id] => youtube(id),
+                _ => None,
+            }
+        }
+        "youtu.be" => match segments.as_slice() {
+            [id] => youtube(id),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -95,6 +121,17 @@ pub fn is_spotify_id(id: &str) -> bool {
 /// Whether `id` has the form of a TIDAL track id.
 pub fn is_tidal_id(id: &str) -> bool {
     (1..=TIDAL_ID_MAX_DIGITS).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Whether `id` has the form of a YouTube Music track id.
+pub fn is_youtube_music_id(id: &str) -> bool {
+    id.len() == YOUTUBE_ID_LEN
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn youtube(id: &str) -> Option<ProviderRef> {
+    is_youtube_music_id(id)
+        .then(|| ProviderRef { provider: ProviderKind::YoutubeMusic, id: id.to_owned() })
 }
 
 fn spotify(rest: &str) -> Option<ProviderRef> {
@@ -175,6 +212,41 @@ mod tests {
         }
         assert_eq!(parse_track_link("tidal://track/1"), tidal_ref("1"));
         assert_eq!(parse_track_link("tidal://track/123456789012"), tidal_ref("123456789012"));
+    }
+
+    #[test]
+    fn youtube_music_forms() {
+        let want =
+            Some(ProviderRef { provider: ProviderKind::YoutubeMusic, id: "5w3rRFWzjcM".into() });
+        for link in [
+            "https://music.youtube.com/watch?v=5w3rRFWzjcM",
+            "https://music.youtube.com/watch?v=5w3rRFWzjcM&list=RDAMVM5w3rRFWzjcM",
+            "https://music.youtube.com/watch?list=OLAK5uy&v=5w3rRFWzjcM&si=abc",
+            "https://music.youtube.com/watch?v=5w3rRFWzjcM#top",
+            "https://www.youtube.com/watch?v=5w3rRFWzjcM",
+            "https://youtube.com/watch?v=5w3rRFWzjcM&t=42",
+            "https://m.youtube.com/watch?v=5w3rRFWzjcM",
+            "HTTPS://MUSIC.YOUTUBE.COM/watch?v=5w3rRFWzjcM",
+            "https://youtu.be/5w3rRFWzjcM",
+            "https://youtu.be/5w3rRFWzjcM?si=Abc123",
+            "  https://youtu.be/5w3rRFWzjcM/  ",
+        ] {
+            assert_eq!(parse_track_link(link), want, "{link}");
+        }
+        for link in [
+            "https://music.youtube.com/watch?v=5w3rRFWzjc",
+            "https://music.youtube.com/watch?v=5w3rRFWzjcM1",
+            "https://music.youtube.com/watch?v=5w3rRFW%jcM",
+            "https://music.youtube.com/watch?v=5w3rRFWzjcM&v=lq1vZxM-Iic",
+            "https://music.youtube.com/playlist?list=PL123",
+            "https://music.youtube.com/watch",
+            "https://music.youtube.com.evil.example/watch?v=5w3rRFWzjcM",
+            "http://music.youtube.com/watch?v=5w3rRFWzjcM",
+            "https://youtu.be/",
+            "https://youtu.be/a/5w3rRFWzjcM",
+        ] {
+            assert_eq!(parse_track_link(link), None, "{link}");
+        }
     }
 
     #[test]

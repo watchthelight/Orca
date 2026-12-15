@@ -260,20 +260,32 @@ pub fn unmute(program: &str) -> windows::core::Result<usize> {
     Ok(sessions.len())
 }
 
-/// Starts a program with one argument and lets it go. The program gets none of this process's
-/// handles: a player that kept, say, the pipe a test reads Orca through would hold it open for
-/// as long as the player runs.
-pub fn start_program(path: &Path, argument: &str) -> windows::core::Result<()> {
+/// Starts a program with Orca's own arguments and lets it go. The program gets none of this
+/// process's handles: a player that kept, say, the pipe a test reads Orca through would hold it
+/// open for as long as the player runs.
+pub fn start_program(path: &Path, arguments: &[String]) -> windows::core::Result<()> {
     let program: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // The command line names the program again, in quotes, as the convention has it. The
-    // argument is one of Orca's own and holds no quote or space.
-    let mut line: Vec<u16> = [0x22]
-        .into_iter()
-        .chain(path.as_os_str().encode_wide())
-        .chain([0x22, 0x20])
-        .chain(argument.encode_utf16())
-        .chain([0])
-        .collect();
+    // The command line names the program again, in quotes, as the convention has it. Each
+    // argument is one of Orca's own and holds no quote. One with a space in it, a folder under a
+    // user name with a space, is put in quotes.
+    let mut line: Vec<u16> = vec![0x22];
+    line.extend(path.as_os_str().encode_wide());
+    line.push(0x22);
+    for argument in arguments {
+        if argument.contains('"') {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG));
+        }
+        line.push(0x20);
+        let quoted = argument.contains(' ');
+        if quoted {
+            line.push(0x22);
+        }
+        line.extend(argument.encode_utf16());
+        if quoted {
+            line.push(0x22);
+        }
+    }
+    line.push(0);
     let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut started = PROCESS_INFORMATION::default();
     // SAFETY: both strings end in a zero and outlive the call, the command line is writable as

@@ -63,15 +63,15 @@ describe("the obfuscated player scripts", () => {
 
   it("hold for every script that is embedded, as the placeholders stand in for them here", async () => {
     const names = readdirSync(scripts).filter((name) => name.endsWith(".js"));
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(10);
     for (const name of names) {
       const source = readFileSync(join(scripts, name), "utf8");
       const out = obfuscated(name, source);
       expect(await call(out, '"any", {}, []'), name).toEqual(await call(source, '"any", {}, []'));
     }
-    // Seven scripts take about five seconds on a quiet machine, and the checks before a commit
+    // Ten scripts take about seven seconds on a quiet machine, and the checks before a commit
     // run beside the Rust ones.
-  }, 30_000);
+  }, 45_000);
 
   it("refuse a source that is not one async function, instead of shipping it", () => {
     expect(() => obfuscated("two.js", "const a = 1;\nasync () => a")).toThrow();

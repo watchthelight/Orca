@@ -63,6 +63,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) reactions: bool,
     pub(crate) chat_on: bool,
     pub(crate) chat: Vec<orca_session::ChatLine>,
+    /// Whose player plays an advertisement now (minor 6).
+    pub(crate) adverts: Vec<ParticipantId>,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
@@ -98,6 +100,8 @@ pub(crate) struct Core {
     pub(crate) tuning: Tuning,
     /// What the Pod was last told that this side's player can do.
     pub(crate) told_caps: Vec<Capability>,
+    /// What the Pod was last told about an advertisement on this side's player.
+    pub(crate) told_advert: bool,
     player: Arc<dyn Player>,
     deck: Deck,
     sink: Sink,
@@ -179,6 +183,7 @@ impl Core {
             tuning,
             // The profile went to the Pod as it is: in the host's configuration or in `hello`.
             told_caps: profile.caps.clone(),
+            told_advert: false,
             profile,
             observation: player.observe(),
             muted: player.muted(),
@@ -405,6 +410,7 @@ impl Core {
             reactions: facts.reactions,
             chat_on: facts.chat_on,
             chat: facts.chat,
+            adverts: facts.adverts,
             pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {

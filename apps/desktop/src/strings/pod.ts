@@ -22,6 +22,7 @@ import type {
 const services: Record<Provider, string> = {
   spotify: "Spotify",
   tidal: "TIDAL",
+  youtube_music: "YouTube Music",
   simulated: "Simulated player",
   none: "No player",
   other: "Another player",
@@ -186,6 +187,14 @@ export const pod = {
   /** The people who are gone, by name. */
   isDisconnected: (names: string): string => `${names} disconnected`,
   disconnected: "Disconnected",
+  /** Under a name: that person's player plays an advertisement, which the Pod waits for. */
+  inAd: "Playing an ad",
+  /** Beside End Pod while somebody's advertisement holds the Pod. */
+  adWait: (names: readonly string[], yours: boolean): string => {
+    if (yours && names.length === 0) return "Waiting for your ad to finish.";
+    if (!yours && names.length === 1) return `Waiting for an ad to finish for ${names[0]}.`;
+    return "Waiting for ads to finish.";
+  },
   syncing: "Syncing\u2026",
   resync: "Resync",
   mayQueue: "Can change the queue",
@@ -454,7 +463,7 @@ export const pod = {
       case "no_catalog":
         return "Can't search in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.";
       case "not_a_link":
-        return "That isn't a Spotify or TIDAL track link.";
+        return "That isn't a Spotify, TIDAL or YouTube Music track link.";
       case "no_such_track":
         return "The service has no track for that link.";
       case "refused":

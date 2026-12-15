@@ -135,7 +135,7 @@ export const settings = {
   accountsUnreadable: (reason: string): string =>
     `Couldn't read the sign-in state (${reason}).`,
   matches: "Track matches",
-  matchesLine: "Orca saves matches between Spotify and TIDAL tracks on this computer.",
+  matchesLine: "Orca saves matches between tracks of different services on this computer.",
   clearMatches: "Clear matches",
   matchesCleared: "Matches cleared.",
   noMatches: "No matches were saved.",

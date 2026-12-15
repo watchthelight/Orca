@@ -26,8 +26,12 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 
 - the name you chose, your color, your music player, and a few view settings;
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
-- which track on Spotify is which track on TIDAL, so it does not have to look again (at most
-  20,000 entries; "Clear matches" in Settings deletes them);
+- which track on one service is which track on another (Spotify, TIDAL, YouTube Music), so it
+  does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
+  deletes them);
+- from version 2.2, if you use YouTube Music, the browser profile of the YouTube Music window
+  Orca opens (`youtube-music`): what Microsoft Edge keeps for any site, and your Google sign-in
+  if you sign in there. Orca does not read it. Deleting the folder signs that window out;
 - your latitude and longitude, if you turn on the live sky (from version 1.8.3) and give a place.
   Orca uses it only to work out where the sun is, so the window's light can follow it. Whether
   you type the place or take it from the Windows location service, it stays on your computer and
@@ -74,8 +78,16 @@ how much is sent. They cannot read what is sent: it is encrypted between you.
 Orca looks up, the covers it shows, your playlists, saved albums and liked songs when you open
 them, and, if you choose to use it, your profile picture. For Spotify, Orca asks the Spotify
 app on your computer, which asks Spotify as it does for its own search and library; for TIDAL,
-Orca asks TIDAL's web service with your sign-in. Their own privacy policies cover what they do
-with that. Orca never asks for your email or listening history, and it changes your library
+Orca asks TIDAL's web service with your sign-in.
+
+**YouTube Music** (from version 2.2), when it is your player: Orca opens YouTube Music in a
+Microsoft Edge window of its own and asks that page for tracks and presses its play, pause,
+seek, volume and mute, as you would. The page asks YouTube for your searches and the tracks it
+plays, as it does for its own search field. Orca reads no cookie or account detail from it.
+When the page plays an advertisement, the people in your Pod are told that it does, so the Pod
+can wait for it; nothing else about it is sent.
+
+Their own privacy policies cover what they do with that. Orca never asks for your email or listening history, and it changes your library
 (a like, or tracks added to a playlist) only when you press for it.
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press

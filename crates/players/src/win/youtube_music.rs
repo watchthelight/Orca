@@ -1,0 +1,398 @@
+// <wtl> project: orca | file: crates/players/src/win/youtube_music.rs | author: watchthelight </wtl>
+//! YouTube Music, watched and driven through its page alone.
+//!
+//! YouTube Music has no desktop program. Orca opens its page in Microsoft Edge in app mode, in
+//! a profile of its own and with a debugging port on the loopback address
+//! (docs/decisions/0020-youtube-music-through-its-page.md). Its sound plays from the browser,
+//! whose entry in the Windows mixer and whose media session other pages and windows of the same
+//! browser can share. So nothing here goes through the mixer or the media controls: the state,
+//! the track, the position, the volume and the mute are read and set through the page, by the
+//! scripts in `crate::attach`.
+//!
+//! The page is asked what it shows a few times a second. A publication is made when the state
+//! or the track changes, or when the position is not where the last one, carried forward, says.
+//!
+//! YouTube Music without Premium plays advertisements before some tracks. The page reports one
+//! as it plays; Orca shows the player as loading meanwhile and does not touch the advertisement.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use orca_protocol::{Capability, PlayerState, ProviderKind};
+use serde_json::Value;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep};
+
+use crate::attach::{self, AttachError, Control};
+use crate::matching::{Verdict, valid_track_id, verify};
+use crate::types::{
+    CommandError, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player, Position,
+};
+
+const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
+/// How often the page is asked what it shows.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// How far the page's position may be from the last one carried forward before it is published
+/// again. The page reads to the millisecond; a question takes a few.
+const POSITION_SLACK_MS: u32 = 400;
+/// Lengths may differ by this much and still be the same track. The catalog rounds to a second.
+const DURATION_TOLERANCE_MS: u32 = 2_000;
+/// What a command waits for the page to show it was done.
+const CONFIRM: Duration = Duration::from_secs(2);
+
+/// What the page said, read into the types of the contract.
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    state: PlayerState,
+    id: Option<String>,
+    track: Option<ObservedTrack>,
+    position_ms: Option<u32>,
+    muted: bool,
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn millis(value: &Value, key: &str) -> Option<u32> {
+    value
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .map(|ms| ms.min(f64::from(u32::MAX)) as u32)
+}
+
+/// Reads the answer of the page's `state` question. An advertisement counts as loading: the
+/// track behind it is not playing yet.
+fn read(answer: &Value) -> Seen {
+    let state = match answer.get("state").and_then(Value::as_str) {
+        Some("playing") => PlayerState::Playing,
+        Some("paused") | Some("ended") => PlayerState::Paused,
+        Some("buffering") | Some("advert") => PlayerState::Loading,
+        _ => PlayerState::Idle,
+    };
+    let id = text(answer, "id").filter(|id| valid_track_id(PROVIDER, id));
+    let title = text(answer, "title").unwrap_or_default();
+    let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
+    let track = (id.is_some() && !title.is_empty() && !advert).then(|| ObservedTrack {
+        title,
+        artists: answer
+            .get("artists")
+            .and_then(Value::as_array)
+            .map(|all| all.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+        album: text(answer, "album"),
+        duration_ms: millis(answer, "durationMs").unwrap_or(0),
+    });
+    let position_ms = if track.is_some() { millis(answer, "positionMs") } else { None };
+    // A track that is loaded and not started reads as stopped. It waits to be played, as a
+    // paused one does.
+    let state =
+        if state == PlayerState::Idle && track.is_some() { PlayerState::Paused } else { state };
+    let muted = answer.get("muted").and_then(Value::as_bool).unwrap_or(false);
+    Seen { state, id, track, position_ms, muted }
+}
+
+/// Whether what the page shows now differs from what was last published, so that it is
+/// published again.
+fn worth_publishing(last: &Observation, seen: &Seen, now: Instant) -> bool {
+    if last.state != seen.state || last.track != seen.track {
+        return true;
+    }
+    match (last.position_at(now), seen.position_ms) {
+        (Some(carried), Some(shown)) => carried.abs_diff(shown) > POSITION_SLACK_MS,
+        (None, None) => false,
+        _ => true,
+    }
+}
+
+struct Shared {
+    tx: watch::Sender<Observation>,
+    /// The listener holds this player muted on this computer.
+    muted: AtomicBool,
+    /// The page plays an advertisement now.
+    advert: AtomicBool,
+}
+
+/// The YouTube Music page in the window Orca opened.
+pub struct YoutubeMusicPlayer {
+    shared: Arc<Shared>,
+    rx: watch::Receiver<Observation>,
+    looking: JoinHandle<()>,
+}
+
+impl std::fmt::Debug for YoutubeMusicPlayer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("YoutubeMusicPlayer").field("observation", &*self.rx.borrow()).finish()
+    }
+}
+
+impl Drop for YoutubeMusicPlayer {
+    fn drop(&mut self) {
+        self.looking.abort();
+    }
+}
+
+impl YoutubeMusicPlayer {
+    /// Starts watching the page. The window does not have to be open: the player is absent
+    /// until it is, and comes in when the page answers.
+    pub fn start() -> Self {
+        let (tx, rx) = watch::channel(Observation::new(PlayerState::Absent));
+        let shared =
+            Arc::new(Shared { tx, muted: AtomicBool::new(false), advert: AtomicBool::new(false) });
+        let looking = tokio::spawn(look(Arc::clone(&shared)));
+        Self { shared, rx, looking }
+    }
+
+    /// Waits until the page shows what `test` wants, at most `patience`.
+    async fn shown(&self, patience: Duration, test: impl Fn(&Seen) -> bool) -> Option<Seen> {
+        let deadline = Instant::now() + patience;
+        loop {
+            if let Ok(answer) = attach::page_state(PROVIDER).await {
+                let seen = read(&answer);
+                if test(&seen) {
+                    return Some(seen);
+                }
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            sleep(Duration::from_millis(60)).await;
+        }
+    }
+}
+
+fn refused(error: AttachError) -> CommandError {
+    match error {
+        AttachError::Closed | AttachError::Wrong(_) => CommandError::NoPlayer,
+        AttachError::Timeout => CommandError::Timeout,
+        other => CommandError::Rejected(other.to_string()),
+    }
+}
+
+/// Asks the page what it shows, a few times a second, and publishes what changed. Keeps a mute
+/// the listener holds: the page takes its mute off when the listener presses its own button.
+async fn look(shared: Arc<Shared>) {
+    let mut changed = 0u64;
+    loop {
+        let asked = Instant::now();
+        let answer = attach::page_state(PROVIDER).await;
+        // The page's position is from the middle of the question, more or less.
+        let at = asked + asked.elapsed() / 2;
+        let now = Instant::now();
+        let last = shared.tx.borrow().clone();
+        let next = match answer {
+            Ok(answer) => {
+                let seen = read(&answer);
+                let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
+                shared.advert.store(advert, Ordering::Relaxed);
+                if shared.muted.load(Ordering::Relaxed) && !seen.muted && seen.track.is_some() {
+                    let _ = attach::control(PROVIDER, Control::Mute(true)).await;
+                }
+                worth_publishing(&last, &seen, now).then(|| Observation {
+                    state: seen.state,
+                    position: seen.position_ms.map(|ms| Position { ms, at }),
+                    track: seen.track,
+                    changed: 0,
+                })
+            }
+            // No window, or a window that shows no page of its own yet.
+            Err(AttachError::Closed | AttachError::Wrong(_)) => {
+                shared.advert.store(false, Ordering::Relaxed);
+                (last.state != PlayerState::Absent).then(|| Observation::new(PlayerState::Absent))
+            }
+            // A slow or refused answer says nothing new.
+            Err(_) => None,
+        };
+        if let Some(mut next) = next {
+            changed += 1;
+            next.changed = changed;
+            shared.tx.send_replace(next);
+        }
+        sleep(LOOK_EVERY.saturating_sub(asked.elapsed())).await;
+    }
+}
+
+#[async_trait]
+impl Player for YoutubeMusicPlayer {
+    fn provider(&self) -> ProviderKind {
+        PROVIDER
+    }
+
+    fn capabilities(&self) -> Vec<Capability> {
+        if self.rx.borrow().state == PlayerState::Absent {
+            return Vec::new();
+        }
+        vec![
+            Capability::ObserveTrack,
+            Capability::Position,
+            Capability::Play,
+            Capability::Pause,
+            Capability::Seek,
+            Capability::LoadTrack,
+            Capability::Search,
+            Capability::Artwork,
+        ]
+    }
+
+    fn observe(&self) -> Observation {
+        self.rx.borrow().clone()
+    }
+
+    fn watch(&self) -> watch::Receiver<Observation> {
+        self.rx.clone()
+    }
+
+    async fn load(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
+        let started = Instant::now();
+        if !valid_track_id(PROVIDER, &request.id) {
+            return Err(LoadError::Unavailable(format!("{:?} is not a track id", request.id)));
+        }
+        match attach::load(PROVIDER, &request.id, request.start_ms).await {
+            Ok(_) => {}
+            Err(AttachError::Closed | AttachError::Wrong(_)) => {
+                return Err(LoadError::Player("the YouTube Music window is not open".into()));
+            }
+            Err(AttachError::Timeout) => return Err(LoadError::Timeout),
+            Err(AttachError::Refused(why)) if why.contains("cannot play") => {
+                return Err(LoadError::Unavailable(why));
+            }
+            Err(error) => return Err(LoadError::Player(error.to_string())),
+        }
+        let wanted = request.id.clone();
+        let seen = self
+            .shown(CONFIRM, |seen| {
+                seen.id.as_deref() == Some(wanted.as_str()) && seen.track.is_some()
+            })
+            .await
+            .ok_or(LoadError::Timeout)?;
+        let track = seen.track.clone().ok_or(LoadError::Timeout)?;
+        let verdict = verify(&request.expect, &track, DURATION_TOLERANCE_MS);
+        if let Verdict::Mismatch(why) = verdict {
+            let _ = attach::control(PROVIDER, Control::Pause).await;
+            return Err(LoadError::Mismatch(why));
+        }
+        // The script paused it; a page that started it again anyway is paused once more.
+        if seen.state == PlayerState::Playing {
+            let _ = attach::control(PROVIDER, Control::Pause).await;
+        }
+        Ok(Loaded {
+            took: started.elapsed(),
+            track,
+            preview: verdict == Verdict::Preview,
+            position_ms: seen.position_ms.unwrap_or(request.start_ms),
+            focus_restored: None,
+        })
+    }
+
+    async fn play(&self) -> Result<(), CommandError> {
+        attach::control(PROVIDER, Control::Play).await.map(|_| ()).map_err(refused)
+    }
+
+    async fn pause(&self) -> Result<(), CommandError> {
+        attach::control(PROVIDER, Control::Pause).await.map(|_| ()).map_err(refused)
+    }
+
+    async fn seek(&self, position_ms: u32) -> Result<(), CommandError> {
+        attach::control(PROVIDER, Control::Seek(position_ms)).await.map_err(refused)?;
+        self.shown(CONFIRM, |seen| {
+            seen.position_ms.is_some_and(|ms| ms.abs_diff(position_ms) <= 1_500)
+        })
+        .await
+        .map(|_| ())
+        .ok_or(CommandError::Timeout)
+    }
+
+    async fn volume(&self) -> Option<f32> {
+        attach::control(PROVIDER, Control::Level).await.ok().flatten()
+    }
+
+    async fn set_volume(&self, level: f32) -> Result<(), CommandError> {
+        if !(0.0..=1.0).contains(&level) {
+            return Err(CommandError::Invalid(format!("volume {level} is outside 0 to 1")));
+        }
+        attach::control(PROVIDER, Control::Volume(level)).await.map(|_| ()).map_err(refused)
+    }
+
+    fn muted(&self) -> bool {
+        self.shared.muted.load(Ordering::Relaxed)
+    }
+
+    fn advert(&self) -> bool {
+        self.shared.advert.load(Ordering::Relaxed)
+    }
+
+    /// Mutes or unmutes the page's own player. The browser's mixer entry is shared with other
+    /// pages, so the mute is the page's, and the watch keeps it on while it is held.
+    async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {
+        self.shared.muted.store(muted, Ordering::Relaxed);
+        if let Err(error) = attach::control(PROVIDER, Control::Mute(muted)).await {
+            if muted {
+                self.shared.muted.store(false, Ordering::Relaxed);
+            }
+            return Err(refused(error));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn answer(state: &str, position: u32) -> Value {
+        json!({
+            "ok": true, "state": state, "id": "5w3rRFWzjcM", "title": "Sweden",
+            "artists": ["C418"], "album": "Minecraft - Volume Alpha",
+            "durationMs": 215_000, "positionMs": position, "level": 0.5, "muted": false,
+        })
+    }
+
+    #[test]
+    fn the_page_answer_is_read_into_the_contract() {
+        let seen = read(&answer("playing", 12_000));
+        assert_eq!(seen.state, PlayerState::Playing);
+        assert_eq!(seen.id.as_deref(), Some("5w3rRFWzjcM"));
+        let track = seen.track.expect("a track");
+        assert_eq!(track.title, "Sweden");
+        assert_eq!(track.artists, vec!["C418".to_owned()]);
+        assert_eq!(track.duration_ms, 215_000);
+        assert_eq!(seen.position_ms, Some(12_000));
+    }
+
+    #[test]
+    fn an_advertisement_is_loading_and_shows_no_track() {
+        let seen = read(&answer("advert", 0));
+        assert_eq!(seen.state, PlayerState::Loading);
+        assert!(seen.track.is_none());
+        assert!(seen.position_ms.is_none());
+    }
+
+    #[test]
+    fn an_id_that_is_not_one_is_not_taken() {
+        let mut odd = answer("paused", 0);
+        odd["id"] = json!("not an id at all");
+        let seen = read(&odd);
+        assert!(seen.id.is_none() && seen.track.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_position_that_follows_the_clock_is_not_published_again() {
+        let start = Instant::now();
+        let first = read(&answer("playing", 10_000));
+        let published = Observation {
+            state: first.state,
+            track: first.track.clone(),
+            position: Some(Position { ms: 10_000, at: start }),
+            changed: 1,
+        };
+        let later = start + Duration::from_millis(1_000);
+        assert!(!worth_publishing(&published, &read(&answer("playing", 11_050)), later));
+        assert!(worth_publishing(&published, &read(&answer("playing", 30_000)), later));
+        assert!(worth_publishing(&published, &read(&answer("paused", 11_000)), later));
+    }
+}

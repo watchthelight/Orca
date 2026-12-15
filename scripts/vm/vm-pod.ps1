@@ -7,6 +7,10 @@
 #   powershell.exe -File scripts\vm\vm-pod.ps1 -Exe C:\path\orca.exe [-Count 8] [-Apart 1500] [-Seed <folder>]
 #   powershell.exe -File scripts\vm\vm-pod.ps1 -Stop
 #
+# -RealHost gives the first copy the machine's real players instead of simulated ones, for a
+# Pod with YouTube Music in the machine (its sound goes to the machine's virtual cable). The
+# program then wants the real attach scripts built in.
+#
 # Prints one line, the `address:port` of every copy separated by commas, host first. Inside the
 # machine copy n listens on loopback port 9350+n; a forward from 9460+n and one firewall rule
 # let this computer reach it. The copies are started -Apart milliseconds after one another.
@@ -28,6 +32,7 @@ param(
     [string]$Seed = '',
     [string]$Size = '760x520',
     [switch]$Stop,
+    [switch]$RealHost,
     [string]$Root = 'C:\OrcaVM',
     [string]$Name = 'orca-test'
 )
@@ -53,7 +58,7 @@ try {
     Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force $d | Out-Null } -ArgumentList $inside
     Copy-Item -ToSession $session -Path (Resolve-Path $Exe) -Destination "$inside\orca.exe" -Force
     Invoke-Command -Session $session -ScriptBlock {
-        param($inside, $count, $apart, $size, $user, $run, $seed)
+        param($inside, $count, $apart, $size, $user, $run, $seed, $realHost)
         New-NetFirewallRule -DisplayName 'orca-test-pod' -Direction Inbound -Protocol TCP `
             -LocalPort (9460..(9460 + $count - 1)) -Action Allow | Out-Null
         $data = "$inside\data-$run"
@@ -66,7 +71,7 @@ try {
             $y = 10 + 60 * [math]::Floor($n / 4)
             $lines = @(
                 '@echo off',
-                'set ORCA_DEV_PLAYER=sim',
+                $(if ($realHost -and $n -eq 0) { 'rem the real players' } else { 'set ORCA_DEV_PLAYER=sim' }),
                 'set ORCA_DEV_ACCOUNTS=off',
                 'set ORCA_DEV_MANY=1',
                 "set ORCA_DEV_DEBUG_PORT=$(9350 + $n)",
@@ -83,7 +88,7 @@ try {
             Start-ScheduledTask -TaskName "orca-pod-$n"
             Start-Sleep -Milliseconds $apart
         }
-    } -ArgumentList $inside, $Count, $Apart, $Size, $credential.UserName, $run, $Seed
+    } -ArgumentList $inside, $Count, $Apart, $Size, $credential.UserName, $run, $Seed, $RealHost.IsPresent
     $address = (Get-VMNetworkAdapter -VMName $Name).IPAddresses | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
     if (-not $address) { throw 'the machine has no address on the switch' }
     (0..($Count - 1) | ForEach-Object { "${address}:$(9460 + $_)" }) -join ','

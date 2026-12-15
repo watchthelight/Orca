@@ -31,6 +31,9 @@ pub const ANSWER_MS: u32 = 60_000;
 
 /// How long a side may take to report that it holds a new item, in milliseconds.
 pub const PREPARE_MS: u32 = 15_000;
+/// How much longer an item waits for a side whose player plays an advertisement in front of it
+/// (YouTube Music without Premium). Two advertisements run up to about a minute.
+pub const ADVERT_MS: u32 = 60_000;
 
 /// Going back within this much of an item's start returns to the item before it. Later than
 /// that, the item starts again. In milliseconds.
@@ -206,6 +209,8 @@ pub struct HostSession {
     failure: PerPeer<Option<LoadFailure>>,
     /// While an item is being prepared: when the host stops waiting for reports.
     prepare_until: Option<HostMicros>,
+    /// Whose player plays an advertisement now, as each side said.
+    adverts: PerPeer<bool>,
     /// The item is held paused because no player could take it. A late report starts it.
     held: bool,
     /// Items found unplayable since something last played. Stops a repeating queue of such
@@ -244,6 +249,7 @@ impl HostSession {
             readiness: PerPeer::both(Readiness::Waiting),
             failure: PerPeer::both(None),
             prepare_until: None,
+            adverts: PerPeer::both(false),
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
@@ -728,6 +734,7 @@ impl HostSession {
             | Action::Profile { .. }
             | Action::React { .. }
             | Action::Chat { .. }
+            | Action::Advert { .. }
             | Action::Unknown => true,
         }
     }
@@ -861,8 +868,9 @@ impl HostSession {
         if self.over.is_some() {
             return None;
         }
-        let preparing =
-            (self.timeline.state == PlayState::Preparing).then_some(self.prepare_until).flatten();
+        let preparing = (self.timeline.state == PlayState::Preparing)
+            .then(|| self.prepare_deadline())
+            .flatten();
         [
             self.waiting.as_ref().map(|waiting| waiting.until),
             self.guests.values().filter_map(|seat| seat.until).min(),
@@ -894,7 +902,7 @@ impl HostSession {
             self.free_seat(now, who, &mut out);
         }
         if self.timeline.state == PlayState::Preparing
-            && self.prepare_until.is_some_and(|until| now >= until)
+            && self.prepare_deadline().is_some_and(|until| now >= until)
         {
             self.settle(now, &mut out);
         }
@@ -971,6 +979,18 @@ impl HostSession {
             Action::Chat { text } => {
                 self.chat.push(by, text.clone(), now);
                 self.emit(now, Some(by), op, Event::Chat { who: by, text }, out);
+                Ok(Outcome::Applied)
+            }
+            Action::Advert { on } => {
+                if *self.adverts.get(by) == on {
+                    return Ok(Outcome::Noop);
+                }
+                *self.adverts.get_mut(by) = on;
+                self.emit(now, Some(by), op, Event::Advert { who: by, on }, out);
+                // The wait for the item may be longer, or over, now.
+                if self.timeline.state == PlayState::Preparing {
+                    self.settle(now, out);
+                }
                 Ok(Outcome::Applied)
             }
             Action::Play => {
@@ -1127,6 +1147,22 @@ impl HostSession {
         Some(self.timeline.at.saturating_add(micros(left_ms)))
     }
 
+    /// When the host stops waiting for reports on the item being prepared: later by
+    /// [`ADVERT_MS`] while a side it waits for plays an advertisement.
+    fn prepare_deadline(&self) -> Option<HostMicros> {
+        let until = self.prepare_until?;
+        let advert = self
+            .needed()
+            .into_iter()
+            .any(|who| *self.adverts.get(who) && *self.readiness.get(who) == Readiness::Waiting);
+        Some(if advert { until.saturating_add(micros(ADVERT_MS)) } else { until })
+    }
+
+    /// Whose player plays an advertisement now.
+    pub fn adverts(&self) -> Vec<ParticipantId> {
+        self.needed().into_iter().filter(|who| *self.adverts.get(*who)).collect()
+    }
+
     /// The sides whose reports an item waits for: the host, and every guest who is connected.
     fn needed(&self) -> Vec<ParticipantId> {
         std::iter::once(ParticipantId::HOST).chain(self.here_now()).collect()
@@ -1188,7 +1224,7 @@ impl HostSession {
             }
             PlayState::Idle | PlayState::Playing | PlayState::Paused => return,
         }
-        let late = self.prepare_until.is_some_and(|until| now >= until);
+        let late = self.prepare_deadline().is_some_and(|until| now >= until);
         let waiting: Vec<ParticipantId> = needed
             .iter()
             .copied()
@@ -1313,6 +1349,9 @@ impl HostSession {
         };
         *self.readiness.get_mut(who) = Readiness::Waiting;
         *self.failure.get_mut(who) = None;
+        if std::mem::take(self.adverts.get_mut(who)) {
+            self.emit(now, None, None, Event::Advert { who, on: false }, out);
+        }
         let participant = Participant { id: who, profile: seat.profile, presence: Presence::Gone };
         let change = ParticipantChange::Left;
         self.emit(now, None, None, Event::Participant { participant, change }, out);

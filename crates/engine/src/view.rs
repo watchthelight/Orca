@@ -335,6 +335,8 @@ pub struct PodState {
     /// The Pod's chat as this side heard it, oldest first (minor 4). In memory only, and gone
     /// with the Pod.
     pub chat: Vec<orca_session::ChatLine>,
+    /// Whose player plays an advertisement now, which the Pod waits for (minor 6).
+    pub adverts: Vec<ParticipantId>,
     /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
     /// is not in the list.
     pub pictures: Vec<PictureView>,
@@ -389,6 +391,7 @@ impl PodView {
                 reactions: false,
                 chat_on: false,
                 chat: Vec::new(),
+                adverts: Vec::new(),
                 pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {

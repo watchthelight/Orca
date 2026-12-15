@@ -8,7 +8,8 @@
      art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, queue=N for
      how many tracks come next, and compact=1 for the compact player, in a window that was
      started at its size (ORCA_DEV_SIZE=360x160). quit=1 puts the question about quitting over
-     the screen, close=1 the one about closing the window. -->
+     the screen, close=1 the one about closing the window. ad=1 (or ad=0,1) has those seats
+     play an advertisement, as YouTube Music without Premium does. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
@@ -18,6 +19,7 @@
   import { applySky } from "../lib/sky";
   import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
+  import { PANES, type Pane } from "../lib/settings";
   import { friend, SEATS, type Item, type ParticipantId } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
@@ -84,6 +86,10 @@
           refuse: (wishes.get("refuse") ?? "").split(",").filter((word) => word !== ""),
           ahead: wishes.get("ahead") !== null,
           answer: wishes.get("answer") === "first" ? "first" : "last",
+          adverts: (wishes.get("ad") ?? "")
+            .split(",")
+            .map((seat) => Number.parseInt(seat, 10))
+            .filter((seat) => !Number.isNaN(seat)),
         })
       : null,
   );
@@ -222,6 +228,11 @@
   let statuses = $state<PlayerStatus[]>(connected);
   let selected = $state<Player>("spotify");
   let screen = $state(untrack(() => name));
+  /** pane=player (or any tab of Settings) opens Settings at that tab. */
+  const settingsPane = untrack((): Pane => {
+    const wanted = wishes.get("pane");
+    return PANES.find((pane) => pane === wanted) ?? "profile";
+  });
   let face = $state<"invite" | "player">(made?.face ?? "player");
   // `panel=control`: the Web Control panel, as the host opens it. Its buttons start the real thing.
   let panel = $state<"queue" | "add" | "sync" | "control" | "chat">(
@@ -417,6 +428,7 @@
     <Intro pages={wishes.has("returning") ? "new" : "all"} ondone={nothing} />
   {:else if screen === "settings"}
     <Settings
+      pane={settingsPane}
       info={build}
       infoNotice={null}
       name="Bash"
@@ -431,6 +443,7 @@
           Promise.resolve([
             { player: "spotify", available: true, signedIn: true, waiting: false, throughPlayer: true },
             { player: "tidal", available: true, signedIn: false, waiting: false, throughPlayer: false },
+            { player: "youtube_music", available: true, signedIn: false, waiting: false, throughPlayer: true },
           ]),
         signIn: () => Promise.resolve(),
         cancel: () => Promise.resolve(),

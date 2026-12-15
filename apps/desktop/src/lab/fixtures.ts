@@ -7,6 +7,7 @@ import type { PlayerStatus } from "../lib/players";
 export const connected: PlayerStatus[] = [
   { player: "spotify", presence: "connected" },
   { player: "tidal", presence: "connected" },
+  { player: "youtube_music", presence: "not_running" },
 ];
 
 export const build: BuildFacts = {

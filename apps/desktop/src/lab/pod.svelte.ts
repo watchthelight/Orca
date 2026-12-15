@@ -343,6 +343,8 @@ export interface Wishes {
   art: string | null;
   /** How many tracks come next. */
   queue: number | null;
+  /** Seats whose player plays an advertisement, as `ad=1` or `ad=0,1`. */
+  adverts?: readonly number[];
   /** How long the Pod takes to answer, in milliseconds, as a guest waits for its host. */
   lag?: number | null;
   /** Commands the Pod refuses, by name, as a host that decided otherwise. A name with a number
@@ -425,6 +427,7 @@ export class LabPod implements PodLink {
       ...view,
       reactions: view.reactions ?? true,
       chat_on: view.chat_on ?? true,
+      adverts: view.adverts ?? (wishes.adverts ?? []).filter((seat): seat is ParticipantId => seat >= 0 && seat <= 7),
       // A few made-up lines of chat to look at: two people, the second with two in a row.
       chat: view.chat ?? [
         { n: 1, who: 1, text: "this one's for the drive home", at: 0 },

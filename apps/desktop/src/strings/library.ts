@@ -2,7 +2,7 @@
 // Search and the listener's own library in the Add tracks panel.
 import type { LibraryFailure } from "../lib/library";
 
-const names: Record<string, string> = { spotify: "Spotify", tidal: "TIDAL" };
+const names: Record<string, string> = { spotify: "Spotify", tidal: "TIDAL", youtube_music: "YouTube Music" };
 
 export const library = {
   search: "Search",
