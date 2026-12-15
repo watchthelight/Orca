@@ -88,6 +88,10 @@ fn read(answer: &Value) -> Seen {
         duration_ms: millis(answer, "durationMs").unwrap_or(0),
     });
     let position_ms = if track.is_some() { millis(answer, "positionMs") } else { None };
+    // A track that is loaded and not started reads as stopped. It waits to be played, as a
+    // paused one does.
+    let state =
+        if state == PlayerState::Idle && track.is_some() { PlayerState::Paused } else { state };
     let muted = answer.get("muted").and_then(Value::as_bool).unwrap_or(false);
     Seen { state, id, track, position_ms, muted }
 }

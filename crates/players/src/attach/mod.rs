@@ -131,7 +131,10 @@ pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 /// The arguments that start the player with its debugging port. For YouTube Music they also
 /// open the page as an app window of its own, in a browser profile of its own: a browser that
 /// runs already would otherwise take the request into its own window and ignore the port, and
-/// Edge and Chrome refuse the port on the listener's everyday profile.
+/// Edge and Chrome refuse the port on the listener's everyday profile. The window may start a
+/// track without a click in it first: it is a player that Orca presses play on, and a browser
+/// otherwise holds back the sound of a page nobody clicked in (seen in the test machine on
+/// 2026-12-15: a fresh page left the track loaded and not started).
 pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
     let port = port(provider)?;
     let mut out = vec![format!("--remote-debugging-port={port}")];
@@ -140,6 +143,7 @@ pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
         out.extend([
             format!("--user-data-dir={}", profile.display()),
             format!("--app={YOUTUBE_MUSIC}"),
+            "--autoplay-policy=no-user-gesture-required".to_owned(),
             "--no-first-run".to_owned(),
             "--no-default-browser-check".to_owned(),
         ]);
