@@ -133,14 +133,69 @@ together, the number of Pods, the first and last time, and the titles and artist
 played while both were in a Pod; and for you, your Pod time per month. It is deleted when either
 turns the switch off, on Remove and with "Forget my Orca id". "Your choices" gains the switch.
 
+## Also in 2.1: reactions, recap, dedications, streaks, and the live phone theme
+
+Added on 2026-12-15. The phone page already wears the window's live sky (7145c4b).
+
+### Reactions
+
+- Four reactions on the track that plays: love, fire, laugh, wow (drawn icons, no emoji). Each
+  person has at most one of each per queue item, and a second press takes it back.
+- New intent `react { item, reaction, on }` and event `reacted { item, who, reaction, on }`;
+  the queue item carries `reactions: [{ who, reaction }]` (empty by default). The queue check
+  covers item ids only, so a 2.0 copy, which skips the unknown event, keeps its check.
+- Protocol minor 4. A Pod reacts only when host and guest both speak it; next to a 2.0 copy the
+  buttons are off with the reason ("Someone in this Pod has an older Orca").
+- A guest may react whatever the host's two locks say: it changes nothing in the queue.
+- The phone remote shows the four buttons under the track and sends `react` like its other
+  commands. The person reacting is whoever runs that copy of Orca.
+- Loved together: a track counts when both friends loved the same queue item. It goes into the
+  Pod's running totals (`pair_tracks.loved_a`, `loved_b`) with shared stats on, and into this
+  computer's count (`Together.loved`) either way. The friend page shows "Songs you both loved".
+
+### Pod recap
+
+- When a Pod ends, each side builds a card from its own copy of the queue: tracks played, the
+  top three (most reactions, then longest played), who added what (a count per person and their
+  titles), and the most-reacted song with its reactions. Nothing is sent anywhere for it.
+- It shows on the screen a Pod ends on, and stays until the next Pod starts. Ended Pods with
+  no track played show no card.
+
+### Dedications
+
+- When adding a track, a short note: at most 80 characters, printable, one line. Field
+  `note` on the new item and the queue item (absent by default). A host on minor 3 drops it, so
+  the field shows only with a minor-4 host.
+- When that item starts, everyone sees "Bash: <note>" over the Pod screen for 6 seconds, on the
+  phone remote too, and the note stays in the row in the queue.
+- Notes travel only inside the Pod, like the queue. They are never sent to the friends service.
+
+### Listening streaks
+
+- A day counts for two friends when both were in a Pod together that day while something
+  played. Days are UTC dates, so both friends count the same days.
+- This computer keeps the days per person (`Together.days`, the last 400). With shared stats
+  on, the days go into the Pod's running totals and the service keeps them in `pair_days`
+  (a, b, day); the streak is the run of days ending today or yesterday.
+- The friend list shows the streak ("4 days in a row") from 2 days on; the friend page shows
+  the current and the longest.
+
+### Server changes for these
+
+`pair_tracks` gains `loved_a` and `loved_b` (0 or 1); new table `pair_days (a, b, day)`;
+`/v1/together` takes `loved: true` on a track and `days: [YYYY-MM-DD]` per person;
+`/v1/friends/<id>/stats` gains `loved` (count) and `streak`, `longest`; `/v1/friends` gains
+`streak`. All in migration 0004, which is not on the service yet.
+
 ## What needs Bash's OK
 
-- Storing track titles and artists, and Pod times, on the service: approved by Bash on
-  2026-12-15 ("Storing anything on the server is fine"). The privacy policy still has to say it.
+- Storing track titles and artists, and Pod times, on the service: Bash said on 2026-12-15
+  "Storing anything on the server is fine"; the 2.1 brief still asks to confirm before the
+  service stores titles. Note text is never sent to the service.
 - The default of shared stats (planned: off) and the consent line's words.
 - The privacy policy change.
-- The D1 migration and the Worker deploy to production. Both come before the client release,
-  and the Worker must keep answering 2.0 copies unchanged.
+- Deploys need no OK (Bash, 2026-12-15: "Never ask for any deploy. Idc"). The Worker must keep
+  answering 2.0 copies unchanged.
 - The 2.1 release.
 
 ## Size and order
@@ -157,7 +212,7 @@ About three working sessions.
    today, with the local counts.
 4. Part two: friend page and summary header from the new endpoints.
 5. Privacy policy and the consent line; Bash reads them.
-6. Deploy the Worker on Bash's word, check it against 2.0 and 2.1 copies.
+6. Deploy the Worker (no OK needed), check it against 2.0 and 2.1 copies.
 7. Release 2.1.
 
 Answered by Bash on 2026-12-15: the local counts show for friends without shared stats, and
