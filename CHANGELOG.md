@@ -4,6 +4,17 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.0.2 - 2026-12-15
+
+### Fixed
+
+- Friends saw "Orca listener" where they should have seen your name. The name went to the
+  friends service only when friends were turned on, and the intro asks about friends before it
+  asks your name, so the service kept no name; a later name, a new name or a new picture never
+  reached it. Orca now sends your name, color and picture at every start and after every change
+  while friends are on, so friends always see the current ones. A name kept wrong by 2.0.0 or
+  2.0.1 is mended at the first start of 2.0.2.
+
 ## 2.0.1 - 2026-12-15
 
 ### Fixed

@@ -8,7 +8,14 @@ Last updated: 2026-12-14.
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- The latest published release is `v2.0.0`, published on 2026-12-15 (UTC) on the owner's word
+- `v2.0.1` was published on 2026-12-15 on the owner's word, with no trial run: the tag at
+  `af21527`, run 49434846708 (build, verify, draft passed); sums, Authenticode valid with the
+  same signer, version 2.0.1, attestation, `update verify` for 20277520 bytes, 7 scripts
+  callable; after publishing `update -- fetch 2.0.0` was offered 2.0.1 and got the released
+  `Orca.exe`, SHA-256 `76d1ad9b91fb4b974bc56b582e356a87ce8635bb7ae97ad002acdc4357ed3c6e`. It
+  holds the picture buttons as one stack, "Invite someone", and a tray that reads every guest.
+  `v2.0.2` follows it with the friends name fix (CHANGELOG.md).
+- Before it, `v2.0.0`, published on 2026-12-15 (UTC) on the owner's word
   ("this is our final release of version 2 ... Do not make a trail build, release everything
   fully"), with no trial run: the tag at `b251382`, built by run 49431324374 (build, verify and
   draft all passed). Before publishing: the sums held, Authenticode valid with a timestamp and
