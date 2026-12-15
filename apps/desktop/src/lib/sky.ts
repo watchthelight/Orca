@@ -362,25 +362,48 @@ export function mixInk(a: Rgba, b: Rgba, part: number): Rgba {
   return [at(0), at(1), at(2), alpha];
 }
 
-/** A tint at a part of its strength. */
-const eased = ([r, g, b, a]: Rgba, part: number): Rgba => [r, g, b, a * part];
+/** The foregrounds read once into numbers: these are asked for on every frame the sun is turned. */
+const READ = Object.fromEntries(
+  (Object.keys(INKS) as Ink[]).map((ink) => [
+    ink,
+    {
+      fg: colourOf(INKS[ink].fg),
+      soft: colourOf(INKS[ink].soft),
+      wash: colourOf(INKS[ink].wash),
+      washStrong: colourOf(INKS[ink].washStrong),
+    },
+  ]),
+) as Record<Ink, { fg: Rgba; soft: Rgba; wash: Rgba; washStrong: Rgba }>;
+
+/** A little over the mark, so that rounding in the browser's own mix does not fall under it. */
+const HELD = TEXT_CONTRAST + 0.05;
+
+/** Whether a foreground reads on every ground of a sky, each under a tint of this strength. */
+function reads(fg: Rgba, tint: Rgba, strength: number, grounds: readonly Rgb[], bare: boolean): boolean {
+  const under: Rgba = [tint[0], tint[1], tint[2], tint[3] * strength];
+  for (const ground of grounds) {
+    if (bare && contrastOn(fg, ground) < HELD) return false;
+    if (contrastOn(fg, over(under, ground)) < HELD) return false;
+  }
+  return true;
+}
+
+const groundsOf = (sky: Sky): Rgb[] => [...sky.stops, sky.backing].map(rgb);
 
 /**
  * How much of their strength the row tints keep on this sky, 0 to 1 in tenths. A tint moves
- * the ground toward the foreground's side (dark tints under the dark foregrounds would do the
- * opposite, and these are not: the pale tint lightens, the dark ones darken a ground that the
- * dark ink stands on), so text on a tinted row reads worse than beside it. Where the sky is as
- * deep as it gets under its foreground the tint steps back, so the strong foreground still
- * reads on the row that plays, which keeps its mark.
+ * the ground toward the foreground's side, so text on a tinted row reads worse than beside it.
+ * Where the sky is as deep as it gets under its foreground the tint steps back, so the strong
+ * foreground still reads on the row that plays, which keeps its mark.
  */
 export function holdOf(sky: Sky): number {
-  const ink = INKS[sky.ink];
-  const fg = colourOf(ink.fg);
-  const strong = colourOf(ink.washStrong);
-  const stops = [...sky.stops, sky.backing].map(rgb);
+  return holdOn(sky.ink, groundsOf(sky));
+}
+
+function holdOn(ink: Ink, grounds: readonly Rgb[]): number {
+  const { fg, washStrong } = READ[ink];
   for (let tenths = 10; tenths > 0; tenths -= 1) {
-    const tint = eased(strong, tenths / 10);
-    if (stops.every((stop) => contrastOn(fg, over(tint, stop)) >= TEXT_CONTRAST + 0.05)) return tenths / 10;
+    if (reads(fg, washStrong, tenths / 10, grounds, false)) return tenths / 10;
   }
   return 0;
 }
@@ -393,23 +416,33 @@ export function holdOf(sky: Sky): number {
  * the strong one, and the difference between them is carried by size and weight alone.
  */
 export function firmOf(sky: Sky): number {
-  const ink = INKS[sky.ink];
-  const fg = colourOf(ink.fg);
-  const soft = colourOf(ink.soft);
-  const wash = eased(colourOf(ink.wash), holdOf(sky));
-  const grounds = [...sky.stops, sky.backing].flatMap((stop) => [rgb(stop), over(wash, rgb(stop))]);
-  for (let percent = 0; percent < 100; percent += 1) {
-    const mixed = mixInk(fg, soft, percent / 100);
-    // A little over the mark, so that rounding in the browser's own mix does not fall under it.
-    if (grounds.every((ground) => contrastOn(mixed, ground) >= TEXT_CONTRAST + 0.05)) return percent;
+  const grounds = groundsOf(sky);
+  return firmOn(sky.ink, grounds, holdOn(sky.ink, grounds));
+}
+
+function firmOn(ink: Ink, grounds: readonly Rgb[], hold: number): number {
+  const { fg, soft, wash } = READ[ink];
+  const passes = (percent: number): boolean => reads(mixInk(fg, soft, percent / 100), wash, hold, grounds, true);
+  if (passes(0)) return 0;
+  // The nearer the strong foreground, the better it reads: the least that passes is found by
+  // halving, in seven steps, where trying every percent took up to a hundred.
+  let fails = 0;
+  let holds = 100;
+  while (holds - fails > 1) {
+    const middle = (fails + holds) >> 1;
+    if (passes(middle)) holds = middle;
+    else fails = middle;
   }
-  return 100;
+  return holds;
 }
 
 /** The CSS the live sky sets on the carrier element, from a sky and the side the sun is on. The
  * gradient runs away from the sun, so its angle is the sun's bearing turned half round. */
 export function skyVars(sky: Sky, bearing: number | null = null): Record<string, string> {
   const [a, b, c, d, e, f] = sky.stops;
+  const grounds = groundsOf(sky);
+  const hold = holdOn(sky.ink, grounds);
+  const firm = firmOn(sky.ink, grounds, hold);
   const vars: Record<string, string> = {
     "--sun-light": a,
     "--sun-pale": b,
@@ -420,8 +453,8 @@ export function skyVars(sky: Sky, bearing: number | null = null): Record<string,
     "--sky-backing": sky.backing,
     "--art-ground": sky.ground,
     "--stars": sky.stars.toFixed(3),
-    "--soft-firm": `${firmOf(sky)}%`,
-    "--tint-hold": String(holdOf(sky)),
+    "--soft-firm": `${firm}%`,
+    "--tint-hold": String(hold),
   };
   if (bearing !== null) vars["--sky-angle"] = `${((((bearing + 180) % 360) + 360) % 360).toFixed(2)}deg`;
   return vars;

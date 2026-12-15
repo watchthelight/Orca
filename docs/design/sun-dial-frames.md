@@ -393,6 +393,21 @@ The two takes of the same build differed from each other in the same way (3 leve
 picture, 23 in another). The sky is caught while it settles after the scale is set. Every one
 of the 28 pictures matched the picture before to within 2 levels in at least one take.
 
+### Turning the sun afterwards
+
+Three runs of `dial-profile.mjs drag` on a profile that had drawn the whole day before, at 165
+frames a second, after the change: 742 of 746, 746 of 748 and 748 of 748 frames shown; 7, 6
+and 4 new pictures missed; the longest time between two 33.2, 32.0 and 23.5 ms. Each run has
+one full garbage collection in a frame, of 26.1 ms in the first and 16.3 ms in the third, as
+the runs g and h above had (14.6 and 17.1 ms, with 3 and 4 pictures missed). The graphics
+process's longest task was under 2 ms. The page's main thread took 0.83 ms a frame at the
+median; it was 0.92 ms before the arithmetic for the small text (docs/design/live-sky.md) was
+made to halve its way to the answer, which it now does on every frame the sun moves.
+
+The first drag on a profile that had only opened the panel missed 23 pictures, with a longest
+time between two of 49.6 ms: the night's and the dusk's own programs are built the first time
+the sun goes through them, as cause 4 says. That is not changed.
+
 On the way there: a ring stroked on the canvas differed by up to 77 levels at both edges and 8
 in the band; with the colours between mixed in Oklab and the style sheet's own mask, by up to
 48 at the rim alone; with the rim smoothed by distance, as a round corner is, about the same.
