@@ -74,8 +74,8 @@
     void refresh();
   });
 
-  /** The services a picture can be taken from. YouTube Music's window gives Orca none. */
-  type PictureService = Exclude<Player, "youtube_music">;
+  /** The services a picture can be taken from. YouTube Music's and Qobuz's windows give Orca none. */
+  type PictureService = Exclude<Player, "youtube_music" | "qobuz">;
 
   async function use(player: PictureService): Promise<void> {
     busy = player;
@@ -171,7 +171,7 @@
   const pictured = $derived(
     accounts.filter(
       (account): account is typeof account & { player: PictureService } =>
-        account.player !== "youtube_music",
+        account.player !== "youtube_music" && account.player !== "qobuz",
     ),
   );
   const signedIn = $derived(pictured.filter((account) => account.signedIn));

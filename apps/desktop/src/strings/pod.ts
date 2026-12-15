@@ -23,6 +23,7 @@ const services: Record<Provider, string> = {
   spotify: "Spotify",
   tidal: "TIDAL",
   youtube_music: "YouTube Music",
+  qobuz: "Qobuz",
   simulated: "Simulated player",
   none: "No player",
   other: "Another player",
@@ -464,7 +465,7 @@ export const pod = {
       case "no_catalog":
         return "Can't search in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.";
       case "not_a_link":
-        return "That isn't a Spotify, TIDAL or YouTube Music track link.";
+        return "That isn't a Spotify, TIDAL, YouTube Music or Qobuz track link.";
       case "no_such_track":
         return "The service has no track for that link.";
       case "refused":

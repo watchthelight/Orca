@@ -6,6 +6,7 @@ const names: Record<Player, string> = {
   spotify: "Spotify",
   tidal: "TIDAL",
   youtube_music: "YouTube Music",
+  qobuz: "Qobuz",
 };
 
 const presence: Record<Presence, string> = {

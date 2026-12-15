@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/players.ts | author: watchthelight </wtl>
 // The music players and what the shell's `player_status` command reports about them.
 
-export type Player = "spotify" | "tidal" | "youtube_music";
+export type Player = "spotify" | "tidal" | "youtube_music" | "qobuz";
 
 /**
  * How far a player is within reach: its program is not running, it runs but Windows lists no
@@ -19,7 +19,7 @@ export interface PlayerStatus {
   direct?: boolean;
 }
 
-export const players: readonly Player[] = ["spotify", "tidal", "youtube_music"];
+export const players: readonly Player[] = ["spotify", "tidal", "youtube_music", "qobuz"];
 const presences: readonly Presence[] = ["not_running", "running", "connected"];
 
 export function isPlayer(value: unknown): value is Player {
