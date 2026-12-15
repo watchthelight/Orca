@@ -167,14 +167,8 @@
   let split = $state<HTMLElement | null>(null);
   let stageMove: Animation | undefined;
 
-  /**
-   * Shows or hides the queue. The stage moves and grows into its new place instead of jumping
-   * there: measured where it is drawn, so a second press while it moves turns it around from
-   * where it is (docs/design/motion.md).
-   */
-  async function toggleQueue(): Promise<void> {
-    const stage = split?.firstElementChild;
-    const before = stage instanceof HTMLElement ? stage.getBoundingClientRect() : null;
+  /** Shows or hides the queue. The stage moves with it (`moveStage`). */
+  function toggleQueue(): void {
     if (beside) {
       queueShown = false;
       panel = "queue";
@@ -182,9 +176,30 @@
       queueShown = true;
     }
     storeQueueHidden(!queueShown);
-    if (!(stage instanceof HTMLElement) || before === null || reducedMotion()) return;
-    await tick();
+  }
+
+  /**
+   * The column beside the stage came or went, whoever asked: the queue's own button, or Chat,
+   * Sync, the phone or Add tracks opened and closed while the queue is hidden. The stage moves
+   * and grows into its new place instead of jumping there: measured where it is drawn, so a
+   * second press while it moves turns it around from where it is (docs/design/motion.md). A
+   * change of panel with the column standing moves nothing, and the panel is there at once.
+   */
+  let besideWas = untrack(() => beside);
+  $effect.pre(() => {
+    const now = beside;
+    if (now === besideWas) return;
+    besideWas = now;
+    // Before the page changes: this is where the stage is drawn now.
+    const stage = split?.firstElementChild;
+    if (!(stage instanceof HTMLElement) || reducedMotion()) return;
+    const before = stage.getBoundingClientRect();
+    void tick().then(() => moveStage(stage, before));
+  });
+
+  function moveStage(stage: HTMLElement, before: DOMRect): void {
     stageMove?.cancel();
+    if (!stage.isConnected) return;
     const after = stage.getBoundingClientRect();
     if (after.width === 0) return;
     const scale = before.width / after.width;
