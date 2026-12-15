@@ -303,6 +303,21 @@ dialog[open]::backdrop {
     display var(--t-enter) allow-discrete;
 }
 
+/* A dialog that was answered goes while it is still open (lib/enter.ts, `dialogOut`): the same
+   way out as a closed one, with the page under it still out of reach. */
+dialog.leaving {
+  opacity: 0;
+  scale: 0.97;
+  transition:
+    opacity var(--t-menu-out) var(--ease-exit),
+    scale var(--t-menu-out) var(--ease-exit);
+}
+
+dialog.leaving::backdrop {
+  opacity: 0;
+  transition: opacity var(--t-menu-out) var(--ease-exit);
+}
+
 @starting-style {
   dialog[open],
   :popover-open,

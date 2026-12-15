@@ -95,6 +95,24 @@ export function body(_node: Element): BothWays {
   return () => ({ duration: motionMs(DURATION.state), easing: (t) => t, css: fade });
 }
 
+/**
+ * A dialog that was answered, going (`out:`). It stays the page's modal dialog while it fades,
+ * so nothing under it can be pressed through it, and is closed at the end while it is still in
+ * the page, which is when the browser gives the keyboard focus back to what opened it. The
+ * fade itself is the style sheet's (`dialog.leaving`, styles/ui.css), over the time a menu
+ * takes to close. Without this the screen that showed the dialog took it out of the page at
+ * once, and the exit the style sheet has for a closed dialog never ran.
+ */
+export function dialogOut(node: Element): { duration: number; tick: (t: number) => void } {
+  node.classList.add("leaving");
+  return {
+    duration: motionMs(DURATION.menuOut),
+    tick: (t) => {
+      if (t === 0 && node instanceof HTMLDialogElement && node.open) node.close();
+    },
+  };
+}
+
 /** A label on a control whose label changed: the two cross in one place. */
 export function label(_node: Element): BothWays {
   return (way) =>

@@ -4,6 +4,7 @@
      the keyboard stays inside it and Escape means no. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { dialogOut } from "../lib/enter";
 
   let {
     title,
@@ -32,6 +33,7 @@
 
 <dialog
   class="question surface corner"
+  out:dialogOut
   aria-labelledby="question-title"
   aria-describedby="question-line"
   bind:this={dialog}

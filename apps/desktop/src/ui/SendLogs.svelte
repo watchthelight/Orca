@@ -3,6 +3,7 @@
      it will be sent, open to read. Nothing goes until Send is pressed. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { dialogOut } from "../lib/enter";
   import { logsPreview, logsSend, reason, type LogsPreview } from "../lib/shell";
   import { help as words } from "../strings/help";
 
@@ -40,6 +41,7 @@
 
 <dialog
   class="report surface corner"
+  out:dialogOut
   aria-labelledby="logs-title"
   bind:this={dialog}
   oncancel={(event) => {
