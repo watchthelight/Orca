@@ -13,7 +13,7 @@ export const friends = {
   // Settings
   title: "Friends",
   settingsLine:
-    "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is never sent.",
+    "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is sent only if you keep your time together there (below).",
   turnOn: "Use friends",
   showOnline: "Show friends when I'm online",
   listPod: "List my Pod under Join a Pod",
@@ -66,12 +66,37 @@ export const friends = {
   join: "Ask to join",
   remove: "Remove",
   removeTitle: (name: string) => `Remove ${name} as a friend?`,
-  removeLine: "You can be friends again with a new code.",
+  removeLine: "Your time together is deleted for both of you. You can be friends again with a new code.",
   removeYes: "Remove",
   removeNo: "Keep",
   together: (listened: number, pods: number) =>
     `${hoursOf(listened)} listening together, ${pods} ${pods === 1 ? "Pod" : "Pods"}`,
   neverTogether: "No Pods together yet",
+  // The Friends tab (2.1).
+  shareStats: "Keep our time together on Orca's service",
+  shareStatsLine:
+    "With this on, and only for friends who turned it on too, Orca's service keeps your time together, your Pods, the days you listened, and the titles and artists of songs you played together, so they follow you to another computer. Turning it off deletes them.",
+  monthTitle: "This month",
+  monthTime: (ms: number) => `${hoursOf(ms)} in Pods`,
+  monthMost: (name: string, ms: number) => `Most with ${name === "" ? "a friend" : name}, ${hoursOf(ms)}`,
+  monthNobody: "No Pods with friends yet this month",
+  thisComputer: "On this computer",
+  lastTogether: (day: string) => `Last Pod together ${day}`,
+  streak: (days: number) => `${days} days in a row`,
+  openFriend: (name: string) => `Open ${name}`,
+  pageTitle: (name: string) => name,
+  listened: "Listened together",
+  podsShared: "Pods together",
+  firstTime: "First time together",
+  lovedBoth: "Songs you both loved",
+  streakNow: "Days in a row",
+  streakLongest: "Longest run",
+  topTracks: "Top tracks together",
+  topArtists: "Top artists together",
+  needsBoth: "Top tracks and artists show when you both keep your time together on Orca's service.",
+  noStats: "Nothing yet. Time together is counted while you share a Pod and something plays.",
+  statsFailed: "Couldn't read your time together. Try again.",
+  retry: "Try again",
   refresh: "Refresh",
 
   // Join a Pod

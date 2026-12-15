@@ -37,6 +37,7 @@
   import { discordPresence } from "../lib/discord.svelte";
   import type { FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
+  import Friends from "./Friends.svelte";
   import { intro } from "../strings/intro";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
@@ -66,8 +67,11 @@
     onpicture,
     podRole = null,
     onback,
+    onjoinhost,
     pane: startPane = "profile",
   }: {
+    /** Asks to join the Pod a friend hosts, from the Friends category. */
+    onjoinhost?: ((id: string) => void) | undefined;
     /** The category shown first: the way in chooses it (lib/settings.ts, paneFor). */
     pane?: Pane;
     /** This side's part in a Pod that is on, or null: an update ends a host's Pod for everyone. */
@@ -206,7 +210,9 @@
   });
 
   /** Saves one change to the friends choices and tells the report service. */
-  async function switchFriends(change: Partial<{ on: boolean; showOnline: boolean; listPod: boolean }>): Promise<void> {
+  async function switchFriends(
+    change: Partial<{ on: boolean; showOnline: boolean; listPod: boolean; shareStats: boolean }>,
+  ): Promise<void> {
     if (friendsNow === null) return;
     friendsBusy = true;
     friendsNotice = null;
@@ -215,6 +221,7 @@
         on: change.on ?? friendsNow.on,
         showOnline: change.showOnline ?? friendsNow.show_online,
         listPod: change.listPod ?? friendsNow.list_pod,
+        shareStats: change.shareStats ?? friendsNow.share_stats,
         name,
         hue: storedHue(),
       });
@@ -902,6 +909,19 @@
                 <span class="choice__name">{friendWords.listPod}</span>
               </label>
               <p class="settings__notice">{friendWords.listPodLine}</p>
+              <label class="settings__switch">
+                <input
+                  type="checkbox"
+                  checked={friendsNow?.share_stats ?? false}
+                  disabled={friendsNow === null || !friendsNow.on || friendsBusy}
+                  onchange={(event) => {
+                    const box = event.currentTarget;
+                    void switchFriends({ shareStats: box.checked }).then(() => settle(box, friendsNow?.share_stats));
+                  }}
+                />
+                <span class="choice__name">{friendWords.shareStats}</span>
+              </label>
+              <p class="settings__notice">{friendWords.shareStatsLine}</p>
               {#if friendsNow?.id != null}
                 <div class="settings__act">
                   <button
@@ -928,6 +948,20 @@
                 />
               {/if}
             </section>
+            {#if friendsNow?.on === true}
+              <!-- The list, requests, codes and each friend's page (2.1). Keyed by the stats
+                   choice, so the numbers are read again when it changes. -->
+              {#key friendsNow.share_stats}
+                <section class="settings__group">
+                  <Friends
+                    embedded
+                    onback={() => {}}
+                    onsettings={() => {}}
+                    onjoinhost={(id) => onjoinhost?.(id)}
+                  />
+                </section>
+              {/key}
+            {/if}
       {:else if pane === "privacy"}
             <section class="settings__group" aria-labelledby="settings-privacy">
               {@render heading("settings-privacy", help.privacyTitle, "privacy", true)}

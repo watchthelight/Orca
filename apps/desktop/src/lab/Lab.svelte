@@ -143,6 +143,34 @@
   let removed = $state(0);
   (window as unknown as { __friends?: () => number }).__friends = () => removed;
   const friendsDesk: FriendsDesk = {
+    // Time together as the service keeps it for Kai, and nothing kept for the other friend.
+    stats: (id) =>
+      Promise.resolve({
+        shared:
+          id === "f1"
+            ? {
+                shared: true,
+                listened_ms: 12_000_000,
+                pods: 7,
+                first_ms: Date.UTC(2026, 9, 3),
+                last_ms: Date.UTC(2026, 11, 14),
+                tracks: [
+                  { title: "Blue hour", artist: "Lune", ms: 1_800_000 },
+                  { title: "Weightless", artist: "Marconi Union", ms: 1_200_000 },
+                ],
+                artists: [{ artist: "Lune", ms: 2_400_000 }],
+                loved: 9,
+                streak: 4,
+                longest: 11,
+              }
+            : null,
+        local: id === "f1" ? { listened_ms: 11_000_000, pods: 6, tracks: 100, first_ms: 0, last_ms: 0 } : null,
+        local_streak: 0,
+        local_longest: 0,
+        local_loved: 0,
+      }),
+    summary: () =>
+      Promise.resolve({ month: "2026-12", pod_ms: 9_000_000, most: { id: "f1", name: "Kai", ms: 5_400_000 }, local: false }),
     state: () => Promise.resolve({ on: true, show_online: true, list_pod: false, share_stats: true, id: "lab", chosen: true }),
     list: () =>
       asked && wishes.get("stale") !== null
@@ -161,6 +189,9 @@
                 online: true,
                 hosting: { provider: "spotify", people: 2, seats: 8 },
                 together: { listened_ms: 12_000_000, pods: 7, tracks: 120, first_ms: 0, last_ms: 0 },
+                last_together_ms: Date.UTC(2026, 11, 14),
+                streak: 4,
+                shares_stats: true,
               },
               { ...sample("f2", "A friend with a very long name that does not fit", 30), since_ms: 0, online: false, hosting: null, together: null },
             ],

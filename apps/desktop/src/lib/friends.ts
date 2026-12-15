@@ -107,6 +107,15 @@ export interface FriendsDesk {
   ask: (by: { code?: string; id?: string }) => Promise<Asked>;
   answer: (id: string, accept: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** One friend's time together (2.1). */
+  stats?: (id: string) => Promise<FriendStats>;
+  /** This month's Pod time and the friend of the month (2.1). */
+  summary?: () => Promise<FriendsSummary>;
+}
+
+/** A date as the friends list shows it: "15 Dec 2026". */
+export function dayOf(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** A Pod on the public list under Join a Pod. */

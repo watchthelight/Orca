@@ -663,6 +663,10 @@
     onpicture={pictureChanged}
     podRole={view === null ? null : view.role}
     onback={back}
+    onjoinhost={(host) => {
+      back();
+      void askHost(host);
+    }}
   />
 {/snippet}
 
