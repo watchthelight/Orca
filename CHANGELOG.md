@@ -4,6 +4,35 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.2.1 - unreleased
+
+From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
+
+### Fixed
+
+- Pod chat: what you type while a message is on its way stays in the field, and so does a
+  draft when the chat is closed and opened again. The list no longer jumps to the newest
+  message while you read further up.
+- Small text (times in the queue, a player's state, the version) reads on every sky. At sunset
+  and under the high blue it was too faint, most of all on the row that plays.
+- A skip in a long queue no longer stalls, a row you carry keeps up with the pointer, and a
+  playing track no longer makes the window work on every frame.
+- Search results in Add tracks show as soon as they are there. They used to wait for their
+  covers and then rise one by one, and a row could be pressed before it was seen.
+- Back and Escape give the keyboard focus back to what opened the chat, Sync, Phone, the
+  policies and the friend settings.
+- Saving your name says "Saved" once and moves nothing below it.
+- With reduced motion a new cover appears in one cut.
+
+### Changed
+
+- Settings, Sky: the place stands under "Follow the sun", and latitude and longitude keep
+  their names when filled in.
+- Settings, Friends: when the friend settings cannot be read, the pane says so, with Retry.
+- Sync: the preset, the settings and Resync come first, the measurements after them.
+- A guest's menu says whom a right is about: "Guests can change the queue".
+- Reaction buttons keep their width when a count appears, and have rounded corners.
+
 ## 2.2.0 - 2026-12-15
 
 ### Added
