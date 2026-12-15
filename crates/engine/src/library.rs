@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use orca_catalog::{CatalogTrack, ResolveReport, Resolver, matching};
+use orca_catalog::{CatalogError, CatalogTrack, ResolveReport, Resolver, matching};
 use orca_players::{Expect, LoadRequest, valid_track_id};
 use orca_protocol::{
     Availability, AvailabilityState, ItemId, OpId, ParticipantId, ProviderKind, ProviderRef, Track,
@@ -36,6 +36,12 @@ use crate::{
 const LOOKUPS_AT_ONCE: usize = 3;
 /// A lookup that takes longer than this counts as not finished.
 const LOOKUP_LIMIT: Duration = Duration::from_secs(45);
+/// A lookup whose catalog could not be asked or did not answer is asked again this much later,
+/// in microseconds, times the number of the try: a player that is busy loading a track answers
+/// late, and a player that was closed may be open a moment later.
+const AGAIN_US: u64 = 3_000_000;
+/// How often such a lookup is asked again.
+const AGAIN_TRIES: u8 = 3;
 /// How often the Pod is told about one item before the engine stops trying.
 const REPORT_TRIES: u8 = 3;
 /// What was found is told to the Pod at this pace at most. The host takes 20 intents a second
@@ -98,6 +104,10 @@ struct Entry {
     /// A report is on its way to the host.
     flying: bool,
     tries: u8,
+    /// When a lookup that got no answer is asked again, on the engine's clock.
+    again_at: Option<u64>,
+    /// How often it was asked again.
+    agains: u8,
     /// Who waits for the answer about a track named by hand.
     attaching: Option<Reply>,
 }
@@ -113,6 +123,8 @@ impl Entry {
             told: Playable::Unknown,
             flying: false,
             tries: 0,
+            again_at: None,
+            agains: 0,
             attaching: None,
         }
     }
@@ -220,9 +232,11 @@ impl Library {
                 break;
             }
             let Some(entry) = self.entries.get_mut(id) else { continue };
-            if entry.looking || entry.found.is_some() {
+            let again = entry.again_at.is_some_and(|at| now >= at);
+            if entry.looking || (entry.found.is_some() && !again) {
                 continue;
             }
+            entry.again_at = None;
             self.stamps += 1;
             entry.stamp = self.stamps;
             entry.looking = true;
@@ -278,8 +292,9 @@ impl Library {
 
     /// When a report that was held back can go.
     pub(crate) fn wake(&mut self, now: u64) -> Option<u64> {
-        let bucket = self.bucket.as_mut().filter(|_| self.held)?;
-        Some(bucket.ready_at(now))
+        let again = self.entries.values().filter_map(|entry| entry.again_at).min();
+        let report = self.bucket.as_mut().filter(|_| self.held).map(|bucket| bucket.ready_at(now));
+        [again, report].into_iter().flatten().min()
     }
 
     /// Host: the report about `item` was dealt with.
@@ -311,7 +326,13 @@ impl Library {
     }
 
     /// A lookup ended.
-    pub(crate) fn resolved(&mut self, item: ItemId, stamp: u64, report: Option<ResolveReport>) {
+    pub(crate) fn resolved(
+        &mut self,
+        now: u64,
+        item: ItemId,
+        stamp: u64,
+        report: Option<ResolveReport>,
+    ) {
         self.running = self.running.saturating_sub(1);
         let Some(entry) = self.entries.get_mut(&item) else { return };
         if entry.stamp != stamp {
@@ -319,6 +340,18 @@ impl Library {
         }
         entry.looking = false;
         entry.tries = 0;
+        // No answer is not a no: unless something was found, the lookup is asked again later.
+        let unanswered = report.as_ref().is_none_or(|report| {
+            report.resolution.found.is_none()
+                && report.cause.as_ref().is_some_and(CatalogError::passes)
+        });
+        entry.again_at = None;
+        if unanswered && entry.agains < AGAIN_TRIES {
+            entry.agains += 1;
+            entry.again_at = Some(now.saturating_add(AGAIN_US * u64::from(entry.agains)));
+        } else if !unanswered {
+            entry.agains = 0;
+        }
         entry.found = Some(match report {
             Some(report) => Found {
                 availability: report.resolution.availability,

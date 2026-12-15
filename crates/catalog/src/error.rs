@@ -49,3 +49,11 @@ pub enum CatalogError {
     #[error("token store: {0}")]
     Store(String),
 }
+
+impl CatalogError {
+    /// Whether the catalog could not be asked or did not answer, rather than said no: the same
+    /// question may get an answer a moment later.
+    pub fn passes(&self) -> bool {
+        matches!(self, Self::NotReady | Self::Network(_) | Self::RateLimited { .. })
+    }
+}

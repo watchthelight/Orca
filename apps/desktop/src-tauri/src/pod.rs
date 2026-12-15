@@ -635,6 +635,14 @@ fn ask_player(provider: ProviderKind) -> AskPage {
             };
             attach::lookup(provider, asked).await.map_err(|error| match error {
                 AttachError::Closed | AttachError::Wrong(_) => CatalogError::NotReady,
+                // A page that is busy, loading a track for one, answers late or says that its
+                // service did not answer. That passes: the lookup is asked again.
+                AttachError::Timeout => {
+                    CatalogError::Network("the player did not answer in time".into())
+                }
+                AttachError::Refused(why) if why.contains("did not answer") => {
+                    CatalogError::Network(why.chars().take(200).collect())
+                }
                 other => CatalogError::BadResponse(other.to_string().chars().take(200).collect()),
             })
         })
