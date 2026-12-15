@@ -35,13 +35,14 @@
   import { reason as why, usageSet, usageState, skyLocate, type UsageState } from "../lib/shell";
   import { friendsForget, friendsSet, friendsState, discordState, type DiscordState } from "../lib/shell";
   import { discordPresence } from "../lib/discord.svelte";
-  import type { FriendsState } from "../lib/friends";
+  import type { FriendsDesk, FriendsState } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
   import SettingsFriends from "./SettingsFriends.svelte";
   import { intro } from "../strings/intro";
   import { help, SUPPORT_EMAIL } from "../strings/help";
   import Doc from "../ui/Doc.svelte";
-  import PictureChoice from "../ui/PictureChoice.svelte";
+  import PictureChoice, { pictureKnown } from "../ui/PictureChoice.svelte";
+  import { keep, know, known } from "../lib/known";
   import { storedHue } from "../lib/profile";
   import { picture as pictureWords } from "../strings/picture";
   import Icon from "../ui/Icon.svelte";
@@ -68,10 +69,13 @@
     podRole = null,
     onback,
     onjoinhost,
+    friendsDesk = undefined,
     pane: startPane = "profile",
   }: {
     /** Asks to join the Pod a friend hosts, from the Friends category. */
     onjoinhost?: ((id: string) => void) | undefined;
+    /** Where the Friends tab reads from: the shell, unless the design laboratory hands in its own. */
+    friendsDesk?: FriendsDesk | undefined;
     /** The category shown first: the way in chooses it (lib/settings.ts, paneFor). */
     pane?: Pane;
     /** This side's part in a Pod that is on, or null: an update ends a host's Pod for everyone. */
@@ -192,7 +196,7 @@
 
   /** A policy while it is shown in place of the settings. */
   const legal = $derived(inner === "privacy" || inner === "terms" ? inner : null);
-  let usage = $state<UsageState | null>(null);
+  let usage = $state<UsageState | null>(known<UsageState>("usage") ?? null);
   let usageError = $state<string | null>(null);
   /** The usage choice could not be read: said so, with a way to read it again, rather than a
    * switch that looks off. */
@@ -201,7 +205,7 @@
   let address = $state<HTMLElement | null>(null);
 
   function readUsage(): void {
-    usageState().then(
+    keep("usage", usageState).then(
       (found) => {
         usage = found;
         usageUnread = false;
@@ -217,14 +221,17 @@
     readUsage();
   });
 
-  let friendsNow = $state<FriendsState | null>(null);
+  // The design laboratory's own friends are never the kept ones.
+  let friendsNow = $state<FriendsState | null>(
+    untrack(() => (friendsDesk === undefined ? (known<FriendsState>("friends-state") ?? null) : null)),
+  );
   let friendsBusy = $state(false);
   let friendsNotice = $state<string | null>(null);
   let forgetAsked = $state(false);
   let friendsUnread = $state(false);
 
   function readFriends(): void {
-    friendsState().then(
+    (friendsDesk === undefined ? keep("friends-state", friendsState) : friendsDesk.state()).then(
       (found) => {
         friendsNow = found;
         friendsUnread = false;
@@ -256,6 +263,7 @@
         name,
         hue: storedHue(),
       });
+      if (friendsDesk === undefined) know("friends-state", friendsNow);
       feel("friends", felt.saved);
     } catch (error) {
       friendsNotice = friendWords.failed(why(error));
@@ -294,13 +302,21 @@
    * when the value changes, and after a save that failed the value is what it was while the
    * box is as it was pressed: it showed a setting as on that was off, or the other way round.
    */
-  let discord = $state<DiscordState | null>(null);
+  let discord = $state<DiscordState | null>(known<DiscordState>("discord-state") ?? null);
+  /** Discord was asked once and the answer is in, whatever it was. */
+  let discordAsked = $state(known<DiscordState>("discord-state") !== undefined);
   let discordNotice = $state<string | null>(null);
   /** Reads whether Discord has Orca, again for a few seconds after the switch moves. */
   function readDiscord(): void {
-    discordState().then(
-      (found) => (discord = found),
-      () => (discord = null),
+    keep("discord-state", discordState).then(
+      (found) => {
+        discord = found;
+        discordAsked = true;
+      },
+      () => {
+        discord = null;
+        discordAsked = true;
+      },
     );
   }
   $effect(() => {
@@ -462,13 +478,13 @@
     }
   }
 
-  let accounts = $state<Account[] | null>(null);
+  let accounts = $state<Account[] | null>(known<Account[]>("accounts") ?? null);
   /** What the last sign-in or sign-out came to, when it failed. */
   let accountNotice = $state<string | null>(null);
 
   async function readAccounts(): Promise<void> {
     try {
-      accounts = await desk.list();
+      accounts = await keep("accounts", () => desk.list());
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       accountNotice = words.accountsUnreadable(reason);
@@ -514,6 +530,34 @@
   /** The services that have a sign-in. Spotify has none: Orca reaches it through its app, so
    *  it stands under Music player, with the button that opens it, and not here. */
   const signIns = $derived(accounts?.filter((account) => !account.throughPlayer) ?? null);
+
+  /** The picture choices of Profile have their first reading. */
+  let pictureReady = $state(pictureKnown());
+  /**
+   * Whether the tab on show has everything it reads from the shell. A tab that has not is
+   * laid out and not seen, and comes in as one when it has: its lines and buttons used to
+   * come one after the other and push each other around. With what the app read when it
+   * started (lib/known.ts) a tab has everything in its first frame.
+   */
+  const paneReady = $derived(
+    pane === "profile"
+      ? pictureReady
+      : pane === "player"
+        ? accounts !== null || accountNotice !== null
+        : pane === "friends"
+          ? friendsNow !== null || friendsUnread
+          : pane === "privacy"
+            ? (usage !== null || usageUnread) && discordAsked
+            : true,
+  );
+  /** A reading that does not come back does not keep a tab unseen for good. */
+  let waitedOut = $state(false);
+  $effect(() => {
+    void pane;
+    waitedOut = false;
+    const timer = setTimeout(() => (waitedOut = true), 1500);
+    return () => clearTimeout(timer);
+  });
 
   /** A player Orca reaches through its app, whose library is out of reach until Orca opens
    *  the app itself. */
@@ -671,6 +715,7 @@
       {:else}
         <h2 class="settings__heading">{words.panes[pane]}</h2>
       {/if}
+      <div class="settings__pane" class:settings__pane--waiting={!paneReady && !waitedOut}>
       {#if pane === "profile"}
             <!-- First in Profile, so it is the first thing Settings shows: saved in one step. -->
             <section class="settings__group" aria-labelledby="settings-name">
@@ -716,6 +761,7 @@
                 {desk}
                 {name}
                 hue={storedHue()}
+                onready={() => (pictureReady = true)}
                 onchanged={(bytes) => {
                   onpicture?.(bytes);
                   feel("picture", felt.saved);
@@ -952,7 +998,11 @@
                    choice, so the numbers are read again when it changes. -->
               {#key friendsNow.share_stats}
                 <section class="settings__group">
-                  <SettingsFriends onjoinhost={(id) => onjoinhost?.(id)} />
+                  {#if friendsDesk !== undefined}
+                    <SettingsFriends desk={friendsDesk} known={friendsNow} onjoinhost={(id) => onjoinhost?.(id)} />
+                  {:else}
+                    <SettingsFriends known={friendsNow} onjoinhost={(id) => onjoinhost?.(id)} />
+                  {/if}
                 </section>
               {/key}
             {/if}
@@ -1276,6 +1326,7 @@
               <p class="settings__copyright">{brand.copyright}</p>
             </section>
       {/if}
+      </div>
     {/if}
     </div>
     {/key}
@@ -1345,6 +1396,28 @@
     display: grid;
     align-content: start;
     gap: var(--s6);
+  }
+
+  /* What a tab holds under its heading. Until its readings are in it takes its place and is
+     not seen; it then comes in as one, over the time of a change of state. */
+  .settings__pane {
+    display: grid;
+    align-content: start;
+    gap: var(--s6);
+    min-width: 0;
+    transition: opacity var(--t-state) linear;
+  }
+
+  .settings__pane--waiting {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings__pane {
+      transition: none;
+    }
   }
 
   /* A category: one row of plain words. The chosen one lies in a ground of its own. */

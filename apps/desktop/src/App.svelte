@@ -31,6 +31,8 @@
   } from "./lib/profile";
   import { Session } from "./lib/session.svelte";
   import * as shell from "./lib/shell";
+  import { keep } from "./lib/known";
+  import { warmPicture } from "./ui/PictureChoice.svelte";
   import { updateChecks } from "./lib/profile";
   import { startLiveSky, stopLiveSky } from "./lib/livesky";
   import { Surroundings } from "./lib/surroundings.svelte";
@@ -175,6 +177,16 @@
 
   onMount(() => {
     void tellFriends();
+  });
+
+  // What Settings and the picture choices show is read once now, so that they stand complete
+  // in their first frame when they are opened (lib/known.ts).
+  onMount(() => {
+    void keep("usage", shell.usageState).catch(() => null);
+    void keep("friends-state", shell.friendsState).catch(() => null);
+    void keep("discord-state", shell.discordState).catch(() => null);
+    void keep("accounts", () => desk.list()).catch(() => null);
+    void warmPicture(desk);
   });
 
   function pictureChanged(bytes: Uint8Array | null): void {

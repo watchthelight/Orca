@@ -7,14 +7,15 @@
      to "Connecting" where it stands, with Cancel in the head of the form. -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { soft } from "../lib/enter";
+  import { body, soft } from "../lib/enter";
+  import { keep, known } from "../lib/known";
   import { WAIT_MS } from "../lib/motion";
   import { pod as words } from "../strings/pod";
   import Swap from "../ui/Swap.svelte";
   import Icon from "../ui/Icon.svelte";
   import FriendFace from "../ui/FriendFace.svelte";
   import { friendsState, listedPods, reason as why } from "../lib/shell";
-  import type { ListedPod } from "../lib/friends";
+  import type { FriendsState, ListedPod } from "../lib/friends";
   import { friends as friendWords } from "../strings/friends";
 
   let {
@@ -47,18 +48,24 @@
 
   /** Null while friends are off; the listed Pods once read. */
   let listed = $state<ListedPod[] | null>(null);
-  let friendsOn = $state(false);
+  /** Whether friends are on, from what the app read when it started (lib/known.ts). */
+  const before = known<FriendsState>("friends-state");
+  let friendsOn = $state(before?.on === true);
   let listNotice = $state<string | null>(null);
+  /** The first reading is in: with friends off there is nothing more to read. */
+  let listedReady = $state(before !== undefined && !before.on);
 
   async function loadListed(): Promise<void> {
     listNotice = null;
-    friendsOn = (await friendsState().catch(() => null))?.on === true;
-    if (!friendsOn) return;
-    try {
-      listed = await listedPods();
-    } catch (error) {
-      listNotice = friendWords.failed(why(error));
+    friendsOn = (await keep("friends-state", friendsState).catch(() => null))?.on === true;
+    if (friendsOn) {
+      try {
+        listed = await listedPods();
+      } catch (error) {
+        listNotice = friendWords.failed(why(error));
+      }
     }
+    listedReady = true;
   }
 
   /** The connection has taken long enough that the screen says it is waiting. */
@@ -145,6 +152,12 @@
         </button>
       {/if}
     </div>
+    <!-- What is said under the heading comes once it is known, and takes the room of one line
+         whatever it is: the screen is centered, and a list that made it taller moved the
+         field above it. The rows hang under that line. -->
+    <div class="hosted__body">
+    {#if listedReady}
+    <div class="hosted__said" in:body>
     {#if !friendsOn}
       <p class="note">{friendWords.hostedOff}</p>
     {:else if listNotice !== null}
@@ -175,6 +188,9 @@
         {/each}
       </ul>
     {/if}
+    </div>
+    {/if}
+    </div>
   </section>
   </div>
 </div>
@@ -213,6 +229,16 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s3);
+    /* The height of Refresh, which is there only with friends on. */
+    min-height: 32px;
+  }
+  .hosted__body {
+    height: 1lh;
+    font: var(--text-meta);
+  }
+  .hosted__said {
+    display: grid;
+    gap: var(--s4);
   }
   .hosted__list {
     list-style: none;
