@@ -206,8 +206,11 @@ async fn look(provider: ProviderKind, shared: Arc<Shared>) {
                 let seen = read(provider, &answer);
                 let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
                 shared.advert.store(advert, Ordering::Relaxed);
-                if shared.muted.load(Ordering::Relaxed) && !seen.muted && seen.track.is_some() {
+                let holds = shared.muted.load(Ordering::Relaxed);
+                if holds && !seen.muted && seen.track.is_some() {
                     let _ = attach::control(provider, Control::Mute(true)).await;
+                } else if left_muted(provider, holds, seen.muted) {
+                    let _ = attach::control(provider, Control::Mute(false)).await;
                 }
                 worth_publishing(&last, &seen, now).then(|| Observation {
                     state: seen.state,
@@ -356,9 +359,31 @@ impl Player for WebPlayer {
     }
 }
 
+/// Whether the page is muted by a mute nobody holds any more.
+///
+/// Apple Music's page has no mute of its own: Orca's is the volume at 0 with the level it had
+/// kept beside it, so a page that says "muted" was muted by Orca and by nobody else. The player
+/// keeps its volume over a restart of its window. A window that was closed while Orca held it
+/// muted, or an Orca that ended without its farewell, would leave the listener a player that
+/// is silent for no reason they can see, so that mute is lifted and the level comes back.
+/// YouTube Music's mute is the page's own button, which the listener may have pressed: it is
+/// left alone.
+fn left_muted(provider: ProviderKind, holds: bool, page_muted: bool) -> bool {
+    provider == ProviderKind::AppleMusic && !holds && page_muted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mute_nobody_holds_is_lifted_only_where_the_mute_is_orcas_own() {
+        assert!(left_muted(ProviderKind::AppleMusic, false, true));
+        assert!(!left_muted(ProviderKind::AppleMusic, true, true));
+        assert!(!left_muted(ProviderKind::AppleMusic, false, false));
+        // YouTube Music's page has a mute button the listener may have pressed.
+        assert!(!left_muted(ProviderKind::YoutubeMusic, false, true));
+    }
 
     const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
     use serde_json::json;
