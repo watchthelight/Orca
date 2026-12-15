@@ -16,7 +16,7 @@
   import type { ArtSource } from "../lib/art";
   import { CompactPlayer } from "../lib/compact.svelte";
   import type { FriendsDesk } from "../lib/friends";
-  import { applySky } from "../lib/sky";
+  import { applySky, skyAt } from "../lib/sky";
   import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
   import { PANES, type Pane } from "../lib/settings";
@@ -54,7 +54,11 @@
   const skyWish = wishes.get("sky");
   onMount(() => {
     if (skyWish !== null) {
-      applySky(Number.parseFloat(skyWish));
+      const elevation = Number.parseFloat(skyWish);
+      applySky(elevation);
+      // The foreground that goes with that sky, as the live sky puts it on (lib/livesky.ts).
+      const ink = skyAt(elevation).ink;
+      document.documentElement.dataset.sky = ink === "pale" ? "night" : ink === "blue" ? "blue" : "day";
       return;
     }
     // Without the wish the sky is the program's own, so the dial in the title bar turns the
@@ -297,7 +301,7 @@
             ...first,
             id: (at + 1) as ParticipantId,
             name: names[at] ?? first.name,
-            provider: at % 2 === 0 ? ("spotify" as const) : ("tidal" as const),
+            provider: (["spotify", "youtube_music", "tidal"] as const)[at % 3] ?? "spotify",
             avatar: { hue: (40 + 47 * at) % 360 },
             presence: "here" as const,
           });

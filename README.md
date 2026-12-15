@@ -3,15 +3,58 @@
 
 # Orca<br/><br/><br/>
 
-Orca is a Windows app for two people who want to hear the same song at the same moment when one is
-on Spotify and the other on TIDAL. One of you creates a Pod, the other joins with a code or a link,
-and Orca keeps both players on the same track and position with one shared queue. Each of you
-stays in your own player. There are no accounts and no Orca server, and the music never passes
-through Orca.
+Orca is a Windows app for friends who want to hear the same song at the same moment when one is
+on Spotify and another on TIDAL (or, from 2.2.0, YouTube Music). One of you creates a Pod, the
+others join with a code or a link, and Orca keeps every player on the same track and position
+with one shared queue. Each of you stays in your own player. There are no accounts, and the music
+never passes through Orca.
 
 A WIP.
 
-![The Orca home window](docs/media/home.png)
+![A Pod of three on Spotify, TIDAL and YouTube Music](docs/media/screens/pod-day.webp)
+
+## A look around
+
+The window follows the sun where you are: a warm sky by day, dusk, then night with stars. In a
+Pod it takes its colours from the cover of what plays, light or dark.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/screens/home-day.webp" alt="The home screen under the day sky"></td>
+    <td width="50%"><img src="docs/media/screens/home-dusk.webp" alt="The home screen at dusk"></td>
+  </tr>
+  <tr>
+    <td>Day</td>
+    <td>Dusk</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/screens/home-night.webp" alt="The home screen at night, with stars"></td>
+    <td><img src="docs/media/screens/pod-night.webp" alt="A Pod at night, with a dark cover"></td>
+  </tr>
+  <tr>
+    <td>Night</td>
+    <td>A Pod with a dark cover</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/screens/pod-chat-light.webp" alt="Pod chat beside a light cover"></td>
+    <td><img src="docs/media/screens/add-tracks.webp" alt="Adding tracks by search or link"></td>
+  </tr>
+  <tr>
+    <td>Pod chat, with a light cover</td>
+    <td>Add tracks by search or a link from any of the services</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/screens/settings-players.webp" alt="Settings, choosing the music player"></td>
+    <td><img src="docs/media/screens/pod-ad.webp" alt="The Pod waiting while one person's YouTube Music plays an ad"></td>
+  </tr>
+  <tr>
+    <td>Choose your player in Settings</td>
+    <td>Everyone sees when the Pod waits for someone's ad</td>
+  </tr>
+</table>
+
+The people, tracks and covers in these pictures are made up. They come from Orca's design
+laboratory (`apps/desktop/src/lab`), at 1100 by 740.
 
 ## Install it
 
