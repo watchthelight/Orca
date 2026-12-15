@@ -110,7 +110,8 @@ async fn watch(player: Arc<dyn Player>, clock: Clock, sink: Sink) {
     loop {
         let observation = publications.borrow_and_update().clone();
         let seen = observed(&observation, &clock);
-        sink(Local::Saw { observation, seen });
+        let advert = player.advert();
+        sink(Local::Saw { observation, seen, advert });
         if publications.changed().await.is_err() {
             return;
         }

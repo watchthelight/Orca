@@ -268,6 +268,7 @@ impl Host {
             reactions: true,
             chat_on: true,
             chat: session.chat().to_vec(),
+            adverts: session.adverts(),
             pictures: pictures(
                 session.picture(),
                 ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
@@ -291,10 +292,14 @@ impl Host {
     fn local(&mut self, event: Local) {
         let now = self.core.now();
         match event {
-            Local::Saw { observation, seen } => {
+            Local::Saw { observation, seen, advert } => {
                 self.core.saw(observation);
                 let effects = self.side.saw(now, seen);
                 self.carry(now, effects);
+                if advert != self.core.told_advert {
+                    self.core.told_advert = advert;
+                    let _ = self.act(now, Action::Advert { on: advert });
+                }
             }
             Local::Done { id, answer } => {
                 let effects = self.side.done(now, id, answer);
