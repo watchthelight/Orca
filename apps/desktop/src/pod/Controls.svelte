@@ -162,6 +162,7 @@
     <div class="controls__left">
       {#if strip !== null}
         <button
+          id="controls-sync"
           class="strip corner"
           class:strip--stale={strip.stale}
           type="button"
@@ -239,6 +240,7 @@
       <!-- A dot under the icon says something new was said, as the repeat button's dot says
            repeat is on. -->
       <button
+        id="controls-chat"
         class="icon-button corner controls__chat"
         class:controls__chat--new={chatUnread > 0}
         type="button"
@@ -251,6 +253,7 @@
       </button>
       {#if onwebcontrol}
         <button
+          id="controls-phone"
           class="icon-button corner"
           type="button"
           aria-label={words.webControl.title}

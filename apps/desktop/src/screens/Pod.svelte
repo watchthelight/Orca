@@ -127,6 +127,24 @@
     document.getElementById("queue-add")?.focus();
   }
 
+  /** What is written in the chat and not sent. It outlives the chat panel and goes with the
+   *  Pod: this screen is the Pod's. */
+  let chatDraft = $state("");
+
+  /**
+   * Closes a panel from inside it, by its back button or Escape, and gives the keyboard focus
+   * back to the control that opens it (pod/Controls.svelte), by its id: the panel's own
+   * buttons leave the page with it, and focus would fall to the document.
+   */
+  async function closePanel(opener: string): Promise<void> {
+    panel = "queue";
+    await tick();
+    const within = document.activeElement;
+    // Somebody who already went elsewhere stays there.
+    if (within !== null && within !== document.body && within.isConnected && within.closest(".pod__panel") === null) return;
+    document.getElementById(opener)?.focus({ preventScroll: true });
+  }
+
   function refused(refusal: Refusal): void {
     say(refusalWords(view, refusal));
   }
@@ -256,17 +274,17 @@
                 {telemetry}
                 {presets}
                 {link}
-                onclose={() => (panel = "queue")}
+                onclose={() => void closePanel("controls-sync")}
                 onrefused={refused}
               />
               </div>
             {:else if panel === "control"}
               <div class="pod__panel" transition:panelMotion>
-                <WebControl role={view.role} onclose={() => (panel = "queue")} />
+                <WebControl role={view.role} onclose={() => void closePanel("controls-phone")} />
               </div>
             {:else if panel === "chat"}
               <div class="pod__panel" transition:panelMotion>
-                <Chat {view} {link} onclose={() => (panel = "queue")} onrefused={refused} />
+                <Chat {view} {link} bind:draft={chatDraft} onclose={() => void closePanel("controls-chat")} onrefused={refused} />
               </div>
             {/if}
             <!-- Kept while another panel stands in its place, so its scroll and focus survive.
