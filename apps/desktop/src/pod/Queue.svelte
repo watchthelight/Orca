@@ -845,61 +845,56 @@
   {/if}
 
   <footer class="queue__foot">
-    {#if clearing && allowed}
-      <span class="queue__sum">{words.clearQuestion}</span>
+    <span class="queue__sum">
+      {#if clearing && allowed}
+        {words.clearQuestion}
+      {:else if upcoming.length > 0}
+        {words.summary(upcoming.length, minutes(view.queue.upcoming_ms))}
+      {/if}
+    </span>
+    {#if allowed}
       <span class="queue__tools">
-        <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
-          {words.clearQueue}
+        {#if clearing}
+          <button class="button button--quiet corner queue__word" type="button" onclick={clear}>
+            {words.clearQueue}
+          </button>
+        {/if}
+        {#if upcoming.length > 0 || clearing}
+          <!-- One button in one place for both words: what stands under the pointer after
+               "Clear queue" was pressed is "Cancel", so a second press in the same place, or a
+               double click, clears nothing. The queue is cleared by the button beside it. -->
+          <button
+            class="button button--quiet corner queue__word queue__swap"
+            type="button"
+            onclick={() => (clearing = !clearing)}
+          >
+            <span data-shown={!clearing}>{words.clearQueue}</span>
+            <span data-shown={clearing}>{words.cancel}</span>
+          </button>
+        {/if}
+        <button
+          class="icon-button corner"
+          type="button"
+          aria-label={words.shuffle}
+          aria-disabled={upcoming.length < 2}
+          title={words.shuffle}
+          onclick={() => void shuffle()}
+        >
+          <Icon name="shuffle" size={18} />
         </button>
         <button
-          class="button button--quiet corner queue__word"
+          class="icon-button corner queue__repeat"
           type="button"
-          onclick={() => (clearing = false)}
+          aria-label={words.repeats[view.queue.repeat]}
+          aria-pressed={view.queue.repeat !== "off"}
+          title={words.repeats[view.queue.repeat]}
+          onclick={() => void ask({ do: "repeat", mode: nextRepeat[view.queue.repeat] })}
         >
-          {words.cancel}
+          <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
         </button>
       </span>
     {:else}
-      <span class="queue__sum">
-        {#if upcoming.length > 0}
-          {words.summary(upcoming.length, minutes(view.queue.upcoming_ms))}
-        {/if}
-      </span>
-      {#if allowed}
-        <span class="queue__tools">
-          {#if upcoming.length > 0}
-            <button
-              class="button button--quiet corner queue__word"
-              type="button"
-              onclick={() => (clearing = true)}
-            >
-              {words.clearQueue}
-            </button>
-          {/if}
-          <button
-            class="icon-button corner"
-            type="button"
-            aria-label={words.shuffle}
-            aria-disabled={upcoming.length < 2}
-            title={words.shuffle}
-            onclick={() => void shuffle()}
-          >
-            <Icon name="shuffle" size={18} />
-          </button>
-          <button
-            class="icon-button corner queue__repeat"
-            type="button"
-            aria-label={words.repeats[view.queue.repeat]}
-            aria-pressed={view.queue.repeat !== "off"}
-            title={words.repeats[view.queue.repeat]}
-            onclick={() => void ask({ do: "repeat", mode: nextRepeat[view.queue.repeat] })}
-          >
-            <Icon name={view.queue.repeat === "track" ? "repeat-one" : "repeat"} size={18} />
-          </button>
-        </span>
-      {:else}
-        <span class="note queue__locked">{queueReason}</span>
-      {/if}
+      <span class="note queue__locked">{queueReason}</span>
     {/if}
   </footer>
   <p id="queue-keys" class="sr">{words.rowKeys}</p>
@@ -1194,6 +1189,21 @@
 
   .queue__word {
     font: var(--text-meta);
+  }
+
+  /* Both words in one place, the button as wide as the wider: it does not move or change
+     size when the word changes, and the pointer that pressed one is on the other. */
+  .queue__swap {
+    display: inline-grid;
+    justify-items: center;
+  }
+
+  .queue__swap > span {
+    grid-area: 1 / 1;
+  }
+
+  .queue__swap > span[data-shown="false"] {
+    visibility: hidden;
   }
 
   /* Repeat is on: the icon takes the full text color and a dot under it. */
