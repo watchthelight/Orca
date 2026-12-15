@@ -255,9 +255,6 @@
             <p class="intro__small">{words.friendsNote}</p>
           {:else}
             <h1 class="intro__title">{words.privacyTitle}</h1>
-            {#each words.privacyLines as line, index (index)}
-              <p class="intro__line">{line}</p>
-            {/each}
             <label class="intro__switch">
               <input
                 type="checkbox"

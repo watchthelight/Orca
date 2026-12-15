@@ -47,12 +47,6 @@ export const intro = {
   friendsNote: "You can change this in Settings, under Friends.",
   friendsUnread: "Couldn't read your friends choice. Choose again, or later in Settings.",
   privacyTitle: "Your privacy",
-  // The same three things as the short version of the privacy policy, in its order.
-  privacyLines: [
-    "Orca keeps almost everything on this computer. It has no accounts of its own and shows no ads.",
-    "Orca sends data only for things you start, such as a Pod, a search or Friends.",
-    "The one exception: Orca checks for updates when it starts and once a day. You can turn that off in Settings.",
-  ],
   usageChoice: "Send usage counts to help improve Orca",
   usageNotRead: (detail: string): string => `Couldn't read this choice: ${detail}`,
   usageNotSaved: (detail: string): string => `Couldn't save this choice: ${detail}`,

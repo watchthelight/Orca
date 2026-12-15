@@ -39,6 +39,8 @@ For 2.0.
   (docs/design/settings-2.0.md). One category's page gives way to the next in place with the
   quick blur, without moving, and the chosen row's ground glides to the new row. The phone
   panel's QR page and its two choices land with the intro's page motion, forward and back.
+- The intro's privacy page is short: its heading, the two switches and the line that links the
+  terms of use and the privacy policy, which say the rest.
 - Everyone sees the whole intro once on the first start of 2.0, people updating from 1.x
   too, and never again unless they reset Orca. Checked in the test machine on a new profile and
   on a profile that 1.9.0 had finished its intro on.
