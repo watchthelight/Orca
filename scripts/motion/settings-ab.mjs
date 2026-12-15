@@ -3,7 +3,12 @@
 // WebView2 of the test machine through the debugging port of the laboratory build that
 // scripts/vm/vm-session.ps1 opened there:
 //
-//   node scripts/motion/settings-ab.mjs <address:port> <folder> [stills|measure|clips|all]
+//   node scripts/motion/settings-ab.mjs <address:port> <folder> [stills|measure|clips|all|quick|integrated]
+//
+// The variants (`ab=` in the laboratory address, lib/preview.ts) existed until the picks of
+// 2026-12-14 were folded in; that build is gone and the address word is now ignored.
+// `integrated` takes one set of stills (1100x740 and 880x600 at 150 percent) of the Settings
+// as they are now, with the same data and frame as before.
 //
 // Every picture of one pair has the same data (lab/Lab.svelte: twelve friends, one request),
 // the same starting state and the same frame. Sizes are set with the browser's device metrics
@@ -53,7 +58,7 @@ async function value(expression) {
 await send("Page.enable");
 
 // `quick` takes the stills at 1100x740 and 100 percent only, for a first look.
-const QUICK = what === "quick";
+const QUICK = what === "quick" || what === "integrated";
 const SIZES = QUICK
   ? [[1100, 740]]
   : [
@@ -61,8 +66,8 @@ const SIZES = QUICK
       [1100, 740],
       [1600, 900],
     ];
-const SCALES = QUICK ? [1] : [1, 1.5];
-const VARIANTS = ["current", "a", "b"];
+const SCALES = what === "integrated" ? [1, 1.5] : QUICK ? [1] : [1, 1.5];
+const VARIANTS = what === "integrated" ? ["current"] : ["current", "a", "b"];
 const SKY = process.env.SETTINGS_AB_SKY ?? "40";
 
 async function size(width, height, scale) {
@@ -454,7 +459,7 @@ async function clips() {
 // Start from the same stored state as every later run.
 await clean();
 const report = { at: new Date().toISOString(), what, scaling: "emulated (Emulation.setDeviceMetricsOverride)" };
-if (what === "stills" || what === "quick" || what === "all") await stills();
+if (what === "stills" || what === "quick" || what === "integrated" || what === "all") await stills();
 if (what === "measure" || what === "all") report.measure = await measure();
 if (what === "clips" || what === "all") report.clips = await clips();
 await send("Emulation.clearDeviceMetricsOverride");
