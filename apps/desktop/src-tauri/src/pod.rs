@@ -574,6 +574,15 @@ pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
 /// Where verified matches and the notes about a muted player are kept between runs. `None`
 /// when the folder cannot be had.
 pub fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
+    // A debug copy in a test machine can keep its own: Windows gives every copy of one user the
+    // same folder, whatever LOCALAPPDATA says, so two test profiles would share their picture
+    // and their friends.
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("ORCA_DEV_DATA_DIR") {
+        let folder = PathBuf::from(dir);
+        std::fs::create_dir_all(&folder).ok()?;
+        return Some(folder);
+    }
     let folder = app.path().app_local_data_dir().ok()?;
     std::fs::create_dir_all(&folder).ok()?;
     Some(folder)

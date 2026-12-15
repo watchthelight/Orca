@@ -100,9 +100,8 @@ pub(crate) struct Http {
     max_body: usize,
     /// The hosts this client may call.
     hosts: &'static [&'static str],
-    /// Test builds can point the client at a mock server on loopback. The field and the code that
-    /// reads it do not exist in any other build.
-    #[cfg(test)]
+    /// Plain `http` to `127.0.0.1` and nothing else: for tests, and for a stand-in service on
+    /// this computer (`loopback_only`, used only by debug builds in a test machine).
     loopback_http: bool,
 }
 
@@ -156,20 +155,12 @@ impl Http {
             .no_proxy()
             .build()
             .map_err(|_| CatalogError::Network("the HTTP client could not be built".into()))?;
-        #[cfg(not(test))]
-        let _ = loopback_http;
-        Ok(Self {
-            client,
-            max_body,
-            hosts,
-            #[cfg(test)]
-            loopback_http,
-        })
+        Ok(Self { client, max_body, hosts, loopback_http })
     }
 
     /// Whether a request to `url` is allowed.
     fn check(&self, url: &Url) -> Result<(), CatalogError> {
-        #[cfg(test)]
+        // Only the tests and a stand-in on this computer (`loopback_only`) are made this way.
         if self.loopback_http {
             let local = url.host_str() == Some("127.0.0.1") && matches!(url.scheme(), "http");
             return if local { Ok(()) } else { Err(CatalogError::Blocked("not loopback".into())) };
