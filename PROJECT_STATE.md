@@ -27,6 +27,34 @@ that time. What holds today:
   Next version: 2.5.0, on the owner's word of the same day: Qobuz as a fourth player, the
   YouTube Music to Spotify lookup of one named track, and who a search result is available
   for before it is added.
+- `2.5.0` is prepared on branch `qobuz` and is not tagged or published (2026-12-15). Seven
+  things, on the owner's word of that day, with what was measured for each:
+  - Qobuz as a fourth player: Passed live, host of a Pod with a guest on Spotify
+    (docs/evidence/e2e/qobuz.md) and guest of a host on Apple Music.
+  - Apple Music's web player as a fifth player, with a kept profile: Passed live, signed in,
+    on its own, as the host of a Pod with a guest on Qobuz, and signed in after its window was
+    closed and opened again three times (docs/evidence/e2e/apple-music.md). Not tested: as a
+    guest, with Spotify, TIDAL or YouTube Music, an update of Orca over the profile, Windows 10.
+  - "Twinklestar" from YouTube Music to Spotify: Passed live; the fault was the one 2.3.0
+    fixed (docs/evidence/e2e/lookup-while-starting.md).
+  - Who has a track before it is queued (protocol minor 7, docs/decisions/0022): Passed
+    simulation for the marks in Add tracks; the question itself Passed live once, through the
+    command, between Apple Music and Qobuz. Not tested: the marks with live players, a track
+    one side lacks on a live service.
+  - Friends lists and a friend's page without pop-in, and nothing that loads late moving the
+    layout: Passed simulation, 33 lab states and a walk through a test copy with the simulated
+    player (docs/evidence/layout-shift.md, `scripts/motion/layout-shift.mjs`).
+  - A player Orca starts opens behind it: Passed live for Qobuz, TIDAL, YouTube Music and
+    Apple Music; Partially supported for Spotify, whose cold start has not been run again
+    (docs/evidence/e2e/open-behind.md).
+  Not run again since they changed: YouTube Music in a Pod (the watcher's 60 ms, the page
+  treated as on show, `WebPlayer` in place of its own player type), and Spotify and TIDAL
+  since the shared code around them changed, because the owner's own Orca was using the
+  players. The Rust tests, the page tests and the type check pass. Before a tag: merge
+  Orca-attach's branch `qobuz` into its `master` (the release build clones `master` and wants
+  seventeen scripts), deploy the friends Worker so a Pod on Qobuz or Apple Music is listed
+  under its name, and take the network records again (two new hosts' covers and
+  music.apple.com are the players' own traffic, not Orca's).
 - `v2.2.0` was published on 2026-12-15 14:48 UTC on the owner's word: the tag at `8bae603`,
   run 49564156440 (build, verify, draft passed); sums, Authenticode valid with the same signer
   as 2.1.2, version 2.2.0, attestation, `update verify` for 20889360 bytes, all 10 scripts

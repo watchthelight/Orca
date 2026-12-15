@@ -4,6 +4,59 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.5.0 - 2026-12-15
+
+There is no 2.4.0.
+
+### Added
+
+- Qobuz as a fourth player. Orca starts the Qobuz desktop app ("Open Qobuz" in Settings, Music
+  player), searches its catalog, loads the exact track, and plays, pauses, seeks and sets its
+  volume through the app. Qobuz links can be pasted into Add tracks.
+- Apple Music as a fifth player, through its web player. Orca opens music.apple.com in a
+  Microsoft Edge window of its own ("Open Apple Music"), searches its catalog, loads the exact
+  track, and plays, pauses, seeks and sets its volume through its page. Sign in to Apple in
+  that window once: the window has a profile of its own that is kept, so you stay signed in
+  when Orca is closed, started again or updated. Without a sign-in or a subscription Apple
+  plays 90 seconds of each track, and Orca says that it is a preview. Apple Music links can be
+  pasted into Add tracks.
+- Add tracks shows, on every result and before it is queued, who in the Pod has that track:
+  the pictures of the people whose player found it, a struck-through one for whoever does not
+  have it, and a faint one where it is not known yet. Up to ten results in sight are asked
+  about at a time.
+- A player that Orca starts opens behind the window you are in, and the keyboard stays where
+  it was. Spotify, TIDAL and the YouTube Music window used to come up in front.
+
+### Protocol
+
+- Minor 7: a side can ask the Pod who has up to ten tracks, and every side answers from its
+  own player's catalog. The host passes the questions and the answers on. A side older than
+  2.5 does not answer and is shown as not known, and a host older than 2.5 is not asked.
+
+### Fixed
+
+- Friends: the lists on the Friends screen and in Settings arrive as one and their rows ease
+  in, the way search results do. They used to pop in group by group and push each other down.
+- A friend's page: the numbers and the rest arrive together under the name. They used to show
+  at the top for a few frames and then jump down when the picture came.
+- Settings: every tab stands complete in its first frame. In Profile the picture buttons used
+  to come in late and push "Use my color instead" and what is below it; the sign-in rows in
+  Music player and the switches in Privacy did the same.
+- Text no longer changes width a moment after a screen opens: the fonts are loaded before the
+  first screen is drawn.
+- Add tracks: the rows no longer move down and back while a second search runs, and a row keeps
+  the room of its heart and playlist buttons before they are there.
+- Join a Pod: the line under a friend's Pod keeps its height when its words arrive.
+- YouTube Music: Orca now sees what a small correction of the player's place did (a new place
+  is passed on when it differs by 60 ms, where it took 400), and a track loads and starts while
+  the window is hidden or was minimized before its first track. Neither change has been run
+  against YouTube Music itself yet; both were measured on Qobuz and on Apple Music.
+
+### Changed
+
+- The privacy policy names Qobuz and Apple Music, the Apple Music window's profile, and that
+  the tracks you look at in Add tracks are asked of everyone in the Pod.
+
 ## 2.3.0 - 2026-12-15
 
 From the design review of 2.2.0 (docs/design/audit-2.2.0.md) and a review of every movement
