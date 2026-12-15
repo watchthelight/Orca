@@ -6,8 +6,12 @@ import type { Player } from "./players";
 import type { Item, Track } from "./pod";
 import * as shell from "./shell";
 
-/** How many covers are kept. The oldest is let go first. */
-const KEPT = 96;
+/** How many covers are kept. The oldest is let go first. A library's playlists and albums are
+ *  all drawn at once, so this is well above one such list: 96 was two short for the first
+ *  hundred playlists of one listener (98 pictures), and the list lost its first two. */
+const KEPT = 300;
+/** A cover asked for this recently may not have reached its image yet, so it is not let go. */
+const FRESH_MS = 10_000;
 /** What the lightest parts of the blurred artwork are darkened to, as relative luminance. */
 const BACKDROP_LUMINANCE = 0.08;
 /** The share of the picture that counts as its lightest parts. */
@@ -39,38 +43,91 @@ function blobOf(buffer: ArrayBuffer): string | null {
   return URL.createObjectURL(new Blob([bytes], { type }));
 }
 
-/** Covers the shell fetched, by what was asked for. */
-class Shelf {
-  #kept = new Map<string, Promise<string | null>>();
+/** One kept cover: its address in the page, whether it has arrived, and when it was last
+ *  asked for. */
+interface Entry {
+  url: Promise<string | null>;
+  done: boolean;
+  asked: number;
+}
+
+/**
+ * Covers the shell fetched, by what was asked for.
+ *
+ * Letting a cover go revokes its address, and an image that has not read the address yet then
+ * shows the browser's broken picture. That happened to the first rows of a long list: every
+ * row asks in one go when the list is drawn again, the last asks pushed the first out while
+ * they were still on their way, and their addresses were revoked the moment they arrived
+ * (seen on 2026-12-15 with 98 pictures and room for 96). So a cover that is still on its way,
+ * or was asked for a moment ago, is never the one let go, and the kept ones may be more than
+ * `most` for that long.
+ */
+export class Covers {
+  #kept = new Map<string, Entry>();
+  #most: number;
+  #now: () => number;
+  #make: (buffer: ArrayBuffer) => string | null;
+  #revoke: (url: string) => void;
+
+  constructor(
+    most: number = KEPT,
+    now: () => number = () => performance.now(),
+    make: (buffer: ArrayBuffer) => string | null = blobOf,
+    revoke: (url: string) => void = (url) => URL.revokeObjectURL(url),
+  ) {
+    this.#most = most;
+    this.#now = now;
+    this.#make = make;
+    this.#revoke = revoke;
+  }
+
+  /** How many covers are kept now. */
+  get size(): number {
+    return this.#kept.size;
+  }
 
   get(key: string, load: () => Promise<ArrayBuffer>): Promise<string | null> {
     const have = this.#kept.get(key);
     if (have !== undefined) {
       // Asked for again: it is the newest now.
+      have.asked = this.#now();
       this.#kept.delete(key);
       this.#kept.set(key, have);
-      return have;
+      return have.url;
     }
-    const wanted = load().then(blobOf, () => null);
-    this.#kept.set(key, wanted);
+    const entry: Entry = {
+      url: load().then(this.#make, () => null),
+      done: false,
+      asked: this.#now(),
+    };
+    this.#kept.set(key, entry);
     // A miss is not kept, so the next look can find what was not there yet.
-    void wanted.then((url) => {
-      if (url === null && this.#kept.get(key) === wanted) this.#kept.delete(key);
+    void entry.url.then((url) => {
+      entry.done = true;
+      if (url === null && this.#kept.get(key) === entry) this.#kept.delete(key);
     });
-    for (const [oldest, url] of this.#kept) {
-      if (this.#kept.size <= KEPT) break;
+    this.#trim();
+    return entry.url;
+  }
+
+  /** Lets the oldest covers go while there are too many, leaving out the ones that may not
+   *  be on show yet. */
+  #trim(): void {
+    const now = this.#now();
+    for (const [oldest, entry] of this.#kept) {
+      if (this.#kept.size <= this.#most) break;
+      if (!entry.done || now - entry.asked < FRESH_MS) continue;
       this.#kept.delete(oldest);
-      void url.then((gone) => {
-        if (gone !== null) URL.revokeObjectURL(gone);
+      void entry.url.then((gone) => {
+        if (gone !== null) this.#revoke(gone);
       });
     }
-    return wanted;
   }
 
   clear(): void {
-    for (const url of this.#kept.values()) {
-      void url.then((gone) => {
-        if (gone !== null) URL.revokeObjectURL(gone);
+    for (const entry of this.#kept.values()) {
+      void entry.url.then((gone) => {
+        if (gone !== null) this.#revoke(gone);
       });
     }
     this.#kept.clear();
@@ -81,7 +138,7 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** The covers of a Pod whose player is `player`. */
 export function shellArt(player: Player): ArtSource {
-  const shelf = new Shelf();
+  const shelf = new Covers();
   const fromHost = (address: string): Promise<string | null> =>
     shelf.get(address, () => shell.cover(address));
   return {
