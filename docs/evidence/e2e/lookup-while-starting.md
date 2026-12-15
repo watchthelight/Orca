@@ -74,8 +74,37 @@ catalog without an answer for 40 s: never unavailable on either side, then found
 time), `a_player_that_is_starting_has_not_said_no`, `an_answer_of_an_unknown_shape_is_an_end`,
 the two in `crates/players/src/attach/cdp.rs`, and the pace in `again_tests`.
 
-Status: the cause Passed live on the owner's PC (the three answers above, by the program's own
-lookup). The fix Passed simulation. A Pod with a real player starting late was Not tested: the
-owner's own Pod was running on the same players.
+## The report played through on real players, 2026-12-15
+
+On the owner's word after 2.3.0 ("Verify the YouTube Music to Spotify lookup with
+"Twinklestar" by Snail's House ... Test it on the current build, and fix the match if it still
+fails"), `scripts/e2e/late-player.mjs` on his PC: two copies of a debug build of the branch
+that follows 2.3.0, with the pages inside and the real attach scripts, the host on YouTube
+Music (signed out) and the guest on Spotify, which was closed when the guest joined. The
+answers are in `late-player.json` next to this file.
+
+| Step | Took | What it showed |
+| --- | --- | --- |
+| A Pod on YouTube Music, the guest joins with Spotify closed | 3630 ms | |
+| The host searches "Twinklestar Snail's House" and adds "Twinklestar" | 546 ms | YouTube Music's `HG9LBokBFyk`, 3:24 |
+| The guest's answer for it, read for ten seconds on both copies | | being looked for on both. Never unavailable |
+| The guest's copy starts Spotify | 10666 ms | found, on both copies, 25.1 s after the run began |
+| Both play it | 4602 ms | no advertisement in front of it this time; followers at 47 ms (locked) and 67 ms four seconds in |
+| A pause | 6 ms | both held |
+
+A released 2.3.0 cannot run twice on one computer, so the build was the branch's. The lookup
+code is the same as in 2.3.0.
+
+Sound: this is the second run. The first one, made before the script held Orca's own mute for
+the guest, passed the same steps and was heard: Spotify had been set to 0 and then closed by
+force, did not keep the 0, had no entry in the mixer to mute while it was closed, and played
+the track for about four seconds at its old level. In the second run Spotify's mixer entry
+read muted while the track played. After the first run Spotify's level in the mixer read 0.06
+where it had been 0.79; it was put back, and what wrote it was not found.
+
+Status: the cause Passed live on the owner's PC (the three answers further up, by the
+program's own lookup). The fix Passed live (YouTube Music with Spotify, one computer, Spotify
+started after the track was added). Not tested: the guest on a second computer, a guest whose
+country does not have the track, and the released program.
 
 In 2.2.0 the way out is to wait five minutes and press Resync, or to add the track again then.
