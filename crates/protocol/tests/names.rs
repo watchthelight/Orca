@@ -85,6 +85,7 @@ fn open_enumerations() {
     open!(ProviderKind {
         Spotify => "spotify",
         Tidal => "tidal",
+        YoutubeMusic => "youtube_music",
         Simulated => "simulated",
         None => "none",
     } else Other);

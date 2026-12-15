@@ -43,7 +43,9 @@ pub const MAJOR: u8 = 1;
 /// reactions and notes on queued tracks; a minor 3 side skips them, and they are used only
 /// when both sides speak minor 4. Minor 5 (Orca 2.1.2) adds the Pod's chat: a 2.1.0 side speaks
 /// minor 4 and does not know it, so a guest offers chat only when the host speaks minor 5.
-pub const MINOR: u16 = 5;
+/// Minor 6 (Orca 2.2) adds YouTube Music's advertisements: a side says when its player plays
+/// one, the host tells everyone and waits for it. A guest says so only to a host of minor 6.
+pub const MINOR: u16 = 6;
 /// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca
 /// 2.0) and a minor 4 side agree on 3, and reactions and notes are left out between them.
 pub const MIN_MINOR: u16 = 3;
