@@ -38,13 +38,17 @@ function launch() {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const seen = { revealedMs: null, map: null };
+  const seen = { revealedMs: null, map: null, maps: [] };
   const read = (chunk) => {
     for (const line of String(chunk).split(/\r?\n/)) {
       const revealed = /"revealed_ms":(\d+)/.exec(line);
       if (revealed) seen.revealedMs = Number(revealed[1]);
       const map = /sky map (\d+) on disk at (\d+) ms after launch \(([^)]+)\)/.exec(line);
-      if (map) seen.map = { level: Number(map[1]), onDiskMs: Number(map[2]), how: map[3] };
+      if (map) {
+        // One line for each level up to the largest display's; the last is when all are in.
+        seen.maps.push({ level: Number(map[1]), onDiskMs: Number(map[2]), how: map[3] });
+        seen.map = seen.maps.reduce((a, b) => (b.onDiskMs > a.onDiskMs ? b : a));
+      }
       const failed = /sky map (\d+): (.*)$/.exec(line);
       if (failed && !map) seen.map = { level: Number(failed[1]), failed: failed[2] };
     }
@@ -109,7 +113,8 @@ const result = { folder: maps };
 {
   const { child, seen } = launch();
   const { run, close } = await connect();
-  for (let i = 0; i < 300 && (seen.revealedMs === null || seen.map === null); i += 1) await wait(100);
+  for (let i = 0; i < 300 && seen.revealedMs === null; i += 1) await wait(100);
+  await wait(15000); // a level still coming after the cap logs late
   result.first = { ...seen, beforeShown: seen.map?.onDiskMs !== undefined && seen.revealedMs !== null ? seen.map.onDiskMs <= seen.revealedMs : null };
   result.first.pageAtDay = await run(measures);
   // Night, with the map already in hand: it must fade in, not pop.

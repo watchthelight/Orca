@@ -885,11 +885,11 @@ async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, Strin
     pods.cover(&address).await.map(Response::new)
 }
 
-/// The bytes of the night sky's finer map for this computer (skymap.rs), once the work started
-/// at launch has it on disk. Empty when no display needs more than the map that ships.
+/// The bytes of the night sky's finer map for a window that needs `level` (skymap.rs), once the
+/// work started at launch has the maps on disk. Empty when no finer map is needed or held.
 #[tauri::command]
-async fn sky_map(maps: State<'_, skymap::SkyMaps>) -> Result<Response, String> {
-    skymap::map(maps.inner().clone()).await.map(Response::new)
+async fn sky_map(maps: State<'_, skymap::SkyMaps>, level: u32) -> Result<Response, String> {
+    skymap::map(maps.inner().clone(), level).await.map(Response::new)
 }
 
 /// The bytes of the cover the player shows with `title`. An empty answer means there is none.

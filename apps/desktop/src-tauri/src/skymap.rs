@@ -1,12 +1,13 @@
 // <wtl> project: orca | file: apps/desktop/src-tauri/src/skymap.rs | author: watchthelight </wtl>
 //! The night sky's finer maps (docs/design/milky-way.md). They do not ship in the program.
 //!
-//! Right after launch, before the window is shown, a thread of low priority picks the level the
-//! largest display would need for a window filling it, and makes sure that map is on disk: kept
-//! from before and checked, or fetched whole from Orca's own service, checked against the hash it
-//! was built with, and kept in the program's data folder. So the map is there before anyone can
-//! turn the sky to night, and no night waits for it. The page asks for it with `sky_map` and gets
-//! the bytes, as it gets a cover: its own browser can reach no other computer (`NO_NAMES` in
+//! Right after launch, before the window is shown, a thread of its own picks the level the
+//! largest display would need for a window filling it, and makes sure that map and every finer
+//! level under it are on disk: kept from before and checked, or fetched whole from Orca's own
+//! service, checked against the hash they were built with, and kept in the program's data folder.
+//! So the maps are there before anyone can turn the sky to night, and no night waits for them.
+//! The page asks for the one its window needs with `sky_map` and gets the bytes, as it gets a
+//! cover: its own browser can reach no other computer (`NO_NAMES` in
 //! lib.rs), and this does not change that.
 //!
 //! The request is always for the whole file, never for the part of the sky in view, which would
@@ -64,8 +65,8 @@ pub fn level_for(width: u32, height: u32) -> u32 {
 enum Held {
     /// Still being made sure of.
     Coming,
-    /// On disk and checked.
-    Ready(PathBuf),
+    /// On disk and checked: each level that could be had, smallest first.
+    Ready(Vec<(u32, PathBuf)>),
     /// No display needs more than the level that ships.
     NotNeeded,
     /// It could not be had this time. The sky stays at the level that ships.
@@ -183,15 +184,15 @@ fn make_sure(folder: &std::path::Path, level: u32) -> Result<(PathBuf, bool), St
     Ok((path, true))
 }
 
-/// Starts the work on its own thread of low priority. Called from setup, before any window is
-/// shown; `launched` is when the program started, for the log line a measurement reads.
 /// How long a first start waits for the finer map before the window is shown anyway. Under the
 /// loading window's stall notice (`startup::STALL_NOTICE`), so a slow line never brings up the
 /// offer to close Orca. A fetch still running then goes on, and the map fades in when it comes.
 pub const FIRST_START_WAIT: Duration = Duration::from_secs(9);
 
-/// Starts making sure of the finer map. `settled` is called once: when the map is on disk, when
-/// it cannot be had, when no display needs it, or after [`FIRST_START_WAIT`], whichever is first.
+/// Starts making sure of the finer maps, on a thread of low priority. Called from setup, before
+/// any window is shown; `launched` is when the program started, for the log line a measurement
+/// reads. `settled` is called once: when the maps are on disk, when they cannot be had, when no
+/// display needs them, or after [`FIRST_START_WAIT`], whichever is first.
 pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send + 'static) {
     let maps = app.state::<SkyMaps>().inner().clone();
     let settled = Settled::new(settled);
@@ -222,20 +223,57 @@ pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send +
     }
     let done = settled.clone();
     let spawned = std::thread::Builder::new().name("orca-sky-map".into()).spawn(move || {
-        orca_diag::behind_everything();
-        let held = match folder.and_then(|folder| make_sure(&folder, level)) {
-            Ok((path, fetched)) => {
-                log::info!(
-                    target: "orca::sky",
-                    "sky map {level} on disk at {} ms after launch ({})",
-                    launched.elapsed().as_millis(),
-                    if fetched { "fetched" } else { "kept from before" }
-                );
-                Held::Ready(path)
-            }
+        // Checking maps kept from before is done behind everything else. A fetch is not: on a
+        // first start the loading window waits for it.
+        let kept = folder.as_ref().is_ok_and(|folder| {
+            MAPS.iter().filter(|m| m.0 <= level).all(|(_, name, size, _)| {
+                std::fs::metadata(folder.join(name)).is_ok_and(|meta| meta.len() == *size)
+            })
+        });
+        if kept {
+            orca_diag::behind_everything();
+        }
+        let held = match folder {
             Err(error) => {
-                log::warn!(target: "orca::sky", "sky map {level}: {error}");
+                log::warn!(target: "orca::sky", "sky maps: {error}");
                 Held::Failed(error)
+            }
+            Ok(folder) => {
+                // Every finer level up to the largest display's, so a window of any size gets
+                // the one it needs and holds no more than that (Stars.svelte).
+                // Side by side: one connection to the service ran at 22.7 MB/s in one try and at
+                // about 6 MB/s in another seconds later, so two at once finish sooner than in turn.
+                let work: Vec<_> = MAPS
+                    .iter()
+                    .map(|m| m.0)
+                    .filter(|&l| l <= level)
+                    .map(|wanted| {
+                        let folder = folder.clone();
+                        (wanted, std::thread::spawn(move || make_sure(&folder, wanted)))
+                    })
+                    .collect();
+                let mut ready = Vec::new();
+                let mut last = String::new();
+                for (wanted, thread) in work {
+                    let done =
+                        thread.join().unwrap_or_else(|_| Err("the fetch stopped".to_owned()));
+                    match done {
+                        Ok((path, fetched)) => {
+                            log::info!(
+                                target: "orca::sky",
+                                "sky map {wanted} on disk at {} ms after launch ({})",
+                                launched.elapsed().as_millis(),
+                                if fetched { "fetched" } else { "kept from before" }
+                            );
+                            ready.push((wanted, path));
+                        }
+                        Err(error) => {
+                            log::warn!(target: "orca::sky", "sky map {wanted}: {error}");
+                            last = error;
+                        }
+                    }
+                }
+                if ready.is_empty() { Held::Failed(last) } else { Held::Ready(ready) }
             }
         };
         maps.set(held);
@@ -269,16 +307,33 @@ impl Settled {
     }
 }
 
-/// The bytes of the finer map for this computer, once it is on disk. Empty when no display
-/// needs more than the level that ships.
-pub async fn map(maps: SkyMaps) -> Result<Vec<u8>, String> {
+/// Which of the maps on disk to give for a window that needs `level`: that one, or else the
+/// finest one under it, or else the coarsest there is.
+fn pick(ready: &[(u32, PathBuf)], level: u32) -> Option<PathBuf> {
+    ready
+        .iter()
+        .rev()
+        .find(|(held, _)| *held <= level)
+        .or_else(|| ready.first())
+        .map(|(_, path)| path.clone())
+}
+
+/// The bytes of the finer map for a window that needs `level`, once the maps are on disk. Empty
+/// when no display needs more than the level that ships, or `level` is that level.
+pub async fn map(maps: SkyMaps, level: u32) -> Result<Vec<u8>, String> {
+    if level <= SHIPPED {
+        return Ok(Vec::new());
+    }
     let held = tauri::async_runtime::spawn_blocking(move || maps.wait())
         .await
         .map_err(|e| e.to_string())?;
     match held {
-        Held::Ready(path) => {
-            tokio::fs::read(&path).await.map_err(|e| format!("could not read the sky map: {e}"))
-        }
+        Held::Ready(ready) => match pick(&ready, level) {
+            Some(path) => {
+                tokio::fs::read(&path).await.map_err(|e| format!("could not read the sky map: {e}"))
+            }
+            None => Ok(Vec::new()),
+        },
         Held::NotNeeded => Ok(Vec::new()),
         Held::Failed(error) => Err(error),
         Held::Coming => unreachable!("wait returns once the work is done"),
@@ -310,6 +365,18 @@ mod tests {
         assert_eq!(level_for(3840, 2160), 16384);
         assert_eq!(level_for(1650, 1110), 8192);
         assert_eq!(level_for(2560, 1440), 16384);
+    }
+
+    #[test]
+    fn gives_the_map_the_window_needs() {
+        let both = [(8192, PathBuf::from("8")), (16384, PathBuf::from("16"))];
+        assert_eq!(pick(&both, 8192), Some(PathBuf::from("8")));
+        assert_eq!(pick(&both, 16384), Some(PathBuf::from("16")));
+        let eight = [(8192, PathBuf::from("8"))];
+        assert_eq!(pick(&eight, 16384), Some(PathBuf::from("8")), "the finest under it");
+        let sixteen = [(16384, PathBuf::from("16"))];
+        assert_eq!(pick(&sixteen, 8192), Some(PathBuf::from("16")), "else what there is");
+        assert_eq!(pick(&[], 8192), None);
     }
 
     #[test]

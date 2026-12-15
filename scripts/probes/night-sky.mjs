@@ -205,6 +205,9 @@ result.night = {
   },
   ...memory(),
   gpu3dPercent: work,
+  // The finer map (skymap.rs): whether the page had it, and whether it went to the GPU. Give the
+  // run a folder that already holds it with ORCA_DEV_SKY_DIR, or the shell fetches it.
+  finer: await run(`performance.getEntriesByType("measure").filter((e) => /map \\d+ in hand|fine faded/.test(e.name)).map((e) => e.name.slice(15))`),
 };
 
 // Minimized: no draws at all, and one at once on the way back.
