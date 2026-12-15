@@ -64,5 +64,8 @@ copies with simulated players through the real engine and transport on one compu
 Against live services the question was asked once, through the command and not through the
 page: a host on Apple Music's web player asked about three of its tracks with a guest on
 Qobuz, and both seats answered "matched" for all three in 422 ms
-(docs/evidence/e2e/apple-music.md). The marks on the rows of Add tracks have not been seen
-with live players, and neither has a track that one side lacks.
+(docs/evidence/e2e/apple-music.md). The marks were then read in the pages of the same two
+copies, with nothing loaded or played: the host searched Apple Music for "C418" and the four
+rows in sight said "Available for you and Guestie."; the guest searched Qobuz for "Snail's
+House" and its four rows in sight said "Available for you and Hostie."; rows out of sight
+said "Not known yet". A track that one side lacks has not been seen with live players.

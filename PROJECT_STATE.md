@@ -38,9 +38,9 @@ that time. What holds today:
   - "Twinklestar" from YouTube Music to Spotify: Passed live; the fault was the one 2.3.0
     fixed (docs/evidence/e2e/lookup-while-starting.md).
   - Who has a track before it is queued (protocol minor 7, docs/decisions/0022): Passed
-    simulation for the marks in Add tracks; the question itself Passed live once, through the
-    command, between Apple Music and Qobuz. Not tested: the marks with live players, a track
-    one side lacks on a live service.
+    simulation, and Passed live between Apple Music and Qobuz for tracks both sides have, through
+    the command and in the pages of both copies. Not tested: a track one side lacks on a live
+    service.
   - Friends lists and a friend's page without pop-in, and nothing that loads late moving the
     layout: Passed simulation, 33 lab states and a walk through a test copy with the simulated
     player (docs/evidence/layout-shift.md, `scripts/motion/layout-shift.mjs`).

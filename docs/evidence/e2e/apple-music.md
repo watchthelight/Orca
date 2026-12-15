@@ -65,6 +65,15 @@ loaded, before the copy's mute. In the first run of the day the same reading gav
 and none above 0. The readings of the second run were lost when the window was restarted
 before the reader had written them down.
 
+## The marks in Add tracks, with both catalogs live
+
+The same two copies in a Pod made through their commands, nothing loaded or played, the pages
+read through their debugging ports. The host typed "C418" into Add tracks: 20 rows from Apple
+Music with their covers drawn, and the four rows in sight carried both pictures and said
+"Available for you and Guestie.". The guest typed "Snail's House": 20 rows from Qobuz, and the
+four in sight said "Available for you and Hostie.". Rows further down said "Not known yet",
+as rows that are not in sight are not asked about.
+
 ## Signed in after the window is closed and opened again
 
 The request: "make sure it keeps their cookies so they stay signed in".
@@ -121,5 +130,6 @@ guest on Qobuz, and signed in after its window was closed and opened again three
 
 Not tested: Apple Music as a guest, a Pod with Spotify, TIDAL or YouTube Music, a listener
 without a subscription in a Pod (the preview was only run on its own), an advertisement or
-anything else Apple may put before a track, Chrome in place of Edge, Windows 10, and the track
-shown in Orca's own pages on a person's screen (the pages were driven through their commands).
+anything else Apple may put before a track, Chrome in place of Edge, Windows 10, a track that
+one side lacks, and the playing track as Orca's own pages show it (while tracks played the
+pages stood at the first-start screens and were driven through their commands).
