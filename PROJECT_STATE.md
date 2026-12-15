@@ -14,7 +14,17 @@ that time. What holds today:
   callable; after publishing `update -- fetch 2.0.0` was offered 2.0.1 and got the released
   `Orca.exe`, SHA-256 `76d1ad9b91fb4b974bc56b582e356a87ce8635bb7ae97ad002acdc4357ed3c6e`. It
   holds the picture buttons as one stack, "Invite someone", and a tray that reads every guest.
-  The latest published release is `v2.1.0`, published 2026-12-15 02:36 UTC on the owner's word,
+  The latest published release is `v2.1.2`, published 2026-12-15 03:30 UTC on the owner's word,
+  no trial run: tag at `1a005fc` (moved there from an early commit on his word), run
+  49453511378 (build, verify, draft passed); sums, Authenticode valid with the same signer,
+  version 2.1.2, attestation, `update verify` for 20653328 bytes, 7 scripts callable; after
+  publishing `update -- fetch 2.1.0` was offered 2.1.2 and got the released `Orca.exe`, SHA-256
+  `93b40b64832f3bf4b9e282c4aff27c73a1876bac90387a383a0ef66f31d09986`. It holds Pod chat as a
+  panel beside the stage (protocol minor 5), the friend settings page, the dial's crescent, the
+  chat line in the privacy policy and the follower's retry of a failed load. `v2.1.1` was built
+  but never published; its draft stays a draft. Next version: TIDAL's Normalize volume and
+  Orca's start handling.
+  Before it, `v2.1.0`, published 2026-12-15 02:36 UTC on the owner's word,
   no trial run: the tag at `5cef8dc`, run 49445630203 (build, verify, draft passed); sums,
   Authenticode valid with the same signer, version 2.1.0, attestation, `update verify` for
   20655888 bytes, 7 scripts callable; after publishing `update -- fetch 2.0.2` was offered 2.1.0
