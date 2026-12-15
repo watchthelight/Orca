@@ -52,13 +52,18 @@ async function value(expression) {
 }
 await send("Page.enable");
 
-const SIZES = [
-  [880, 600],
-  [1100, 740],
-  [1600, 900],
-];
-const SCALES = [1, 1.5];
+// `quick` takes the stills at 1100x740 and 100 percent only, for a first look.
+const QUICK = what === "quick";
+const SIZES = QUICK
+  ? [[1100, 740]]
+  : [
+      [880, 600],
+      [1100, 740],
+      [1600, 900],
+    ];
+const SCALES = QUICK ? [1] : [1, 1.5];
 const VARIANTS = ["current", "a", "b"];
+const SKY = process.env.SETTINGS_AB_SKY ?? "40";
 
 async function size(width, height, scale) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
@@ -71,14 +76,17 @@ async function reduced(on) {
 async function open(pair, variant, extra = "") {
   const ab = variant === "current" ? "" : `&ab=${pair}${variant}`;
   // A clean page store each time, so a saved choice of one run does not leak into the next.
-  await send("Page.navigate", { url: `${origin}/index.html?lab=settings${ab}${extra}` });
+  // The sky is held at one sun height (lab `sky=<deg>`), so the clock does not change the frame.
+  const sky = extra.includes("sky=") ? "" : `&sky=${SKY}`;
+  await send("Page.navigate", { url: `${origin}/index.html?lab=settings${ab}${extra}${sky}` });
   for (let i = 0; i < 100; i += 1) {
     await wait(100);
     if (await value(`document.querySelector(".settings__pane") !== null`).catch(() => false)) break;
   }
   await wait(600);
 }
-const clean = () => value(`(localStorage.clear(), sessionStorage.clear(), true)`);
+// The avatar's colour is drawn at random once (lib/profile.ts); every run keeps the same one.
+const clean = () => value(`(localStorage.clear(), sessionStorage.clear(), localStorage.setItem("orca.hue", "150"), true)`);
 
 async function still(name) {
   const shot = await send("Page.captureScreenshot", { format: "png" });
@@ -137,7 +145,7 @@ async function stills() {
   ];
   for (const one of cases) {
     for (const variant of VARIANTS) {
-      for (const [width, height] of one.sizes ?? SIZES) {
+      for (const [width, height] of QUICK ? SIZES : (one.sizes ?? SIZES)) {
         for (const scale of SCALES) {
           await size(width, height, scale);
           await open(one.pair, variant, one.extra);
@@ -443,8 +451,10 @@ async function clips() {
   return counts;
 }
 
+// Start from the same stored state as every later run.
+await clean();
 const report = { at: new Date().toISOString(), what, scaling: "emulated (Emulation.setDeviceMetricsOverride)" };
-if (what === "stills" || what === "all") await stills();
+if (what === "stills" || what === "quick" || what === "all") await stills();
 if (what === "measure" || what === "all") report.measure = await measure();
 if (what === "clips" || what === "all") report.clips = await clips();
 await send("Emulation.clearDeviceMetricsOverride");

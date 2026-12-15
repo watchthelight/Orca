@@ -782,7 +782,7 @@
                 <p class="settings__line">{pictureWords.line}</p>
               {/if}
               {#if podRole !== null}
-                <p class="settings__notice">{named === null ? words.pictureNow : named.hint(true)}</p>
+                <p class="settings__notice">{wording === "b" ? named?.hint(true) : words.pictureNow}</p>
               {/if}
               <PictureChoice
                 {desk}
