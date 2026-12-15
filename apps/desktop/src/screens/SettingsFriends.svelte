@@ -1,9 +1,8 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/screens/SettingsFriends.svelte | author: watchthelight </wtl> -->
-<!-- Settings > Friends (2.1): this month's Pod time and the friend of the month, then the
-     friend code, adding someone by theirs, the requests both ways, and each friend with their
-     streak and last Pod together; a friend opens their own page. The Friends screen from Home
-     is a separate, simpler screen (Friends.svelte). Earlier text: friend code, adding someone by theirs, the requests both ways, and
-     each friend with whether they are online, a Pod they host and the time spent together. -->
+<!-- Settings > Friends: requests, then each friend with their streak and last Pod together (a
+     friend opens their own page, and Back returns to that row), then adding someone by their
+     code and your own code, and this month's Pod time last. With nobody yet, adding someone
+     comes first. The Friends screen from Home is a separate, simpler screen (Friends.svelte). -->
 <script lang="ts">
   import { onMount } from "svelte";
   import { copyText, selectText, type Copied } from "../lib/copy";
@@ -32,15 +31,13 @@
     friendsSummary,
     reason as why,
   } from "../lib/shell";
-  import { friends as baseWords } from "../strings/friends";
+  import { friends as words } from "../strings/friends";
   import FriendFace from "../ui/FriendFace.svelte";
   import FriendPage from "../ui/FriendPage.svelte";
   import { label as quickBlur } from "../lib/enter";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
   import { tick } from "svelte";
-  import { ab } from "../lib/preview";
-  import { friendsWords } from "../strings/settings-ab";
 
   let {
     onjoinhost,
@@ -62,12 +59,8 @@
     onjoinhost: (id: string) => void;
   } = $props();
 
-  /** PREVIEW (lib/preview.ts): pair 1 orders the tab, pair 2 words it. */
-  const order = ab(1);
-  const words = friendsWords(ab(2), baseWords);
-
   let standing = $state<FriendsState | null>(null);
-  /** The list could not be read: said where the list would be, with Retry (pairs 1a and 1b). */
+  /** The list could not be read: said where the list would be, with Try again beside it. */
   let unread = $state<string | null>(null);
   let page = $state<FriendsPage | null>(null);
   let code = $state<FriendCode | null>(null);
@@ -93,8 +86,7 @@
       page = await desk.list();
       stale = false;
     } catch (error) {
-      if (order === "current") notice = words.failed(why(error));
-      else unread = words.failed(why(error));
+      unread = words.failed(why(error));
     }
     summary = desk.summary === undefined ? null : await desk.summary().catch(() => null);
   }
@@ -186,21 +178,17 @@
 
   $effect(() => () => clearTimeout(copiedTimer));
 
-  /** Reads the list again: for Refresh where Settings puts it (pairs 1a and 1b). */
+  /** Reads the list again: for Refresh, which Settings puts in the title's row. */
   export function reload(): void {
     void load();
   }
 
-  /** Where the list stood when a friend was opened, so Back returns to that row (1a, 1b). */
+  /** Where the list stood when a friend was opened, so Back returns to that row and focus. */
   let returnTo: { id: string; top: number } | null = null;
   let rootNode = $state<HTMLElement | null>(null);
   const paneOf = (): HTMLElement | null => rootNode?.closest<HTMLElement>(".settings__pane") ?? null;
 
   async function openFriend(friend: Friend): Promise<void> {
-    if (order === "current") {
-      opened = friend;
-      return;
-    }
     returnTo = { id: friend.id, top: paneOf()?.scrollTop ?? 0 };
     opened = friend;
     await tick();
@@ -210,7 +198,7 @@
 
   async function closeFriend(): Promise<void> {
     opened = null;
-    if (order === "current" || returnTo === null) return;
+    if (returnTo === null) return;
     const back = returnTo;
     returnTo = null;
     await tick();
@@ -225,11 +213,6 @@
 
 <div class="friends friends--embedded" bind:this={rootNode}>
   <div class="friends__column">
-    {#if order === "current" && standing?.on === true && opened === null}
-      <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} onclick={() => void load()}>
-        {words.refresh}
-      </button>
-    {/if}
 
     {#snippet month()}
       {#if summary !== null}
@@ -289,7 +272,7 @@
       </div>
     {/snippet}
 
-    {#snippet addForm(withCode: boolean)}
+    {#snippet addForm()}
       <form
         class="friends__group"
         aria-labelledby="friends-add"
@@ -311,13 +294,6 @@
       >
         <h2 id="friends-add" class="friends__label">{words.addTitle}</h2>
         {@render addField()}
-        {#if withCode}
-          <!-- 1b: your own code in the same group, one line under the field. -->
-          <div class="friends__own">
-            <span class="friends__line">{words.yourCode}{words.codeLine !== "" ? `. ${words.codeLine}` : ""}</span>
-          </div>
-          {@render codeRow()}
-        {/if}
       </form>
     {/snippet}
 
@@ -365,10 +341,10 @@
       {/if}
     {/snippet}
 
-    {#snippet people(heading: boolean)}
+    {#snippet people()}
       {#if page !== null}
         <section class="friends__group" aria-labelledby="friends-all">
-          <h2 id="friends-all" class="friends__label" class:friends__unseen={!heading}>{words.title}</h2>
+          <h2 id="friends-all" class="friends__label">{words.title}</h2>
           {#if page.friends.length === 0}
             <p class="friends__line">{words.none}</p>
           {:else}
@@ -460,40 +436,21 @@
       <p class="friends__line">{words.offLine}</p>
     {:else if standing !== null}
       {@const empty = page !== null && page.friends.length === 0 && page.incoming.length === 0}
-      {#if order === "current"}
-        {@render month()}
+      <!-- The people first; adding someone and your own code after them, unless there is
+           nobody yet, when they come first. The month last. -->
+      {@render notices()}
+      {#if empty || page === null}
+        {@render addForm()}
         {@render yourCode()}
-        {@render addForm(false)}
-        {@render notices()}
-        {@render requests()}
-        {@render people(true)}
-        {@render outgoing()}
-      {:else if order === "a"}
-        <!-- 1a: the people first; adding someone and your own code after them, unless there
-             is nobody yet, when they come first. The month last. -->
-        {@render notices()}
-        {#if empty || page === null}
-          {@render addForm(false)}
-          {@render yourCode()}
-          {@render people(true)}
-        {:else}
-          {@render requests()}
-          {@render people(true)}
-          {@render outgoing()}
-          {@render addForm(false)}
-          {@render yourCode()}
-        {/if}
-        {@render month()}
+        {@render people()}
       {:else}
-        <!-- 1b: requests, then one group to add someone with your own code under it, then
-             the people. The month last. -->
-        {@render notices()}
         {@render requests()}
-        {@render addForm(true)}
-        {@render people(true)}
+        {@render people()}
         {@render outgoing()}
-        {@render month()}
+        {@render addForm()}
+        {@render yourCode()}
       {/if}
+      {@render month()}
     {/if}
     </div>
     {/key}
@@ -628,9 +585,6 @@
     max-width: 640px;
     margin: 0 auto;
   }
-  .friends__refresh {
-    margin-left: auto;
-  }
   .friends__group {
     display: flex;
     flex-direction: column;
@@ -680,17 +634,6 @@
   /* The word on the button changes; the button does not change its width with it. */
   .friends__copy {
     min-width: 88px;
-  }
-  .friends__own {
-    margin-top: var(--s1);
-  }
-  .friends__unseen {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .friends__list {
     list-style: none;
