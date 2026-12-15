@@ -23,6 +23,8 @@ From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
   policies and the friend settings.
 - Saving your name says "Saved" once and moves nothing below it.
 - With reduced motion a new cover appears in one cut.
+- The sun dial no longer stands still for a moment the first time it is opened after Orca
+  is installed or the browser under it is updated (140 ms before, 27 ms now). It looks the same.
 
 ### Changed
 

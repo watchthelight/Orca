@@ -306,3 +306,94 @@ release build or on Windows 10.
 
 The traces are not in the repository: a trace names every process and path of the computer
 it was taken on.
+
+## The first opening (2026-12-15)
+
+Cause 4 above was left as it was found: on a browser profile that had never drawn the panel,
+the first opening stood still. The design review of 2.2.0 asked for it to be traced (finding
+16). It was, on the branch of that review's changes, a debug build on the development pages,
+WebView2 159, Windows 11, the RTX 5070 through Direct3D 11.
+
+Every cold run starts the program with a new, empty folder for the browser's profile
+(`WEBVIEW2_USER_DATA_FOLDER`), waits four seconds, and records the opening with
+`dial-profile.mjs open` and the trace categories named in `dial-pipelines.mjs`. A warm run
+starts the program again on the folder of a cold run. `dial-frames.mjs` counts the pictures
+and `dial-pipelines.mjs` lists what the graphics process built.
+
+### What it was
+
+The browser draws with Skia's Graphite on Dawn. A way of drawing that was never used before
+needs a render pipeline: shaders are written, Direct3D's compiler compiles them on a worker
+thread, and the main thread of the graphics process waits. In the cold opening it built 25 and
+23 pipelines (runs a and b), and three of them made one task of 142.4 and 143.8 ms:
+
+| Pipeline, as Skia labels it | Built in (a, b) | What draws it |
+| --- | --- | --- |
+| `AnalyticRRectRenderStep + SweepGradientBuffer + sRGB+Gamut+sRGB + Dither` | 125.2, 125.9 ms | The ring: `conic-gradient(in oklab, ...)` of 73 colours in a round box |
+| `AnalyticRRectRenderStep + RadialGradient4 + Dither` | 96.7, 97.6 ms | The ring's `mask: radial-gradient(...)` |
+| `CoverBoundsRenderStep + SweepGradientBuffer + sRGB+Gamut+sRGB + Dither` | 76.7, 76.2 ms | The same gradient, drawn into the masked layer |
+
+The three are compiled side by side, so the wait is as long as the longest. Nothing of it is
+the page's: its main thread's longest task in those openings was 2.0 ms.
+
+### What was changed
+
+The ring is a picture now. `paintRing` in `lib/dial.ts` paints it into a canvas that stays
+with the processor, once when the dial is made and again when the day or the display's scale
+changes, and the browser draws it as it draws any picture. It is painted the way the style
+sheet drew it: the same 73 colours with the colours between them mixed in Oklab, the middle
+taken out by the same radial mask, and the rim thinned out over one device pixel by the
+square of the distance, which is what rounding the gradient and its mask alike came to.
+
+### Before and after
+
+| First opening on a new profile | Before (a, b) | After (2, 3) |
+| --- | --- | --- |
+| Frame interval of the display the window was on | 6.94 ms | 6.06 ms |
+| New pictures missed, of those possible | 28 of 109, 28 of 109 | 16 of 110, 15 of 110 |
+| Longest time between two new pictures | 140.3, 139.1 ms | 27.0, 27.0 ms |
+| Longest task of the graphics process | 142.4, 143.8 ms | 28.8, 28.6 ms |
+| Tasks of the graphics process over 5 ms, together | 242.1, 238.5 ms | 135.4, 147.9 ms |
+| Pipelines built, time on worker threads | 25 in 445.6 ms, 23 in 448.2 ms | 23 in 164.5 ms, 20 in 161.8 ms |
+| Page's main thread, longest task | 2.0, 1.9 ms | 1.8, 2.2 ms |
+
+The window came up on a display of 144 frames a second in the runs before and on one of 165
+in the runs after, so the counts of missed pictures are not on one scale: a stall of 27 ms is
+four frames at 144 and five at 165. The times are.
+
+A warm run, before and after: 0 pictures missed (of 96 and of 110), longest time between two
+7.7 and 7.1 ms.
+
+What is left in a cold opening is seven or eight tasks of 6 to 29 ms, from about twenty
+pipelines of 2 to 22 ms each: the luminance mask of the sun's crescent, the masks' blends, two
+blurs, the fills of the marks, and the ring's picture under the panel's rounded clip (19 to 25
+ms near 400 ms, which the picture brought with it). No single one stands out. They could be
+built ahead by opening the panel once unseen while the program idles after its start. That was
+not done: it is machinery of its own, and the owner has not asked for it.
+
+### The same picture
+
+`dial-profile.mjs look`, before the change and after, at the display's own scale and with
+`DIAL_LOOK_SCALE` at 1.5 and 2: seven times of day, panel shut and open, 14 pictures each,
+compared with Pillow's `ImageChops.difference`.
+
+| Scale | Pictures | Largest difference in any point, of 255 levels |
+| --- | --- | --- |
+| 1 (1100 by 740) | 7 shut, 7 open | shut: none. Open: 2 |
+| 1.5 (1650 by 1110) | 7 shut, 7 open | 2, in the better of two takes |
+| 2 (2200 by 1480) | 7 shut, 7 open | 2, in the better of two takes |
+
+The gradient was dithered and the picture is not, which is the 1 and 2 levels.
+
+At the two larger scales the pictures after the change were taken twice, because a take is
+not steady there: in each take one to two of the 14 pictures differed from the picture before
+by more, 3 levels round the button's sun or 10 to 23 levels over most of the sky, in a
+different picture each time, one of them a picture of the shut panel, where no ring is drawn.
+The two takes of the same build differed from each other in the same way (3 levels in one
+picture, 23 in another). The sky is caught while it settles after the scale is set. Every one
+of the 28 pictures matched the picture before to within 2 levels in at least one take.
+
+On the way there: a ring stroked on the canvas differed by up to 77 levels at both edges and 8
+in the band; with the colours between mixed in Oklab and the style sheet's own mask, by up to
+48 at the rim alone; with the rim smoothed by distance, as a round corner is, about the same.
+The square of that was the match.

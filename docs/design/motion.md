@@ -323,8 +323,8 @@ Not measured: a real display at another refresh rate, and the real program with 
 The review of 2.2.0 traced the compiled pages in Linux Chromium and found two places where the
 page was laid out far more often than it changed (findings 02 and 15). Both were measured again
 in the program's own window before and after the fix: a debug build on the development pages,
-WebView2 159, Windows 11, a 165 Hz display at 150 percent, the design laboratory's Pod with
-simulated players. The numbers are Chromium's own counters (`Performance.getMetrics` over the
+WebView2 159, Windows 11, a display that gave the page 145 frames in a second, the design
+laboratory's Pod with simulated players. The display's scale was not noted. The numbers are Chromium's own counters (`Performance.getMetrics` over the
 debugging port: `LayoutCount`, `LayoutDuration`, `RecalcStyleDuration`), read before and after
 the stretch of time named. One run each.
 

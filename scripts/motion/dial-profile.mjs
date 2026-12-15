@@ -124,6 +124,8 @@ const CATEGORIES = [
   "gpu",
   "input",
   "latencyInfo",
+  // More, for a question about one process: `DIAL_TRACE_MORE=skia.gpu,toplevel`.
+  ...(process.env.DIAL_TRACE_MORE ?? "").split(",").filter((name) => name !== ""),
 ];
 
 /** Records a trace of every process of the browser while `act` runs. The page marks where the
@@ -474,6 +476,12 @@ if (cases.includes("reach")) {
 }
 
 if (cases.includes("look")) {
+  // `DIAL_LOOK_SCALE=1.5` takes the pictures as a display at that scale would show them.
+  const lookScale = Number(process.env.DIAL_LOOK_SCALE ?? "0");
+  if (lookScale > 0) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 740, deviceScaleFactor: lookScale, mobile: false });
+    await wait(600);
+  }
   for (const minutes of LOOK_AT) {
     await holdAt(minutes);
     await wait(2600);

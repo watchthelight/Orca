@@ -11,7 +11,7 @@ code showed the same, what was changed, and what was left for the owner to decid
 | Where | What it is | Status word |
 | --- | --- | --- |
 | Unit tests (`pnpm -C apps/desktop test`) | `lib/chat.test.ts`, `lib/sky.test.ts` | Passed simulation |
-| The design laboratory in the program's own window (debug build, development pages, WebView2 159, Windows 11, 165 Hz at 150 percent), driven over the debugging port | The real components with a made-up Pod and simulated players | Passed simulation |
+| The design laboratory in the program's own window (debug build, development pages, WebView2 159, Windows 11, a display of 144 frames a second), driven over the debugging port | The real components with a made-up Pod and simulated players | Passed simulation |
 
 No real player was involved, and nothing here was heard. The counters are Chromium's own
 (`Performance.getMetrics`), one run each; docs/design/motion.md has the table.
@@ -35,7 +35,7 @@ No real player was involved, and nothing here was heard. The counters are Chromi
 | 13 | A first reaction widens its button and moves the others; the corner was square; two hearts | Yes | The buttons are 44 px wide with or without a count, and take the row corner. The two hearts were left: see below |
 | 14 | The empty Pod's blank tile looks like a failed picture | A judgment | Left: see below |
 | 15 | A playing track costs a layout on every frame | Yes, and measured in the window: 289 layouts and 169 ms in 2 s | The position slider's moving part is drawn by `transform`. 4 layouts and 3 ms in 2 s |
-| 16 | The first opening of the dial froze for 204 ms on a fresh profile (1.9.0) | Not tried | Left: it needs graphics traces on a clean profile, which is a study of its own |
+| 16 | The first opening of the dial froze for 204 ms on a fresh profile (1.9.0) | Yes, on 2.2.0 too: 140 ms, twice | Traced on the owner's word. Three programs of the graphics card, compiled the first time for the ring's conic gradient and its mask, took 125, 97 and 77 ms. The ring is now a picture painted by the processor: 27 ms is the longest stall left, and the dial looks the same to within 2 levels of 255 at three scales (docs/design/sun-dial-frames.md, "The first opening") |
 | 17 | Fast arrow keys in Settings leave four pages mounted for a moment | Not tried | Left: the review saw no ghosting and the choice was right at the end |
 | 18 | A saved track gets a ring as well as a filled heart | A judgment | Left: see below |
 | 19 | With reduced motion the old cover keeps a timed drop | Yes: a plainer selector lost to the rule it meant to undo | The reduced-motion rule names the picture behind as its own rule does |
@@ -56,11 +56,12 @@ plays. `prepare` in `lib/art.ts` now answers the second one with the first one's
   (docs/design/motion.md, "Success"; the credit).
 - **A bright cover still makes a dark room (page 8).** A light room lit by the cover needs a
   dark foreground over artwork, which is a design of its own.
-- **The dial's first opening (16).** Worth a study with WebView2 and Windows graphics traces
-  on a clean profile, as the review lays out on page 14.
+- **The rest of the dial's first opening (16).** About twenty small programs are still built
+  the first time, 6 to 29 ms a task. Opening the panel once unseen while the program idles
+  would build them ahead; it was not done.
 
 ## Not checked
 
 The review asks for its page 11 actions on the released program at 100, 125 and 200 percent and
-at 60 Hz and a high rate. That was not done here: everything above ran in one window at 150
-percent and 165 Hz, on the development pages.
+at 60 Hz and a high rate. That was not done here: everything above ran in one window, on the
+development pages, on displays of 144 and 165 frames a second.
