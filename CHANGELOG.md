@@ -43,6 +43,8 @@ From the design review of 2.2.0 (docs/design/audit-2.2.0.md).
   what you were doing when the track changes. It is put back the moment it comes up. This
   happens with a Spotify or TIDAL that was started outside Orca, whose tracks load through a
   link: "Restart Spotify" on Home makes Orca load them without the window moving at all.
+- Ending or leaving a Pod shows the Pod's recap before Home, if a track played. Until now
+  the host who ended it and a guest who left never saw it.
 
 ### Changed
 

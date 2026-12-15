@@ -15,6 +15,7 @@
   import type { AppInfo } from "./lib/info";
   import { choose, isPlayer, type Player, type PlayerStatus } from "./lib/players";
   import { friend, others, people, SEATS, type PodView } from "./lib/pod";
+  import { recapOf, type Recap } from "./lib/recap";
   import { discordPresence } from "./lib/discord.svelte";
   import {
     nameFits,
@@ -43,6 +44,7 @@
   import Name from "./screens/Name.svelte";
   import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Standby from "./screens/Standby.svelte";
   import { paneFor, type Entry, type Pane } from "./lib/settings";
   import { reducedMotion } from "./lib/motion";
   import { startRemoteTheme } from "./lib/remotetheme";
@@ -203,12 +205,35 @@
   const inPodScreen = $derived(view !== null && !connecting);
 
   /**
+   * The Pod this side just ended or left, as it stood, with its card (lib/recap.ts). The host
+   * who ends a Pod and a guest who leaves one never see the Pod's own last screen, which is
+   * where the others get the card: for them it is shown here, before Home.
+   */
+  let ended = $state<{ view: PodView; recap: Recap } | null>(null);
+
+  /**
    * Which screen is up. A change of it is one movement (ui/Surface.svelte); a change inside a
    * screen does not count. Creating and connecting are not screens: Home and Join carry them.
    */
   const screenKey = $derived(
-    inPodScreen ? (podSettings ? "pod-settings" : "pod") : connecting ? "join" : showIntro ? "intro" : screen,
+    inPodScreen
+      ? podSettings
+        ? "pod-settings"
+        : "pod"
+      : connecting
+        ? "join"
+        : showIntro
+          ? "intro"
+          : ended !== null && screen === "home"
+            ? "pod-over"
+            : screen,
   );
+
+  // The card of a Pod this side ended or left stands until Home is pressed, and gives way to
+  // whatever else comes up: a new Pod, or another screen.
+  $effect(() => {
+    if (ended !== null && (view !== null || screen !== "home")) ended = null;
+  });
 
   // A try to join that the host turned down, or that never reached the host, ends where it
   // began: on the code field, with the reason under it. It never was a Pod on this side, so
@@ -479,12 +504,20 @@
     await session.close();
   }
 
-  /** Leaves or ends the Pod and shows `next`. */
+  /**
+   * Leaves or ends the Pod and shows `next`. On the way home from a Pod in which a track
+   * played, the Pod's card comes first, and Home when it is closed.
+   */
   async function leave(next: "home" | "join"): Promise<void> {
     leaveAsked = false;
+    const last = view !== null && view.stage === "open" ? view : null;
+    const recap = next === "home" && last !== null ? recapOf(last) : null;
     screen = next;
     closing = true;
-    await session.close();
+    // The Pod is gone from the page as soon as this is called, before the shell has answered.
+    const closed = session.close();
+    ended = last === null || recap === null ? null : { view: { ...last, stage: "over", over: { kind: "left" } }, recap };
+    await closed;
     closing = false;
   }
 
@@ -723,6 +756,8 @@
       onsettings={() => openSettings("friends")}
       onjoinhost={(host) => void askHost(host)}
     />
+  {:else if ended !== null}
+    <Standby view={ended.view} recap={ended.recap} onhome={() => (ended = null)} />
   {:else}
     <Home
       version={info?.version ?? null}
