@@ -115,6 +115,12 @@
 
   // svelte-ignore state_referenced_locally
   let pane = $state<Pane>(startPane);
+  /** Within Friends: the list, or the page of friend settings (2.1). Back to the list whenever
+   *  another category is chosen. */
+  let friendsView = $state<"list" | "settings">("list");
+  $effect(() => {
+    if (pane !== "friends") friendsView = "list";
+  });
   /** The list of categories, for the arrow keys. */
   let tabs = $state<Record<string, HTMLButtonElement | undefined>>({});
   /** The pane that scrolls, and how far each category was scrolled when it was left. */
@@ -141,6 +147,8 @@
   /** A long text shown in the pane in place of its category, with the control that opened it
    * so that Back returns there. */
   let inner = $state<"privacy" | "terms" | "licenses" | null>(null);
+  /** What the quick blur goes by: a category, a long text, or the friend settings. */
+  const pageKey = $derived(inner ?? (pane === "friends" ? `friends-${friendsView}` : pane));
   let opener: HTMLElement | null = null;
   let innerFrom = 0;
 
@@ -603,7 +611,7 @@
     <!-- One page gives way to the next in place, with the quick blur (lib/enter.ts, label):
          a page used this often does not move. -->
     <div class="settings__pages">
-    {#key inner ?? pane}
+    {#key pageKey}
     <div class="settings__page" transition:quickBlur>
     {#if inner !== null}
       <header class="settings__inner">
@@ -620,7 +628,21 @@
         <Doc source={legal === "privacy" ? privacyText : termsText} />
       {/if}
     {:else}
-      <h2 class="settings__heading">{words.panes[pane]}</h2>
+      {#if pane === "friends" && friendsView === "settings"}
+        <header class="settings__inner">
+          <button
+            class="button button--quiet corner settings__back"
+            type="button"
+            aria-label={words.back}
+            onclick={() => (friendsView = "list")}
+          >
+            <Icon name="arrow-left" />
+          </button>
+          <h2 class="settings__heading">{friendWords.settingsTitle}</h2>
+        </header>
+      {:else}
+        <h2 class="settings__heading">{words.panes[pane]}</h2>
+      {/if}
       {#if pane === "profile"}
             <!-- First in Profile, so it is the first thing Settings shows: saved in one step. -->
             <section class="settings__group" aria-labelledby="settings-name">
@@ -862,6 +884,25 @@
                 {/if}
               {/if}
             </section>
+      {:else if pane === "friends" && friendsView === "list"}
+            <!-- The friends first; their settings are a page of their own. -->
+            <div class="settings__act">
+              <button class="button button--line corner" type="button" onclick={() => (friendsView = "settings")}>
+                {friendWords.settingsButton}
+              </button>
+            </div>
+            {#if friendsNow !== null && !friendsNow.on}
+              <p class="settings__line">{friendWords.offInSettings}</p>
+            {/if}
+            {#if friendsNow?.on === true}
+              <!-- The list, requests, codes and each friend's page (2.1). Keyed by the stats
+                   choice, so the numbers are read again when it changes. -->
+              {#key friendsNow.share_stats}
+                <section class="settings__group">
+                  <SettingsFriends onjoinhost={(id) => onjoinhost?.(id)} />
+                </section>
+              {/key}
+            {/if}
       {:else if pane === "friends"}
             <section class="settings__group" aria-labelledby="settings-friends">
               {@render heading("settings-friends", friendWords.title, "friends", true)}
@@ -948,15 +989,6 @@
                 />
               {/if}
             </section>
-            {#if friendsNow?.on === true}
-              <!-- The list, requests, codes and each friend's page (2.1). Keyed by the stats
-                   choice, so the numbers are read again when it changes. -->
-              {#key friendsNow.share_stats}
-                <section class="settings__group">
-                  <SettingsFriends onjoinhost={(id) => onjoinhost?.(id)} />
-                </section>
-              {/key}
-            {/if}
       {:else if pane === "privacy"}
             <section class="settings__group" aria-labelledby="settings-privacy">
               {@render heading("settings-privacy", help.privacyTitle, "privacy", true)}

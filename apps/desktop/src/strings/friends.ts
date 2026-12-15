@@ -73,6 +73,9 @@ export const friends = {
     `${hoursOf(listened)} listening together, ${pods} ${pods === 1 ? "Pod" : "Pods"}`,
   neverTogether: "No Pods together yet",
   // The Friends tab (2.1).
+  settingsButton: "Friend settings",
+  settingsTitle: "Friend settings",
+  offInSettings: "Friends are off. Turn them on in Friend settings.",
   shareStats: "Keep our time together on Orca's service",
   shareStatsLine:
     "With this on, and only for friends who turned it on too, Orca's service keeps your time together, your Pods, the days you listened, and the titles and artists of songs you played together, so they follow you to another computer. Turning it off deletes them.",

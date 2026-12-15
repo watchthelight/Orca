@@ -35,6 +35,7 @@
   import { friends as words } from "../strings/friends";
   import FriendFace from "../ui/FriendFace.svelte";
   import FriendPage from "../ui/FriendPage.svelte";
+  import { label as quickBlur } from "../lib/enter";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
 
@@ -187,6 +188,11 @@
       </button>
     {/if}
 
+    <!-- The list and a friend's page give way to each other in place, with the quick blur of
+         the other Settings pages (lib/enter.ts, label). -->
+    <div class="friends__views">
+    {#key opened?.id ?? "list"}
+    <div class="friends__view" transition:quickBlur>
     {#if opened !== null && desk.stats !== undefined}
       {@const friend = opened}
       <FriendPage
@@ -320,7 +326,10 @@
                     disabled={desk.stats === undefined}
                     onclick={() => (opened = friend)}
                   >
-                    <span class="friends__name">{friend.name}</span>
+                    <span class="friends__name">
+                      {friend.name}
+                      <span class="friends__more" aria-hidden="true"><Icon name="chevron-right" size={16} /></span>
+                    </span>
                     <span class="friends__sub">
                       <span class="friends__dot" class:friends__dot--on={friend.online} aria-hidden="true"></span>
                       {friend.online ? words.online : words.offline}
@@ -372,6 +381,9 @@
     {/if}
 
     {/if}
+    </div>
+    {/key}
+    </div>
 
     {#if removing !== null}
       {@const gone = removing}
@@ -392,17 +404,61 @@
 </div>
 
 <style>
-  /* A friend's row opens their page (2.1). */
+  .friends__views {
+    display: grid;
+  }
+
+  .friends__view {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    min-width: 0;
+  }
+
+  /* A friend's row opens their page (2.1): the arrow by the name says so, and the row lights
+     up under the pointer like other things that open. */
   .friends__open {
     display: grid;
     min-width: 0;
-    padding: 0;
+    margin: calc(-1 * var(--s1)) calc(-1 * var(--s2));
+    padding: var(--s1) var(--s2);
     border: 0;
+    border-radius: var(--r-control);
     background: none;
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
+    transition: background var(--t-state) var(--ease-ambient);
+  }
+
+  .friends__open:hover:not(:disabled) {
+    background: var(--rule-soft);
+  }
+
+  .friends__open:active:not(:disabled) {
+    transform: scale(0.99);
+  }
+
+  .friends__more {
+    display: inline-flex;
+    vertical-align: middle;
+    color: var(--fg-soft);
+  }
+
+  .friends__open:hover:not(:disabled) .friends__more {
+    color: var(--fg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .friends__open {
+      transition: none;
+    }
+
+    .friends__open:active:not(:disabled) {
+      transform: none;
+    }
   }
 
   .friends__open:disabled {
