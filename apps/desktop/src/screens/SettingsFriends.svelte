@@ -481,12 +481,13 @@
     font: var(--text-strong);
   }
 
-  .friends--embedded {
+  /* Inside Settings the page scrolls, not this list. */
+  .friends.friends--embedded {
     height: auto;
     overflow: visible;
   }
 
-  .friends--embedded .friends__column {
+  .friends.friends--embedded .friends__column {
     padding: 0;
     max-width: none;
   }
