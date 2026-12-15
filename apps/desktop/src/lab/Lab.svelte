@@ -224,8 +224,8 @@
   let screen = $state(untrack(() => name));
   let face = $state<"invite" | "player">(made?.face ?? "player");
   // `panel=control`: the Web Control panel, as the host opens it. Its buttons start the real thing.
-  let panel = $state<"queue" | "add" | "sync" | "control">(
-    wishes.get("panel") === "control" ? "control" : (made?.panel ?? "queue"),
+  let panel = $state<"queue" | "add" | "sync" | "control" | "chat">(
+    wishes.get("panel") === "control" ? "control" : wishes.get("panel") === "chat" ? "chat" : (made?.panel ?? "queue"),
   );
   let joinText = $state(untrack(() => (name === "join" ? "" : "K7VX4P")));
   let quitAsked = $state(wishes.get("quit") !== null);

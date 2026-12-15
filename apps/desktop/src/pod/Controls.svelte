@@ -25,6 +25,9 @@
     queueShown,
     syncOpen,
     controlOpen,
+    chatOpen,
+    chatUnread,
+    onchat,
     onwebcontrol,
     ontogglequeue,
     onsync,
@@ -39,6 +42,11 @@
     queueShown: boolean;
     syncOpen: boolean;
     controlOpen: boolean;
+    /** The Pod's chat stands beside the stage (2.1). */
+    chatOpen: boolean;
+    /** Lines said since the chat was last open. */
+    chatUnread: number;
+    onchat: () => void;
     onwebcontrol: (() => void) | undefined;
     ontogglequeue: () => void;
     onsync: () => void;
@@ -228,6 +236,19 @@
           onchange={(value) => volume(value, true)}
         />
       </span>
+      <!-- A dot under the icon says something new was said, as the repeat button's dot says
+           repeat is on. -->
+      <button
+        class="icon-button corner controls__chat"
+        class:controls__chat--new={chatUnread > 0}
+        type="button"
+        aria-label={chatUnread > 0 ? words.chat.openWith(chatUnread) : words.chat.open}
+        aria-pressed={chatOpen}
+        title={words.chat.open}
+        onclick={onchat}
+      >
+        <Icon name="chat" />
+      </button>
       {#if onwebcontrol}
         <button
           class="icon-button corner"
@@ -403,6 +424,21 @@
 
   .icon-button[aria-pressed="true"] {
     color: var(--fg);
+  }
+
+  .controls__chat--new {
+    position: relative;
+    color: var(--fg);
+  }
+
+  .controls__chat--new::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   @media (forced-colors: active) {

@@ -56,7 +56,7 @@
     /** What the host looks at: the invitation, or the player. */
     face: "invite" | "player";
     /** What stands beside the track: the queue, the search for tracks, or the sync panel. */
-    panel?: "queue" | "add" | "sync" | "control";
+    panel?: "queue" | "add" | "sync" | "control" | "chat";
     /** Leaves or ends the Pod and goes back to the start. */
     onleave: () => void;
     /** Goes back to the code field after a try to join that failed. */
@@ -82,6 +82,16 @@
 
   const hosting = $derived(view.role === "host");
   const beside = $derived(queueShown || panel !== "queue");
+
+  /** The newest chat line seen with the chat open; what came after it is new (2.1). */
+  let chatSeen = $state(0);
+  const chatUnread = $derived(
+    panel === "chat" ? 0 : (view.chat ?? []).filter((line) => line.n > chatSeen && line.who !== view.you).length,
+  );
+  $effect(() => {
+    const newest = view.chat?.at(-1)?.n ?? 0;
+    if (panel === "chat") chatSeen = newest;
+  });
 
   // The host's face follows what happens: somebody asks to come in, and the question is
   // shown. The friend is in, and the player is.
@@ -245,6 +255,8 @@
               />
             {:else if panel === "control"}
               <WebControl role={view.role} onclose={() => (panel = "queue")} />
+            {:else if panel === "chat"}
+              <Chat {view} {link} onclose={() => (panel = "queue")} onrefused={refused} />
             {/if}
             <!-- Kept while another panel stands in its place, so its scroll and focus survive. -->
             <div class="pod__queue" hidden={panel !== "queue"}>
@@ -253,8 +265,6 @@
           </div>
         {/if}
       </div>
-      <!-- The Pod's chat, on the right edge, only while the Pod is open (2.1). -->
-      <Chat {view} {link} onrefused={refused} />
     </div>
 
     <Controls
@@ -265,6 +275,9 @@
       queueShown={beside}
       syncOpen={panel === "sync"}
       controlOpen={panel === "control"}
+      chatOpen={panel === "chat"}
+      {chatUnread}
+      onchat={() => (panel = panel === "chat" ? "queue" : "chat")}
       ontogglequeue={() => void toggleQueue()}
       onsync={() => (panel = panel === "sync" ? "queue" : "sync")}
       onwebcontrol={() => (panel = panel === "control" ? "queue" : "control")}
@@ -291,7 +304,6 @@
   /* The cover is as large as the height allows, and the queue takes the rest of the width.
      The sizes are taken from this box, so the cover and the column it stands in agree. */
   .pod__main {
-    position: relative;
     container-type: size;
     min-height: 0;
     padding: var(--s2) var(--s6) var(--s5);

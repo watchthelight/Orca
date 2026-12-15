@@ -513,9 +513,9 @@ export const pod = {
   // The Pod's chat (2.1): only while in a Pod, and gone when it ends.
   chat: {
     title: "Pod chat",
-    open: "Open Pod chat",
-    openWith: (n: number): string => (n === 1 ? "Open Pod chat, 1 new message" : `Open Pod chat, ${n} new messages`),
-    close: "Close Pod chat",
+    open: "Pod chat",
+    openWith: (n: number): string => (n === 1 ? "Pod chat, 1 new message" : `Pod chat, ${n} new messages`),
+    close: "Back to the queue",
     field: "Message everyone in the Pod",
     send: "Send",
     empty: "Say something to everyone here. Nobody keeps the chat after the Pod ends.",

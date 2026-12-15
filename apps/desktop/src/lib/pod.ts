@@ -607,7 +607,7 @@ export function reportOf(
 }
 
 /** What stands beside the track: the queue, the search for tracks, the sync panel, the phone. */
-export type Panel = "queue" | "add" | "sync" | "control";
+export type Panel = "queue" | "add" | "sync" | "control" | "chat";
 
 /**
  * The panel that may stay open for this view. Somebody who may no longer change the queue has
