@@ -14,7 +14,16 @@ that time. What holds today:
   callable; after publishing `update -- fetch 2.0.0` was offered 2.0.1 and got the released
   `Orca.exe`, SHA-256 `76d1ad9b91fb4b974bc56b582e356a87ce8635bb7ae97ad002acdc4357ed3c6e`. It
   holds the picture buttons as one stack, "Invite someone", and a tray that reads every guest.
-  The latest published release is `v2.0.2`, published 2026-12-15 01:31 UTC on the owner's
+  The latest published release is `v2.1.0`, published 2026-12-15 02:36 UTC on the owner's word,
+  no trial run: the tag at `5cef8dc`, run 49445630203 (build, verify, draft passed); sums,
+  Authenticode valid with the same signer, version 2.1.0, attestation, `update verify` for
+  20655888 bytes, 7 scripts callable; after publishing `update -- fetch 2.0.2` was offered 2.1.0
+  and got the released `Orca.exe`, SHA-256
+  `fb3f15d069402c6100c6869ae3acdc74378477aac7b27b46b36f0d5ba468eda6`. It holds the Friends tab in
+  Settings with shared stats (Worker and D1 migration 0004 deployed the same day), reactions,
+  notes, the recap, streaks and the live phone theme (CHANGELOG.md). Main after it holds 2.1.1
+  work: friend settings page, the dial's crescent, the commit hook for branches.
+  Before it, `v2.0.2`, published 2026-12-15 01:31 UTC on the owner's
   word, no trial run: the tag at `40ace98`, run 49437137754 (build, verify, draft passed); sums,
   Authenticode valid with the same signer, version 2.0.2, attestation, `update verify` for
   20273936 bytes, 7 scripts callable; after publishing `update -- fetch 2.0.1` was offered 2.0.2
