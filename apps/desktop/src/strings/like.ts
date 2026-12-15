@@ -3,7 +3,11 @@
 import type { LibraryFailure } from "../lib/library";
 import type { Player } from "../lib/players";
 
-const names: Record<Player, string> = { spotify: "Spotify", tidal: "TIDAL" };
+const names: Record<Player, string> = {
+  spotify: "Spotify",
+  tidal: "TIDAL",
+  youtube_music: "YouTube Music",
+};
 
 export const like = {
   like: (title: string) => `Like ${title}`,

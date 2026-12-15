@@ -74,7 +74,10 @@
     void refresh();
   });
 
-  async function use(player: Player): Promise<void> {
+  /** The services a picture can be taken from. YouTube Music's window gives Orca none. */
+  type PictureService = Exclude<Player, "youtube_music">;
+
+  async function use(player: PictureService): Promise<void> {
     busy = player;
     notice = null;
     try {
@@ -165,8 +168,14 @@
     await refresh();
   }
 
-  const signedIn = $derived(accounts.filter((account) => account.signedIn));
-  const signable = $derived(accounts.filter((account) => !account.signedIn));
+  const pictured = $derived(
+    accounts.filter(
+      (account): account is typeof account & { player: PictureService } =>
+        account.player !== "youtube_music",
+    ),
+  );
+  const signedIn = $derived(pictured.filter((account) => account.signedIn));
+  const signable = $derived(pictured.filter((account) => !account.signedIn));
   const missing = $derived(
     signable.filter((account) => !account.available).map((account) => playerWords.names[account.player]),
   );

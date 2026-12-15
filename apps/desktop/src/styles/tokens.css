@@ -153,6 +153,7 @@
   /* The players' marks are drawn in one quiet color each, never in full brand color. */
   --spotify: #2f4a3a;
   --tidal: #2e2723;
+  --youtube-music: #4a2624;
   --close: #c42b1c;
   --close-press: #b3271a;
 
@@ -274,6 +275,7 @@
   --presence: #b9c4a6;
   --spotify: #f7f2e9;
   --tidal: #f7f2e9;
+  --youtube-music: #f7f2e9;
 }
 
 /* Blue sky: under the blue of the day the warm brown of Sunrise turns to a deep blue, and a
@@ -297,6 +299,7 @@
   --shadow: rgb(22 46 78 / 0.2);
   --spotify: #1e4034;
   --tidal: #1c2f47;
+  --youtube-music: #4a1f22;
 }
 
 /* Night sky: when the live sky is dark and no artwork covers it, the foreground turns pale so it
@@ -322,4 +325,5 @@
   --presence: #b9c4a6;
   --spotify: #ece7df;
   --tidal: #ece7df;
+  --youtube-music: #ece7df;
 }

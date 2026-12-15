@@ -3,7 +3,7 @@
 // `command.rs`), written out as it serializes them. The files in fixtures/pod/ are views a real
 // engine produced, and the design laboratory draws from them.
 
-export type Provider = "spotify" | "tidal" | "simulated" | "none" | "other";
+export type Provider = "spotify" | "tidal" | "youtube_music" | "simulated" | "none" | "other";
 /** 0 is the host, 1 the first guest, 2 the second (docs/decisions/0013-three-person-pods.md). */
 /** A seat: 0 is the host's, 1 to 7 the guests' (docs/decisions/0019-eight-person-pods.md). */
 export type ParticipantId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -257,6 +257,11 @@ export interface PodView {
   chat_on?: boolean;
   /** The Pod's chat as this side heard it, oldest first (2.1). In memory only. */
   chat?: ChatLine[];
+  /**
+   * Whose player plays an advertisement now (YouTube Music without Premium), which the Pod
+   * waits for. Absent from a version before 2.2.
+   */
+  adverts?: ParticipantId[];
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;

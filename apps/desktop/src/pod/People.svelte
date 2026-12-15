@@ -90,9 +90,21 @@
     }
   }
 
+  /** Whose player plays an advertisement now, which the Pod waits for. */
+  const adverts = $derived(view.adverts ?? []);
+  const adWait = $derived.by(() => {
+    if (adverts.length === 0) return null;
+    const everyone = [view.host, ...view.guests].filter((p): p is Participant => p !== null);
+    const names = everyone
+      .filter((person) => adverts.includes(person.id) && person.id !== view.you)
+      .map((person) => person.name);
+    return words.adWait(names, adverts.includes(view.you));
+  });
+
   function line(person: Participant): string {
     if (person.presence === "reconnecting") return words.reconnecting;
     if (person.presence === "gone") return words.disconnected;
+    if (adverts.includes(person.id)) return words.inAd;
     return words.roleLine(words.services[person.provider], person.id === 0 ? "host" : "guest");
   }
 
@@ -276,8 +288,12 @@
   </ul>
 
   <div class="people__end">
-    <p class="note people__notice" class:people__notice--empty={notice === null && friendNotice === null} role="status">
-      {notice ?? friendNotice ?? ""}
+    <p
+      class="note people__notice"
+      class:people__notice--empty={notice === null && friendNotice === null && adWait === null}
+      role="status"
+    >
+      {notice ?? friendNotice ?? adWait ?? ""}
     </p>
     {#if view.player.provider === "simulated"}
       <p class="note" title={words.simulated}>{words.services.simulated}</p>

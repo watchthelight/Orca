@@ -2,7 +2,11 @@
 // The music player choice: the players' names and what is known about each.
 import type { Player, Presence } from "../lib/players";
 
-const names: Record<Player, string> = { spotify: "Spotify", tidal: "TIDAL" };
+const names: Record<Player, string> = {
+  spotify: "Spotify",
+  tidal: "TIDAL",
+  youtube_music: "YouTube Music",
+};
 
 const presence: Record<Presence, string> = {
   connected: "Connected",

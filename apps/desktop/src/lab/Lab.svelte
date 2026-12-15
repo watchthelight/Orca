@@ -8,7 +8,8 @@
      art=muted|dark|bright|saturated|mono|warm|none for the cover of what plays, queue=N for
      how many tracks come next, and compact=1 for the compact player, in a window that was
      started at its size (ORCA_DEV_SIZE=360x160). quit=1 puts the question about quitting over
-     the screen, close=1 the one about closing the window. -->
+     the screen, close=1 the one about closing the window. ad=1 (or ad=0,1) has those seats
+     play an advertisement, as YouTube Music without Premium does. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
@@ -84,6 +85,10 @@
           refuse: (wishes.get("refuse") ?? "").split(",").filter((word) => word !== ""),
           ahead: wishes.get("ahead") !== null,
           answer: wishes.get("answer") === "first" ? "first" : "last",
+          adverts: (wishes.get("ad") ?? "")
+            .split(",")
+            .map((seat) => Number.parseInt(seat, 10))
+            .filter((seat) => !Number.isNaN(seat)),
         })
       : null,
   );
