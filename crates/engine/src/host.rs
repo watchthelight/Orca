@@ -266,6 +266,7 @@ impl Host {
             permissions: session.permissions(),
             confirm_everyone: session.confirm_everyone(),
             reactions: true,
+            chat_on: true,
             chat: session.chat().to_vec(),
             pictures: pictures(
                 session.picture(),

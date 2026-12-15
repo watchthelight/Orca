@@ -253,6 +253,8 @@ export interface PodView {
   you: ParticipantId;
   /** Whether this side may react and add notes (Orca 2.1): the host, or a guest of a 2.1 host. */
   reactions?: boolean;
+  /** Whether this side may use the Pod's chat: the host, or a guest of a 2.1.2 host. */
+  chat_on?: boolean;
   /** The Pod's chat as this side heard it, oldest first (2.1). In memory only. */
   chat?: ChatLine[];
   invitation: Invitation | null;

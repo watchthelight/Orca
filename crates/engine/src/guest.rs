@@ -374,6 +374,7 @@ impl Guest {
             confirm_everyone: false,
             // Reactions and notes need a host of minor 4 (Orca 2.1).
             reactions: session.seat().is_some_and(|seat| seat.minor >= 4),
+            chat_on: session.seat().is_some_and(|seat| seat.minor >= 5),
             chat: session.chat().to_vec(),
             pictures: pictures(
                 session.host_picture(),
@@ -543,7 +544,7 @@ impl Guest {
                 Action::Add { items, place }
             }
             Command::Chat { text } => {
-                if self.side.session().seat().is_some_and(|seat| seat.minor < 4) {
+                if self.side.session().seat().is_some_and(|seat| seat.minor < 5) {
                     let what = "the host's Orca does not have chat".to_owned();
                     let _ = reply.send(Err(Refusal::Invalid { what }));
                     return;

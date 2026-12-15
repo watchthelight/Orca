@@ -41,8 +41,9 @@ pub const MAJOR: u8 = 1;
 /// (docs/decisions/0019-eight-person-pods.md): its seats and per-seat arrays are not the ones a
 /// minor 2 side reads, so the two refuse each other with `version`. Minor 4 (Orca 2.1) adds
 /// reactions and notes on queued tracks; a minor 3 side skips them, and they are used only
-/// when both sides speak minor 4.
-pub const MINOR: u16 = 4;
+/// when both sides speak minor 4. Minor 5 (Orca 2.1.2) adds the Pod's chat: a 2.1.0 side speaks
+/// minor 4 and does not know it, so a guest offers chat only when the host speaks minor 5.
+pub const MINOR: u16 = 5;
 /// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca
 /// 2.0) and a minor 4 side agree on 3, and reactions and notes are left out between them.
 pub const MIN_MINOR: u16 = 3;

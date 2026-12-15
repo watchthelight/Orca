@@ -5,7 +5,7 @@
      Pod ends or it leaves (crates/session/src/chat.rs). It is drawn from the player's own parts:
      the panel head, the people row's picture and name, the queue's foot and the shared field. -->
 <script lang="ts">
-  import { pictureOf, reactionsOn, type ChatLine, type Participant, type PodView, type Refusal } from "../lib/pod";
+  import { pictureOf, type ChatLine, type Participant, type PodView, type Refusal } from "../lib/pod";
   import type { PodLink } from "../lib/session.svelte";
   import { pod as words } from "../strings/pod";
   import Avatar from "../ui/Avatar.svelte";
@@ -31,7 +31,7 @@
   let field = $state<HTMLInputElement | null>(null);
 
   const lines = $derived<ChatLine[]>(view.chat ?? []);
-  const on = $derived(reactionsOn(view));
+  const on = $derived(view.chat_on ?? false);
 
   /** Lines one after another from one person stand together under one picture and name. */
   const groups = $derived.by(() => {

@@ -424,6 +424,7 @@ export class LabPod implements PodLink {
     this.view = {
       ...view,
       reactions: view.reactions ?? true,
+      chat_on: view.chat_on ?? true,
       // A few made-up lines of chat to look at: two people, the second with two in a row.
       chat: view.chat ?? [
         { n: 1, who: 1, text: "this one's for the drive home", at: 0 },

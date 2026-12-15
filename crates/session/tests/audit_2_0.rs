@@ -31,7 +31,7 @@ fn a_guest_of_minor_two_is_refused_by_a_host_of_minor_three() {
 /// leaves reactions and notes out between them.
 #[test]
 fn a_guest_of_minor_three_comes_in_to_a_host_of_minor_four() {
-    assert_eq!(MINOR, 4);
+    const { assert!(MINOR >= 4) };
     let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_TIDAL);
     world.join();
     let mut hello = world

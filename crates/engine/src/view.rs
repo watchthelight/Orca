@@ -329,6 +329,9 @@ pub struct PodState {
     /// Whether this side may react and add notes: always on the host, and on a guest whose host
     /// speaks protocol minor 4 (Orca 2.1).
     pub reactions: bool,
+    /// Whether this side may use the Pod's chat (Orca 2.1.2): the host, or a guest of a host
+    /// that speaks minor 5.
+    pub chat_on: bool,
     /// The Pod's chat as this side heard it, oldest first (minor 4). In memory only, and gone
     /// with the Pod.
     pub chat: Vec<orca_session::ChatLine>,
@@ -384,6 +387,7 @@ impl PodView {
                 permissions: Permissions::default(),
                 confirm_everyone: false,
                 reactions: false,
+                chat_on: false,
                 chat: Vec::new(),
                 pictures: Vec::new(),
                 queue: QueueView::default(),

@@ -519,7 +519,7 @@ export const pod = {
     field: "Message everyone in the Pod",
     send: "Send",
     empty: "Say something to everyone here. Nobody keeps the chat after the Pod ends.",
-    off: "Chat needs Orca 2.1 on the host's computer.",
+    off: "Chat needs Orca 2.1.2 or later on the host's computer.",
     you: "You",
     someone: "Someone who left",
     failed: "Couldn't send. Try again.",
