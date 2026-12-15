@@ -92,6 +92,10 @@ export function skyNow(): SkyState {
 /** How long the page eases the sky's colours over (`--t-sky`, styles/tokens.css), in
  * milliseconds. Nothing where the page has no fade: under a hand on the dial, for whoever asked
  * Windows for less motion, and where there is no stylesheet. */
+export function skyFadeMs(): number {
+  return fadeMs();
+}
+
 function fadeMs(): number {
   if (hand !== null || "skyCut" in document.documentElement.dataset) return 0;
   if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;

@@ -32,9 +32,9 @@ describe("splashView", () => {
       label: "Loading",
       detail: null,
       canQuit: false,
-      fraction: 0.5,
-      percent: 50,
-      valueText: "2 of 4 startup steps done",
+      fraction: 0.4,
+      percent: 40,
+      valueText: "2 of 5 startup steps done",
     });
     expect(splashView(must(finished))).toMatchObject({ state: "loading", fraction: 1, percent: 100 });
   });
@@ -45,9 +45,9 @@ describe("splashView", () => {
       label: "Still loading",
       detail: "Startup has taken 10 seconds. It is waiting for the interface to draw itself.",
       canQuit: true,
-      fraction: 0.75,
-      percent: 75,
-      valueText: "3 of 4 startup steps done",
+      fraction: 0.6,
+      percent: 60,
+      valueText: "3 of 5 startup steps done",
     });
   });
 
@@ -57,9 +57,9 @@ describe("splashView", () => {
       label: "Loading stopped",
       detail: "Orca couldn't start: the main window couldn't be opened (test input).",
       canQuit: true,
-      fraction: 0.25,
-      percent: 25,
-      valueText: "1 of 4 startup steps done",
+      fraction: 0.2,
+      percent: 20,
+      valueText: "1 of 5 startup steps done",
     });
   });
 
@@ -100,9 +100,9 @@ describe("failureView", () => {
       label: "Loading stopped",
       detail: "This window lost track of startup: it could not reach the application (denied).",
       canQuit: true,
-      fraction: 0.5,
-      percent: 50,
-      valueText: "2 of 4 startup steps done",
+      fraction: 0.4,
+      percent: 40,
+      valueText: "2 of 5 startup steps done",
     });
   });
 

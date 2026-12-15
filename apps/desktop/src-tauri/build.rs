@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "track_link",
     "cover",
     "player_cover",
+    "sky_map",
     "quit_orca",
     "sync_presets",
     "take_invitation",

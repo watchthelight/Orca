@@ -5,7 +5,16 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority,
+    THREAD_MODE_BACKGROUND_BEGIN, WaitForSingleObject,
+};
+
+pub(crate) fn behind_everything() -> bool {
+    // SAFETY: the pseudo handle of the calling thread needs no closing, and the call changes
+    // only that thread's priority.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN).is_ok() }
+}
 
 pub(crate) fn wait_for_exit(pid: u32, limit: Duration) -> bool {
     let millis = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);

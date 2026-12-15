@@ -105,9 +105,10 @@ it is put on at once. The numbers are in docs/design/sun-dial.md.
 
 Once the sun is 15.5 degrees under the horizon, where the sky is all but black, stars begin to
 come out, and at 21 degrees all of them are out (`--stars`, 0 to 1). The bright ones come
-first. There are 150, at places that come from a fixed seed and are counted in parts of the
-window, so every start and every window size has the same sky (`lib/stars.ts`,
-`lib/stars.test.ts`, `chrome/Stars.svelte`). They do not twinkle or move. Artwork covers them.
+first. From the release after 2.2.0 they are the real stars of the Hipparcos catalogue, with the Milky Way from
+NASA's map once the sun is past astronomical twilight, where they stand over the listener's place
+and turning with the Earth: docs/design/milky-way.md. The 150 seeded dots of before
+(`lib/stars.ts`) stand in only where WebGL 2 is not there. Artwork covers them.
 
 ## The cover as the light
 
