@@ -52,9 +52,11 @@ that time. What holds today:
   since the shared code around them changed, because the owner's own Orca was using the
   players. The Rust tests, the page tests and the type check pass. Before a tag: merge
   Orca-attach's branch `qobuz` into its `master` (the release build clones `master` and wants
-  seventeen scripts), deploy the friends Worker so a Pod on Qobuz or Apple Music is listed
-  under its name, and take the network records again (two new hosts' covers and
+  seventeen scripts), and take the network records again (two new hosts' covers and
   music.apple.com are the players' own traffic, not Orca's).
+  The friends Worker was deployed on 2026-12-15 (version 62cf8f5b) from this branch, so a Pod
+  on Qobuz or Apple Music is listed under its name; its own test passed before, and the
+  deployed service was only asked for its front page and for the friends list without a key (200 and 401).
 - `v2.2.0` was published on 2026-12-15 14:48 UTC on the owner's word: the tag at `8bae603`,
   run 49564156440 (build, verify, draft passed); sums, Authenticode valid with the same signer
   as 2.1.2, version 2.2.0, attestation, `update verify` for 20889360 bytes, all 10 scripts
