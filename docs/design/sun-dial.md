@@ -21,17 +21,20 @@ Released in 1.9.0.
   mono read as a terminal, not as a dial.
 - The sun, which is the same element as the sun in the button. It becomes a moon below the
   horizon.
-- The time and a word for the light (Day, Golden hour, Dusk, Twilight, Night, Dawn), and under
-  them, once the sun was moved off the sky the window would show, a button that gives the sun
-  back: "Back to Sunrise", or "Follow the sun" where the live sky is on.
-- Under that, one switch between the sky and the cover of the track that plays (docs/design/
-  live-sky.md, "The cover as the light"), named by what the next press does: "Hide the sky"
-  lets the cover light the window, "Show the sky" takes it away again. It is the same choice
+- The time and a word for the light (Day, Golden hour, Dusk, Twilight, Night, Dawn).
+- Right under the word, one switch between the sky and the cover of the track that plays
+  (docs/design/live-sky.md, "The cover as the light"), named by what the next press does:
+  "Hide the sky" lets the cover light the window, "Show the sky" takes it away again. It is the same choice
   as "Light the window with the cover" in Settings, and it is there only while a cover could
   light the window; with none, the sky cannot be hidden. While a cover is the light the dial
   says "Behind the cover" and the sun cannot be taken. Until the owner's word of 2026-12-14
   this was two controls, a picture button in the panel's corner and "Show the sky" under the
   time; one switch with a label says plainly which way it goes.
+- Under the switch, once the sun was moved off the sky the window would show, a button that
+  gives the sun back: "Back to Sunrise", or "Follow the sun" where the live sky is on. In the
+  2.0 candidate the switch stood under this button's place, on the six o'clock mark and
+  against the ring. Now the switch is the third line, in the middle under the word, and the
+  way back is the fourth (case `read`, under Measured).
 
 ## Where the sun rests
 
@@ -161,13 +164,50 @@ changed.
 - Cases `ink` and `fit`: the same numbers as in the program, but for the panel's place, 454 to
   734 across, since the window's buttons were wider then.
 
+The turn at the horizon and the place of the switch, on 2026-12-14, on the working tree that
+became the commits after 60377f7. The real program (debug build, pages inside, simulated
+player) on the development computer, WebView2 159.0.4402.55, window 1100 by 740 at 150
+percent, on the display at 165 Hz.
+
+- Case `ink`, the page's ink on the six colours of the sky with the sky held on the even day,
+  from the sun's side to the far side. Half past five in the afternoon: 10.5 down to 6.6, the
+  soft ink 6.3 down to 4.0. A quarter to six: 9.6 down to 5.4, soft 5.8 down to 3.2. Six, the
+  last of the light, warm ink: 8.4, 7.0, 6.0, 5.7, 5.5, 5.4, soft 5.1, 4.3, 3.7, 3.4, 3.3, 3.2.
+  A minute past six, the first of the dark, pale ink: 4.7, 5.0, 5.7, 7.0, 8.7, 10.4, soft 3.4,
+  3.7, 4.1, 4.9, 6.0, 7.0. A quarter past: 5.2 up to 11.4, soft 3.8 up to 7.5. Half past: 5.7
+  up to 12.5. Seven: 8.9 up to 14.8. A minute before six in the morning reads as a minute past
+  six in the evening, and six in the morning as six in the evening. Before the turn the dark
+  ink at the horizon stood at 8.4, 6.0, 4.2, 3.0, 2.1 and 1.3.
+- Case `dusk`, with the cover not lighting the window: the sun dragged from five to nine in
+  550 ms. The page's ink on the sky's middle colour: 5.8 in the frame before the foreground
+  changed, 2.0 at the worst, in the 150 ms of the turn. The dial's clock on its panel: 10.6
+  before, 15.6 after.
+- Case `fade`: the foreground changed at 1007 ms of the 2 s, lowest contrast 2.3 around it, as
+  before.
+- Case `read`, the open panel at 880 by 600, 1100 by 740 and 1920 by 1080, each at scales 1,
+  1.25, 1.5, 1.75 and 2, with the cover as the light ("Show the sky") and with the sky showing
+  and the sun held at three ("Hide the sky"): 30 runs. The switch was there in all 30, from 8
+  above the middle of the face to 20 below it, off the centre line by 0 at the most. Farthest
+  corner from the middle at 1100 by 740: 54.9 units for "Show the sky", 52.6 for "Hide the sky"; the hour
+  marks begin at 80 and the ring at 98. The part that comes nearest the marks is the way back,
+  at 73.3: 6.7 clear, the least of the 30 runs.
+- Frames, `scripts/motion/dial-profile.mjs` and `dial-frames.mjs`, the build before the turn
+  and the build with it in turn, twice each, start screen. The drag through dusk: 680 of 682
+  and 680 of 680 frames shown before, 683 of 682 and 681 of 681 with the turn; main thread per
+  frame, median 1.71 and 1.62 ms before, 1.88 and 1.44 ms with it. Nothing in it that the turn
+  costs.
+- Six captures of the Pod screen with the cover not lighting the window, at a quarter to six,
+  six, a minute past and a quarter past in the evening and a minute before six and six in the
+  morning, were looked at: every line reads. They are not kept in the repository.
+
 ## Pictures
 
 Taken in the test machine by the same run, and looked at before they were kept.
 
 - `captures/sun-dial/morph.png`: eight frames of the opening and eight of the closing.
 - `captures/sun-dial/skies.png`: at rest, open, and the sky held at 09, 12, 15, 17, 18, 19, 21,
-  00 and 06 o'clock, on the home screen.
+  00 and 06 o'clock, on the home screen. Taken before the sky turned at the horizon: 18 and 06
+  show the old horizon sky, and the panel shows the switch at its old place.
 - `captures/sun-dial/dusk.png`: the pictures of the crossing in the drag through dusk, in the
   order they were presented.
 - `motion/sun-dial-open-close.mp4` and `motion/sun-dial-drag.mp4`: the opening and closing, and
@@ -176,11 +216,10 @@ Taken in the test machine by the same run, and looked at before they were kept.
 
 ## Known
 
-- At the horizon itself (six o'clock on the even day) the sky runs from apricot on the sun's
-  side to magenta on the far side, and the dark ink is hard to read on the far side: the
-  wordmark at six in the evening, the controls on the right at six in the morning
-  (`captures/sun-dial/skies.png`). The colours are the horizon's of 1.8.3; what is new is that
-  the dark side is where the sun is not.
+- While the sky turns at the horizon, 2 s with the real sun and 150 ms under a hand, it passes
+  through colours no ink reads on (2.3 and 2.0 at the worst, above). No time of day can be
+  held there. Up to 1.9.0 the horizon sky itself ran from apricot to magenta and the dark ink
+  stood at 1.3 on its far side; docs/design/live-sky.md, "The turn at the horizon".
 - The soft ink on the far end of the noon sky is at 3.2, under the 4.5 that small text wants.
   It is the far corner of the window, where the version number and the lowest row stand.
 - The blue needs a high sun: the softer blue is the anchor at 24 degrees. On the dial of a

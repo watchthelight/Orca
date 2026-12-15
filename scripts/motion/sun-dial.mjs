@@ -9,8 +9,8 @@
 // The port is the one of a debug build of Orca (scripts/vm/vm-open.ps1 prints it for the test
 // machine) or of a browser that has the development pages open. The pointer is the page's
 // own, sent through the port: no pointer moves on any desktop. Cases: stills, morph, turn,
-// drag, keys, dusk, fade, ink, fit. Without one, all of them. With `less-motion` among them the page is
-// told that Windows was asked for less motion, and the cases run like that.
+// drag, keys, dusk, fade, ink, read, fit. Without one, all of them. With `less-motion` among them
+// the page is told that Windows was asked for less motion, and the cases run like that.
 //
 // Each moving case reads, on every animation frame, how far the panel is open, where the sun
 // is drawn, and the sky's colours, and it records the pictures the browser presents (its
@@ -25,7 +25,7 @@ if (at === undefined || out === undefined) {
   console.error("usage: node scripts/motion/sun-dial.mjs <address:port> <folder> [case ...]");
   process.exit(2);
 }
-const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys", "dusk", "fade", "ink", "fit"] : asked;
+const cases = asked.length === 0 ? ["stills", "morph", "turn", "drag", "keys", "dusk", "fade", "ink", "read", "fit"] : asked;
 mkdirSync(out, { recursive: true });
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -555,7 +555,14 @@ const INKS = `(() => {
   const sky = ["--sun-light", "--sun-pale", "--sun-ivory", "--sun-apricot", "--sun-peach", "--sun-blush"].map(
     (name) => rgb(body.getPropertyValue(name)),
   );
-  const on = (ink) => sky.map((colour) => ratio(rgb(root.getPropertyValue(ink)), colour));
+  // An ink that is not solid (the pale soft one) is laid over the colour it stands on first.
+  const laid = (ink, ground) => {
+    probe.style.color = ink;
+    const parts = getComputedStyle(probe).color.match(/[\\d.]+/g).map(Number);
+    const through = parts[3] ?? 1;
+    return [0, 1, 2].map((i) => parts[i] * through + ground[i] * (1 - through));
+  };
+  const on = (ink) => sky.map((colour) => ratio(laid(root.getPropertyValue(ink), colour), colour));
   const read = { wears: document.documentElement.dataset.sky ?? null, ink: on("--fg"), softInk: on("--fg-soft") };
   probe.remove();
   return read;
@@ -563,11 +570,84 @@ const INKS = `(() => {
 
 if (cases.includes("ink")) {
   results.ink = {};
-  for (const hour of [9, 12, 15, 17]) {
+  // The hours of the day, and the ones round the horizon, where the sky turns from its light
+  // side to its dark one (lib/sky.ts): on the even day the sun is on it at six and at eighteen.
+  for (const hour of [9, 12, 15, 17, 17.5, 17.75, 18, 18.02, 18.25, 18.5, 19, 5.98, 6]) {
     await fresh(hour * 60);
     await wait(400);
     results.ink[`at${hour}`] = await value(INKS);
   }
+  await fresh();
+}
+
+// The read-out in the middle of the open panel: the clock, the kind of light, the switch between
+// the sky and the cover, and the sun's way back. Every corner of what shows there has to stand
+// clear of the hour marks, which end 80 of the face's 280 units from its middle, and the switch
+// has to stand in the middle under the kind of light, in one place for both of its names. Read
+// in three window sizes and five scales, behind the cover and with the sky showing and the sun
+// moved by hand. The switch is only there on a page with a cover to light the window (the
+// laboratory's `playing`); elsewhere it is reported as missing.
+const READOUT = `(() => {
+  const face = document.querySelector(".sundial__face").getBoundingClientRect();
+  const unit = face.width / 280;
+  const mid = { x: face.left + face.width / 2, y: face.top + face.height / 2 };
+  const round = (v) => Math.round(v * 10) / 10;
+  const parts = {};
+  let far = 0;
+  for (const name of ["clock", "phase", "toggle", "back"]) {
+    const el = document.querySelector(".sundial__" + name);
+    const style = getComputedStyle(el);
+    if (style.visibility !== "visible" || Number(style.opacity) === 0) continue;
+    const b = el.getBoundingClientRect();
+    const corner = Math.max(
+      ...[b.left, b.right].flatMap((x) => [b.top, b.bottom].map((y) => Math.hypot(x - mid.x, y - mid.y) / unit)),
+    );
+    far = Math.max(far, corner);
+    parts[name] = {
+      text: el.textContent.trim(),
+      fromMiddle: [round((b.top - mid.y) / unit), round((b.bottom - mid.y) / unit)],
+      width: round(b.width / unit),
+      offCentre: round(Math.abs((b.left + b.right) / 2 - mid.x) / unit),
+      farthestCorner: round(corner),
+    };
+  }
+  return { parts, clearOfMarks: round(80 - far) };
+})()`;
+
+if (cases.includes("read")) {
+  const coverBefore = await value(`localStorage.getItem("cover.light")`);
+  const runs = [];
+  for (const [width, height] of [[880, 600], [1100, 740], [1920, 1080]]) {
+    for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
+      for (const cover of ["1", "0"]) {
+        await value(`localStorage.setItem("cover.light", "${cover}")`);
+        // With the sky showing the sun is held at three in the afternoon, off the sky the
+        // window would show, so that the way back is there too.
+        await fresh(cover === "1" ? null : 15 * 60);
+        await openPanel();
+        await wait(400);
+        runs.push({ window: [width, height], scale, cover: cover === "1" ? "lights the window" : "off", ...(await value(READOUT)) });
+      }
+    }
+  }
+  const withSwitch = runs.filter((run) => run.parts.toggle !== undefined);
+  const places = new Set(withSwitch.map((run) => run.parts.toggle.fromMiddle.join(" to ")));
+  results.read = {
+    runs: runs.length,
+    switchThere: withSwitch.length,
+    switchNames: [...new Set(withSwitch.map((run) => run.parts.toggle.text))],
+    switchPlaces: [...places],
+    switchOffCentreMost: Math.max(0, ...withSwitch.map((run) => run.parts.toggle.offCentre)),
+    leastClearOfMarks: Math.min(...runs.map((run) => run.clearOfMarks)),
+    leastClearRun: runs.reduce((least, run) => (run.clearOfMarks < least.clearOfMarks ? run : least)),
+    behindTheCover: runs.find((run) => run.cover === "lights the window" && run.scale === 1 && run.window[0] === 1100),
+    skyShowing: runs.find((run) => run.cover === "off" && run.scale === 1 && run.window[0] === 1100),
+  };
+  await value(
+    coverBefore === null ? `localStorage.removeItem("cover.light")` : `localStorage.setItem("cover.light", ${JSON.stringify(coverBefore)})`,
+  );
+  await send("Emulation.clearDeviceMetricsOverride");
   await fresh();
 }
 
