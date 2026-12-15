@@ -17,7 +17,7 @@
   import { minutesNow } from "../lib/dial";
   import { glowOf, horizonOf, instantOf, levelFor, placeOrDefault, redrawMs } from "../lib/heavens";
   import { bezier } from "../lib/enter";
-  import { skyFadeMs, skyNow, watchSky, type SkyState } from "../lib/livesky";
+  import { skyFadeMs, skyNow, watchDarkAhead, watchSky, type SkyState } from "../lib/livesky";
   import { EASE, reducedMotion } from "../lib/motion";
   import { NightSky, type SkyFrame } from "../lib/nightsky";
   import { heldSkyMap } from "../lib/skyfetch";
@@ -87,17 +87,49 @@
     next = null;
   }
 
+  /** The sky is being made ready ahead of the dark (`prepare`) and has not drawn yet. */
+  let ahead = false;
+
+  /**
+   * The dark may come soon (lib/livesky.ts, `darkAhead`): the canvas gets its context, the
+   * shaders are built and the maps go to the GPU now, in a quiet moment, and not on the first
+   * dark frame under a hand on the dial, where that held the page for 13 to 15 ms
+   * (docs/design/sun-dial-frames.md, "The night sky ahead"). It is let go again like a dark
+   * that ended, if no dark comes.
+   */
+  function prepare(): void {
+    if (sky !== null || fallback || canvas === undefined || width === 0 || document.hidden) return;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ahead = true;
+    start();
+  }
+
   function draw(): void {
     forget();
     if (document.hidden || coveredNow || fallback || canvas === undefined || width === 0) return;
-    const frame = frameNow(new Date());
+    const now = new Date();
+    const frame = frameNow(now);
     if (frame === null) {
       if (sky !== null) {
+        if (ahead && sky.ready()) {
+          // One whole sky, so that the card has built what draws it. It is cleared again in
+          // the same task, before the window is drawn, and never seen.
+          ahead = false;
+          const place = placeOrDefault(skyPlace(), now);
+          sky.draw({ horizon: horizonOf(now, place.lat, place.lon), stars: 1, glow: 1 }, devicePixelRatio);
+        } else if (ahead && loading !== null) {
+          // The shaders are still being built on another thread: look again on the next frame.
+          void loading.then(() => ask());
+        }
         sky.draw({ horizon: [1, 0, 0, 0, 1, 0, 0, 0, 1], stars: 0, glow: 0 }, devicePixelRatio);
         release ??= setTimeout(letGo, KEEP_MS);
       }
       return;
     }
+    ahead = false;
     if (release !== null) clearTimeout(release);
     release = null;
     if (canvas.width !== width || canvas.height !== height) {
@@ -110,6 +142,9 @@
     }
     const fading = fineNow();
     const began = performance.now();
+    // Under a hand on the dial no tile of the finer map is fetched (lib/nightsky.ts,
+    // `fetching`). The hand's letting go paints the sky once more, which draws this again.
+    sky.fetching = !("skyHand" in document.documentElement.dataset);
     sky.draw(frame, devicePixelRatio);
     // For scripts/probes/night-sky.mjs, which watches for it: how long each draw held the page's
     // thread. Only the last is kept, so a night of draws does not pile up.
@@ -208,6 +243,7 @@
     sky?.dispose();
     sky = null;
     loading = null;
+    ahead = false;
     fineFrom = null;
     if (canvas !== undefined) {
       canvas.width = 1;
@@ -225,7 +261,8 @@
           if (w === width && h === height) return;
           width = w;
           height = h;
-          if (canvas !== undefined) {
+          // The canvas is gone once the seeded stars stand in, and this can still be on its way.
+          if (canvas != null) {
             canvas.width = w;
             canvas.height = h;
           }
@@ -255,6 +292,7 @@
       skyState = now;
       ask();
     });
+    const unready = watchDarkAhead(prepare);
     const shown = (): void => {
       if (document.hidden) forget();
       else ask();
@@ -262,6 +300,7 @@
     document.addEventListener("visibilitychange", shown);
     return () => {
       unwatch();
+      unready();
       document.removeEventListener("visibilitychange", shown);
       sizes?.disconnect();
       forget();

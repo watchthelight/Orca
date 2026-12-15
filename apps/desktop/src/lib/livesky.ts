@@ -116,6 +116,8 @@ function cut(): void {
 }
 
 let inkTimer: ReturnType<typeof setTimeout> | null = null;
+/** The foreground the timer is waiting to put on. */
+let inkComing: string | null = null;
 
 /**
  * Sets which foreground the page wears: `data-sky` on the document, or none for the static
@@ -125,17 +127,28 @@ let inkTimer: ReturnType<typeof setTimeout> | null = null;
  */
 function wear(ink: string | null): void {
   const root = document.documentElement;
+  if ((root.dataset.sky ?? null) === ink) {
+    if (inkTimer !== null) clearTimeout(inkTimer);
+    inkTimer = null;
+    return;
+  }
+  // The same change is on its way already: it keeps its time. The sky is drawn on every frame
+  // of a turn, and a wait begun anew on each of them would end only after the last.
+  if (inkTimer !== null && inkComing === ink) return;
   if (inkTimer !== null) clearTimeout(inkTimer);
   inkTimer = null;
-  if ((root.dataset.sky ?? null) === ink) return;
   const put = (): void => {
     inkTimer = null;
     if (ink === null) delete root.dataset.sky;
     else root.dataset.sky = ink;
   };
-  const wait = fadeMs() / 2;
-  if (wait > 0) inkTimer = setTimeout(put, wait);
-  else put();
+  // Half way through the page's fade, or half way through the turn a hand set off: under a
+  // hand the page crosses nothing itself (styles/base.css), so the middle is waited for here.
+  const wait = turn !== null ? Math.max(0, turn.began + turn.ms / 2 - performance.now()) : fadeMs() / 2;
+  if (wait > 0) {
+    inkComing = ink;
+    inkTimer = setTimeout(put, wait);
+  } else put();
 }
 
 function clear(): void {
@@ -259,6 +272,25 @@ export function watchSky(report: (state: SkyState) => void): () => void {
   watchers.add(report);
   return () => {
     watchers.delete(report);
+  };
+}
+
+const aheads = new Set<() => void>();
+
+/**
+ * The dark may come soon: the pointer is at the dial, or the dial is drawing itself unseen in
+ * a quiet moment. Whoever has something to make ready for the night does it now and not on
+ * the first dark frame of a turn (chrome/Stars.svelte).
+ */
+export function darkAhead(): void {
+  for (const ready of aheads) ready();
+}
+
+/** Calls `ready` whenever the dark may come soon. Returns the function that stops it. */
+export function watchDarkAhead(ready: () => void): () => void {
+  aheads.add(ready);
+  return () => {
+    aheads.delete(ready);
   };
 }
 

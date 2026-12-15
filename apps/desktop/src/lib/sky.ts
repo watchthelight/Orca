@@ -191,24 +191,49 @@ const toOklab = ([r, g, b]: Rgb): Rgb => {
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
 };
-const fromOklab = ([L, A, B]: Rgb): Rgb => {
-  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
-  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
-  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
-  return [
-    toSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
-  ];
-};
+// Oklab back to sRGB, a channel at a time: the sky is mixed on every frame a hand turns the
+// sun, and a colour that is worked out in numbers leaves no list behind to be cleared away.
+const coneL = (L: number, A: number, B: number): number => (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+const coneM = (L: number, A: number, B: number): number => (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+const coneS = (L: number, A: number, B: number): number => (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+const red = (L: number, A: number, B: number): number =>
+  toSrgb(4.0767416621 * coneL(L, A, B) - 3.3077115913 * coneM(L, A, B) + 0.2309699292 * coneS(L, A, B));
+const green = (L: number, A: number, B: number): number =>
+  toSrgb(-1.2684380046 * coneL(L, A, B) + 2.6097574011 * coneM(L, A, B) - 0.3413193965 * coneS(L, A, B));
+const blue = (L: number, A: number, B: number): number =>
+  toSrgb(-0.0041960863 * coneL(L, A, B) - 0.7034186147 * coneM(L, A, B) + 1.707614701 * coneS(L, A, B));
+const fromOklab = ([L, A, B]: Rgb): Rgb => [red(L, A, B), green(L, A, B), blue(L, A, B)];
 
-const hex = ([r, g, b]: Rgb): string =>
-  "#" + [r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("");
+/** Every byte as its two hexadecimal digits. */
+const TWO = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+
+const hex = ([r, g, b]: Rgb): string => "#" + TWO[r]! + TWO[g]! + TWO[b]!;
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => {
   const x = toOklab(a), y = toOklab(b);
   return fromOklab([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
 };
+
+/** The anchors' colours in Oklab, worked out once each. */
+const inOklab = new WeakMap<Rgb, Rgb>();
+function oklabOf(colour: Rgb): Rgb {
+  let found = inOklab.get(colour);
+  if (found === undefined) {
+    found = toOklab(colour);
+    inOklab.set(colour, found);
+  }
+  return found;
+}
+
+/** Two of the anchors' colours mixed in Oklab, as `mix` mixes them, written as text. */
+function mixedHex(a: Rgb, b: Rgb, t: number): string {
+  const x = oklabOf(a);
+  const y = oklabOf(b);
+  const L = x[0] + (y[0] - x[0]) * t;
+  const A = x[1] + (y[1] - x[1]) * t;
+  const B = x[2] + (y[2] - x[2]) * t;
+  return "#" + TWO[red(L, A, B)]! + TWO[green(L, A, B)]! + TWO[blue(L, A, B)]!;
+}
 
 /** Two colours mixed in Oklab, as the sky itself is mixed: `part` of the way from the first. */
 export function mixColour(from: string, to: string, part: number): string {
@@ -242,15 +267,15 @@ export function skyAt(elevation: number): Sky {
     }
   }
   const t = hi.at === lo.at ? 0 : (hi.at - elevation) / (hi.at - lo.at);
-  const s = hi.stops.map((stop, i) => hex(mix(stop, lo.stops[i]!, t))) as Sky["stops"];
+  const s = hi.stops.map((stop, i) => mixedHex(stop, lo.stops[i]!, t)) as Sky["stops"];
   // The foreground turns at the mid point of a step: pale half way into civil dusk, and from
   // the warm dark one to the cool one half way between the low day and the blue.
   const ink = t < 0.5 ? hi.ink : lo.ink;
   const out = Math.min(1, Math.max(0, (STARS_FROM - elevation) / (STARS_FROM - STARS_FULL)));
   return {
     stops: s,
-    backing: hex(mix(hi.backing, lo.backing, t)),
-    ground: hex(mix(hi.ground, lo.ground, t)),
+    backing: mixedHex(hi.backing, lo.backing, t),
+    ground: mixedHex(hi.ground, lo.ground, t),
     ink,
     pale: ink === "pale",
     stars: out * out * (3 - 2 * out),
@@ -333,24 +358,27 @@ export function colourOf(text: string): Rgba {
   return [Number(found[1]), Number(found[2]), Number(found[3]), Number(found[4] ?? 1)];
 }
 
-/** One colour laid over a solid one. */
-const over = ([r, g, b, a]: Rgba, ground: Rgb): Rgb => [
-  r * a + ground[0] * (1 - a),
-  g * a + ground[1] * (1 - a),
-  b * a + ground[2] * (1 - a),
-];
+// The arithmetic below is asked for on every frame a hand turns the sun (`skyVars`). It works
+// on plain numbers and keeps the sky's grounds in one array of its own: written with lists
+// and their unpacking it left 9 MB a second to be cleared away, two thirds of all the page
+// made while the sun was turned, and the clearing stopped a frame for 16 to 26 ms once in
+// every turn (docs/design/sun-dial-frames.md, "What is cleared away").
 
-const luminance = (colour: Rgb): number => {
-  const [r, g, b] = colour.map((c) => toLin(c)) as Rgb;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
+/** Relative luminance of a colour given as three numbers of 0 to 255. */
+const luminanceOf = (r: number, g: number, b: number): number =>
+  0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+
+/** The contrast of a foreground of some strength on a solid ground, by the WCAG formula. */
+function contrastOf(r: number, g: number, b: number, a: number, gr: number, gg: number, gb: number): number {
+  const one = luminanceOf(r * a + gr * (1 - a), g * a + gg * (1 - a), b * a + gb * (1 - a));
+  const other = luminanceOf(gr, gg, gb);
+  return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+}
 
 /** The contrast of a foreground on a solid ground, by the WCAG formula. A foreground that is
  * not solid is laid over the ground first. */
 export function contrastOn(fg: Rgba, ground: Rgb): number {
-  const a = luminance(over(fg, ground));
-  const b = luminance(ground);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return contrastOf(fg[0], fg[1], fg[2], fg[3], ground[0], ground[1], ground[2]);
 }
 
 /** Two colours mixed as CSS `color-mix(in srgb, a part, b)` mixes them: channel by channel,
@@ -362,7 +390,7 @@ export function mixInk(a: Rgba, b: Rgba, part: number): Rgba {
   return [at(0), at(1), at(2), alpha];
 }
 
-/** The foregrounds read once into numbers: these are asked for on every frame the sun is turned. */
+/** The foregrounds read once into numbers. */
 const READ = Object.fromEntries(
   (Object.keys(INKS) as Ink[]).map((ink) => [
     ink,
@@ -378,17 +406,43 @@ const READ = Object.fromEntries(
 /** A little over the mark, so that rounding in the browser's own mix does not fall under it. */
 const HELD = TEXT_CONTRAST + 0.05;
 
-/** Whether a foreground reads on every ground of a sky, each under a tint of this strength. */
-function reads(fg: Rgba, tint: Rgba, strength: number, grounds: readonly Rgb[], bare: boolean): boolean {
-  const under: Rgba = [tint[0], tint[1], tint[2], tint[3] * strength];
-  for (const ground of grounds) {
-    if (bare && contrastOn(fg, ground) < HELD) return false;
-    if (contrastOn(fg, over(under, ground)) < HELD) return false;
+/** The grounds of the sky that is being asked about: its six colours and its backing, three
+ * numbers each. */
+const GROUNDS = new Float64Array(21);
+
+const digit = (code: number): number => (code <= 57 ? code - 48 : (code | 32) - 87);
+
+function loadGrounds(sky: Sky): void {
+  for (let at = 0; at < 7; at += 1) {
+    const hex = at < 6 ? sky.stops[at]! : sky.backing;
+    for (let channel = 0; channel < 3; channel += 1) {
+      GROUNDS[at * 3 + channel] = digit(hex.charCodeAt(1 + channel * 2)) * 16 + digit(hex.charCodeAt(2 + channel * 2));
+    }
+  }
+}
+
+/** Whether a foreground reads on every ground that is loaded, each under a tint of this
+ * strength, and bare too if that is asked. */
+function reads(r: number, g: number, b: number, a: number, tint: Rgba, strength: number, bare: boolean): boolean {
+  const veil = tint[3] * strength;
+  for (let at = 0; at < 21; at += 3) {
+    const gr = GROUNDS[at]!;
+    const gg = GROUNDS[at + 1]!;
+    const gb = GROUNDS[at + 2]!;
+    if (bare && contrastOf(r, g, b, a, gr, gg, gb) < HELD) return false;
+    const under = contrastOf(
+      r,
+      g,
+      b,
+      a,
+      tint[0] * veil + gr * (1 - veil),
+      tint[1] * veil + gg * (1 - veil),
+      tint[2] * veil + gb * (1 - veil),
+    );
+    if (under < HELD) return false;
   }
   return true;
 }
-
-const groundsOf = (sky: Sky): Rgb[] => [...sky.stops, sky.backing].map(rgb);
 
 /**
  * How much of their strength the row tints keep on this sky, 0 to 1 in tenths. A tint moves
@@ -397,13 +451,14 @@ const groundsOf = (sky: Sky): Rgb[] => [...sky.stops, sky.backing].map(rgb);
  * foreground still reads on the row that plays, which keeps its mark.
  */
 export function holdOf(sky: Sky): number {
-  return holdOn(sky.ink, groundsOf(sky));
+  loadGrounds(sky);
+  return holdOn(sky.ink);
 }
 
-function holdOn(ink: Ink, grounds: readonly Rgb[]): number {
+function holdOn(ink: Ink): number {
   const { fg, washStrong } = READ[ink];
   for (let tenths = 10; tenths > 0; tenths -= 1) {
-    if (reads(fg, washStrong, tenths / 10, grounds, false)) return tenths / 10;
+    if (reads(fg[0], fg[1], fg[2], fg[3], washStrong, tenths / 10, false)) return tenths / 10;
   }
   return 0;
 }
@@ -416,33 +471,52 @@ function holdOn(ink: Ink, grounds: readonly Rgb[]): number {
  * the strong one, and the difference between them is carried by size and weight alone.
  */
 export function firmOf(sky: Sky): number {
-  const grounds = groundsOf(sky);
-  return firmOn(sky.ink, grounds, holdOn(sky.ink, grounds));
+  loadGrounds(sky);
+  return firmOn(sky.ink, holdOn(sky.ink));
 }
 
-function firmOn(ink: Ink, grounds: readonly Rgb[], hold: number): number {
+/** Whether the soft foreground reads once it has gone this many percent toward the strong
+ * one, mixed as `mixInk` mixes them. */
+function softReads(ink: Ink, percent: number, hold: number): boolean {
   const { fg, soft, wash } = READ[ink];
-  const passes = (percent: number): boolean => reads(mixInk(fg, soft, percent / 100), wash, hold, grounds, true);
-  if (passes(0)) return 0;
-  // The nearer the strong foreground, the better it reads: the least that passes is found by
-  // halving, in seven steps, where trying every percent took up to a hundred.
+  const part = percent / 100;
+  const alpha = fg[3] * part + soft[3] * (1 - part);
+  if (alpha === 0) return false;
+  const at = (i: 0 | 1 | 2): number => (fg[i] * fg[3] * part + soft[i] * soft[3] * (1 - part)) / alpha;
+  return reads(at(0), at(1), at(2), alpha, wash, hold, true);
+}
+
+/** The firmness goes in steps of this many percent. It is inherited by every element of the
+ * page, so every change of it has the whole page work out its styles again: in whole percent
+ * that was 270 elements on most frames the sun was turned past the horizon, where it changes
+ * all the way (docs/design/sun-dial-frames.md, "What is cleared away"). A step is taken
+ * upward, toward the strong foreground, so nothing reads worse for it. */
+const FIRM_STEP = 8;
+
+/** The firmness of a step: the last step is the strong foreground itself. */
+const firmAt = (step: number): number => Math.min(100, step * FIRM_STEP);
+
+function firmOn(ink: Ink, hold: number): number {
+  if (softReads(ink, 0, hold)) return 0;
+  // The nearer the strong foreground, the better it reads: the least step that passes is
+  // found by halving, in four tries.
   let fails = 0;
-  let holds = 100;
+  let holds = Math.ceil(100 / FIRM_STEP);
   while (holds - fails > 1) {
     const middle = (fails + holds) >> 1;
-    if (passes(middle)) holds = middle;
+    if (softReads(ink, firmAt(middle), hold)) holds = middle;
     else fails = middle;
   }
-  return holds;
+  return firmAt(holds);
 }
 
 /** The CSS the live sky sets on the carrier element, from a sky and the side the sun is on. The
  * gradient runs away from the sun, so its angle is the sun's bearing turned half round. */
 export function skyVars(sky: Sky, bearing: number | null = null): Record<string, string> {
   const [a, b, c, d, e, f] = sky.stops;
-  const grounds = groundsOf(sky);
-  const hold = holdOn(sky.ink, grounds);
-  const firm = firmOn(sky.ink, grounds, hold);
+  loadGrounds(sky);
+  const hold = holdOn(sky.ink);
+  const firm = firmOn(sky.ink, hold);
   const vars: Record<string, string> = {
     "--sun-light": a,
     "--sun-pale": b,

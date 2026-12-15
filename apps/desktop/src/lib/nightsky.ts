@@ -176,6 +176,11 @@ const withErf = (source: string): string => source.replace(/\n(in |uniform )/, `
 
 /** The most tiles of the finer level held on the GPU at once: 400 of 258 by 258, 27 MB. */
 const MOST_TILES = 400;
+/** How many tiles of the finer level are unpacked at the same time. Unpacking one holds the
+ * page's thread for a few milliseconds. All the tiles of a view asked for at once, about a
+ * hundred, held it for 40 to 50 ms a frame (docs/design/sun-dial-frames.md, "The night sky
+ * under a hand"). The next is asked for when one is in (`onReady`). */
+const TILES_AT_ONCE = 2;
 
 interface Detail {
   file: TileFile;
@@ -239,6 +244,11 @@ export class NightSky {
   /** How far the finer level shows, 0 to 1. It starts at 0 with each `detail`, and the one who
    * draws fades it in once the tiles in view are in hand (`detailInHand`), so nothing pops in. */
   fine = 0;
+  /** Whether the tiles of the finer level that a frame misses are fetched. Whoever draws turns
+   * it off while a hand turns the sun: the sky then goes round in seconds, every frame wants
+   * new tiles, and each is out of view again before it is unpacked. The map that ships shows
+   * in their place, as it does wherever a tile is not in yet. */
+  fetching = true;
 
   /** A night sky on this canvas, or null where WebGL 2 is not there. */
   static on(canvas: HTMLCanvasElement): NightSky | null {
@@ -529,7 +539,20 @@ export class NightSky {
       for (let i = 0; i < detail.layers.length; i += 1) {
         if (detail.wanted.has(detail.layers[i]!)) detail.seen[i] = detail.tick;
       }
-      for (const tile of detail.wanted) if (detail.table[tile] === 0) void this.fetchTile(tile);
+      if (this.fetching) {
+        // Only as many as there is room for: a tile with no layer to go to would be unpacked
+        // for nothing, and asked for again by the draw its arrival sets off.
+        let room = -detail.loading.size;
+        for (let i = 0; i < detail.layers.length; i += 1) {
+          if (detail.layers[i]! < 0 || !detail.wanted.has(detail.layers[i]!)) room += 1;
+        }
+        for (const tile of detail.wanted) {
+          if (room <= 0 || detail.loading.size >= TILES_AT_ONCE) break;
+          if (detail.table[tile] !== 0 || detail.loading.has(tile)) continue;
+          room -= 1;
+          void this.fetchTile(tile);
+        }
+      }
     }
 
     if (frame.glow > 0) {
