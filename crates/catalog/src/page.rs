@@ -24,7 +24,7 @@ use crate::error::CatalogError;
 use crate::sanitize::{
     RawTrack, build_track, clean_text, normalize_isrc, safe_artwork, safe_id, year_of,
 };
-use crate::{Catalog, CatalogTrack, is_spotify_id, is_tidal_id};
+use crate::{Catalog, CatalogTrack, is_spotify_id, is_tidal_id, is_youtube_music_id};
 
 /// Most hits one search brings back.
 const MAX_LIMIT: usize = 20;
@@ -64,9 +64,9 @@ impl fmt::Debug for PageCatalog {
 }
 
 impl PageCatalog {
-    /// A catalog for Spotify or TIDAL. `None` for any other provider.
+    /// A catalog for Spotify, TIDAL or YouTube Music. `None` for any other provider.
     pub fn new(provider: ProviderKind, ask: AskPage) -> Option<Self> {
-        matches!(provider, ProviderKind::Spotify | ProviderKind::Tidal)
+        matches!(provider, ProviderKind::Spotify | ProviderKind::Tidal | ProviderKind::YoutubeMusic)
             .then_some(Self { provider, ask })
     }
 
@@ -79,6 +79,7 @@ impl PageCatalog {
         match self.provider {
             ProviderKind::Spotify => is_spotify_id(id),
             ProviderKind::Tidal => is_tidal_id(id),
+            ProviderKind::YoutubeMusic => is_youtube_music_id(id),
             _ => false,
         }
     }
@@ -140,6 +141,7 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
     let ok = match provider {
         ProviderKind::Spotify => is_spotify_id(&id),
         ProviderKind::Tidal => is_tidal_id(&id),
+        ProviderKind::YoutubeMusic => is_youtube_music_id(&id),
         _ => false,
     };
     if !ok {
@@ -167,6 +169,10 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
     let artwork = text("cover").and_then(|cover| match provider {
         ProviderKind::Spotify => safe_artwork(&cover, &["i.scdn.co"]),
         ProviderKind::Tidal => tidal_cover(&cover),
+        ProviderKind::YoutubeMusic => safe_artwork(
+            &cover,
+            &["yt3.googleusercontent.com", "lh3.googleusercontent.com", "i.ytimg.com"],
+        ),
         _ => None,
     });
     let album_id = text("albumId").as_deref().and_then(safe_id);

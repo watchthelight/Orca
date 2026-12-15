@@ -2,7 +2,7 @@
 //! Fetching a cover picture from a provider's image host.
 //!
 //! The address comes out of a catalog answer and is treated as untrusted. Only `https`, only the
-//! two image hosts below, no redirect, a size cap, and the bytes have to start like a picture.
+//! image hosts below, no redirect, a size cap, and the bytes have to start like a picture.
 
 use url::Url;
 
@@ -12,7 +12,8 @@ use crate::http::{Http, Request};
 /// The hosts covers are fetched from: TIDAL's and Spotify's image hosts. Spotify draws the
 /// square of four covers of a playlist without its own picture at mosaic.scdn.co, and the covers
 /// of the playlists it makes (Top Songs, daylist, mixes, Blends) on hosts of spotifycdn.com.
-pub const ARTWORK_HOSTS: [&str; 8] = [
+/// YouTube Music's covers are on Google's image hosts, and a video's picture on i.ytimg.com.
+pub const ARTWORK_HOSTS: [&str; 11] = [
     "resources.tidal.com",
     "i.scdn.co",
     "mosaic.scdn.co",
@@ -21,6 +22,9 @@ pub const ARTWORK_HOSTS: [&str; 8] = [
     "seed-mix-image.spotifycdn.com",
     "blend-playlist-covers.spotifycdn.com",
     "lexicon-assets.spotifycdn.com",
+    "yt3.googleusercontent.com",
+    "lh3.googleusercontent.com",
+    "i.ytimg.com",
 ];
 /// A cover address another side sent, kept when it is a plain https address on one of the hosts
 /// covers are fetched from, and refused otherwise.

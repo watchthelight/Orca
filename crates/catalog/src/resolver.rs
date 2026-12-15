@@ -443,6 +443,7 @@ fn provider_name(provider: ProviderKind) -> &'static str {
     match provider {
         ProviderKind::Spotify => "spotify",
         ProviderKind::Tidal => "tidal",
+        ProviderKind::YoutubeMusic => "youtube_music",
         ProviderKind::Simulated => "simulated",
         _ => "other",
     }
