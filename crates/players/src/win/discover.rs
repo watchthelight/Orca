@@ -144,7 +144,8 @@ pub async fn discover() -> Vec<Presence> {
         }
         out.push(found);
     }
-    out.push(youtube_music_presence().await);
+    out.push(web_presence(ProviderKind::YoutubeMusic).await);
+    out.push(web_presence(ProviderKind::AppleMusic).await);
     out.push(qobuz_presence(programs.as_deref().unwrap_or_default()).await);
     out
 }
@@ -175,11 +176,10 @@ async fn qobuz_presence(programs: &[String]) -> Presence {
     Presence { provider, state, session_id: None, detail: None }
 }
 
-/// How far YouTube Music is within reach. It runs in a browser window of Orca's, and is told
-/// apart by its page on the debugging port, never by a program name or a media session that
-/// other browser windows share.
-async fn youtube_music_presence() -> Presence {
-    let provider = ProviderKind::YoutubeMusic;
+/// How far a player that is a web page is within reach (YouTube Music, Apple Music). It runs
+/// in a browser window of Orca's, and is told apart by its page on the debugging port, never by
+/// a program name or a media session that other browser windows share.
+async fn web_presence(provider: ProviderKind) -> Presence {
     let state = match attach::page_state(provider).await {
         Ok(answer) if answer.get("state").and_then(|s| s.as_str()) == Some("playing") => {
             PresenceState::Playing
@@ -228,8 +228,8 @@ pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
 
 /// Starts the player. Returns the id of the process where this call made one.
 async fn start(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
-    if provider == ProviderKind::YoutubeMusic {
-        return launch_youtube_music().await;
+    if attach::web_page(provider).is_some() {
+        return launch_web(provider).await;
     }
     if provider == ProviderKind::Qobuz {
         return launch_qobuz().await;
@@ -259,8 +259,10 @@ const BEHIND_LOOK: Duration = Duration::from_millis(30);
 /// process Orca started, since other browser windows share the program's name.
 fn owner_of(provider: ProviderKind, process: Option<u32>) -> Option<raw::Owner<'static>> {
     match (provider, process) {
-        (ProviderKind::YoutubeMusic, Some(process)) => Some(raw::Owner::Process(process)),
-        (ProviderKind::YoutubeMusic, None) => None,
+        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, Some(process)) => {
+            Some(raw::Owner::Process(process))
+        }
+        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, None) => None,
         _ => program(provider).map(raw::Owner::Program),
     }
 }
@@ -383,11 +385,10 @@ async fn launch_qobuz() -> Result<Option<u32>, LaunchError> {
         .map_err(|error| LaunchError::Failed(error.to_string()))
 }
 
-/// Opens YouTube Music in a browser window of Orca's: Microsoft Edge in app mode, in its own
-/// profile, with its debugging port. A window that is open already is left as it is; a second
-/// start would open a second window in the same browser.
-async fn launch_youtube_music() -> Result<Option<u32>, LaunchError> {
-    let provider = ProviderKind::YoutubeMusic;
+/// Opens a player that is a web page in a browser window of Orca's: Microsoft Edge in app mode,
+/// in the player's own profile, with its debugging port. A window that is open already is left
+/// as it is; a second start would open a second window in the same browser.
+async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
     if attach::reachable(provider).await {
         return Ok(None);
     }
@@ -403,8 +404,9 @@ async fn launch_youtube_music() -> Result<Option<u32>, LaunchError> {
 /// Closes the player and starts it again with its debugging port. This ends what the player is
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
-    if provider == ProviderKind::YoutubeMusic {
-        // Only the browser Orca opened is closed, through its own port.
+    if attach::web_page(provider).is_some() {
+        // Only the browser Orca opened is closed, through its own port. It closes as a browser
+        // does when its last window is closed, so what it keeps (the sign-in) is written first.
         if attach::close_browser(provider).await.is_ok() {
             for _ in 0..40 {
                 if !attach::reachable(provider).await {

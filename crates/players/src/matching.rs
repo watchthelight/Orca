@@ -17,7 +17,7 @@ pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
         }
         // A number the page's script reads as one: no more digits than a script number holds
         // exactly, and no leading zero.
-        ProviderKind::Qobuz => {
+        ProviderKind::Qobuz | ProviderKind::AppleMusic => {
             (1..=15).contains(&id.len())
                 && id.bytes().all(|b| b.is_ascii_digit())
                 && !id.starts_with('0')
@@ -160,6 +160,15 @@ mod tests {
         assert!(!valid_track_id(ProviderKind::Qobuz, "1234567890123456"));
         assert!(!valid_track_id(ProviderKind::Qobuz, "12a4"));
         assert!(!valid_track_id(ProviderKind::Qobuz, "12); alert(1); ("));
+    }
+
+    #[test]
+    fn apple_music_ids_are_numbers_a_script_holds_exactly() {
+        assert!(valid_track_id(ProviderKind::AppleMusic, "1514721178"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "0151472117"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "i.AbCd1234"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "1234567890123456"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, ""));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! live discover
-//! live launch <spotify|tidal|youtube-music>
+//! live launch <spotify|tidal|youtube-music|qobuz|apple-music>
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
 //! live search <provider> <text>        ask the player's own catalog, through its page
@@ -82,10 +82,11 @@ fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
         "tidal" => Ok(orca_protocol::ProviderKind::Tidal),
         "youtube-music" | "ytm" => Ok(orca_protocol::ProviderKind::YoutubeMusic),
         "qobuz" => Ok(orca_protocol::ProviderKind::Qobuz),
-        other => {
-            Err(format!("unknown provider {other:?}, use spotify, tidal, youtube-music or qobuz")
-                .into())
-        }
+        "apple-music" | "apple" => Ok(orca_protocol::ProviderKind::AppleMusic),
+        other => Err(format!(
+            "unknown provider {other:?}, use spotify, tidal, youtube-music, qobuz or apple-music"
+        )
+        .into()),
     }
 }
 
@@ -207,8 +208,8 @@ async fn windows_main() -> Result<(), Failure> {
         println!("{provider:?} page answers: {}", orca_players::attach::reachable(provider).await);
         return Ok(());
     }
-    if provider == orca_protocol::ProviderKind::YoutubeMusic {
-        return page_player(&orca_players::YoutubeMusicPlayer::start(), command, &args).await;
+    if orca_players::attach::web_page(provider).is_some() {
+        return page_player(&orca_players::WebPlayer::start(provider), command, &args).await;
     }
     if provider == orca_protocol::ProviderKind::Qobuz {
         return page_player(&orca_players::QobuzPlayer::start(None), command, &args).await;

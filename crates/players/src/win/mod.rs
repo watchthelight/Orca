@@ -12,13 +12,13 @@ mod qobuz;
 #[allow(unsafe_code)]
 mod raw;
 mod watch;
-mod youtube_music;
+mod web;
 
 pub use discover::{LaunchError, Presence, PresenceState, discover, launch, restart};
 pub use held::undo_leftover_mutes;
 pub use player::{AudioState, StartError, WinConfig, WinMediaPlayer, WinStats};
 pub use qobuz::QobuzPlayer;
-pub use youtube_music::YoutubeMusicPlayer;
+pub use web::WebPlayer;
 
 /// The window that has the keyboard focus now, as a number. Zero when there is none.
 pub fn foreground_window() -> isize {

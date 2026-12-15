@@ -1,9 +1,11 @@
-// <wtl> project: orca | file: crates/players/src/win/youtube_music.rs | author: watchthelight </wtl>
-//! YouTube Music, watched and driven through its page alone.
+// <wtl> project: orca | file: crates/players/src/win/web.rs | author: watchthelight </wtl>
+//! A player that is a web page, watched and driven through its page alone: YouTube Music, and
+//! Apple Music's web player.
 //!
-//! YouTube Music has no desktop program. Orca opens its page in Microsoft Edge in app mode, in
+//! Neither is a desktop program here. Orca opens the page in Microsoft Edge in app mode, in
 //! a profile of its own and with a debugging port on the loopback address
-//! (docs/decisions/0020-youtube-music-through-its-page.md). Its sound plays from the browser,
+//! (docs/decisions/0020-youtube-music-through-its-page.md,
+//! docs/decisions/0023-apple-music-through-its-page.md). Its sound plays from the browser,
 //! whose entry in the Windows mixer and whose media session other pages and windows of the same
 //! browser can share. So nothing here goes through the mixer or the media controls: the state,
 //! the track, the position, the volume and the mute are read and set through the page, by the
@@ -32,7 +34,6 @@ use crate::types::{
     CommandError, LoadError, LoadRequest, Loaded, Observation, ObservedTrack, Player, Position,
 };
 
-const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
 /// How often the page is asked what it shows.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// How far the page's position may be from the last one carried forward before it is published
@@ -120,42 +121,55 @@ struct Shared {
     advert: AtomicBool,
 }
 
-/// The YouTube Music page in the window Orca opened.
-pub struct YoutubeMusicPlayer {
+/// The page of a web player in the window Orca opened.
+pub struct WebPlayer {
+    provider: ProviderKind,
     shared: Arc<Shared>,
     rx: watch::Receiver<Observation>,
     looking: JoinHandle<()>,
 }
 
-impl std::fmt::Debug for YoutubeMusicPlayer {
+impl std::fmt::Debug for WebPlayer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("YoutubeMusicPlayer").field("observation", &*self.rx.borrow()).finish()
+        f.debug_struct("WebPlayer")
+            .field("provider", &self.provider)
+            .field("observation", &*self.rx.borrow())
+            .finish()
     }
 }
 
-impl Drop for YoutubeMusicPlayer {
+impl Drop for WebPlayer {
     fn drop(&mut self) {
         self.looking.abort();
     }
 }
 
-impl YoutubeMusicPlayer {
-    /// Starts watching the page. The window does not have to be open: the player is absent
-    /// until it is, and comes in when the page answers.
-    pub fn start() -> Self {
+impl WebPlayer {
+    /// Starts watching the page of `provider`, which has to be a player that is a web page
+    /// (`attach::web_page`). The window does not have to be open: the player is absent until it
+    /// is, and comes in when the page answers.
+    pub fn start(provider: ProviderKind) -> Self {
         let (tx, rx) = watch::channel(Observation::new(PlayerState::Absent));
         let shared =
             Arc::new(Shared { tx, muted: AtomicBool::new(false), advert: AtomicBool::new(false) });
-        let looking = tokio::spawn(look(Arc::clone(&shared)));
-        Self { shared, rx, looking }
+        let looking = tokio::spawn(look(provider, Arc::clone(&shared)));
+        Self { provider, shared, rx, looking }
+    }
+
+    /// What the listener calls the player.
+    fn name(&self) -> &'static str {
+        match self.provider {
+            ProviderKind::AppleMusic => "Apple Music",
+            _ => "YouTube Music",
+        }
     }
 
     /// Waits until the page shows what `test` wants, at most `patience`.
     async fn shown(&self, patience: Duration, test: impl Fn(&Seen) -> bool) -> Option<Seen> {
         let deadline = Instant::now() + patience;
         loop {
-            if let Ok(answer) = attach::page_state(PROVIDER).await {
-                let seen = read(PROVIDER, &answer);
+            if let Ok(answer) = attach::page_state(self.provider).await {
+                let seen = read(self.provider, &answer);
                 if test(&seen) {
                     return Some(seen);
                 }
@@ -178,22 +192,22 @@ pub(super) fn refused(error: AttachError) -> CommandError {
 
 /// Asks the page what it shows, a few times a second, and publishes what changed. Keeps a mute
 /// the listener holds: the page takes its mute off when the listener presses its own button.
-async fn look(shared: Arc<Shared>) {
+async fn look(provider: ProviderKind, shared: Arc<Shared>) {
     let mut changed = 0u64;
     loop {
         let asked = Instant::now();
-        let answer = attach::page_state(PROVIDER).await;
+        let answer = attach::page_state(provider).await;
         // The page's position is from the middle of the question, more or less.
         let at = asked + asked.elapsed() / 2;
         let now = Instant::now();
         let last = shared.tx.borrow().clone();
         let next = match answer {
             Ok(answer) => {
-                let seen = read(PROVIDER, &answer);
+                let seen = read(provider, &answer);
                 let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
                 shared.advert.store(advert, Ordering::Relaxed);
                 if shared.muted.load(Ordering::Relaxed) && !seen.muted && seen.track.is_some() {
-                    let _ = attach::control(PROVIDER, Control::Mute(true)).await;
+                    let _ = attach::control(provider, Control::Mute(true)).await;
                 }
                 worth_publishing(&last, &seen, now).then(|| Observation {
                     state: seen.state,
@@ -220,9 +234,9 @@ async fn look(shared: Arc<Shared>) {
 }
 
 #[async_trait]
-impl Player for YoutubeMusicPlayer {
+impl Player for WebPlayer {
     fn provider(&self) -> ProviderKind {
-        PROVIDER
+        self.provider
     }
 
     fn capabilities(&self) -> Vec<Capability> {
@@ -251,13 +265,13 @@ impl Player for YoutubeMusicPlayer {
 
     async fn load(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
         let started = Instant::now();
-        if !valid_track_id(PROVIDER, &request.id) {
+        if !valid_track_id(self.provider, &request.id) {
             return Err(LoadError::Unavailable(format!("{:?} is not a track id", request.id)));
         }
-        match attach::load(PROVIDER, &request.id, request.start_ms).await {
+        match attach::load(self.provider, &request.id, request.start_ms).await {
             Ok(_) => {}
             Err(AttachError::Closed | AttachError::Wrong(_)) => {
-                return Err(LoadError::Player("the YouTube Music window is not open".into()));
+                return Err(LoadError::Player(format!("the {} window is not open", self.name())));
             }
             Err(AttachError::Timeout) => return Err(LoadError::Timeout),
             Err(AttachError::Refused(why)) if why.contains("cannot play") => {
@@ -275,12 +289,12 @@ impl Player for YoutubeMusicPlayer {
         let track = seen.track.clone().ok_or(LoadError::Timeout)?;
         let verdict = verify(&request.expect, &track, DURATION_TOLERANCE_MS);
         if let Verdict::Mismatch(why) = verdict {
-            let _ = attach::control(PROVIDER, Control::Pause).await;
+            let _ = attach::control(self.provider, Control::Pause).await;
             return Err(LoadError::Mismatch(why));
         }
         // The script paused it; a page that started it again anyway is paused once more.
         if seen.state == PlayerState::Playing {
-            let _ = attach::control(PROVIDER, Control::Pause).await;
+            let _ = attach::control(self.provider, Control::Pause).await;
         }
         Ok(Loaded {
             took: started.elapsed(),
@@ -292,15 +306,15 @@ impl Player for YoutubeMusicPlayer {
     }
 
     async fn play(&self) -> Result<(), CommandError> {
-        attach::control(PROVIDER, Control::Play).await.map(|_| ()).map_err(refused)
+        attach::control(self.provider, Control::Play).await.map(|_| ()).map_err(refused)
     }
 
     async fn pause(&self) -> Result<(), CommandError> {
-        attach::control(PROVIDER, Control::Pause).await.map(|_| ()).map_err(refused)
+        attach::control(self.provider, Control::Pause).await.map(|_| ()).map_err(refused)
     }
 
     async fn seek(&self, position_ms: u32) -> Result<(), CommandError> {
-        attach::control(PROVIDER, Control::Seek(position_ms)).await.map_err(refused)?;
+        attach::control(self.provider, Control::Seek(position_ms)).await.map_err(refused)?;
         self.shown(CONFIRM, |seen| {
             seen.position_ms.is_some_and(|ms| ms.abs_diff(position_ms) <= 1_500)
         })
@@ -310,14 +324,14 @@ impl Player for YoutubeMusicPlayer {
     }
 
     async fn volume(&self) -> Option<f32> {
-        attach::control(PROVIDER, Control::Level).await.ok().flatten()
+        attach::control(self.provider, Control::Level).await.ok().flatten()
     }
 
     async fn set_volume(&self, level: f32) -> Result<(), CommandError> {
         if !(0.0..=1.0).contains(&level) {
             return Err(CommandError::Invalid(format!("volume {level} is outside 0 to 1")));
         }
-        attach::control(PROVIDER, Control::Volume(level)).await.map(|_| ()).map_err(refused)
+        attach::control(self.provider, Control::Volume(level)).await.map(|_| ()).map_err(refused)
     }
 
     fn muted(&self) -> bool {
@@ -332,7 +346,7 @@ impl Player for YoutubeMusicPlayer {
     /// pages, so the mute is the page's, and the watch keeps it on while it is held.
     async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {
         self.shared.muted.store(muted, Ordering::Relaxed);
-        if let Err(error) = attach::control(PROVIDER, Control::Mute(muted)).await {
+        if let Err(error) = attach::control(self.provider, Control::Mute(muted)).await {
             if muted {
                 self.shared.muted.store(false, Ordering::Relaxed);
             }
@@ -345,6 +359,8 @@ impl Player for YoutubeMusicPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
     use serde_json::json;
 
     fn answer(state: &str, position: u32) -> Value {

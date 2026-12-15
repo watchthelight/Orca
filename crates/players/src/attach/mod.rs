@@ -83,7 +83,8 @@ pub(crate) enum Control {
     Volume(f32),
     /// Reads the player's own volume.
     Level,
-    /// The player's own mute. Only YouTube Music is muted through its page: its sound plays
+    /// The player's own mute. Only a player that is a web page is muted through its page
+    /// (YouTube Music, Apple Music): its sound plays
     /// from the browser, whose mixer entry other pages share.
     Mute(bool),
 }
@@ -139,6 +140,17 @@ fn target(provider: ProviderKind) -> Option<Target> {
             catalog: include_str!(concat!(env!("OUT_DIR"), "/qobuz-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/qobuz-control.js")),
         }),
+        // Apple Music is a web page too, opened the way YouTube Music's is, in a profile of its
+        // own that keeps the listener's sign-in.
+        ProviderKind::AppleMusic => Some(Target {
+            port: 43125,
+            agent: "Chrome/",
+            page: APPLE_MUSIC,
+            page_end: "",
+            script: include_str!(concat!(env!("OUT_DIR"), "/apple-music.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/apple-music-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/apple-music-control.js")),
+        }),
         _ => None,
     }
 }
@@ -150,6 +162,18 @@ pub fn port(provider: ProviderKind) -> Option<u16> {
 
 /// Where YouTube Music lives, and the address its window opens at.
 pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
+/// Where Apple Music's web player lives, and the address its window opens at.
+pub const APPLE_MUSIC: &str = "https://music.apple.com/";
+
+/// The address of a player that is a web page in a browser window of Orca's, and the name of
+/// the folder its browser profile is kept in. `None` for a player that is a program.
+pub fn web_page(provider: ProviderKind) -> Option<(&'static str, &'static str)> {
+    match provider {
+        ProviderKind::YoutubeMusic => Some((YOUTUBE_MUSIC, "youtube-music")),
+        ProviderKind::AppleMusic => Some((APPLE_MUSIC, "apple-music")),
+        _ => None,
+    }
+}
 
 /// The arguments that start the player with its debugging port. For YouTube Music they also
 /// open the page as an app window of its own, in a browser profile of its own: a browser that
@@ -161,11 +185,11 @@ pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
     let port = port(provider)?;
     let mut out = vec![format!("--remote-debugging-port={port}")];
-    if provider == ProviderKind::YoutubeMusic {
-        let profile = youtube_music_profile()?;
+    if let Some((page, _)) = web_page(provider) {
+        let profile = web_profile(provider)?;
         out.extend([
             format!("--user-data-dir={}", profile.display()),
-            format!("--app={YOUTUBE_MUSIC}"),
+            format!("--app={page}"),
             "--autoplay-policy=no-user-gesture-required".to_owned(),
             "--no-first-run".to_owned(),
             "--no-default-browser-check".to_owned(),
@@ -174,12 +198,16 @@ pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// The browser profile of Orca's YouTube Music window: its sign-in, its settings, nothing else.
-pub fn youtube_music_profile() -> Option<PathBuf> {
+/// The browser profile of Orca's window for a player that is a web page: the listener's sign-in
+/// to that service, the page's settings, nothing else. It is a folder of its own beside Orca's
+/// data and not inside the program, so it is there after Orca is closed, started again or
+/// updated, and the listener stays signed in. Each such player has its own.
+pub fn web_profile(provider: ProviderKind) -> Option<PathBuf> {
+    let (_, folder) = web_page(provider)?;
     Some(
         PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
             .join("org.watchthelight.orca")
-            .join("youtube-music"),
+            .join(folder),
     )
 }
 
@@ -204,7 +232,7 @@ pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
         ProviderKind::Qobuz => {
             vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Qobuz").join("Qobuz.exe")]
         }
-        ProviderKind::YoutubeMusic => {
+        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic => {
             let under = |root: &str, parts: &[&str]| {
                 std::env::var_os(root).map(|root| {
                     parts.iter().fold(PathBuf::from(root), |path, part| path.join(part))
@@ -362,13 +390,11 @@ pub(crate) async fn control(
 }
 
 /// Closes the browser that Orca opened for the player, through its debugging port: its windows
-/// and nothing else. Only YouTube Music runs in a browser of its own; for the others this does
+/// and nothing else. Only a player that is a web page runs in a browser of its own; for the others this does
 /// nothing and says so.
 pub async fn close_browser(provider: ProviderKind) -> Result<(), AttachError> {
-    if provider != ProviderKind::YoutubeMusic {
-        return Err(AttachError::Refused(
-            "only the YouTube Music window is closed this way".into(),
-        ));
+    if web_page(provider).is_none() {
+        return Err(AttachError::Refused("only a window Orca opened is closed this way".into()));
     }
     let target = target(provider).ok_or(AttachError::Closed)?;
     // The page has to be the player's, so that a browser someone else opened on the port is
@@ -522,11 +548,12 @@ fn script_body(script: &str) -> &str {
 mod tests {
     use super::*;
 
-    const PLAYERS: [ProviderKind; 4] = [
+    const PLAYERS: [ProviderKind; 5] = [
         ProviderKind::Spotify,
         ProviderKind::Tidal,
         ProviderKind::YoutubeMusic,
         ProviderKind::Qobuz,
+        ProviderKind::AppleMusic,
     ];
 
     #[test]
@@ -591,6 +618,24 @@ mod tests {
         assert_eq!(
             arguments(ProviderKind::Qobuz),
             Some(vec!["--remote-debugging-port=43124".into()])
+        );
+    }
+
+    #[test]
+    fn apple_music_opens_as_an_app_in_a_profile_that_is_kept() {
+        let Some(all) = arguments(ProviderKind::AppleMusic) else { return };
+        assert!(all.contains(&"--remote-debugging-port=43125".to_owned()));
+        assert!(all.contains(&format!("--app={APPLE_MUSIC}")));
+        let profile =
+            all.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).expect("a profile");
+        assert!(profile.ends_with("apple-music"));
+        // Its own folder: another player's window never shares the sign-in.
+        let other = arguments(ProviderKind::YoutubeMusic).expect("arguments");
+        assert!(!other.iter().any(|a| a.ends_with("apple-music")));
+        // Nothing that would start the browser without its stored cookies.
+        assert!(
+            !all.iter()
+                .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))
         );
     }
 
