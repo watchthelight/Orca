@@ -75,3 +75,14 @@ export function rowIn(row: HTMLElement): void {
   if (row.closest("[data-arriving]") !== null) return;
   row.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration, easing: "linear" });
 }
+
+/**
+ * A Svelte action for a body that arrives as one (lib/enter.ts, `body`) with its rows already
+ * in it. The body carries `data-arriving` in its markup, which keeps `rowIn` from fading the
+ * rows a second time inside it; this takes the mark off once the body is there, so that rows
+ * that come later fade as rows do.
+ */
+export function arrived(node: HTMLElement): { destroy: () => void } {
+  const timer = setTimeout(() => node.removeAttribute("data-arriving"), motionMs(DURATION.state));
+  return { destroy: () => clearTimeout(timer) };
+}

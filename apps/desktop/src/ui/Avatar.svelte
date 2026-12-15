@@ -2,6 +2,7 @@
 <!-- A person in a Pod: their picture in a disc when they chose one, else a disc in their color
      with the first letter of their name. An empty seat is the same disc as a dashed outline. -->
 <script lang="ts">
+  import { body } from "../lib/enter";
   import { initial } from "../lib/pod";
   import Icon from "./Icon.svelte";
 
@@ -30,7 +31,9 @@
 {:else}
   <span class="avatar" class:avatar--away={away} style:--size="{size}px" style:--hue={hue} aria-hidden="true">
     {#if picture !== null}
-      <img class="avatar__picture" src={picture} alt="" draggable="false" />
+      <!-- A picture that comes after the disc is on show fades in over it, in its place. One
+           that is there from the start is simply there. -->
+      <img class="avatar__picture" src={picture} alt="" draggable="false" in:body />
     {:else}
       {initial(name)}
     {/if}

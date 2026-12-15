@@ -4,7 +4,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { copyText, selectText, type Copied } from "../lib/copy";
+  import { body } from "../lib/enter";
   import { DURATION } from "../lib/motion";
+  import { arrived, rowIn } from "../lib/pages";
   import {
     cancelOf,
     changedFriends,
@@ -54,6 +56,8 @@
 
   let standing = $state<FriendsState | null>(null);
   let page = $state<FriendsPage | null>(null);
+  /** The first reading is in, whatever it came to. */
+  let ready = $state(false);
 
   /** The friends whose line changed with the last reading of the list: marked for a moment,
    * where they stand. The list itself is never shown anew: every row keeps its place. */
@@ -82,13 +86,15 @@
   async function load(): Promise<void> {
     notice = null;
     standing = await desk.state().catch(() => null);
-    if (standing?.on !== true) return;
-    try {
-      show(await desk.list());
-      stale = false;
-    } catch (error) {
-      notice = words.failed(why(error));
+    if (standing?.on === true) {
+      try {
+        show(await desk.list());
+        stale = false;
+      } catch (error) {
+        notice = words.failed(why(error));
+      }
     }
+    ready = true;
   }
 
   /**
@@ -181,13 +187,22 @@
         <Icon name="arrow-left" />
       </button>
       <h1 class="middle__title">{words.title}</h1>
-      {#if standing?.on === true}
-        <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} onclick={() => void load()}>
+      {#if ready && standing?.on === true}
+        <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} in:body onclick={() => void load()}>
           {words.refresh}
         </button>
       {/if}
     </header>
 
+    <!-- Nothing of the lists shows until the first reading is in. It then arrives as one, so
+         no part of it pushes another down a moment later (docs/design/motion.md). -->
+    {#if ready}
+    <div
+      class="friends__body"
+      data-arriving
+      in:body
+      use:arrived
+    >
     {#if standing !== null && !standing.on}
       <p class="friends__line">{words.offLine}</p>
       <button class="button button--solid corner" type="button" onclick={onsettings}>{words.toSettings}</button>
@@ -267,7 +282,7 @@
             <h2 id="friends-in" class="friends__label">{words.incoming}</h2>
             <ul class="friends__list">
               {#each page.incoming as person (person.id)}
-                <li class="friends__person">
+                <li class="friends__person" use:rowIn>
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
                   <button class="button button--solid corner" type="button" aria-label="{words.accept}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
@@ -289,7 +304,7 @@
           {:else}
             <ul class="friends__list">
               {#each page.friends as friend (friend.id)}
-                <li class="friends__person corner" class:friends__person--changed={changed.includes(friend.id)}>
+                <li class="friends__person corner" class:friends__person--changed={changed.includes(friend.id)} use:rowIn>
                   <FriendFace person={friend} />
                   <span class="friends__text">
                     <span class="friends__name">{friend.name}</span>
@@ -323,7 +338,7 @@
             <h2 id="friends-out" class="friends__label">{words.outgoing}</h2>
             <ul class="friends__list">
               {#each page.outgoing as person (person.id)}
-                <li class="friends__person">
+                <li class="friends__person" use:rowIn>
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
                   <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void cancelRequest(person)}>
@@ -335,6 +350,8 @@
           </section>
         {/if}
       {/if}
+    {/if}
+    </div>
     {/if}
 
     {#if removing !== null}
@@ -379,6 +396,12 @@
   }
   .friends__refresh {
     margin-left: auto;
+  }
+  .friends__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    min-width: 0;
   }
   .friends__group {
     display: flex;

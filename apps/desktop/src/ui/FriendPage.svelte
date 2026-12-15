@@ -4,6 +4,7 @@
      shared stats the numbers are this computer's own count, and say so. Remove at the end. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { body } from "../lib/enter";
   import { dayOf, hoursOf, type Friend, type FriendStats } from "../lib/friends";
   import { friends as words } from "../strings/friends";
   import FriendFace from "./FriendFace.svelte";
@@ -58,6 +59,10 @@
     <h2 id="friend-page-title" class="page__title">{words.pageTitle(friend.name)}</h2>
   </header>
 
+  <!-- What is under the name waits for the numbers and arrives with them, as one. Shown at
+       once, "Remove" stood right under the name and was pushed down when the numbers came. -->
+  {#if failed || stats !== null}
+  <div class="page__body" in:body>
   {#if failed}
     <p class="page__line" role="status">{words.statsFailed}</p>
     <button class="button button--line corner" type="button" onclick={() => void read()}>{words.retry}</button>
@@ -101,10 +106,17 @@
   <div class="page__end">
     <button class="button button--line corner" type="button" disabled={busy} onclick={onremove}>{words.remove}</button>
   </div>
+  </div>
+  {/if}
 </section>
 
 <style>
   .page {
+    display: grid;
+    gap: var(--s3);
+  }
+
+  .page__body {
     display: grid;
     gap: var(--s3);
   }
