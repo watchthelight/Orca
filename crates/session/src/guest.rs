@@ -182,6 +182,8 @@ pub struct GuestSession {
     /// The Pod's chat as this guest heard it. Kept outside the replica, so a resync does not
     /// lose it.
     chat: crate::Chat,
+    /// Whose player plays an advertisement now, as the host said.
+    adverts: std::collections::BTreeSet<ParticipantId>,
 }
 
 impl GuestSession {
@@ -208,6 +210,7 @@ impl GuestSession {
             resyncs: 0,
             unknown: 0,
             chat: crate::Chat::default(),
+            adverts: std::collections::BTreeSet::new(),
         }
     }
 
@@ -341,6 +344,11 @@ impl GuestSession {
     /// The Pod's chat as this guest heard it.
     pub fn chat(&self) -> &[crate::ChatLine] {
         self.chat.lines()
+    }
+
+    /// Whose player plays an advertisement now, as the host said.
+    pub fn adverts(&self) -> Vec<ParticipantId> {
+        self.adverts.iter().copied().collect()
     }
 
     pub fn permissions(&self) -> Option<Permissions> {
@@ -675,6 +683,7 @@ impl GuestSession {
                 } else if *change == ParticipantChange::Left {
                     // That guest's seat is free again.
                     replica.others.remove(&participant.id);
+                    self.adverts.remove(&participant.id);
                     self.others_pictures.remove(&participant.id);
                 } else {
                     replica.others.insert(participant.id, participant.clone());
@@ -682,6 +691,12 @@ impl GuestSession {
             }
             Event::Permissions { permissions } => replica.permissions = *permissions,
             Event::Chat { who, text } => said = Some((*who, text.clone())),
+            Event::Advert { who, on: true } => {
+                self.adverts.insert(*who);
+            }
+            Event::Advert { who, on: false } => {
+                self.adverts.remove(who);
+            }
             // The queue took these in `apply`, or this build does not know them.
             _ => {}
         }
