@@ -87,6 +87,7 @@ fn open_enumerations() {
         Tidal => "tidal",
         YoutubeMusic => "youtube_music",
         Qobuz => "qobuz",
+        AppleMusic => "apple_music",
         Simulated => "simulated",
         None => "none",
     } else Other);
