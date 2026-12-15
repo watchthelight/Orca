@@ -221,11 +221,12 @@ new word arriving.
 ### Results
 
 Search results, and the lists opened in Add tracks (an album, a playlist, an artist, the
-library), wait for their covers: the pictures are fetched and decoded first, for 1.2 s at most,
-while the panel says it is searching. Then the rows come in top-down, each rising 6 px and
-growing from 0.97 on the smooth spring, with delays that grow by a logarithm of the row's
-place: the first rows follow each other closely, and a long list is in view within a moment.
-Rows added later, with Show more, come in as an arrival of their own.
+library), show as soon as the answer is there: title, artist and the row's buttons together,
+with a 150 ms fade from 0.4 for all rows at once. The cover has its place in the row from the
+start and comes in when it is decoded. Nothing rises and nothing is staggered. Until 2.2.0 the
+rows waited for their covers, for 1.2 s at most, and then rose one after the other; a row
+late in that line could be pressed while it was still invisible (the design review of
+2026-12-15, finding 04), and on every new search the ceremony ran again.
 
 ### Success
 

@@ -33,7 +33,7 @@
   import Cover from "../ui/Cover.svelte";
   import Icon from "../ui/Icon.svelte";
   import { WAIT_MS } from "../lib/motion";
-  import { decoded, rowIn } from "../lib/pages";
+  import { rowIn } from "../lib/pages";
   import { confirm as felt } from "../strings/confirm";
   import Confirm from "../ui/Confirm.svelte";
   import TrackRow from "./TrackRow.svelte";
@@ -60,8 +60,6 @@
 
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
-  /** The longest results wait for their covers before they show. */
-  const COVERS_MS = 1200;
   /** A note for the next song added, shown to everyone when it starts. 80 characters at most,
    *  as the protocol takes. */
   let note = $state("");
@@ -167,26 +165,6 @@
     };
   }
 
-  /**
-   * Fetches and decodes the covers of what is about to show, so the rows arrive with their
-   * pictures and not before them. A cover that takes longer than COVERS_MS is not waited for.
-   */
-  async function coversReady(
-    tracks: Hit[],
-    shelves: Shelf[] = [],
-    people: ArtistRef[] = [],
-  ): Promise<void> {
-    const pictures = [
-      ...tracks.map((hit) => art.thumb(hit.track, hit.artwork)),
-      ...shelves.map((shelf) => art.thumb(shelfTrack(shelf.name), shelf.artwork)),
-      ...people.map((person) => art.thumb(shelfTrack(person.name), person.artwork)),
-    ].map((picture) => picture.then(decoded, () => undefined));
-    await Promise.race([
-      Promise.allSettled(pictures),
-      new Promise((resolve) => setTimeout(resolve, COVERS_MS)),
-    ]);
-  }
-
   /** Reads which of these tracks are liked, fifty at a time, where the library can be reached. */
   async function readLiked(list: Hit[]): Promise<void> {
     if (player === null || !reachable) return;
@@ -238,7 +216,6 @@
         found = [];
         notice = words.noCatalog;
       }
-      if (mine === asked) await coversReady(found, foundShelves, foundPeople);
       // An answer for an earlier text is dropped.
       if (mine === asked) {
         hits = found;
@@ -373,7 +350,6 @@
         libraryPlaylists(player, null),
         libraryAlbums(player, null),
       ]);
-      await coversReady([], [...mine.items, ...saved.items]);
       playlists = mine.items;
       playlistsNext = mine.next;
       albums = saved.items;
@@ -429,7 +405,6 @@
     try {
       const from = now.tracks.length === 0 ? null : now.next;
       const page = await libraryTracks(player, now.shelf.kind, now.shelf.id, from);
-      await coversReady(page.items);
       if (opened !== now) return;
       now.tracks = [...now.tracks, ...page.items];
       now.next = page.next;
@@ -448,7 +423,6 @@
     const now = opened;
     try {
       const page = await libraryArtist(player, ref.id);
-      await coversReady(page.top, page.albums);
       if (opened !== now || now.kind !== "artist") return;
       now.page = page;
       void readLiked(page.top);

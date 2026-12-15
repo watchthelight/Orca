@@ -61,41 +61,14 @@ export function staggerMs(index: number): number {
   return Math.round(DURATION.enter * 0.45 * Math.log2(1 + index));
 }
 
-/** Rows that start their entrance within this many ms of each other are one list arriving. */
-const ONE_ARRIVAL_MS = 50;
-let arrivalAt = -Infinity;
-let inArrival = 0;
-
 /**
- * A Svelte action for one row of results: it rises a little, grows from SCALE_FROM and fades in.
- * Rows that mount together are one arrival and come in top-down, in the order they mount, which
- * is the order on screen. A row added later starts an arrival of its own.
+ * A Svelte action for one row of results: it fades in where it lies, at once and together with
+ * the rows that come with it. Nothing rises and nothing waits its turn: a row can be pressed
+ * from the moment it is in the page, so it must be seen from that moment too. A list of
+ * results is asked for again and again, and a ceremony on each answer wears.
  */
 export function rowIn(row: HTMLElement): void {
-  const now = performance.now();
-  if (now - arrivalAt > ONE_ARRIVAL_MS) inArrival = 0;
-  arrivalAt = now;
-  const place = inArrival;
-  inArrival += 1;
-  if (motionMs(1) === 0) return;
-  row.animate(
-    [
-      { opacity: 0, transform: `translateY(6px) scale(${SCALE_FROM})` },
-      { opacity: 1, transform: "none" },
-    ],
-    {
-      duration: springDuration(SPRING_SMOOTH),
-      easing: springEasing(SPRING_SMOOTH),
-      delay: staggerMs(place),
-      fill: "backwards",
-    },
-  );
-}
-
-/** Resolves once a picture is fetched and decoded, so it shows whole when its row arrives. */
-export function decoded(url: string | null): Promise<void> {
-  if (url === null) return Promise.resolve();
-  const picture = new Image();
-  picture.src = url;
-  return picture.decode().catch(() => undefined);
+  const duration = motionMs(DURATION.state);
+  if (duration === 0) return;
+  row.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration, easing: "linear" });
 }
