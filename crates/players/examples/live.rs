@@ -18,6 +18,10 @@
 //! live load <provider> <id> <steps> <start_ms> [--title T] [--artist A] [--duration MS] [--runs N]
 //!                                       [--volume L]  choose a level first, as the app does
 //! live playwatch <provider> [seconds]     play, count the publications, pause
+//! live levels <provider> <seconds> <id>...  for each track: load, play, and print with the time
+//!                                       of day the state and the player's own level every 50 ms,
+//!                                       then pause. Run scripts/probes/session-watch.ps1 next to
+//!                                       it for the mixer sessions.
 //! ```
 //!
 //! Anything audible: set both players to 1 percent first (scripts/probes/app-audio.ps1), keep it
@@ -36,6 +40,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(windows)]
 type Failure = Box<dyn std::error::Error>;
+
+/// The time of day in UTC to the millisecond, as scripts/probes/session-watch.ps1 prints it.
+#[cfg(windows)]
+fn clock() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+        % 86_400_000;
+    format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+}
+
+/// Prints what the players crate logs, with the same clock, for `levels`.
+#[cfg(windows)]
+struct Lines;
+
+#[cfg(windows)]
+impl log::Log for Lines {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.target().starts_with("orca")
+    }
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            println!("{} log {}", clock(), record.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+#[cfg(windows)]
+static LINES: Lines = Lines;
 
 #[cfg(windows)]
 fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
@@ -322,6 +356,41 @@ async fn windows_main() -> Result<(), Failure> {
                     player.page_miss()
                 );
                 sleep(Duration::from_millis(800)).await;
+            }
+        }
+        "levels" => {
+            let seconds: u64 = args.get(2).ok_or("seconds are needed")?.parse()?;
+            let stamp = clock;
+            log::set_logger(&LINES).ok();
+            log::set_max_level(log::LevelFilter::Info);
+            for id in args.iter().skip(3) {
+                let request = LoadRequest {
+                    id: id.clone(),
+                    steps: 3,
+                    start_ms: 0,
+                    expect: Expect { title: String::new(), artists: Vec::new(), duration_ms: 0 },
+                };
+                println!("{} load {id}", stamp());
+                let result = player.load(&request).await;
+                println!(
+                    "{} loaded {:?}",
+                    stamp(),
+                    result.as_ref().map(|_| "ok").map_err(|e| e.to_string())
+                );
+                println!("{} own level {:?}", stamp(), player.volume().await);
+                println!("{} play -> {:?}", stamp(), player.play().await);
+                let from = Instant::now();
+                let mut last = (player.observe().state, None);
+                while from.elapsed() < Duration::from_secs(seconds) {
+                    let now = (player.observe().state, player.volume().await);
+                    if now != last {
+                        println!("{} state {:?} own {:?}", stamp(), now.0, now.1);
+                        last = now;
+                    }
+                    sleep(Duration::from_millis(50)).await;
+                }
+                println!("{} pause -> {:?}", stamp(), player.pause().await);
+                sleep(Duration::from_millis(1500)).await;
             }
         }
         "playwatch" => {
