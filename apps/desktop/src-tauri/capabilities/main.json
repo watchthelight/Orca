@@ -57,6 +57,8 @@
     "allow-friends-state",
     "allow-friends-set",
     "allow-friends-forget",
+    "allow-friends-stats",
+    "allow-friends-summary",
     "allow-friends-list",
     "allow-friends-code",
     "allow-friends-ask",

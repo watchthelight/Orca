@@ -8,7 +8,15 @@ import { parseAccounts, type Account } from "./accounts";
 import { parseAppInfo, type AppInfo } from "./info";
 import { parseStatuses, type Player, type PlayerStatus } from "./players";
 import type { Artist, Found, LibraryState, Paged, Shelf, ShelfKind } from "./library";
-import type { Asked, FriendCode, FriendsPage, FriendsState, ListedPod } from "./friends";
+import type {
+  Asked,
+  FriendCode,
+  FriendStats,
+  FriendsPage,
+  FriendsState,
+  FriendsSummary,
+  ListedPod,
+} from "./friends";
 import type { Command, Hit, Linked, PodView, Presets, Reach, Telemetry } from "./pod";
 
 /** What went wrong, as one line. The shell's commands fail with a plain string. */
@@ -449,6 +457,8 @@ export function friendsSet(choice: {
   on: boolean;
   showOnline: boolean;
   listPod: boolean;
+  /** Left out, the choice stays as it was. */
+  shareStats?: boolean;
   name: string;
   hue: number;
 }): Promise<FriendsState> {
@@ -476,6 +486,16 @@ export function friendsAsk(by: { code?: string; id?: string }): Promise<Asked> {
 
 export function friendsAnswer(id: string, accept: boolean): Promise<void> {
   return invoke("friends_answer", { id, accept });
+}
+
+/** One friend's time together: the service's when both share stats, and this computer's. */
+export function friendsStats(id: string): Promise<FriendStats> {
+  return invoke<FriendStats>("friends_stats", { id });
+}
+
+/** This month's Pod time and the friend of the month. */
+export function friendsSummary(): Promise<FriendsSummary> {
+  return invoke<FriendsSummary>("friends_summary");
 }
 
 /** Ends a friendship, or takes back a request. */

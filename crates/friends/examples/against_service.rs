@@ -15,7 +15,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ren = Service::at(&base, Arc::new(Identity::generate()?))?;
     for (service, name) in [(&kai, "Kai"), (&ren, "Ren")] {
         service
-            .put_me(&Me { name: name.into(), hue: 200, picture: None, show_online: true })
+            .put_me(&Me {
+                name: name.into(),
+                hue: 200,
+                picture: None,
+                show_online: true,
+                share_stats: false,
+            })
             .await?;
     }
     let code = kai.new_code().await?;

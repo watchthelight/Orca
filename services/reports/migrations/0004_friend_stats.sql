@@ -35,8 +35,7 @@ CREATE TABLE pair_tracks (
   PRIMARY KEY (a, b, pod, track)
 );
 
--- A person's own time in Pods, for "Your Pod hours this month". `month` is YYYY-MM as the
--- person's computer reads it.
+-- A person's own time in Pods, for "Your Pod hours this month". `month` is YYYY-MM in UTC.
 CREATE TABLE person_pods (
   id TEXT NOT NULL,
   pod TEXT NOT NULL,

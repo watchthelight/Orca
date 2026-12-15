@@ -46,6 +46,9 @@ pub struct Me {
     /// A WebP file, 64 KB at most.
     pub picture: Option<Vec<u8>>,
     pub show_online: bool,
+    /// "Keep our time together" (2.1): the service keeps time together with friends who also
+    /// turned it on.
+    pub share_stats: bool,
 }
 
 /// Someone as the service names them.
@@ -72,6 +75,57 @@ pub struct Friend {
     pub since_ms: u64,
     pub online: bool,
     pub hosting: Option<Hosting>,
+    /// The friend turned "Keep our time together" on. A service before 2.1 does not say.
+    #[serde(default)]
+    pub shares_stats: bool,
+    /// When the two last shared a Pod, as the service kept it.
+    #[serde(default)]
+    pub last_together_ms: Option<u64>,
+}
+
+/// One of the tracks two friends listened to most.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopTrack {
+    pub title: String,
+    pub artist: String,
+    pub ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopArtist {
+    pub artist: String,
+    pub ms: u64,
+}
+
+/// Time together with one friend, as the service keeps it. `shared` is false while either of
+/// the two has "Keep our time together" off; then the rest is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SharedStats {
+    pub shared: bool,
+    pub listened_ms: u64,
+    pub pods: u64,
+    pub first_ms: Option<u64>,
+    pub last_ms: Option<u64>,
+    pub tracks: Vec<TopTrack>,
+    pub artists: Vec<TopArtist>,
+}
+
+/// The friend someone spent most of a month's Pods with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MostWith {
+    #[serde(flatten)]
+    pub person: Person,
+    pub ms: u64,
+}
+
+/// A month on the service: own Pod time and the friend of the month.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Summary {
+    pub month: String,
+    pub pod_ms: u64,
+    pub most: Option<MostWith>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +255,7 @@ impl Service {
             "hue": me.hue,
             "picture": picture,
             "show_online": me.show_online,
+            "share_stats": me.share_stats,
         });
         self.call(reqwest::Method::PUT, "/v1/me", Some(body)).await.map(drop)
     }
@@ -274,6 +329,71 @@ impl Service {
         let list: List =
             Self::read(self.call(reqwest::Method::GET, "/v1/listed", None).await?).await?;
         Ok(list.pods)
+    }
+
+    /// Sends running totals of Pods. Each is whole, so sending one twice changes nothing.
+    pub async fn together(
+        &self,
+        pods: &[(String, crate::together::PodTally)],
+    ) -> Result<(), FriendsError> {
+        let rows: Vec<Value> = pods
+            .iter()
+            .map(|(key, tally)| {
+                let with: Vec<Value> = tally
+                    .with
+                    .iter()
+                    .map(|(id, pair)| {
+                        let tracks: Vec<Value> = pair
+                            .tracks
+                            .iter()
+                            .map(|(track, t)| {
+                                json!({ "track": track, "title": t.title, "artist": t.artist, "ms": t.ms })
+                            })
+                            .collect();
+                        json!({ "id": id, "ms": pair.ms, "tracks": tracks })
+                    })
+                    .collect();
+                json!({
+                    "pod": key, "first_ms": tally.first_ms, "last_ms": tally.last_ms,
+                    "ms": tally.ms.min(tally.last_ms - tally.first_ms + 60_000),
+                    "month": tally.month, "with": with,
+                })
+            })
+            .collect();
+        self.call(reqwest::Method::POST, "/v1/together", Some(json!({ "pods": rows })))
+            .await
+            .map(drop)
+    }
+
+    /// Sends the counts this computer kept before 2.1 (`Ledger::import_rows`), once. Each
+    /// person is an "import" Pod of their own, with their own first and last time; the service
+    /// keeps the larger of the two friends' imports, so both sending it counts it once.
+    pub async fn import(&self, rows: &[crate::together::ImportRow]) -> Result<(), FriendsError> {
+        for group in rows.chunks(crate::together::IMPORT_AT_ONCE) {
+            let pods: Vec<Value> = group
+                .iter()
+                .map(|r| {
+                    json!({
+                        "pod": "import", "first_ms": r.first_ms, "last_ms": r.last_ms, "ms": 0,
+                        "with": [{ "id": r.id.hex(), "ms": r.ms, "pods": r.pods, "tracks": [] }],
+                    })
+                })
+                .collect();
+            self.call(reqwest::Method::POST, "/v1/together", Some(json!({ "pods": pods }))).await?;
+        }
+        Ok(())
+    }
+
+    /// Time together with one friend.
+    pub async fn stats(&self, id: OrcaId) -> Result<SharedStats, FriendsError> {
+        let path = format!("/v1/friends/{id}/stats");
+        Self::read(self.call(reqwest::Method::GET, &path, None).await?).await
+    }
+
+    /// Own Pod time in a month (YYYY-MM) and the friend of the month.
+    pub async fn summary(&self, month: &str) -> Result<Summary, FriendsError> {
+        let path = format!("/v1/me/summary?month={month}");
+        Self::read(self.call(reqwest::Method::GET, &path, None).await?).await
     }
 
     /// The invitation of a listed Pod. Dialing it asks the host.

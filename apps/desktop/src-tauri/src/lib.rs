@@ -325,16 +325,35 @@ fn friends_state(friends: State<'_, friends::Friends>) -> friends::FriendsState 
 
 /// Turns friends, online status and the Pod listing on or off, with the name and color to show.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn friends_set(
     app: AppHandle,
     friends: State<'_, friends::Friends>,
     on: bool,
     show_online: bool,
     list_pod: bool,
+    share_stats: Option<bool>,
     name: String,
     hue: u16,
 ) -> Result<friends::FriendsState, String> {
-    friends.set(&app, on, show_online, list_pod, name, hue).await
+    friends.set(&app, on, show_online, list_pod, share_stats, name, hue).await
+}
+
+/// One friend's page: time together as the service keeps it and as this computer counted it.
+#[tauri::command]
+async fn friends_stats(
+    friends: State<'_, friends::Friends>,
+    id: String,
+) -> Result<friends::FriendStats, String> {
+    friends.stats(&id).await
+}
+
+/// The Friends tab's header: this month's Pod time and the friend of the month.
+#[tauri::command]
+async fn friends_summary(
+    friends: State<'_, friends::Friends>,
+) -> Result<friends::FriendsSummary, String> {
+    friends.summary().await
 }
 
 /// Deletes the Orca id and everything the service and this computer hold about it.
@@ -1407,6 +1426,8 @@ pub fn run(launched: Instant) -> ExitCode {
             friends_state,
             friends_set,
             friends_forget,
+            friends_stats,
+            friends_summary,
             friends_list,
             friends_code,
             friends_ask,

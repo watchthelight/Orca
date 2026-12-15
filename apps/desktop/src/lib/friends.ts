@@ -7,6 +7,8 @@ export interface FriendsState {
   on: boolean;
   show_online: boolean;
   list_pod: boolean;
+  /** "Keep our time together" (2.1): the service keeps it for friends who both turned it on. */
+  share_stats: boolean;
   id: string | null;
   /** Whether the person ever chose, on or off (src-tauri/src/friends.rs). */
   chosen: boolean;
@@ -40,6 +42,35 @@ export interface Friend extends Person {
   online: boolean;
   hosting: Hosting | null;
   together: Together | null;
+  /** The friend turned "Keep our time together" on. */
+  shares_stats?: boolean;
+  /** When the two last shared a Pod, as the service kept it. */
+  last_together_ms?: number | null;
+}
+
+/** Time together with one friend, as the service keeps it while both share stats. */
+export interface SharedStats {
+  shared: boolean;
+  listened_ms: number;
+  pods: number;
+  first_ms: number | null;
+  last_ms: number | null;
+  tracks: { title: string; artist: string; ms: number }[];
+  artists: { artist: string; ms: number }[];
+}
+
+/** One friend's page: the service's numbers, and this computer's own count. */
+export interface FriendStats {
+  shared: SharedStats | null;
+  local: Together | null;
+}
+
+/** The Friends tab's header. `local` says the numbers are this computer's own count. */
+export interface FriendsSummary {
+  month: string;
+  pod_ms: number;
+  most: { id: string; name: string; ms: number } | null;
+  local: boolean;
 }
 
 export interface FriendsPage {

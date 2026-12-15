@@ -54,6 +54,8 @@ const COMMANDS: &[&str] = &[
     "friends_state",
     "friends_set",
     "friends_forget",
+    "friends_stats",
+    "friends_summary",
     "friends_list",
     "friends_code",
     "friends_ask",

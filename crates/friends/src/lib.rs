@@ -14,10 +14,13 @@ use thiserror::Error;
 pub use id::WindowsKeyStore;
 pub use id::{Identity, KeyStore, MemoryKeyStore, OrcaId, load_or_make};
 pub use service::{
-    Asked, Friend, FriendCode, Friends, HOST, Hosting, ListedPod, Listing, MAX_PICTURE, Me, Person,
-    Service,
+    Asked, Friend, FriendCode, Friends, HOST, Hosting, ListedPod, Listing, MAX_PICTURE, Me,
+    MostWith, Person, Service, SharedStats, Summary, TopArtist, TopTrack,
 };
-pub use together::{Ledger, LedgerFile, Together};
+pub use together::{
+    IMPORT_AT_ONCE, ImportRow, Ledger, LedgerFile, PairTally, PodTally, Together, TrackTally,
+    pod_key, track_key,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum FriendsError {
