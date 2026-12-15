@@ -7,7 +7,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { PANES, readPlace, step, type Pane } from "../lib/settings";
-  import { label as quickBlur } from "../lib/enter";
+  import { body as fadeIn, label as quickBlur, soft } from "../lib/enter";
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
@@ -635,7 +635,10 @@
     <div class="settings__column">
     <!-- One page gives way to the next in place, with the quick blur (lib/enter.ts, label):
          a page used this often does not move. -->
-    <div class="settings__pages">
+    <!-- The first page arrives with the screen, softened as the middle of any screen is while
+         it crosses the one before (lib/enter.ts, soft). The pages after it change inside this
+         element, so that blur is not laid over theirs. -->
+    <div class="settings__pages" in:soft|global>
     {#key pageKey}
     <div class="settings__page" transition:quickBlur>
     {#if inner !== null}
@@ -858,6 +861,9 @@
               </label>
               <p class="settings__notice">{words.skyLiveLine}</p>
               {#if skyOn}
+                <!-- The place belongs to the switch above it and comes with it: these fields
+                     fade in, over the time of a change of state, and nothing else moves. -->
+                <div class="settings__group" in:fadeIn>
                 <button
                   class="button button--line corner"
                   type="button"
@@ -905,6 +911,7 @@
                 {#if skyNotice !== null}
                   <p class="settings__notice" role="status">{skyNotice}</p>
                 {/if}
+                </div>
               {/if}
               <!-- After the sun and its place, which belong together: what a cover does to
                    the window is a choice of its own. -->
