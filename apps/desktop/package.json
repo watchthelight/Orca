@@ -2,7 +2,7 @@
   "name": "@orca/desktop",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
