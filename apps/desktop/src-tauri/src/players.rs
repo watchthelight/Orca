@@ -24,18 +24,20 @@ pub enum Player {
     Tidal,
     YoutubeMusic,
     Qobuz,
+    AppleMusic,
 }
 
 impl Player {
-    pub const ALL: [Self; 4] = [Self::Spotify, Self::Tidal, Self::YoutubeMusic, Self::Qobuz];
+    pub const ALL: [Self; 5] =
+        [Self::Spotify, Self::Tidal, Self::YoutubeMusic, Self::Qobuz, Self::AppleMusic];
 
-    /// File name of the player's program. YouTube Music has none of its own: it runs in a
-    /// browser window, and is known by its page.
+    /// File name of the player's program. YouTube Music and Apple Music have none of their own:
+    /// each runs in a browser window, and is known by its page.
     const fn program(self) -> Option<&'static str> {
         match self {
             Self::Spotify => Some("Spotify.exe"),
             Self::Tidal => Some("TIDAL.exe"),
-            Self::YoutubeMusic => None,
+            Self::YoutubeMusic | Self::AppleMusic => None,
             Self::Qobuz => Some("Qobuz.exe"),
         }
     }
@@ -43,7 +45,7 @@ impl Player {
     /// Whether the player is watched through its page alone, so that it is within reach only
     /// when the page answers. Windows lists no media session for the Qobuz app.
     const fn known_by_page(self) -> bool {
-        matches!(self, Self::YoutubeMusic | Self::Qobuz)
+        matches!(self, Self::YoutubeMusic | Self::Qobuz | Self::AppleMusic)
     }
 
     /// Whether `id` is the name this player's media session is listed under. The first form of
@@ -59,6 +61,10 @@ impl Player {
             // and the profile, read in the test machine on 2026-12-15 with Edge 159. Only the
             // cover is read through it; state and track come from the page.
             Self::YoutubeMusic => id.starts_with("MSEdge.music.youtube.com_"),
+            // The same form for Apple Music's page, by its address. Not read on a machine yet:
+            // a name that does not fit only means no cover is read through the session, and the
+            // page's own cover address is used.
+            Self::AppleMusic => id.starts_with("MSEdge.music.apple.com_"),
             // The Qobuz app lists no session (Qobuz 8.3.0, read on 2026-12-15).
             Self::Qobuz => false,
         }
@@ -71,6 +77,7 @@ impl Player {
             Self::Tidal => ProviderKind::Tidal,
             Self::YoutubeMusic => ProviderKind::YoutubeMusic,
             Self::Qobuz => ProviderKind::Qobuz,
+            Self::AppleMusic => ProviderKind::AppleMusic,
         }
     }
 }

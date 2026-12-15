@@ -30,8 +30,7 @@ use orca_engine::{
     CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
 };
 use orca_players::{
-    Player as MediaPlayer, QobuzPlayer, SimConfig, SimPlayer, WinConfig, WinMediaPlayer,
-    YoutubeMusicPlayer,
+    Player as MediaPlayer, QobuzPlayer, SimConfig, SimPlayer, WebPlayer, WinConfig, WinMediaPlayer,
 };
 use orca_protocol::{
     Avatar, Permissions, Profile, ProviderKind, ProviderRef, Track, Validate, invite::Invitation,
@@ -523,6 +522,7 @@ impl Shelf {
             ProviderKind::Spotify,
             ProviderKind::YoutubeMusic,
             ProviderKind::Qobuz,
+            ProviderKind::AppleMusic,
         ] {
             let mut links: Vec<Arc<dyn Catalog>> = Vec::new();
             if let Some(page) = PageCatalog::new(kind, ask_player(kind)) {
@@ -535,8 +535,8 @@ impl Shelf {
             } else if kind == ProviderKind::Spotify {
                 links.extend(SpotifyCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
             }
-            // YouTube Music and Qobuz have no web API Orca uses: their catalog is their page
-            // alone.
+            // YouTube Music, Qobuz and Apple Music have no web API Orca uses: their catalog is
+            // their page alone.
             if let Some(chain) = Chain::new(links) {
                 reachable.push(Arc::new(chain));
             }
@@ -561,6 +561,9 @@ impl Shelf {
             (Some(folder), ProviderKind::Qobuz) => {
                 resolver.with_cache_file(folder.join(MATCHES_QOBUZ))
             }
+            (Some(folder), ProviderKind::AppleMusic) => {
+                resolver.with_cache_file(folder.join(MATCHES_APPLE_MUSIC))
+            }
             _ => resolver,
         };
         let search = own.or_else(|| others.first().cloned());
@@ -574,12 +577,15 @@ const MATCHES_SPOTIFY: &str = "matches-spotify.json";
 const MATCHES_TIDAL: &str = "matches-tidal.json";
 const MATCHES_YOUTUBE_MUSIC: &str = "matches-youtube-music.json";
 const MATCHES_QOBUZ: &str = "matches-qobuz.json";
+const MATCHES_APPLE_MUSIC: &str = "matches-apple-music.json";
 
 /// Removes the match files in `folder` and says how many there were. A file that is not there
 /// is not a failure.
 pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
     let mut removed = 0;
-    for name in [MATCHES_SPOTIFY, MATCHES_TIDAL, MATCHES_YOUTUBE_MUSIC, MATCHES_QOBUZ] {
+    for name in
+        [MATCHES_SPOTIFY, MATCHES_TIDAL, MATCHES_YOUTUBE_MUSIC, MATCHES_QOBUZ, MATCHES_APPLE_MUSIC]
+    {
         match std::fs::remove_file(folder.join(name)) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -618,7 +624,11 @@ async fn media_player(
         Player::Spotify => ProviderKind::Spotify,
         Player::Tidal => ProviderKind::Tidal,
         // Watched and driven through its page alone; it needs no start of its own.
-        Player::YoutubeMusic => return Ok(Arc::new(YoutubeMusicPlayer::start())),
+        Player::YoutubeMusic => {
+            return Ok(Arc::new(WebPlayer::start(ProviderKind::YoutubeMusic)));
+        }
+        // The same for Apple Music's web player, in its own window and profile.
+        Player::AppleMusic => return Ok(Arc::new(WebPlayer::start(ProviderKind::AppleMusic))),
         // Watched and driven through its page; muted through the mixer, like the two above.
         Player::Qobuz => return Ok(Arc::new(QobuzPlayer::start(notes))),
     };
