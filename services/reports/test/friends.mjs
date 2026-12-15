@@ -113,6 +113,13 @@ kaiList = await call(kai, "GET", "/v1/friends");
 const eight = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
 check("friends see four of eight", eight?.people === 4 && eight?.seats === 8, eight);
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
+// A Pod on YouTube Music is listed under its own name (Orca 2.2), not as "other".
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "youtube_music", people: 1, seats: 3 } });
+{
+  const seen = await call(kai, "GET", "/v1/friends");
+  check("a youtube music pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "youtube_music", seen.data);
+}
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 check("eight of eight cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
 // A guest leaves: the host lists seven of eight and the Pod opens again (audit-2.0, not run live).
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 7, seats: 8 } });
