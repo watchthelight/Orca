@@ -20,3 +20,19 @@ machine's virtual cable; nothing played on the owner's computer. The answers are
 
 The steady 80 ms is what the page's position reports against the Pod's timeline. The follower
 corrects only past its threshold, so it was left alone. The sound was not measured.
+
+## Windows 10, 2026-12-15
+
+The same script (`scripts/e2e/youtube-music-in-vm.mjs`, `vm-pod.ps1 -RealHost -Root C:\OrcaVM\win10
+-Name orca-test-10`) in a second test machine: Windows 10 Enterprise evaluation 22H2, build
+19045, Edge 159, WebView2 158. Host on YouTube Music signed out, guest simulated.
+
+| Step | Result |
+| --- | --- |
+| Orca opens the YouTube Music window itself | 2293 ms |
+| Search, "C418 Sweden" | 680 ms |
+| First track playing on both | 48005 ms, behind ads; both sides told of the host's ad from 5.2 s to 50.9 s |
+| Host follower over 30 s | 58 samples, locked, 72 to 73 ms, 0 corrections |
+| Skip, pause, play | 1304 ms, 2069 ms, 3068 ms |
+
+Status: Passed live (YouTube Music); the guest's player was simulated.
