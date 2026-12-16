@@ -1,0 +1,134 @@
+{
+  "steps": [
+    {
+      "what": "the two pages are up",
+      "ms": 31,
+      "value": [
+        null,
+        null
+      ]
+    },
+    {
+      "what": "the host's player is open with its port",
+      "ms": 55,
+      "value": {
+        "muted": false,
+        "volume": 9
+      }
+    },
+    {
+      "what": "the guest's player is closed",
+      "ms": 17,
+      "value": {
+        "player": "spotify",
+        "presence": "not_running",
+        "direct": false
+      }
+    },
+    {
+      "what": "a Pod, and the guest joins with its player closed",
+      "ms": 3630,
+      "value": null
+    },
+    {
+      "what": "the host searches for \"Twinklestar Snail's House\" and adds \"Twinklestar\"",
+      "ms": 546,
+      "value": {
+        "title": "Twinklestar",
+        "artists": [
+          "Snail's House"
+        ],
+        "refs": [
+          {
+            "provider": "youtube_music",
+            "id": "HG9LBokBFyk"
+          }
+        ],
+        "duration_ms": 204000
+      }
+    },
+    {
+      "what": "for ten seconds the guest's answer is never that the track is unavailable",
+      "ms": 10148,
+      "value": [
+        "pending/pending"
+      ]
+    },
+    {
+      "what": "the guest holds Orca's own mute for its player",
+      "ms": 6,
+      "value": null
+    },
+    {
+      "what": "the guest's copy starts its player, and the track is found",
+      "ms": 10666,
+      "value": {
+        "host": "matched",
+        "guest": "matched"
+      }
+    },
+    {
+      "what": "both play it",
+      "ms": 4602,
+      "value": {
+        "refs": [
+          {
+            "provider": "youtube_music",
+            "id": "HG9LBokBFyk"
+          }
+        ],
+        "guest_mixer": [
+          "device=0 pid=19628 state=active volume=0.79 muted=True"
+        ],
+        "followers": [
+          {
+            "player": "playing",
+            "error_ms": 47,
+            "lock": "locked"
+          },
+          {
+            "player": "playing",
+            "error_ms": 67,
+            "lock": "correcting"
+          }
+        ]
+      }
+    },
+    {
+      "what": "a pause holds both",
+      "ms": 6,
+      "value": null
+    },
+    {
+      "what": "the guest takes its mute off again, with everything paused",
+      "ms": 6,
+      "value": null
+    }
+  ],
+  "answers": [
+    {
+      "at_ms": 4283,
+      "host": "pending",
+      "guest": "pending"
+    },
+    {
+      "at_ms": 25100,
+      "host": "matched",
+      "guest": "matched"
+    }
+  ],
+  "failed": null,
+  "track": {
+    "title": "Twinklestar",
+    "artists": [
+      "Snail's House"
+    ],
+    "refs": [
+      {
+        "provider": "youtube_music",
+        "id": "HG9LBokBFyk"
+      }
+    ],
+    "duration_ms": 204000
+  }
+}

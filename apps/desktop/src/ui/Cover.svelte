@@ -1,6 +1,8 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/ui/Cover.svelte | author: watchthelight </wtl> -->
 <!-- A small cover in a row. Where there is no picture there is a quiet tile, never a made-up
-     one. The picture is asked for once per address and shown when it has arrived. -->
+     one. The picture is asked for once per address and shown when it has arrived. A picture
+     that cannot be drawn gives the tile back and is asked for once more: the browser's own
+     broken picture is never on show. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
@@ -28,10 +30,14 @@
   // go out before the service or the shell's cover fetch is ready.
   const AGAIN_MS = [1500, 4000];
 
+  /** What to do when the picture on show cannot be drawn. */
+  let undrawn: (() => void) | null = null;
+
   $effect(() => {
     const wanted = wantedKey;
     src = null;
     let stale = false;
+    let askedAgain = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = (tries: number): void => {
       void untrack(() => load()).then((url) => {
@@ -41,8 +47,16 @@
       });
     };
     ask(0);
+    undrawn = () => {
+      if (stale) return;
+      src = null;
+      if (askedAgain) return;
+      askedAgain = true;
+      ask(AGAIN_MS.length);
+    };
     return () => {
       stale = true;
+      undrawn = null;
       clearTimeout(timer);
     };
   });
@@ -50,7 +64,7 @@
 
 <span class="cover corner" style:--size="{size}px">
   {#if src !== null}
-    <img class="cover__picture" {src} alt="" draggable="false" />
+    <img class="cover__picture" {src} alt="" draggable="false" onerror={() => undrawn?.()} />
   {/if}
 </span>
 

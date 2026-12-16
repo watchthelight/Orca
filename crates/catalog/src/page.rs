@@ -24,7 +24,10 @@ use crate::error::CatalogError;
 use crate::sanitize::{
     RawTrack, build_track, clean_text, normalize_isrc, safe_artwork, safe_id, year_of,
 };
-use crate::{Catalog, CatalogTrack, is_spotify_id, is_tidal_id, is_youtube_music_id};
+use crate::{
+    Catalog, CatalogTrack, is_apple_music_id, is_qobuz_id, is_spotify_id, is_tidal_id,
+    is_youtube_music_id,
+};
 
 /// Most hits one search brings back.
 const MAX_LIMIT: usize = 20;
@@ -64,10 +67,18 @@ impl fmt::Debug for PageCatalog {
 }
 
 impl PageCatalog {
-    /// A catalog for Spotify, TIDAL or YouTube Music. `None` for any other provider.
+    /// A catalog for Spotify, TIDAL, YouTube Music, Qobuz or Apple Music. `None` for any other
+    /// provider.
     pub fn new(provider: ProviderKind, ask: AskPage) -> Option<Self> {
-        matches!(provider, ProviderKind::Spotify | ProviderKind::Tidal | ProviderKind::YoutubeMusic)
-            .then_some(Self { provider, ask })
+        matches!(
+            provider,
+            ProviderKind::Spotify
+                | ProviderKind::Tidal
+                | ProviderKind::YoutubeMusic
+                | ProviderKind::Qobuz
+                | ProviderKind::AppleMusic
+        )
+        .then_some(Self { provider, ask })
     }
 
     async fn rows(&self, question: PageQuestion) -> Result<Vec<CatalogTrack>, CatalogError> {
@@ -80,6 +91,8 @@ impl PageCatalog {
             ProviderKind::Spotify => is_spotify_id(id),
             ProviderKind::Tidal => is_tidal_id(id),
             ProviderKind::YoutubeMusic => is_youtube_music_id(id),
+            ProviderKind::Qobuz => is_qobuz_id(id),
+            ProviderKind::AppleMusic => is_apple_music_id(id),
             _ => false,
         }
     }
@@ -112,6 +125,17 @@ impl Catalog for PageCatalog {
 
     async fn by_isrc(&self, isrc: &str) -> Result<Vec<CatalogTrack>, CatalogError> {
         let Some(code) = normalize_isrc(isrc) else { return Ok(Vec::new()) };
+        if matches!(self.provider, ProviderKind::Qobuz | ProviderKind::AppleMusic) {
+            // Qobuz's search finds a recording by its code written out, and its rows carry
+            // their code (read on Qobuz 8.3.0 on 2026-12-15): only rows with this code count.
+            // Apple Music's catalog is asked for the code as such by the page's script when the
+            // search text is one (read on music.apple.com on 2026-12-15), and its rows carry
+            // their code too.
+            let question = PageQuestion::Search { text: code.clone(), limit: MAX_LIMIT };
+            let mut found = self.rows(question).await?;
+            found.retain(|hit| hit.track.isrc.as_deref() == Some(code.as_str()));
+            return Ok(found);
+        }
         if self.provider != ProviderKind::Spotify {
             return Ok(Vec::new());
         }
@@ -142,6 +166,8 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
         ProviderKind::Spotify => is_spotify_id(&id),
         ProviderKind::Tidal => is_tidal_id(&id),
         ProviderKind::YoutubeMusic => is_youtube_music_id(&id),
+        ProviderKind::Qobuz => is_qobuz_id(&id),
+        ProviderKind::AppleMusic => is_apple_music_id(&id),
         _ => false,
     };
     if !ok {
@@ -172,6 +198,17 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
         ProviderKind::YoutubeMusic => safe_artwork(
             &cover,
             &["yt3.googleusercontent.com", "lh3.googleusercontent.com", "i.ytimg.com"],
+        ),
+        ProviderKind::Qobuz => safe_artwork(&cover, &["static.qobuz.com"]),
+        ProviderKind::AppleMusic => safe_artwork(
+            &cover,
+            &[
+                "is1-ssl.mzstatic.com",
+                "is2-ssl.mzstatic.com",
+                "is3-ssl.mzstatic.com",
+                "is4-ssl.mzstatic.com",
+                "is5-ssl.mzstatic.com",
+            ],
         ),
         _ => None,
     });
@@ -281,6 +318,48 @@ mod tests {
             asked.as_slice(),
             [PageQuestion::Search { text: "isrc:TCAAW1157089".into(), limit: MAX_LIMIT }]
         );
+    }
+
+    fn apple_music_row() -> Value {
+        json!({
+            "id": "1514721178", "title": "Twinklestar", "version": null,
+            "artists": ["Snail's House"], "album": "Twinklestar - Single", "durationMs": 203_793,
+            "isrc": "TCJPL2055648", "explicit": null, "year": "2020",
+            "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/81/d3/d2/cover.png/300x300bb.jpg"
+        })
+    }
+
+    #[tokio::test]
+    async fn an_apple_music_row_becomes_a_checked_track_and_is_found_by_its_code() {
+        let mut other = apple_music_row();
+        other["id"] = json!("1514721999");
+        other["isrc"] = json!("USAAA2600001");
+        let mut elsewhere = apple_music_row();
+        elsewhere["id"] = json!("1514721000");
+        elsewhere["cover"] = json!("https://example.com/cover.jpg");
+        let rows = vec![apple_music_row(), other, elsewhere];
+        let (catalog, asked) = page(ProviderKind::AppleMusic, rows);
+        let found = catalog.by_isrc("tc-jpl-20-55648").await.expect("answers");
+        // The page is asked for the code as text, and only rows that carry it count.
+        assert_eq!(
+            asked.lock().expect("lock").as_slice(),
+            [PageQuestion::Search { text: "TCJPL2055648".into(), limit: MAX_LIMIT }]
+        );
+        assert_eq!(found.len(), 2);
+        let first = &found[0];
+        assert_eq!(first.id_in(ProviderKind::AppleMusic), Some("1514721178"));
+        assert_eq!(first.track.isrc.as_deref(), Some("TCJPL2055648"));
+        assert_eq!(first.track.year, Some(2020));
+        assert!(
+            first
+                .artwork
+                .as_deref()
+                .is_some_and(|at| at.starts_with("https://is1-ssl.mzstatic.com/"))
+        );
+        // A cover on a host that is not Apple's is dropped, the track stays.
+        assert_eq!(found[1].artwork, None);
+        // An id that is not a song's in the catalog is not asked about.
+        assert_eq!(catalog.by_id("i.AbCd1234").await.expect("answers"), None);
     }
 
     #[tokio::test]

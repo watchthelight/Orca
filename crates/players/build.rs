@@ -16,7 +16,7 @@ use std::process::Command;
 
 /// The scripts, by file name, that are embedded and so must be placed in OUT_DIR. Keep this in
 /// step with the `include_str!` calls in src/attach/mod.rs.
-const SCRIPTS: [&str; 10] = [
+const SCRIPTS: [&str; 17] = [
     "spotify.js",
     "spotify-catalog.js",
     "spotify-control.js",
@@ -27,6 +27,13 @@ const SCRIPTS: [&str; 10] = [
     "youtube-music.js",
     "youtube-music-catalog.js",
     "youtube-music-control.js",
+    "qobuz.js",
+    "qobuz-catalog.js",
+    "qobuz-control.js",
+    "qobuz-modules.js",
+    "apple-music.js",
+    "apple-music-catalog.js",
+    "apple-music-control.js",
 ];
 
 fn main() {

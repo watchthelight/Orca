@@ -6,14 +6,21 @@ use orca_protocol::ProviderKind;
 use crate::types::{Expect, ObservedTrack};
 
 /// Whether `id` is shaped like a track id of this provider. Spotify ids are 22 base62 characters.
-/// TIDAL ids are decimal digits. YouTube Music ids are 11 characters of letters, digits, `-` and
-/// `_`. Nothing is opened for an id that fails this, so the id never
-/// reaches a link.
+/// TIDAL ids are decimal digits, and so are Qobuz ids. YouTube Music ids are 11 characters of
+/// letters, digits, `-` and `_`. Nothing is opened for an id that fails this, so the id never
+/// reaches a link or a script.
 pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
     match provider {
         ProviderKind::Spotify => id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
         ProviderKind::Tidal => {
             (1..=19).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+        }
+        // A number the page's script reads as one: no more digits than a script number holds
+        // exactly, and no leading zero.
+        ProviderKind::Qobuz | ProviderKind::AppleMusic => {
+            (1..=15).contains(&id.len())
+                && id.bytes().all(|b| b.is_ascii_digit())
+                && !id.starts_with('0')
         }
         ProviderKind::YoutubeMusic => {
             id.len() == 11
@@ -131,7 +138,11 @@ pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdi
         return Verdict::Match;
     }
     let near = |target: u32| seen.duration_ms.abs_diff(target) <= 1_500;
-    if expect.duration_ms > seen.duration_ms + tolerance_ms && (near(30_000) || near(60_000)) {
+    // A preview is 30 or 60 seconds long, and 90 in Apple Music's web player for someone who is
+    // not signed in (read on 2026-12-15: 89977 ms for two tracks).
+    if expect.duration_ms > seen.duration_ms + tolerance_ms
+        && (near(30_000) || near(60_000) || near(90_000))
+    {
         return Verdict::Preview;
     }
     Verdict::Mismatch(format!(
@@ -143,6 +154,41 @@ pub fn verify(expect: &Expect, seen: &ObservedTrack, tolerance_ms: u32) -> Verdi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_of_ninety_seconds_is_a_preview_and_not_another_track() {
+        let expect =
+            Expect { title: "Sweden".into(), artists: vec!["C418".into()], duration_ms: 215_500 };
+        let seen = |duration_ms| ObservedTrack {
+            title: "Sweden".into(),
+            artists: vec!["C418".into()],
+            album: None,
+            duration_ms,
+        };
+        assert_eq!(verify(&expect, &seen(90_000), 2_000), Verdict::Preview);
+        assert_eq!(verify(&expect, &seen(89_977), 2_000), Verdict::Preview);
+        assert!(matches!(verify(&expect, &seen(120_000), 2_000), Verdict::Mismatch(_)));
+    }
+
+    #[test]
+    fn qobuz_ids_are_numbers_a_script_holds_exactly() {
+        assert!(valid_track_id(ProviderKind::Qobuz, "124039560"));
+        assert!(valid_track_id(ProviderKind::Qobuz, "7"));
+        assert!(!valid_track_id(ProviderKind::Qobuz, ""));
+        assert!(!valid_track_id(ProviderKind::Qobuz, "0124"));
+        assert!(!valid_track_id(ProviderKind::Qobuz, "1234567890123456"));
+        assert!(!valid_track_id(ProviderKind::Qobuz, "12a4"));
+        assert!(!valid_track_id(ProviderKind::Qobuz, "12); alert(1); ("));
+    }
+
+    #[test]
+    fn apple_music_ids_are_numbers_a_script_holds_exactly() {
+        assert!(valid_track_id(ProviderKind::AppleMusic, "1514721178"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "0151472117"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "i.AbCd1234"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, "1234567890123456"));
+        assert!(!valid_track_id(ProviderKind::AppleMusic, ""));
+    }
 
     #[test]
     fn youtube_music_ids_are_eleven_url_safe_characters() {

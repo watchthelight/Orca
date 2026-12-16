@@ -37,12 +37,14 @@
   import { friends as words } from "../strings/friends";
   import FriendFace from "../ui/FriendFace.svelte";
   import FriendPage from "../ui/FriendPage.svelte";
-  import { label as quickBlur } from "../lib/enter";
+  import { body, label as quickBlur } from "../lib/enter";
+  import { arrived, rowIn } from "../lib/pages";
   import Icon from "../ui/Icon.svelte";
   import Question from "../ui/Question.svelte";
 
   let {
     onjoinhost,
+    known = undefined,
     desk = {
       state: friendsState,
       list: friendsList,
@@ -57,12 +59,16 @@
 
     /** Where the friends come from: the shell, unless the design laboratory hands in its own. */
     desk?: FriendsDesk;
+    /** The friend settings as Settings has just read them, so that they are not asked for twice. */
+    known?: FriendsState | undefined;
     /** Asks to join the Pod a friend hosts. */
     onjoinhost: (id: string) => void;
   } = $props();
 
   let standing = $state<FriendsState | null>(null);
   let page = $state<FriendsPage | null>(null);
+  /** The first reading is in, whatever it came to. */
+  let ready = $state(false);
 
   /** The friends whose line changed with the last reading of the list: marked for a moment,
    * where they stand. The list itself is never shown anew: every row keeps its place. */
@@ -93,15 +99,28 @@
 
   async function load(): Promise<void> {
     notice = null;
-    standing = await desk.state().catch(() => null);
-    if (standing?.on !== true) return;
-    try {
-      show(await desk.list());
-      stale = false;
-    } catch (error) {
-      notice = words.failed(why(error));
+    // The first reading goes by what Settings read a moment ago.
+    const first = !ready && known !== undefined;
+    standing = first ? known : await desk.state().catch(() => null);
+    if (standing?.on === true) {
+      // The list and the month are asked for together and shown together: the month stands
+      // above the list, and coming later it pushed everything under it down.
+      const [list, month] = await Promise.all([
+        desk.list().then(
+          (found) => ({ found, failure: null }),
+          (failure: unknown) => ({ found: null, failure }),
+        ),
+        desk.summary === undefined ? Promise.resolve(null) : desk.summary().catch(() => null),
+      ]);
+      if (list.found !== null) {
+        show(list.found);
+        stale = false;
+      } else {
+        notice = words.failed(why(list.failure));
+      }
+      summary = month;
     }
-    summary = desk.summary === undefined ? null : await desk.summary().catch(() => null);
+    ready = true;
   }
 
   /** The streak a row shows: the service's while both share stats, else this computer's. */
@@ -201,12 +220,6 @@
 
 <div class="friends friends--embedded">
   <div class="friends__column">
-    {#if standing?.on === true && opened === null}
-      <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} onclick={() => void load()}>
-        {words.refresh}
-      </button>
-    {/if}
-
     <!-- The list and a friend's page give way to each other in place, with the quick blur of
          the other Settings pages (lib/enter.ts, label). -->
     <div class="friends__views">
@@ -223,6 +236,22 @@
       />
     {:else}
 
+    <!-- Nothing of the lists shows until the first reading is in. It then arrives as one, so
+         no part of it pushes another down a moment later (docs/design/motion.md). -->
+    {#if ready}
+    <div
+      class="friends__body"
+      data-arriving
+      in:body
+      use:arrived
+    >
+    <!-- Refresh belongs to the list and crosses with it. Above both views it left when a
+         friend's page opened, and the page jumped up into its room. -->
+    {#if standing?.on === true}
+      <button class="button button--quiet corner friends__refresh" type="button" disabled={busy} onclick={() => void load()}>
+        {words.refresh}
+      </button>
+    {/if}
     {#if standing !== null && !standing.on}
       <p class="friends__line">{words.offLine}</p>
     {:else if standing !== null}
@@ -312,7 +341,7 @@
             <h2 id="friends-in" class="friends__label">{words.incoming}</h2>
             <ul class="friends__list">
               {#each page.incoming as person (person.id)}
-                <li class="friends__person">
+                <li class="friends__person" use:rowIn>
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
                   <button class="button button--solid corner" type="button" aria-label="{words.accept}: {person.name}" disabled={busy} onclick={() => void act(() => desk.answer(person.id, true))}>
@@ -336,7 +365,7 @@
               {#each page.friends as friend (friend.id)}
                 {@const last = lastOf(friend)}
                 {@const streak = streakOf(friend)}
-                <li class="friends__person corner" class:friends__person--changed={changed.includes(friend.id)}>
+                <li class="friends__person corner" class:friends__person--changed={changed.includes(friend.id)} use:rowIn>
                   <FriendFace person={friend} />
                   <button
                     class="friends__text friends__open"
@@ -385,7 +414,7 @@
             <h2 id="friends-out" class="friends__label">{words.outgoing}</h2>
             <ul class="friends__list">
               {#each page.outgoing as person (person.id)}
-                <li class="friends__person">
+                <li class="friends__person" use:rowIn>
                   <FriendFace {person} />
                   <span class="friends__name">{person.name}</span>
                   <button class="button button--line corner" type="button" aria-label="{words.cancelRequest}: {person.name}" disabled={busy} onclick={() => void cancelRequest(person)}>
@@ -397,6 +426,8 @@
           </section>
         {/if}
       {/if}
+    {/if}
+    </div>
     {/if}
 
     {/if}
@@ -537,6 +568,12 @@
   }
   .friends__refresh {
     margin-left: auto;
+  }
+  .friends__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    min-width: 0;
   }
   .friends__group {
     display: flex;

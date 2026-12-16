@@ -66,6 +66,8 @@ impl Queue {
             | Event::Permissions { .. }
             | Event::Chat { .. }
             | Event::Advert { .. }
+            | Event::Asked { .. }
+            | Event::Answered { .. }
             | Event::Unknown => return Ok(false),
         }
         Ok(true)

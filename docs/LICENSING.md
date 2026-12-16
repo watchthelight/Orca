@@ -116,7 +116,7 @@ metadata and artwork are shown (attribution, a link back to the service, limits 
 altering artwork) is collected in docs/research/provider-interfaces.md and has to be met by the
 interface built in G2 and G5.
 
-"Spotify" and "TIDAL" are trademarks of their owners. Orca uses the names in text to say which
+"Spotify", "TIDAL", "YouTube Music", "Qobuz" and "Apple Music" are trademarks of their owners. Orca uses the names in text to say which
 service a listener is on. Any use of their logos follows the providers' brand guidelines, which get
 checked when the design is built.
 

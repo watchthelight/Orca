@@ -285,7 +285,7 @@ jobs:
           chmod 600 ~/.ssh/orca_attach
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/orca_attach -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           git clone --depth 1 git@github.com:watchthelight/Orca-attach.git "$RUNNER_TEMP/attach"
-          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js; do
+          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js qobuz.js qobuz-catalog.js qobuz-control.js qobuz-modules.js apple-music.js apple-music-catalog.js apple-music-control.js; do
             src="$RUNNER_TEMP/attach/attach/$f"
             [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
             cp "$src" "crates/players/src/attach/$f"
@@ -316,7 +316,7 @@ jobs:
             pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
           fi
 
-      # The scripts inside the program that was just built: all seven are there, and each is one
+      # The scripts inside the program that was just built: all fourteen are there, and each is one
       # expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
       # statements, and every call into the players failed in a released program.
       - name: the embedded player scripts can be called

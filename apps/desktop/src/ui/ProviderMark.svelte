@@ -1,8 +1,10 @@
 <!-- <wtl> project: orca | file: apps/desktop/src/ui/ProviderMark.svelte | author: watchthelight </wtl> -->
 <!-- The mark of a music player as a disc of one quiet color, shown only to name the player. The
      outlines come from simple-icons 16.40.0 (CC0 1.0), TIDAL's scaled to sit inside a disc, and
-     YouTube Music's from simple-icons 16.4.0. The marks are trademarks of Spotify AB, of TIDAL
-     Music AS and of Google LLC (docs/LICENSING.md). -->
+     YouTube Music's from simple-icons 16.4.0. Qobuz's is drawn for Orca: a letter Q cut out of
+     the disc. Apple Music's is drawn for Orca too, two joined notes cut out of the disc: it is
+     not Apple's logo and uses none of it. The marks and names are trademarks of Spotify AB, of
+     TIDAL Music AS, of Google LLC, of Xandrie SA and of Apple Inc. (docs/LICENSING.md). -->
 <script lang="ts" module>
   import type { Player } from "../lib/players";
 
@@ -13,6 +15,10 @@
       "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM12.01 7.52L9.76 9.76 7.52 7.52 5.28 9.76 7.52 12l2.24-2.24L12.01 12l-2.24 2.24 2.24 2.24 2.24-2.24L12.01 12l2.24-2.24-2.24-2.24zM14.26 9.76l2.23-2.23L18.72 9.76l-2.23 2.23z",
     youtube_music:
       "M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z",
+    qobuz:
+      "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM17.438 15.74l2.482 2.482-1.698 1.698-2.482-2.482A6.6 6.6 0 1 1 17.438 15.74zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    apple_music:
+      "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM9.4 7.3L17.4 5.6V15A2.1 2.1 0 1 1 16.2 13.103V8.055L10.6 9.245V16.5A2.1 2.1 0 1 1 9.4 14.603z",
   };
 </script>
 
@@ -39,6 +45,14 @@
 
   .provider--youtube_music {
     fill: var(--youtube-music);
+  }
+
+  .provider--qobuz {
+    fill: var(--qobuz);
+  }
+
+  .provider--apple_music {
+    fill: var(--apple-music);
   }
 
   @media (forced-colors: active) {

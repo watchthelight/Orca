@@ -9,22 +9,50 @@
      Discord or the network fails, or the sign-in is gone, the last picture stays and the reason
      is said beside the button. `only` shows the music services or Discord alone, for the
      intro's two pages. -->
-<script lang="ts">
+<script lang="ts" module>
   import type { Account, AccountDesk } from "../lib/accounts";
+  import { keep, known } from "../lib/known";
+  import { avatarGet, discordAccount, type AvatarSource, type DiscordAccount } from "../lib/shell";
+
+  /** What the choices show, read in one go. */
+  interface Shown {
+    accounts: Account[];
+    discord: DiscordAccount | null;
+    saved: { source: AvatarSource | null; bytes: Uint8Array } | null;
+  }
+
+  const read = (desk: AccountDesk): Promise<Shown> =>
+    keep("picture", async () => {
+      const [discord, accounts, saved] = await Promise.all([
+        discordAccount().catch(() => null),
+        desk.list().catch(() => []),
+        avatarGet().catch(() => null),
+      ]);
+      return { accounts, discord, saved };
+    });
+
+  /** Reads what the choices show ahead of the first time they are on show (App.svelte). */
+  export function warmPicture(desk: AccountDesk): Promise<unknown> {
+    return read(desk).catch(() => null);
+  }
+
+  /** Whether the choices can stand complete in their first frame. */
+  export function pictureKnown(): boolean {
+    return known<Shown>("picture") !== undefined;
+  }
+</script>
+
+<script lang="ts">
   import { pictureAddress, shrink } from "../lib/picture";
   import type { Player } from "../lib/players";
   import {
     accountPicture,
     avatarClear,
-    avatarGet,
     avatarSave,
-    discordAccount,
     discordPicture,
     discordSignIn,
     discordSignOut,
     reason,
-    type AvatarSource,
-    type DiscordAccount,
   } from "../lib/shell";
   import { signInFailure } from "../lib/accounts";
   import Confirm from "./Confirm.svelte";
@@ -38,9 +66,12 @@
     name,
     hue,
     onchanged,
+    onready,
     centered = false,
     only = "all",
   }: {
+    /** The first reading is in: the choices stand as they will. */
+    onready?: (() => void) | undefined;
     /** Which choices show: all of them (Settings), the music services or Discord alone. */
     only?: "all" | "music" | "discord";
     desk: AccountDesk;
@@ -52,30 +83,42 @@
     centered?: boolean;
   } = $props();
 
-  let accounts = $state<Account[]>([]);
-  let current = $state<{ source: AvatarSource | null; address: string } | null>(null);
+  /** What the last reading found, by this or an earlier time the choices were on show. */
+  const first = known<Shown>("picture");
+  const shownOf = (saved: Shown["saved"]): { source: AvatarSource | null; address: string } | null =>
+    saved === null ? null : { source: saved.source, address: pictureAddress(saved.bytes) };
+  let accounts = $state<Account[]>(first?.accounts ?? []);
+  let current = $state<{ source: AvatarSource | null; address: string } | null>(shownOf(first?.saved ?? null));
+  /** The first reading is in. Until then nothing of the choices shows: they came one after
+   * the other and pushed what stood under them down. */
+  let ready = $state(first !== undefined);
   let busy = $state<Player | "color" | null>(null);
   let notice = $state<string | null>(null);
 
-  let discord = $state<DiscordAccount | null>(null);
+  let discord = $state<DiscordAccount | null>(first?.discord ?? null);
   let discordBusy = $state<"connect" | "refresh" | "out" | null>(null);
   /** Beside the Discord buttons: what the last press came to. */
   let discordNotice = $state<{ text: string; problem: boolean } | null>(null);
   let felt_ = $state(0);
 
   async function refresh(): Promise<void> {
-    discord = await discordAccount().catch(() => null);
-    accounts = await desk.list().catch(() => []);
-    const saved = await avatarGet().catch(() => null);
-    current = saved === null ? null : { source: saved.source, address: pictureAddress(saved.bytes) };
+    const now = await read(desk);
+    discord = now.discord;
+    accounts = now.accounts;
+    current = shownOf(now.saved);
+    if (!ready) {
+      ready = true;
+      onready?.();
+    }
   }
 
   $effect(() => {
     void refresh();
   });
 
-  /** The services a picture can be taken from. YouTube Music's window gives Orca none. */
-  type PictureService = Exclude<Player, "youtube_music">;
+  /** The services a picture can be taken from. YouTube Music's, Qobuz's and Apple Music's
+   * windows give Orca none. */
+  type PictureService = Exclude<Player, "youtube_music" | "qobuz" | "apple_music">;
 
   async function use(player: PictureService): Promise<void> {
     busy = player;
@@ -171,7 +214,7 @@
   const pictured = $derived(
     accounts.filter(
       (account): account is typeof account & { player: PictureService } =>
-        account.player !== "youtube_music",
+        account.player !== "youtube_music" && account.player !== "qobuz" && account.player !== "apple_music",
     ),
   );
   const signedIn = $derived(pictured.filter((account) => account.signedIn));
@@ -181,7 +224,7 @@
   );
 </script>
 
-<div class="picture" class:picture--centered={centered}>
+<div class="picture" class:picture--centered={centered} class:picture--waiting={!ready}>
   <div class="picture__now">
     <Avatar name={name === "" ? "?" : name} {hue} picture={current?.address ?? null} size={56} />
     <span class="picture__line">
@@ -281,6 +324,24 @@
 </div>
 
 <style>
+  /* Until the first reading is in, the choices take their place and are not seen. They then
+     come in as one, over the time of a change of state. */
+  .picture {
+    transition: opacity var(--t-state) linear;
+  }
+
+  .picture--waiting {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .picture {
+      transition: none;
+    }
+  }
+
   .picture {
     display: grid;
     gap: var(--s3);

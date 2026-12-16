@@ -1165,7 +1165,7 @@ const MUTE_LOOK: Duration = Duration::from_millis(250);
 /// Keeps the listener's mute on every session of the player for as long as it is held. TIDAL
 /// opens its playing session only once it plays, and a player can open a new one with a new
 /// track; the mute covers those too. Ends when the mute is taken off or a newer one watches.
-fn keep_muted(program: &'static str, turns: Arc<AtomicU64>, turn: u64) {
+pub(super) fn keep_muted(program: &'static str, turns: Arc<AtomicU64>, turn: u64) {
     tokio::spawn(async move {
         while raw::mute_held(program) && turns.load(Ordering::Relaxed) == turn {
             let open =

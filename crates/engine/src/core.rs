@@ -65,6 +65,9 @@ pub(crate) struct Facts<'a> {
     pub(crate) chat: Vec<orca_session::ChatLine>,
     /// Whose player plays an advertisement now (minor 6).
     pub(crate) adverts: Vec<ParticipantId>,
+    /// Whether this side can ask who has a track (minor 7), and what its question came to.
+    pub(crate) can_ask: bool,
+    pub(crate) who_has: Option<crate::asked::WhoHas>,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
@@ -411,6 +414,8 @@ impl Core {
             chat_on: facts.chat_on,
             chat: facts.chat,
             adverts: facts.adverts,
+            can_ask: facts.can_ask,
+            who_has: facts.who_has,
             pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {

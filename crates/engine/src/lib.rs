@@ -13,6 +13,7 @@
 //!
 //! See `docs/architecture/engine.md`.
 
+mod asked;
 mod clock;
 mod command;
 mod core;
@@ -28,6 +29,7 @@ mod pod;
 mod view;
 mod wire;
 
+pub use asked::{HasView, WhoHas};
 pub use clock::Clock;
 pub use command::{Command, Refusal};
 pub use memory::{MEMORY_HOST_KEY, MemoryDialer, MemoryEntrance, MemoryNet};

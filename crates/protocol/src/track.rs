@@ -18,6 +18,11 @@ pub enum ProviderKind {
     Tidal,
     /// YouTube Music. A peer older than 2.2 reads it as `Other` and finds the track by its text.
     YoutubeMusic,
+    /// Qobuz. A peer older than 2.5 reads it as `Other` and finds the track by its text.
+    Qobuz,
+    /// Apple Music, in its web player. A peer older than 2.5 reads it as `Other` and finds the
+    /// track by its text.
+    AppleMusic,
     /// The deterministic test provider. Never shown as a real service.
     Simulated,
     /// The participant has no player connected.

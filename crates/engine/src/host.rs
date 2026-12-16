@@ -215,6 +215,7 @@ impl Host {
             // The Pod is told what the player can do now. Nobody waits for the answer.
             let _ = self.act(now, Action::Profile { profile });
         }
+        self.core.library.asked.follow(self.side.session().asks());
         for _ in 0..SETTLE_ROUNDS {
             let queue = self.side.session().queue();
             let steps = self.core.library.steps(now, queue, ParticipantId::HOST, true);
@@ -269,6 +270,8 @@ impl Host {
             chat_on: true,
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
+            can_ask: true,
+            who_has: crate::asked::WhoHas::of(session.asks(), ParticipantId::HOST),
             pictures: pictures(
                 session.picture(),
                 ParticipantId::GUESTS.map(|who| (who, session.picture_of(who))),
@@ -310,6 +313,11 @@ impl Host {
             }
             Local::Attached { item, stamp, link, looked } => {
                 self.core.library.attached(item, stamp, link, looked);
+            }
+            Local::Looked { asker, n, found } => {
+                if self.core.library.asked.still(asker, n) {
+                    let _ = self.act(now, Action::Answer { asker, n, found });
+                }
             }
             Local::Volume(volume) => self.core.heard(volume),
             Local::Muted(muted) => self.core.heard_muted(muted),
@@ -674,6 +682,10 @@ impl Host {
             }
             Command::React { item, reaction, on } => {
                 self.act(now, Action::React { item, reaction, on })
+            }
+            Command::Ask { tracks } => {
+                let n = self.core.library.asked.next();
+                self.act(now, Action::Ask { n, tracks })
             }
             Command::Chat { text } => {
                 let (result, effects) = self.side.say(now, text.trim().to_owned());

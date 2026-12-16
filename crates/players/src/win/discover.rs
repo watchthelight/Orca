@@ -144,15 +144,42 @@ pub async fn discover() -> Vec<Presence> {
         }
         out.push(found);
     }
-    out.push(youtube_music_presence().await);
+    out.push(web_presence(ProviderKind::YoutubeMusic).await);
+    out.push(web_presence(ProviderKind::AppleMusic).await);
+    out.push(qobuz_presence(programs.as_deref().unwrap_or_default()).await);
     out
 }
 
-/// How far YouTube Music is within reach. It runs in a browser window of Orca's, and is told
-/// apart by its page on the debugging port, never by a program name or a media session that
-/// other browser windows share.
-async fn youtube_music_presence() -> Presence {
-    let provider = ProviderKind::YoutubeMusic;
+/// How far Qobuz is within reach. Its app lists no media session, so its page says whether it
+/// can be watched and steered. A Qobuz that runs without its debugging port only runs: Orca
+/// cannot ask it anything until it is started again with the port.
+async fn qobuz_presence(programs: &[String]) -> Presence {
+    let provider = ProviderKind::Qobuz;
+    let state = match attach::page_state(provider).await {
+        Ok(answer) if answer.get("state").and_then(|s| s.as_str()) == Some("playing") => {
+            PresenceState::Playing
+        }
+        Ok(_) => PresenceState::Available,
+        Err(attach::AttachError::Closed) => {
+            let wanted = program(provider).unwrap_or_default();
+            if programs.iter().any(|name| name.eq_ignore_ascii_case(wanted)) {
+                PresenceState::Running
+            } else if attach::program_path(provider).is_some() {
+                PresenceState::Installed
+            } else {
+                PresenceState::NotInstalled
+            }
+        }
+        // The app is open and its page has not answered yet.
+        Err(_) => PresenceState::Running,
+    };
+    Presence { provider, state, session_id: None, detail: None }
+}
+
+/// How far a player that is a web page is within reach (YouTube Music, Apple Music). It runs
+/// in a browser window of Orca's, and is told apart by its page on the debugging port, never by
+/// a program name or a media session that other browser windows share.
+async fn web_presence(provider: ProviderKind) -> Presence {
     let state = match attach::page_state(provider).await {
         Ok(answer) if answer.get("state").and_then(|s| s.as_str()) == Some("playing") => {
             PresenceState::Playing
@@ -186,19 +213,154 @@ pub(super) async fn open_link(link: &str) -> Result<(), LaunchError> {
 /// its debugging port on the loopback address, so that Orca can ask its page for an exact track
 /// (`crate::attach`). Otherwise it is opened through its link scheme, as a browser link would.
 /// A player that runs already is brought up as it is: it keeps running with or without the port.
+///
+/// The player opens behind the window that has the keyboard at this moment, which is Orca's
+/// when the listener pressed "Open" there: the program is asked to show its window without
+/// taking the keyboard, and where it takes it anyway its window is put behind and the
+/// keyboard is given back ([`keep_behind`]).
 pub async fn launch(provider: ProviderKind) -> Result<(), LaunchError> {
-    if provider == ProviderKind::YoutubeMusic {
-        return launch_youtube_music().await;
+    let front = raw::foreground_window();
+    let before = up_now(owner_of(provider, None));
+    let started = start(provider).await?;
+    keep_behind(provider, started, front, before);
+    Ok(())
+}
+
+/// Starts the player. Returns the id of the process where this call made one.
+async fn start(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
+    if attach::web_page(provider).is_some() {
+        return launch_web(provider).await;
+    }
+    if provider == ProviderKind::Qobuz {
+        return launch_qobuz().await;
     }
     let scheme = link_scheme(provider).ok_or(LaunchError::Unsupported(provider))?;
     if !is_running(provider)
         && let Some(path) = attach::program_path(provider)
         && let Some(arguments) = attach::arguments(provider)
-        && raw::start_program(&path, &arguments).is_ok()
+        && let Ok(process) = raw::start_program(&path, &arguments)
     {
-        return Ok(());
+        return Ok(Some(process));
     }
-    open_link(scheme).await
+    open_link(scheme).await.map(|()| None)
+}
+
+/// How long after a start the player's window is waited for.
+const BEHIND_WAIT: Duration = Duration::from_secs(25);
+/// How long after its window came up the keyboard is still taken back from the player. A
+/// player that has it when this is over is asked for it until it is given back, or until
+/// `BEHIND_WAIT` is over: Spotify, started cold, kept it through 86 tries in 4 s once
+/// (docs/evidence/e2e/open-behind.md).
+const BEHIND_HOLD: Duration = Duration::from_secs(4);
+/// How often the windows are looked at in that time.
+const BEHIND_LOOK: Duration = Duration::from_millis(30);
+
+/// Whose windows a started player's are: the program's, or for YouTube Music the one browser
+/// process Orca started, since other browser windows share the program's name.
+fn owner_of(provider: ProviderKind, process: Option<u32>) -> Option<raw::Owner<'static>> {
+    match (provider, process) {
+        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, Some(process)) => {
+            Some(raw::Owner::Process(process))
+        }
+        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, None) => None,
+        _ => program(provider).map(raw::Owner::Program),
+    }
+}
+
+/// The windows of `owner` that are up: on show and not minimized.
+fn up_now(owner: Option<raw::Owner<'_>>) -> Vec<isize> {
+    owner
+        .map(raw::windows_of)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|window| window.shown && !window.minimized)
+        .map(|window| window.hwnd)
+        .collect()
+}
+
+/// What one look at the windows asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    /// Nothing to do.
+    Leave,
+    /// The player's windows go behind this window, which keeps the keyboard it has.
+    Place(isize),
+    /// The player took the keyboard: its windows go behind this window, which gets it back.
+    GiveBack(isize),
+}
+
+/// Decides one look. `fresh` are the player's windows that came up since the start, `active`
+/// is the window that has the keyboard now, `kept` the last window that had it and was not the
+/// player's, and `placed` whether the player's windows were put behind once already.
+fn behind_step(fresh: &[isize], active: isize, kept: isize, placed: bool) -> Behind {
+    if fresh.is_empty() || kept == 0 {
+        Behind::Leave
+    } else if fresh.contains(&active) {
+        Behind::GiveBack(kept)
+    } else if active == kept && !placed {
+        Behind::Place(kept)
+    } else {
+        Behind::Leave
+    }
+}
+
+/// Whether the watch is over: the player's window has been up for the hold, and the player
+/// does not have the keyboard.
+fn behind_over(up_for: Duration, player_has_keyboard: bool) -> bool {
+    up_for > BEHIND_HOLD && !player_has_keyboard
+}
+
+/// Watches for the windows of a player that was just started, and keeps them behind the
+/// window that had the keyboard. The window that had it is followed: when the listener goes
+/// on to another window themselves, that one is the one that keeps the keyboard. A window of
+/// the player that was up before the start is left alone. Ends a few seconds after the
+/// player's window came up, once the player does not have the keyboard. Runs on its own task.
+fn keep_behind(provider: ProviderKind, process: Option<u32>, front: isize, before: Vec<isize>) {
+    let Some(owner) = owner_of(provider, process) else { return };
+    tokio::spawn(async move {
+        let until = tokio::time::Instant::now() + BEHIND_WAIT;
+        let mut kept = front;
+        let mut seen: Option<tokio::time::Instant> = None;
+        let mut placed = false;
+        while tokio::time::Instant::now() < until {
+            let fresh: Vec<isize> =
+                up_now(Some(owner)).into_iter().filter(|window| !before.contains(window)).collect();
+            let active = raw::foreground_window();
+            if active != 0 && !fresh.contains(&active) {
+                kept = active;
+            }
+            if !fresh.is_empty() {
+                let since = *seen.get_or_insert_with(tokio::time::Instant::now);
+                if behind_over(since.elapsed(), fresh.contains(&active)) {
+                    return;
+                }
+            }
+            match behind_step(&fresh, active, kept, placed) {
+                Behind::Leave => {}
+                Behind::Place(front) => {
+                    for window in &fresh {
+                        raw::place_behind(*window, front);
+                    }
+                    placed = true;
+                }
+                Behind::GiveBack(front) => {
+                    for window in &fresh {
+                        raw::place_behind(*window, front);
+                    }
+                    let back = raw::focus_window(front);
+                    if !back {
+                        raw::ask_focus(front);
+                    }
+                    placed = true;
+                    log::info!(
+                        target: "orca::players",
+                        "{provider:?} took the keyboard as it opened; given back at once: {back}"
+                    );
+                }
+            }
+            tokio::time::sleep(BEHIND_LOOK).await;
+        }
+    });
 }
 
 fn is_running(provider: ProviderKind) -> bool {
@@ -206,26 +368,45 @@ fn is_running(provider: ProviderKind) -> bool {
     running_programs().is_ok_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(wanted)))
 }
 
-/// Opens YouTube Music in a browser window of Orca's: Microsoft Edge in app mode, in its own
-/// profile, with its debugging port. A window that is open already is left as it is; a second
-/// start would open a second window in the same browser.
-async fn launch_youtube_music() -> Result<(), LaunchError> {
-    let provider = ProviderKind::YoutubeMusic;
+/// Starts the Qobuz app with its debugging port. An app that runs already is left as it is,
+/// with or without the port: only one runs at a time, and a second start would hand over to
+/// the first and change nothing. Without the port it is started again by [`restart`], on the
+/// listener's word.
+async fn launch_qobuz() -> Result<Option<u32>, LaunchError> {
+    let provider = ProviderKind::Qobuz;
+    if is_running(provider) {
+        return Ok(None);
+    }
+    let path = attach::program_path(provider)
+        .ok_or_else(|| LaunchError::Failed("the Qobuz app was not found".into()))?;
+    let arguments = attach::arguments(provider).ok_or(LaunchError::Unsupported(provider))?;
+    raw::start_program(&path, &arguments)
+        .map(Some)
+        .map_err(|error| LaunchError::Failed(error.to_string()))
+}
+
+/// Opens a player that is a web page in a browser window of Orca's: Microsoft Edge in app mode,
+/// in the player's own profile, with its debugging port. A window that is open already is left
+/// as it is; a second start would open a second window in the same browser.
+async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
     if attach::reachable(provider).await {
-        return Ok(());
+        return Ok(None);
     }
     let path = attach::program_path(provider)
         .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
     let arguments = attach::arguments(provider)
         .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
-    raw::start_program(&path, &arguments).map_err(|error| LaunchError::Failed(error.to_string()))
+    raw::start_program(&path, &arguments)
+        .map(Some)
+        .map_err(|error| LaunchError::Failed(error.to_string()))
 }
 
 /// Closes the player and starts it again with its debugging port. This ends what the player is
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
-    if provider == ProviderKind::YoutubeMusic {
-        // Only the browser Orca opened is closed, through its own port.
+    if attach::web_page(provider).is_some() {
+        // Only the browser Orca opened is closed, through its own port. It closes as a browser
+        // does when its last window is closed, so what it keeps (the sign-in) is written first.
         if attach::close_browser(provider).await.is_ok() {
             for _ in 0..40 {
                 if !attach::reachable(provider).await {
@@ -234,7 +415,7 @@ pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
                 tokio::time::sleep(Duration::from_millis(150)).await;
             }
         }
-        return launch_youtube_music().await;
+        return launch(provider).await;
     }
     let name = program(provider).ok_or(LaunchError::Unsupported(provider))?;
     if attach::program_path(provider).is_none() {
@@ -258,4 +439,38 @@ pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
     launch(provider).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{BEHIND_HOLD, Behind, behind_over, behind_step};
+
+    #[test]
+    fn the_watch_ends_only_when_the_player_has_let_go() {
+        let short = Duration::from_millis(500);
+        let long = BEHIND_HOLD + Duration::from_millis(1);
+        assert!(!behind_over(short, false));
+        assert!(!behind_over(short, true));
+        // Past the hold with the keyboard still at the player: it goes on asking.
+        assert!(!behind_over(long, true));
+        assert!(behind_over(long, false));
+    }
+
+    #[test]
+    fn a_player_that_takes_the_keyboard_gives_it_back() {
+        let (orca, player, other) = (10, 20, 30);
+        // No window of the player yet, or nothing had the keyboard: nothing to do.
+        assert_eq!(behind_step(&[], orca, orca, false), Behind::Leave);
+        assert_eq!(behind_step(&[player], player, 0, false), Behind::Leave);
+        // It came up and left the keyboard alone: put behind once, then left.
+        assert_eq!(behind_step(&[player], orca, orca, false), Behind::Place(orca));
+        assert_eq!(behind_step(&[player], orca, orca, true), Behind::Leave);
+        // It took the keyboard: behind, and the keyboard goes back, every time it does.
+        assert_eq!(behind_step(&[player], player, orca, false), Behind::GiveBack(orca));
+        assert_eq!(behind_step(&[player], player, orca, true), Behind::GiveBack(orca));
+        // The listener went on to another window: that one is what the player stays behind.
+        assert_eq!(behind_step(&[player], player, other, true), Behind::GiveBack(other));
+    }
 }

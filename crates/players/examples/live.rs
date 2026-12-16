@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! live discover
-//! live launch <spotify|tidal|youtube-music>
+//! live launch <spotify|tidal|youtube-music|qobuz|apple-music>
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
 //! live search <provider> <text>        ask the player's own catalog, through its page
@@ -81,9 +81,12 @@ fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
         "spotify" => Ok(orca_protocol::ProviderKind::Spotify),
         "tidal" => Ok(orca_protocol::ProviderKind::Tidal),
         "youtube-music" | "ytm" => Ok(orca_protocol::ProviderKind::YoutubeMusic),
-        other => {
-            Err(format!("unknown provider {other:?}, use spotify, tidal or youtube-music").into())
-        }
+        "qobuz" => Ok(orca_protocol::ProviderKind::Qobuz),
+        "apple-music" | "apple" => Ok(orca_protocol::ProviderKind::AppleMusic),
+        other => Err(format!(
+            "unknown provider {other:?}, use spotify, tidal, youtube-music, qobuz or apple-music"
+        )
+        .into()),
     }
 }
 
@@ -205,8 +208,11 @@ async fn windows_main() -> Result<(), Failure> {
         println!("{provider:?} page answers: {}", orca_players::attach::reachable(provider).await);
         return Ok(());
     }
-    if provider == orca_protocol::ProviderKind::YoutubeMusic {
-        return youtube_music(command, &args).await;
+    if orca_players::attach::web_page(provider).is_some() {
+        return page_player(&orca_players::WebPlayer::start(provider), command, &args).await;
+    }
+    if provider == orca_protocol::ProviderKind::Qobuz {
+        return page_player(&orca_players::QobuzPlayer::start(None), command, &args).await;
     }
     let player = WinMediaPlayer::start(provider).await?;
     println!("capabilities: {:?}", player.capabilities());
@@ -508,14 +514,17 @@ impl Probe {
     }
 }
 
-/// The commands for YouTube Music, which is watched and driven through its page alone.
+/// The commands for a player that is watched through its page: YouTube Music and Qobuz.
 #[cfg(windows)]
-async fn youtube_music(command: &str, args: &[String]) -> Result<(), Failure> {
-    use orca_players::{Expect, LoadRequest, Player, YoutubeMusicPlayer};
+async fn page_player(
+    player: &dyn orca_players::Player,
+    command: &str,
+    args: &[String],
+) -> Result<(), Failure> {
+    use orca_players::{Expect, LoadRequest};
     use std::time::Duration;
     use tokio::time::{Instant, sleep};
 
-    let player = YoutubeMusicPlayer::start();
     // The first look at the page.
     sleep(Duration::from_millis(600)).await;
     println!("capabilities: {:?}", player.capabilities());
@@ -579,7 +588,7 @@ async fn youtube_music(command: &str, args: &[String]) -> Result<(), Failure> {
                 println!("{} after {:?}", clock(), player.observe());
             }
         }
-        other => return Err(format!("{other:?} is not a YouTube Music command").into()),
+        other => return Err(format!("{other:?} is not a command for this player").into()),
     }
     Ok(())
 }

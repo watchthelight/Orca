@@ -332,6 +332,51 @@ fn everyone_hears_whose_player_plays_an_advertisement() {
     assert!(world.guest.session().adverts().is_empty());
 }
 
+/// Before a track is queued, a side asks who can play it. The host passes the question to
+/// everyone and the answers back, and both sides hold the same record of it.
+#[test]
+fn a_question_about_tracks_reaches_everyone_and_so_do_the_answers() {
+    use orca_protocol::AvailabilityState::{Matched, Unavailable};
+    let mut world = pod();
+    let guest = world.guest.session().you();
+    let tracks = vec![track("One", LONG), track("Two", LONG)];
+    world.guest_act(Action::Ask { n: 1, tracks: tracks.clone() });
+    world.run(500);
+    assert_eq!(world.host.session().asks().question(guest).map(|ask| ask.n), Some(1));
+    assert_eq!(world.guest.session().asks().question(guest).map(|ask| &ask.tracks), Some(&tracks));
+    // The host answers from its own side, the guest from its own.
+    let found = vec![Matched, Unavailable];
+    assert_eq!(
+        world.host_act(Action::Answer { asker: guest, n: 1, found: found.clone() }),
+        Ok(Outcome::Applied)
+    );
+    world.guest_act(Action::Answer { asker: guest, n: 1, found: vec![Matched, Matched] });
+    world.run(500);
+    for asks in [world.host.session().asks(), world.guest.session().asks()] {
+        assert_eq!(
+            asks.answers(guest),
+            [(ParticipantId::HOST, found.as_slice()), (guest, [Matched, Matched].as_slice())]
+        );
+    }
+    // An answer to a question that was replaced is not passed on.
+    world.guest_act(Action::Ask { n: 2, tracks: vec![track("Three", LONG)] });
+    world.run(500);
+    assert_eq!(world.host_act(Action::Answer { asker: guest, n: 1, found }), Ok(Outcome::Noop));
+    assert!(world.guest.session().asks().answers(guest).is_empty());
+    // Taken back.
+    world.guest_act(Action::Ask { n: 3, tracks: Vec::new() });
+    world.run(500);
+    assert!(world.host.session().asks().question(guest).is_none());
+}
+
+/// A question is no way to send more than a few tracks.
+#[test]
+fn a_question_with_too_many_tracks_is_refused() {
+    let mut world = pod();
+    let tracks = vec![track("One", LONG); orca_protocol::ASK_MOST + 1];
+    assert_eq!(world.host_act(Action::Ask { n: 1, tracks }), Err(RejectReason::Invalid));
+}
+
 /// The next track waits for a side whose player plays an advertisement, past the usual time
 /// for a load, and starts once the advertisement is over.
 #[test]

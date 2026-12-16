@@ -1,0 +1,364 @@
+{
+  "steps": [
+    {
+      "what": "the two pages are up",
+      "ms": 30,
+      "value": [
+        null,
+        null
+      ]
+    },
+    {
+      "what": "each copy sees its player with its port",
+      "ms": 843,
+      "value": {
+        "qobuz": {
+          "player": "qobuz",
+          "presence": "connected",
+          "direct": true
+        },
+        "spotify": {
+          "player": "spotify",
+          "presence": "connected",
+          "direct": true
+        }
+      }
+    },
+    {
+      "what": "the host creates a Pod on Qobuz",
+      "ms": 3144,
+      "value": null
+    },
+    {
+      "what": "the guest joins on Spotify",
+      "ms": 436,
+      "value": null
+    },
+    {
+      "what": "the host searches Qobuz for \"C418\"",
+      "ms": 7,
+      "value": [
+        {
+          "isrc": "TCAAW1157071",
+          "title": "Subwoofer Lullaby",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 208000,
+          "explicit": false,
+          "year": 2011,
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554200"
+            }
+          ]
+        },
+        {
+          "isrc": "TCAAW1157080",
+          "title": "Mice on Venus",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Alpha",
+          "version": null,
+          "duration_ms": 281000,
+          "explicit": false,
+          "year": 2011,
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554208"
+            }
+          ]
+        },
+        {
+          "isrc": "TCABR1368237",
+          "title": "Aria Math",
+          "artists": [
+            "C418"
+          ],
+          "album": "Minecraft - Volume Beta",
+          "version": null,
+          "duration_ms": 310000,
+          "explicit": false,
+          "year": 2013,
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554290"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "what": "three tracks are added and the first plays on both",
+      "ms": 1384,
+      "value": [
+        "Subwoofer Lullaby",
+        "Subwoofer Lullaby"
+      ]
+    },
+    {
+      "what": "the guest's match for Qobuz's tracks",
+      "ms": 3,
+      "value": [
+        {
+          "title": "Subwoofer Lullaby",
+          "isrc": "TCAAW1157071",
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554200"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Mice on Venus",
+          "isrc": "TCAAW1157080",
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554208"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Aria Math",
+          "isrc": "TCABR1368237",
+          "refs": [
+            {
+              "provider": "qobuz",
+              "id": "382554290"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 100
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        },
+        {
+          "title": "Wet Hands",
+          "isrc": null,
+          "refs": [
+            {
+              "provider": "spotify",
+              "id": "1MLZMrjfwiT5ll5vjIwwU7"
+            }
+          ],
+          "availability": [
+            {
+              "state": "matched",
+              "confidence": 95
+            },
+            {
+              "state": "matched",
+              "confidence": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "what": "both followers are read for 30 s",
+      "ms": 30331,
+      "value": [
+        {
+          "name": "Host",
+          "samples": 59,
+          "median_ms": 34,
+          "min_ms": 33,
+          "max_ms": 137,
+          "lock": "locked",
+          "corrections": 1
+        },
+        {
+          "name": "Spotify guest",
+          "samples": 59,
+          "median_ms": 0,
+          "min_ms": -1,
+          "max_ms": 1,
+          "lock": "locked",
+          "corrections": 0
+        }
+      ]
+    },
+    {
+      "what": "a seek to 1:30 is followed by both",
+      "ms": 2445,
+      "value": [
+        91233,
+        90183
+      ]
+    },
+    {
+      "what": "a skip plays the next track on both",
+      "ms": 1232,
+      "value": [
+        "Mice on Venus",
+        "Mice on Venus"
+      ]
+    },
+    {
+      "what": "the guest searches Spotify for \"C418 Wet Hands\" and adds the first track",
+      "ms": 934,
+      "value": {
+        "title": "Wet Hands",
+        "isrc": null,
+        "refs": [
+          {
+            "provider": "spotify",
+            "id": "1MLZMrjfwiT5ll5vjIwwU7"
+          }
+        ],
+        "availability": [
+          {
+            "state": "matched",
+            "confidence": 95
+          },
+          {
+            "state": "matched",
+            "confidence": 100
+          }
+        ]
+      }
+    },
+    {
+      "what": "a pause holds both",
+      "ms": 122,
+      "value": null
+    }
+  ],
+  "matches": [
+    {
+      "title": "Subwoofer Lullaby",
+      "isrc": "TCAAW1157071",
+      "refs": [
+        {
+          "provider": "qobuz",
+          "id": "382554200"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Mice on Venus",
+      "isrc": "TCAAW1157080",
+      "refs": [
+        {
+          "provider": "qobuz",
+          "id": "382554208"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Aria Math",
+      "isrc": "TCABR1368237",
+      "refs": [
+        {
+          "provider": "qobuz",
+          "id": "382554290"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 100
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    },
+    {
+      "title": "Wet Hands",
+      "isrc": null,
+      "refs": [
+        {
+          "provider": "spotify",
+          "id": "1MLZMrjfwiT5ll5vjIwwU7"
+        }
+      ],
+      "availability": [
+        {
+          "state": "matched",
+          "confidence": 95
+        },
+        {
+          "state": "matched",
+          "confidence": 100
+        }
+      ]
+    }
+  ],
+  "followers": [
+    {
+      "name": "Host",
+      "samples": 59,
+      "median_ms": 34,
+      "min_ms": 33,
+      "max_ms": 137,
+      "lock": "locked",
+      "corrections": 1
+    },
+    {
+      "name": "Spotify guest",
+      "samples": 59,
+      "median_ms": 0,
+      "min_ms": -1,
+      "max_ms": 1,
+      "lock": "locked",
+      "corrections": 0
+    }
+  ],
+  "failed": null
+}

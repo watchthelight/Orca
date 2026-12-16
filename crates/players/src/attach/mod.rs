@@ -15,6 +15,12 @@
 //! (docs/decisions/0015-spotify-through-its-own-app.md), so a Spotify listener needs no sign-in
 //! in Orca for that either.
 //!
+//! Qobuz is a browser application too, and is driven the same three ways
+//! (docs/decisions/0021-qobuz-through-its-page.md). Its page keeps its own functions closed
+//! inside its bundle, so Orca first hands the page its own table of modules ([`hand_modules`]):
+//! the scripts then find the app's play, pause, seek, play queue and catalog requests in it by
+//! name. The table stays in the page.
+//!
 //! The port listens on the loopback address only and Orca opens it only when it starts the
 //! player itself. A player that runs without the port is driven as before, through its link,
 //! the Windows media controls and the Windows mixer. Nothing is read from the page except what
@@ -56,11 +62,26 @@ struct Target {
     agent: &'static str,
     /// Where the player's own page lives.
     page: &'static str,
+    /// What the address of that page ends with, for a page that is a file of the player's
+    /// program (Qobuz) and so begins like every other file. Empty when the beginning tells.
+    page_end: &'static str,
     script: &'static str,
     /// The script that asks the player's catalog.
     catalog: &'static str,
     /// The script that presses the player's own controls.
     control: &'static str,
+}
+
+/// For a player that is a web page in a browser window: has the page behave as one that is on
+/// show while this connection lasts (`cdp::Page::as_on_show`), so a track loads and starts in a
+/// window that is behind another or minimized. A browser that refuses is asked the rest all the
+/// same: the window may well be on show.
+async fn on_show(provider: ProviderKind, page: &mut cdp::Page) {
+    if web_page(provider).is_some()
+        && let Err(error) = page.as_on_show().await
+    {
+        log::debug!(target: "orca::players", "{provider:?}: the page was not made to behave as one on show: {error}");
+    }
 }
 
 /// One press of a player's own control.
@@ -74,7 +95,8 @@ pub(crate) enum Control {
     Volume(f32),
     /// Reads the player's own volume.
     Level,
-    /// The player's own mute. Only YouTube Music is muted through its page: its sound plays
+    /// The player's own mute. Only a player that is a web page is muted through its page
+    /// (YouTube Music, Apple Music): its sound plays
     /// from the browser, whose mixer entry other pages share.
     Mute(bool),
 }
@@ -94,6 +116,7 @@ fn target(provider: ProviderKind) -> Option<Target> {
             port: 43122,
             agent: "Spotify/",
             page: "https://xpui.app.spotify.com/",
+            page_end: "",
             script: include_str!(concat!(env!("OUT_DIR"), "/spotify.js")),
             catalog: include_str!(concat!(env!("OUT_DIR"), "/spotify-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/spotify-control.js")),
@@ -102,6 +125,7 @@ fn target(provider: ProviderKind) -> Option<Target> {
             port: 43121,
             agent: "TIDAL/",
             page: "https://desktop.tidal.com/",
+            page_end: "",
             script: include_str!(concat!(env!("OUT_DIR"), "/tidal.js")),
             catalog: include_str!(concat!(env!("OUT_DIR"), "/tidal-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/tidal-control.js")),
@@ -112,9 +136,32 @@ fn target(provider: ProviderKind) -> Option<Target> {
             port: 43123,
             agent: "Chrome/",
             page: YOUTUBE_MUSIC,
+            page_end: "",
             script: include_str!(concat!(env!("OUT_DIR"), "/youtube-music.js")),
             catalog: include_str!(concat!(env!("OUT_DIR"), "/youtube-music-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/youtube-music-control.js")),
+        }),
+        // Qobuz shows a file of its own program. The browser names itself as Qobuz, which no
+        // other program on the port would.
+        ProviderKind::Qobuz => Some(Target {
+            port: 43124,
+            agent: "Qobuz/",
+            page: "file:///",
+            page_end: "/resources/app/app.html",
+            script: include_str!(concat!(env!("OUT_DIR"), "/qobuz.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/qobuz-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/qobuz-control.js")),
+        }),
+        // Apple Music is a web page too, opened the way YouTube Music's is, in a profile of its
+        // own that keeps the listener's sign-in.
+        ProviderKind::AppleMusic => Some(Target {
+            port: 43125,
+            agent: "Chrome/",
+            page: APPLE_MUSIC,
+            page_end: "",
+            script: include_str!(concat!(env!("OUT_DIR"), "/apple-music.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/apple-music-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/apple-music-control.js")),
         }),
         _ => None,
     }
@@ -127,6 +174,18 @@ pub fn port(provider: ProviderKind) -> Option<u16> {
 
 /// Where YouTube Music lives, and the address its window opens at.
 pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
+/// Where Apple Music's web player lives, and the address its window opens at.
+pub const APPLE_MUSIC: &str = "https://music.apple.com/";
+
+/// The address of a player that is a web page in a browser window of Orca's, and the name of
+/// the folder its browser profile is kept in. `None` for a player that is a program.
+pub fn web_page(provider: ProviderKind) -> Option<(&'static str, &'static str)> {
+    match provider {
+        ProviderKind::YoutubeMusic => Some((YOUTUBE_MUSIC, "youtube-music")),
+        ProviderKind::AppleMusic => Some((APPLE_MUSIC, "apple-music")),
+        _ => None,
+    }
+}
 
 /// The arguments that start the player with its debugging port. For YouTube Music they also
 /// open the page as an app window of its own, in a browser profile of its own: a browser that
@@ -138,11 +197,11 @@ pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
     let port = port(provider)?;
     let mut out = vec![format!("--remote-debugging-port={port}")];
-    if provider == ProviderKind::YoutubeMusic {
-        let profile = youtube_music_profile()?;
+    if let Some((page, _)) = web_page(provider) {
+        let profile = web_profile(provider)?;
         out.extend([
             format!("--user-data-dir={}", profile.display()),
-            format!("--app={YOUTUBE_MUSIC}"),
+            format!("--app={page}"),
             "--autoplay-policy=no-user-gesture-required".to_owned(),
             "--no-first-run".to_owned(),
             "--no-default-browser-check".to_owned(),
@@ -151,12 +210,16 @@ pub fn arguments(provider: ProviderKind) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// The browser profile of Orca's YouTube Music window: its sign-in, its settings, nothing else.
-pub fn youtube_music_profile() -> Option<PathBuf> {
+/// The browser profile of Orca's window for a player that is a web page: the listener's sign-in
+/// to that service, the page's settings, nothing else. It is a folder of its own beside Orca's
+/// data and not inside the program, so it is there after Orca is closed, started again or
+/// updated, and the listener stays signed in. Each such player has its own.
+pub fn web_profile(provider: ProviderKind) -> Option<PathBuf> {
+    let (_, folder) = web_page(provider)?;
     Some(
         PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
             .join("org.watchthelight.orca")
-            .join("youtube-music"),
+            .join(folder),
     )
 }
 
@@ -176,7 +239,12 @@ pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
         ProviderKind::Tidal => {
             vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TIDAL").join("TIDAL.exe")]
         }
-        ProviderKind::YoutubeMusic => {
+        // The program in this folder starts the newest version beside it and passes its
+        // arguments on (Qobuz 8.3.0 from qobuz.com, 2026-12-15).
+        ProviderKind::Qobuz => {
+            vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Qobuz").join("Qobuz.exe")]
+        }
+        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic => {
             let under = |root: &str, parts: &[&str]| {
                 std::env::var_os(root).map(|root| {
                     parts.iter().fold(PathBuf::from(root), |path, part| path.join(part))
@@ -215,10 +283,9 @@ async fn page_of(target: &Target) -> Result<String, AttachError> {
         .flatten()
         .find(|entry| {
             entry.get("type").and_then(Value::as_str) == Some("page")
-                && entry
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .is_some_and(|url| url.starts_with(target.page))
+                && entry.get("url").and_then(Value::as_str).is_some_and(|url| {
+                    url.starts_with(target.page) && url.ends_with(target.page_end)
+                })
         })
         .and_then(|entry| entry.get("id").and_then(Value::as_str))
         .map(str::to_owned)
@@ -231,6 +298,47 @@ pub async fn reachable(provider: ProviderKind) -> bool {
         Some(target) => page_of(&target).await.is_ok(),
         None => false,
     }
+}
+
+/// The script that finds Qobuz's table of modules.
+const QOBUZ_MODULES: &str = include_str!(concat!(env!("OUT_DIR"), "/qobuz-modules.js"));
+/// What a script says when the table is not in the page yet: a page that just started, or one
+/// that the app loaded again.
+const NOT_HANDED: &str = "were not handed over";
+/// What handing the table over may take: a few questions to the port.
+const HAND_PATIENCE: Duration = Duration::from_secs(4);
+
+/// Hands the Qobuz page its own table of loaded modules, as a variable of the page that the
+/// other scripts read. The page keeps its functions closed inside its bundle. One of them is
+/// reachable from the page (`anchor` in `qobuz-modules.js`), the debugging port names the
+/// variables that function closes over, and the page's side of the script keeps the one that
+/// is the table (`Page::hand_over`). Returns whether the table is there.
+async fn hand_modules(page: &mut cdp::Page) -> Result<bool, AttachError> {
+    let body = script_body(QOBUZ_MODULES);
+    let anchor = format!("({body})(\"anchor\")");
+    let pick = format!("function () {{ return ({body})(\"pick\", this); }}");
+    Ok(page.hand_over(&anchor, &pick, HAND_PATIENCE).await?.is_some())
+}
+
+/// Evaluates a script's call and returns its answer. A Qobuz script that finds the table of
+/// modules missing is handed it, and asked once more.
+async fn ask(
+    provider: ProviderKind,
+    page: &mut cdp::Page,
+    expression: &str,
+    patience: Duration,
+) -> Result<Value, AttachError> {
+    let answer = page.evaluate(expression, patience).await?;
+    let missing = provider == ProviderKind::Qobuz
+        && answer.get("ok").and_then(Value::as_bool) == Some(false)
+        && answer.get("why").and_then(Value::as_str).is_some_and(|why| why.contains(NOT_HANDED));
+    if !missing {
+        return Ok(answer);
+    }
+    if !hand_modules(page).await? {
+        return Err(AttachError::Refused("the modules of the app were not found".into()));
+    }
+    page.evaluate(expression, patience).await
 }
 
 /// Makes the player load the track with this id, paused. TIDAL is also moved to `start_ms`;
@@ -248,6 +356,7 @@ pub(crate) async fn load(
     let target = target(provider).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
+    on_show(provider, &mut page).await;
     let id = serde_json::to_string(id).map_err(|_| AttachError::Protocol("the id".into()))?;
     // YouTube Music without Premium plays an advertisement in front of many tracks. Its script
     // waits that out, and is given the time for two of them.
@@ -257,7 +366,7 @@ pub(crate) async fn load(
         (String::new(), SCRIPT_PATIENCE)
     };
     let expression = format!("({})({id}, {start_ms}{more})", script_body(target.script));
-    let answer = page.evaluate(&expression, patience).await?;
+    let answer = ask(provider, &mut page, &expression, patience).await?;
     if answer.get("ok").and_then(Value::as_bool) == Some(true) {
         let length = answer.get("durationMs").and_then(Value::as_u64);
         return Ok(length.and_then(|ms| u32::try_from(ms).ok()).filter(|ms| *ms > 0));
@@ -275,6 +384,9 @@ pub(crate) async fn control(
     let target = target(provider).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
+    if matches!(what, Control::Play | Control::Seek(_)) {
+        on_show(provider, &mut page).await;
+    }
     let (op, value) = match what {
         Control::Play => ("play", 0.0),
         Control::Pause => ("pause", 0.0),
@@ -284,7 +396,7 @@ pub(crate) async fn control(
         Control::Mute(on) => ("mute", if on { 1.0 } else { 0.0 }),
     };
     let expression = format!("({})(\"{op}\", {value})", script_body(target.control));
-    let answer = page.evaluate(&expression, CONTROL_PATIENCE).await?;
+    let answer = ask(provider, &mut page, &expression, CONTROL_PATIENCE).await?;
     if answer.get("ok").and_then(Value::as_bool) != Some(true) {
         let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
         return Err(AttachError::Refused(why.chars().take(200).collect()));
@@ -294,13 +406,11 @@ pub(crate) async fn control(
 }
 
 /// Closes the browser that Orca opened for the player, through its debugging port: its windows
-/// and nothing else. Only YouTube Music runs in a browser of its own; for the others this does
+/// and nothing else. Only a player that is a web page runs in a browser of its own; for the others this does
 /// nothing and says so.
 pub async fn close_browser(provider: ProviderKind) -> Result<(), AttachError> {
-    if provider != ProviderKind::YoutubeMusic {
-        return Err(AttachError::Refused(
-            "only the YouTube Music window is closed this way".into(),
-        ));
+    if web_page(provider).is_none() {
+        return Err(AttachError::Refused("only a window Orca opened is closed this way".into()));
     }
     let target = target(provider).ok_or(AttachError::Closed)?;
     // The page has to be the player's, so that a browser someone else opened on the port is
@@ -311,14 +421,14 @@ pub async fn close_browser(provider: ProviderKind) -> Result<(), AttachError> {
 }
 
 /// What the player's page shows now, for a player that is watched through its page alone
-/// (YouTube Music): `state`, `id`, `title`, `artists`, `album`, `durationMs`, `positionMs`,
+/// (YouTube Music, Qobuz): `state`, `id`, `title`, `artists`, `album`, `durationMs`, `positionMs`,
 /// `level` and `muted`, unchecked. The caller checks every field.
 pub(crate) async fn page_state(provider: ProviderKind) -> Result<Value, AttachError> {
     let target = target(provider).ok_or(AttachError::Closed)?;
     let page = page_of(&target).await?;
     let mut page = cdp::Page::open(target.port, &page).await?;
     let expression = format!("({})(\"state\", 0)", script_body(target.control));
-    let answer = page.evaluate(&expression, CONTROL_PATIENCE).await?;
+    let answer = ask(provider, &mut page, &expression, CONTROL_PATIENCE).await?;
     if answer.get("ok").and_then(Value::as_bool) != Some(true) {
         let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
         return Err(AttachError::Refused(why.chars().take(200).collect()));
@@ -348,7 +458,7 @@ pub async fn lookup(
     .unwrap_or(Value::Null);
     let expression =
         format!("({})(\"{op}\", {text}, {limit}, {known})", script_body(target.catalog));
-    let answer = page.evaluate(&expression, LOOKUP_PATIENCE).await?;
+    let answer = ask(provider, &mut page, &expression, LOOKUP_PATIENCE).await?;
     if answer.get("ok").and_then(Value::as_bool) != Some(true) {
         let why = answer.get("why").and_then(Value::as_str).unwrap_or("the script gave no answer");
         return Err(AttachError::Refused(why.chars().take(200).collect()));
@@ -454,8 +564,13 @@ fn script_body(script: &str) -> &str {
 mod tests {
     use super::*;
 
-    const PLAYERS: [ProviderKind; 3] =
-        [ProviderKind::Spotify, ProviderKind::Tidal, ProviderKind::YoutubeMusic];
+    const PLAYERS: [ProviderKind; 5] = [
+        ProviderKind::Spotify,
+        ProviderKind::Tidal,
+        ProviderKind::YoutubeMusic,
+        ProviderKind::Qobuz,
+        ProviderKind::AppleMusic,
+    ];
 
     #[test]
     fn a_script_with_windows_line_endings_starts_at_the_function() {
@@ -469,7 +584,9 @@ mod tests {
     fn the_scripts_start_at_the_function() {
         for provider in PLAYERS {
             let target = target(provider).expect("both players have a target");
-            for script in [target.script, target.catalog, target.control, SPOTIFY_LIBRARY] {
+            for script in
+                [target.script, target.catalog, target.control, SPOTIFY_LIBRARY, QOBUZ_MODULES]
+            {
                 assert!(script_body(script).starts_with("async ("), "{provider:?}");
                 assert!(script_body(script).ends_with('}'), "{provider:?}");
             }
@@ -504,6 +621,37 @@ mod tests {
         assert_eq!(
             arguments(ProviderKind::Tidal),
             Some(vec!["--remote-debugging-port=43121".into()])
+        );
+    }
+
+    #[test]
+    fn qobuz_is_told_by_the_file_its_page_is() {
+        let target = target(ProviderKind::Qobuz).expect("a target");
+        let own = "file:///D:/Programs/Qobuz/app-8.3.0-b028/resources/app/app.html";
+        assert!(own.starts_with(target.page) && own.ends_with(target.page_end));
+        let other = "file:///D:/Notes/page.html";
+        assert!(!(other.starts_with(target.page) && other.ends_with(target.page_end)));
+        assert_eq!(
+            arguments(ProviderKind::Qobuz),
+            Some(vec!["--remote-debugging-port=43124".into()])
+        );
+    }
+
+    #[test]
+    fn apple_music_opens_as_an_app_in_a_profile_that_is_kept() {
+        let Some(all) = arguments(ProviderKind::AppleMusic) else { return };
+        assert!(all.contains(&"--remote-debugging-port=43125".to_owned()));
+        assert!(all.contains(&format!("--app={APPLE_MUSIC}")));
+        let profile =
+            all.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).expect("a profile");
+        assert!(profile.ends_with("apple-music"));
+        // Its own folder: another player's window never shares the sign-in.
+        let other = arguments(ProviderKind::YoutubeMusic).expect("arguments");
+        assert!(!other.iter().any(|a| a.ends_with("apple-music")));
+        // Nothing that would start the browser without its stored cookies.
+        assert!(
+            !all.iter()
+                .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))
         );
     }
 

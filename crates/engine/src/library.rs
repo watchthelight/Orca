@@ -194,6 +194,8 @@ pub(crate) struct Library {
     bucket: Option<Bucket>,
     /// A report waits for the pace to allow it.
     held: bool,
+    /// The answers to what people ask about tracks that are not queued (minor 7).
+    pub(crate) asked: crate::asked::Asked,
 }
 
 impl Library {
@@ -201,6 +203,7 @@ impl Library {
     pub(crate) fn new(resolver: Arc<Resolver>, sink: Sink, paced: bool) -> Self {
         Self {
             provider: resolver.provider(),
+            asked: crate::asked::Asked::new(Arc::clone(&resolver), Arc::clone(&sink)),
             resolver,
             sink,
             entries: HashMap::new(),

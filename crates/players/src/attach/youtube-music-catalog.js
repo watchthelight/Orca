@@ -6,7 +6,7 @@
 // it before embedding it in the signed Orca.exe.
 //
 // This placeholder is valid and safe: it refuses every request cleanly, so a build made from the
-// public source alone runs, but cannot drive Spotify or TIDAL. The simulated player
+// public source alone runs, but cannot drive Spotify, TIDAL, YouTube Music or Qobuz. The simulated player
 // (ORCA_DEV_PLAYER=sim) does not use this layer and works fully.
 async (..._args) => {
   return { ok: false, why: "the player attach layer is closed source and is not part of this build" };

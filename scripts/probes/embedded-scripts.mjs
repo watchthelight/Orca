@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: scripts/probes/embedded-scripts.mjs | author: watchthelight </wtl>
 // Reads a built Orca program and checks the player scripts that are embedded in it: that all
-// ten are there, and that each is one expression Orca's call can be built around
+// seventeen are there, and that each is one expression Orca's call can be built around
 // (`(<script>)(arguments)`, crates/players/src/attach/mod.rs). Every release from 1.5.5 to 1.8.0
 // shipped scripts that were several statements, and nothing looked at the program that was
 // built. The release workflow runs this on the program before it is signed.
@@ -20,7 +20,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, "..", "..", "apps", "desktop", "package.json"));
 const acorn = require("acorn");
 
-const EXPECTED = 10;
+const EXPECTED = 17;
 const OPEN = "(()=>{";
 const CLOSE = ";return orcaAttachEntry;})()";
 

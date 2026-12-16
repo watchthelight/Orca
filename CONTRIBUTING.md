@@ -61,10 +61,10 @@ release. docs/RELEASING.md says how to move one on and how a release is made.
 
 Orca is open-core. Almost everything is in this public repository under the Orca Source License.
 One layer is closed source and is not here: the player attach scripts under
-`crates/players/src/attach/`, which drive the Spotify and TIDAL desktop apps and the YouTube Music
-page through their debugging ports. The public repository carries a placeholder for each of those scripts. The
+`crates/players/src/attach/`, which drive the Spotify, TIDAL and Qobuz desktop apps and the
+YouTube Music and Apple Music pages through their debugging ports. The public repository carries a placeholder for each of those scripts. The
 placeholders are valid and the project builds and runs from the public source alone, but a build
-made this way cannot drive Spotify, TIDAL or YouTube Music. The simulated player (`ORCA_DEV_PLAYER=sim`) does not
+made this way cannot drive Spotify, TIDAL, YouTube Music, Qobuz or Apple Music. The simulated player (`ORCA_DEV_PLAYER=sim`) does not
 use the attach layer, so you can develop and test everything else against it.
 
 The real attach scripts live in a private repository. The release build pulls them in, obfuscates

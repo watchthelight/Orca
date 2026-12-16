@@ -153,7 +153,12 @@
   let listed = 0;
   let removed = $state(0);
   (window as unknown as { __friends?: () => number }).__friends = () => removed;
-  const friendsDesk: FriendsDesk = {
+  // `slow=<ms>`: every answer of the made-up friends desk comes that much later, as from a
+  // service far away.
+  const slowMs = Number(wishes.get("slow") ?? "0") || 0;
+  const delayed = <T,>(value: Promise<T>): Promise<T> =>
+    slowMs <= 0 ? value : new Promise((done) => setTimeout(() => done(value), slowMs));
+  const friendsDesk: FriendsDesk = lateDesk({
     // Time together as the service keeps it for Kai, and nothing kept for the other friend.
     stats: (id) =>
       Promise.resolve({
@@ -228,7 +233,19 @@
       removed += 1;
       return Promise.resolve();
     },
-  };
+  });
+  /** The same desk with every answer made late (`slow=`). */
+  function lateDesk(desk: FriendsDesk): FriendsDesk {
+    const { stats, summary } = desk;
+    return {
+      ...desk,
+      state: () => delayed(desk.state()),
+      list: () => delayed(desk.list()),
+      code: () => delayed(desk.code()),
+      ...(stats === undefined ? {} : { stats: (id: string) => delayed(stats(id)) }),
+      ...(summary === undefined ? {} : { summary: () => delayed(summary()) }),
+    };
+  }
   const surroundings = new Surroundings();
   // Asked for in the address, the compact player is a layout in a window that keeps its size.
   // Otherwise its control works as it does in the app.
@@ -308,7 +325,7 @@
             ...first,
             id: (at + 1) as ParticipantId,
             name: names[at] ?? first.name,
-            provider: (["spotify", "youtube_music", "tidal"] as const)[at % 3] ?? "spotify",
+            provider: (["spotify", "youtube_music", "tidal", "qobuz", "apple_music"] as const)[at % 5] ?? "spotify",
             avatar: { hue: (40 + 47 * at) % 360 },
             presence: "here" as const,
           });
@@ -451,11 +468,13 @@
       onopen={nothing}
       desk={{
         list: () =>
-          Promise.resolve([
+          delayed(Promise.resolve([
             { player: "spotify", available: true, signedIn: true, waiting: false, throughPlayer: true },
             { player: "tidal", available: true, signedIn: false, waiting: false, throughPlayer: false },
             { player: "youtube_music", available: true, signedIn: false, waiting: false, throughPlayer: true },
-          ]),
+            { player: "qobuz", available: true, signedIn: false, waiting: false, throughPlayer: true },
+            { player: "apple_music", available: true, signedIn: false, waiting: false, throughPlayer: true },
+          ])),
         signIn: () => Promise.resolve(),
         cancel: () => Promise.resolve(),
         signOut: () => Promise.resolve(),
@@ -469,6 +488,7 @@
       onlogs={nothing}
       onintro={nothing}
       onback={() => (screen = "home")}
+      friendsDesk={friendsDesk}
     />
   {:else if screen === "friends"}
     <Friends desk={friendsDesk} onback={() => (screen = "home")} onsettings={() => (screen = "settings")} onjoinhost={nothing} />
