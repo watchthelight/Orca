@@ -504,6 +504,30 @@ impl Tree {
         self.paint_top(canvas, None, self.root, sk::Point::default())
     }
 
+    /// Paints the tree as a screen is painted while it crosses into another: faded to
+    /// `opacity` and blurred by `blur` pixels, in gray text. The picture is thrown away; this is
+    /// for making the card build what such a frame needs before one is wanted.
+    pub fn paint_crossing(
+        &mut self,
+        canvas: &sk::Canvas,
+        opacity: f32,
+        blur: f32,
+    ) -> Result<(), Error> {
+        let root = self.root;
+        let was = self.taffy.get_node_context_mut(root).map(|item| {
+            let was = item.look.clone();
+            item.look.opacity = opacity;
+            item.look.blur = blur;
+            item.look.lcd = false;
+            was
+        });
+        let result = self.paint(canvas);
+        if let (Some(was), Some(item)) = (was, self.taffy.get_node_context_mut(root)) {
+            item.look = was;
+        }
+        result
+    }
+
     /// Finds the boxes of the top layer and paints them, in the order of the tree.
     fn paint_top(
         &self,

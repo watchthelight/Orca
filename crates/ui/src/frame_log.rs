@@ -9,6 +9,8 @@
 //! - `id`: the swap chain's count of presents when this frame was handed over;
 //! - `start`, `end`: the processor's time when the frame's work began (the top of the draw) and
 //!   ended (the picture is submitted, just before `Present`);
+//! - `view`, `laid`, `paint`: when the screen's view was built, laid out and painted, to show
+//!   which part of the work a long frame spent its time in;
 //! - `ret`: when `Present(1)` returned;
 //! - `more`: 1 when the frame asked for another one at once (a transition or a scroll is on its
 //!   way), 0 when the window then waits for something to change;
@@ -62,6 +64,8 @@ pub struct Timing {
     pub start: i64,
     pub end: i64,
     pub ret: i64,
+    /// When the view was built, laid out and painted, in that order.
+    pub parts: [i64; 3],
     pub more: bool,
     pub shown: Option<Shown>,
 }
@@ -90,13 +94,27 @@ impl FrameLog {
         let (shown, sync, refresh) = t.shown.map_or((0, 0, 0), |s| (s.count, s.sync, s.refresh));
         let _ = writeln!(
             self.file,
-            "frame id={} start={} end={} ret={} more={} shown={shown} sync={sync} refresh={refresh}",
+            "frame id={} start={} end={} ret={} view={} laid={} paint={} more={} shown={shown} sync={sync} refresh={refresh}",
             t.id,
             t.start,
             t.end,
             t.ret,
+            t.parts[0],
+            t.parts[1],
+            t.parts[2],
             u8::from(t.more),
         );
+    }
+
+    /// What woke the window, in a few words, at this time.
+    pub fn note(&mut self, what: &str) {
+        let what: String = what.chars().take(48).filter(|c| !c.is_whitespace()).collect();
+        let _ = writeln!(self.file, "wake at={} what={what}", now());
+    }
+
+    /// One step of the card's warming: when it began and ended.
+    pub fn warm(&mut self, step: usize, start: i64, end: i64) {
+        let _ = writeln!(self.file, "warm step={step} start={start} end={end}");
     }
 
     /// The statistics alone, a little after the last frame.

@@ -220,6 +220,18 @@ pub trait App {
 
     /// The first frame was presented, which is the moment the window is shown.
     fn presented(&mut self) {}
+
+    /// Whether what a [`Event::Woken`] brought changes what is shown. When it does not, the
+    /// window is not drawn anew: nothing shown moved, so nothing is made and nothing presented.
+    fn changed(&mut self) -> bool {
+        true
+    }
+
+    /// Screens the app can build that are not on show, for the window to paint out of sight
+    /// once, so that the card has built what they need before one is on show.
+    fn warm(&mut self, _frame: &mut Frame) -> Vec<Node> {
+        Vec::new()
+    }
 }
 
 /// Wakes the window from another thread: the program's state changed.
@@ -329,6 +341,10 @@ struct Runner<A: App> {
     clicks: Option<(Instant, sk::Point, u8)>,
     /// Whether a frame has been presented yet.
     shown: bool,
+    /// How far the card's warming has come (`warm_step`): none once it is done.
+    warm: Option<usize>,
+    /// The screens the app asked to have warmed, laid out, still to be painted.
+    warming: Vec<Tree>,
     /// The window is minimized (it reports a size of nothing).
     minimized: bool,
     /// How the full window stood while the compact player is up.
@@ -425,6 +441,8 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         typing: false,
         clicks: None,
         shown: false,
+        warm: Some(0),
+        warming: Vec::new(),
         minimized: false,
         full: None,
         last_compact: None,
@@ -688,6 +706,7 @@ impl<A: App> Runner<A> {
         self.scrolls.reduced = self.tweens.reduced;
         self.scrolls.begin(now);
         let node = self.with_frame(|app, frame| app.view(frame));
+        let viewed = began.map(|_| frame_log::now());
         self.run_commands();
         let (width, height) = self.logical_size();
         let scale = self.scale();
@@ -708,6 +727,7 @@ impl<A: App> Runner<A> {
                 return;
             }
         };
+        let laid = began.map(|_| frame_log::now());
         let samples = self.options.samples;
         let Some(open) = &mut self.open else { return };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
@@ -736,6 +756,7 @@ impl<A: App> Runner<A> {
             }
             canvas.restore();
         }
+        let painted = began.map(|_| frame_log::now());
         let image = sampled.image_snapshot();
         // SAFETY: a plain COM call.
         let index = unsafe { open.screen.swap_chain.GetCurrentBackBufferIndex() } as usize;
@@ -773,10 +794,78 @@ impl<A: App> Runner<A> {
             let swap_chain = &open.screen.swap_chain;
             // SAFETY: a plain COM call.
             let id = unsafe { swap_chain.GetLastPresentCount() }.unwrap_or(0);
-            log.frame(&Timing { id, start, end, ret, more, shown: frame_log::shown(swap_chain) });
+            let parts = [viewed.unwrap_or(start), laid.unwrap_or(start), painted.unwrap_or(start)];
+            log.frame(&Timing {
+                id,
+                start,
+                end,
+                ret,
+                parts,
+                more,
+                shown: frame_log::shown(swap_chain),
+            });
             self.stats_due = Some(Instant::now() + Duration::from_millis(60));
         }
         self.follow_typing();
+    }
+
+    /// Builds on the card, between frames and out of sight, what the first screen change would
+    /// otherwise build in the middle of a frame: the layers that fade and blur a screen, at each
+    /// blur the crossing steps through. One step a turn of the loop, so that a press is never
+    /// left waiting for more than one of them.
+    fn warm_step(&mut self) {
+        /// The blurs of a screen crossing as it clears (`transition::Effect::soften`).
+        const BLURS: [f32; 7] = [2.0, 1.6, 1.2, 0.9, 0.6, 0.3, 0.1];
+        let Some(step) = self.warm else { return };
+        if step == BLURS.len() + 1 {
+            // The screens the app has, laid out here at the size of the window.
+            let (width, height) = self.logical_size();
+            let nodes = self.with_frame(|app, frame| app.warm(frame));
+            for node in nodes {
+                if let Ok(mut tree) = Tree::new(node)
+                    && tree.layout(&self.fonts, width, height).is_ok()
+                {
+                    self.warming.push(tree);
+                }
+            }
+            self.warm = Some(step + 1);
+            return;
+        }
+        let first = BLURS.len() + 2;
+        let Some(open) = &mut self.open else { return };
+        if open.screen.sampled.is_none() || (step >= first + 2 * self.warming.len()) {
+            self.warm = None;
+            self.warming = Vec::new();
+            return;
+        }
+        let scale = open.window.scale_factor() as f32;
+        let began = self.frame_log.as_ref().map(|_| frame_log::now());
+        // Each screen is painted as it is, then as it is while it fades and clears.
+        let (tree, opacity, blur) = if step < first - 1 {
+            let Some(tree) = &mut self.tree else { return };
+            (tree, 0.6, if step == 0 { 0.0 } else { BLURS[step - 1] })
+        } else {
+            let at = (step - first) / 2;
+            let Some(tree) = self.warming.get_mut(at) else { return };
+            if (step - first).is_multiple_of(2) { (tree, 1.0, 0.0) } else { (tree, 0.6, 1.0) }
+        };
+        if let Some(sampled) = &mut open.screen.sampled {
+            let canvas = sampled.canvas();
+            canvas.clear(sk::Color::TRANSPARENT);
+            canvas.save();
+            canvas.scale((scale, scale));
+            if opacity < 1.0 {
+                let _ = tree.paint_crossing(canvas, opacity, blur);
+            } else {
+                let _ = tree.paint(canvas);
+            }
+            canvas.restore();
+            let _ = open.card.context.flush_and_submit_surface(sampled, None);
+        }
+        if let (Some(log), Some(began)) = (&mut self.frame_log, began) {
+            log.warm(step, began, frame_log::now());
+        }
+        self.warm = Some(step + 1);
     }
 
     fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
@@ -1213,6 +1302,9 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         if let winit::event::StartCause::ResumeTimeReached { requested_resume, .. } = cause {
             if self.wake_at.is_some_and(|at| at <= requested_resume) {
                 self.wake_at = None;
+                if let Some(log) = &mut self.frame_log {
+                    log.note("timer");
+                }
                 self.dirty = true;
                 self.request();
             }
@@ -1226,6 +1318,13 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.shown && !self.dirty && self.warm.is_some() {
+            self.warm_step();
+            if self.warm.is_some() {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now()));
+                return;
+            }
+        }
         let at = match (self.wake_at, self.stats_due) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -1247,8 +1346,23 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        if let Some(log) = &mut self.frame_log {
+            log.note(match &event {
+                UserEvent::Wake => "user-wake",
+                UserEvent::Show => "user-show",
+                UserEvent::Exit => "user-exit",
+                UserEvent::Access(_) => "user-access",
+            });
+        }
         match event {
-            UserEvent::Wake => self.send(Event::Woken),
+            UserEvent::Wake => {
+                self.with_frame(|app, frame| app.event(Event::Woken, frame));
+                self.run_commands();
+                if self.app.changed() {
+                    self.dirty = true;
+                    self.request();
+                }
+            }
             UserEvent::Show => {
                 if let Some(open) = &self.open {
                     bring_forward(&open.window);
@@ -1278,6 +1392,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let Some(log) = &mut self.frame_log
+            && !matches!(event, WindowEvent::RedrawRequested | WindowEvent::CursorMoved { .. })
+        {
+            log.note(&format!("{event:?}"));
+        }
         if let Some(open) = &mut self.open {
             open.access.process_event(&open.window, &event);
         }
