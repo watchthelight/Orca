@@ -199,6 +199,41 @@ process holding as much, and not a measurement.
 - What a screen reader says. The browser builds its tree from the page; the new tree is
   built by hand with the same names and roles, and its order and grouping can differ.
 
+## Measured: the first screen
+
+The home screen of the Rust interface (`crates/interface`, drawn off screen by
+`cargo run -p orca-interface --example still -- home <out.png>`) was laid over the picture
+2.5.6 draws of the laboratory's `home` state with the sun at 30 degrees, 1100 by 740 at 100
+percent (`scripts/ab/reference.mjs`, `scripts/ab/compare.py`), on 2026-12-16:
+
+| | pixels more than 3 levels apart | more than 16 | worst |
+| --- | --- | --- | --- |
+| whole window | 129 of 814000 | 54 | 104 |
+| player row, both buttons, footer, ground | 0 | 0 | 2 |
+| title bar: the mark | 31 | 31 | 104 |
+| title bar: the sun at rest | 74 | 16 | 35 |
+| title bar: the window's controls | 24 | 7 | 32 |
+
+Getting there showed five things the browser does that the new interface now does too:
+
+- WebView2 draws this page's shapes with four samples a pixel: every smoothed edge of an icon,
+  a corner or the mark has a coverage of a quarter, a half or three quarters. Drawn on the
+  graphics card with four samples, the edges came out the same; drawn with smoothing by
+  coverage, on the card or off it, 984 pixels were more than 3 levels apart.
+- The sun in the title bar is drawn without samples, by coverage, as in a layer of its own.
+- A corner is Chromium's own curve for `corner-shape: superellipse(1.7)`, two cubic curves
+  per corner from a fitted formula (crates/ui/src/shape.rs follows it step by step).
+- A line of text takes a box as wide as its advance rounded up to a 64th of a pixel, and a
+  place in its parent kept in 64ths: a centered child at half the room less half the child,
+  each half rounded up; the gaps of `space-between` rounded half up.
+- An inline icon is painted from a whole pixel; the mark is fitted to its box put on whole
+  pixels. And a test copy's picture shows a control under the pointer of whoever sits at the
+  computer as pointed at: the reference script now moves the page's pointer to an empty
+  corner first.
+
+What is left in the title bar are single samples at the mark's edge and the sun's rays, which
+come out a quarter of a pixel lighter. 150 percent is not compared yet.
+
 ## Not measured yet
 
 - Start time, memory and frame times of the new interface itself against 2.5.6. The numbers

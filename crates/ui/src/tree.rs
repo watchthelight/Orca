@@ -1,0 +1,421 @@
+// <wtl> project: orca | file: crates/ui/src/tree.rs | author: watchthelight </wtl>
+//! A screen as a tree of boxes, laid out by Taffy from styles written as the style sheet
+//! writes them, and painted in document order the way the browser paints a page without
+//! layers: each box's shadow, ground and border, then what is in it, then its children.
+//!
+//! Lengths are CSS pixels. The browser keeps lengths in 64ths of a pixel and cuts what does
+//! not fit downward; the places where that shows (a centered label) are cut the same way here
+//! when the text is drawn ([`crate::text::snap`]).
+
+use skia_safe as sk;
+use taffy::prelude::*;
+
+use crate::icon::Icon;
+use crate::shape::{CORNER_K, CORNER_SCALE, ROUND, Rounded, curvature};
+use crate::text::Shaped;
+
+pub use taffy;
+
+/// How a box's corners are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Corners {
+    /// Plain round corners of this radius.
+    Round(f32),
+    /// Orca's corner (styles/ui.css, `.corner`): a superellipse on a radius half as large
+    /// again as this design radius. Top left, top right, bottom right, bottom left.
+    Orca([f32; 4]),
+}
+
+impl Corners {
+    /// Orca's corner with one design radius at every corner.
+    pub const fn orca(radius: f32) -> Self {
+        Corners::Orca([radius; 4])
+    }
+
+    fn rounded(&self, rect: sk::Rect) -> (Rounded, f32) {
+        match *self {
+            Corners::Round(r) => (Rounded::uniform(rect, r), ROUND),
+            Corners::Orca(radii) => {
+                (Rounded::new(rect, radii.map(|r| r * CORNER_SCALE)), curvature(CORNER_K))
+            }
+        }
+    }
+}
+
+/// A shadow under a box, `box-shadow: x y blur colour`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub colour: sk::Color4f,
+}
+
+/// What a box looks like, apart from what is in it.
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub ground: Option<sk::Paint>,
+    /// A border all round, of this width and colour.
+    pub border: Option<(f32, sk::Color4f)>,
+    pub corners: Corners,
+    pub shadow: Option<Shadow>,
+    /// The box and all in it drawn at this opacity.
+    pub opacity: f32,
+    /// The box and all in it drawn at this scale, about the box's middle.
+    pub scale: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            ground: None,
+            border: None,
+            corners: Corners::Round(0.0),
+            shadow: None,
+            opacity: 1.0,
+            scale: 1.0,
+        }
+    }
+}
+
+/// A picture drawn into a box by the code that made the tree.
+pub type Drawing = Box<dyn Fn(&sk::Canvas, sk::Rect)>;
+
+/// What is in a box.
+#[derive(Default)]
+pub enum Content {
+    #[default]
+    Nothing,
+    /// One line of text, its line box as tall as the box.
+    Text { shaped: Shaped, colour: sk::Color4f },
+    /// An icon as large as the box.
+    Icon { icon: Icon, colour: sk::Color4f },
+    /// Anything else.
+    Draw(Drawing),
+}
+
+impl std::fmt::Debug for Content {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Content::Nothing => write!(f, "Nothing"),
+            Content::Text { shaped, .. } => write!(f, "Text({})", shaped.width),
+            Content::Icon { icon, .. } => write!(f, "Icon({})", icon.name()),
+            Content::Draw(_) => write!(f, "Draw"),
+        }
+    }
+}
+
+/// One box of the tree: its look and what is in it, with a name for finding it again.
+#[derive(Debug, Default)]
+pub struct Item {
+    pub name: &'static str,
+    pub look: Look,
+    pub content: Content,
+}
+
+/// A screen's boxes.
+#[derive(Debug)]
+pub struct Tree {
+    taffy: TaffyTree<Item>,
+    root: NodeId,
+}
+
+/// A box under construction: its style and item, and its children.
+#[derive(Debug, Default)]
+pub struct Node {
+    pub style: Style,
+    pub item: Item,
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    pub fn new(style: Style) -> Self {
+        Self { style, ..Self::default() }
+    }
+
+    pub fn name(mut self, name: &'static str) -> Self {
+        self.item.name = name;
+        self
+    }
+
+    pub fn look(mut self, look: Look) -> Self {
+        self.item.look = look;
+        self
+    }
+
+    /// The same box with a picture of its own drawn into it.
+    pub fn with(mut self, draw: Drawing) -> Self {
+        self.item.content = Content::Draw(draw);
+        self
+    }
+
+    pub fn child(mut self, child: Node) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = Node>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    /// A line of text as an inline box: as wide as its advance and as tall as its line. The
+    /// browser rounds the advance up to the next 64th of a pixel for the box, so that the text
+    /// always fits in it (the footer of the home screen shows it: 53.04599 is laid out as
+    /// 53.046875).
+    pub fn text(shaped: Shaped, line: f32, colour: sk::Color4f) -> Self {
+        let width = (shaped.width * 64.0).ceil() / 64.0;
+        let style = Style {
+            size: Size { width: length(width), height: length(line) },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        Self {
+            style,
+            item: Item { content: Content::Text { shaped, colour }, ..Item::default() },
+            children: Vec::new(),
+        }
+    }
+
+    /// An icon `size` pixels square.
+    pub fn icon(icon: Icon, size: f32, colour: sk::Color4f) -> Self {
+        let style = Style {
+            size: Size { width: length(size), height: length(size) },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        Self {
+            style,
+            item: Item { content: Content::Icon { icon, colour }, ..Item::default() },
+            children: Vec::new(),
+        }
+    }
+
+    /// A box of a fixed size with a picture of its own.
+    pub fn drawing(width: f32, height: f32, draw: Drawing) -> Self {
+        let style = Style {
+            size: Size { width: length(width), height: length(height) },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        Self {
+            style,
+            item: Item { content: Content::Draw(draw), ..Item::default() },
+            children: Vec::new(),
+        }
+    }
+}
+
+/// What can go wrong in building or laying out a tree: only Taffy's own errors.
+pub type Error = taffy::TaffyError;
+
+impl Tree {
+    /// Builds the tree from its root.
+    pub fn new(root: Node) -> Result<Self, Error> {
+        let mut taffy = TaffyTree::new();
+        // The browser keeps fractions of a pixel in layout and snaps only what it paints.
+        taffy.disable_rounding();
+        let root = add(&mut taffy, root)?;
+        Ok(Self { taffy, root })
+    }
+
+    /// Lays the tree out in a window of this size.
+    pub fn layout(&mut self, width: f32, height: f32) -> Result<(), Error> {
+        self.taffy.compute_layout(
+            self.root,
+            Size {
+                width: AvailableSpace::Definite(width),
+                height: AvailableSpace::Definite(height),
+            },
+        )
+    }
+
+    /// Paints the tree.
+    pub fn paint(&self, canvas: &sk::Canvas) -> Result<(), Error> {
+        self.paint_node(canvas, None, self.root, sk::Point::default())
+    }
+
+    /// Where the first box of this name is, in the window.
+    pub fn find(&self, name: &str) -> Option<sk::Rect> {
+        self.find_in(None, self.root, sk::Point::default(), name)
+    }
+
+    fn find_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        name: &str,
+    ) -> Option<sk::Rect> {
+        let layout = self.taffy.layout(node).ok()?;
+        let at = origin + place(&self.taffy, parent, layout);
+        if self.taffy.get_node_context(node).is_some_and(|item| item.name == name) {
+            return Some(sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height));
+        }
+        self.taffy
+            .children(node)
+            .ok()?
+            .into_iter()
+            .find_map(|child| self.find_in(Some(node), child, at, name))
+    }
+
+    fn paint_node(
+        &self,
+        canvas: &sk::Canvas,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+    ) -> Result<(), Error> {
+        let layout = self.taffy.layout(node)?;
+        let at = origin + place(&self.taffy, parent, layout);
+        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+        let Some(item) = self.taffy.get_node_context(node) else {
+            for child in self.taffy.children(node)? {
+                self.paint_node(canvas, Some(node), child, at)?;
+            }
+            return Ok(());
+        };
+        let look = &item.look;
+        if look.opacity <= 0.0 {
+            return Ok(());
+        }
+        let layered = look.opacity < 1.0;
+        let saved = canvas.save();
+        if layered {
+            canvas.save_layer_alpha_f(None, look.opacity);
+        }
+        if look.scale != 1.0 {
+            let middle = rect.center();
+            canvas.translate(middle);
+            canvas.scale((look.scale, look.scale));
+            canvas.translate(-middle);
+        }
+        paint_box(canvas, look, snap_rect(rect));
+        match &item.content {
+            Content::Nothing => {}
+            Content::Text { shaped, colour } => {
+                let baseline = shaped.baseline(rect.top, rect.height());
+                shaped.draw(canvas, rect.left, baseline, *colour);
+            }
+            // The browser paints an inline SVG from a whole pixel.
+            Content::Icon { icon, colour } => icon.draw(
+                canvas,
+                sk::Point::new(rect.left.round(), rect.top.round()),
+                rect.width(),
+                *colour,
+            ),
+            Content::Draw(draw) => draw(canvas, rect),
+        }
+        for child in self.taffy.children(node)? {
+            self.paint_node(canvas, Some(node), child, at)?;
+        }
+        canvas.restore_to_count(saved);
+        Ok(())
+    }
+}
+
+fn add(taffy: &mut TaffyTree<Item>, node: Node) -> Result<NodeId, Error> {
+    let children =
+        node.children.into_iter().map(|child| add(taffy, child)).collect::<Result<Vec<_>, _>>()?;
+    let id = taffy.new_with_children(node.style, &children)?;
+    taffy.set_node_context(id, Some(node.item))?;
+    Ok(id)
+}
+
+/// A place in a parent as the browser keeps it, in 64ths of a pixel. Where the parent centers
+/// its children the browser works it out as half the room less half the child, each half
+/// rounded up, so a place that falls on half a 64th goes down; anywhere else (the gaps of
+/// `space-between`) it goes up. Both were read off the home screen of 2.5.6: "Create a Pod"
+/// at 501.59375 and "Friends" at 570.46875.
+fn snap_place(value: f32, centered: bool) -> f32 {
+    let raw = value * 64.0;
+    let whole = if centered { (raw - 0.5).ceil() } else { (raw + 0.5).floor() };
+    whole / 64.0
+}
+
+/// Where a child is in its parent, snapped as the browser keeps it.
+fn place(taffy: &TaffyTree<Item>, parent: Option<NodeId>, layout: &Layout) -> sk::Point {
+    let (mut across, mut down) = (false, false);
+    if let Some(style) = parent.and_then(|parent| taffy.style(parent).ok()) {
+        let row =
+            !matches!(style.flex_direction, FlexDirection::Column | FlexDirection::ColumnReverse);
+        let main = style.justify_content == JustifyContent::CENTER;
+        let cross = style.align_items == AlignItems::CENTER;
+        let grid = style.display == Display::Grid;
+        let items = style.justify_items == AlignItems::CENTER;
+        (across, down) = if grid {
+            (items, cross)
+        } else if row {
+            (main, cross)
+        } else {
+            (cross, main)
+        };
+    }
+    sk::Point::new(snap_place(layout.location.x, across), snap_place(layout.location.y, down))
+}
+
+/// A box's edges as the browser paints them: on whole pixels.
+fn snap_rect(rect: sk::Rect) -> sk::Rect {
+    let (left, top) = (rect.left.round(), rect.top.round());
+    sk::Rect::new(left, top, rect.right.round(), rect.bottom.round())
+}
+
+/// A box's shadow, ground and border.
+fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
+    if look.ground.is_none() && look.border.is_none() && look.shadow.is_none() {
+        return;
+    }
+    let (outer, k) = look.corners.rounded(rect);
+    let outline = outer.path(k);
+    if let Some(shadow) = look.shadow {
+        let mut paint = sk::Paint::new(shadow.colour, None);
+        paint.set_anti_alias(true);
+        // The browser blurs a shadow with a sigma of half its blur radius.
+        if shadow.blur > 0.0 {
+            paint.set_mask_filter(sk::MaskFilter::blur(
+                sk::BlurStyle::Normal,
+                shadow.blur / 2.0,
+                false,
+            ));
+        }
+        canvas.save();
+        canvas.clip_path(&outline, sk::ClipOp::Difference, true);
+        canvas.translate((shadow.x, shadow.y));
+        canvas.draw_path(&outline, &paint);
+        canvas.restore();
+    }
+    if let Some(ground) = &look.ground {
+        let mut paint = ground.clone();
+        paint.set_anti_alias(true);
+        canvas.draw_path(&outline, &paint);
+    }
+    if let Some((width, colour)) = look.border
+        && width > 0.0
+        && colour.a > 0.0
+    {
+        let inner = outer.inset(width);
+        let mut ring = sk::PathBuilder::new();
+        ring.add_path(&outline, None);
+        ring.add_path(&outer.inner_path(&inner, k), None);
+        ring.set_fill_type(sk::PathFillType::EvenOdd);
+        let ring = ring.detach();
+        let mut paint = sk::Paint::new(colour, None);
+        paint.set_anti_alias(true);
+        canvas.draw_path(&ring, &paint);
+    }
+}
+
+/// A colour from its 8-bit channels and an alpha from 0 to 1, as CSS writes `rgb(r g b / a)`.
+pub fn rgba(r: u8, g: u8, b: u8, a: f32) -> sk::Color4f {
+    sk::Color4f::new(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, a)
+}
+
+/// An opaque colour from `#rrggbb` as a number.
+pub fn hex(rgb: u32) -> sk::Color4f {
+    rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 1.0)
+}
+
+/// A paint of one colour.
+pub fn solid(colour: sk::Color4f) -> sk::Paint {
+    sk::Paint::new(colour, None)
+}
