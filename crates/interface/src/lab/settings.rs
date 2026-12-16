@@ -9,9 +9,14 @@ use orca_ui::window::Frame;
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
+use crate::marks::Player;
 use crate::screens::friends::{self, Friend, Friends, Hosting, Person};
 use crate::screens::intro;
 use crate::screens::settings::{self, Pane, Profile, Settings, Source};
+use crate::screens::settings_panes::{
+    Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, PrivacyPane,
+    SignIn, SkyPane, Update, UpdatesPane, Usage,
+};
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
 
@@ -29,10 +34,26 @@ pub fn build<'a>(
         "settings" => {
             let mut name = Field::new("Bash");
             name.caret_off();
-            settings::settings(&mut ui, &lab_settings(), &mut name)
+            let mut code = Field::new("");
+            settings::settings(&mut ui, &lab_settings(), &mut name, &mut code)
+        }
+        // The tabs after Profile, as the laboratory opens them with a press on the tab.
+        "settings-1" | "settings-2" | "settings-3" | "settings-4" | "settings-5" | "settings-6" => {
+            let at = (state.as_bytes()[state.len() - 1] - b'0') as usize;
+            let mut view = lab_settings();
+            view.pane = Pane::ALL[at];
+            let mut name = Field::new("Bash");
+            name.caret_off();
+            let mut code = Field::new("");
+            code.caret_off();
+            settings::settings(&mut ui, &view, &mut name, &mut code)
         }
         "friends" => friends::friends(&mut ui, &lab_friends(), &mut Field::new("")),
         "intro" => intro::intro(&mut ui, &intro::Intro::first()),
+        "intro-2" | "intro-3" | "intro-4" | "intro-5" => {
+            let at = (state.as_bytes()[state.len() - 1] - b'0') as usize - 1;
+            intro::intro(&mut ui, &intro::Intro { at, ..intro::Intro::first() })
+        }
         _ => return None,
     };
     let bar = title_bar(&mut ui, elevation, Vec::new());
@@ -81,5 +102,58 @@ fn lab_settings() -> Settings {
             discord_available: false,
             in_pod: false,
         },
+        player: lab_players(),
+        sky: SkyPane { follow_sun: false, cover_light: true },
+        friends: lab_friends_pane(),
+        privacy: PrivacyPane {
+            usage: Some(Usage { enabled: false }),
+            discord_on: false,
+            discord_available: Some(false),
+            discord_shown: false,
+        },
+        updates: UpdatesPane { update: Update::Idle, auto_checks: true, shortcut: None },
+        help: HelpPane {
+            info: Some(Info {
+                version: "2.5.6".into(),
+                debug: true,
+                webview: None,
+                protocol: "orca/pod/1".into(),
+                protocol_minor: 0,
+            }),
+            in_pod: false,
+        },
+    }
+}
+
+/// Music player in the laboratory: Spotify and TIDAL connected and Spotify chosen, the other
+/// three not running. The services reached through their app open with a button; TIDAL, which
+/// has a sign-in, is not signed in.
+fn lab_players() -> PlayerPane {
+    let row = |player, presence, open| PlayerRow { player, presence, open };
+    PlayerPane {
+        selected: Player::Spotify,
+        rows: vec![
+            row(Player::Spotify, Presence::Connected, false),
+            row(Player::Tidal, Presence::Connected, false),
+            row(Player::YoutubeMusic, Presence::NotRunning, true),
+            row(Player::Qobuz, Presence::NotRunning, true),
+            row(Player::AppleMusic, Presence::NotRunning, true),
+        ],
+        accounts: vec![(Player::Tidal, SignIn::SignedOut)],
+        in_pod: false,
+    }
+}
+
+/// Settings > Friends in the laboratory: the friends of `lab_friends`, this month's Pod time
+/// (2 h 30 min), most of it with Kai.
+fn lab_friends_pane() -> FriendsPane {
+    FriendsPane {
+        list: lab_friends(),
+        month: Some(Month {
+            pod_ms: 9_000_000,
+            most: Some(("Kai".into(), 5_400_000)),
+            local: false,
+        }),
+        extra: vec![Extra { last_day: Some("Dec 14, 2026".into()), streak: 4 }, Extra::default()],
     }
 }

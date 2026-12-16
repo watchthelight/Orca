@@ -336,3 +336,59 @@ pub fn avatar_with(
     node.item.look.opacity = if away { 0.45 } else { 1.0 };
     node
 }
+
+/// The browser's own check box: 13 pixels, with the margins `input` has by default. Off, it
+/// is a white square in a gray line; on, the accent blue with a white tick; disabled it is
+/// faint (`disabled`, the colours read off 2.5.6's pictures).
+pub fn checkbox(on: bool, disabled: bool) -> Node {
+    let mut node = Node::drawing(
+        13.0,
+        13.0,
+        Box::new(move |canvas, rect| {
+            // The browser puts the box on whole pixels.
+            let s = canvas.local_to_device_as_3x3().scale_x();
+            let snap = |v: f32| (v * s).round() / s;
+            let rect =
+                sk::Rect::new(snap(rect.left), snap(rect.top), snap(rect.right), snap(rect.bottom));
+            let mut paint = sk::Paint::new(orca_ui::tree::hex(0x0075ff), None);
+            paint.set_anti_alias(true);
+            if on {
+                canvas.draw_round_rect(rect, 2.0, 2.0, &paint);
+                let mut tick = sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None);
+                tick.set_anti_alias(true);
+                tick.set_style(sk::PaintStyle::Stroke);
+                tick.set_stroke_width(2.1);
+                tick.set_stroke_cap(sk::PaintCap::Butt);
+                tick.set_stroke_join(sk::PaintJoin::Miter);
+                let mut path = sk::PathBuilder::new();
+                path.move_to((rect.left + 2.66, rect.top + 6.43));
+                path.line_to((rect.left + 5.23, rect.top + 9.23));
+                path.line_to((rect.left + 10.39, rect.top + 2.55));
+                canvas.draw_path(&path.detach(), &tick);
+            } else {
+                let (fill, line) = if disabled {
+                    (
+                        orca_ui::tree::rgba(243, 246, 247, 0.7),
+                        orca_ui::tree::rgba(185, 187, 188, 0.7),
+                    )
+                } else {
+                    (orca_ui::tree::hex(0xffffff), orca_ui::tree::hex(0x767676))
+                };
+                // The white inside the line, then the line: the two never overlap, so a
+                // faint pair of colours is not drawn twice over itself.
+                let inside = rect.with_inset((1.0, 1.0));
+                paint.set_color4f(fill, None);
+                canvas.draw_round_rect(inside, 1.0, 1.0, &paint);
+                paint.set_color4f(line, None);
+                canvas.draw_drrect(
+                    sk::RRect::new_rect_xy(rect, 2.0, 2.0),
+                    sk::RRect::new_rect_xy(inside, 1.0, 1.0),
+                    &paint,
+                );
+            }
+        }),
+    );
+    node.style.margin =
+        Rect { left: length(4.0), right: length(3.0), top: length(3.0), bottom: length(3.0) };
+    node
+}
