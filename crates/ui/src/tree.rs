@@ -66,6 +66,15 @@ pub struct Look {
     pub opacity: f32,
     /// The box and all in it drawn at this scale, about the box's middle.
     pub scale: f32,
+    /// Where the scale is about, as a share of the box: (0.5, 0.5) is the middle,
+    /// (1.0, 0.0) the top right corner (`transform-origin`).
+    pub pivot: (f32, f32),
+    /// The box and all in it moved by this much, in pixels, on paper only: its layout and
+    /// what a pointer finds stay where they were (`translate`).
+    pub shift: (f32, f32),
+    /// The box and all in it blurred by this many pixels (`filter: blur(Npx)`): drawn in a
+    /// layer of its own, the blur reaching past the box's edge as the browser's does.
+    pub blur: f32,
     /// An outline round the box: width, distance out from its edge, colour
     /// (`outline: 2px solid; outline-offset: 2px`, the focus mark). It follows the corners.
     pub outline: Option<(f32, f32, sk::Color4f)>,
@@ -83,6 +92,9 @@ impl Default for Look {
             shadow: None,
             opacity: 1.0,
             scale: 1.0,
+            pivot: (0.5, 0.5),
+            shift: (0.0, 0.0),
+            blur: 0.0,
             outline: None,
             lcd: false,
         }
@@ -680,14 +692,32 @@ impl Tree {
         }
         let layered = look.opacity < 1.0;
         let saved = canvas.save();
-        if layered {
-            canvas.save_layer_alpha_f(None, look.opacity);
+        // The scale is the box's own transform: the layer that blurs and fades it is laid
+        // under it, so the blur is of the scaled picture, as `filter` is on a `transform`.
+        if look.shift != (0.0, 0.0) {
+            canvas.translate(look.shift);
         }
         if look.scale != 1.0 {
-            let middle = rect.center();
-            canvas.translate(middle);
+            let about = sk::Point::new(
+                rect.left + rect.width() * look.pivot.0,
+                rect.top + rect.height() * look.pivot.1,
+            );
+            canvas.translate(about);
             canvas.scale((look.scale, look.scale));
-            canvas.translate(-middle);
+            canvas.translate(-about);
+        }
+        if look.blur > 0.0 {
+            let mut paint = sk::Paint::default();
+            paint.set_alpha_f(look.opacity);
+            paint.set_image_filter(sk::image_filters::blur(
+                (look.blur, look.blur),
+                sk::TileMode::Decal,
+                None,
+                None,
+            ));
+            canvas.save_layer(&sk::canvas::SaveLayerRec::default().paint(&paint));
+        } else if layered {
+            canvas.save_layer_alpha_f(None, look.opacity);
         }
         paint_box(canvas, look, snap_rect(rect));
         match &item.content {

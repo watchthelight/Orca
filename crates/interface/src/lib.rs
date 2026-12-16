@@ -18,4 +18,5 @@ pub mod sky;
 pub mod strings;
 pub mod sun;
 pub mod theme;
+pub mod transition;
 pub mod widgets;
