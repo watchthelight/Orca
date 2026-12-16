@@ -323,7 +323,7 @@ impl HostSide {
     ) -> Option<(Vec<HostEffect>, GuestSide)> {
         // Taken before the session is over, so that the player is not told the Pod ended.
         let local = self.local.clone();
-        let (out, estate, you) = self.session.hand_over(now, former)?;
+        let (out, estate, you) = self.session.hand_over(former)?;
         let session = GuestSession::moved_in(config, estate, you, now)?;
         let mut side = GuestSide { session, local, from_player: HashSet::new() };
         side.pace_clock(tuning.clamped());

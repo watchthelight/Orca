@@ -508,20 +508,20 @@ impl HostSession {
     /// hand over, and the offer is over.
     pub(crate) fn hand_over(
         &mut self,
-        now: HostMicros,
         former: Key,
     ) -> Option<(Vec<HostOutput>, Estate, ParticipantId)> {
         if self.over.is_some() {
             return None;
         }
-        let offer = self.offer.take()?;
-        let (to, host) = (offer.to, offer.host?);
-        let estate = if self.here(to) { self.estate_for(to) } else { None };
-        let Some(estate) = estate else {
-            // The emitted event has nowhere to go from here: the engine asks `offer_failed`.
-            self.offer = Some(Offer { to, until: now, host: None });
+        let offer = self.offer.as_ref()?;
+        let (to, host) = (offer.to, offer.host.clone()?);
+        // Somebody with an older Orca may have joined since the offer was made, and would be
+        // left behind. The offer stays for `offer_failed` to end, which the engine calls.
+        if self.offer_needs_update() || !self.here(to) {
             return None;
-        };
+        }
+        let estate = self.estate_for(to)?;
+        self.offer = None;
         let seats = self
             .guests
             .iter()
