@@ -5,7 +5,12 @@
 //! replaces. What is here so far knows nothing of drawing: it is the arithmetic the screens
 //! stand on, moved over from `apps/desktop/src/lib` with its tests.
 
+pub mod chrome;
 pub mod dial;
+pub mod marks;
 pub mod motion;
+pub mod screens;
 pub mod sky;
+pub mod strings;
 pub mod sun;
+pub mod theme;

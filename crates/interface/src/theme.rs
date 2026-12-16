@@ -1,0 +1,190 @@
+// <wtl> project: orca | file: crates/interface/src/theme.rs | author: watchthelight </wtl>
+//! The colours of styles/tokens.css for the foreground the sky asks for, and the type scale.
+//! `tests/theme.rs` holds both to the style sheet.
+
+use orca_ui::sk;
+use orca_ui::text::{Face, Style};
+use orca_ui::tree::{hex, rgba};
+
+use crate::sky::{Ink, Painted, Sky, firm_of, hold_of};
+
+/// The colours a screen is drawn in under one sky.
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub ink: Ink,
+    pub fg: sk::Color4f,
+    /// The soft foreground as it is worn: moved toward the strong one as far as the sky asks.
+    pub fg_soft: sk::Color4f,
+    pub rule: sk::Color4f,
+    pub rule_soft: sk::Color4f,
+    pub solid: sk::Color4f,
+    pub solid_hover: sk::Color4f,
+    pub solid_press: sk::Color4f,
+    pub on_solid: sk::Color4f,
+    pub wash: sk::Color4f,
+    pub wash_strong: sk::Color4f,
+    pub lift: sk::Color4f,
+    pub lift_hover: sk::Color4f,
+    pub panel: sk::Color4f,
+    pub menu: sk::Color4f,
+    pub shadow: sk::Color4f,
+    pub spotify: sk::Color4f,
+    pub tidal: sk::Color4f,
+    pub youtube_music: sk::Color4f,
+    pub qobuz: sk::Color4f,
+    pub apple_music: sk::Color4f,
+    pub close: sk::Color4f,
+    pub close_press: sk::Color4f,
+}
+
+/// `color-mix(in srgb, a part, b)`.
+fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
+    let m = |x: f32, y: f32| x * part + y * (1.0 - part);
+    sk::Color4f::new(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a))
+}
+
+impl Theme {
+    /// The colours under a sky, as the root element wears them (tokens.css, the rule for the
+    /// sky's foreground, with `--soft-firm` and `--tint-hold` from the sky).
+    pub fn of(sky: &Sky) -> Self {
+        Self::with(sky.ink, firm_of(sky) as f32 / 100.0, hold_of(sky) as f32)
+    }
+
+    /// The same from a painted sky.
+    pub fn painted(ink: Ink, painted: &Painted) -> Self {
+        Self::with(ink, painted.soft_firm as f32 / 100.0, painted.tint_hold as f32)
+    }
+
+    fn with(ink: Ink, firm: f32, hold: f32) -> Self {
+        let close = hex(0xc42b1c);
+        let close_press = hex(0xb3271a);
+        match ink {
+            Ink::Warm => {
+                let fg = hex(0x49372d);
+                Self {
+                    ink,
+                    fg,
+                    fg_soft: mix(fg, hex(0x6b5749), firm),
+                    rule: rgba(169, 139, 114, 0.45),
+                    rule_soft: rgba(169, 139, 114, 0.26),
+                    solid: hex(0x4a3a30),
+                    solid_hover: hex(0x3f3129),
+                    solid_press: hex(0x352922),
+                    on_solid: hex(0xfff6df),
+                    wash: rgba(73, 55, 45, 0.06 * hold),
+                    wash_strong: rgba(73, 55, 45, 0.11 * hold),
+                    lift: rgba(255, 255, 255, 0.24),
+                    lift_hover: rgba(255, 255, 255, 0.42),
+                    panel: hex(0xfff8e4),
+                    menu: hex(0xfff8e4),
+                    shadow: rgba(73, 55, 45, 0.18),
+                    spotify: hex(0x2f4a3a),
+                    tidal: hex(0x2e2723),
+                    youtube_music: hex(0x4a2624),
+                    qobuz: hex(0x2c2f4a),
+                    apple_music: hex(0x4a2440),
+                    close,
+                    close_press,
+                }
+            }
+            Ink::Blue => {
+                let fg = hex(0x102037);
+                Self {
+                    ink,
+                    fg,
+                    fg_soft: mix(fg, hex(0x34495f), firm),
+                    rule: rgba(38, 68, 104, 0.4),
+                    rule_soft: rgba(38, 68, 104, 0.22),
+                    solid: hex(0x1e3350),
+                    solid_hover: hex(0x182b45),
+                    solid_press: hex(0x13233a),
+                    on_solid: hex(0xf3f9ff),
+                    wash: rgba(22, 46, 78, 0.07 * hold),
+                    wash_strong: rgba(22, 46, 78, 0.13 * hold),
+                    lift: rgba(255, 255, 255, 0.3),
+                    lift_hover: rgba(255, 255, 255, 0.48),
+                    panel: hex(0xf5faff),
+                    menu: hex(0xf5faff),
+                    shadow: rgba(22, 46, 78, 0.2),
+                    spotify: hex(0x1e4034),
+                    tidal: hex(0x1c2f47),
+                    youtube_music: hex(0x4a1f22),
+                    qobuz: hex(0x2f2547),
+                    apple_music: hex(0x47203a),
+                    close,
+                    close_press,
+                }
+            }
+            Ink::Pale => {
+                let fg = hex(0xece7df);
+                let pale = hex(0xece7df);
+                Self {
+                    ink,
+                    fg,
+                    fg_soft: mix(fg, rgba(236, 231, 223, 0.78), firm),
+                    rule: rgba(255, 255, 255, 0.2),
+                    rule_soft: rgba(255, 255, 255, 0.11),
+                    solid: hex(0xece7dd),
+                    solid_hover: hex(0xfffaf0),
+                    solid_press: hex(0xd9d4ca),
+                    on_solid: hex(0x1a1826),
+                    wash: rgba(255, 255, 255, 0.07 * hold),
+                    wash_strong: rgba(255, 255, 255, 0.14 * hold),
+                    lift: rgba(255, 255, 255, 0.06),
+                    lift_hover: rgba(255, 255, 255, 0.12),
+                    panel: rgba(20, 20, 40, 0.5),
+                    menu: rgba(20, 20, 40, 1.0),
+                    shadow: rgba(0, 0, 0, 0.32),
+                    spotify: pale,
+                    tidal: pale,
+                    youtube_music: pale,
+                    qobuz: pale,
+                    apple_music: pale,
+                    close,
+                    close_press,
+                }
+            }
+        }
+    }
+}
+
+/// The type scale of tokens.css (`--text-*`): weight, size and line height.
+pub mod text {
+    use super::*;
+
+    pub const META: Style = Style::new(Face::Sans, 400.0, 12.0, 16.0);
+    pub const BODY: Style = Style::new(Face::Sans, 400.0, 14.0, 20.0);
+    pub const STRONG: Style = Style::new(Face::Sans, 600.0, 14.0, 20.0);
+    pub const ACTION: Style = Style::new(Face::Sans, 500.0, 16.0, 22.0);
+    pub const LABEL: Style = Style::new(Face::Sans, 600.0, 16.0, 22.0);
+    pub const HEADING: Style = Style::new(Face::Sans, 600.0, 18.0, 24.0);
+    pub const DISPLAY: Style = Style::new(Face::Display, 600.0, 34.0, 40.0);
+    pub const CODE: Style = Style::new(Face::Mono, 500.0, 32.0, 44.0);
+    pub const CODE_SMALL: Style = Style::new(Face::Mono, 500.0, 22.0, 28.0);
+    pub const INSTRUMENT: Style = Style::new(Face::Mono, 400.0, 12.0, 16.0);
+}
+
+/// The spacing steps of tokens.css (`--s1` to `--s12`).
+pub mod space {
+    pub const S1: f32 = 4.0;
+    pub const S2: f32 = 8.0;
+    pub const S3: f32 = 12.0;
+    pub const S4: f32 = 16.0;
+    pub const S5: f32 = 20.0;
+    pub const S6: f32 = 24.0;
+    pub const S8: f32 = 32.0;
+    pub const S10: f32 = 40.0;
+    pub const S12: f32 = 48.0;
+}
+
+/// The design radii of tokens.css (`--r-*`).
+pub mod radius {
+    pub const THUMB: f32 = 5.0;
+    pub const ROW: f32 = 8.0;
+    pub const CONTROL: f32 = 10.0;
+    pub const PANEL: f32 = 12.0;
+    pub const ART: f32 = 18.0;
+}
+
+/// The title bar's height (`--bar-height`).
+pub const BAR_HEIGHT: f32 = 40.0;
