@@ -17,7 +17,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const homePage = readFileSync(resolve(root, "apps/desktop/src-tauri/src/webcontrol.html"), "utf8");
+const homePage = readFileSync(resolve(root, "crates/app/src/webcontrol.html"), "utf8");
 const relaySource = readFileSync(resolve(root, "services/reports/src/control.js"), "utf8");
 
 /** The relay keeps its page in a template literal. What a phone is sent is that literal as

@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/accounts.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/accounts.rs | author: watchthelight </wtl>
 //! Signing a listener in to their own music service, so that Orca can search it and find the
 //! tracks the other person adds.
 //!

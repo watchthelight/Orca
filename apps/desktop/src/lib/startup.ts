@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/startup.ts | author: watchthelight </wtl>
 // Where startup stands, as the shell reports it. The shape is defined by `Snapshot` in
-// src-tauri/src/startup.rs. The files in fixtures/ pin it, and both sides test against them.
+// crates/app/src/startup.rs. The files in fixtures/ pin it, and both sides test against them.
 
 export interface StageReport {
   /** Which stage. The wording for each one is in strings/startup.ts. */

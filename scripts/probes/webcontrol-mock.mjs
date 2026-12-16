@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: scripts/probes/webcontrol-mock.mjs | author: watchthelight </wtl>
 // Serves the phone page of Web Control against a made-up Pod, so the page can be looked at
 // and driven without Orca, a player or a second device. It answers the same addresses as
-// Orca's own server (apps/desktop/src-tauri/src/webcontrol.rs) on the loopback address only.
+// Orca's own server (crates/app/src/webcontrol.rs) on the loopback address only.
 // Nothing it shows is a real Pod: what is seen here is Passed simulation at best.
 //
 //   node scripts/probes/webcontrol-mock.mjs [port] [page.html]
@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 const port = Number(process.argv[2] ?? 8765);
 const page =
   process.argv[3] ??
-  fileURLToPath(new URL("../../apps/desktop/src-tauri/src/webcontrol.html", import.meta.url));
+  fileURLToPath(new URL("../../crates/app/src/webcontrol.html", import.meta.url));
 const TOKEN = "test";
 const PIXEL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -83,7 +83,7 @@ function relayPage() {
 }
 
 /** A page with a fresh nonce on its script, and the policy it is sent under: Orca's own for the
- *  home network (apps/desktop/src-tauri/src/webcontrol.rs, page_policy), the relay's for the
+ *  home network (crates/app/src/webcontrol.rs, page_policy), the relay's for the
  *  other (services/reports/src/control.js, pagePolicy). */
 function sent(html, relay) {
   const nonce = randomBytes(16).toString("base64url");

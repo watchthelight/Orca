@@ -90,7 +90,7 @@ events on it (`crates/session/src/guest.rs`).
 
 ## From a button to the player
 
-A click in the window becomes a command to the shell (`apps/desktop/src-tauri/src/pod.rs`), which
+A click in the window becomes a command to the shell (`crates/app/src/pod.rs`), which
 hands it to the engine (`crates/engine`). The engine is one task per side. It owns the session,
 the connection, the player and the catalog, lets the session decide, carries out what the
 session asks for, and after every change sends the window a new view: who is there, what plays,

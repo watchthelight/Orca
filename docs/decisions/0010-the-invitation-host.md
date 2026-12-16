@@ -34,7 +34,7 @@ The owner, 2026-12-12: "use hostname orca.watchthelight.org".
    hand (`.github/workflows/invite-page.yml`). The DNS record is a CNAME for `orca` in the
    owner's zone.
 4. A release program registers itself for `orca:` links when it starts, for the person who runs
-   it (`apps/desktop/src-tauri/src/scheme.rs`). A development build does not.
+   it (`crates/app/src/scheme.rs`). A development build does not.
 
 ## What the host can and cannot do
 

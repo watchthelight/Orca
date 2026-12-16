@@ -963,7 +963,7 @@ entry only after the service has traded the code for a sign-in with a refresh to
 secret. Nothing else about the sign-ins was measured. No search has been made on either.
 
 A check for that exists now and has not run: `live_search_on_the_kept_sign_in` in
-`apps/desktop/src-tauri/src/accounts.rs`, ignored by default. It makes one search on each kept
+`crates/app/src/accounts.rs`, ignored by default. It makes one search on each kept
 sign-in and prints the count and the first title. It waits for a moment in which no Orca
 runs: a service may hand out a new sign-in when the kept one is used, and a running copy
 would then hold one that no longer works.
@@ -1207,7 +1207,7 @@ What was done:
   (`apps/desktop/src/lib/invite.ts`). The page for that address is in `services/invite-page`,
   with a workflow that publishes it through GitHub Pages when it is started by hand.
 - A release program writes the `orca:` scheme into the registry of the person who runs it
-  (`apps/desktop/src-tauri/src/scheme.rs`), because version 1 has no installer.
+  (`crates/app/src/scheme.rs`), because version 1 has no installer.
 - Decision 0010 records the host, what it can see and what it could do.
 
 Decisions and limits:

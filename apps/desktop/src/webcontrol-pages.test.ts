@@ -4,7 +4,7 @@
 // scripts/webcontrol-sync.mjs. This holds the two together and keeps a few rules of the text.
 // What the pages do is held by webcontrol-page.test.js, which runs them.
 import { describe, expect, it } from "vitest";
-import home from "../src-tauri/src/webcontrol.html?raw";
+import home from "../../../crates/app/src/webcontrol.html?raw";
 import relay from "../../../services/reports/src/control.js?raw";
 
 const MARKS: readonly (readonly [string, string])[] = [

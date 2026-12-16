@@ -236,7 +236,7 @@
       held = null;
       fineFrom = null;
       if (level > 4096) {
-        // The shell has been making sure of the maps since launch (src-tauri/src/skymap.rs).
+        // The shell has been making sure of the maps since launch (crates/app/src/skymap.rs).
         const asked = performance.now();
         void heldSkyMap(level)
           .then((map) => {

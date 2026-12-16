@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/friends.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/friends.rs | author: watchthelight </wtl>
 //! Friends, online status, listed Pods and time together in the shell
 //! (docs/decisions/0014-friends-presence-and-listed-pods.md). Nothing here talks to the report
 //! service until the person turns friends on in Settings.
@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::app::App;
+use crate::pod::cache_folder;
 use orca_engine::{Command, PodView, Role, Stage};
 use orca_friends::{
     FriendCode, Friends as Listed, FriendsError, Identity, KeyStore, Ledger, LedgerFile, ListedPod,
@@ -15,9 +17,6 @@ use orca_friends::{
 };
 use orca_protocol::{PlayState, Presence, ProviderKind};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
-
-use crate::pod::{Pods, cache_folder};
 
 /// How often time together is counted.
 const TICK: Duration = Duration::from_secs(15);
@@ -258,7 +257,7 @@ impl Friends {
     }
 
     /// Reads what was kept. Called once when the window starts.
-    pub fn open(&self, app: &AppHandle) {
+    pub fn open(&self, app: &App) {
         let folder = dev_folder().or_else(|| cache_folder(app));
         let settings: Settings = folder
             .as_ref()
@@ -342,7 +341,7 @@ impl Friends {
     #[allow(clippy::too_many_arguments)]
     pub async fn set(
         &self,
-        app: &AppHandle,
+        app: &App,
         on: bool,
         show_online: bool,
         list_pod: bool,
@@ -617,21 +616,21 @@ impl Friends {
     }
 
     /// The listing of the Pod this window hosts, while it is open and has a link.
-    async fn listing(&self, app: &AppHandle) -> Option<Listing> {
-        let view = app.state::<Pods>().view().await?;
+    async fn listing(&self, app: &App) -> Option<Listing> {
+        let view = app.pods().view().await?;
         listing_of(&view)
     }
 
     /// Called when a Pod ends: a listed Pod comes off the list at once, not at the next tick,
     /// and the Pod's last totals go to the service.
-    pub async fn pod_closed(&self, app: &AppHandle) {
+    pub async fn pod_closed(&self, app: &App) {
         self.tick(app).await;
         self.send_totals(true).await;
     }
 
     /// One tick: count time together and, when due, tell the service this person is here.
-    async fn tick(&self, app: &AppHandle) {
-        let view = app.state::<Pods>().view().await;
+    async fn tick(&self, app: &App) {
+        let view = app.pods().view().await;
         self.count(view.as_ref());
         let settings = self.lock().settings.clone();
         if !settings.on {
@@ -641,7 +640,7 @@ impl Friends {
         let listing = if settings.list_pod { view.as_ref().and_then(listing_of) } else { None };
         // A listed Pod asks the host before anyone comes in, also with the link.
         if listing.is_some() && view.as_ref().is_some_and(|v| !v.state.confirm_everyone) {
-            let _ = app.state::<Pods>().command(Command::ConfirmEveryone { on: true }).await;
+            let _ = app.pods().command(Command::ConfirmEveryone { on: true }).await;
         }
         let shape = listing.as_ref().map(|l| (l.invitation.clone(), l.people));
         let due = {
@@ -767,9 +766,9 @@ fn listing_of(view: &PodView) -> Option<Listing> {
 }
 
 /// Runs for as long as the window does.
-pub async fn run(app: AppHandle) {
+pub async fn run(app: App) {
     loop {
-        app.state::<Friends>().tick(&app).await;
+        app.friends().tick(&app).await;
         tokio::time::sleep(TICK).await;
     }
 }

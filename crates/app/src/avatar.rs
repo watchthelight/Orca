@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/avatar.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/avatar.rs | author: watchthelight </wtl>
 //! The picture a person chose to be shown as in Orca.
 //!
 //! The page shrinks the chosen picture to a small WebP and hands the bytes over. They are kept in
@@ -10,10 +10,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
-
+use crate::app::App;
 use crate::pod::cache_folder;
+use serde::{Deserialize, Serialize};
 
 /// The picture file.
 const PICTURE: &str = "avatar.webp";
@@ -67,7 +66,7 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn folder(app: &AppHandle) -> Result<PathBuf, String> {
+fn folder(app: &App) -> Result<PathBuf, String> {
     cache_folder(app).ok_or_else(|| "the data folder cannot be had".to_owned())
 }
 
@@ -117,22 +116,22 @@ fn clear_in(folder: &Path) -> io::Result<()> {
 }
 
 /// Keeps the chosen picture and where it came from.
-pub fn save(app: &AppHandle, source: Source, bytes: &[u8]) -> Result<(), String> {
+pub fn save(app: &App, source: Source, bytes: &[u8]) -> Result<(), String> {
     save_in(&folder(app)?, source, bytes)
 }
 
 /// The kept picture and its source, or `None` when there is none.
-pub fn get(app: &AppHandle) -> Option<Saved> {
+pub fn get(app: &App) -> Option<Saved> {
     get_in(&cache_folder(app)?)
 }
 
 /// Removes the kept picture and the note.
-pub fn clear(app: &AppHandle) -> Result<(), String> {
+pub fn clear(app: &App) -> Result<(), String> {
     clear_in(&folder(app)?).map_err(|error| error.to_string())
 }
 
 /// The kept picture alone, for a Pod to show as its person. `None` when none is kept.
-pub fn saved_avatar(app: &AppHandle) -> Option<Vec<u8>> {
+pub fn saved_avatar(app: &App) -> Option<Vec<u8>> {
     picture_in(&cache_folder(app)?)
 }
 

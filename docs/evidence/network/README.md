@@ -337,7 +337,7 @@ to an address the name cache has for `raw.githubusercontent.com` and
 `release-assets.githubusercontent.com`, and two short ones to loopback port 43122, the port
 Orca gives Spotify for its own page. The program has parts now that it did not have then: the
 report service and short links (`crates/diag`), friends (`crates/friends`), the phone's
-control (`apps/desktop/src-tauri/src/webcontrol.rs`) and the update check (`crates/update`).
+control (`crates/app/src/webcontrol.rs`) and the update check (`crates/update`).
 Which part made which connection was not looked into here, and the run had the settings of
 whoever uses the computer. The table under "Orca's own process" is from before those parts.
 
@@ -353,7 +353,7 @@ Not taken again: `home-release.json`, because no release build has the argument 
 ### Taken with the sky maps
 
 On 2026-12-15 the shell got a request of its own: the night sky's finer maps, fetched whole from
-`api.orca.watchthelight.org` at launch (`apps/desktop/src-tauri/src/skymap.rs`,
+`api.orca.watchthelight.org` at launch (`crates/app/src/skymap.rs`,
 `../../design/milky-way.md`). The record of a first start was taken with the embedded debug
 build of branch `milky-way`, again as `orcaprobe.exe`, with `ORCA_DEV_PLAYER=sim`,
 `ORCA_DEV_ACCOUNTS=off`, an empty WebView2 profile and an empty map folder

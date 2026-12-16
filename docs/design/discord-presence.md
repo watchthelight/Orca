@@ -6,7 +6,7 @@ icon that people are using", then "Make it show X of X people when there is an a
 
 ## What Discord is given
 
-Code: `apps/desktop/src-tauri/src/discord.rs`, test `the_activity_has_the_icon_and_never_a_track_or_a_name`.
+Code: `crates/app/src/discord.rs`, test `the_activity_has_the_icon_and_never_a_track_or_a_name`.
 
 | When | Activity |
 | --- | --- |
