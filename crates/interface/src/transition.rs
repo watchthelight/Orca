@@ -205,6 +205,21 @@ pub fn stagger_ms(index: u32) -> u32 {
     (f64::from(duration::ENTER) * 0.45 * f64::from(1 + index).log2()).round() as u32
 }
 
+/// How far a thing is `ms` into its arrival (`shown`) or departure, when it begins at `from`
+/// (0 for something that was not there, 1 for something that was): what a picture of a
+/// moment of a transition needs.
+pub fn presence_at(from: f32, shown: bool, arrive: Way, depart: Way, ms: f64) -> f32 {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut tweens = Tweens::default();
+    let k = key("transition.at");
+    tweens.set(k, from);
+    tweens.frame(start);
+    tweens.presence(k, shown, arrive, depart);
+    tweens.frame(start + Duration::from_secs_f64(ms / 1000.0));
+    tweens.presence(k, shown, arrive, depart)
+}
+
 /// The keys of the screens' transitions.
 pub mod keys {
     use super::{Key, key};
