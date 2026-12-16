@@ -243,6 +243,34 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
         })),
         command.place,
       );
+    case "offer_host":
+      // The host offers the Pod to a guest, or takes the offer back (2.5.5). Nobody answers
+      // in the laboratory: the offer stands until it is taken back.
+      return { ...view, offer: command.to as ParticipantId | null };
+    case "answer_offer": {
+      // This side was offered the Pod. A no ends the offer. A yes makes this side the host:
+      // the two swap seats, as the engine does it.
+      if (view.offer === null || view.offer === undefined || view.host === null) return view;
+      const n = (view.offer_past?.n ?? 0) + 1;
+      const mine = view.guests.find((guest) => guest.id === view.you);
+      if (!command.accept || mine === undefined) {
+        const past = { n, name: mine?.name ?? "", yours: true, outcome: "declined" as const };
+        return { ...view, offer: null, offer_past: past };
+      }
+      const seat = mine.id;
+      const guests = view.guests.map((guest) => (guest.id === seat ? { ...view.host!, id: seat } : guest));
+      return {
+        ...view,
+        role: "host",
+        you: 0,
+        host: { ...mine, id: 0 },
+        guests,
+        offer: null,
+        can_offer: "yes",
+        can_host: false,
+        offer_past: { n, name: mine.name, yours: true, outcome: "moved" },
+      };
+    }
     case "ask":
       // Who has these tracks (2.5): the question stands at once, the answers follow (`send`).
       return {
@@ -437,6 +465,11 @@ export class LabPod implements PodLink {
       reactions: view.reactions ?? true,
       chat_on: view.chat_on ?? true,
       can_ask: view.can_ask ?? true,
+      // The Pod can be handed to a guest (2.5.5): the host may offer, a guest may take it.
+      can_offer: view.can_offer ?? (view.role === "host" && view.guests.length > 0 ? "yes" : "no"),
+      can_host: view.can_host ?? view.role === "guest",
+      offer: view.offer ?? null,
+      offer_past: view.offer_past ?? null,
       adverts: view.adverts ?? (wishes.adverts ?? []).filter((seat): seat is ParticipantId => seat >= 0 && seat <= 7),
       // A few made-up lines of chat to look at: two people, the second with two in a row.
       chat: view.chat ?? [
@@ -555,10 +588,12 @@ export class LabPod implements PodLink {
   }
 
   /**
-   * The made-up answers to a question about tracks: this side's own service has them all, and
-   * the others answer one after the other, a quarter of a second apart. Which track somebody
-   * lacks follows from its title and the seat, so a row always shows the same; the last seat
-   * of a Pod of four or more never answers, as a side before 2.5 would not.
+   * The made-up answers to a question about tracks, as they come since 2.5.5: track by track.
+   * This side's own service has them all and says so at once. The others say what they know
+   * of the first half a moment later, with "pending" for the rest, and the rest after that;
+   * each answer of a seat takes the place of its last one. Which track somebody lacks follows
+   * from its title and the seat, so a row always shows the same; the last seat of a Pod of
+   * four or more never answers, as a side before 2.5 would not.
    */
   #answerLater(tracks: Track[]): void {
     if (tracks.length === 0) return;
@@ -567,21 +602,27 @@ export class LabPod implements PodLink {
     const seats = [this.view.host, ...this.view.guests].filter((person) => person !== null);
     const silent = seats.length >= 4 ? seats.at(-1)?.id : undefined;
     const weight = (title: string): number => [...title].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+    const half = Math.ceil(tracks.length / 2);
+    const say = (who: ParticipantId, upTo: number): void => {
+      const now = this.view.who_has;
+      if (now === null || now === undefined || JSON.stringify(now.tracks) !== asked) return;
+      const found = tracks.map((track, at) => {
+        if (who === this.view.you) return "matched" as const;
+        if (at >= upTo) return "pending" as const;
+        const lot = (weight(track.title) + who * 3) % 5;
+        return lot === 0 ? ("unavailable" as const) : lot === 1 ? ("alternative" as const) : ("matched" as const);
+      });
+      const others = now.answers.filter((answer) => answer.who !== who);
+      this.view = { ...this.view, who_has: { ...now, answers: [...others, { who, found }] } };
+    };
     seats.forEach((person, at) => {
       if (person.id === silent) return;
-      setTimeout(
-        () => {
-          const now = this.view.who_has;
-          if (now === null || now === undefined || JSON.stringify(now.tracks) !== asked) return;
-          const found = tracks.map((track) => {
-            if (person.id === this.view.you) return "matched" as const;
-            const lot = (weight(track.title) + person.id * 3) % 5;
-            return lot === 0 ? ("unavailable" as const) : lot === 1 ? ("alternative" as const) : ("matched" as const);
-          });
-          this.view = { ...this.view, who_has: { ...now, answers: [...now.answers, { who: person.id, found }] } };
-        },
-        250 * (at + 1),
-      );
+      if (person.id === this.view.you) {
+        setTimeout(() => say(person.id, tracks.length), 0);
+        return;
+      }
+      setTimeout(() => say(person.id, half), 120 * (at + 1));
+      setTimeout(() => say(person.id, tracks.length), 120 * (at + 1) + 220);
     });
   }
 

@@ -27,7 +27,7 @@ that time. What holds today:
   Next version: 2.5.0, on the owner's word of the same day: Qobuz as a fourth player, the
   YouTube Music to Spotify lookup of one named track, and who a search result is available
   for before it is added.
-- `v2.5.0` is the latest published release: published 2026-12-16 04:07 UTC on the owner's word
+- `v2.5.0` was published 2026-12-16 04:07 UTC on the owner's word
   ("please fully public 2.5.0"; and of the trial build: "I dont care for a trial build it wastes
   time"). The tag is at `3f05ecf`, run 49713404940 (build, verify, draft passed). Checked on the
   draft: sums, Authenticode valid with a timestamp (same subject and issuer as 2.3.0, a newer
@@ -42,6 +42,34 @@ that time. What holds today:
   publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
   changed player code (the list further down); Spotify, by itself, answered a catalog search
   through the new code.
+- `v2.5.5` is the latest published release: published 2026-12-16 06:06 UTC on the owner's word
+  ("then publish the signed 2.5.5 release directly (no trial build)"). The tag is at `85f1c19`,
+  run 49730115101 (build, verify, draft passed). Checked on the draft: sums, Authenticode
+  valid with a timestamp (same subject and issuer as 2.5.0), version 2.5.5, attestations of
+  `Orca.exe` and `latest.json`, `update verify` for 27284752 bytes, all 17 scripts callable
+  (`scripts/probes/embedded-scripts.mjs`), and started once in the Windows 11 test machine
+  (the process ran and answered for 30 seconds, with its WebView2 processes; its window was
+  not captured). After publishing the address Orca reads named 2.5.5 at the first reading,
+  and `update -- fetch 2.5.0` was offered 2.5.5 after 451 ms and got the released
+  `Orca.exe`, SHA-256 `065c7baf9d26038ad5468aab189fb158843f9ac4b094fa29f48b7d340fb60099`.
+  No trial build. Not done before publishing: the network records (a guest's Orca now
+  listens after it accepts a hand-over, which the records do not show yet), and any Pod
+  with real players on the released program.
+- What `2.5.5` holds, two things on the owner's word of 2026-12-15 and 2026-12-16:
+  - Who has a track, much faster (docs/decisions/0022, "Faster, in 2.5.5"): Passed live for
+    the catalogs of Apple Music, Spotify and TIDAL in a Pod of three, nothing played: every
+    mark on ten rows after 0.7 to 1.0 s, where the code of 2.5.0 took 5.0 and 9.0 s
+    (`scripts/e2e/who-has-timing.mjs`, docs/evidence/e2e/who-has-timing.md). Not tested: a
+    track a service lacks, Qobuz and YouTube Music, the marks in the page with live players.
+  - The host hands the Pod to a guest who says yes (protocol minor 8,
+    docs/decisions/0024-handing-the-pod-to-a-guest.md): Passed simulation, in the engine's
+    test and between three copies of the program with simulated players over the real
+    transport on one computer (`scripts/e2e/host-transfer.mjs`,
+    docs/evidence/e2e/host-transfer.md): about 3.6 s from the yes to everyone with the new
+    host, no player stopped, every player locked afterwards. The menu item, the request,
+    Decline and Accept were also pressed in the pages of two such copies. Not tested: real
+    players, two computers, a Pod of eight, a guest that is away when the Pod moves,
+    Windows 10.
 - What `2.5.0` holds, seven things on the owner's word of 2026-12-15, with what was measured
   for each:
   - Qobuz as a fourth player: Passed live, host of a Pod with a guest on Spotify

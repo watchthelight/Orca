@@ -68,8 +68,9 @@
 
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
-  /** How long the rows on show have to stand before the Pod is asked about them. */
-  const ASK_REST_MS = 350;
+  /** How long a list that was moved has to stand before the Pod is asked about its rows. New
+   *  results are asked about at once (2.5.5; it was 350 ms for both). */
+  const ASK_REST_MS = 150;
   /** A row that got no answer is asked about again this much later at the earliest. */
   const ASK_AGAIN_MS = 15_000;
   /** A note for the next song added, shown to everyone when it starts. 80 characters at most,
@@ -316,25 +317,47 @@
     return shown;
   }
 
-  // The Pod is asked about the rows on show once they have stood for a moment: after a search,
-  // after the list was moved, and when somebody new is there to answer.
+  // The Pod is asked about the rows on show: at once when results come (a search, a playlist
+  // opened, another tab), and after the list has stood for a moment when it was moved or
+  // somebody new is there to answer. A question takes the place of this side's older one at
+  // every other side, which then drops what it had not found out yet. So the rows of the open
+  // question that still lack an answer go into the next one with the new rows, and no question
+  // is sent that would ask nothing new.
   /** Who is there to answer, as text: the Pod's state comes anew with every change in it, and the
    * wait below must not start over with each of them. */
   const seats = $derived(who === null ? null : who.people.map((person) => `${person.id}:${seatSign(person)}`).join("\n"));
+  /** The results the Pod was last asked about, to tell new results from a list that moved. */
+  let askedFor: { hits: typeof hits; opened: typeof opened; tab: typeof tab } | null = null;
+  /** The rows of the question that is open at the Pod, by their names, and when it was sent. */
+  let open: { keys: Set<string>; at: number } = { keys: new Set(), at: 0 };
   $effect(() => {
     void [hits, opened, moved, known, tab];
     if (seats === null || stale) return;
-    const timer = setTimeout(() => {
-      const there = untrack(() => who);
-      if (there === null) return;
-      const now = Date.now();
-      const recent = new Set([...askedAt].filter(([, at]) => now - at < ASK_AGAIN_MS).map(([key]) => key));
-      const tracks = wanted(onShow(), untrack(() => known), there.people.map((person) => person.id), recent);
-      if (tracks.length === 0) return;
-      for (const track of tracks) askedAt.set(refKey(track) ?? "", now);
-      asking = true;
-      void link.send({ do: "ask", tracks });
-    }, ASK_REST_MS);
+    const results = { hits, opened, tab };
+    const fresh =
+      askedFor === null || askedFor.hits !== hits || askedFor.opened !== opened || askedFor.tab !== tab;
+    const timer = setTimeout(
+      () => {
+        askedFor = results;
+        const there = untrack(() => who);
+        if (there === null) return;
+        const now = Date.now();
+        // The open question's rows count as asked a moment ago only for what it is not: its
+        // own rows are asked again with the new ones, or the other sides would drop them.
+        const still = now - open.at < ASK_AGAIN_MS ? open.keys : new Set<string>();
+        const recent = new Set(
+          [...askedAt].filter(([key, at]) => now - at < ASK_AGAIN_MS && !still.has(key)).map(([key]) => key),
+        );
+        const tracks = wanted(onShow(), untrack(() => known), there.people.map((person) => person.id), recent);
+        if (!tracks.some((track) => !still.has(refKey(track) ?? ""))) return;
+        const keys = new Set(tracks.map((track) => refKey(track) ?? ""));
+        for (const key of keys) askedAt.set(key, now);
+        open = { keys, at: now };
+        asking = true;
+        void link.send({ do: "ask", tracks });
+      },
+      fresh ? 0 : ASK_REST_MS,
+    );
     return () => clearTimeout(timer);
   });
 

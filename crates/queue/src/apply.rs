@@ -68,6 +68,7 @@ impl Queue {
             | Event::Advert { .. }
             | Event::Asked { .. }
             | Event::Answered { .. }
+            | Event::Offer { .. }
             | Event::Unknown => return Ok(false),
         }
         Ok(true)

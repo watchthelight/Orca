@@ -14,7 +14,7 @@ use std::{
 
 use async_trait::async_trait;
 use orca_protocol::{
-    GuestMessage, Hello, HostMessage, Proof, RefuseReason, Refused, close,
+    GuestMessage, Hello, HostAt, HostMessage, PeerKey, Proof, RefuseReason, Refused, close,
     frame::{self, MAX_FRAME_HOST},
     invite::{Code, Invitation, SECRET_LEN, Ticket},
 };
@@ -43,9 +43,15 @@ pub struct MemoryNet {
 
 #[derive(Debug)]
 struct Shared {
+    /// The key this host is reached by.
+    key: [u8; 32],
+    /// Every host of the network by its key, so that a guest finds the one a Pod moved to.
+    hosts: Hosts,
     state: Mutex<State>,
     arrivals: AsyncMutex<mpsc::UnboundedReceiver<Arrival>>,
 }
+
+type Hosts = Arc<Mutex<Vec<([u8; 32], std::sync::Weak<Shared>)>>>;
 
 #[derive(Debug)]
 struct State {
@@ -72,9 +78,22 @@ struct Arrival {
 impl MemoryNet {
     /// A network whose links behave as `conditions` say.
     pub fn new(conditions: Conditions) -> Self {
+        Self::host(MEMORY_HOST_KEY, Arc::new(Mutex::new(Vec::new())), conditions)
+    }
+
+    /// Another host in the same network, reached by `key`: where a guest who takes a Pod over
+    /// listens (minor 8). Its door is its own; the guests' endpoints reach both.
+    pub fn another(&self, key: [u8; 32]) -> Self {
+        let conditions = lock(&self.shared.state).conditions;
+        Self::host(key, Arc::clone(&self.shared.hosts), conditions)
+    }
+
+    fn host(key: [u8; 32], hosts: Hosts, conditions: Conditions) -> Self {
         let (door, arrivals) = mpsc::unbounded_channel();
-        Self {
+        let net = Self {
             shared: Arc::new(Shared {
+                key,
+                hosts: Arc::clone(&hosts),
                 state: Mutex::new(State {
                     conditions,
                     door: Some(door),
@@ -88,7 +107,9 @@ impl MemoryNet {
                 }),
                 arrivals: AsyncMutex::new(arrivals),
             }),
-        }
+        };
+        lock(&hosts).push((key, Arc::downgrade(&net.shared)));
+        net
     }
 
     /// The host's door.
@@ -128,6 +149,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
+    /// The host with this key, the one that was made last.
+    fn host_of(&self, key: [u8; 32]) -> Option<Arc<Self>> {
+        lock(&self.hosts)
+            .iter()
+            .rev()
+            .find(|(of, _)| *of == key)
+            .and_then(|(_, host)| host.upgrade())
+    }
+
     fn connect(&self, key: [u8; 32], proven: Admission) -> Result<Dialed, DialError> {
         let mut state = lock(&self.state);
         if !state.reachable {
@@ -150,7 +180,7 @@ impl Shared {
             link: guest,
             proof: None,
             match_number: number,
-            host: HostAddress { key: MEMORY_HOST_KEY, relay: None },
+            host: HostAddress { key: self.key, relay: None },
             relay_ignored: false,
         })
     }
@@ -262,7 +292,7 @@ impl Entrance for MemoryEntrance {
         state.drawn += 1;
         let mut secret = [0u8; SECRET_LEN];
         secret[..8].copy_from_slice(&state.drawn.to_be_bytes());
-        let ticket = Ticket { host: MEMORY_HOST_KEY, secret, relay: None };
+        let ticket = Ticket { host: self.shared.key, secret, relay: None };
         let link = Invitation::Ticket(ticket)
             .link()
             .map_err(|error| TransportError::Invitation(error.to_string()))?;
@@ -324,6 +354,10 @@ impl Entrance for MemoryEntrance {
         rx
     }
 
+    fn address(&self) -> HostAt {
+        HostAt { key: PeerKey(self.shared.key), relay: None }
+    }
+
     async fn close(&self) {
         let controls = {
             let mut state = lock(&self.shared.state);
@@ -354,15 +388,20 @@ pub struct MemoryDialer {
 #[async_trait]
 impl Dialer for MemoryDialer {
     async fn dial(&self, invitation: &Invitation) -> Result<Dialed, DialError> {
+        // A link names its host. A code is asked of the host this endpoint was made for.
+        let host = match invitation {
+            Invitation::Ticket(ticket) => self
+                .shared
+                .host_of(ticket.host)
+                .ok_or_else(|| DialError::Unreachable("no such host".into()))?,
+            _ => Arc::clone(&self.shared),
+        };
         let proven = {
-            let state = lock(&self.shared.state);
+            let state = lock(&host.state);
             match invitation {
                 // A code that is not open reaches no doorbell at all.
                 Invitation::Code(code) if state.code.as_ref() == Some(code) => Admission::Code,
                 Invitation::Code(_) => return Err(DialError::CodeRejected),
-                Invitation::Ticket(ticket) if ticket.host != MEMORY_HOST_KEY => {
-                    return Err(DialError::Unreachable("no such host".into()));
-                }
                 Invitation::Ticket(ticket) if state.link == Some(ticket.secret) => Admission::Link,
                 Invitation::Ticket(_) => Admission::Invalid,
                 // The shell opens short links before it dials, as with the real transport.
@@ -371,17 +410,21 @@ impl Dialer for MemoryDialer {
                 }
             }
         };
-        let mut dialed = self.shared.connect(self.key, proven)?;
+        let mut dialed = host.connect(self.key, proven)?;
         // The session only needs a proof to be there. What it proves was settled above.
         dialed.proof = Some(Proof(self.key));
         Ok(dialed)
     }
 
     async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError> {
-        if host.key != MEMORY_HOST_KEY {
+        let Some(host) = self.shared.host_of(host.key) else {
             return Err(DialError::Unreachable("no such host".into()));
-        }
-        self.shared.connect(self.key, Admission::Invalid)
+        };
+        host.connect(self.key, Admission::Invalid)
+    }
+
+    fn key(&self) -> [u8; 32] {
+        self.key
     }
 
     async fn close(&self) {}

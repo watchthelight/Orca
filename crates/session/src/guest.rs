@@ -11,15 +11,18 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use orca_protocol::{
-    Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostMessage, HostMicros,
-    Intent, MIN_MINOR, MINOR, OpId, Outcome, Participant, ParticipantChange, ParticipantId,
-    PeerStatus, PerPeer, Permissions, Picture, PictureBytes, PodId, Presence, Profile, Proof,
-    Readiness, Ready, RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, Validate,
+    Action, Admit, EndReason, Event, EventEnvelope, GuestMessage, Hello, HostAt, HostMessage,
+    HostMicros, Intent, MIN_MINOR, MINOR, MINOR_HANDOVER, Moved, OfferEnd, OpId, Outcome,
+    Participant, ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Picture,
+    PictureBytes, PlayState, PodId, Presence, Profile, Proof, Readiness, Ready, RefuseReason,
+    RejectReason, RepeatMode, Snapshot, Takeover, Timeline, Validate,
     clock::{ClockPacket, PING_LEN},
     close,
 };
 use orca_queue::Queue;
 use orca_sync::{Clock, ClockConfig, ClockEstimate, ClockStats};
+
+use crate::handover::{Estate, Person, swap_queue, swap_seats};
 
 /// How long the host may take to answer `hello`, in milliseconds.
 pub const HELLO_MS: u32 = 10_000;
@@ -74,6 +77,19 @@ pub enum GuestOutput {
     Close(u32),
     /// The link is gone. Connect to the host again, then call [`GuestSession::connected`].
     Redial,
+    /// The Pod has a new host (minor 8). Let go of the connection, connect there, then call
+    /// [`GuestSession::connected`]. The seat is the same.
+    Move(HostAt),
+    /// The host offered the Pod to a guest, or that offer is over (minor 8).
+    Offer {
+        /// The guest the Pod is offered to now, if any.
+        to: Option<ParticipantId>,
+        /// Why the offer before it came to nothing.
+        end: Option<OfferEnd>,
+    },
+    /// The host hands the Pod to this guest, who said yes (minor 8). The engine turns this
+    /// side into the host with `GuestSide::take_over`.
+    Takeover(Box<Takeover>),
     /// An intent got its answer.
     Answered {
         /// The intent.
@@ -186,6 +202,11 @@ pub struct GuestSession {
     adverts: std::collections::BTreeSet<ParticipantId>,
     /// The questions about tracks that are not queued yet, and their answers (minor 7).
     asks: crate::Asks,
+    /// The guest the host offers the Pod to, if any (minor 8).
+    offer: Option<ParticipantId>,
+    /// On the way to a new host (minor 8). That host may need a moment before it knows this
+    /// guest's seat, so a no from it is not the end while the seat is kept.
+    moving: bool,
 }
 
 impl GuestSession {
@@ -214,7 +235,186 @@ impl GuestSession {
             chat: crate::Chat::default(),
             adverts: std::collections::BTreeSet::new(),
             asks: crate::Asks::default(),
+            offer: None,
+            moving: false,
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Handing the Pod to a guest (minor 8)
+    // -----------------------------------------------------------------------------------------
+
+    /// The guest the host offers the Pod to, if any.
+    pub const fn offer(&self) -> Option<ParticipantId> {
+        self.offer
+    }
+
+    /// Whether the host speaks a version that can hand the Pod over.
+    pub fn speaks_handover(&self) -> bool {
+        self.seat.as_ref().is_some_and(|seat| seat.minor >= MINOR_HANDOVER)
+    }
+
+    /// This side's wall clock at its own time zero, in milliseconds since 1970.
+    pub const fn started_unix_ms(&self) -> u64 {
+        self.started_unix_ms
+    }
+
+    /// This guest's own profile.
+    pub const fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// The Pod as this guest carries it into the host's seat: the guest's copy with its own
+    /// seat and the host's swapped, and the timeline on the guest's own clock, which is the
+    /// Pod's clock from then on. `None` when this guest is not in a Pod.
+    pub(crate) fn estate(&self, now: u64) -> Option<Estate> {
+        let (seat, replica) = (self.seat.as_ref()?, self.replica.as_ref()?);
+        if self.phase != Phase::Joined {
+            return None;
+        }
+        let (a, b) = (ParticipantId::HOST, seat.you);
+        let duration_ms = replica.queue.current().map_or(0, |item| item.track.duration_ms);
+        // Where the track is now, by the host's clock as this side knows it. Without that
+        // clock the track stands where the host last placed it.
+        let position_ms = match (replica.timeline.state, self.clock.host_time(now)) {
+            (PlayState::Playing, Some(host_now)) => {
+                replica.timeline.position_at(host_now, duration_ms)
+            }
+            _ => replica.timeline.position_ms,
+        };
+        let timeline = Timeline { position_ms, at: now, ..replica.timeline };
+        let mut people = BTreeMap::new();
+        // The host that hands over sits where this guest sat. Its key comes with `takeover`.
+        people.insert(
+            b,
+            Person {
+                profile: replica.host.profile.clone(),
+                picture: self.host_picture.clone(),
+                key: None,
+                minor: seat.minor,
+            },
+        );
+        for (id, other) in &replica.others {
+            let picture = self.others_pictures.get(id).cloned();
+            let person = Person { profile: other.profile.clone(), picture, key: None, minor: 0 };
+            people.insert(*id, person);
+        }
+        let mut chat = self.chat.clone();
+        chat.swap_seats(a, b);
+        Some(Estate {
+            pod: seat.pod,
+            seq: replica.seq,
+            queue: swap_queue(&replica.queue, a, b)?,
+            timeline,
+            readiness: swap_seats(&replica.readiness, a, b),
+            permissions: replica.permissions,
+            chat,
+            grace_ms: seat.grace_ms,
+            people,
+        })
+    }
+
+    /// The session of a host that handed its Pod over and sits in seat `you` from now on. It
+    /// holds the Pod as it was at that moment and is on its way to the new host, like a guest
+    /// whose link dropped. `None` when the Pod it was handed has no host in it.
+    pub(crate) fn moved_in(
+        config: GuestConfig,
+        estate: Estate,
+        you: ParticipantId,
+        now: u64,
+    ) -> Option<Self> {
+        let mut session = Self::new(config);
+        let mut people = estate.people;
+        let host = people.remove(&ParticipantId::HOST)?;
+        session.seat = Some(Seat {
+            pod: estate.pod,
+            minor: MINOR,
+            // The new host says what its clock read at zero when it lets this side in.
+            created_unix_ms: session.started_unix_ms,
+            grace_ms: estate.grace_ms,
+            you,
+        });
+        session.host_picture = host.picture;
+        let mut others = BTreeMap::new();
+        for (id, person) in people {
+            if !id.is_guest() || id == you {
+                continue;
+            }
+            if let Some(picture) = person.picture {
+                session.others_pictures.insert(id, picture);
+            }
+            let presence = Presence::Reconnecting;
+            others.insert(id, Participant { id, profile: person.profile, presence });
+        }
+        session.replica = Some(Replica {
+            seq: estate.seq,
+            queue: estate.queue,
+            timeline: estate.timeline,
+            readiness: estate.readiness,
+            host: Participant {
+                id: ParticipantId::HOST,
+                profile: host.profile,
+                presence: Presence::Here,
+            },
+            me: Participant {
+                id: you,
+                profile: session.profile.clone(),
+                presence: Presence::Reconnecting,
+            },
+            others,
+            permissions: estate.permissions,
+        });
+        session.chat = estate.chat;
+        session.phase = Phase::Away;
+        session.away_until = Some(now.saturating_add(micros(estate.grace_ms)));
+        session.moving = true;
+        Some(session)
+    }
+
+    /// The Pod has a new host. This guest keeps its seat and goes there; the host that handed
+    /// over and the new host have swapped theirs.
+    fn moved(&mut self, now: u64, moved: &Moved) -> Vec<GuestOutput> {
+        let Some(seat) = &self.seat else {
+            return self.violation();
+        };
+        // The guest who takes the Pod is told with `takeover`, not with this.
+        if moved.was == seat.you {
+            return self.violation();
+        }
+        let (a, b) = (ParticipantId::HOST, moved.was);
+        let grace = micros(seat.grace_ms);
+        self.chat.swap_seats(a, b);
+        let theirs = self.others_pictures.remove(&b);
+        if let Some(old) = std::mem::replace(&mut self.host_picture, theirs) {
+            self.others_pictures.insert(b, old);
+        }
+        self.adverts.clear();
+        self.asks = crate::Asks::default();
+        self.offer = None;
+        self.host_status = None;
+        if let Some(replica) = &mut self.replica {
+            if let Some(queue) = swap_queue(&replica.queue, a, b) {
+                replica.queue = queue;
+            }
+            replica.readiness = swap_seats(&replica.readiness, a, b);
+            if let Some(mut next) = replica.others.remove(&b) {
+                next.id = a;
+                let mut old = std::mem::replace(&mut replica.host, next);
+                old.id = b;
+                old.presence = Presence::Reconnecting;
+                replica.others.insert(b, old);
+            }
+            replica.me.presence = Presence::Reconnecting;
+        }
+        // The new host's clock is another one: what was measured about the old is dropped,
+        // and nothing is followed by it until the new host has been heard.
+        self.clock.reset();
+        self.next_ping = now;
+        self.resyncing = false;
+        self.away_until = Some(now.saturating_add(grace));
+        self.phase = Phase::Away;
+        self.moving = true;
+        vec![GuestOutput::Move(moved.host.clone())]
     }
 
     // -----------------------------------------------------------------------------------------
@@ -530,8 +730,29 @@ impl GuestSession {
                 Vec::new()
             }
             (_, HostMessage::Ended(ended)) => self.finish(Finish::Ended(ended.reason)),
+            // On the way to a new host, which did not know this seat yet: asked again.
+            (Phase::Greeting { .. }, HostMessage::Refused(refused))
+                if self.moving
+                    && self.away_until.is_some()
+                    && matches!(refused.reason, RefuseReason::Expired | RefuseReason::Busy) =>
+            {
+                self.phase = Phase::Away;
+                vec![GuestOutput::Close(close::NORMAL), GuestOutput::Redial]
+            }
             (Phase::Greeting { .. } | Phase::Waiting { .. }, HostMessage::Refused(refused)) => {
                 self.finish(Finish::Refused(refused.reason))
+            }
+            (Phase::Joined, HostMessage::Takeover(takeover)) => {
+                // Only the guest the Pod was offered to takes it.
+                if self.offer == Some(self.you()) {
+                    vec![GuestOutput::Takeover(takeover)]
+                } else {
+                    self.unknown += 1;
+                    Vec::new()
+                }
+            }
+            (Phase::Joined | Phase::Syncing { .. }, HostMessage::Moved(moved)) => {
+                self.moved(now, &moved)
             }
             (Phase::Greeting { .. }, HostMessage::Pending(pending)) => {
                 let wait = micros(pending.wait_ms.saturating_add(PENDING_SLACK_MS));
@@ -626,6 +847,7 @@ impl GuestSession {
         });
         self.resyncing = false;
         self.away_until = None;
+        self.moving = false;
         let mut out = Vec::new();
         if self.phase != Phase::Joined {
             self.phase = Phase::Joined;
@@ -636,6 +858,8 @@ impl GuestSession {
             }
         }
         if std::mem::take(&mut self.returning) {
+            // An offer that stood when the link dropped ended with it.
+            self.offer = None;
             // The host forgot nothing it answered, so an intent it already has changes nothing
             // the second time.
             out.extend(
@@ -665,6 +889,7 @@ impl GuestSession {
         }
         replica.seq = envelope.seq;
         let mut said = None;
+        let mut out = Vec::new();
         match &envelope.ev {
             Event::Transition { timeline, .. } => {
                 replica.timeline = *timeline;
@@ -711,13 +936,17 @@ impl GuestSession {
             Event::Answered { who, asker, n, found } => {
                 self.asks.answered(*who, *asker, *n, found.clone());
             }
+            Event::Offer { to, end } => {
+                self.offer = *to;
+                out.push(GuestOutput::Offer { to: *to, end: *end });
+            }
             // The queue took these in `apply`, or this build does not know them.
             _ => {}
         }
         if let Some((who, text)) = said {
             self.chat.push(who, text, envelope.at);
         }
-        Vec::new()
+        out
     }
 
     /// Ask the host for the whole state again.

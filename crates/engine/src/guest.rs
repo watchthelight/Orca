@@ -12,15 +12,15 @@ use std::{
 };
 
 use orca_protocol::{
-    Action, Capability, HostMessage, ItemId, NewItem, OpId, Outcome, PlayState, ReadyOutcome,
-    RejectReason, Timeline, Validate, close,
+    Action, Capability, HostMessage, ItemId, NewItem, OpId, Outcome, ParticipantId, PlayState,
+    ReadyOutcome, RejectReason, Takeover, Timeline, Validate, close,
     frame::{self, MAX_FRAME_GUEST},
     invite::Invitation,
 };
 use orca_session::{GuestEffect, GuestOutput, GuestSide, Stage as Standing};
-use orca_transport::{Closed, DialError, Dialed, HostAddress};
+use orca_transport::{Closed, DialError, Dialed, HostAddress, TransportError};
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::JoinHandle,
     time::{MissedTickBehavior, interval, timeout},
 };
@@ -30,10 +30,23 @@ use crate::{
     core::{Core, Facts, Inbox, Numbers, current, picture, pictures, until},
     event::{Local, Reply, Request},
     library::Step,
-    net::Dialer,
-    view::{Happening, Over, Stage},
+    net::{Dialer, Entrance},
+    pod::{Next, Roles, address_of},
+    view::{CanOffer, Happening, OfferOutcome, Over, Role, Stage},
     wire::{Line, Wire},
 };
+
+/// How a guest's side begins.
+pub(crate) enum Start {
+    /// With an invitation, as somebody new to the Pod.
+    Invitation(Invitation),
+    /// In the seat it already has, at this host: a host that handed its Pod to a guest
+    /// (minor 8).
+    Seat(HostAddress),
+}
+
+/// A door for the others was made, or could not be: the listener said yes to hosting.
+type Made = Result<Arc<dyn Entrance>, TransportError>;
 
 /// Messages from the host that may wait for the loop.
 const WIRE_QUEUE: usize = 64;
@@ -76,18 +89,33 @@ struct Guest {
     /// What `hello` says this side's player can do.
     hello_caps: Vec<Capability>,
     joined: bool,
+    roles: Roles,
+    made_tx: mpsc::Sender<Made>,
+    /// The listener said yes to the host's offer and the door is being made: where the
+    /// answer to that request goes (minor 8).
+    accepting: Option<Reply>,
+    /// The door this side listens at since the listener said yes. Nobody is let in through
+    /// it before the host hands the Pod over.
+    entrance: Option<Arc<dyn Entrance>>,
+    /// The guest the Pod is offered to, with the name it had then, and whether it is this
+    /// side.
+    offered: Option<(ParticipantId, String, bool)>,
+    /// The host handed the Pod to this side: the loop ends and this side goes on as the host.
+    takeover: Option<Box<Takeover>>,
 }
 
-/// Runs the guest's side until the Pod is over for it.
+/// Runs the guest's side until the Pod is over for it, or until it takes the Pod over.
 pub(crate) async fn run(
     core: Core,
     side: GuestSide,
     dialer: Arc<dyn Dialer>,
-    invitation: Invitation,
+    start: Start,
+    roles: Roles,
     mut inbox: Inbox,
-) {
+) -> Next {
     let (wire_tx, mut wire) = mpsc::channel(WIRE_QUEUE);
     let (dial_tx, mut dials) = mpsc::channel(2);
+    let (made_tx, mut made) = mpsc::channel(1);
     let hello_caps = core.profile.caps.clone();
     let mut guest = Guest {
         core,
@@ -106,12 +134,27 @@ pub(crate) async fn run(
         waiting: HashMap::new(),
         hello_caps,
         joined: false,
+        roles,
+        made_tx,
+        accepting: None,
+        entrance: None,
+        offered: None,
+        takeover: None,
     };
-    guest.dial(Some(invitation));
+    match start {
+        Start::Invitation(invitation) => guest.dial(Some(invitation)),
+        Start::Seat(host) => {
+            guest.host = Some(host);
+            guest.dial(None);
+        }
+    }
     let mut second = interval(Duration::from_secs(1));
     second.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         let now = guest.core.now();
+        if guest.takeover.is_some() {
+            break;
+        }
         guest.settle(now);
         if guest.over().is_some() {
             break;
@@ -130,11 +173,21 @@ pub(crate) async fn run(
             Some(event) = inbox.local.recv() => guest.local(event),
             Some(event) = wire.recv() => guest.wire(event),
             Some(done) = dials.recv() => guest.dialed(done),
+            Some(result) = made.recv() => guest.made(result),
             () = until(wake) => guest.tick(),
             _ = second.tick() => guest.second(),
         }
     }
+    if guest.takeover.is_some() {
+        return guest.go_on_as_host(inbox).await;
+    }
     guest.close().await;
+    Next::Over
+}
+
+/// A reply nobody waits for.
+fn unheard() -> Reply {
+    oneshot::channel().0
 }
 
 impl Guest {
@@ -264,6 +317,41 @@ impl Guest {
                         });
                     }
                 }
+                GuestEffect::Session(GuestOutput::Offer { to, end }) => {
+                    if let (Some(end), Some((_, name, yours))) = (end, self.offered.take()) {
+                        self.core.offer_ended(name, yours, OfferOutcome::from(end));
+                    }
+                    let you = self.side.session().you();
+                    self.offered = to.map(|who| (who, self.name_of(who), who == you));
+                    if to != Some(you) {
+                        // A door made for an offer that is over is closed again.
+                        self.drop_entrance();
+                    }
+                }
+                GuestEffect::Session(GuestOutput::Takeover(takeover)) => {
+                    // Without a door there is nothing to take the Pod with: the listener
+                    // never said yes here.
+                    if self.entrance.is_some() {
+                        self.takeover = Some(takeover);
+                    }
+                }
+                GuestEffect::Session(GuestOutput::Move(host)) => {
+                    if let Some(line) = self.line.take() {
+                        self.core.farewell(line.close(close::MOVED));
+                    }
+                    if let Some(dialing) = self.dialing.take() {
+                        dialing.abort();
+                    }
+                    self.drop_entrance();
+                    self.offered = None;
+                    // The session has swapped the seats: its host is the new one.
+                    let name = self.name_of(ParticipantId::HOST);
+                    self.core.offer_ended(name, false, OfferOutcome::Moved);
+                    self.core.note(Happening::Moved);
+                    self.host = Some(address_of(&host));
+                    self.backoff = BACKOFF_FIRST_US;
+                    self.next_dial = now;
+                }
                 // The loop reads it from the session.
                 GuestEffect::Session(GuestOutput::Over(_)) => {}
                 GuestEffect::Player(order) => self.core.order(order),
@@ -385,6 +473,9 @@ impl Guest {
             adverts: session.adverts(),
             can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
             who_has: crate::asked::WhoHas::of(session.asks(), session.you()),
+            can_offer: CanOffer::No,
+            can_host: self.roles.entrance.is_some() && session.speaks_handover(),
+            offer: session.offer(),
             pictures: pictures(
                 session.host_picture(),
                 [(session.you(), session.picture())]
@@ -517,7 +608,138 @@ impl Guest {
         self.carry(now, effects);
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Taking the Pod over (minor 8)
+    // -----------------------------------------------------------------------------------------
+
+    /// The name of whoever sits in a seat now, as this side knows it.
+    fn name_of(&self, who: ParticipantId) -> String {
+        let session = self.side.session();
+        let person = if who == ParticipantId::HOST {
+            session.host()
+        } else if who == session.you() {
+            session.me()
+        } else {
+            session.others().find(|other| other.id == who)
+        };
+        person.map_or_else(String::new, |person| person.profile.name.clone())
+    }
+
+    /// Closes a door that was made for an offer and is not needed.
+    fn drop_entrance(&mut self) {
+        if let Some(entrance) = self.entrance.take() {
+            tokio::spawn(async move {
+                let _ = timeout(DIALER_CLOSE, entrance.close()).await;
+            });
+        }
+    }
+
+    /// The listener said yes or no to the host's offer of the Pod. A yes makes this side
+    /// listen for the others first, and only then tells the host where; nothing listened
+    /// before it.
+    fn answer_offer(&mut self, now: u64, accept: bool, reply: Reply) {
+        let session = self.side.session();
+        let open = session.offer() == Some(session.you()) && session.stage() == Standing::Joined;
+        if !open {
+            let _ = reply.send(Err(Refusal::NoOffer));
+            return;
+        }
+        if !accept {
+            self.drop_entrance();
+            self.intend(now, Action::OfferAnswer { accept: false, host: None }, reply);
+            return;
+        }
+        if self.accepting.is_some() || self.entrance.is_some() {
+            let _ = reply.send(Err(Refusal::Busy));
+            return;
+        }
+        let Some(maker) = self.roles.entrance.clone() else {
+            // The host hears that it cannot be done, and stays the host.
+            self.intend(now, Action::OfferAnswer { accept: true, host: None }, unheard());
+            let what = "this build cannot host a Pod".to_owned();
+            let _ = reply.send(Err(Refusal::Hosting { what }));
+            return;
+        };
+        self.accepting = Some(reply);
+        let made = self.made_tx.clone();
+        tokio::spawn(async move {
+            let result = maker.make().await;
+            let _ = made.send(result).await;
+        });
+    }
+
+    /// The door is there, or could not be made. With it the host is told yes and where.
+    fn made(&mut self, result: Made) {
+        let now = self.core.now();
+        let reply = self.accepting.take().unwrap_or_else(unheard);
+        let session = self.side.session();
+        let open = session.offer() == Some(session.you()) && session.stage() == Standing::Joined;
+        match result {
+            Ok(entrance) if open => {
+                let host = entrance.address();
+                self.entrance = Some(entrance);
+                self.intend(now, Action::OfferAnswer { accept: true, host: Some(host) }, reply);
+            }
+            Ok(entrance) => {
+                // The offer ended while the door was made.
+                self.entrance = Some(entrance);
+                self.drop_entrance();
+                let _ = reply.send(Err(Refusal::NoOffer));
+            }
+            Err(error) => {
+                if open {
+                    let action = Action::OfferAnswer { accept: true, host: None };
+                    self.intend(now, action, unheard());
+                }
+                let _ = reply.send(Err(Refusal::Hosting { what: error.to_string() }));
+            }
+        }
+    }
+
+    /// The host handed the Pod to this side. It goes on as the host: the same player on the
+    /// same track, the Pod as this side held it, and the others on their way to the door that
+    /// was made when the listener said yes.
+    async fn go_on_as_host(mut self, inbox: Inbox) -> Next {
+        let now = self.core.now();
+        let (Some(takeover), Some(entrance)) = (self.takeover.take(), self.entrance.take()) else {
+            self.close().await;
+            return Next::Over;
+        };
+        let Some(side) = self.side.take_over(now, &takeover, self.roles.seed) else {
+            let _ = timeout(DIALER_CLOSE, entrance.close()).await;
+            self.close().await;
+            return Next::Over;
+        };
+        // The others come with the keys the host knew them by, and the host itself with the
+        // one it named: they have their seats, and nobody has to be asked.
+        for seat in &takeover.seats {
+            entrance.admitted(seat.key.0);
+        }
+        entrance.admitted(takeover.former.0);
+        if let Some(dialing) = self.dialing.take() {
+            dialing.abort();
+        }
+        if let Some(line) = self.line.take() {
+            self.core.farewell(line.close(close::MOVED));
+        }
+        // What was asked of the old host and not answered is not carried over.
+        for (_, reply) in self.waiting.drain() {
+            let _ = reply.send(Err(Refusal::rejected(RejectReason::Other)));
+        }
+        let dialer = Arc::clone(&self.dialer);
+        tokio::spawn(async move {
+            let _ = timeout(DIALER_CLOSE, dialer.close()).await;
+        });
+        let name = self.core.profile.name.clone();
+        let mut core = self.core;
+        core.offer_ended(name, true, OfferOutcome::Moved);
+        core.note(Happening::Moved);
+        core.become_role(Role::Host);
+        Next::Host { core: Box::new(core), side: Box::new(side), entrance, inbox, taken: true }
+    }
+
     async fn close(mut self) {
+        self.drop_entrance();
         if let Some(dialing) = self.dialing.take() {
             dialing.abort();
         }
@@ -622,6 +844,14 @@ impl Guest {
                         return;
                     }
                 }
+            }
+            Command::OfferHost { .. } => {
+                let _ = reply.send(Err(Refusal::HostOnly));
+                return;
+            }
+            Command::AnswerOffer { accept } => {
+                self.answer_offer(now, accept, reply);
+                return;
             }
             other => {
                 let _ = reply.send(self.local_request(now, other));

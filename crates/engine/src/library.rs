@@ -199,6 +199,14 @@ pub(crate) struct Library {
 }
 
 impl Library {
+    /// Whether reports to the Pod are spread over time from now on: a guest's are, the
+    /// host's are not. Changed when a side changes its role in a Pod (minor 8).
+    pub(crate) fn set_paced(&mut self, paced: bool) {
+        if paced != self.bucket.is_some() {
+            self.bucket = paced.then(|| Bucket::new(REPORTS_PER_SECOND, REPORT_BURST));
+        }
+    }
+
     /// A library on `resolver`. With `paced`, reports to the Pod are spread over time.
     pub(crate) fn new(resolver: Arc<Resolver>, sink: Sink, paced: bool) -> Self {
         Self {

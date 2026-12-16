@@ -87,6 +87,35 @@ impl Catalog for Chain {
         nothing.end()
     }
 
+    fn isrcs_at_once(&self) -> usize {
+        self.ready_links().map(|link| link.isrcs_at_once()).max().unwrap_or(1).max(1)
+    }
+
+    /// Each catalog in turn is asked about the codes the ones before it had nothing for.
+    async fn by_isrcs(&self, isrcs: &[String]) -> Result<Vec<CatalogTrack>, CatalogError> {
+        let mut nothing = Nothing::default();
+        let mut found: Vec<CatalogTrack> = Vec::new();
+        let mut open: Vec<String> = isrcs.to_vec();
+        for link in self.ready_links() {
+            if open.is_empty() {
+                break;
+            }
+            for some in open.clone().chunks(link.isrcs_at_once().max(1)) {
+                match link.by_isrcs(some).await {
+                    Ok(tracks) => {
+                        nothing.answered = true;
+                        for track in tracks {
+                            open.retain(|code| track.track.isrc.as_deref() != Some(code.as_str()));
+                            found.push(track);
+                        }
+                    }
+                    Err(error) => nothing.failed(error),
+                }
+            }
+        }
+        if found.is_empty() { nothing.end() } else { Ok(found) }
+    }
+
     async fn by_id(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError> {
         let mut nothing = Nothing::default();
         for link in self.ready_links() {

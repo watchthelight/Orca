@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 15 December 2026. This applies to Orca 1.5.0 and later.
+Last changed on 16 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -71,6 +71,12 @@ Reactions you give to a track and a note you add to a track (from version 2.1.0)
 in the Pod with the queue, and to the phone of anyone using Web Control in it; with Web Control
 on any network they pass through Orca's relay like the rest of what the phone shows, and the
 relay keeps nothing. Orca does not keep them after the Pod ends.
+
+When a host hands a Pod to someone in it (from version 2.5.5), that person is asked first, and
+their Orca starts to accept the others' connections only when they accept. The others are then
+told the public key and the relay address of the new host's connection, as an invitation would
+tell them, and connect to it; the new host is told the keys the others connect with, by the old
+host. Nothing about an account is in that.
 
 Messages you write in a Pod's chat (from version 2.1.2) go to everyone in the Pod over the Pod's
 connection. Orca does not send them to us and does not keep them after the Pod ends.

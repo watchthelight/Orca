@@ -49,6 +49,40 @@ answer moves nothing. The same is said in words for the pointer and the screen r
 **Versions.** A guest asks only a host of minor 7. A side before 2.5 skips the event, never
 answers, and its disc stays faint. Nothing is said about such a side that was not measured.
 
+## Faster, in 2.5.5
+
+The owner, 2026-12-15: "make the 'who has' track availability check per person MUCH faster",
+with five points. Measured before any of it, a Pod of three took 5.0 and 9.0 seconds to put
+every mark on ten rows, and TIDAL alone took 27.6 seconds for ten full lookups one after
+another (docs/evidence/e2e/who-has-timing.md). What changed:
+
+- **A yes or a no, and nothing more.** The answer no longer goes through the lookup the queue
+  uses. `Resolver::known` says what is known without asking: a track that carries this
+  service's own id, one matched before, one answered in the last ten minutes. The rest is
+  asked by recording code, and the first recording that carries the code is the answer. Which
+  version to play, its place in its album and its cover are looked up when the track is
+  queued, as before. On TIDAL that leaves out one or more requests per candidate album.
+- **Several codes in one request where the service takes them.** `Catalog::by_isrcs`: TIDAL's
+  web API takes up to twenty codes in `filter[isrc]` and gives one track for each (its
+  reference, read on 2026-12-15, and tried: ten codes, 462 ms). Apple Music's catalog takes
+  several codes with commas between them; the page's script asks for ten at a time. Spotify,
+  Qobuz and YouTube Music are asked one track at a time.
+- **Six questions to the catalog at a time**, where it was two, shared by every open question
+  of the Pod. Only what the codes did not find is searched by text.
+- **Answers as they come.** A side answers with what it knows so far and "pending" for the
+  rest, and again when more is known, gathered over 100 ms so that a guest stays far inside
+  the twenty actions a second the host allows. The host keeps the newest answer of a person,
+  which a side of 2.5.0 does as well, so nothing in the protocol changed. The marks of a row
+  change their look as each answer arrives, with the time they always had.
+- **Asked at once.** The page asks when results arrive, a search, a playlist opened, another
+  tab, and 150 ms after the list was moved, where it waited 350 ms for both. A row is still
+  not asked about again within 15 seconds. A question takes the place of the same person's
+  older one at every side, so the rows of the open question that still lack an answer go
+  into the next one.
+
+After it the same Pod of three had every mark in 0.7 to 1.0 seconds, this side's own at once,
+TIDAL's in 131 to 321 ms and Spotify's arriving in three to five steps.
+
 ## Consequences
 
 The tracks someone looks at in Add tracks, ten at a time, go to the others in the Pod, and make

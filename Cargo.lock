@@ -3612,7 +3612,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "orca-catalog"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -3632,7 +3632,7 @@ dependencies = [
 
 [[package]]
 name = "orca-desktop"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "data-encoding",
  "getrandom 0.4.4",
@@ -3663,7 +3663,7 @@ dependencies = [
 
 [[package]]
 name = "orca-diag"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "log",
  "orca-protocol",
@@ -3679,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "orca-engine"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -3698,7 +3698,7 @@ dependencies = [
 
 [[package]]
 name = "orca-friends"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "data-encoding",
  "ed25519-dalek",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "orca-players"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "async-trait",
  "log",
@@ -3739,7 +3739,7 @@ dependencies = [
 
 [[package]]
 name = "orca-protocol"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "argon2",
  "blake3",
@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "orca-queue"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "orca-protocol",
  "proptest",
@@ -3762,7 +3762,7 @@ dependencies = [
 
 [[package]]
 name = "orca-session"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "orca-protocol",
  "orca-queue",
@@ -3773,7 +3773,7 @@ dependencies = [
 
 [[package]]
 name = "orca-spike-link"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "argon2",
  "blake3",
@@ -3784,7 +3784,7 @@ dependencies = [
 
 [[package]]
 name = "orca-sync"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "orca-protocol",
  "serde",
@@ -3793,7 +3793,7 @@ dependencies = [
 
 [[package]]
 name = "orca-transport"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "bytes",
  "iroh",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "orca-update"
-version = "2.5.0"
+version = "2.5.5"
 dependencies = [
  "data-encoding",
  "minisign-verify",

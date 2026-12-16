@@ -342,6 +342,15 @@ pub struct PodState {
     pub can_ask: bool,
     /// This side's open question about tracks that are not queued, and the answers so far.
     pub who_has: Option<crate::asked::WhoHas>,
+    /// Whether this side can offer the Pod to a guest, and what stands in the way (Orca 2.5.5).
+    pub can_offer: CanOffer,
+    /// Whether this side could take the Pod over when it is offered: a guest of a host that
+    /// speaks minor 8, in a build that can listen for the others.
+    pub can_host: bool,
+    /// The guest the host offers the Pod to, if any (minor 8).
+    pub offer: Option<ParticipantId>,
+    /// How the last offer of the Pod came out, for as long as this side is in the Pod.
+    pub offer_past: Option<OfferPast>,
     /// The pictures of the people in the Pod, this side's own included. Somebody with no picture
     /// is not in the list.
     pub pictures: Vec<PictureView>,
@@ -399,6 +408,10 @@ impl PodView {
                 adverts: Vec::new(),
                 can_ask: false,
                 who_has: None,
+                can_offer: CanOffer::No,
+                can_host: false,
+                offer: None,
+                offer_past: None,
                 pictures: Vec::new(),
                 queue: QueueView::default(),
                 playback: PlaybackView {
@@ -614,6 +627,67 @@ pub enum Happening {
     Abandoned,
     /// Host: somebody was refused at the door.
     Refused,
+    /// The Pod went to a new host (minor 8).
+    Moved,
+}
+
+/// Whether this side can offer the Pod to a guest (minor 8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanOffer {
+    /// Yes.
+    Yes,
+    /// No: this side is not the host, or nobody else is here.
+    #[default]
+    No,
+    /// Somebody in the Pod runs an Orca before 2.5.5 and would be left behind.
+    NeedsUpdate,
+    /// This build cannot go on as a guest.
+    Unsupported,
+}
+
+/// How an offer of the Pod came out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferOutcome {
+    /// The guest said no.
+    Declined,
+    /// The guest did not answer in time.
+    NoAnswer,
+    /// The host took it back.
+    Withdrawn,
+    /// The guest left or lost the connection.
+    Left,
+    /// The guest said yes and it could not be done.
+    Failed,
+    /// The guest said yes and is the host now.
+    Moved,
+}
+
+impl From<orca_protocol::OfferEnd> for OfferOutcome {
+    fn from(end: orca_protocol::OfferEnd) -> Self {
+        use orca_protocol::OfferEnd;
+        match end {
+            OfferEnd::Declined => Self::Declined,
+            OfferEnd::NoAnswer => Self::NoAnswer,
+            OfferEnd::Withdrawn => Self::Withdrawn,
+            OfferEnd::Left => Self::Left,
+            OfferEnd::Failed | OfferEnd::Other => Self::Failed,
+        }
+    }
+}
+
+/// The last offer of the Pod and how it came out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OfferPast {
+    /// Counts the offers this side saw end, so that the interface tells a new one.
+    pub n: u32,
+    /// The name of the guest the Pod was offered to.
+    pub name: String,
+    /// Whether that guest is this side.
+    pub yours: bool,
+    /// How it came out.
+    pub outcome: OfferOutcome,
 }
 
 /// One line of the inspector's history.

@@ -9,15 +9,16 @@
 use std::collections::{BTreeMap, HashSet};
 
 use orca_protocol::{
-    Ack, Action, Admit, Check, EndReason, Ended, Event, EventEnvelope, GuestMessage, Hello,
-    HostMessage, HostMicros, Intent, ItemId, LoadFailure, MIN_MINOR, MINOR, OpId, Outcome,
-    Participant, ParticipantChange, ParticipantId, PeerStatus, PerPeer, Permissions, Picture,
-    PictureBytes, Place, PlayState, PodId, Presence, Profile, Readiness, Ready, ReadyOutcome,
-    RefuseReason, RejectReason, RepeatMode, Snapshot, Timeline, TimelineCause, TransitionReason,
-    Validate, Welcome, close,
+    Ack, Action, Admit, Check, EndReason, Ended, Event, EventEnvelope, GuestMessage, Hello, HostAt,
+    HostMessage, HostMicros, Intent, ItemId, LoadFailure, MIN_MINOR, MINOR, MINOR_HANDOVER, Moved,
+    OfferEnd, OpId, Outcome, Participant, ParticipantChange, ParticipantId, PeerKey, PeerStatus,
+    PerPeer, Permissions, Picture, PictureBytes, Place, PlayState, PodId, Presence, Profile,
+    Readiness, Ready, ReadyOutcome, RefuseReason, RejectReason, RepeatMode, SeatKey, Snapshot,
+    Takeover, Timeline, TimelineCause, TransitionReason, Validate, Welcome, close,
 };
 use orca_queue::{Edit, Position, Queue};
 
+use crate::handover::{Estate, OFFER_MS, Person, swap_queue, swap_seats};
 use crate::ops::{Bucket, OpMemory, Rng};
 
 /// The public key of a peer's endpoint, as the transport reports it.
@@ -156,6 +157,15 @@ pub enum HostOutput {
     SeatFree(Key),
     /// Refuse the join that was waiting for the host's answer.
     Refuse(RefuseReason),
+    /// The guest the Pod was offered to said yes and listens at `host` (minor 8). The engine
+    /// gets this side ready to be a guest and calls `HostSide::hand_over`, or
+    /// [`HostSession::offer_failed`] when it cannot.
+    HandOver {
+        /// The guest who takes the Pod.
+        to: ParticipantId,
+        /// Where that guest's side listens.
+        host: HostAt,
+    },
     /// The Pod is over. Nothing more will come.
     Over(EndReason),
 }
@@ -186,6 +196,16 @@ struct Waiting {
     until: HostMicros,
 }
 
+/// The Pod is offered to a guest (minor 8).
+#[derive(Clone, Debug)]
+struct Offer {
+    to: ParticipantId,
+    /// When an offer without an answer ends.
+    until: HostMicros,
+    /// Where the guest listens, once it said yes.
+    host: Option<HostAt>,
+}
+
 /// The host's session.
 #[derive(Clone, Debug)]
 pub struct HostSession {
@@ -213,6 +233,11 @@ pub struct HostSession {
     adverts: PerPeer<bool>,
     /// The questions about tracks that are not queued yet, and their answers (minor 7).
     asks: crate::Asks,
+    /// The guest the Pod is offered to, if any (minor 8).
+    offer: Option<Offer>,
+    /// How many offers came to nothing, and why the last one did.
+    offer_ends: u32,
+    offer_end: Option<OfferEnd>,
     /// The item is held paused because no player could take it. A late report starts it.
     held: bool,
     /// Items found unplayable since something last played. Stops a repeating queue of such
@@ -253,6 +278,9 @@ impl HostSession {
             prepare_until: None,
             adverts: PerPeer::both(false),
             asks: crate::Asks::default(),
+            offer: None,
+            offer_ends: 0,
+            offer_end: None,
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
@@ -429,6 +457,157 @@ impl HostSession {
             readiness: self.readiness,
             permissions: self.permissions,
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Handing the Pod to a guest (minor 8)
+    // -----------------------------------------------------------------------------------------
+
+    /// The guest the Pod is offered to, if any.
+    pub fn offer(&self) -> Option<ParticipantId> {
+        self.offer.as_ref().map(|offer| offer.to)
+    }
+
+    /// How many offers of the Pod came to nothing so far.
+    pub const fn offer_ends(&self) -> u32 {
+        self.offer_ends
+    }
+
+    /// Why the last offer that came to nothing did.
+    pub const fn offer_end(&self) -> Option<OfferEnd> {
+        self.offer_end
+    }
+
+    /// Whether the Pod can be offered to a guest: somebody is here, and every seat speaks a
+    /// version that follows a Pod to its new host.
+    pub fn can_offer(&self) -> bool {
+        self.over.is_none()
+            && self.anyone_here()
+            && self.guests.values().all(|seat| seat.minor >= MINOR_HANDOVER)
+    }
+
+    /// Whether some seat speaks a version that cannot follow a Pod to a new host.
+    pub fn offer_needs_update(&self) -> bool {
+        self.guests.values().any(|seat| seat.minor < MINOR_HANDOVER)
+    }
+
+    /// The guest said yes and this side could not get ready to hand over. The host stays.
+    pub fn offer_failed(&mut self, now: HostMicros) -> Vec<HostOutput> {
+        let mut out = Vec::new();
+        if self.over.is_none() && self.offer.take().is_some() {
+            let event = Event::Offer { to: None, end: Some(OfferEnd::Failed) };
+            self.emit(now, None, None, event, &mut out);
+        }
+        out
+    }
+
+    /// Hands the Pod to the guest who said yes. `former` is the key this side will connect
+    /// with as a guest. Gives what to send, with the connections closed after it, the Pod as
+    /// this side carries it into its seat as a guest, and that seat. After this the session is
+    /// over without having ended: nothing more comes from it. `None`: there was nothing to
+    /// hand over, and the offer is over.
+    pub(crate) fn hand_over(
+        &mut self,
+        former: Key,
+    ) -> Option<(Vec<HostOutput>, Estate, ParticipantId)> {
+        if self.over.is_some() {
+            return None;
+        }
+        let offer = self.offer.as_ref()?;
+        let (to, host) = (offer.to, offer.host.clone()?);
+        // Somebody with an older Orca may have joined since the offer was made, and would be
+        // left behind. The offer stays for `offer_failed` to end, which the engine calls.
+        if self.offer_needs_update() || !self.here(to) {
+            return None;
+        }
+        let estate = self.estate_for(to)?;
+        self.offer = None;
+        let seats = self
+            .guests
+            .iter()
+            .filter(|(id, _)| **id != to)
+            .map(|(id, seat)| SeatKey { who: *id, key: PeerKey(seat.key), minor: seat.minor })
+            .collect();
+        let mut out = Vec::new();
+        if self.waiting.take().is_some() {
+            out.push(HostOutput::Refuse(RefuseReason::Closed));
+        }
+        let takeover = Takeover { seats, former: PeerKey(former) };
+        out.push(HostOutput::Send(To::One(to), HostMessage::Takeover(Box::new(takeover))));
+        out.push(HostOutput::Close(to, close::MOVED));
+        for other in self.here_now().into_iter().filter(|other| *other != to) {
+            let moved = Moved { host: host.clone(), was: to };
+            out.push(HostOutput::Send(To::One(other), HostMessage::Moved(moved)));
+            out.push(HostOutput::Close(other, close::MOVED));
+        }
+        self.over = Some(EndReason::Other);
+        Some((out, estate, to))
+    }
+
+    /// The Pod as this side carries it into the seat of the guest `to`, who becomes the host.
+    fn estate_for(&self, to: ParticipantId) -> Option<Estate> {
+        let (a, b) = (ParticipantId::HOST, to);
+        let mut people = BTreeMap::new();
+        for (id, seat) in &self.guests {
+            let person = Person {
+                profile: seat.profile.clone(),
+                picture: seat.picture.clone(),
+                key: (*id != to).then_some(seat.key),
+                minor: seat.minor,
+            };
+            people.insert(if *id == to { ParticipantId::HOST } else { *id }, person);
+        }
+        let mut chat = self.chat.clone();
+        chat.swap_seats(a, b);
+        Some(Estate {
+            pod: self.pod,
+            seq: self.seq,
+            queue: swap_queue(&self.queue, a, b)?,
+            timeline: self.timeline,
+            readiness: swap_seats(&self.readiness, a, b),
+            permissions: self.permissions,
+            chat,
+            grace_ms: self.grace_ms,
+            people,
+        })
+    }
+
+    /// A Pod taken over from its host: the session of the guest who said yes, as the host from
+    /// now on. Every other seat is kept for the grace period, as after a drop, and its guest
+    /// comes back to it with the key the host handed on.
+    pub(crate) fn taking_over(config: HostConfig, estate: Estate, now: HostMicros) -> Self {
+        let mut session = Self::new(config, now);
+        let until = Some(now.saturating_add(micros(estate.grace_ms)));
+        for (id, person) in estate.people {
+            let Some(key) = person.key.filter(|_| id.is_guest()) else { continue };
+            session.guests.insert(
+                id,
+                Seat {
+                    key,
+                    profile: person.profile,
+                    presence: Presence::Reconnecting,
+                    minor: person.minor,
+                    until,
+                    ops: OpMemory::default(),
+                    bucket: Bucket::new(now),
+                    status: None,
+                    picture: person.picture,
+                },
+            );
+        }
+        session.pod = estate.pod;
+        session.seq = estate.seq;
+        session.queue = estate.queue;
+        session.timeline = estate.timeline;
+        session.readiness = estate.readiness;
+        session.permissions = estate.permissions;
+        session.chat = estate.chat;
+        session.grace_ms = estate.grace_ms;
+        if session.timeline.state == PlayState::Preparing {
+            // The wait for the sides' reports starts over with the new host.
+            session.prepare_until = Some(now.saturating_add(micros(session.prepare_ms)));
+        }
+        session
     }
 
     // -----------------------------------------------------------------------------------------
@@ -641,6 +820,7 @@ impl HostSession {
         if self.over.is_some() {
             return out;
         }
+        self.offer_gone(now, who, &mut out);
         let grace = micros(self.grace_ms);
         let Some(seat) = self.guests.get_mut(&who) else {
             return out;
@@ -740,6 +920,9 @@ impl HostSession {
             | Action::Advert { .. }
             | Action::Ask { .. }
             | Action::Answer { .. }
+            // Who may offer and who may answer is decided where the offer is kept.
+            | Action::Offer { .. }
+            | Action::OfferAnswer { .. }
             | Action::Unknown => true,
         }
     }
@@ -879,6 +1062,7 @@ impl HostSession {
         [
             self.waiting.as_ref().map(|waiting| waiting.until),
             self.guests.values().filter_map(|seat| seat.until).min(),
+            self.offer.as_ref().filter(|offer| offer.host.is_none()).map(|offer| offer.until),
             preparing,
             self.end_at(),
         ]
@@ -905,6 +1089,11 @@ impl HostSession {
             .collect();
         for who in grace_over {
             self.free_seat(now, who, &mut out);
+        }
+        if self.offer.as_ref().is_some_and(|offer| offer.host.is_none() && now >= offer.until) {
+            self.offer = None;
+            let event = Event::Offer { to: None, end: Some(OfferEnd::NoAnswer) };
+            self.emit(now, None, None, event, &mut out);
         }
         if self.timeline.state == PlayState::Preparing
             && self.prepare_deadline().is_some_and(|until| now >= until)
@@ -1009,6 +1198,60 @@ impl HostSession {
                     return Ok(Outcome::Noop);
                 }
                 self.emit(now, Some(by), op, Event::Answered { who: by, asker, n, found }, out);
+                Ok(Outcome::Applied)
+            }
+            Action::Offer { to } => {
+                if by != ParticipantId::HOST {
+                    return Err(RejectReason::NotAllowed);
+                }
+                // A guest who said yes is being handed the Pod: that is not taken back.
+                if self.offer.as_ref().is_some_and(|offer| offer.host.is_some()) {
+                    return Err(RejectReason::Other);
+                }
+                let Some(to) = to else {
+                    if self.offer.take().is_none() {
+                        return Ok(Outcome::Noop);
+                    }
+                    let event = Event::Offer { to: None, end: Some(OfferEnd::Withdrawn) };
+                    self.emit(now, Some(by), op, event, out);
+                    return Ok(Outcome::Applied);
+                };
+                if self.offer.as_ref().is_some_and(|offer| offer.to == to) {
+                    return Ok(Outcome::Noop);
+                }
+                if !self.here(to) {
+                    return Err(RejectReason::Gone);
+                }
+                // A side that does not know how a Pod moves would be left behind.
+                if !self.can_offer() {
+                    return Err(RejectReason::Invalid);
+                }
+                let end = self.offer.take().map(|_| OfferEnd::Withdrawn);
+                let until = now.saturating_add(micros(OFFER_MS));
+                self.offer = Some(Offer { to, until, host: None });
+                self.emit(now, Some(by), op, Event::Offer { to: Some(to), end }, out);
+                Ok(Outcome::Applied)
+            }
+            Action::OfferAnswer { accept, host } => {
+                let open =
+                    self.offer.as_ref().is_some_and(|offer| offer.to == by && offer.host.is_none());
+                if !open {
+                    return Err(RejectReason::Gone);
+                }
+                match (accept, host) {
+                    (true, Some(host)) => {
+                        if let Some(offer) = &mut self.offer {
+                            offer.host = Some(host.clone());
+                        }
+                        out.push(HostOutput::HandOver { to: by, host });
+                    }
+                    (accept, _) => {
+                        self.offer = None;
+                        let end = if accept { OfferEnd::Failed } else { OfferEnd::Declined };
+                        let event = Event::Offer { to: None, end: Some(end) };
+                        self.emit(now, Some(by), op, event, out);
+                    }
+                }
                 Ok(Outcome::Applied)
             }
             Action::Play => {
@@ -1367,7 +1610,17 @@ impl HostSession {
     // Events
     // -----------------------------------------------------------------------------------------
 
+    /// The guest the Pod is offered to left or dropped: the offer is over.
+    fn offer_gone(&mut self, now: HostMicros, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        if self.offer.as_ref().is_some_and(|offer| offer.to == who) {
+            self.offer = None;
+            let event = Event::Offer { to: None, end: Some(OfferEnd::Left) };
+            self.emit(now, None, None, event, out);
+        }
+    }
+
     fn free_seat(&mut self, now: HostMicros, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        self.offer_gone(now, who, out);
         let Some(seat) = self.guests.remove(&who) else {
             return;
         };
@@ -1439,6 +1692,10 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) {
         self.seq += 1;
+        if let Event::Offer { end: Some(end), .. } = &ev {
+            self.offer_ends += 1;
+            self.offer_end = Some(*end);
+        }
         if self.anyone_here() {
             let envelope = EventEnvelope { seq: self.seq, at: now, by, op, rev, check, ev };
             out.extend(self.to_everyone(&HostMessage::Event(Box::new(envelope))));

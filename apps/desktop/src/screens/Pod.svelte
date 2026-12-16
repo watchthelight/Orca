@@ -128,6 +128,17 @@
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   }
 
+  // How an offer of the Pod came out is said once: a no or no answer leaves the host the
+  // host and tells them, and a yes tells everyone who hosts now (2.5.5).
+  let offerSeen = untrack(() => view.offer_past?.n ?? 0);
+  $effect(() => {
+    const past = view.offer_past ?? null;
+    if (past === null || past.n === offerSeen) return;
+    offerSeen = past.n;
+    const text = words.offerPast(past, view.role === "host");
+    if (text !== null) untrack(() => say(text));
+  });
+
   async function closeAdd(): Promise<void> {
     panel = "queue";
     await tick();

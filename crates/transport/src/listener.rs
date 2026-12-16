@@ -263,6 +263,19 @@ impl PodListener {
         self.shared.key
     }
 
+    /// The relay this endpoint is reached through, as an address, when it has one and the
+    /// address fits an invitation. A guest who has a seat is told it together with the key
+    /// when the Pod moves here (protocol minor 8).
+    pub fn relay(&self) -> Option<String> {
+        self.shared
+            .endpoint
+            .addr()
+            .relay_urls()
+            .next()
+            .map(ToString::to_string)
+            .filter(|url| url.len() <= orca_protocol::invite::MAX_RELAY_URL)
+    }
+
     /// Waits until the endpoint can be reached from outside (its home relay is known), or the
     /// time is up. With relays disabled there is nothing to wait for.
     pub async fn ready(&self, wait: Duration) -> bool {
