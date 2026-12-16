@@ -3,6 +3,8 @@
 //! it, from the laboratory's own fixtures, for the pictures laid over 2.5.6's. Each area of the
 //! interface has a file here; `build` asks them in turn.
 
+pub mod extras;
+
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
@@ -33,7 +35,11 @@ pub fn build<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
+    orca_ui::text::set_lcd(false);
     if let Some(root) = first(frame, fonts, state, elevation) {
+        return Some(root);
+    }
+    if let Some(root) = extras::build(frame, fonts, state, elevation) {
         return Some(root);
     }
     None
