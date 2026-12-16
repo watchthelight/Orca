@@ -60,10 +60,11 @@ pub fn build<'a>(
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or(serde_json::Value::Null);
             // The environment is an opaque ground, so the browser draws this text with the
-            // color fringes of ClearType.
-            orca_ui::text::set_lcd(true);
+            // color fringes of ClearType: the whole window is one such layer.
             let mut ui = Ui { fonts, theme: luminous(&theme), frame: ui.frame };
-            return Some(compact(&mut ui, &painted(&sky, None), &view, &telemetry, false));
+            let mut root = compact(&mut ui, &painted(&sky, None), &view, &telemetry, false);
+            root.item.look.lcd = true;
+            return Some(root);
         }
         "type" => type_page(&mut ui),
         "support" => support_page(&mut ui),

@@ -38,7 +38,6 @@ pub fn build<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
-    orca_ui::text::set_lcd(false);
     if let Some(root) = pod::build(frame, fonts, state, elevation) {
         return Some(root);
     }

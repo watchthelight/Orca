@@ -74,27 +74,15 @@ impl Style {
     }
 }
 
-/// Whether text is drawn with ClearType's color fringes (see [`set_lcd`]).
-static LCD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Chooses how the next surfaces draw text. Orca's screens are drawn on layers with no opaque
-/// ground, where the browser turns ClearType to gray, and that is the default. A screen that
-/// stands on an opaque ground of its own (the artwork environment behind the compact player)
-/// is drawn with the color fringes: the pixel order of the display, red on the left. The
-/// choice is read when a surface is made, so a window makes its surface again when it changes.
-pub fn set_lcd(on: bool) {
-    LCD.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The surface properties text is drawn under: gray antialiasing made from a ClearType mask
-/// (color fringes after [`set_lcd`]), at the browser's contrast and gamma.
+/// The surface the browser's text is drawn on: ClearType asked for, the pixel order unknown,
+/// so the fringes become gray, at the browser's contrast and gamma.
 pub fn surface_props() -> sk::SurfaceProps {
-    let geometry = if LCD.load(std::sync::atomic::Ordering::Relaxed) {
-        sk::PixelGeometry::RGBH
-    } else {
-        sk::PixelGeometry::Unknown
-    };
-    sk::SurfaceProps::new_with_text_properties(sk::SurfacePropsFlags::empty(), geometry, 1.0, 0.0)
+    sk::SurfaceProps::new_with_text_properties(
+        sk::SurfacePropsFlags::empty(),
+        sk::PixelGeometry::Unknown,
+        1.0,
+        0.0,
+    )
 }
 
 /// The same for a surface the browser could draw ClearType on: its pixel order is known
