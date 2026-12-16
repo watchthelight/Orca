@@ -636,14 +636,49 @@ impl App {
         pod::forget_matches(&folder).map_err(|error| error.to_string())
     }
 
+    /// A development binary must never become the registered program.
+    pub fn installation_state(&self) -> Result<Option<bool>, String> {
+        if cfg!(debug_assertions) {
+            return Ok(None);
+        }
+        orca_install::installed()
+            .map(|copy| Some(copy.is_some()))
+            .map_err(|error| error.to_string())
+    }
+
+    fn change_installation(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+        if cfg!(debug_assertions) {
+            return Err("debug_build".to_owned());
+        }
+        if self.in_pod() {
+            return Err("in_pod".to_owned());
+        }
+        self.0.updates.begin_change()
+    }
+
+    /// The waiting child does not touch WebView2 until the current process exits.
+    pub fn install_orca(&self) -> Result<(), String> {
+        let _guard = self.change_installation()?;
+        orca_install::install_current(Self::start_replacement)
+            .map_err(|error| error.to_string())?;
+        self.finish_replacement()
+    }
+
+    pub fn uninstall_orca(&self) -> Result<(), String> {
+        let _guard = self.change_installation()?;
+        orca_install::uninstall_current().map_err(|error| error.to_string())?;
+        self.0.host.exit(0);
+        Ok(())
+    }
+
     /// `desktop_shortcut`: read or change only the installed copy's desktop shortcut.
     pub fn desktop_shortcut(&self, enabled: Option<bool>) -> Result<Option<bool>, String> {
         orca_install::desktop_shortcut(enabled).map_err(|error| error.to_string())
     }
 
     /// `update_check`: asks the release page whether a newer version is published.
-    pub async fn update_check(&self) -> Result<update::UpdateState, String> {
-        update::check(&self.0.updates).await
+    pub async fn update_check(&self, installed: bool) -> Result<update::UpdateState, String> {
+        update::check(&self.0.updates, installed).await
     }
 
     /// `update_install`: installs the version the last check found and starts Orca again.
@@ -651,9 +686,13 @@ impl App {
     /// (`end_pod`), which the page asks: "Updating will end the current Pod. Are you sure?"
     /// Progress arrives as [`Event::UpdateProgress`]. On success the program starts its new
     /// version and ends, so this does not return.
-    pub async fn update_install(&self, end_pod: Option<bool>) -> Result<(), String> {
+    pub async fn update_install(
+        &self,
+        end_pod: Option<bool>,
+        installed: bool,
+    ) -> Result<(), String> {
         if self.0.pods.live() {
-            if end_pod != Some(true) {
+            if installed || end_pod != Some(true) {
                 return Err("in_pod".to_owned());
             }
             log::info!(target: "orca::update", "ending the Pod to update, as asked");
@@ -661,19 +700,24 @@ impl App {
             let _ =
                 tokio::time::timeout(Duration::from_secs(2), self.0.friends.pod_closed(self)).await;
         }
-        update::install(self, &self.0.updates).await?;
-        self.restart_after_update()
+        let _guard = self.0.updates.begin_change()?;
+        let program = update::install(self, &self.0.updates, installed).await?;
+        Self::start_replacement(&program)
+            .map_err(|error| format!("the new version did not start: {error}"))?;
+        self.finish_replacement()
     }
 
-    /// Starts the new version and ends this one. The new copy is told this copy's process id
-    /// and waits for it to end before it builds its window: two copies holding the window's
-    /// browser at the same time made the new one fail to start (WebView2 0x8007139F).
-    fn restart_after_update(&self) -> Result<(), String> {
-        let program = std::env::current_exe().map_err(|error| error.to_string())?;
-        std::process::Command::new(program)
-            .arg(format!("{AFTER_UPDATE}{}", std::process::id()))
-            .spawn()
-            .map_err(|error| format!("the new version did not start: {error}"))?;
+    /// The replacement waits for this process to exit before opening its window.
+    /// Two copies sharing the same browser caused WebView2 error 0x8007139F.
+    fn start_replacement(program: &std::path::Path) -> std::io::Result<()> {
+        let mut child = std::process::Command::new(program);
+        if let Some(folder) = program.parent() {
+            child.current_dir(folder);
+        }
+        child.arg(format!("{AFTER_UPDATE}{}", std::process::id())).spawn().map(drop)
+    }
+
+    fn finish_replacement(&self) -> ! {
         self.0.host.before_exit();
         std::process::exit(0)
     }

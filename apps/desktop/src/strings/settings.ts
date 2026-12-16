@@ -44,6 +44,15 @@ export const settings = {
     debug ? `${version}, debug build` : version,
   checkUpdates: "Check for updates",
   desktopShortcut: "Desktop shortcut",
+  installOrca: "Install Orca",
+  updateOrca: "Update Orca",
+  uninstallOrca: "Uninstall Orca",
+  uninstallTitle: "Uninstall Orca?",
+  uninstallLine: "Orca will close and remove the installed app and its shortcuts. Your profile and settings will stay on this PC.",
+  installingOrca: "Installing Orca",
+  removingOrca: "Uninstalling Orca",
+  installationFailed: (detail: string): string => `Couldn't install Orca: ${detail}`,
+  removalFailed: (detail: string): string => `Couldn't uninstall Orca: ${detail}`,
   autoChecks: "Check for updates automatically",
   autoChecksLine:
     "At startup and once a day, Orca asks its release page on GitHub for a newer version and " +

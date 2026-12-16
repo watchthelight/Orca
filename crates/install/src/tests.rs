@@ -46,7 +46,7 @@ fn failed_launch_restores_download_and_registration() -> Result<()> {
     let install = sandbox.install();
     let source = sandbox.root.path().join(SETUP);
     fs::write(&source, b"original")?;
-    let result = install.install(&source, |_| {
+    let result = install.install(&source, false, |_| {
         assert!(install.owns_entry());
         assert!(install.shortcut.exists());
         Err(io::Error::other("launch failed"))
@@ -67,14 +67,14 @@ fn previous_install_or_shortcut_is_left_alone() -> Result<()> {
     for target in [&install.shortcut, &install.program] {
         fs::create_dir_all(target.parent().expect("folder"))?;
         fs::write(target, b"existing")?;
-        assert!(install.install(&source, |_| panic!("launch")).is_err());
+        assert!(install.install(&source, false, |_| panic!("launch")).is_err());
         assert_eq!(fs::read(target)?, b"existing");
         assert!(native::rename(&source, target).is_err());
         assert!(native::copy(&source, target).is_err());
         fs::remove_file(target)?;
     }
     sandbox.user.create(ENTRY)?.set_string("UninstallString", "existing installer")?;
-    assert!(install.install(&source, |_| panic!("launch")).is_err());
+    assert!(install.install(&source, false, |_| panic!("launch")).is_err());
     assert!(install.uninstall(&install.program, sandbox.root.path()).is_err());
     assert_eq!(sandbox.user.open(ENTRY)?.get_string("UninstallString")?, "existing installer");
     assert_eq!(fs::read(source)?, b"new");
@@ -85,9 +85,18 @@ fn previous_install_or_shortcut_is_left_alone() -> Result<()> {
 // process here can touch the real Start menu or the Installed apps key.
 #[test]
 fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
+    exercise_download(SETUP)
+}
+
+#[test]
+fn running_portable_copy_installs_relaunches_and_uninstalls() -> Result<()> {
+    exercise_download("Orca.exe")
+}
+
+fn exercise_download(name: &str) -> Result<()> {
     let sandbox = Sandbox::new()?;
     let install = sandbox.install();
-    let source = sandbox.root.path().join(SETUP);
+    let source = sandbox.root.path().join(name);
     fs::copy(env::current_exe()?, &source)?;
     let run = |program: &Path, stage: &str| -> Result<()> {
         let output = Command::new(program)
@@ -100,7 +109,7 @@ fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
         Ok(())
     };
     run(&source, "setup")?;
-    assert!(!source.exists());
+    assert_eq!(source.exists(), name != SETUP);
     assert!(install.owns_entry());
     assert!(native::points_to(&install.shortcut, &install.program)?);
     assert!(sandbox.root.path().join("launched").is_file());
@@ -126,6 +135,7 @@ fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
     assert!(sandbox.user.open(ENTRY).is_err());
     assert!(sandbox.user.open(SCHEME).is_ok());
     assert_eq!(fs::read(data)?, b"user settings");
+    assert_eq!(source.exists(), name != SETUP);
     Ok(())
 }
 
@@ -138,7 +148,7 @@ fn another_shortcut_is_preserved() -> Result<()> {
     assert!(install.shortcut.ends_with(OTHER_LINK));
     let source = sandbox.root.path().join(SETUP);
     fs::write(&source, b"new")?;
-    install.install(&source, |_| Ok(()))?;
+    install.install(&source, false, |_| Ok(()))?;
     assert_eq!(fs::read(&first)?, b"older installation");
     fs::remove_file(first)?;
     assert_eq!(sandbox.install().shortcut, install.shortcut);
@@ -158,8 +168,8 @@ fn child_process() -> Result<()> {
     let path = env::current_exe()?;
     match env::var("ORCA_TEST_STAGE")?.as_str() {
         "setup" => {
-            assert_eq!(path, root.join(SETUP));
-            install.install(&path, |program| {
+            let keep = !installer(&path);
+            install.install(&path, keep, |program| {
                 let status = Command::new(program)
                     .args(["--exact", "tests::child_process"])
                     .env("ORCA_TEST_STAGE", "installed")
@@ -178,5 +188,50 @@ fn child_process() -> Result<()> {
         }
         _ => panic!("unexpected child"),
     }
+    Ok(())
+}
+
+#[test]
+fn portable_copy_can_install_and_remove_only_its_registered_copy() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    let download = sandbox.root.path().join("Orca.exe");
+    let desktop = sandbox.root.path().join("Desktop");
+    fs::create_dir(&desktop)?;
+    fs::write(&download, b"portable")?;
+    let handler = sandbox.user.create(format!(r"{SCHEME}\shell\open\command"))?;
+    handler.set_string("", format!("\"{}\" \"%1\"", download.display()))?;
+    assert!(install.installed()?.is_none());
+    assert!(install.install(&download, true, |_| Err(io::Error::other("launch"))).is_err());
+    assert!(install.installed()?.is_none());
+    assert_eq!(fs::read(&download)?, b"portable");
+    install.install(&download, true, |program| {
+        assert_eq!(fs::read(program)?, b"portable");
+        Ok(())
+    })?;
+    assert_eq!(
+        install.installed()?,
+        Some((install.program.clone(), env!("CARGO_PKG_VERSION").into()))
+    );
+    assert_eq!(handler.get_string("")?, format!("\"{}\" \"%1\"", install.program.display()));
+    assert!(native::points_to(&install.shortcut, &install.program)?);
+    desktop_link(&sandbox.user, &install.program, &desktop, Some(true))?;
+    install.remove(&desktop, false)?;
+    assert!(install.installed()?.is_none());
+    assert!(!desktop.join(LINK).exists() && !install.shortcut.exists());
+    assert_eq!(fs::read(&download)?, b"portable");
+    Ok(())
+}
+
+#[test]
+fn registration_for_another_program_is_not_managed() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    fs::create_dir_all(install.program.parent().expect("directory"))?;
+    fs::write(&install.program, b"unregistered")?;
+    sandbox.user.create(ENTRY)?.set_string("UninstallString", "other")?;
+    assert!(install.installed().is_err());
+    assert!(install.remove(sandbox.root.path(), false).is_err());
+    assert_eq!(fs::read(&install.program)?, b"unregistered");
     Ok(())
 }

@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: crates/install/src/lib.rs | author: watchthelight </wtl>
-//! Only the explicitly named installation download moves. Orca.exe is also the
-//! portable download, the NSIS payload and the target of in-place updates.
+//! The named installer moves at startup. Installing from the first page copies
+//! the running program and keeps the original portable download.
 #![cfg(windows)]
 
 mod native;
@@ -52,6 +52,19 @@ impl<'a> Install<'a> {
             .is_ok_and(|value| value == uninstall_command(&self.program))
     }
 
+    // A second download can manage a previous installation, but only at the
+    // fixed per-user path. Never follow an executable named by the registry.
+    fn installed(&self) -> Result<Option<(PathBuf, String)>> {
+        if self.user.open(ENTRY).is_err() && !self.program.try_exists()? {
+            return Ok(None);
+        }
+        if !self.owns_entry() || !self.program.is_file() || self.program.is_symlink() {
+            return Err("Check the existing Orca installation in Installed apps.".into());
+        }
+        let version = self.user.open(ENTRY)?.get_string("DisplayVersion")?;
+        Ok(Some((self.program.clone(), version)))
+    }
+
     fn register(&self, dir: &Path) -> Result<()> {
         let entry = self.user.create(ENTRY)?;
         entry.set_string("UninstallString", uninstall_command(&self.program))?;
@@ -67,7 +80,12 @@ impl<'a> Install<'a> {
         Ok(())
     }
 
-    fn install(&self, source: &Path, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
+    fn install(
+        &self,
+        source: &Path,
+        keep_source: bool,
+        launch: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<()> {
         let dir = self.program.parent().ok_or("Missing installation folder")?;
         if self.user.open(ENTRY).is_ok()
             || self.shortcut.try_exists()?
@@ -76,13 +94,18 @@ impl<'a> Install<'a> {
             return Err("Orca is already installed or its shortcut is in use. Check Installed apps before installing again.".into());
         }
         fs::create_dir_all(dir)?;
-        let copied = match native::rename(source, &self.program) {
-            Ok(()) => false,
-            Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-                native::copy(source, &self.program)?;
-                true
+        let copied = if keep_source {
+            native::copy(source, &self.program)?;
+            true
+        } else {
+            match native::rename(source, &self.program) {
+                Ok(()) => false,
+                Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+                    native::copy(source, &self.program)?;
+                    true
+                }
+                Err(e) => return Err(e.into()),
             }
-            Err(e) => return Err(e.into()),
         };
         let mut linked = false;
         let result = (|| -> Result<()> {
@@ -106,8 +129,18 @@ impl<'a> Install<'a> {
             }
             return Err(error);
         }
-        // Only the running download, never a path supplied by the caller.
-        if copied && let Err(error) = self_replace::self_delete() {
+        // The portable copy registered its own link on startup. Hand only that
+        // association to the installed program before the waiting child starts.
+        if let Ok(key) =
+            self.user.options().read().write().open(format!(r"{SCHEME}\shell\open\command"))
+            && key.get_string("").is_ok_and(|cmd| cmd == format!("\"{}\" \"%1\"", source.display()))
+        {
+            let _ = key.set_string("", format!("\"{}\" \"%1\"", self.program.display()));
+        }
+        if copied
+            && !keep_source
+            && let Err(error) = self_replace::self_delete()
+        {
             return Err(format!("Orca is installed. Could not remove the download: {error}").into());
         }
         Ok(())
@@ -117,6 +150,14 @@ impl<'a> Install<'a> {
         if running != self.program || !self.owns_entry() {
             return Err("This copy does not own the Orca installation.".into());
         }
+        self.remove(desktop, true)
+    }
+
+    fn remove(&self, desktop: &Path, running_here: bool) -> Result<()> {
+        if self.installed()?.is_none() {
+            return Err("Orca is not installed.".into());
+        }
+        let running = &self.program;
         let remove_link =
             self.shortcut.try_exists()? && native::points_to(&self.shortcut, running)?;
         let command = self
@@ -127,7 +168,11 @@ impl<'a> Install<'a> {
             command.is_ok_and(|value| value == format!("\"{}\" \"%1\"", running.display()));
         let dir = running.parent().ok_or("Missing installation folder")?;
         desktop_link(self.user, running, desktop, Some(false))?;
-        self_replace::self_delete_outside_path(dir)?;
+        if running_here {
+            self_replace::self_delete_outside_path(dir)?;
+        } else {
+            fs::remove_file(running)?;
+        }
         if remove_link {
             fs::remove_file(&self.shortcut)?;
         }
@@ -218,11 +263,42 @@ fn registration(program: &Path) -> Option<Key> {
 
 /// Leave an existing handler alone when installing beside another copy.
 pub fn preserve_handler(program: &Path) -> bool {
+    if let Ok(Some((installed, _))) = installed()
+        && !native::same_file(&installed, program)
+    {
+        // Opening a download to manage an installation must not take its links.
+        return true;
+    }
     registration(program).is_some()
         && CURRENT_USER
             .open(format!(r"{SCHEME}\shell\open\command"))
             .and_then(|key| key.get_string(""))
             .is_ok_and(|command| command != format!("\"{}\" \"%1\"", program.display()))
+}
+
+fn for_user() -> Result<Install<'static>> {
+    let local = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("Missing LocalAppData")?);
+    if !local.is_absolute() {
+        return Err("Invalid LocalAppData folder".into());
+    }
+    Ok(Install::new(&local, &native::programs()?, CURRENT_USER))
+}
+
+/// The registered version and fixed destination, also when running a new download.
+pub fn installed() -> Result<Option<(PathBuf, String)>> {
+    for_user()?.installed()
+}
+
+/// Keep a portable download intact. The caller starts the installed program
+/// with the same handoff used when replacing a running copy during an update.
+pub fn install_current(launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
+    for_user()?.install(&env::current_exe()?, true, launch)
+}
+
+/// Remove the registered installation, never the portable copy asking for it.
+pub fn uninstall_current() -> Result<()> {
+    let install = for_user()?;
+    install.remove(&native::desktop()?, native::same_file(&env::current_exe()?, &install.program))
 }
 
 fn dispatch() -> Result<bool> {
@@ -240,15 +316,11 @@ fn dispatch() -> Result<bool> {
         }
         return Ok(false);
     }
-    let local = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("Missing LocalAppData")?);
-    if !local.is_absolute() {
-        return Err("Invalid LocalAppData folder".into());
-    }
-    let install = Install::new(&local, &native::programs()?, CURRENT_USER);
+    let install = for_user()?;
     if uninstall {
         install.uninstall(&source, &native::desktop()?)?;
     } else {
-        install.install(&source, |path| {
+        install.install(&source, false, |path| {
             let mut command = Command::new(path);
             command.args(args);
             if let Some(dir) = path.parent() {

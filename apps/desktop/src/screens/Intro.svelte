@@ -21,6 +21,7 @@
   import { arrive, pageOut } from "../lib/pages";
   import Doc from "../ui/Doc.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Installation from "../ui/Installation.svelte";
   import Confirm from "../ui/Confirm.svelte";
   import { confirm as felt } from "../strings/confirm";
   import { discordPresence } from "../lib/discord.svelte";
@@ -288,6 +289,9 @@
             <p class="intro__small">
               {words.agreeBefore}<button class="intro__link" type="button" onclick={() => read("terms")}>{words.agreeTerms}</button>{words.agreeMiddle}<button class="intro__link" type="button" onclick={() => read("privacy")}>{words.agreePrivacy}</button>{words.agreeAfter}
             </p>
+          {/if}
+          {#if at === 0}
+            <Installation />
           {/if}
         </div>
       {/if}

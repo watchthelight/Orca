@@ -15,6 +15,7 @@
   import { pod as podWords } from "../strings/pod";
   import Swap from "../ui/Swap.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Installation from "../ui/Installation.svelte";
   import { friends as friendWords } from "../strings/friends";
   import PlayerSelect from "../ui/PlayerSelect.svelte";
 
@@ -123,6 +124,7 @@
       <Icon name="people" size={18} />
       {friendWords.open}
     </button>
+    <Installation footer />
     {#if version !== null}
       <span class="home__version">{version}</span>
     {/if}

@@ -249,6 +249,21 @@ fn clear_matches(app: State<'_, App>) -> Result<u32, String> {
     app.clear_matches()
 }
 
+#[tauri::command]
+fn installation_state(app: State<'_, App>) -> Result<Option<bool>, String> {
+    app.installation_state()
+}
+
+#[tauri::command]
+fn install_orca(app: State<'_, App>) -> Result<(), String> {
+    app.install_orca()
+}
+
+#[tauri::command]
+fn uninstall_orca(app: State<'_, App>) -> Result<(), String> {
+    app.uninstall_orca()
+}
+
 /// Read or change only the installed copy's desktop shortcut.
 #[tauri::command]
 fn desktop_shortcut(app: State<'_, App>, enabled: Option<bool>) -> Result<Option<bool>, String> {
@@ -257,16 +272,23 @@ fn desktop_shortcut(app: State<'_, App>, enabled: Option<bool>) -> Result<Option
 
 /// "Check for updates": asks the release page whether a newer version is published.
 #[tauri::command]
-async fn update_check(app: State<'_, App>) -> Result<update::UpdateState, String> {
-    app.update_check().await
+async fn update_check(
+    app: State<'_, App>,
+    installed: Option<bool>,
+) -> Result<update::UpdateState, String> {
+    app.update_check(installed.unwrap_or(false)).await
 }
 
 /// Installs the version the last check found and starts Orca again. During a Pod it is refused
 /// with `in_pod` until the person has said yes to ending the Pod (`end_pod`), which the page asks:
 /// "Updating will end the current Pod. Are you sure?"
 #[tauri::command]
-async fn update_install(app: State<'_, App>, end_pod: Option<bool>) -> Result<(), String> {
-    app.update_install(end_pod).await
+async fn update_install(
+    app: State<'_, App>,
+    end_pod: Option<bool>,
+    installed: Option<bool>,
+) -> Result<(), String> {
+    app.update_install(end_pod, installed.unwrap_or(false)).await
 }
 
 /// Whether friends are on, what is shown, and the Orca id.
@@ -1069,6 +1091,9 @@ pub fn run(launched: Instant) -> ExitCode {
             player_status,
             open_player,
             restart_player,
+            installation_state,
+            install_orca,
+            uninstall_orca,
             desktop_shortcut,
             update_check,
             update_install,
