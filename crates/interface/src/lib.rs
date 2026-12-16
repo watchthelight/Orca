@@ -9,6 +9,7 @@ pub mod chrome;
 pub mod controls;
 pub mod dial;
 pub mod field;
+pub mod lab;
 pub mod marks;
 pub mod motion;
 pub mod pod;

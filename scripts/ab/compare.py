@@ -1,46 +1,99 @@
 # <wtl> project: orca | file: scripts/ab/compare.py | author: watchthelight </wtl>
-"""Lays one picture of a screen over another and counts where they differ, for the A/B
-comparison of the WebView interface and the native one (docs/plans/native-interface-2.6.md).
+"""Lays the Rust interface's pictures over 2.5.6's, state by state.
 
-  python scripts/ab/compare.py <a.png> <b.png> [<sheet.png>]
+    python scripts/ab/compare.py --ref <folder of 2.5.6 pictures> --out <folder> [--scale 1]
+        [--states home,join] [--still target/debug/examples/still.exe]
 
-Prints the size, how many pixels are more than 3 and more than 16 levels apart in some
-channel, the largest difference and the box that holds every difference of more than 16.
-With a third name it writes a sheet: a, b, and the differences (white where alike, darker
-with the size of the difference). Needs Pillow.
+The 2.5.6 pictures come from scripts/ab/reference.mjs (or scripts/vm/vm-reference.ps1, which
+runs it in the test machine): `<state>@<scale>.png`, the state's `&` written as `_`. For each
+state the Rust side is drawn off screen by the still example (crates/interface/examples/still.rs)
+at the same scale, and the two are compared pixel by pixel. A pixel counts as different when
+one of its channels differs by more than 3 of 255. Differing pixels are grouped into places
+(pixels within 4 of each other), largest first.
+
+Writes <out>/<state>@<scale>.png (the Rust picture), <out>/<state>@<scale>-diff.png (the
+difference, four times as strong) and <out>/compare.json, and prints one line a state.
+Needs Pillow, numpy and scipy.
 """
+
+import argparse
+import json
+import os
+import subprocess
 import sys
 
-from PIL import Image, ImageChops
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+THRESHOLD = 3
+
+
+def places(a, b):
+    d = np.abs(a.astype(int) - b.astype(int)).max(2)
+    m = d > THRESHOLD
+    out = []
+    if m.any():
+        lab, _ = ndimage.label(ndimage.binary_dilation(m, iterations=4))
+        for sl in ndimage.find_objects(lab):
+            count = int(m[sl].sum())
+            if count:
+                out.append({
+                    "pixels": count,
+                    "worst": int(d[sl].max()),
+                    "x": int(sl[1].start), "y": int(sl[0].start),
+                    "w": int(sl[1].stop - sl[1].start), "h": int(sl[0].stop - sl[0].start),
+                })
+    out.sort(key=lambda p: -p["pixels"])
+    return int(m.sum()), int(d.max()) if d.size else 0, out, d
 
 
 def main():
-    a = Image.open(sys.argv[1]).convert("RGB")
-    b = Image.open(sys.argv[2]).convert("RGB")
-    if a.size != b.size:
-        print(f"sizes differ: {a.size[0]} by {a.size[1]} and {b.size[0]} by {b.size[1]}")
-        width, height = min(a.size[0], b.size[0]), min(a.size[1], b.size[1])
-        a, b = a.crop((0, 0, width, height)), b.crop((0, 0, width, height))
-    apart = ImageChops.difference(a, b)
-    red, green, blue = apart.split()
-    largest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    counts = largest.histogram()
-    pixels = a.size[0] * a.size[1]
-    over_3 = sum(counts[4:])
-    over_16 = sum(counts[17:])
-    worst = max(level for level, count in enumerate(counts) if count)
-    box = largest.point(lambda level: 255 if level > 16 else 0).getbbox()
-    print(f"{a.size[0]} by {a.size[1]}: {pixels} pixels, more than 3 levels apart {over_3} "
-          f"({100 * over_3 / pixels:.3f} percent), more than 16 apart {over_16} "
-          f"({100 * over_16 / pixels:.3f} percent), worst {worst}, box of the larger ones {box}")
-    if len(sys.argv) > 3:
-        shown = largest.point(lambda level: 255 - min(255, level * 6))
-        sheet = Image.new("RGB", (a.size[0] * 3 + 16, a.size[1]), (255, 0, 255))
-        sheet.paste(a, (0, 0))
-        sheet.paste(b, (a.size[0] + 8, 0))
-        sheet.paste(shown.convert("RGB"), (a.size[0] * 2 + 16, 0))
-        sheet.save(sys.argv[3])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ref", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--scale", default="1")
+    parser.add_argument("--states", default="")
+    parser.add_argument("--still", default=os.path.join("target", "debug", "examples", "still.exe"))
+    parser.add_argument("--sky", default="30")
+    args = parser.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    tag = args.scale.rstrip("0").rstrip(".") if "." in args.scale else args.scale
+    if args.states:
+        states = args.states.split(",")
+    else:
+        states = sorted(f[: -len(f"@{tag}.png")] for f in os.listdir(args.ref) if f.endswith(f"@{tag}.png"))
+    results = []
+    for state in states:
+        ref_path = os.path.join(args.ref, f"{state}@{tag}.png")
+        if not os.path.exists(ref_path):
+            print(f"{state:22} no 2.5.6 picture")
+            continue
+        rust_path = os.path.join(args.out, f"{state}@{tag}.png")
+        ref = Image.open(ref_path).convert("RGB")
+        size = f"{round(ref.width / float(args.scale))}x{round(ref.height / float(args.scale))}"
+        run = subprocess.run(
+            [args.still, state.replace("_", "&"), rust_path, "--scale", args.scale, "--sky", args.sky, "--size", size],
+            capture_output=True, text=True,
+        )
+        if run.returncode != 0 or not os.path.exists(rust_path):
+            print(f"{state:22} not drawn: {run.stderr.strip().splitlines()[-1] if run.stderr.strip() else run.returncode}")
+            results.append({"state": state, "drawn": False})
+            continue
+        rust = Image.open(rust_path).convert("RGB")
+        if rust.size != ref.size:
+            print(f"{state:22} size {rust.size} against {ref.size}")
+            results.append({"state": state, "drawn": True, "size": False})
+            continue
+        total, worst, found, d = places(np.asarray(ref), np.asarray(rust))
+        Image.fromarray(np.clip(d * 4, 0, 255).astype("uint8")).save(os.path.join(args.out, f"{state}@{tag}-diff.png"))
+        share = total / (ref.width * ref.height)
+        print(f"{state:22} {total:7} px ({share:.4%})  worst {worst:3}  places {len(found)}")
+        results.append({"state": state, "drawn": True, "pixels": total, "share": share, "worst": worst, "places": found[:20]})
+    with open(os.path.join(args.out, "compare.json"), "w", encoding="utf-8") as f:
+        json.dump({"ref": args.ref, "scale": args.scale, "threshold": THRESHOLD, "states": results}, f, indent=1)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

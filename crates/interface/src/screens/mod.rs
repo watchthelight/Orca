@@ -4,3 +4,4 @@
 pub mod home;
 pub mod invite;
 pub mod name;
+pub mod standby;

@@ -6,20 +6,11 @@
 //!     [--size 1100x740] [--cpu] [--samples 4]
 //!     [--inactive]
 //!
-//! States so far: home.
+//! The states are the design laboratory's (crates/interface/src/lab).
 
 use std::process::ExitCode;
 
-use orca_interface::chrome::{title_bar, window};
-use orca_interface::controls::Ui;
-use orca_interface::field::Field;
-use orca_interface::marks::Player;
-use orca_interface::pod::PodView;
-use orca_interface::screens::home::{Act, Home, home};
-use orca_interface::screens::{invite, name};
-use orca_interface::sky::{painted, sky_at};
-use orca_interface::strings::players;
-use orca_interface::theme::Theme;
+use orca_interface::lab;
 use orca_ui::anim::Tweens;
 use orca_ui::gpu::Card;
 use orca_ui::sk;
@@ -51,85 +42,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let sky = sky_at(elevation);
-    let theme = Theme::of(&sky);
     let mut tweens = Tweens::default();
     let mut commands = Vec::new();
     let mut frame = Frame::still(&fonts, &mut tweens, (width, height), scale, &mut commands);
     frame.active = !arguments.iter().any(|a| a == "--inactive");
-    let mut ui = Ui { fonts: &fonts, theme, frame: &mut frame };
-    let mut bar_actions = Vec::new();
-    let screen = match state.as_str() {
-        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" => {
-            let mut h = Home {
-                player: Player::Spotify,
-                presence: players::CONNECTED,
-                version: Some("2.5.6".into()),
-                act: None,
-                menu: None,
-                failure: None,
-            };
-            match state.as_str() {
-                "home-tidal" => h.player = Player::Tidal,
-                "home-closed" => {
-                    h.presence = players::NOT_RUNNING;
-                    h.act = Some(Act::Open);
-                }
-                "home-failed" => {
-                    h.failure = Some(
-                        "Orca can't see Spotify. Open Spotify and try again (no media session)."
-                            .into(),
-                    );
-                }
-                "home-menu" => {
-                    use Player::*;
-                    h.menu = Some(vec![
-                        (Spotify, players::CONNECTED),
-                        (Tidal, players::CONNECTED),
-                        (YoutubeMusic, players::NOT_RUNNING),
-                        (Qobuz, players::NOT_RUNNING),
-                        (AppleMusic, players::NOT_RUNNING),
-                    ]);
-                    ui.frame.focused =
-                        Some(orca_ui::anim::sub(orca_interface::screens::home::keys::MENU, 0));
-                    ui.frame.focus_visible = true;
-                }
-                _ => {}
-            }
-            home(&mut ui, &h)
-        }
-        "name" | "join" => {
-            ui.frame.focused = Some(name::keys::FIELD);
-            ui.frame.focus_visible = true;
-            let mut field = Field::new("");
-            field.caret_off();
-            if state == "name" {
-                name::name(&mut ui, &mut field)
-            } else {
-                name::join(
-                    &mut ui,
-                    &mut field,
-                    &name::Join { friends_on: Some(false), ..name::Join::default() },
-                )
-            }
-        }
-        "hosting" | "asking" => {
-            let fixture = if state == "hosting" {
-                include_str!("../../../apps/desktop/fixtures/pod/host-waiting.json")
-            } else {
-                include_str!("../../../apps/desktop/fixtures/pod/host-asking.json")
-            };
-            let view = PodView::from_json(fixture).unwrap_or_default();
-            bar_actions = invite::bar_actions(&mut ui, &view);
-            invite::invite(&mut ui, &view, None)
-        }
-        other => {
-            eprintln!("no state {other}");
-            return ExitCode::FAILURE;
-        }
+    let Some(root) = lab::build(&mut frame, &fonts, state, elevation) else {
+        eprintln!("no state {state}");
+        return ExitCode::FAILURE;
     };
-    let bar = title_bar(&mut ui, elevation, bar_actions);
-    let root = window(painted(&sky, None), screen, Some(bar));
     let mut tree = match Tree::new(root) {
         Ok(tree) => tree,
         Err(error) => {

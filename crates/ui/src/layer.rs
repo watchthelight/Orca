@@ -1,0 +1,48 @@
+// <wtl> project: orca | file: crates/ui/src/layer.rs | author: watchthelight </wtl>
+//! Drawing smoothed by coverage, not by samples. The browser's pages are drawn with four
+//! samples a pixel, but some things are not: a part in a compositor layer of its own (the
+//! title bar's sun) and an image used as a mask (the Orca mark). Those are drawn here into a
+//! surface of one sample that lines up with the device's pixels, and laid on.
+
+use skia_safe as sk;
+
+use crate::text::surface_props;
+
+/// Draws `draw` in the canvas' own coordinates, smoothed by coverage, over the box `rect`.
+pub fn coverage(canvas: &sk::Canvas, rect: sk::Rect, draw: impl FnOnce(&sk::Canvas)) {
+    let matrix = canvas.local_to_device_as_3x3();
+    let (device, _) = matrix.map_rect(rect);
+    let left = device.left.floor();
+    let top = device.top.floor();
+    let width = (device.right.ceil() - left).max(1.0) as i32;
+    let height = (device.bottom.ceil() - top).max(1.0) as i32;
+    let info = sk::ImageInfo::new_n32_premul((width, height), None);
+    let layer = match canvas.direct_context() {
+        Some(mut card) => sk::gpu::surfaces::render_target(
+            &mut card,
+            sk::gpu::Budgeted::Yes,
+            &info,
+            1,
+            sk::gpu::SurfaceOrigin::TopLeft,
+            Some(&surface_props()),
+            false,
+            None,
+        ),
+        None => canvas.new_surface(&info, Some(&surface_props())),
+    };
+    let Some(mut layer) = layer else {
+        draw(canvas);
+        return;
+    };
+    {
+        let inner = layer.canvas();
+        inner.translate((-left, -top));
+        inner.concat(&matrix);
+        draw(inner);
+    }
+    let image = layer.image_snapshot();
+    canvas.save();
+    canvas.reset_matrix();
+    canvas.draw_image(&image, (left, top), None);
+    canvas.restore();
+}

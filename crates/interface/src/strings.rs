@@ -74,3 +74,14 @@ pub mod invite {
     pub const END_POD: &str = "End Pod";
     pub const QUEUE: &str = "Queue";
 }
+
+/// The words of the guest's screens before and after a Pod (strings/pod.ts).
+pub mod standby {
+    pub const CONNECTING: &str = "Connecting\u{2026}";
+    pub const WAITING: &str = "Waiting for host";
+    pub const SAME_NUMBER: &str = "The host sees the same number.";
+    pub const CANCEL: &str = "Cancel";
+    pub const HOME: &str = "Home";
+    pub const LEFT: &str = "You left the Pod.";
+    pub const ENDED_BY_YOU: &str = "You ended the Pod.";
+}

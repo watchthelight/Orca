@@ -195,39 +195,9 @@ fn cap(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, label: &str) -> No
 /// Draws the sun at rest the way the browser does, in a layer of its own smoothed by
 /// coverage and not by samples, and lays it on.
 fn sun_layer(canvas: &sk::Canvas, rect: sk::Rect, elevation: f64, colour: sk::Color4f) {
-    let scale = canvas.local_to_device_as_3x3().scale_x();
-    let size = (rect.width() * scale).round() as i32;
-    let info = sk::ImageInfo::new_n32_premul((size, size), None);
-    let layer = match canvas.direct_context() {
-        Some(mut card) => sk::gpu::surfaces::render_target(
-            &mut card,
-            sk::gpu::Budgeted::Yes,
-            &info,
-            1,
-            sk::gpu::SurfaceOrigin::TopLeft,
-            Some(&orca_ui::text::surface_props()),
-            false,
-            None,
-        ),
-        None => canvas.new_surface(&info, Some(&orca_ui::text::surface_props())),
-    };
-    let Some(mut layer) = layer else {
+    orca_ui::layer::coverage(canvas, rect, |canvas| {
         paint_resting_sun(canvas, rect.center(), elevation, colour);
-        return;
-    };
-    layer.canvas().scale((scale, scale));
-    paint_resting_sun(
-        layer.canvas(),
-        sk::Point::new(rect.width() / 2.0, rect.height() / 2.0),
-        elevation,
-        colour,
-    );
-    let image = layer.image_snapshot();
-    canvas.save();
-    canvas.translate(rect.tl());
-    canvas.scale((1.0 / scale, 1.0 / scale));
-    canvas.draw_image(&image, (0.0, 0.0), None);
-    canvas.restore();
+    });
 }
 
 /// The title bar. Its free space moves the window and a double click there maximizes it.
