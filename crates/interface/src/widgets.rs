@@ -42,6 +42,8 @@ pub struct Button<'w> {
     pub radius: f32,
     /// Stretches across its column (`width: 100%` or a grid's stretch).
     pub wide: bool,
+    /// The padding left and right where a rule gives another than the kind's.
+    pub pad: Option<f32>,
 }
 
 impl<'w> Button<'w> {
@@ -61,6 +63,7 @@ impl<'w> Button<'w> {
             height,
             radius,
             wide: false,
+            pad: None,
         }
     }
 
@@ -105,7 +108,7 @@ pub fn button(ui: &mut Ui, b: Button) -> Node {
             CLEAR,
         ),
     };
-    let padding = if b.kind == Kind::Quiet { space::S2 } else { space::S4 };
+    let padding = b.pad.unwrap_or(if b.kind == Kind::Quiet { space::S2 } else { space::S4 });
     let mut children = Vec::new();
     if let Some(icon) = b.icon {
         children.push(Node::icon(icon, if b.kind == Kind::Quiet { 18.0 } else { 20.0 }, ink));
