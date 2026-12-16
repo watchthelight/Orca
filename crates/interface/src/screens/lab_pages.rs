@@ -36,20 +36,28 @@ fn one_place(value: f32) -> String {
     if rounded.fract() == 0.0 { format!("{rounded:.0}") } else { format!("{rounded}") }
 }
 
+/// The width of the scroll bar in CSS pixels: 15 device pixels at 100 percent, and as many
+/// whole device pixels as hold that at any other scale (23 of them at 150 percent).
+fn scroll_width(scale: f32) -> f32 {
+    (SCROLL * scale).ceil() / scale
+}
+
 /// Draws the scroll bar of a page that is taller than its window: Chromium's on Windows 11, a
 /// 15 pixel track, an arrow button at each end and the thumb between them. Read off the
-/// 2.5.6 picture of the type page (colours and sizes), at the top of the scrolled content.
-fn scroll_bar(top: f32, height: f32, view: f32, whole: f32) -> Node {
+/// 2.5.6 pictures of the type page at 100 and at 150 percent (colours, sizes, where the arrows
+/// and the thumb stand), at the top of the scrolled content.
+fn scroll_bar(scale: f32, top: f32, height: f32, view: f32, whole: f32) -> Node {
+    let s = scale;
     let mut node = Node::drawing(
-        SCROLL,
+        scroll_width(s),
         height,
         Box::new(move |canvas, rect| {
             let track = sk::Paint::new(orca_ui::tree::hex(0xfcfcfc), None);
             canvas.draw_rect(rect, &track);
             let mut ink = sk::Paint::new(orca_ui::tree::hex(0x8b8b8b), None);
             ink.set_anti_alias(true);
-            let middle = rect.left + 7.5;
-            // The arrows: seven pixels tall, nine wide at the base, 17 pixel buttons.
+            let middle = rect.left + rect.width() / 2.0;
+            // The arrows: seven pixels tall, nine wide at the base, in 17 pixel buttons.
             let mut up = sk::PathBuilder::new();
             up.move_to((middle, rect.top + 5.0));
             up.line_to((middle - 4.5, rect.top + 12.0));
@@ -62,11 +70,13 @@ fn scroll_bar(top: f32, height: f32, view: f32, whole: f32) -> Node {
             down.line_to((middle + 4.5, rect.bottom - 11.0));
             down.close();
             canvas.draw_path(&down.detach(), &ink);
-            // The thumb: nine wide, ends round, a pixel in from the buttons.
+            // The thumb: about nine wide, ends round, a pixel in from the buttons.
             let track_length = rect.height() - 34.0;
-            let length = (track_length * view / whole).round() - 1.0;
-            let thumb = sk::Rect::from_xywh(rect.left + 3.0, rect.top + 18.0, 9.0, length);
-            canvas.draw_round_rect(thumb, 4.5, 4.5, &ink);
+            let length = ((track_length * view / whole) * s).round() / s - 1.0 / s;
+            let left = (3.0 * s).round() / s;
+            let width = 9.0 + 0.5 * (s - 1.0) / s;
+            let thumb = sk::Rect::from_xywh(rect.left + left, rect.top + 18.0, width, length);
+            canvas.draw_round_rect(thumb, width / 2.0, width / 2.0, &ink);
         }),
     );
     node.style.position = Position::Absolute;
@@ -136,7 +146,7 @@ pub fn type_page(ui: &mut Ui) -> Node {
     let fonts = ui.fonts;
     let (width, height) = ui.frame.size;
     let view = height - BAR_HEIGHT;
-    let column = width - SCROLL;
+    let column = width - scroll_width(ui.frame.scale);
     let meta = text::META;
     let strong = meta.weight(600.0);
     let mono = text::INSTRUMENT;
@@ -266,7 +276,7 @@ pub fn type_page(ui: &mut Ui) -> Node {
     })
     .name("type-page")
     .child(page)
-    .child(scroll_bar(0.0, view, view, whole))
+    .child(scroll_bar(ui.frame.scale, 0.0, view, view, whole))
 }
 
 /// How tall the type page is inside its padding, worked out from the same numbers the page is

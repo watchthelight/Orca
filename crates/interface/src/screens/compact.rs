@@ -345,14 +345,12 @@ fn disc(canvas: &sk::Canvas, rect: sk::Rect, colour: sk::Color4f) {
 fn play(ui: &mut Ui, going: bool, off: bool) -> Node {
     let theme = ui.theme;
     let state = ui.state(keys::PLAY);
-    let hovered = ui.frame.hovered == Some(keys::PLAY) && !off;
     let ground = if off {
         theme.solid
     } else {
         mix(mix(theme.solid, theme.solid_hover, state.hover), theme.solid_press, state.press)
     };
     let (icon, label) = if going { (Icon::Pause, words::PAUSE) } else { (Icon::Play, words::PLAY) };
-    let _ = hovered;
     Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,

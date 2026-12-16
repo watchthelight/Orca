@@ -220,7 +220,10 @@ fn checkbox(on: bool) -> Node {
         13.0,
         Box::new(move |canvas, rect| {
             // The browser puts the box on whole pixels.
-            let rect = sk::Rect::from_xywh(rect.left.round(), rect.top.round(), 13.0, 13.0);
+            let s = canvas.local_to_device_as_3x3().scale_x();
+            let snap = |v: f32| (v * s).round() / s;
+            let rect =
+                sk::Rect::new(snap(rect.left), snap(rect.top), snap(rect.right), snap(rect.bottom));
             let blue = orca_ui::tree::hex(0x0075ff);
             let mut paint = sk::Paint::new(blue, None);
             paint.set_anti_alias(true);
