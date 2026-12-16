@@ -3611,6 +3611,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "orca-app"
+version = "2.5.6"
+dependencies = [
+ "data-encoding",
+ "getrandom 0.4.4",
+ "log",
+ "orca-catalog",
+ "orca-diag",
+ "orca-engine",
+ "orca-friends",
+ "orca-install",
+ "orca-players",
+ "orca-protocol",
+ "orca-sync",
+ "orca-transport",
+ "orca-update",
+ "reqwest",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "windows",
+ "windows-registry",
+]
+
+[[package]]
 name = "orca-catalog"
 version = "2.5.6"
 dependencies = [
@@ -3634,31 +3662,17 @@ dependencies = [
 name = "orca-desktop"
 version = "2.5.6"
 dependencies = [
- "data-encoding",
- "getrandom 0.4.4",
  "log",
+ "orca-app",
  "orca-catalog",
  "orca-diag",
  "orca-engine",
  "orca-friends",
  "orca-install",
- "orca-players",
- "orca-protocol",
- "orca-sync",
- "orca-transport",
- "orca-update",
- "reqwest",
- "rustls",
- "semver",
- "serde",
  "serde_json",
- "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
- "tokio",
- "windows",
- "windows-registry",
 ]
 
 [[package]]

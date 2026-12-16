@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/discord.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/discord.rs | author: watchthelight </wtl>
 //! Orca in Discord's activity status, through the Discord app's local connection on this
 //! computer (its named pipe `discord-ipc-N`). Nothing goes over the network from Orca: the
 //! Discord app shows the activity to the people who can see the listener's status.
@@ -55,6 +55,12 @@ pub struct Discord {
     client_id: Option<String>,
 }
 
+impl std::fmt::Debug for Discord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Discord").finish_non_exhaustive()
+    }
+}
+
 impl Default for Discord {
     fn default() -> Self {
         Self::new(client_id())
@@ -78,12 +84,12 @@ impl Discord {
     }
 
     /// Starts the background worker. Called once, inside the runtime.
-    pub fn start(&self) {
+    pub fn start(&self, runtime: &tokio::runtime::Handle) {
         let Some(id) = self.client_id.clone() else { return };
         let wanted = self.wanted.subscribe();
         let shown = self.shown.clone();
         let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        tauri::async_runtime::spawn(run(id, started, wanted, shown));
+        runtime.spawn(run(id, started, wanted, shown));
     }
 
     pub fn set(&self, wanted: Wanted) {

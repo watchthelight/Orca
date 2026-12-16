@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/cover.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/cover.rs | author: watchthelight </wtl>
 //! The cover a player shows, read from the system media controls.
 //!
 //! A player hands Windows a small picture with the title it publishes. That picture is the one
