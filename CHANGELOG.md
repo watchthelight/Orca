@@ -4,6 +4,31 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.5.6 - 2026-12-16
+
+### Added
+
+- Orca can install itself for your Windows account. A copy of the program named
+  `Orca-Install.exe` moves itself to `%LOCALAPPDATA%\Programs\Orca`, adds Orca to the Start
+  menu and to Installed apps, and opens it. There is no setup window and no question. Removing
+  Orca from Installed apps takes the program and its shortcuts away again and leaves your
+  settings. The release still holds `Orca.exe` only: to install, rename a copy of it. By
+  samboland.
+- Settings, Updates: "Desktop shortcut", in an installed copy. By samboland.
+- A website, https://getorca.online, with the download for Windows. Its source is in `web/`.
+  By samboland.
+
+### Changed
+
+- The loading window opens with its mark, its words and its bar in place. It used to open
+  empty and fill in. By samboland.
+
+### Fixed
+
+- The installation knows its own Start menu and desktop links when Windows gives a folder by
+  its short name (`RUNNER~1`): it compares what the two names lead to, not their spelling. An
+  uninstall would have left the links behind there.
+
 ## 2.5.5 - 2026-12-16
 
 There is no 2.5.1 to 2.5.4.
