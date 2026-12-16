@@ -325,7 +325,7 @@ second start with an `orca:` link handed to the first copy, which showed the Joi
 link in the field and contacted nobody (the second copy ended with code 0 after 176 ms);
 `ORCA_DEV_LAB="playing&compact=1"` at 360 by 160; and, in a Pod made with the simulated player,
 the compact player entered with its button, left with Full window, and End Pod back to Home.
-One run of `vm-shots.ps1` in about ten saw no window at all (the program had printed its marks
+One of nine runs of `vm-shots.ps1` saw no window at all (the program had printed its marks
 and the log was normal); two runs of the same command straight after showed it. That was not
 explained. What was not seen: the tray icon (the log says
 it was made, and nothing more was looked at), a second window in a real Pod with a guest, a
