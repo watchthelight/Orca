@@ -418,6 +418,7 @@ fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field) -> Node {
         ..Style::default()
     })
     .name("settings-pane")
+    .scrolls(0.0)
     .access(accesskit::Role::TabPanel, title)
     .child(column)
 }

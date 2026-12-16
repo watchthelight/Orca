@@ -436,6 +436,9 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         ..Style::default()
     })
     .name("friends")
+    // The page scrolls inside the whole width, so the back arrow left of the title is not
+    // cut off; its still state is the top.
+    .scrolls(0.0)
     .child(column)
 }
 

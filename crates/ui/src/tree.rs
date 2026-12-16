@@ -154,6 +154,11 @@ pub struct Item {
     /// The box is in the top layer (a popover, a dialog): painted after everything else and
     /// asked first for the pointer, whatever its place in the tree.
     pub top: bool,
+    /// What is in the box is cut at its edge (`overflow: clip`, or `auto` that scrolls).
+    pub clip: bool,
+    /// How far what is in the box is moved up: the place a scrolling region has been
+    /// scrolled to, in pixels. A region at its top has 0.
+    pub scroll: f32,
 }
 
 /// A control as the keyboard and a screen reader see it.
@@ -231,6 +236,14 @@ impl Node {
     /// Puts the box in the top layer.
     pub fn top(mut self) -> Self {
         self.item.top = true;
+        self
+    }
+
+    /// Makes the box a scrolling region: what is in it is cut at its edge and moved up by
+    /// `offset` pixels. The still state of such a screen is its top, offset 0.
+    pub fn scrolls(mut self, offset: f32) -> Self {
+        self.item.clip = true;
+        self.item.scroll = offset;
         self
     }
 
@@ -396,9 +409,17 @@ impl Tree {
             }
         }
         for child in self.taffy.children(node)? {
-            self.paint_top(canvas, Some(node), child, at)?;
+            self.paint_top(canvas, Some(node), child, self.below(node, at))?;
         }
         Ok(())
+    }
+
+    /// Where the children of a box are placed from: its own place, less how far it is scrolled.
+    fn below(&self, node: NodeId, at: sk::Point) -> sk::Point {
+        match self.taffy.get_node_context(node) {
+            Some(item) if item.scroll != 0.0 => sk::Point::new(at.x, at.y - item.scroll),
+            _ => at,
+        }
     }
 
     /// What is under a point of the window.
@@ -436,7 +457,7 @@ impl Tree {
         }
         let at = origin + place(&self.taffy, parent, layout);
         for child in self.taffy.children(node).unwrap_or_default() {
-            self.tops(Some(node), child, at, out);
+            self.tops(Some(node), child, self.below(node, at), out);
         }
     }
 
@@ -459,8 +480,12 @@ impl Tree {
         // Children last painted are on top: they are asked first. A child may stand outside
         // its parent's box, so they are asked whatever the point.
         let children = self.taffy.children(node).unwrap_or_default();
-        for child in children.into_iter().rev() {
-            if self.hit_in(Some(node), child, at, point, hit, false) {
+        // A scrolling region's children are cut at its edge: nothing outside it is under the
+        // pointer, and what is in it is moved by the scroll.
+        let cut = item.is_some_and(|item| item.clip) && !inside(rect, point);
+        let inner = self.below(node, at);
+        for child in children.into_iter().rev().filter(|_| !cut) {
+            if self.hit_in(Some(node), child, inner, point, hit, false) {
                 if hit.key.is_none()
                     && let Some(key) = item.and_then(|item| item.key)
                     && inside(rect, point)
@@ -521,7 +546,7 @@ impl Tree {
             });
         }
         for child in self.taffy.children(node).unwrap_or_default() {
-            self.controls_in(Some(node), child, at, out);
+            self.controls_in(Some(node), child, self.below(node, at), out);
         }
     }
 
@@ -546,7 +571,7 @@ impl Tree {
             .children(node)
             .ok()?
             .into_iter()
-            .find_map(|child| self.find_in(Some(node), child, at, name))
+            .find_map(|child| self.find_in(Some(node), child, self.below(node, at), name))
     }
 
     /// Paints a box and what is in it. A box of the top layer is left for later unless
@@ -615,8 +640,12 @@ impl Tree {
                 }
             }
         }
+        if item.clip {
+            canvas.clip_rect(snap_rect(rect), None, true);
+        }
+        let inner = self.below(node, at);
         for child in self.taffy.children(node)? {
-            self.paint_node(canvas, Some(node), child, at, false)?;
+            self.paint_node(canvas, Some(node), child, inner, false)?;
         }
         canvas.restore_to_count(saved);
         Ok(())
