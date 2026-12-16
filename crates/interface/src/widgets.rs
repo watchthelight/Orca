@@ -232,6 +232,21 @@ pub fn head(ui: &mut Ui, back: Key, back_label: &str, title: &str, after: Vec<No
 /// A person's disc (ui/Avatar.svelte): their initial on a soft colour of their hue, or, for a
 /// seat nobody sits in, a dashed ring with a plus. `away` is a person whose connection is down.
 pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> Node {
+    avatar_with(ui, name, hue, size, away, !away)
+}
+
+/// The same with the letter's smoothing named. The browser gives the letter ClearType's colour
+/// fringes in some places (the invitation's seats, the rows of the friends list that stand in
+/// a corner of their own) and plain gray in others (Settings, a request's row, a seat that is
+/// away); `lcd` says which. Why it differs between rows is not known.
+pub fn avatar_with(
+    ui: &Ui,
+    name: Option<&str>,
+    hue: f64,
+    size: f32,
+    away: bool,
+    lcd: bool,
+) -> Node {
     let theme = ui.theme;
     let base = Style {
         display: Display::Grid,
@@ -280,13 +295,41 @@ pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> N
     let ink = crate::sky::oklch(0.3, 0.03, hue);
     let rgb = |c: [u8; 3]| orca_ui::tree::rgba(c[0], c[1], c[2], 1.0);
     let style = TextStyle::new(orca_ui::text::Face::Sans, 600.0, size * 0.4, size * 0.4);
-    Node::new(base)
-        .name("avatar")
-        .look(Look {
-            ground: Some(solid(rgb(ground))),
-            corners: Corners::Round(size / 2.0),
-            opacity: if away { 0.45 } else { 1.0 },
-            ..Look::default()
-        })
-        .child(Node::text(ui.fonts.shape(&crate::pod::initial(name), &style), style.line, rgb(ink)))
+    let shaped = ui.fonts.shape(&crate::pod::initial(name), &style);
+    let (disc, ink) = (rgb(ground), rgb(ink));
+    // The browser draws the disc and its letter in a layer that is opaque under the letter,
+    // and there the letter has ClearType's colour fringes: the whole of it is drawn so.
+    let mut node = Node::drawing(
+        size,
+        size,
+        Box::new(move |canvas, rect| {
+            let rect = sk::Rect::new(
+                rect.left.round(),
+                rect.top.round(),
+                rect.right.round(),
+                rect.bottom.round(),
+            );
+            let draw = |canvas: &sk::Canvas| {
+                let mut paint = sk::Paint::new(disc, None);
+                paint.set_anti_alias(true);
+                canvas.draw_circle(rect.center(), rect.width() / 2.0, &paint);
+                // The letter is centered in the disc as a grid centers it.
+                let wide = (shaped.width * 64.0).ceil() / 64.0;
+                let centre = |room: f32| ((room * 32.0 - 0.5).ceil()) / 64.0;
+                let (x, top) = (centre(rect.width() - wide), centre(rect.height() - style.line));
+                // The browser puts the baseline of a line on a whole pixel of the page before it scales
+                // the page: at 150 percent a baseline at 562.8 is drawn from 563, not from 562.2.
+                let baseline = shaped.baseline(rect.top + top, style.line).round();
+                shaped.draw(canvas, rect.left + x, baseline, ink);
+            };
+            if lcd {
+                orca_ui::layer::lcd(canvas, rect, draw);
+            } else {
+                orca_ui::layer::coverage(canvas, rect, draw);
+            }
+        }),
+    )
+    .name("avatar");
+    node.item.look.opacity = if away { 0.45 } else { 1.0 };
+    node
 }

@@ -8,6 +8,8 @@ use orca_ui::window::Frame;
 
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
+use crate::field::Field;
+use crate::screens::friends::{self, Friend, Friends, Hosting, Person};
 use crate::screens::intro;
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -23,9 +25,37 @@ pub fn build<'a>(
     let theme = Theme::of(&sky);
     let mut ui = Ui { fonts, theme, frame };
     let screen = match state {
+        "friends" => friends::friends(&mut ui, &lab_friends(), &mut Field::new("")),
         "intro" => intro::intro(&mut ui, &intro::Intro::first()),
         _ => return None,
     };
     let bar = title_bar(&mut ui, elevation, Vec::new());
     Some(window(painted(&sky, None), screen, Some(bar)))
+}
+
+/// The people of the laboratory's Friends screen (lab/Lab.svelte, `friendsDesk`): Kai, who
+/// hosts a Pod and has listened with this side, a friend with a name too long for the line,
+/// one request each way.
+fn lab_friends() -> Friends {
+    let person = |name: &str, hue: f64| Person { name: name.into(), hue };
+    Friends {
+        on: true,
+        code: None,
+        incoming: vec![person("Noor", 120.0)],
+        friends: vec![
+            Friend {
+                person: person("Kai", 200.0),
+                online: true,
+                hosting: Some(Hosting { provider: "spotify".into(), people: 2, seats: 8 }),
+                together: Some((12_000_000, 7)),
+            },
+            Friend {
+                person: person("A friend with a very long name that does not fit", 30.0),
+                online: false,
+                hosting: None,
+                together: None,
+            },
+        ],
+        outgoing: vec![person("Sam", 300.0)],
+    }
 }

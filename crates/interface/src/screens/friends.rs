@@ -1,0 +1,445 @@
+// <wtl> project: orca | file: crates/interface/src/screens/friends.rs | author: watchthelight </wtl>
+//! Friends (screens/Friends.svelte): this person's friend code, adding someone by theirs, the
+//! requests both ways, and each friend with whether they are online, a Pod they host and the
+//! time spent together.
+
+use orca_ui::anim::{Key, key, sub};
+use orca_ui::text::{Face, Style as TextStyle};
+use orca_ui::tree::taffy::prelude::*;
+use orca_ui::tree::{Align, Node};
+
+use crate::controls::Ui;
+use crate::field::Field;
+use crate::theme::{BAR_HEIGHT, space, text};
+use crate::widgets::{Button, Kind, avatar_with, button, head};
+
+pub mod keys {
+    use super::{Key, key};
+    pub const BACK: Key = key("friends.back");
+    pub const REFRESH: Key = key("friends.refresh");
+    pub const MAKE_CODE: Key = key("friends.make-code");
+    pub const COPY_CODE: Key = key("friends.copy-code");
+    pub const FIELD: Key = key("friends.field");
+    pub const ADD: Key = key("friends.add");
+    pub const SETTINGS: Key = key("friends.settings");
+    /// The rows' buttons: `sub(ACCEPT, index)` and so on.
+    pub const ACCEPT: Key = key("friends.accept");
+    pub const DECLINE: Key = key("friends.decline");
+    pub const JOIN: Key = key("friends.join");
+    pub const REMOVE: Key = key("friends.remove");
+    pub const CANCEL: Key = key("friends.cancel");
+}
+
+/// The words of the Friends screen (strings/friends.ts).
+pub mod words {
+    pub const TITLE: &str = "Friends";
+    pub const BACK: &str = "Back";
+    pub const REFRESH: &str = "Refresh";
+    pub const OFF_LINE: &str =
+        "Friends are off. Turn them on in Settings to add friends and see who is online.";
+    pub const TO_SETTINGS: &str = "Open Settings";
+    pub const YOUR_CODE: &str = "Your friend code";
+    pub const CODE_LINE: &str = "Give it to someone you want as a friend. It works for a day.";
+    pub const NEW_CODE: &str = "Make a code";
+    pub const ANOTHER_CODE: &str = "New code";
+    pub const COPY_CODE: &str = "Copy";
+    pub const ADD_TITLE: &str = "Add a friend";
+    pub const ADD_FIELD: &str = "Friend code";
+    pub const ADD: &str = "Send request";
+    pub const INCOMING: &str = "Friend requests";
+    pub const OUTGOING: &str = "Requests you sent";
+    pub const ACCEPT: &str = "Accept";
+    pub const DECLINE: &str = "Decline";
+    pub const CANCEL_REQUEST: &str = "Cancel request";
+    pub const NONE: &str =
+        "No friends yet. Share your code, or add the people you share a Pod with.";
+    pub const ONLINE: &str = "Online";
+    pub const OFFLINE: &str = "Not online";
+    pub const JOIN: &str = "Ask to join";
+    pub const REMOVE: &str = "Remove";
+    pub const NEVER_TOGETHER: &str = "No Pods together yet";
+
+    /// The name of a service as the friends strings give it.
+    fn provider(provider: &str) -> &str {
+        match provider {
+            "spotify" => "Spotify",
+            "tidal" => "TIDAL",
+            "youtube_music" => "YouTube Music",
+            "qobuz" => "Qobuz",
+            "apple_music" => "Apple Music",
+            "simulated" => "Test player",
+            other => other,
+        }
+    }
+
+    pub fn hosting(service: &str, people: u32, seats: u32) -> String {
+        format!("Hosting a Pod on {}, {people} of {seats}", provider(service))
+    }
+
+    /// Hours and minutes, from milliseconds (lib/friends.ts, `hoursOf`).
+    pub fn hours_of(ms: u64) -> String {
+        let minutes = ms / 60_000;
+        if minutes < 1 {
+            return "under a minute".into();
+        }
+        let (hours, rest) = (minutes / 60, minutes % 60);
+        match (hours, rest) {
+            (0, rest) => format!("{rest} min"),
+            (hours, 0) => format!("{hours} h"),
+            (hours, rest) => format!("{hours} h {rest} min"),
+        }
+    }
+
+    pub fn together(listened_ms: u64, pods: u32) -> String {
+        format!(
+            "{} listening together, {pods} {}",
+            hours_of(listened_ms),
+            if pods == 1 { "Pod" } else { "Pods" }
+        )
+    }
+}
+
+/// A person on a request or in a list: a name and the hue of their disc.
+#[derive(Clone, Debug)]
+pub struct Person {
+    pub name: String,
+    pub hue: f64,
+}
+
+/// A Pod a friend hosts.
+#[derive(Clone, Debug)]
+pub struct Hosting {
+    pub provider: String,
+    pub people: u32,
+    pub seats: u32,
+}
+
+/// A friend, with what is known of them now.
+#[derive(Clone, Debug)]
+pub struct Friend {
+    pub person: Person,
+    pub online: bool,
+    pub hosting: Option<Hosting>,
+    /// Time listened together in milliseconds, and the number of Pods; `None` for never.
+    pub together: Option<(u64, u32)>,
+}
+
+/// What the Friends screen shows.
+#[derive(Clone, Debug, Default)]
+pub struct Friends {
+    /// Friends are on (`standing.on`); with them off the screen only says so.
+    pub on: bool,
+    /// The friend code made, if any.
+    pub code: Option<String>,
+    pub incoming: Vec<Person>,
+    pub friends: Vec<Friend>,
+    pub outgoing: Vec<Person>,
+}
+
+/// A group's label: small, strong and soft.
+fn label(ui: &Ui, words: &str) -> Node {
+    let style = text::META.weight(600.0);
+    Node::text(ui.fonts.shape(words, &style), style.line, ui.theme.fg_soft)
+}
+
+fn group(rows: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        gap: Size { width: zero(), height: length(space::S3) },
+        ..Style::default()
+    })
+    .name("group")
+    .children(rows)
+}
+
+fn row(children: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Flex,
+        flex_wrap: FlexWrap::Wrap,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S3), height: zero() },
+        ..Style::default()
+    })
+    .name("row")
+    .children(children)
+}
+
+/// A person's line (`.friends__person`): the disc, then what is said, then the buttons.
+fn person_row(children: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S3), height: zero() },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("person")
+    .children(children)
+}
+
+/// A name that takes the room there is (`.friends__name`).
+fn name_of(ui: &Ui, name: &str) -> Node {
+    let style = text::STRONG;
+    let mut node = Node::text(ui.fonts.shape(name, &style), style.line, ui.theme.fg);
+    node.style.flex_grow = 1.0;
+    node.style.flex_shrink = 1.0;
+    node.style.min_size.width = zero();
+    node
+}
+
+/// One of the soft lines under a friend's name.
+fn sub_line(ui: &Ui, words: &str, dot: Option<bool>) -> Node {
+    let theme = ui.theme;
+    let style = text::BODY;
+    let mut parts = Vec::new();
+    if let Some(on) = dot {
+        let colour = if on { theme.presence } else { theme.wash_strong };
+        parts.push(Node::drawing(
+            8.0,
+            8.0,
+            Box::new(move |canvas, rect| {
+                orca_ui::layer::coverage(canvas, rect, |canvas| {
+                    let mut paint = orca_ui::sk::Paint::new(colour, None);
+                    paint.set_anti_alias(true);
+                    canvas.draw_circle(rect.center(), 4.0, &paint);
+                });
+            }),
+        ));
+    }
+    parts.push(Node::text(ui.fonts.shape(words, &style), style.line, theme.fg_soft));
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S2), height: zero() },
+        ..Style::default()
+    })
+    .name("sub")
+    .children(parts)
+}
+
+fn friend_row(ui: &mut Ui, at: u64, friend: &Friend) -> Node {
+    let mut lines = vec![
+        name_of(ui, &friend.person.name),
+        sub_line(
+            ui,
+            if friend.online { words::ONLINE } else { words::OFFLINE },
+            Some(friend.online),
+        ),
+    ];
+    if let Some(h) = &friend.hosting {
+        lines.push(sub_line(ui, &words::hosting(&h.provider, h.people, h.seats), None));
+    }
+    lines.push(sub_line(
+        ui,
+        &match friend.together {
+            None => words::NEVER_TOGETHER.to_string(),
+            Some((ms, pods)) => words::together(ms, pods),
+        },
+        None,
+    ));
+    let mut text = Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        flex_shrink: 1.0,
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("friend-text")
+    .children(lines);
+    text.style.flex_basis = auto();
+    let mut cells = vec![
+        avatar_with(ui, Some(&friend.person.name), friend.person.hue, 36.0, false, false),
+        text,
+    ];
+    if friend.hosting.as_ref().is_some_and(|h| h.people < h.seats) {
+        cells.push(button(ui, Button::new(sub(keys::JOIN, at), "join", Kind::Solid, words::JOIN)));
+    }
+    cells
+        .push(button(ui, Button::new(sub(keys::REMOVE, at), "remove", Kind::Quiet, words::REMOVE)));
+    person_row(cells)
+}
+
+fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
+    let mut cells = vec![
+        avatar_with(ui, Some(&person.name), person.hue, 36.0, false, false),
+        name_of(ui, &person.name),
+    ];
+    cells.extend(buttons);
+    person_row(cells)
+}
+
+fn list(rows: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        gap: Size { width: zero(), height: length(space::S3) },
+        ..Style::default()
+    })
+    .name("list")
+    .children(rows)
+}
+
+/// The Friends screen. `typed` is the field for a friend code.
+pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
+    let theme = ui.theme;
+    let mut after = Vec::new();
+    if view.on {
+        let mut refresh =
+            button(ui, Button::new(keys::REFRESH, "refresh", Kind::Quiet, words::REFRESH));
+        refresh.style.margin.left = auto();
+        after.push(refresh);
+    }
+    let head = head(ui, keys::BACK, words::BACK, words::TITLE, after);
+    let mut body = Vec::new();
+    if !view.on {
+        body.push(Node::paragraph(words::OFF_LINE, text::BODY, theme.fg_soft, Align::Start));
+        body.push(
+            button(ui, Button::new(keys::SETTINGS, "settings", Kind::Solid, words::TO_SETTINGS))
+                .name("settings"),
+        );
+        for node in body.iter_mut().skip(1) {
+            node.style.align_self = Some(AlignItems::FLEX_START);
+        }
+    } else {
+        let mut code_row = Vec::new();
+        if let Some(code) = &view.code {
+            // `.friends__code`: mono, tabular, spaced 0.18em.
+            let style =
+                TextStyle::new(Face::Mono, 500.0, 14.0, 20.0).tabular().spacing(14.0 * 0.18);
+            code_row.push(Node::text(ui.fonts.shape(code, &style), style.line, theme.fg));
+            let mut copy =
+                button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, words::COPY_CODE));
+            copy.style.min_size.width = length(88.0);
+            code_row.push(copy);
+        }
+        code_row.push(button(
+            ui,
+            Button::new(
+                keys::MAKE_CODE,
+                "make-code",
+                Kind::Line,
+                if view.code.is_none() { words::NEW_CODE } else { words::ANOTHER_CODE },
+            ),
+        ));
+        body.push(group(vec![
+            label(ui, words::YOUR_CODE),
+            Node::paragraph(words::CODE_LINE, text::BODY, theme.fg_soft, Align::Start),
+            row(code_row),
+        ]));
+        let mut field = typed.node(ui, keys::FIELD, "field", words::ADD_FIELD, words::ADD_FIELD);
+        field.style.size.width = auto();
+        field.style.flex_grow = 1.0;
+        field.style.flex_shrink = 1.0;
+        field.style.flex_basis = length(100.0);
+        field.style.min_size.width = zero();
+        let ready = crate::screens::friends::clean_code(&typed.text).len() == 8;
+        let add =
+            button(ui, Button::new(keys::ADD, "add", Kind::Solid, words::ADD).disabled(!ready));
+        body.push(group(vec![label(ui, words::ADD_TITLE), row(vec![field, add])]));
+        if !view.incoming.is_empty() {
+            let rows = view
+                .incoming
+                .iter()
+                .enumerate()
+                .map(|(at, person)| {
+                    let at = at as u64;
+                    let buttons = vec![
+                        button(
+                            ui,
+                            Button::new(
+                                sub(keys::ACCEPT, at),
+                                "accept",
+                                Kind::Solid,
+                                words::ACCEPT,
+                            ),
+                        ),
+                        button(
+                            ui,
+                            Button::new(
+                                sub(keys::DECLINE, at),
+                                "decline",
+                                Kind::Line,
+                                words::DECLINE,
+                            ),
+                        ),
+                    ];
+                    request_row(ui, person, buttons)
+                })
+                .collect();
+            body.push(group(vec![label(ui, words::INCOMING), list(rows)]));
+        }
+        let mut all = vec![label(ui, words::TITLE)];
+        if view.friends.is_empty() {
+            all.push(Node::paragraph(words::NONE, text::BODY, theme.fg_soft, Align::Start));
+        } else {
+            let rows = view
+                .friends
+                .iter()
+                .enumerate()
+                .map(|(at, friend)| friend_row(ui, at as u64, friend))
+                .collect();
+            all.push(list(rows));
+        }
+        body.push(group(all));
+        if !view.outgoing.is_empty() {
+            let rows = view
+                .outgoing
+                .iter()
+                .enumerate()
+                .map(|(at, person)| {
+                    let buttons = vec![button(
+                        ui,
+                        Button::new(
+                            sub(keys::CANCEL, at as u64),
+                            "cancel",
+                            Kind::Line,
+                            words::CANCEL_REQUEST,
+                        ),
+                    )];
+                    request_row(ui, person, buttons)
+                })
+                .collect();
+            body.push(group(vec![label(ui, words::OUTGOING), list(rows)]));
+        }
+    }
+    let body = Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        gap: Size { width: zero(), height: length(space::S5) },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("friends-body")
+    .children(body);
+    let column = Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        max_size: Size { width: length(640.0), height: auto() },
+        padding: Rect {
+            left: length(space::S6),
+            right: length(space::S6),
+            top: length(space::S6),
+            bottom: length(BAR_HEIGHT + space::S6),
+        },
+        gap: Size { width: zero(), height: length(space::S5) },
+        ..Style::default()
+    })
+    .name("friends-column")
+    .children([head, body]);
+    Node::new(Style {
+        display: Display::Flex,
+        justify_content: JustifyContent::CENTER,
+        size: Size { width: percent(1.0), height: percent(1.0) },
+        ..Style::default()
+    })
+    .name("friends")
+    .child(column)
+}
+
+/// A friend code as typed: letters only, upper case, at most eight (lib/friends.ts).
+pub fn clean_code(typed: &str) -> String {
+    typed.to_uppercase().chars().filter(char::is_ascii_uppercase).take(8).collect()
+}
