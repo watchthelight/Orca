@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/update.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/update.rs | author: watchthelight </wtl>
 //! "Check for updates" in the settings.
 //!
 //! Orca asks the release page only when the listener presses the button, and replaces itself
@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use orca_update::Offer;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+
+use crate::{App, Event};
 
 /// The version this program was built as.
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -48,9 +49,6 @@ pub async fn check(updates: &Updates) -> Result<UpdateState, String> {
     Ok(UpdateState { current: CURRENT, latest, installable: !cfg!(debug_assertions) })
 }
 
-/// Event that tells the settings how far an install has come.
-pub const PROGRESS: &str = "update-progress";
-
 /// Where an install stands. `received` and `total` count bytes of the download; `total` is
 /// what the release page announced, when it did.
 #[derive(Debug, Clone, Serialize)]
@@ -64,13 +62,13 @@ pub struct Progress {
 /// smoothly, seldom enough not to flood the page.
 const TELL_EVERY: Duration = Duration::from_millis(100);
 
-fn tell(app: &AppHandle, step: &'static str, received: u64, total: Option<u64>) {
-    let _ = app.emit(PROGRESS, Progress { step, received, total });
+fn tell(app: &App, step: &'static str, received: u64, total: Option<u64>) {
+    app.bus().emit(Event::UpdateProgress(Progress { step, received, total }));
 }
 
 /// Downloads the version the last check found, checks its signature and puts it in place of
 /// this program, telling the page each step. The caller starts Orca again afterwards.
-pub async fn install(app: &AppHandle, updates: &Updates) -> Result<(), String> {
+pub async fn install(app: &App, updates: &Updates) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Err("debug_build".to_owned());
     }

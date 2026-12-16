@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/scheme.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/scheme.rs | author: watchthelight </wtl>
 //! Tells Windows that this program opens `orca:` links.
 //!
 //! An installer writes that when it installs Orca. The `Orca.exe` of a release has no
@@ -56,7 +56,7 @@ pub(crate) fn entries(program: &Path) -> Option<Vec<Entry>> {
 /// Registers this program for `orca:` links, unless this is a development build or a copy
 /// that runs next to others. A failure is said on the error stream and nothing else happens:
 /// a code or a pasted link still joins a Pod.
-pub(crate) fn register() {
+pub fn register() {
     if cfg!(debug_assertions) || crate::dev_many() {
         return;
     }

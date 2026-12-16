@@ -175,7 +175,7 @@ seek took by the player's own reports. Orca aims that far ahead when it moves a 
 Spotify answers a seek twice. The first report comes within about 30 ms and says the seek took
 almost no time. A second report follows 114 to 240 ms after the seek and moves the position back
 by that much. The second one is the one that holds, so Orca starts Spotify's lead at 180 ms
-(`seek_lead_guess` in `apps/desktop/src-tauri/src/pod.rs`) and leaves TIDAL at the general
+(`seek_lead_guess` in `crates/app/src/pod.rs`) and leaves TIDAL at the general
 starting value of 30 ms.
 
 An earlier run of the same probe against Spotify, also 12 seeks, ended with these two lines:

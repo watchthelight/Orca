@@ -64,7 +64,7 @@ pause, seek and volume on the owner's word later the same day. Watching stays as
   found with no sign-in in Orca and no developer app in between. Measured on 2026-12-13 with
   TIDAL 2.48.0 and Spotify 1.3.13 and no sign-in: a TIDAL search hit was found on Spotify by its
   ISRC in 681 ms, and a Spotify search hit was found on TIDAL by title, artist and length in
-  187 ms (`live_players_catalogs` in `apps/desktop/src-tauri/src/pod.rs`).
+  187 ms (`live_players_catalogs` in `crates/app/src/pod.rs`).
 - Spotify's page gives no ISRC with a track. A track added from Spotify is matched on the other
   side by title, artists and length, which is a weaker proof than a shared code. A track added
   from TIDAL carries its code, and Spotify's search finds a code exactly.

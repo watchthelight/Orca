@@ -226,7 +226,7 @@ Orca does not contact that host. "Copy link" builds the address as text
 
 Windows keeps one program per link scheme. An installer writes Orca in for the account it
 installs for. A release program without installer writes itself in when it starts
-(`apps/desktop/src-tauri/src/scheme.rs`): four values under `Software\Classes\orca` of the
+(`crates/app/src/scheme.rs`): four values under `Software\Classes\orca` of the
 person who runs it, with the program's own path. The copy that was started last is the one
 Windows opens. A development build and a copy that runs next to others write nothing.
 

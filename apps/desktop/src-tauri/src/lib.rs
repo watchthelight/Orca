@@ -1,176 +1,147 @@
 // <wtl> project: orca | file: apps/desktop/src-tauri/src/lib.rs | author: watchthelight </wtl>
 //! The Orca desktop shell: two windows and the commands their pages may call.
 //!
+//! What the commands do is in `orca-app` (`crates/app`), which does not depend on Tauri: every
+//! `#[tauri::command]` here is a thin wrapper over the method of [`App`] that has its name, and
+//! every event the page hears is an [`orca_app::Event`] forwarded by [`forward`]. This crate is
+//! what is left that needs a window: the two windows and their hooks, the tray icon
+//! ([`tray`]), the compact player's place on the screen ([`compact`]), the single-instance
+//! hand-over, the WebView's own settings and the browser's arguments.
+//!
 //! The small `splash` window is on screen first and shows how far startup has come. Once it has
 //! drawn itself the `main` window is created hidden, and it is shown when every stage in
-//! [`startup`] has completed. Which window may call which command is set in `capabilities/`,
-//! and `build.rs` makes that binding.
+//! [`orca_app::startup`] has completed. Which window may call which command is set in
+//! `capabilities/`, and `build.rs` makes that binding.
 //!
-//! A Pod belongs to the shell, not to the page ([`pod`]). While the window is in one, closing
-//! the window hides it and the Pod goes on. The tray icon brings the window back and says how
-//! the Pod stands ([`tray`]), and quitting from there is asked about first. A page hears nothing
-//! about its window going out of sight, so the shell tells it ([`page_seen`]).
+//! A Pod belongs to the shell, not to the page ([`orca_app::pod`]). While the window is in one,
+//! closing the window hides it and the Pod goes on. The tray icon brings the window back and
+//! says how the Pod stands ([`tray`]), and quitting from there is asked about first. A page
+//! hears nothing about its window going out of sight, so the shell tells it ([`page_seen`]).
 //!
 //! In a Pod the main window can be the compact player: the same window and page, made small
 //! and kept above other windows when asked ([`compact`]).
 //!
 //! One copy of Orca runs at a time. A second start hands over what it was started with and
 //! ends, and the first copy comes to the front. That is how an `orca://` link that was opened
-//! in a browser or a chat reaches the window ([`opened_link`]).
+//! in a browser or a chat reaches the window ([`App::second_start`]).
 
-pub mod accounts;
-pub mod avatar;
 mod compact;
-pub mod cover;
-mod diag;
-mod discord;
-pub mod friends;
-pub mod library;
-pub mod players;
-pub mod pod;
-mod scheme;
-mod short_link;
-mod skymap;
-pub mod startup;
 mod tray;
-mod update;
-mod webcontrol;
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
-use serde::Serialize;
+use orca_app::startup::Stage;
+use orca_app::{
+    App, AppInfo, CloseAction, Config, Event, Host, StartupDriver, accounts, avatar, discord,
+    friends, library, players, pod, update, webcontrol,
+};
 use tauri::ipc::Response;
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 
-use accounts::Accounts;
 use compact::Compact;
-use orca_protocol::invite::{Invitation, MAX_LINK_CHARS};
-use pod::Pods;
-use startup::{FailedStep, Next, Snapshot, Stage, Tracker};
 
 const MAIN: &str = "main";
 const SPLASH: &str = "splash";
-/// Event that carries a [`Snapshot`] to the pages whenever startup moves.
-const PROGRESS: &str = "startup-progress";
-/// Event that tells the page somebody chose Quit while the window is in a Pod. The page asks
-/// before anything ends.
-const QUIT_ASKED: &str = "quit-asked";
-/// Event that tells the page its window was asked to close during a Pod, for the first time
-/// in this run. The window stays where it is, so the page can say once that Orca goes on in
-/// the tray. The page answers with an ordinary close, and that one hides the window.
-const CLOSE_ASKED: &str = "close-asked";
 
-/// Event that tells the page an invitation link was opened outside Orca. It carries nothing:
-/// the page asks for the link with `take_invitation`.
-const INVITATION_OPENED: &str = "invitation-opened";
-
-/// Shared by the commands, the window hooks and the supervisor thread, and read once more by
-/// [`run`] when the last window is gone.
-#[derive(Debug)]
-struct Shell {
-    launched: Instant,
-    tracker: Mutex<Tracker>,
-    changed: Condvar,
-}
-
-impl Shell {
-    /// The tracker holds plain values, so it is still good after a panic elsewhere.
-    fn tracker(&self) -> MutexGuard<'_, Tracker> {
-        self.tracker.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Apply one change and wake the supervisor. Returns the new snapshot when there is news
-    /// for the pages.
-    fn update(&self, change: impl FnOnce(&mut Tracker, Duration)) -> Option<Snapshot> {
-        let mut tracker = self.tracker();
-        let before = tracker.revision();
-        change(&mut tracker, self.launched.elapsed());
-        let news = (tracker.revision() != before).then(|| tracker.snapshot());
-        drop(tracker);
-        self.changed.notify_all();
-        news
-    }
-}
-
-/// The invitation link somebody opened outside Orca, kept until the page takes it. A later
-/// link replaces one that was not taken.
+/// What the shell gives `orca-app` that only Tauri has. The handle is set once the Tauri app is
+/// built; until then there is no data folder to name.
 #[derive(Debug, Default)]
-struct Opened(Mutex<Option<String>>);
-
-impl Opened {
-    fn put(&self, link: String) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(link);
-    }
-
-    fn take(&self) -> Option<String> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
+struct TauriHost {
+    handle: OnceLock<AppHandle>,
 }
 
-/// The invitation link among the arguments Orca was started with, the program's own name left
-/// out, if there is one.
-///
-/// When somebody opens an `orca://` address, Windows starts Orca with that address as an
-/// argument. Whoever wrote the address chose every byte of it, and any program on the computer
-/// can start Orca with any arguments. So an argument counts only when the invitation grammar
-/// accepts the whole of it as an `orca:` link, and no other argument means anything to Orca.
-/// Nothing is looked up or contacted here. The link goes into the join field, and joining
-/// waits for the button.
-fn opened_link(arguments: impl IntoIterator<Item = String>) -> Option<String> {
-    arguments.into_iter().find_map(|argument| {
-        let text = argument.trim();
-        let is_link = text.len() <= MAX_LINK_CHARS
-            && text.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("orca:"))
-            && Invitation::parse(text).is_ok();
-        is_link.then(|| text.to_owned())
-    })
+impl Host for TauriHost {
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        self.handle.get()?.path().app_local_data_dir().ok()
+    }
+
+    fn resource_dir(&self) -> Option<std::path::PathBuf> {
+        self.handle.get()?.path().resource_dir().ok()
+    }
+
+    fn webview_version(&self) -> Option<String> {
+        tauri::webview_version().ok()
+    }
+
+    fn exit(&self, code: i32) {
+        match self.handle.get() {
+            Some(handle) => handle.exit(code),
+            None => std::process::exit(code),
+        }
+    }
+
+    fn before_exit(&self) {
+        if let Some(handle) = self.handle.get() {
+            handle.cleanup_before_exit();
+        }
+    }
 }
 
 /// A second start of Orca: a link was opened outside it, or it was started again while it sat
 /// in the tray. That start ends without making a window, and what it was started with arrives
-/// here as a window message. Any program of the same person can send such a message, so the
-/// arguments are trusted no more than those of a first start.
+/// here as a window message.
 fn second_start(app: &AppHandle, arguments: Vec<String>) {
-    // The first argument is the program's own path.
-    if let Some(link) = opened_link(arguments.into_iter().skip(1)) {
-        app.state::<Opened>().put(link);
-        // The link holds the invitation's secret, so it is not written to the log.
-        if let Err(error) = app.emit(INVITATION_OPENED, ()) {
-            log::warn!(target: "orca::shell", "could not tell the page about an opened link: {error}");
-        }
-    }
+    app.state::<App>().second_start(arguments);
     show_main(app);
 }
 
-/// What the interface shows about this build. Every value is read at run time.
-#[derive(Debug, Serialize)]
-struct AppInfo {
-    name: &'static str,
-    version: &'static str,
-    debug_build: bool,
-    protocol: String,
-    protocol_minor: u16,
-    /// Version of the WebView2 runtime drawing the windows, if it could be read.
-    webview: Option<String>,
-    startup: Snapshot,
+/// Hands what `orca-app` raises to the page, and to the tray.
+fn forward(app: &AppHandle, event: &Event) {
+    match event {
+        Event::Tray(lines) => tray::apply(app, lines.clone()),
+        // Somebody chose something on the tray icon that the page answers: the window comes up
+        // first, because a menu that has closed cannot say anything.
+        Event::QuitAsked | Event::LeaveAsked | Event::PodRefused(_) => {
+            let window = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || show_main(&window)) {
+                log::warn!(target: "orca::shell", "could not show the window: {error}");
+            }
+            tell_page(app, event);
+        }
+        Event::CloseAsked => {
+            // The window stays where it is. If the page cannot be told, it goes out of sight
+            // instead, so a page that does not answer cannot keep the window open.
+            if !tell_page(app, event) {
+                page_seen(app, false);
+                if let Some(main) = app.get_webview_window(MAIN) {
+                    let _ = main.hide();
+                }
+            }
+        }
+        _ => {
+            tell_page(app, event);
+        }
+    }
+}
+
+/// Emits `event` to the pages under its name. Whether it was sent.
+fn tell_page(app: &AppHandle, event: &Event) -> bool {
+    let (Some(name), Some(json)) = (event.name(), event.json()) else { return true };
+    match app.emit_str(name, json) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!(target: "orca::shell", "could not send {name}: {error}");
+            false
+        }
+    }
 }
 
 /// The loading window asks where startup stands, once, after it began to listen for changes.
 #[tauri::command]
-fn startup_state(shell: State<'_, Arc<Shell>>) -> Snapshot {
-    shell.tracker().snapshot()
+fn startup_state(app: State<'_, App>) -> orca_app::startup::Snapshot {
+    app.startup_state()
 }
 
 /// The loading page has laid out its first state. WebView2 may withhold frame callbacks
 /// while hidden, so the separate paint report comes only after this window is visible.
 #[tauri::command]
 fn splash_ready(app: AppHandle) -> Result<(), String> {
-    if !app.state::<Arc<Shell>>().tracker().is_revealed()
+    if !app.state::<App>().is_revealed()
         && let Some(splash) = app.get_webview_window(SPLASH)
     {
         splash.show().map_err(|error| error.to_string())?;
@@ -181,173 +152,134 @@ fn splash_ready(app: AppHandle) -> Result<(), String> {
 /// The loading window has drawn a frame with that state on it. The main window is not created
 /// before this, so the stages that follow are seen as they complete.
 #[tauri::command]
-fn splash_painted(app: AppHandle) {
-    let news = app.state::<Arc<Shell>>().update(|tracker, now| {
-        tracker.splash_painted(now);
-    });
-    announce(&app, news);
+fn splash_painted(app: State<'_, App>) {
+    app.splash_painted();
 }
 
 /// The interface built its screen. This is the last startup stage.
 #[tauri::command]
-fn interface_ready(app: AppHandle) {
-    if dev_fault("ORCA_DEV_HOLD_INTERFACE") {
-        return;
-    }
-    advance(&app, Stage::Interface);
+fn interface_ready(app: State<'_, App>) {
+    app.interface_ready();
 }
 
 /// The button the loading window offers when startup stalls or fails. [`run`] turns a failed
 /// start into a failure code, whatever is asked for here.
 #[tauri::command]
-fn quit_app(app: AppHandle) {
-    app.exit(0);
+fn quit_app(app: State<'_, App>) {
+    app.quit_app();
 }
 
 #[tauri::command]
-fn app_info(shell: State<'_, Arc<Shell>>) -> AppInfo {
-    AppInfo {
-        name: "Orca",
-        version: env!("CARGO_PKG_VERSION"),
-        debug_build: cfg!(debug_assertions),
-        protocol: String::from_utf8_lossy(orca_protocol::ALPN_POD).into_owned(),
-        protocol_minor: orca_protocol::MINOR,
-        webview: tauri::webview_version().ok(),
-        startup: shell.tracker().snapshot(),
-    }
+fn app_info(app: State<'_, App>) -> AppInfo {
+    app.app_info()
 }
 
 /// Which players are open, for the music player choice. Reading the two lists blocks for a few
 /// milliseconds, so this runs off the main thread.
 #[tauri::command]
-async fn player_status() -> Result<Vec<players::PlayerStatus>, String> {
-    players::status_with_ports().await
+async fn player_status(app: State<'_, App>) -> Result<Vec<players::PlayerStatus>, String> {
+    app.player_status().await
 }
 
 /// The "Open Spotify" and "Open TIDAL" buttons.
 #[tauri::command]
-async fn open_player(player: players::Player) -> Result<(), String> {
-    players::open(player).await
+async fn open_player(app: State<'_, App>, player: players::Player) -> Result<(), String> {
+    app.open_player(player).await
 }
 
 /// The "Restart Spotify" and "Restart TIDAL" buttons: close the player and start it with its
 /// debugging port, so that Orca can load exact tracks through the player's page.
 #[tauri::command]
-async fn restart_player(player: players::Player) -> Result<(), String> {
-    players::restart(player).await
+async fn restart_player(app: State<'_, App>, player: players::Player) -> Result<(), String> {
+    app.restart_player(player).await
 }
 
 #[tauri::command]
 async fn pod_create(
-    app: AppHandle,
-    pods: State<'_, Pods>,
+    app: State<'_, App>,
     player: players::Player,
     name: String,
     hue: u16,
 ) -> Result<(), pod::StartFailure> {
-    pods.start(&app, player, name, hue, None).await
+    app.pod_create(player, name, hue).await
 }
 
 #[tauri::command]
 async fn pod_join(
-    app: AppHandle,
-    pods: State<'_, Pods>,
+    app: State<'_, App>,
     player: players::Player,
     name: String,
     hue: u16,
     invitation: String,
 ) -> Result<(), pod::StartFailure> {
-    pods.start(&app, player, name, hue, Some(invitation)).await
+    app.pod_join(player, name, hue, invitation).await
 }
 
 /// Everything the page asks of its Pod goes through here. The engine answers each request,
 /// and a refusal comes back with its reason.
 #[tauri::command]
 async fn pod_command(
-    pods: State<'_, Pods>,
+    app: State<'_, App>,
     command: orca_engine::Command,
 ) -> Result<(), orca_engine::Refusal> {
-    pods.command(command).await
+    app.pod_command(command).await
 }
 
 /// The Pod as it stands, for a page that has just loaded. Changes arrive as events after that.
 #[tauri::command]
-async fn pod_view(pods: State<'_, Pods>) -> Result<Option<orca_engine::PodView>, ()> {
-    Ok(pods.view().await)
+async fn pod_view(app: State<'_, App>) -> Result<Option<orca_engine::PodView>, ()> {
+    Ok(app.pod_view().await)
 }
 
 #[tauri::command]
-async fn pod_telemetry(pods: State<'_, Pods>) -> Result<Option<orca_engine::Telemetry>, ()> {
-    Ok(pods.telemetry().await)
+async fn pod_telemetry(app: State<'_, App>) -> Result<Option<orca_engine::Telemetry>, ()> {
+    Ok(app.pod_telemetry().await)
 }
 
 #[tauri::command]
-async fn pod_reach(pods: State<'_, Pods>) -> Result<Option<pod::Reach>, ()> {
-    Ok(pods.reach().await)
+async fn pod_reach(app: State<'_, App>) -> Result<Option<pod::Reach>, ()> {
+    Ok(app.pod_reach().await)
 }
 
 /// Removes what Orca keeps about which track on one service is which on the other, and says
 /// how many files that was. Refused during a Pod, whose resolver holds the matches in memory
 /// and would write them out again.
 #[tauri::command]
-fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
-    if pods.live() {
-        return Err("in_pod".to_owned());
-    }
-    let folder = pod::cache_folder(&app).ok_or("Orca's data folder cannot be opened")?;
-    pod::forget_matches(&folder).map_err(|error| error.to_string())
+fn clear_matches(app: State<'_, App>) -> Result<u32, String> {
+    app.clear_matches()
 }
 
 /// Read or change only the installed copy's desktop shortcut.
 #[tauri::command]
-fn desktop_shortcut(enabled: Option<bool>) -> Result<Option<bool>, String> {
-    orca_install::desktop_shortcut(enabled).map_err(|error| error.to_string())
+fn desktop_shortcut(app: State<'_, App>, enabled: Option<bool>) -> Result<Option<bool>, String> {
+    app.desktop_shortcut(enabled)
 }
 
 /// "Check for updates": asks the release page whether a newer version is published.
 #[tauri::command]
-async fn update_check(updates: State<'_, update::Updates>) -> Result<update::UpdateState, String> {
-    update::check(&updates).await
+async fn update_check(app: State<'_, App>) -> Result<update::UpdateState, String> {
+    app.update_check().await
 }
 
 /// Installs the version the last check found and starts Orca again. During a Pod it is refused
 /// with `in_pod` until the person has said yes to ending the Pod (`end_pod`), which the page asks:
 /// "Updating will end the current Pod. Are you sure?"
 #[tauri::command]
-async fn update_install(
-    app: AppHandle,
-    updates: State<'_, update::Updates>,
-    pods: State<'_, Pods>,
-    end_pod: Option<bool>,
-) -> Result<(), String> {
-    if pods.live() {
-        if end_pod != Some(true) {
-            return Err("in_pod".to_owned());
-        }
-        log::info!(target: "orca::update", "ending the Pod to update, as asked");
-        pods.close().await;
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            app.state::<friends::Friends>().pod_closed(&app),
-        )
-        .await;
-    }
-    update::install(&app, &updates).await?;
-    restart_after_update(&app)
+async fn update_install(app: State<'_, App>, end_pod: Option<bool>) -> Result<(), String> {
+    app.update_install(end_pod).await
 }
 
 /// Whether friends are on, what is shown, and the Orca id.
 #[tauri::command]
-fn friends_state(friends: State<'_, friends::Friends>) -> friends::FriendsState {
-    friends.state()
+fn friends_state(app: State<'_, App>) -> friends::FriendsState {
+    app.friends_state()
 }
 
 /// Turns friends, online status and the Pod listing on or off, with the name and color to show.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn friends_set(
-    app: AppHandle,
-    friends: State<'_, friends::Friends>,
+    app: State<'_, App>,
     on: bool,
     show_online: bool,
     list_pod: bool,
@@ -355,483 +287,363 @@ async fn friends_set(
     name: String,
     hue: u16,
 ) -> Result<friends::FriendsState, String> {
-    friends.set(&app, on, show_online, list_pod, share_stats, name, hue).await
+    app.friends_set(on, show_online, list_pod, share_stats, name, hue).await
 }
 
 /// One friend's page: time together as the service keeps it and as this computer counted it.
 #[tauri::command]
-async fn friends_stats(
-    friends: State<'_, friends::Friends>,
-    id: String,
-) -> Result<friends::FriendStats, String> {
-    friends.stats(&id).await
+async fn friends_stats(app: State<'_, App>, id: String) -> Result<friends::FriendStats, String> {
+    app.friends_stats(id).await
 }
 
 /// The Friends tab's header: this month's Pod time and the friend of the month.
 #[tauri::command]
-async fn friends_summary(
-    friends: State<'_, friends::Friends>,
-) -> Result<friends::FriendsSummary, String> {
-    friends.summary().await
+async fn friends_summary(app: State<'_, App>) -> Result<friends::FriendsSummary, String> {
+    app.friends_summary().await
 }
 
 /// Deletes the Orca id and everything the service and this computer hold about it.
 #[tauri::command]
-async fn friends_forget(friends: State<'_, friends::Friends>) -> Result<(), String> {
-    friends.forget().await
+async fn friends_forget(app: State<'_, App>) -> Result<(), String> {
+    app.friends_forget().await
 }
 
 /// Friends, with the time spent together, and requests both ways.
 #[tauri::command]
-async fn friends_list(
-    friends: State<'_, friends::Friends>,
-) -> Result<friends::FriendsPage, String> {
-    friends.list().await
+async fn friends_list(app: State<'_, App>) -> Result<friends::FriendsPage, String> {
+    app.friends_list().await
 }
 
 /// A new friend code, good for a day.
 #[tauri::command]
-async fn friends_code(
-    friends: State<'_, friends::Friends>,
-) -> Result<orca_friends::FriendCode, String> {
-    friends.code().await
+async fn friends_code(app: State<'_, App>) -> Result<orca_friends::FriendCode, String> {
+    app.friends_code().await
 }
 
 /// Asks to be friends, by a code someone gave or by the id of someone in the Pod.
 #[tauri::command]
 async fn friends_ask(
-    friends: State<'_, friends::Friends>,
+    app: State<'_, App>,
     code: Option<String>,
     id: Option<String>,
 ) -> Result<orca_friends::Asked, String> {
-    friends.ask(code, id).await
+    app.friends_ask(code, id).await
 }
 
 /// Accepts or declines a friend request.
 #[tauri::command]
-async fn friends_answer(
-    friends: State<'_, friends::Friends>,
-    id: String,
-    accept: bool,
-) -> Result<(), String> {
-    friends.answer(&id, accept).await
+async fn friends_answer(app: State<'_, App>, id: String, accept: bool) -> Result<(), String> {
+    app.friends_answer(id, accept).await
 }
 
 /// Ends a friendship, or takes back a request.
 #[tauri::command]
-async fn friends_remove(friends: State<'_, friends::Friends>, id: String) -> Result<(), String> {
-    friends.remove(&id).await
+async fn friends_remove(app: State<'_, App>, id: String) -> Result<(), String> {
+    app.friends_remove(id).await
 }
 
 /// A friend's picture, or a listed host's. An empty answer means there is none.
 #[tauri::command]
-async fn friends_picture(
-    friends: State<'_, friends::Friends>,
-    id: String,
-) -> Result<Response, String> {
-    friends.picture(&id).await.map(Response::new)
+async fn friends_picture(app: State<'_, App>, id: String) -> Result<Response, String> {
+    app.friends_picture(id).await.map(Response::new)
 }
 
 /// The Pods their hosts listed under Join a Pod.
 #[tauri::command]
-async fn listed_pods(
-    friends: State<'_, friends::Friends>,
-) -> Result<Vec<orca_friends::ListedPod>, String> {
-    friends.listed().await
+async fn listed_pods(app: State<'_, App>) -> Result<Vec<orca_friends::ListedPod>, String> {
+    app.listed_pods().await
 }
 
 /// The invitation of a listed Pod. Joining with it asks the host.
 #[tauri::command]
-async fn listed_ask(friends: State<'_, friends::Friends>, host: String) -> Result<String, String> {
-    friends.ask_to_join(&host).await
+async fn listed_ask(app: State<'_, App>, host: String) -> Result<String, String> {
+    app.listed_ask(host).await
 }
-
-/// The argument that tells a new copy of Orca which copy it replaces after an update.
-const AFTER_UPDATE: &str = "--after-update=";
-
-/// Starts the new version and ends this one. The new copy is told this copy's process id and
-/// waits for it to end before it builds its window: two copies holding the window's browser at
-/// the same time made the new one fail to start (WebView2 0x8007139F).
-fn restart_after_update(app: &AppHandle) -> Result<(), String> {
-    let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    std::process::Command::new(program)
-        .arg(format!("{AFTER_UPDATE}{}", std::process::id()))
-        .spawn()
-        .map_err(|error| format!("the new version did not start: {error}"))?;
-    app.cleanup_before_exit();
-    std::process::exit(0)
-}
-
-/// When started by an update, waits for the copy it replaces to end, for ten seconds at most.
-fn wait_for_replaced_copy() {
-    let pid = std::env::args_os()
-        .filter_map(|argument| argument.into_string().ok())
-        .find_map(|argument| argument.strip_prefix(AFTER_UPDATE)?.parse::<u32>().ok());
-    if let Some(pid) = pid {
-        let ended = orca_diag::wait_for_exit(pid, Duration::from_secs(10));
-        log::info!(target: "orca::update", "started by an update; the copy before ended: {ended}");
-    }
-}
-
-/// The file with Orca's license and those of everything built into it. The installer puts it
-/// next to the program, and a release build also carries it inside.
-const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
-
-/// More than the file can hold: it was 431 KB at version 0.1.0.
-const MAX_NOTICES_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The license texts, for the settings to show. `missing` when this copy came without the
 /// file, as the program without an installer does.
 #[tauri::command]
-fn license_notices(app: AppHandle) -> Result<String, String> {
-    let mut places = Vec::new();
-    if let Ok(folder) = app.path().resource_dir() {
-        places.push(folder.join(NOTICES));
-    }
-    // A development build reads what `scripts/notices/build.mjs` last wrote, if anything.
-    #[cfg(debug_assertions)]
-    places.push(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../target/notices")
-            .join(NOTICES),
-    );
-    for place in places {
-        let Ok(facts) = std::fs::metadata(&place) else { continue };
-        if !facts.is_file() || facts.len() > MAX_NOTICES_BYTES {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&place) {
-            return Ok(text);
-        }
-    }
-    // The copy built into the program (build.rs): the release's Orca.exe runs without an
-    // installer, and the update replaces only the program.
-    #[cfg(orca_notices)]
-    return Ok(include_str!(env!("ORCA_NOTICES_FILE")).to_owned());
-    #[cfg(not(orca_notices))]
-    Err("missing".to_owned())
+fn license_notices(app: State<'_, App>) -> Result<String, String> {
+    app.license_notices()
 }
 
 /// Whether a service's library can be shown, and whether a new sign-in is needed first.
 #[tauri::command]
 async fn library_state(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
 ) -> Result<library::LibraryState, ()> {
-    Ok(accounts.library_state(player).await)
+    Ok(app.library_state(player).await)
 }
 
 /// The listener's playlists at a service, a page at a time.
 #[tauri::command]
 async fn library_playlists(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     from: Option<String>,
 ) -> Result<library::ShelfPage, library::LibraryFailure> {
-    accounts.playlists(player, from).await
+    app.library_playlists(player, from).await
 }
 
 /// The albums the listener saved at a service, a page at a time.
 #[tauri::command]
 async fn library_albums(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     from: Option<String>,
 ) -> Result<library::ShelfPage, library::LibraryFailure> {
-    accounts.albums(player, from).await
+    app.library_albums(player, from).await
 }
 
 /// The tracks of a playlist, an album or the liked songs, a page at a time.
 #[tauri::command]
 async fn library_tracks(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     kind: orca_catalog::ShelfKind,
     id: String,
     from: Option<String>,
 ) -> Result<library::TrackPage, library::LibraryFailure> {
-    accounts.shelf_tracks(player, kind, id, from).await
+    app.library_tracks(player, kind, id, from).await
 }
 
 /// Tracks, albums and artists for a search text, on the listener's own sign-in.
 #[tauri::command]
 async fn library_find(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     query: String,
 ) -> Result<library::Found, library::LibraryFailure> {
-    orca_diag::usage::count(|counts| counts.searches += 1);
-    accounts.find(player, query).await
+    app.library_find(player, query).await
 }
 
 /// An artist's page.
 #[tauri::command]
 async fn library_artist(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     id: String,
 ) -> Result<library::Artist, library::LibraryFailure> {
-    accounts.artist(player, id).await
+    app.library_artist(player, id).await
 }
 
 /// Which of these tracks the listener liked.
 #[tauri::command]
 async fn library_liked(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     ids: Vec<String>,
 ) -> Result<Vec<bool>, library::LibraryFailure> {
-    accounts.liked(player, ids).await
+    app.library_liked(player, ids).await
 }
 
 /// Likes a track, or takes the like back. Only on the listener's press.
 #[tauri::command]
 async fn library_like(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     id: String,
     on: bool,
 ) -> Result<(), library::LibraryFailure> {
-    accounts.like(player, id, on).await
+    app.library_like(player, id, on).await
 }
 
 /// Adds tracks to one of the listener's playlists. Only on the listener's press.
 #[tauri::command]
 async fn library_add(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
     playlist: String,
     ids: Vec<String>,
 ) -> Result<(), library::LibraryFailure> {
-    accounts.add_to_playlist(player, playlist, ids).await
+    app.library_add(player, playlist, ids).await
 }
+
 /// How the sign-in to each music service stands. Spotify and YouTube Music have none in Orca:
 /// each counts as signed in while its window runs with the port Orca opens (decision 0015,
 /// decision 0020).
 #[tauri::command]
-async fn accounts(accounts: State<'_, Accounts>) -> Result<Vec<accounts::Account>, ()> {
-    let mut list = accounts.list();
-    for account in list.iter_mut().filter(|account| account.through_player) {
-        account.signed_in = orca_players::attach::reachable(account.player.kind()).await;
-    }
-    Ok(list)
+async fn accounts(app: State<'_, App>) -> Result<Vec<accounts::Account>, ()> {
+    Ok(app.accounts().await)
 }
 
 /// Opens a service's sign-in page in the browser and waits for it, three minutes at most.
 #[tauri::command]
 async fn account_sign_in(
-    accounts: State<'_, Accounts>,
+    app: State<'_, App>,
     player: players::Player,
 ) -> Result<(), accounts::SignInFailure> {
-    accounts.sign_in(player).await
+    app.account_sign_in(player).await
 }
 
 /// How the Discord sign-in (for the Discord picture) stands.
 #[tauri::command]
-fn discord_account(accounts: State<'_, Accounts>) -> accounts::DiscordAccount {
-    accounts.discord_state()
+fn discord_account(app: State<'_, App>) -> accounts::DiscordAccount {
+    app.discord_account()
 }
 
 /// Opens Discord's sign-in page in the browser, asking for `identify` only, and waits for it.
 #[tauri::command]
-async fn discord_sign_in(accounts: State<'_, Accounts>) -> Result<(), accounts::SignInFailure> {
-    accounts.discord_sign_in().await
+async fn discord_sign_in(app: State<'_, App>) -> Result<(), accounts::SignInFailure> {
+    app.discord_sign_in().await
 }
 
 /// Forgets the Discord sign-in. The kept picture stays.
 #[tauri::command]
-async fn discord_sign_out(accounts: State<'_, Accounts>) -> Result<(), String> {
-    accounts.discord_sign_out().await
+async fn discord_sign_out(app: State<'_, App>) -> Result<(), String> {
+    app.discord_sign_out().await
 }
 
 /// The listener's Discord picture as Discord has it now, as the original file. Fails as
 /// `account_picture` does.
 #[tauri::command]
-async fn discord_picture(accounts: State<'_, Accounts>) -> Result<Response, String> {
-    use orca_catalog::PictureError;
-    accounts.discord_picture().await.map(Response::new).map_err(|error| match error {
-        PictureError::NotSignedIn => "not_signed_in".to_owned(),
-        PictureError::NeedsSignInAgain => "sign_in_again".to_owned(),
-        PictureError::NoPicture => "no_picture".to_owned(),
-        PictureError::PlayerClosed => "player_closed".to_owned(),
-        PictureError::Network(why) => format!("network: {why}"),
-    })
+async fn discord_picture(app: State<'_, App>) -> Result<Response, String> {
+    app.discord_picture().await.map(Response::new)
 }
 
 /// Ends the wait of a sign-in that was started.
 #[tauri::command]
-fn account_cancel(accounts: State<'_, Accounts>) {
-    accounts.cancel();
+fn account_cancel(app: State<'_, App>) {
+    app.account_cancel();
 }
 
 /// Forgets the listener at a service.
 #[tauri::command]
-async fn account_sign_out(
-    accounts: State<'_, Accounts>,
-    player: players::Player,
-) -> Result<(), String> {
-    accounts.sign_out(player).await
+async fn account_sign_out(app: State<'_, App>, player: players::Player) -> Result<(), String> {
+    app.account_sign_out(player).await
 }
 
 /// The profile picture of the listener's account at a service, as the original file. Fails with
 /// `not_signed_in`, `sign_in_again` (the kept TIDAL sign-in lacks the scope for it),
 /// `no_picture` or `network: <why>`.
 #[tauri::command]
-async fn account_picture(
-    accounts: State<'_, Accounts>,
-    player: players::Player,
-) -> Result<Response, String> {
-    use orca_catalog::PictureError;
-    accounts.picture(player).await.map(Response::new).map_err(|error| match error {
-        PictureError::NotSignedIn => "not_signed_in".to_owned(),
-        PictureError::NeedsSignInAgain => "sign_in_again".to_owned(),
-        PictureError::NoPicture => "no_picture".to_owned(),
-        PictureError::PlayerClosed => "player_closed".to_owned(),
-        PictureError::Network(why) => format!("network: {why}"),
-    })
+async fn account_picture(app: State<'_, App>, player: players::Player) -> Result<Response, String> {
+    app.account_picture(player).await.map(Response::new)
 }
 
 /// Keeps the picture the person chose, already shrunk by the page to a small WebP. The bytes are
 /// the raw request body and the service it came from (`spotify` or `tidal`) is the `source`
 /// header.
 #[tauri::command]
-fn avatar_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+fn avatar_save(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("the picture must be sent as bytes".to_owned());
     };
-    let source = request
-        .headers()
-        .get("source")
-        .and_then(|value| value.to_str().ok())
-        .and_then(avatar::Source::parse)
-        .ok_or_else(|| "the source is spotify, tidal or discord".to_owned())?;
-    avatar::save(&app, source, bytes)
+    let source =
+        request.headers().get("source").and_then(|value| value.to_str().ok()).unwrap_or("");
+    app.avatar_save(source, bytes)
 }
 
 /// The kept picture and the service it came from, or nothing.
 #[tauri::command]
-fn avatar_get(app: AppHandle) -> Option<avatar::Saved> {
-    avatar::get(&app)
+fn avatar_get(app: State<'_, App>) -> Option<avatar::Saved> {
+    app.avatar_get()
 }
 
 /// Removes the kept picture.
 #[tauri::command]
-fn avatar_clear(app: AppHandle) -> Result<(), String> {
-    avatar::clear(&app)
+fn avatar_clear(app: State<'_, App>) -> Result<(), String> {
+    app.avatar_clear()
 }
 
-/// The named sets of sync values and their ranges.
 /// A line from the page for Orca's log: an error the page caught, mostly. Cut to 2000
 /// characters; the log scrubs it like every other line.
 #[tauri::command]
-fn log_page(level: String, message: String) {
-    let message: String = message.chars().take(2000).collect();
-    orca_diag::logfile::page(&level, &message);
+fn log_page(app: State<'_, App>, level: String, message: String) {
+    app.log_page(&level, &message);
 }
 
 /// What "Send logs" would send, for the window to show first.
 #[tauri::command]
-fn logs_preview() -> diag::LogsPreview {
-    diag::logs_preview()
+fn logs_preview(app: State<'_, App>) -> orca_app::diag::LogsPreview {
+    app.logs_preview()
 }
 
 /// Sends the log with what the listener typed. Gives back the service's reference.
 #[tauri::command]
-async fn logs_send(note: String, reply_to: String) -> Result<String, String> {
-    diag::logs_send(diag::Typed { note, reply_to }).await
+async fn logs_send(app: State<'_, App>, note: String, reply_to: String) -> Result<String, String> {
+    app.logs_send(note, reply_to).await
 }
 
 /// The oldest note about an earlier run that ended badly, if there is one.
 #[tauri::command]
-fn crash_pending() -> Option<orca_diag::crash::Note> {
-    diag::crash_pending()
+fn crash_pending(app: State<'_, App>) -> Option<orca_diag::crash::Note> {
+    app.crash_pending()
 }
 
 /// Sends a crash note with what the listener typed, then removes it.
 #[tauri::command]
 async fn crash_send(
+    app: State<'_, App>,
     id: String,
     note: String,
     reply_to: String,
     with_log: bool,
 ) -> Result<String, String> {
-    diag::crash_send(id, diag::Typed { note, reply_to }, with_log).await
+    app.crash_send(id, note, reply_to, with_log).await
 }
 
 /// Throws a crash note away unsent.
 #[tauri::command]
-fn crash_forget(id: String) {
-    diag::crash_forget(&id);
+fn crash_forget(app: State<'_, App>, id: String) {
+    app.crash_forget(&id);
 }
 
 /// Whether the usage counts are on, and what the next report would hold.
 #[tauri::command]
-fn usage_state() -> diag::UsageState {
-    diag::usage_state()
+fn usage_state(app: State<'_, App>) -> orca_app::diag::UsageState {
+    app.usage_state()
 }
 
 /// Switches the usage counts on or off.
 #[tauri::command]
-fn usage_set(on: bool) {
-    diag::usage_set(on);
+fn usage_set(app: State<'_, App>, on: bool) {
+    app.usage_set(on);
 }
 
 /// The app's look, for the phone of Web Control to wear (webcontrol.rs, `theme_of`).
 #[tauri::command]
-fn web_control_theme(control: State<'_, webcontrol::WebControl>, theme: serde_json::Value) {
-    control.set_theme(&theme);
+fn web_control_theme(app: State<'_, App>, theme: serde_json::Value) {
+    app.web_control_theme(&theme);
 }
 
 /// Orca in Discord's activity status (discord.rs): what the page wants shown.
 #[tauri::command]
-fn discord_set(discord: State<'_, discord::Discord>, on: bool, pod: Option<(u8, u8)>) {
-    discord.set(discord::Wanted { on, pod });
+fn discord_set(app: State<'_, App>, on: bool, pod: Option<(u8, u8)>) {
+    app.discord_set(on, pod);
 }
 
 /// Whether this copy can show Orca in Discord, and whether Discord has it now.
 #[tauri::command]
-fn discord_state(discord: State<'_, discord::Discord>) -> discord::DiscordState {
-    discord.state()
+fn discord_state(app: State<'_, App>) -> discord::DiscordState {
+    app.discord_state()
 }
 
 /// The few addresses outside Orca the page may open, by name: the artist of the picture in the
 /// intro, and a new email to Orca's support. Anything else is refused, so a page can never open
 /// an address of its own choosing.
-const PAGES: &[(&str, &str)] =
-    &[("artist", "https://sobakazmiy.bsky.social"), ("support", "mailto:orca@watchthelight.org")];
-
 #[tauri::command(async)]
-fn open_page(page: String) -> Result<(), String> {
-    let (_, address) =
-        PAGES.iter().find(|(name, _)| *name == page).ok_or("not a page Orca opens")?;
-    accounts::open_in_browser(address)
+fn open_page(app: State<'_, App>, page: String) -> Result<(), String> {
+    app.open_page(&page)
 }
 
 /// The short form of the Pod's invitation link, for `Copy link`. Leaves the sealed invitation
 /// with the report service (short_link.rs). The page falls back to the long link on an error.
 #[tauri::command]
-async fn link_shorten(
-    shortened: State<'_, short_link::Shortened>,
-    link: String,
-) -> Result<String, String> {
-    shortened.shorten(&link).await
+async fn link_shorten(app: State<'_, App>, link: String) -> Result<String, String> {
+    app.link_shorten(&link).await
 }
 
 #[tauri::command]
-fn sync_presets() -> pod::Presets {
-    pod::Presets::get()
+fn sync_presets(app: State<'_, App>) -> pod::Presets {
+    app.sync_presets()
 }
 
 /// Leaves or ends the Pod and forgets it, so the window is free for another.
 #[tauri::command]
-async fn pod_close(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
-    pods.close().await;
-    // Web Control is a remote for the Pod, so it stops when the Pod ends.
-    app.state::<webcontrol::WebControl>().stop().await;
-    // The service is told on its own task, so leaving never waits for it.
-    tauri::async_runtime::spawn(
-        async move { app.state::<friends::Friends>().pod_closed(&app).await },
-    );
+async fn pod_close(app: State<'_, App>) -> Result<(), ()> {
+    app.pod_close().await;
     Ok(())
 }
 
@@ -839,26 +651,23 @@ async fn pod_close(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
 /// code (docs/decisions/0016-web-control-from-a-phone.md).
 #[tauri::command]
 async fn webcontrol_start(
-    app: AppHandle,
-    control: State<'_, webcontrol::WebControl>,
+    app: State<'_, App>,
     mode: webcontrol::Mode,
 ) -> Result<webcontrol::Opened, String> {
-    control.start(app.clone(), mode).await
+    app.webcontrol_start(mode).await
 }
 
 /// Turns Web Control off.
 #[tauri::command]
-async fn webcontrol_stop(control: State<'_, webcontrol::WebControl>) -> Result<(), ()> {
-    control.stop().await;
+async fn webcontrol_stop(app: State<'_, App>) -> Result<(), ()> {
+    app.webcontrol_stop().await;
     Ok(())
 }
 
 /// What Web Control is serving now, if it is on.
 #[tauri::command]
-async fn webcontrol_opened(
-    control: State<'_, webcontrol::WebControl>,
-) -> Result<Option<webcontrol::Opened>, ()> {
-    Ok(control.opened().await)
+async fn webcontrol_opened(app: State<'_, App>) -> Result<Option<webcontrol::Opened>, ()> {
+    Ok(app.webcontrol_opened().await)
 }
 
 /// The computer's own latitude and longitude from the Windows location service, for the live sky
@@ -866,71 +675,58 @@ async fn webcontrol_opened(
 /// computer and never sends it. Fails with a reason the interface shows when location is off or
 /// not allowed for apps, so the listener can set a place by hand instead.
 #[tauri::command]
-async fn sky_locate() -> Result<[f64; 2], String> {
-    use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
-
-    // The reasons are codes. The interface has the words (strings/settings.ts, skyLocateFailed).
-    let failed = |_| "unavailable".to_string();
-    let access = Geolocator::RequestAccessAsync().map_err(failed)?.await.map_err(failed)?;
-    if access != GeolocationAccessStatus::Allowed {
-        return Err("off".to_string());
-    }
-    let locator = Geolocator::new().map_err(failed)?;
-    let position = locator.GetGeopositionAsync().map_err(failed)?.await.map_err(failed)?;
-    let point =
-        position.Coordinate().and_then(|c| c.Point()).and_then(|p| p.Position()).map_err(failed)?;
-    Ok([point.Latitude, point.Longitude])
+async fn sky_locate(app: State<'_, App>) -> Result<[f64; 2], String> {
+    app.sky_locate().await
 }
 
 #[tauri::command]
 async fn track_search(
-    pods: State<'_, Pods>,
+    app: State<'_, App>,
     query: String,
 ) -> Result<Vec<pod::Hit>, pod::FindFailure> {
-    orca_diag::usage::count(|counts| counts.searches += 1);
-    pods.search(&query).await
+    app.track_search(&query).await
 }
 
 #[tauri::command]
-async fn track_link(pods: State<'_, Pods>, text: String) -> Result<pod::Linked, pod::FindFailure> {
-    orca_diag::usage::count(|counts| counts.links_pasted += 1);
-    pods.link(&text).await
+async fn track_link(app: State<'_, App>, text: String) -> Result<pod::Linked, pod::FindFailure> {
+    app.track_link(&text).await
 }
 
 /// The bytes of a cover from a music service's image host.
 #[tauri::command]
-async fn cover(pods: State<'_, Pods>, address: String) -> Result<Response, String> {
-    pods.cover(&address).await.map(Response::new)
+async fn cover(app: State<'_, App>, address: String) -> Result<Response, String> {
+    app.cover(&address).await.map(Response::new)
 }
 
 /// The bytes of the night sky's finer map for a window that needs `level` (skymap.rs), once the
 /// work started at launch has the maps on disk. Empty when no finer map is needed or held.
 #[tauri::command]
-async fn sky_map(maps: State<'_, skymap::SkyMaps>, level: u32) -> Result<Response, String> {
-    skymap::map(maps.inner().clone(), level).await.map(Response::new)
+async fn sky_map(app: State<'_, App>, level: u32) -> Result<Response, String> {
+    app.sky_map(level).await.map(Response::new)
 }
 
 /// The bytes of the cover the player shows with `title`. An empty answer means there is none.
 #[tauri::command(async)]
-fn player_cover(player: players::Player, title: String) -> Result<Response, String> {
-    Ok(Response::new(cover::shown(player, &title)?.unwrap_or_default()))
+fn player_cover(
+    app: State<'_, App>,
+    player: players::Player,
+    title: String,
+) -> Result<Response, String> {
+    app.player_cover(player, &title).map(Response::new)
 }
 
-/// The page's answer to [`QUIT_ASKED`]: leave or end the Pod, then quit.
+/// The page's answer to the `quit-asked` event: leave or end the Pod, then quit.
 #[tauri::command]
-async fn quit_orca(app: AppHandle, pods: State<'_, Pods>) -> Result<(), ()> {
-    pods.close().await;
-    let friends = app.state::<friends::Friends>();
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), friends.pod_closed(&app)).await;
-    app.exit(0);
+async fn quit_orca(app: State<'_, App>) -> Result<(), ()> {
+    app.quit_orca().await;
     Ok(())
 }
 
 /// The invitation link that was opened outside Orca, handed out once. The page asks when it
-/// starts and whenever [`INVITATION_OPENED`] reaches it.
+/// starts and whenever `invitation-opened` reaches it.
 #[tauri::command]
-fn take_invitation(opened: State<'_, Opened>) -> Option<String> {
-    opened.take()
+fn take_invitation(app: State<'_, App>) -> Option<String> {
+    app.take_invitation()
 }
 
 /// The main window as the compact player, and as the full window again ([`compact`]). `on_top`
@@ -945,7 +741,7 @@ async fn compact_player(
 ) -> Result<(), String> {
     let window = app.get_webview_window(MAIN).ok_or("Orca has no main window")?;
     if on {
-        orca_diag::usage::count(|counts| counts.compact_player += 1);
+        app.state::<App>().compact_player_used();
     }
     let glide = glide.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
@@ -954,12 +750,6 @@ async fn compact_player(
     .await
     .map_err(|error| error.to_string())?
 }
-
-/// Whether the page was asked about closing its window during a Pod in this run
-/// ([`CLOSE_ASKED`]). It is asked once, so a page that does not answer cannot keep the window
-/// open: the next close hides it.
-#[derive(Debug, Default)]
-struct CloseAsked(AtomicBool);
 
 /// What the page of the main window was last told about being seen. It starts as seen, which
 /// is what a page takes for granted.
@@ -996,7 +786,7 @@ fn page_seen(app: &AppHandle, seen: bool) {
 /// starting, the main window has not been shown yet and is not shown early: the loading window
 /// comes to the front in its place.
 fn show_main(app: &AppHandle) {
-    let revealed = app.state::<Arc<Shell>>().tracker().is_revealed();
+    let revealed = app.state::<App>().is_revealed();
     if revealed {
         page_seen(app, true);
     }
@@ -1009,57 +799,6 @@ fn show_main(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
-}
-
-/// Quit was chosen on the tray icon. In a Pod the page asks first, because quitting ends the
-/// Pod for the other person too.
-fn quit_from_tray(app: &AppHandle) {
-    if app.state::<Pods>().live() {
-        show_main(app);
-        if let Err(error) = app.emit(QUIT_ASKED, ()) {
-            log::warn!(target: "orca::shell", "could not ask about quitting: {error}");
-        }
-    } else {
-        app.exit(0);
-    }
-}
-
-/// A run of Orca that was ended while a track loaded left the player muted in the Windows
-/// volume mixer. This start takes that off. Off the main thread, because it talks to the
-/// audio session API.
-fn undo_leftover_mutes(app: &AppHandle) {
-    let Some(folder) = pod::cache_folder(app) else { return };
-    for player in orca_players::undo_leftover_mutes(&folder) {
-        log::info!(target: "orca::shell", "took off the mute an earlier run left on {player:?}");
-    }
-}
-
-/// Fault switches, for looking at the stall and failure notices on a real window. They exist in
-/// debug builds only: a release build never reads them.
-///
-/// - `ORCA_DEV_HOLD_INTERFACE`: the interface's report is ignored, so the last stage stays open.
-/// - `ORCA_DEV_FAIL_MAIN`: the main window is not created, as if the system had refused it.
-#[cfg(debug_assertions)]
-fn dev_fault(name: &str) -> bool {
-    std::env::var_os(name).is_some()
-}
-
-#[cfg(not(debug_assertions))]
-fn dev_fault(_name: &str) -> bool {
-    false
-}
-
-/// `ORCA_DEV_MANY`: this copy runs next to others. Without it a second start hands over its
-/// arguments and ends, as in every release build. The end-to-end script runs two copies on one
-/// computer and sets it. Debug builds only: a release build never reads it.
-#[cfg(debug_assertions)]
-fn dev_many() -> bool {
-    std::env::var_os("ORCA_DEV_MANY").is_some()
-}
-
-#[cfg(not(debug_assertions))]
-fn dev_many() -> bool {
-    false
 }
 
 /// Switches for looking at one screen at one size on a real window. Debug builds only.
@@ -1249,145 +988,66 @@ fn dev_browser(arguments: &mut String) {
 #[cfg(not(debug_assertions))]
 fn dev_browser(_arguments: &mut String) {}
 
-fn advance(app: &AppHandle, stage: Stage) {
-    let news = app.state::<Arc<Shell>>().update(|tracker, now| {
-        tracker.complete(stage, now);
-    });
-    announce(app, news);
-}
+/// What the startup supervisor asks of the windows.
+struct Driver(AppHandle);
 
-fn announce(app: &AppHandle, news: Option<Snapshot>) {
-    let Some(snapshot) = news else { return };
-    if let Err(error) = app.emit(PROGRESS, snapshot) {
-        log::warn!(target: "orca::shell", "could not send startup progress: {error}");
-    }
-}
-
-/// Startup cannot go on. The tracker decides whether a loading window can say so.
-fn fail(app: &AppHandle, step: FailedStep, detail: String) {
-    log::warn!(target: "orca::shell", "could not start: {} ({detail})", step.id());
-    let news = app.state::<Arc<Shell>>().update(|tracker, _| {
-        tracker.fail(step, detail);
-    });
-    announce(app, news);
-}
-
-/// Runs on its own thread from setup until the main window is up. All decisions are the
-/// tracker's. This loop only waits, passes news on and carries out what the tracker asks for.
-fn supervise(app: &AppHandle) {
-    let shell = app.state::<Arc<Shell>>();
-    let mut tracker = shell.tracker();
-    loop {
-        let now = shell.launched.elapsed();
-        let before = tracker.revision();
-        let next = tracker.tick(now);
-        let news = (tracker.revision() != before).then(|| tracker.snapshot());
-        // The lock is held from the decision into the wait, so no change can slip in between
-        // the two. It is given up before anything that touches a window: those calls run on
-        // the main thread, which takes this lock in its own hooks and commands.
-        if let (Next::Wait { until }, None) = (next, &news) {
-            tracker = match until {
-                Some(until) => {
-                    let wait = until.saturating_sub(now);
-                    shell
-                        .changed
-                        .wait_timeout(tracker, wait)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
-                None => shell.changed.wait(tracker).unwrap_or_else(PoisonError::into_inner),
-            };
-            continue;
+impl StartupDriver for Driver {
+    /// Create the main window as `tauri.conf.json` describes it. It starts hidden and begins to
+    /// load the interface at once.
+    fn open_main(&self) -> Result<(), String> {
+        let app = &self.0;
+        if orca_app::dev_fault("ORCA_DEV_FAIL_MAIN") {
+            return Err("a development switch asked for this failure".into());
         }
-        drop(tracker);
-        announce(app, news);
-        match next {
-            Next::Wait { .. } => {}
-            Next::OpenMain => open_main(app),
-            Next::Reveal => reveal(app),
-            Next::Quit { failed } => {
-                app.exit(i32::from(failed));
-                return;
-            }
-            Next::Done => return,
+        let described = app.config().app.windows.iter().find(|window| window.label == MAIN);
+        let mut config = described.ok_or("this build describes no main window")?.clone();
+        dev_window(&mut config);
+        app.state::<Compact>().created_with(config.min_width.zip(config.min_height));
+        WebviewWindowBuilder::from_config(app, &config)
+            .and_then(WebviewWindowBuilder::build)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+
+    fn show_main(&self) -> Result<(), String> {
+        let main = self.0.get_webview_window(MAIN).ok_or("window not found")?;
+        main.show().map_err(|error| error.to_string())?;
+        // Focus is a courtesy. A refusal by the window manager is not a startup failure.
+        let _ = main.set_focus();
+        Ok(())
+    }
+
+    fn close_splash(&self) {
+        if let Some(splash) = self.0.get_webview_window(SPLASH) {
+            // A loading window that will not close stays where the person can close it by hand.
+            let _ = splash.close();
         }
-        tracker = shell.tracker();
     }
-}
-
-/// Create the main window as `tauri.conf.json` describes it. It starts hidden and begins to
-/// load the interface at once.
-fn open_main(app: &AppHandle) {
-    if let Err(detail) = try_open_main(app) {
-        fail(app, FailedStep::OpenMain, detail);
-    }
-}
-
-fn try_open_main(app: &AppHandle) -> Result<(), String> {
-    if dev_fault("ORCA_DEV_FAIL_MAIN") {
-        return Err("a development switch asked for this failure".into());
-    }
-    let described = app.config().app.windows.iter().find(|window| window.label == MAIN);
-    let mut config = described.ok_or("this build describes no main window")?.clone();
-    dev_window(&mut config);
-    app.state::<Compact>().created_with(config.min_width.zip(config.min_height));
-    WebviewWindowBuilder::from_config(app, &config)
-        .and_then(WebviewWindowBuilder::build)
-        .map(drop)
-        .map_err(|error| error.to_string())
-}
-
-/// Show the main window, then close the loading window. If the main window cannot be shown the
-/// loading window stays, so that it can say so.
-fn reveal(app: &AppHandle) {
-    let shown = match app.get_webview_window(MAIN) {
-        Some(main) => main.show().map(|()| {
-            // Focus is a courtesy. A refusal by the window manager is not a startup failure.
-            let _ = main.set_focus();
-        }),
-        None => Err(tauri::Error::WindowNotFound),
-    };
-    if let Err(error) = shown {
-        fail(app, FailedStep::ShowMain, error.to_string());
-        return;
-    }
-    let news = app.state::<Arc<Shell>>().update(|tracker, now| {
-        tracker.revealed(now);
-    });
-    if let Some(splash) = app.get_webview_window(SPLASH) {
-        // A loading window that will not close stays where the person can close it by hand.
-        let _ = splash.close();
-    }
-    if let Some(snapshot) = &news
-        && let Ok(line) = serde_json::to_string(snapshot)
-    {
-        // One line per start for whoever is measuring. It holds stage times only.
-        log::info!(target: "orca::shell", "startup {line}");
-    }
-    announce(app, news);
 }
 
 /// Build the shell and run it until the last window closes. `launched` is the first thing
 /// `main` reads, so the startup times count from there.
 pub fn run(launched: Instant) -> ExitCode {
     // The log and the crash notes first, so that whatever happens next is written down.
-    diag::start();
-    wait_for_replaced_copy();
+    orca_app::diag::start();
+    orca_app::wait_for_replaced_copy();
     // What an update left beside the program, now that the old program no longer runs.
-    update::clear_leftover();
-    let shell =
-        Arc::new(Shell { launched, tracker: Mutex::new(Tracker::new()), changed: Condvar::new() });
+    orca_app::update::clear_leftover();
+    let host = Arc::new(TauriHost::default());
+    let core = App::new(
+        Arc::clone(&host) as Arc<dyn Host>,
+        tauri::async_runtime::handle().inner().clone(),
+        Config::from_env(launched),
+    );
     let mut context = tauri::generate_context!();
     browser_arguments(context.config_mut());
-    let opened = Opened::default();
     // An argument that is not valid Unicode is no link, and `std::env::args` would end the
     // program over one.
-    let arguments = std::env::args_os().skip(1).filter_map(|argument| argument.into_string().ok());
-    if let Some(link) = opened_link(arguments) {
-        opened.put(link);
-    }
+    core.keep_opened_link(
+        std::env::args_os().skip(1).filter_map(|argument| argument.into_string().ok()),
+    );
     let mut builder = tauri::Builder::default();
-    if !dev_many() {
+    if !orca_app::dev_many() {
         // First among the plugins: a second start ends inside this one. Tauri sets its plugins
         // up before it makes any window, so that start shows nothing and opens no browser.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _folder| {
@@ -1395,19 +1055,9 @@ pub fn run(launched: Instant) -> ExitCode {
         }));
     }
     let built = builder
-        .manage(Arc::clone(&shell))
-        .manage(Pods::default())
-        .manage(short_link::Shortened::default())
-        .manage(opened)
+        .manage(core.clone())
         .manage(Seen::default())
-        .manage(skymap::SkyMaps::default())
-        .manage(CloseAsked::default())
-        .manage(Accounts::open(pod::dev_quiet_accounts()))
         .manage(Compact::default())
-        .manage(friends::Friends::default())
-        .manage(discord::Discord::default())
-        .manage(update::Updates::default())
-        .manage(webcontrol::WebControl::new())
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
@@ -1495,30 +1145,28 @@ pub fn run(launched: Instant) -> ExitCode {
         .on_page_load(|webview, payload| {
             let app = webview.app_handle();
             match (webview.label(), payload.event()) {
-                (MAIN, PageLoadEvent::Started) => advance(app, Stage::Request),
-                (MAIN, PageLoadEvent::Finished) => advance(app, Stage::Page),
+                (MAIN, PageLoadEvent::Started) => app.state::<App>().advance(Stage::Request),
+                (MAIN, PageLoadEvent::Finished) => app.state::<App>().advance(Stage::Page),
                 _ => {}
             }
         })
         .on_window_event(|window, event| match (window.label(), event) {
             (SPLASH, WindowEvent::Destroyed) => {
-                window
-                    .app_handle()
-                    .state::<Arc<Shell>>()
-                    .update(|tracker, _| tracker.splash_closed());
+                window.app_handle().state::<App>().splash_closed();
             }
             // Closing the window does not end a Pod. The window goes out of sight and the
             // tray icon brings it back. The first close of a run goes to the page, which
             // says so once to somebody who has not read it yet and then closes again.
-            (MAIN, WindowEvent::CloseRequested { api, .. })
-                if window.app_handle().state::<Pods>().live() =>
-            {
-                api.prevent_close();
+            (MAIN, WindowEvent::CloseRequested { api, .. }) => {
                 let app = window.app_handle();
-                let first = !app.state::<CloseAsked>().0.swap(true, Ordering::SeqCst);
-                if !(first && app.emit(CLOSE_ASKED, ()).is_ok()) {
-                    page_seen(app, false);
-                    let _ = window.hide();
+                match app.state::<App>().close_requested() {
+                    CloseAction::Close => {}
+                    CloseAction::Ask => api.prevent_close(),
+                    CloseAction::Hide => {
+                        api.prevent_close();
+                        page_seen(app, false);
+                        let _ = window.hide();
+                    }
                 }
             }
             // Minimizing a window and bringing it back both arrive as a resize. The size that
@@ -1533,34 +1181,33 @@ pub fn run(launched: Instant) -> ExitCode {
             }
             _ => {}
         })
-        .setup(|app| {
+        .setup(move |app| {
+            // The shell can name its data folder from here on.
+            let _ = host.handle.set(app.handle().clone());
+            let core = app.state::<App>().inner().clone();
+            let handle = app.handle().clone();
+            core.on_event(move |event| forward(&handle, event));
             // Only a first start gets here: a second one ended in the plugin above.
-            scheme::register();
+            orca_app::scheme::register();
             if let Err(error) = tray::build(app) {
                 // Without the icon a hidden window could not be reached again, and the close
                 // handler above would strand a Pod. Better not to start.
                 return Err(format!("the tray icon could not be made: {error}").into());
             }
-            app.state::<friends::Friends>().open(app.handle());
-            tauri::async_runtime::spawn(friends::run(app.handle().clone()));
-            app.state::<discord::Discord>().start();
-            let handle = app.handle().clone();
+            core.start_services();
+            let supervised = core.clone();
+            let driver = Driver(app.handle().clone());
             std::thread::Builder::new()
                 .name("orca-startup".into())
-                .spawn(move || supervise(&handle))?;
-            let handle = app.handle().clone();
-            std::thread::Builder::new()
-                .name("orca-leftover-mute".into())
-                .spawn(move || undo_leftover_mutes(&handle))?;
-            // Before any window is shown, so the finer sky map is on disk before the sky can be
-            // turned to night (skymap.rs). A first start waits for it in the loading window.
-            let sky = app.handle().clone();
-            skymap::start(app.handle(), app.state::<Arc<Shell>>().launched, move || {
-                advance(&sky, Stage::Sky);
-            });
-            advance(app.handle(), Stage::Shell);
-            diag::send_usage_later();
-            diag::dev_crash();
+                .spawn(move || supervised.supervise(&driver))?;
+            let monitors: Vec<(u32, u32)> = app
+                .handle()
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(|monitor| (monitor.size().width, monitor.size().height))
+                .collect();
+            core.start_background_work(&monitors)?;
             Ok(())
         })
         .build(context);
@@ -1574,43 +1221,12 @@ pub fn run(launched: Instant) -> ExitCode {
     let code = app.run_return(|_, _| {});
     // Closing the last window ends the loop with a zero, also when that window was the loading
     // window saying that startup failed. A start that failed is reported as one.
-    if code != 0 || shell.tracker().has_failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if code != 0 || core.has_failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{opened_link, own_page};
-
-    fn link_in(arguments: &[&str]) -> Option<String> {
-        opened_link(arguments.iter().map(|argument| (*argument).to_owned()))
-    }
-
-    #[test]
-    fn only_a_whole_invitation_link_counts_among_the_arguments() {
-        assert_eq!(link_in(&["orca://join/K7VX4P"]).as_deref(), Some("orca://join/K7VX4P"));
-        assert_eq!(link_in(&["ORCA://join/k7vx4p/"]).as_deref(), Some("ORCA://join/k7vx4p/"));
-        assert_eq!(
-            link_in(&["--flag", " orca://join/K7VX4P ", "orca://join/AAAAAA"]).as_deref(),
-            Some("orca://join/K7VX4P")
-        );
-        let long = format!("orca://join/{}", "A".repeat(400));
-        for not_a_link in [
-            "",
-            "K7VX4P",
-            "https://example.org/join#K7VX4P",
-            "orca://open/K7VX4P",
-            "orca://join/K7VX4P?x=1",
-            "orca://join/K7VX4P\" --flag",
-            "orca://join/K7VX4P|--flag",
-            "orca://join/../../Windows",
-            "orca:K7VX4P",
-            "orc",
-            long.as_str(),
-        ] {
-            assert_eq!(link_in(&[not_a_link]), None, "{not_a_link}");
-        }
-        assert_eq!(link_in(&[]), None);
-    }
+    use super::own_page;
 
     fn page(address: &str, from_page_server: bool) -> bool {
         own_page(&address.parse().expect("an address"), from_page_server)

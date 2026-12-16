@@ -4097,6 +4097,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-app"
+version = "2.5.6"
+dependencies = [
+ "data-encoding",
+ "getrandom 0.4.4",
+ "log",
+ "orca-catalog",
+ "orca-diag",
+ "orca-engine",
+ "orca-friends",
+ "orca-install",
+ "orca-players",
+ "orca-protocol",
+ "orca-sync",
+ "orca-transport",
+ "orca-update",
+ "reqwest",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "windows 0.62.2",
+ "windows-registry",
+]
+
+[[package]]
 name = "orca-catalog"
 version = "2.5.6"
 dependencies = [
@@ -4120,31 +4148,17 @@ dependencies = [
 name = "orca-desktop"
 version = "2.5.6"
 dependencies = [
- "data-encoding",
- "getrandom 0.4.4",
  "log",
+ "orca-app",
  "orca-catalog",
  "orca-diag",
  "orca-engine",
  "orca-friends",
  "orca-install",
- "orca-players",
- "orca-protocol",
- "orca-sync",
- "orca-transport",
- "orca-update",
- "reqwest",
- "rustls",
- "semver",
- "serde",
  "serde_json",
- "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
- "tokio",
- "windows 0.62.2",
- "windows-registry",
 ]
 
 [[package]]

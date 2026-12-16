@@ -8,7 +8,7 @@ Milky Way only once the sun is past astronomical twilight. It replaces the 150 s
 1.9.0, which stay only as the stand-in where WebGL 2 is not there.
 
 Files: `lib/heavens.ts` (where things are), `lib/nightsky.ts` (drawing), `lib/skytiles.ts`
-(the tile files), `lib/skyfetch.ts` and `src-tauri/src/skymap.rs` (the finer maps), `chrome/Stars.svelte` (when to draw), `scripts/sky/milkyway.py` and
+(the tile files), `lib/skyfetch.ts` and `crates/app/src/skymap.rs` (the finer maps), `chrome/Stars.svelte` (when to draw), `scripts/sky/milkyway.py` and
 `scripts/sky/stars.py` (building the data), `scripts/sky/reference.py` (the check against
 astropy), `scripts/probes/night-sky.mjs` (measurements).
 
@@ -104,7 +104,7 @@ gives that level no weight, so the window showed less than the 8192 map would ha
 also asks only for tiles where the finer level has weight (`tilesInView`).
 
 They do not ship. Right after launch, before the window is shown, a thread in the shell
-(`src-tauri/src/skymap.rs`) picks the level for the largest display the computer has, whatever
+(`crates/app/src/skymap.rs`) picks the level for the largest display the computer has, whatever
 the window's size and whatever the hour, and makes sure of that map and every finer level under
 it: kept on disk from before and checked, or fetched whole from Orca's own service
 (`https://api.orca.watchthelight.org/v1/sky/1/glow-8k.bin` and `glow-16k.bin`, R2 bucket

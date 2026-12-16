@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/friends.ts | author: watchthelight </wtl>
-// What the shell's friends commands give and take (src-tauri/src/friends.rs,
+// What the shell's friends commands give and take (crates/app/src/friends.rs,
 // docs/decisions/0014-friends-presence-and-listed-pods.md).
 
 /** Whether friends are on, what is shown, and this computer's Orca id. */
@@ -10,7 +10,7 @@ export interface FriendsState {
   /** "Keep our time together" (2.1): the service keeps it for friends who both turned it on. */
   share_stats: boolean;
   id: string | null;
-  /** Whether the person ever chose, on or off (src-tauri/src/friends.rs). */
+  /** Whether the person ever chose, on or off (crates/app/src/friends.rs). */
   chosen: boolean;
 }
 

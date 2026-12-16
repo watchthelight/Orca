@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/remotetheme.ts | author: watchthelight </wtl>
-// The app's look, for the phone of Web Control to wear (src-tauri/src/webcontrol.rs). The live
+// The app's look, for the phone of Web Control to wear (crates/app/src/webcontrol.rs). The live
 // sky, the dial and the cover choice all end in CSS on this page, so what the phone needs is read
 // from there: the six colours of the sky, the ground under a cover, and the foreground, rule and
 // solid colours of the window. It is sent to the shell only when it changed, and the shell

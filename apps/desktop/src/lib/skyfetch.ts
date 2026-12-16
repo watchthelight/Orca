@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/skyfetch.ts | author: watchthelight </wtl>
 // The night sky's finer maps (docs/design/milky-way.md), which do not ship in the program. The
 // shell makes sure of them right after launch, up to the largest display's, and keeps them on
-// disk (src-tauri/src/skymap.rs); the page's own browser reaches no other computer. The page asks
+// disk (crates/app/src/skymap.rs); the page's own browser reaches no other computer. The page asks
 // for the one its window needs. The page checks
 // the bytes again before they go to the GPU.
 

@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/diag.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/diag.rs | author: watchthelight </wtl>
 //! The commands behind "Send logs", the crash window and the usage counts, on top of
 //! `orca_diag`. Every report is built here from what the window showed and is sent only when
 //! the listener presses Send. The usage report, once switched on, goes at most once a day by
@@ -154,8 +154,8 @@ pub fn usage_set(on: bool) {
 
 /// Sends the usage report when one is due, a while after the start. Does nothing while the
 /// counts are off.
-pub fn send_usage_later() {
-    tauri::async_runtime::spawn(async {
+pub fn send_usage_later(app: &crate::App) {
+    app.spawn(async {
         tokio::time::sleep(USAGE_AFTER).await;
         let Some(counts) = usage::due(&windows_build(), orca_diag::unix_ms()) else { return };
         match report::send(report::Kind::Usage, &counts).await {

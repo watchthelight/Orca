@@ -1,11 +1,11 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/pod.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/pod.rs | author: watchthelight </wtl>
 //! The Pod this window is in: starting it, passing the page's requests on, and telling the page
 //! what it shows.
 //!
 //! Every decision about a Pod is the engine's (`orca-engine`). This module puts one side
 //! together from the player the person chose, the catalog this build can reach and a
-//! connection, keeps the handle, and sends the page each new view. The tray menu is kept in
-//! step with the Pod from here too ([`crate::tray`]).
+//! connection, keeps the handle, and raises each new view as an event ([`crate::Event`]). The tray
+//! menu's lines are kept in step with the Pod from here too ([`crate::tray`]).
 //!
 //! Which catalog there is: `orca-catalog` reads development credentials from the environment
 //! (`ORCA_TIDAL_CLIENT_ID` and so on). Without them a side has no catalog. It can still play a
@@ -39,21 +39,19 @@ use orca_protocol::{
 use orca_sync::{LIMITS, Limits, Tuning};
 use orca_transport::{Config, GuestEndpoint, PodListener};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
-
-use crate::accounts::Accounts;
 use tokio::{
     sync::{Mutex, watch},
     task::JoinHandle,
     time::timeout,
 };
 
-use crate::{players::Player, tray};
-
-/// Event that carries a [`PodView`] to the page whenever the Pod changes.
-pub const VIEW: &str = "pod-view";
-/// Event that carries a [`Telemetry`] to the page about once a second.
-pub const TELEMETRY: &str = "pod-telemetry";
+use crate::{
+    accounts::Accounts,
+    app::App,
+    event::{Bus, Event},
+    players::Player,
+    tray,
+};
 
 /// How long the host's endpoint is given to become reachable from outside before the first
 /// invitation is made. An invitation made earlier works inside the local network only.
@@ -224,7 +222,7 @@ struct Running {
 
 /// Takes a Pod off the tray menu when the Pod is forgotten.
 struct TrayPod {
-    app: AppHandle,
+    bus: Bus,
     number: u64,
 }
 
@@ -236,7 +234,7 @@ impl std::fmt::Debug for TrayPod {
 
 impl Drop for TrayPod {
     fn drop(&mut self) {
-        tray::end(&self.app, self.number);
+        self.bus.tray_end(self.number);
     }
 }
 
@@ -280,7 +278,7 @@ impl Pods {
     /// Creates a Pod, or joins the one `invitation` names.
     pub async fn start(
         &self,
-        app: &AppHandle,
+        app: &App,
         player: Player,
         name: String,
         hue: u16,
@@ -320,7 +318,7 @@ impl Pods {
         Profile { name: name.clone(), avatar, provider, caps: Vec::new(), orca_id: None }
             .validate()
             .map_err(|_| StartFailure::Name)?;
-        let shelf = Shelf::of(provider, folder.as_deref(), &app.state::<Accounts>());
+        let shelf = Shelf::of(provider, folder.as_deref(), app.sign_ins());
         let tuning = Tuning::default();
         let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
         let network = |error: orca_transport::TransportError| StartFailure::Network {
@@ -328,7 +326,7 @@ impl Pods {
         };
         let config = Config::default();
         let hosting = invitation.is_none();
-        let orca_id = app.state::<crate::friends::Friends>().pod_id();
+        let orca_id = app.friends().pod_id();
         // What this side needs for the role it does not have, made only when the Pod changes
         // hands (docs/decisions/0024-handing-the-pod-to-a-guest.md): a door for the others
         // when the listener says yes to hosting, an endpoint to dial with when the host hands
@@ -414,13 +412,14 @@ impl Pods {
             }
         })?;
         self.live.store(true, Ordering::Relaxed);
-        let number = tray::begin(app);
+        let bus = app.bus().clone();
+        let number = bus.tray_begin();
         let drift = Arc::new(std::sync::Mutex::new(Vec::new()));
         let counting = orca_diag::usage::enabled().then(|| Arc::clone(&drift));
         let pumps = [
-            tokio::spawn(pump_view(app.clone(), pod.view(), Arc::clone(&self.live))),
-            tokio::spawn(pump_telemetry(app.clone(), pod.telemetry(), counting)),
-            tokio::spawn(pump_tray(app.clone(), number, pod.view(), pod.telemetry())),
+            tokio::spawn(pump_view(bus.clone(), pod.view(), Arc::clone(&self.live))),
+            tokio::spawn(pump_telemetry(bus.clone(), pod.telemetry(), counting)),
+            tokio::spawn(pump_tray(bus.clone(), number, pod.view(), pod.telemetry())),
         ];
         *slot = Some(Running {
             pod,
@@ -431,7 +430,7 @@ impl Pods {
             pumps,
             started: std::time::Instant::now(),
             drift,
-            _menu: TrayPod { app: app.clone(), number },
+            _menu: TrayPod { bus, number },
         });
         log::info!(target: "orca::pod", "pod started as {}, player {provider:?}", if hosting { "host" } else { "guest" });
         Ok(())
@@ -633,7 +632,7 @@ pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
 
 /// Where verified matches and the notes about a muted player are kept between runs. `None`
 /// when the folder cannot be had.
-pub fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
+pub fn cache_folder(app: &App) -> Option<PathBuf> {
     // A debug copy in a test machine can keep its own: Windows gives every copy of one user the
     // same folder, whatever LOCALAPPDATA says, so two test profiles would share their picture
     // and their friends.
@@ -643,7 +642,7 @@ pub fn cache_folder(app: &AppHandle) -> Option<PathBuf> {
         std::fs::create_dir_all(&folder).ok()?;
         return Some(folder);
     }
-    let folder = app.path().app_local_data_dir().ok()?;
+    let folder = app.host().data_dir()?;
     std::fs::create_dir_all(&folder).ok()?;
     Some(folder)
 }
@@ -753,19 +752,13 @@ fn sim_catalog() -> SimCatalog {
         .build()
 }
 
-pub(crate) fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
-    if let Err(error) = app.emit(event, payload) {
-        log::warn!(target: "orca::shell", "could not send {event}: {error}");
-    }
-}
-
-async fn pump_view(app: AppHandle, mut view: watch::Receiver<PodView>, live: Arc<AtomicBool>) {
+async fn pump_view(bus: Bus, mut view: watch::Receiver<PodView>, live: Arc<AtomicBool>) {
     loop {
         let now = view.borrow_and_update().clone();
         if now.state.over.is_some() {
             live.store(false, Ordering::Relaxed);
         }
-        tell(&app, VIEW, now);
+        bus.emit(Event::PodView(Box::new(now)));
         if view.changed().await.is_err() {
             break;
         }
@@ -773,11 +766,11 @@ async fn pump_view(app: AppHandle, mut view: watch::Receiver<PodView>, live: Arc
     // The engine has ended. What it published last is what the page keeps showing.
     live.store(false, Ordering::Relaxed);
     let last = view.borrow().clone();
-    tell(&app, VIEW, last);
+    bus.emit(Event::PodView(Box::new(last)));
 }
 
 async fn pump_telemetry(
-    app: AppHandle,
+    bus: Bus,
     mut telemetry: watch::Receiver<Telemetry>,
     counting: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
 ) {
@@ -789,7 +782,7 @@ async fn pump_telemetry(
         {
             readings.push(f64::from(error));
         }
-        tell(&app, TELEMETRY, now);
+        bus.emit(Event::PodTelemetry(Box::new(now)));
         if telemetry.changed().await.is_err() {
             break;
         }
@@ -799,7 +792,7 @@ async fn pump_telemetry(
 /// Keeps the tray menu in step with Pod `number`. The numbers arrive about once a second and
 /// the lines seldom change, so the menu is touched only when one did.
 async fn pump_tray(
-    app: AppHandle,
+    bus: Bus,
     number: u64,
     mut view: watch::Receiver<PodView>,
     mut telemetry: watch::Receiver<Telemetry>,
@@ -809,7 +802,7 @@ async fn pump_tray(
         let lock = telemetry.borrow_and_update().mine.lock;
         let lines = tray::lines(&tray::Facts::of(&view.borrow_and_update().state, lock));
         if sent.as_ref() != Some(&lines) {
-            tray::show(&app, number, lines.clone());
+            bus.tray_show(number, lines.clone());
             sent = Some(lines);
         }
         let more = tokio::select! {
@@ -821,7 +814,7 @@ async fn pump_tray(
         }
     }
     // The engine has ended.
-    tray::end(&app, number);
+    bus.tray_end(number);
 }
 
 /// About two hours of readings at one a second: enough for a middle, bounded in memory.

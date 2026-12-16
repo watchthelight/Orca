@@ -68,7 +68,7 @@ its policy let any inline script and handler run, so a crafted title could have 
 
 - The page builds its rows with DOM calls. A title is text and an attribute value, never markup.
 - The page has one script, and it runs by a nonce that is made new for every response
-  (`script-src 'nonce-...'`, `page_policy` in `apps/desktop/src-tauri/src/webcontrol.rs`).
+  (`script-src 'nonce-...'`, `page_policy` in `crates/app/src/webcontrol.rs`).
   A script or a handler that reached the page any other way does not run. There are no handler
   attributes in the page; a test holds that.
 - Data answers carry `default-src 'none'; frame-ancestors 'none'`.
