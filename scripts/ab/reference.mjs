@@ -30,6 +30,17 @@ export const STATES = [
   "type", "support",
 ];
 
+// Views the laboratory has no state of its own for: a laboratory state, then what a person
+// would press to get there, one press at a time with the transition given time to end. The
+// picture's name is the key. `--states extra` takes them all.
+const press = (selector, index = 0) =>
+  `document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.click()`;
+const next = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Next")?.click()`;
+export const EXTRA = {
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`settings-${i}`, { lab: "settings", steps: [press('[role="tab"]', i)] }])),
+  ...Object.fromEntries([1, 2, 3, 4].map((n) => [`intro-${n + 1}`, { lab: "intro", steps: Array(n).fill(next) }])),
+};
+
 const options = { sky: "30", scale: "1", size: "1100x740", port: "9391", states: null, exe: null, out: null };
 const words = process.argv.slice(2);
 while (words.length) options[words.shift().replace(/^--/, "")] = words.shift();
@@ -40,7 +51,8 @@ if (!options.exe || !options.out) {
 const out = path.resolve(options.out);
 mkdirSync(path.join(out, "_profile"), { recursive: true });
 const [width, height] = options.size.split("x").map(Number);
-const states = options.states ? options.states.split(",") : STATES;
+const states =
+  options.states === "extra" ? Object.keys(EXTRA) : options.states ? options.states.split(",") : STATES;
 
 async function page(port) {
   for (let tries = 0; tries < 80; tries++) {
@@ -57,6 +69,8 @@ async function page(port) {
 }
 
 for (const state of states) {
+  const extra = EXTRA[state];
+  const lab = extra ? extra.lab : state;
   const name = state.replace(/[^a-z0-9=-]+/g, "_");
   const child = spawn(path.resolve(options.exe), [], {
     stdio: "ignore",
@@ -65,7 +79,7 @@ for (const state of states) {
       ORCA_DEV_MANY: "1",
       ORCA_DEV_ACCOUNTS: "off",
       ORCA_DEV_PLAYER: "sim",
-      ORCA_DEV_LAB: `${state}&sky=${options.sky}`,
+      ORCA_DEV_LAB: `${lab}&sky=${options.sky}`,
       ORCA_DEV_SIZE: options.size,
       ORCA_DEV_DEBUG_PORT: options.port,
       ORCA_DEV_DATA_DIR: path.join(out, "_profile", "data"),
@@ -106,6 +120,13 @@ for (const state of states) {
     await send("Runtime.evaluate", { expression: "window.dispatchEvent(new Event('focus'))" });
     // Long enough for a screen's entrance and the loading window's leave to have ended.
     await sleep(3500);
+    for (const step of extra?.steps ?? []) {
+      await send("Runtime.evaluate", { expression: step });
+      await sleep(1500);
+    }
+    // The presses moved the pointer nowhere, but a pressed control keeps the focus: the
+    // picture is of the view at rest, as a person who used the mouse would see it.
+    await send("Runtime.evaluate", { expression: "document.activeElement?.blur()" });
     const runs = (
       await send("Runtime.evaluate", {
         returnByValue: true,
