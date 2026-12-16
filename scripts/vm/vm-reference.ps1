@@ -12,6 +12,13 @@ param(
     [string]$Scale = '1',
     [string]$Sky = '30',
     [string]$States = '',
+    # Minutes after midnight on the even day: holds the dial there and draws the night sky
+    # (reference.mjs --night). The sky then comes from a fixed clock, and -Sky is not used.
+    [string]$Night = '',
+    # A folder on this computer with the finer sky maps (glow-8k.bin, glow-16k.bin), copied
+    # into the machine once and given to the program, so that it does not fetch them. This
+    # computer's own copy is %LOCALAPPDATA%\org.watchthelight.orca\sky.
+    [string]$SkyMaps = '',
     [string]$Root = 'C:\OrcaVM',
     [string]$Name = 'orca-test',
     [int]$TimeoutMin = 40
@@ -32,6 +39,18 @@ try {
     Copy-Item -ToSession $session -Path (Join-Path $repo 'scripts\ab\reference.mjs') -Destination "$inside\reference.mjs" -Force
     $arguments = "reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
     if ($States -ne '') { $arguments += " --states $States" }
+    if ($Night -ne '') { $arguments += " --night $Night" }
+    if ($SkyMaps -ne '') {
+        # Kept in the machine between runs: the two files are 78 MB.
+        Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force "$d\skymaps" | Out-Null } -ArgumentList $inside
+        foreach ($map in Get-ChildItem (Resolve-Path $SkyMaps) -Filter 'glow-*.bin') {
+            $same = Invoke-Command -Session $session -ScriptBlock {
+                param($f, $n) (Test-Path $f) -and ((Get-Item $f).Length -eq $n)
+            } -ArgumentList "$inside\skymaps\$($map.Name)", $map.Length
+            if (-not $same) { Copy-Item -ToSession $session -Path $map.FullName -Destination "$inside\skymaps\$($map.Name)" -Force }
+        }
+        $arguments += " --sky-maps $inside\skymaps"
+    }
     Invoke-Command -Session $session -ScriptBlock {
         param($dir, $arguments, $outInside)
         $cmd = "$dir\run.cmd"
