@@ -29,6 +29,7 @@ use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, Windo
 
 use crate::anim::{Key, Tweens};
 use crate::gpu::{Card, NoCard};
+use crate::scroll::{self, How, Scrolls};
 use crate::text::{Fonts, surface_props};
 use crate::tree::{Control, Hit, Node, Tree};
 
@@ -293,6 +294,7 @@ struct Runner<A: App> {
     options: Options,
     fonts: Fonts,
     tweens: Tweens,
+    scrolls: Scrolls,
     proxy: EventLoopProxy<UserEvent>,
     open: Option<Open>,
     failed: Option<RunError>,
@@ -355,6 +357,31 @@ pub fn animations_off() -> bool {
     read.is_ok() && on == 0
 }
 
+/// Windows' lines to a wheel notch (`SPI_GETWHEELSCROLLLINES`, 3 by default), or `None` when
+/// the listener chose a page for a notch (`WHEEL_PAGESCROLL`). Read at every turn, as Chromium
+/// reads it.
+fn wheel_lines() -> Option<u32> {
+    use windows_gpu::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut lines: u32 = 3;
+    // SAFETY: the call writes one UINT through the pointer, which is to a live `u32` for the
+    // whole call.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some(std::ptr::from_mut(&mut lines).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if read.is_err() {
+        return Some(3);
+    }
+    // WHEEL_PAGESCROLL is UINT_MAX.
+    if lines == u32::MAX { None } else { Some(lines) }
+}
+
 /// Opens the window and runs until it is closed. `ready` is handed a waker for other threads
 /// once the loop runs.
 pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Result<(), RunError> {
@@ -366,6 +393,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         options,
         fonts: Fonts::new().map_err(RunError::Fonts)?,
         tweens: Tweens::default(),
+        scrolls: Scrolls::default(),
         proxy,
         open: None,
         failed: None,
@@ -643,14 +671,21 @@ impl<A: App> Runner<A> {
             }
         }
         self.tweens.reduced = animations_off();
-        self.tweens.frame(Instant::now());
+        let now = Instant::now();
+        self.tweens.frame(now);
+        self.scrolls.reduced = self.tweens.reduced;
+        self.scrolls.begin(now);
         let node = self.with_frame(|app, frame| app.view(frame));
         self.run_commands();
         let (width, height) = self.logical_size();
         let scale = self.scale();
         let tree = match Tree::new(node) {
             Ok(mut tree) => match tree.layout(&self.fonts, width, height) {
-                Ok(()) => tree,
+                Ok(()) => {
+                    let scrolls = &mut self.scrolls;
+                    tree.scroll_to(|key, max| scrolls.frame(key, max, now));
+                    tree
+                }
                 Err(error) => {
                     log_error(&format!("layout: {error}"));
                     return;
@@ -714,7 +749,7 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
-        if self.tweens.moving() {
+        if self.tweens.moving() || self.scrolls.moving() {
             open.window.request_redraw();
         }
         self.follow_typing();
@@ -865,6 +900,19 @@ impl<A: App> Runner<A> {
             .focused
             .and_then(|f| controls.iter().find(|c| c.key == f))
             .is_some_and(|c| c.editable);
+        let sliding = self
+            .focused
+            .and_then(|f| controls.iter().find(|c| c.key == f))
+            .is_some_and(|c| c.slider);
+        if !editing
+            && !sliding
+            && !mods.ctrl
+            && !mods.alt
+            && !mods.shift
+            && self.scroll_by_key(&key)
+        {
+            return;
+        }
         match &key {
             Pressed::Named(NamedKey::Tab) if !controls.is_empty() && !mods.ctrl && !mods.alt => {
                 let at =
@@ -890,6 +938,105 @@ impl<A: App> Runner<A> {
             }
             _ => self.send(Event::Key { key, text, mods }),
         }
+    }
+
+    /// The scrolling region a key scrolls: the innermost that can move the way the key asks,
+    /// holding the control that has the focus, or else the one under the pointer.
+    fn region_for(&self, down: bool) -> Option<crate::tree::Region> {
+        let tree = self.tree.as_ref()?;
+        let anchor = self
+            .focused
+            .and_then(|key| tree.controls().into_iter().find(|c| c.key == key))
+            .map(|c| sk::Point::new(c.rect.center_x(), c.rect.center_y()))
+            .or(self.pointer)?;
+        tree.regions().into_iter().rev().find(|region| {
+            let (y, x) = (anchor.y, anchor.x);
+            within(region.rect, sk::Point::new(x, y))
+                && region.max > 0.0
+                && if down {
+                    self.scrolls.target(region.key) < region.max
+                } else {
+                    self.scrolls.target(region.key) > 0.0
+                }
+        })
+    }
+
+    /// PageUp, PageDown, Home, End and the up and down arrows scroll a region, as in a page.
+    /// Returns whether the key was used.
+    fn scroll_by_key(&mut self, key: &Pressed) -> bool {
+        let Pressed::Named(named) = key else { return false };
+        let down = match named {
+            NamedKey::PageDown | NamedKey::End | NamedKey::ArrowDown => true,
+            NamedKey::PageUp | NamedKey::Home | NamedKey::ArrowUp => false,
+            _ => return false,
+        };
+        let Some(region) = self.region_for(down) else { return false };
+        let view = region.rect.height();
+        let now = Instant::now();
+        let sign = if down { 1.0 } else { -1.0 };
+        match named {
+            NamedKey::PageDown | NamedKey::PageUp => self.scrolls.by(
+                region.key,
+                sign * scroll::page_step(view),
+                How::Keyboard,
+                region.max,
+                now,
+            ),
+            NamedKey::Home => self.scrolls.to(region.key, 0.0, How::Keyboard, region.max, now),
+            NamedKey::End => {
+                self.scrolls.to(region.key, region.max, How::Keyboard, region.max, now)
+            }
+            _ => self.scrolls.by(
+                region.key,
+                sign * scroll::LINE_STEP,
+                How::Keyboard,
+                region.max,
+                now,
+            ),
+        }
+        self.dirty = true;
+        self.request();
+        true
+    }
+
+    /// A turn of the wheel or a touch of the pad over the point: the innermost region under it
+    /// that can move that way scrolls, and one that cannot passes it to the one around it.
+    fn wheel(&mut self, delta: winit::event::MouseScrollDelta) {
+        let Some(point) = self.pointer else { return };
+        let scale = self.scale();
+        let (notches, pixels) = match delta {
+            winit::event::MouseScrollDelta::LineDelta(_, y) => (y, None),
+            winit::event::MouseScrollDelta::PixelDelta(p) => (0.0, Some(p.y as f32 / scale)),
+        };
+        if notches == 0.0 && pixels.is_none_or(|p| p == 0.0) {
+            return;
+        }
+        // Positive means the content moves down, the offset up the way of the first line.
+        let up = notches > 0.0 || pixels.is_some_and(|p| p > 0.0);
+        let Some(tree) = &self.tree else { return };
+        let region = tree.regions().into_iter().rev().find(|region| {
+            within(region.rect, point)
+                && region.max > 0.0
+                && if up {
+                    self.scrolls.target(region.key) > 0.0
+                } else {
+                    self.scrolls.target(region.key) < region.max
+                }
+        });
+        let Some(region) = region else { return };
+        let now = Instant::now();
+        let (amount, how) = match pixels {
+            Some(p) => (-p, How::Precise),
+            None => {
+                let lines = wheel_lines();
+                let each =
+                    scroll::notch(lines).unwrap_or_else(|| scroll::page_step(region.rect.height()));
+                (-notches * each, How::Wheel)
+            }
+        };
+        self.scrolls.by(region.key, amount, how, region.max, now);
+        self.dirty = true;
+        self.request();
     }
 
     /// Turns the window's text input on while a control that takes typing has the focus.
@@ -1008,6 +1155,11 @@ fn compact_window(
     }
 }
 
+/// Whether a point is in a rectangle.
+fn within(rect: sk::Rect, point: sk::Point) -> bool {
+    point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
+}
+
 fn log_error(message: &str) {
     eprintln!("orca-ui: {message}");
 }
@@ -1111,6 +1263,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => self.mouse(state, button),
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let text = event.text.as_ref().map(ToString::to_string);
                 self.keyboard(event.logical_key, text);

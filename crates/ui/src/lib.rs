@@ -8,6 +8,7 @@ pub mod clip;
 pub mod gpu;
 pub mod icon;
 pub mod layer;
+pub mod scroll;
 pub mod scrollbar;
 pub mod shape;
 pub mod text;
