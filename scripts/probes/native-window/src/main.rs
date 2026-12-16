@@ -6,6 +6,8 @@
 //!
 //!   native-window <fonts folder> <seconds> <x,y or XxY> <out.json>
 //!
+//! With `ground` as the first word it draws no window: see [`ground`].
+//!
 //! It is not the program: no engine, no tray, no player. The numbers are what the stack costs
 //! at least, not what the new interface will cost. The words are drawn the way
 //! `scripts/probes/text-match` found the browser draws them. A dot crosses the window for the
@@ -419,10 +421,58 @@ impl ApplicationHandler for Probe {
     }
 }
 
+/// `native-window ground <out.png> <angle> <six colours as rrggbb> [dither]`: the window's
+/// ground as the style sheet asks for it, `linear-gradient(in oklab <angle>, ...)` with the
+/// six stops at 0, 20, 40, 60, 82 and 100 percent, drawn by Skia into a picture of 1100 by
+/// 740, to lay over the browser's (scripts/ab/compare.py).
+fn ground(arguments: &[String]) {
+    let (w, h) = (WIDTH, HEIGHT);
+    let turn = arguments[3].parse::<f32>().unwrap().to_radians();
+    // A CSS angle: 0 points up and it turns clockwise. The line runs through the middle and is
+    // as long as the box is wide along it.
+    let (dx, dy) = (turn.sin(), -turn.cos());
+    let half = ((w * dx).abs() + (h * dy).abs()) / 2.0;
+    let (from, to) =
+        ((w / 2.0 - dx * half, h / 2.0 - dy * half), (w / 2.0 + dx * half, h / 2.0 + dy * half));
+    let colors: Vec<sk::Color4f> = arguments[4..10]
+        .iter()
+        .map(|hex| {
+            let n = u32::from_str_radix(hex, 16).unwrap();
+            sk::Color4f::new(
+                ((n >> 16) & 255) as f32 / 255.0,
+                ((n >> 8) & 255) as f32 / 255.0,
+                (n & 255) as f32 / 255.0,
+                1.0,
+            )
+        })
+        .collect();
+    let places = [0.0, 0.2, 0.4, 0.6, 0.82, 1.0];
+    let interpolation = sk::gradient::Interpolation {
+        in_premul: sk::gradient::interpolation::InPremul::Yes,
+        color_space: sk::gradient::interpolation::ColorSpace::OKLab,
+        hue_method: sk::gradient::interpolation::HueMethod::Shorter,
+    };
+    let gradient = sk::gradient::Gradient::new(
+        sk::gradient::Colors::new(&colors, Some(&places), sk::TileMode::Clamp, None),
+        interpolation,
+    );
+    let mut paint = sk::Paint::default();
+    paint.set_shader(sk::gradient::shaders::linear_gradient((from, to), &gradient, None));
+    paint.set_dither(arguments.get(10).is_some());
+    let mut surface = sk::surfaces::raster_n32_premul((w as i32, h as i32)).unwrap();
+    surface.canvas().draw_paint(&paint);
+    #[allow(deprecated)]
+    let data = surface.image_snapshot().encode_to_data(sk::EncodedImageFormat::PNG).unwrap();
+    fs::write(&arguments[2], data.as_bytes()).unwrap();
+}
+
 fn main() {
     // The four words come as arguments, or from the environment for a caller that can only set
     // that (scripts/probes/window-capture.ps1): NATIVE_WINDOW_FONTS, _SECONDS, _AT and _OUT.
     let arguments: Vec<String> = env::args().collect();
+    if arguments.get(1).is_some_and(|word| word == "ground") {
+        return ground(&arguments);
+    }
     let word = |index: usize, name: &str| {
         arguments
             .get(index)
