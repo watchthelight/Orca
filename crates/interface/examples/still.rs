@@ -57,6 +57,20 @@ fn main() -> ExitCode {
             at_ms: value("--at").and_then(|v| v.parse().ok()).unwrap_or(0.0),
         }),
     };
+    // The card is chosen before the screen is built, because a screen may name it (Help and
+    // about's renderer row in the native program).
+    let cpu = arguments.iter().any(|a| a == "--cpu");
+    let card = if cpu {
+        None
+    } else {
+        match Card::new() {
+            Ok(card) => Some(card),
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
     let Some(root) = lab::build_with(&mut frame, &fonts, state, elevation, &options) else {
         eprintln!("no state {state}");
         return ExitCode::FAILURE;
@@ -79,7 +93,7 @@ fn main() -> ExitCode {
     };
     // The card draws by default, as in the window and in WebView2; `--cpu` draws with the
     // processor instead, to see what the card changes.
-    let pixels = if arguments.iter().any(|a| a == "--cpu") {
+    let pixels = if cpu {
         let info = sk::ImageInfo::new((w, h), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
         let Some(mut surface) = sk::surfaces::raster(&info, None, Some(&surface_props())) else {
             eprintln!("no surface");
@@ -93,12 +107,8 @@ fn main() -> ExitCode {
         surface.read_pixels(&info, &mut pixels, (w * 4) as usize, (0, 0));
         pixels
     } else {
-        let mut card = match Card::new() {
-            Ok(card) => card,
-            Err(error) => {
-                eprintln!("{error}");
-                return ExitCode::FAILURE;
-            }
+        let Some(mut card) = card else {
+            return ExitCode::FAILURE;
         };
         eprintln!("card: {}", card.name);
         let mut failed = None;

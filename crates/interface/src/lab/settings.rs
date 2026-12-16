@@ -15,7 +15,7 @@ use crate::screens::intro;
 use crate::screens::settings::{self, Pane, Profile, Settings, Source};
 use crate::screens::settings_panes::{
     Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, PrivacyPane,
-    SignIn, SkyPane, Update, UpdatesPane, Usage,
+    Runtime, SignIn, SkyPane, Update, UpdatesPane, Usage,
 };
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -42,6 +42,20 @@ pub fn build<'a>(
             let at = (state.as_bytes()[state.len() - 1] - b'0') as usize;
             let mut view = lab_settings();
             view.pane = Pane::ALL[at];
+            let mut name = Field::new("Bash");
+            name.caret_off();
+            let mut code = Field::new("");
+            code.caret_off();
+            settings::settings(&mut ui, &view, &mut name, &mut code)
+        }
+        // Help and about as the native program fills it: its renderer row in place of
+        // WebView2's, with the card this picture was drawn on. No 2.5.6 picture to match.
+        "settings-6-native" => {
+            let mut view = lab_settings();
+            view.pane = Pane::ALL[6];
+            if let Some(info) = view.help.info.as_mut() {
+                info.runtime = Runtime::Native(orca_ui::gpu::chosen().map(str::to_owned));
+            }
             let mut name = Field::new("Bash");
             name.caret_off();
             let mut code = Field::new("");
@@ -116,7 +130,7 @@ fn lab_settings() -> Settings {
             info: Some(Info {
                 version: "2.5.6".into(),
                 debug: true,
-                webview: None,
+                runtime: Runtime::WebView(None),
                 protocol: "orca/pod/1".into(),
                 protocol_minor: 0,
             }),
