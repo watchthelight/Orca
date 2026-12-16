@@ -152,13 +152,33 @@ compositor ran at 144 Hz and 100 percent.
 | Working sets, idle over 10 s | 531.2 MB | 131.3 MB |
 | Processor, idle over 10 s | 1.09 percent of one core | 0.15 percent |
 
+The same two programs read by System Informer 4.0.26345.1956 through
+`scripts/probes/si-profile.mjs` (the owner asked for its numbers), each left alone for 12
+seconds and then watched for 10:
+
+| | 2.5.6 (WebView2) | the probe window |
+| --- | --- | --- |
+| Processes | 7 | 1 |
+| Private bytes | 431.3 MB | 180.3 MB |
+| Working sets | 546.8 MB | 132.6 MB |
+| of them private | 244.5 MB | 92.7 MB |
+| Threads | 272 | 19 |
+| Handles | 3448 | 412 |
+| Processor time since the start | 3.86 s | 0.28 s |
+| Processor over the 10 seconds | 0.147 percent of one | 0.131 percent of one |
+
+Once both have settled they idle alike: the 1.09 percent in the first table has the seconds
+right after the start in it. Of 2.5.6's private bytes 258.3 MB are the browser's graphics
+process and 110.6 MB its renderer; the program itself holds 7.4 MB.
+
 2.5.6 shows its loading window first, at 234 to 249 ms (511 on the first start); the probe
 has none. The probe's own count while a dot crossed the window for five seconds, each time
 taken when `Present` returned: 713 frames, the middle one 6.94 ms after the one before, 99 of
 100 within 7.40 ms, the longest 31.31 ms, and one frame later than one and a half periods of
 the 144 Hz display. The same for 2.5.6 is not measured yet. The probe took the NVIDIA card;
-its 179 MB of private memory is mostly what Direct3D 12 and the driver hold for one window,
-which is a guess from the size of the program (12 MB) and not a measurement.
+its 180 MB of private memory is mostly what Direct3D 12 and the driver hold for one window,
+which is a guess from the size of the program (12 MB) and from the browser's graphics
+process holding as much, and not a measurement.
 
 ## What can come out different, and why
 
