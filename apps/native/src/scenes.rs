@@ -38,6 +38,7 @@ use orca_interface::screens::standby;
 use orca_interface::sky::{SUNRISE_ELEVATION, Sky, painted, sky_at};
 use orca_interface::strings::players as strings;
 use orca_interface::theme::Theme;
+use orca_interface::transition::{self, Effect, ways};
 use orca_interface::widgets::{Button, Kind, button, icon_button};
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
@@ -47,6 +48,7 @@ use winit::keyboard::{Key as Pressed, NamedKey};
 
 use crate::covers::key_of;
 use crate::question::{keys as asks, question};
+use crate::router;
 use crate::shell::{
     Ask, Face, Overlay, SCRUB_FOR, SETTLE, Screen, Shell, Starting, VOLUME_EVERY, WAIT,
     display_name,
@@ -135,17 +137,170 @@ impl Shell {
 
     /// The question or the report that stands over the screen, if one does.
     fn overlay_node(&mut self, ui: &mut Ui) -> Option<Node> {
-        match self.overlay()? {
-            Overlay::Question(ask) => Some(question(ui, &self.words_of(ask))),
-            Overlay::Crash => {
+        let now = self.overlay();
+        let t = ui.frame.tweens.presence(
+            transition::keys::DIALOG,
+            now.is_some(),
+            ways::DIALOG_IN,
+            ways::DIALOG_OUT,
+        );
+        // A question that was answered is drawn once more as it was, while it goes out.
+        let (shown, words) = match now {
+            Some(Overlay::Question(ask)) => {
+                let words = self.words_of(ask);
+                self.last_dialog = Some((Overlay::Question(ask), Some(words.clone())));
+                (Overlay::Question(ask), Some(words))
+            }
+            Some(Overlay::Crash) => {
+                self.last_dialog = Some((Overlay::Crash, None));
+                (Overlay::Crash, None)
+            }
+            None if t > 0.0 => self.last_dialog.clone()?,
+            None => return None,
+        };
+        let mut node = match (shown, words) {
+            (Overlay::Question(_), Some(words)) => question(ui, &words),
+            _ => {
                 let note = self.crash.as_ref()?;
                 let when = date_text(note.when_ms);
-                Some(report::crash(
+                report::crash(
                     ui,
                     &Crash { when, with_log: self.crash_with_log, sending: self.crash_sending },
-                ))
+                )
+            }
+        };
+        node = Effect::grow(t).apply(node);
+        node.item.inert = now.is_none();
+        Some(node)
+    }
+
+    /// One screen of the window, built from the state as it is now: the one that is there, and
+    /// the ones that are leaving while it arrives. A Pod's screens need the Pod, and a screen
+    /// whose Pod is gone has nothing to be drawn from.
+    fn screen_node(&mut self, ui: &mut Ui, id: u64, player: Option<Player>) -> Option<Node> {
+        Some(match id {
+            ids::SETTINGS => self.settings_node(ui),
+            ids::INTRO => self.intro_node(ui),
+            ids::NAME => name::name(ui, &mut self.name_field),
+            ids::JOIN => {
+                let waiting = self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT)
+                    || (self.connecting() && self.connecting_since.is_none());
+                let joining = self.starting == Some(Starting::Join) && !self.abandoned;
+                let join = Join {
+                    notice: self.join_notice.clone(),
+                    busy: self.closing || self.abandoned,
+                    waiting: waiting && (joining || self.connecting()),
+                    friends_on: self.friends_on,
+                };
+                name::join(ui, &mut self.join_field, &join)
+            }
+            ids::FRIENDS => friends::friends(ui, &self.friends, &mut self.friends_field),
+            ids::STANDBY => {
+                let view = self.view.clone().or_else(|| self.ended.clone())?;
+                standby::standby(ui, Some(&view), true, None)
+            }
+            ids::INVITE => {
+                let view = self.view.clone()?;
+                invite::invite(ui, &view, self.said_now())
+            }
+            ids::POD => {
+                let view = self.view.clone()?;
+                self.pod_node(ui, &view, player)
+            }
+            _ => self.home_node(ui),
+        })
+    }
+
+    /// The intro: the page that leaves slides back and fades on the exit curve while each
+    /// part of the one that arrives lands on the spring, the first part first (`pages.ts`).
+    fn intro_node(&mut self, ui: &mut Ui) -> Node {
+        let now = Instant::now();
+        let at = self.intro.at;
+        let go = self.intro_move.get_or_insert(crate::shell::IntroMove {
+            from: at,
+            to: at,
+            since: now - Duration::from_secs(10),
+        });
+        if go.to != at {
+            go.from = go.to;
+            go.to = at;
+            go.since = now;
+        }
+        let (from, ms) = (go.from, now.duration_since(go.since).as_secs_f64() * 1000.0);
+        let mut node = intro_screen(ui, &self.intro);
+        if from == at || ms > INTRO_MS {
+            return node;
+        }
+        let way = if at > from { 1.0 } else { -1.0 };
+        let leaving = transition::presence_at(1.0, false, ways::PAGE_OUT, ways::PAGE_OUT, ms);
+        let mut before = self.intro;
+        before.at = from;
+        let mut old = intro_screen(ui, &before);
+        let old = router::find_mut(&mut old, "step").map(std::mem::take);
+        router::cross_intro(&mut node, old, way, ms as f32, leaving);
+        node
+    }
+
+    /// Home, with the player's menu as far as it has come out.
+    fn home_node(&mut self, ui: &mut Ui) -> Node {
+        let selected = self.selected();
+        let t = ui.frame.tweens.presence(
+            transition::keys::PANEL ^ 0x4d45_4e55,
+            self.menu_open,
+            ways::MENU_IN,
+            ways::MENU_OUT,
+        );
+        let menu = (self.menu_open || t > 0.0).then(|| {
+            Player::ALL
+                .iter()
+                .map(|player| (mark_of(*player), presence_word(self.presence_of(*player))))
+                .collect()
+        });
+        let model = Home {
+            player: mark_of(selected),
+            presence: presence_word(self.presence_of(selected)),
+            version: self.version.clone(),
+            act: self.act(),
+            menu,
+            failure: self.create_notice.clone().or_else(|| self.notice.clone()),
+        };
+        let mut node = home_screen(ui, &model);
+        if let Some(menu) = router::find_mut(&mut node, "player-menu") {
+            router::modify(menu, |n| Effect::grow(t).apply(n));
+            menu.item.inert = !self.menu_open;
+        }
+        node
+    }
+
+    /// The pages of Settings cross when the tab changes (`transition:label`, a blur and a
+    /// fade over the time of a state change).
+    fn cross_pages(&mut self, ui: &mut Ui, root: &mut Node) {
+        let pane = self.settings_pane;
+        let id = Pane::ALL.iter().position(|each| *each == pane).unwrap_or(0) as u64;
+        let shown = self.pages.show(
+            ui.frame.tweens,
+            transition::keys::PAGE,
+            id,
+            pane,
+            ways::LABEL_IN,
+            ways::LABEL_OUT,
+        );
+        let mut leaving = Vec::new();
+        let mut now = 1.0;
+        for (shown_pane, t) in shown {
+            if shown_pane == pane {
+                now = t;
+                continue;
+            }
+            // The page that leaves is built as it was, from the same state with its pane.
+            let was = std::mem::replace(&mut self.settings_pane, shown_pane);
+            let mut old = self.settings_node(ui);
+            self.settings_pane = was;
+            if let Some(page) = router::find_mut(&mut old, "settings-page") {
+                leaving.push((std::mem::take(page), t));
             }
         }
+        router::cross_pages(root, now, leaving);
     }
 
     /// The whole window.
@@ -198,7 +353,6 @@ impl Shell {
         }
 
         let overlay;
-        let screen: Node;
         if self.compact_on && self.view.is_some() {
             // The compact player is the whole window, with no title bar.
             let view = self.view.clone().unwrap_or_default();
@@ -215,7 +369,7 @@ impl Shell {
             }
             return root;
         }
-        if self.in_pod_screen() {
+        let id = if self.in_pod_screen() {
             let view = self.view.clone().unwrap_or_default();
             let hosting = view.role == "host";
             if hosting && view.stage != "over" && !self.pod_settings {
@@ -229,59 +383,60 @@ impl Shell {
                 }
             }
             actions.push(icon_button(&mut ui, GEAR, "settings", Icon::Settings, "Settings"));
-            screen = if self.pod_settings {
-                self.settings_node(&mut ui)
+            if self.pod_settings {
+                ids::SETTINGS
             } else if view.stage == "over"
                 || (!hosting && (view.stage == "connecting" || view.stage == "waiting"))
             {
-                standby::standby(&mut ui, Some(&view), true, None)
+                ids::STANDBY
             } else if hosting && self.face == Face::Invite {
-                invite::invite(&mut ui, &view, self.said_now())
+                ids::INVITE
             } else {
-                self.pod_node(&mut ui, &view, player)
-            };
-        } else if self.show_intro() && !self.connecting() {
-            screen = intro_screen(&mut ui, &self.intro);
-        } else if self.screen == Screen::Settings && !self.connecting() {
-            screen = self.settings_node(&mut ui);
-        } else if self.screen == Screen::Name && !self.connecting() {
-            screen = name::name(&mut ui, &mut self.name_field);
-        } else if self.screen == Screen::Join || self.connecting() {
-            let waiting = self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT)
-                || (self.connecting() && self.connecting_since.is_none());
-            let joining = self.starting == Some(Starting::Join) && !self.abandoned;
-            let join = Join {
-                notice: self.join_notice.clone(),
-                busy: self.closing || self.abandoned,
-                waiting: waiting && (joining || self.connecting()),
-                friends_on: self.friends_on,
-            };
-            screen = name::join(&mut ui, &mut self.join_field, &join);
-        } else if self.screen == Screen::Friends {
-            screen = friends::friends(&mut ui, &self.friends, &mut self.friends_field);
-        } else if let Some(ended) = self.ended.clone() {
-            screen = standby::standby(&mut ui, Some(&ended), true, None);
+                ids::POD
+            }
         } else {
-            let selected = self.selected();
-            let menu = self.menu_open.then(|| {
-                Player::ALL
-                    .iter()
-                    .map(|player| (mark_of(*player), presence_word(self.presence_of(*player))))
-                    .collect()
-            });
-            let model = Home {
-                player: mark_of(selected),
-                presence: presence_word(self.presence_of(selected)),
-                version: self.version.clone(),
-                act: self.act(),
-                menu,
-                failure: self.create_notice.clone().or_else(|| self.notice.clone()),
-            };
-            screen = home_screen(&mut ui, &model);
+            if self.show_intro() && !self.connecting() {
+                ids::INTRO
+            } else if self.screen == Screen::Settings && !self.connecting() {
+                ids::SETTINGS
+            } else if self.screen == Screen::Name && !self.connecting() {
+                ids::NAME
+            } else if self.screen == Screen::Join || self.connecting() {
+                ids::JOIN
+            } else if self.screen == Screen::Friends {
+                ids::FRIENDS
+            } else if self.ended.is_some() {
+                ids::STANDBY
+            } else {
+                ids::HOME
+            }
+        };
+        let screen = self.screen_node(&mut ui, id, player).unwrap_or_default();
+        // The screens cross: the one that is there arrives and the ones before it leave.
+        let shown = self.screens.show(
+            ui.frame.tweens,
+            transition::keys::SCREEN,
+            id,
+            id,
+            ways::SCREEN_IN,
+            ways::SCREEN_OUT,
+        );
+        let mut leaving = Vec::new();
+        let mut now = 1.0;
+        for (shown_id, t) in shown {
+            if shown_id == id {
+                now = t;
+            } else if let Some(old) = self.screen_node(&mut ui, shown_id, player) {
+                leaving.push((old, t));
+            }
         }
         overlay = self.overlay_node(&mut ui);
         let title = title_bar(&mut ui, elevation, actions);
         let mut root = window(ground, screen, Some(title));
+        router::cross_screens(&mut root, now, leaving);
+        if id == ids::SETTINGS {
+            self.cross_pages(&mut ui, &mut root);
+        }
         if let Some(prepared) = artwork {
             let seen = painted(&sky, bearing).ground;
             let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
@@ -418,8 +573,26 @@ impl Shell {
         {
             self.chat_seen = last.n;
         }
+        // A panel comes in over the queue and goes out again, the queue under it fading the
+        // other way (`transition:screen`, `queue`).
+        if self.panel.is_some() {
+            self.last_panel = self.panel;
+        }
+        let panel_t = ui.frame.tweens.presence(
+            transition::keys::PANEL,
+            self.panel.is_some(),
+            ways::SCREEN_IN,
+            ways::SCREEN_OUT,
+        );
+        let queue_t = ui.frame.tweens.presence(
+            transition::keys::QUEUE,
+            self.panel.is_none(),
+            ways::QUEUE_IN,
+            ways::QUEUE_OUT,
+        );
+        let which = self.panel.or(if panel_t > 0.0 { self.last_panel } else { None });
         let room = panel_room::room(ui, BAR).0;
-        let panel = match self.panel {
+        let panel = match which {
             Some(Panel::Add) => Some(add::add(
                 ui,
                 Add {
@@ -444,12 +617,23 @@ impl Shell {
             elapsed_ms: self.view_at.elapsed().as_millis() as u64,
             art: &art,
             queue_shown: self.queue_shown,
-            panel_open: self.panel,
+            panel_open: which,
             chat_seen: self.chat_seen,
             scrub_ms: self.scrub.map(|held| held.ms),
             level: self.level.map(|held| held.level),
         };
-        pod(ui, &shown, panel, BAR)
+        let mut node = pod(ui, &shown, panel, BAR);
+        if let Some(panel) = router::find_mut(&mut node, "panel") {
+            router::modify(panel, |n| Effect::fade(panel_t).apply(n));
+            panel.item.inert = self.panel.is_none();
+        }
+        if which.is_some()
+            && let Some(queue) = router::find_mut(&mut node, "queue-cell")
+        {
+            queue.item.look.opacity = queue_t;
+            queue.item.inert = queue_t <= 0.0;
+        }
+        node
     }
 
     /// When the window next has to be drawn though nothing changed.
@@ -469,6 +653,12 @@ impl Shell {
             && *until > now
         {
             soonest(*until);
+        }
+        if let Some(go) = &self.intro_move
+            && go.from != go.to
+            && now.duration_since(go.since).as_secs_f64() * 1000.0 <= INTRO_MS
+        {
+            soonest(now + Duration::from_millis(8));
         }
         let held = [
             self.scrub.map(|held| held.until),
@@ -1483,6 +1673,23 @@ impl Shell {
         }
         out.taken
     }
+}
+
+/// How long a page of the intro takes to arrive: the longest stagger and the spring.
+const INTRO_MS: f64 = 1200.0;
+
+/// Which screen is on show, for the crossing of one with the next (`screenKey` of App.svelte,
+/// with Settings in a Pod and out of it as one).
+mod ids {
+    pub const SETTINGS: u64 = 1;
+    pub const POD: u64 = 2;
+    pub const INVITE: u64 = 3;
+    pub const STANDBY: u64 = 4;
+    pub const INTRO: u64 = 5;
+    pub const NAME: u64 = 6;
+    pub const JOIN: u64 = 7;
+    pub const FRIENDS: u64 = 8;
+    pub const HOME: u64 = 9;
 }
 
 impl App for Shell {

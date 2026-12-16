@@ -227,3 +227,30 @@ async fn a_sync_slider_keeps_to_its_step_from_its_least() {
     let held = shell.draft.map(|(tuning, _)| tuning.threshold_ms);
     assert_eq!(held, Some(60.0), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
 }
+
+#[tokio::test]
+async fn a_screen_change_keeps_the_old_screen_under_the_new_one_while_it_goes() {
+    use orca_ui::anim::Tweens;
+    use orca_ui::text::Fonts;
+    use orca_ui::window::{App, Frame};
+    let mut shell = shell();
+    shell.intro_owed = crate::store::Owed::None;
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut first = {
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        shell.view(&mut frame)
+    };
+    let before = crate::router::find_mut(&mut first, "screen").map(|c| c.children.len());
+    assert_eq!(before, Some(1), "the first screen is alone: nothing arrives on the first frame");
+    shell.screen = Screen::Friends;
+    tweens.frame(Instant::now());
+    let mut second = {
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        shell.view(&mut frame)
+    };
+    let after = crate::router::find_mut(&mut second, "screen").map(|c| c.children.len());
+    assert_eq!(after, Some(2), "Home is still there while Friends comes in");
+    assert!(tweens.moving(), "frames are asked for while the screens cross");
+}

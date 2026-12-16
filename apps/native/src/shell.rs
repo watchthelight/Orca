@@ -27,6 +27,7 @@ use orca_interface::screens::pod::standing::Tuning;
 use orca_interface::screens::pod::sync::Presets;
 use orca_interface::screens::settings::Pane;
 use orca_interface::screens::settings_panes::{Extra, Info, Month, Runtime, Update};
+use orca_interface::transition::Crossing;
 use orca_ui::window::Command;
 use serde_json::{Value, json};
 
@@ -110,6 +111,14 @@ pub const SETTLE: Duration = Duration::from_millis(2500);
 /// The least time between two volume requests while the knob moves (`VOLUME_EVERY_MS`).
 pub const VOLUME_EVERY: Duration = Duration::from_millis(80);
 
+/// The intro going from one page to another, and when it began.
+#[derive(Clone, Copy, Debug)]
+pub struct IntroMove {
+    pub from: usize,
+    pub to: usize,
+    pub since: Instant,
+}
+
 /// A seek the person made, shown until the Pod's timeline has moved on
 /// (pod/Controls.svelte, `scrub`).
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +160,16 @@ pub struct Shell {
     pub settings_pane: Pane,
     pub settings_from: Screen,
     pub menu_open: bool,
+    /// The intro's page turning, for the pages that cross.
+    pub intro_move: Option<IntroMove>,
+    /// The panel that was open last, drawn while it goes out.
+    pub last_panel: Option<Panel>,
+    /// The dialog that was open last, drawn while it goes out.
+    pub last_dialog: Option<(Overlay, Option<Words>)>,
+    /// The screens on show, the one that is there and the ones that are leaving.
+    pub screens: Crossing<u64>,
+    /// The pages of Settings, the same.
+    pub pages: Crossing<Pane>,
 
     // Facts the screens show.
     pub version: Option<String>,
@@ -284,6 +303,11 @@ impl Shell {
             settings_pane: Pane::Profile,
             settings_from: Screen::Home,
             menu_open: false,
+            intro_move: None,
+            last_panel: None,
+            last_dialog: None,
+            screens: Crossing::default(),
+            pages: Crossing::default(),
             version: None,
             statuses: None,
             notice: None,

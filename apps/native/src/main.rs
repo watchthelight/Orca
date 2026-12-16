@@ -17,6 +17,7 @@ mod inbox;
 mod invite_link;
 mod marks;
 mod question;
+mod router;
 mod scenes;
 mod shell;
 mod single;
