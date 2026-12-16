@@ -18,6 +18,11 @@
   -NoPictures    only record when windows appear, which disturbs the program least
   -Inspect       after watching, list what each window exposes to assistive technology
   -Press         after watching, press the control with this accessible name
+  -SecondStart   after watching, start the program again with these arguments (one copy runs at
+                 a time, so the second hands them over and ends), record how long that took
+                 and its exit code, and take a picture of the first copy's window: second.png
+  -Steps         after watching, press these controls one after another (by accessible name),
+                 and take a picture of the window after each one: step-<n>.png
   -IdleSeconds   after watching, measure the process tree over this many seconds (default 0: skip)
   -Runs          repeat the whole thing this many times (default 1)
 
@@ -34,8 +39,9 @@
   pixels each way. Smaller visible windows are the runtime's own helpers. They are listed and
   otherwise left alone.
 
-  Lines the program prints that start with "orca: startup " are read as its own record of the
-  start and summed up with the rest.
+  Lines the program prints (on standard output or standard error) that start with
+  "orca: startup " are read as its own record of the start and summed up with the rest. Each is
+  JSON, and the last one stands.
 
   Results go to <OutDir>/capture.json and the pictures next to it. The program is closed at the
   end by asking each watched window to close, the way a person would, unless -Press ended it.
@@ -49,6 +55,8 @@ param(
     [switch]$NoPictures,
     [switch]$Inspect,
     [string]$Press = '',
+    [string[]]$Steps = @(),
+    [string]$SecondStart = '',
     [int]$IdleSeconds = 0,
     [int]$Runs = 1
 )
@@ -439,6 +447,41 @@ function Invoke-Run([int]$Number, [string]$Folder) {
         })
     }
 
+    $stepped = @()
+    $number = 0
+    foreach ($step in $Steps) {
+        if ($process.HasExited) { break }
+        $number += 1
+        $done = Invoke-Control @(Get-Watched $process.Id) $step
+        Start-Sleep -Milliseconds 900
+        $file = ''
+        foreach ($hwnd in @(Get-Watched $process.Id)) {
+            $shot = [OrcaWindows]::Capture($hwnd, '')
+            if ($null -ne $shot -and $null -ne $shot.Png) {
+                $file = 'step-{0:D2}.png' -f $number
+                [System.IO.File]::WriteAllBytes((Join-Path $Folder $file), $shot.Png)
+            }
+        }
+        $stepped += , ([ordered]@{ step = $step; pressed = $done; picture = $file })
+    }
+
+    $second = $null
+    if ($SecondStart -ne '' -and -not $process.HasExited) {
+        $again = [System.Diagnostics.Stopwatch]::StartNew()
+        $other = Start-Process -FilePath (Resolve-Path $Exe).Path -ArgumentList $SecondStart -PassThru -WindowStyle Hidden
+        $ended = $other.WaitForExit(8000)
+        $second = [ordered]@{ ended = $ended; exit_code = $(if ($ended) { $other.ExitCode } else { $null }); ms = $again.ElapsedMilliseconds; picture = '' }
+        if (-not $ended) { $other.Kill() }
+        Start-Sleep -Milliseconds 1200
+        foreach ($hwnd in @(Get-Watched $process.Id)) {
+            $shot = [OrcaWindows]::Capture($hwnd, '')
+            if ($null -ne $shot -and $null -ne $shot.Png) {
+                $second.picture = 'second.png'
+                [System.IO.File]::WriteAllBytes((Join-Path $Folder 'second.png'), $shot.Png)
+            }
+        }
+    }
+
     $idle = $null
     if ($IdleSeconds -gt 0 -and -not $process.HasExited) { $idle = Measure-Tree $process.Id $IdleSeconds }
 
@@ -460,8 +503,13 @@ function Invoke-Run([int]$Number, [string]$Folder) {
     if (-not $process.HasExited) { $process.Kill(); $killed = $true; [void]$process.WaitForExit(3000) }
     $said = ''
     if ($errors.Wait(3000)) { $said = $errors.Result }
-    [void]$output.Wait(1000)
+    $printed = ''
+    if ($output.Wait(1000)) { $printed = $output.Result }
     $lines = @($said -split "`r?`n" | Where-Object { $_ -ne '' })
+    # The native program prints its marks on standard output, the WebView program on standard
+    # error: either way a line that starts with "orca: startup " is the program's own record.
+    $marked = @($printed -split "`r?`n" | Where-Object { $_.StartsWith('orca: startup ') })
+    if ($marked.Count -gt 0) { $lines = @($lines) + $marked }
 
     $reported = $null
     foreach ($line in $lines) {
@@ -484,6 +532,8 @@ function Invoke-Run([int]$Number, [string]$Folder) {
         stderr         = $lines
         reported       = $reported
         accessible     = $accessible
+        steps          = $stepped
+        second_start   = $second
         idle           = $idle
     }
 }
@@ -505,6 +555,8 @@ for ($n = 1; $n -le $Runs; $n++) {
     if ($null -ne $result.pressed) { $how += ' (pressed "{0}": {1})' -f $Press, $result.pressed }
     Write-Output ('run {0}: windows {1}; pictures {2}; exit {3} after {4} ms{5}' -f $n, $seen, $result.frames.Count, $result.exit_code, $result.close_took_ms, $how)
     foreach ($line in $result.stderr) { Write-Output ('  said: ' + $line) }
+    if ($null -ne $result.second_start) { Write-Output ('  second start: ended {0}, exit {1} after {2} ms, picture {3}' -f $result.second_start.ended, $result.second_start.exit_code, $result.second_start.ms, $result.second_start.picture) }
+    foreach ($step in $result.steps) { Write-Output ('  step "{0}": pressed {1}, picture {2}' -f $step.step, $step.pressed, $step.picture) }
     if ($null -ne $result.accessible) {
         foreach ($window in $result.accessible) {
             Write-Output ('  window "{0}" exposes:' -f $window.title)

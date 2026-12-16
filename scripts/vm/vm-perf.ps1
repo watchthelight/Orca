@@ -24,6 +24,8 @@ param(
     [int]$TimeoutMin = 30
 )
 $ErrorActionPreference = 'Stop'
+# powershell.exe -File hands 'A=1','B=2' over as one text 'A=1,B=2'; a comma before NAME= splits it.
+$Set = @($Set | ForEach-Object { $_ -split ',(?=[A-Za-z_0-9]+=)' } | Where-Object { $_ -ne '' })
 $credential = Import-Clixml (Join-Path $Root 'guest.xml')
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $session = New-PSSession -VMName $Machine -Credential $credential
