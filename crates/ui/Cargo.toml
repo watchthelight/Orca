@@ -17,6 +17,9 @@ description = "Text, shapes and layout for Orca's interface, drawn with Skia."
 skia-safe = { workspace = true }
 taffy = { workspace = true }
 windows-gpu = { workspace = true }
+winit = { workspace = true }
+accesskit = { workspace = true }
+accesskit_winit = { workspace = true }
 
 # Only the boundary with Direct3D may opt in (src/gpu.rs), as in orca-players.
 [lints.rust]

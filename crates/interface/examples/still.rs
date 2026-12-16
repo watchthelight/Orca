@@ -4,21 +4,25 @@
 //!
 //!   cargo run -p orca-interface --example still -- <state> <out.png> [--sky 30] [--scale 1]
 //!     [--size 1100x740] [--cpu] [--samples 4]
+//!     [--inactive]
 //!
 //! States so far: home.
 
 use std::process::ExitCode;
 
 use orca_interface::chrome::{title_bar, window};
+use orca_interface::controls::Ui;
 use orca_interface::marks::Player;
 use orca_interface::screens::home::{Home, home};
 use orca_interface::sky::{painted, sky_at};
 use orca_interface::strings::players;
 use orca_interface::theme::Theme;
+use orca_ui::anim::Tweens;
 use orca_ui::gpu::Card;
 use orca_ui::sk;
 use orca_ui::text::{Fonts, surface_props};
 use orca_ui::tree::Tree;
+use orca_ui::window::Frame;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -46,10 +50,14 @@ fn main() -> ExitCode {
     };
     let sky = sky_at(elevation);
     let theme = Theme::of(&sky);
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut frame = Frame::still(&fonts, &mut tweens, (width, height), scale, &mut commands);
+    frame.active = !arguments.iter().any(|a| a == "--inactive");
+    let mut ui = Ui { fonts: &fonts, theme, frame: &mut frame };
     let screen = match state.as_str() {
         "home" => home(
-            &fonts,
-            &theme,
+            &mut ui,
             &Home {
                 player: Player::Spotify,
                 presence: players::CONNECTED,
@@ -61,7 +69,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let root = window(painted(&sky, None), screen, Some(title_bar(&fonts, &theme, elevation)));
+    let bar = title_bar(&mut ui, elevation);
+    let root = window(painted(&sky, None), screen, Some(bar));
     let mut tree = match Tree::new(root) {
         Ok(tree) => tree,
         Err(error) => {

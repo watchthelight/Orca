@@ -26,3 +26,12 @@ pub mod players {
     pub const RUNNING: &str = "Not visible to Orca";
     pub const NOT_RUNNING: &str = "Not running";
 }
+
+/// The window's own controls (strings/chrome.ts) and the sun dial's button (strings/sky.ts).
+pub mod chrome {
+    pub const MINIMIZE: &str = "Minimize";
+    pub const MAXIMIZE: &str = "Maximize";
+    pub const RESTORE: &str = "Restore";
+    pub const CLOSE: &str = "Close";
+    pub const DIAL: &str = "Sky";
+}

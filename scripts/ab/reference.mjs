@@ -100,6 +100,10 @@ for (const state of states) {
     // it is drawn as pointed at. The page is told the pointer is in a corner where no control
     // is, so every picture is of the screen at rest.
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: height - 2 });
+    // A window without the focus steps its title bar back (chrome/TitleBar.svelte), and a test
+    // copy started beside other windows may not get it: the page is told it has it.
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await send("Runtime.evaluate", { expression: "window.dispatchEvent(new Event('focus'))" });
     // Long enough for a screen's entrance and the loading window's leave to have ended.
     await sleep(3500);
     const runs = (

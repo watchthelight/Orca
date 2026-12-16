@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 orca-ui = { workspace = true }
+accesskit = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

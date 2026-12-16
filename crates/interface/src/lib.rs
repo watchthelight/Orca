@@ -6,6 +6,7 @@
 //! stand on, moved over from `apps/desktop/src/lib` with its tests.
 
 pub mod chrome;
+pub mod controls;
 pub mod dial;
 pub mod marks;
 pub mod motion;

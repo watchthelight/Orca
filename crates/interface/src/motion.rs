@@ -135,3 +135,21 @@ impl Spring {
 pub fn motion_ms(ms: u32, reduced: bool) -> u32 {
     if reduced { 0 } else { ms }
 }
+
+/// The four curves as plain functions of 0 to 1, for the window's transitions.
+pub mod curve {
+    use super::ease;
+
+    pub fn standard(t: f32) -> f32 {
+        ease::STANDARD.at(f64::from(t)) as f32
+    }
+    pub fn enter(t: f32) -> f32 {
+        ease::ENTER.at(f64::from(t)) as f32
+    }
+    pub fn exit(t: f32) -> f32 {
+        ease::EXIT.at(f64::from(t)) as f32
+    }
+    pub fn ambient(t: f32) -> f32 {
+        ease::AMBIENT.at(f64::from(t)) as f32
+    }
+}

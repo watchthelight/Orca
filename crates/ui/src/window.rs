@@ -1,0 +1,793 @@
+// <wtl> project: orca | file: crates/ui/src/window.rs | author: watchthelight </wtl>
+//! The window: one frameless window of Orca's own, drawn by Skia on Direct3D 12 with four
+//! samples a pixel, as WebView2 draws its pages (docs/decisions/0025). It turns the pointer,
+//! the keyboard and a screen reader's requests into what the screen asked for, and draws a
+//! frame whenever something changed or a transition is on its way, and not otherwise.
+#![allow(unsafe_code)]
+
+use std::time::{Duration, Instant};
+
+use accesskit_winit::Adapter;
+use skia_safe as sk;
+use windows_gpu::Win32::Foundation::HWND;
+use windows_gpu::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATE_COMMON;
+use windows_gpu::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC, DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
+};
+use windows_gpu::Win32::Graphics::Dxgi::{
+    DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGISwapChain3,
+};
+use windows_gpu::core::Interface;
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key as Pressed, NamedKey};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, WindowId};
+
+use crate::anim::{Key, Tweens};
+use crate::gpu::{Card, NoCard};
+use crate::text::{Fonts, surface_props};
+use crate::tree::{Control, Hit, Node, Tree};
+
+/// How many buffers the swap chain has.
+const BUFFERS: u32 = 2;
+
+/// What a window asks of the program around it.
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub title: String,
+    /// The window's size in CSS pixels.
+    pub size: (f32, f32),
+    pub min_size: (f32, f32),
+    /// Where the window opens, in the display's own units, if not where Windows puts it.
+    pub at: Option<(f64, f64)>,
+    pub resizable: bool,
+    /// Samples a pixel: 4, as WebView2 draws.
+    pub samples: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            title: "Orca".into(),
+            size: (1100.0, 740.0),
+            min_size: (360.0, 160.0),
+            at: None,
+            resizable: true,
+            samples: 4,
+        }
+    }
+}
+
+/// What a screen may ask of its window while it is built or answers an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Minimize,
+    ToggleMaximize,
+    Close,
+    /// Puts the keyboard's focus on a control.
+    Focus(Key),
+}
+
+/// What a screen knows of its window when it builds a frame.
+pub struct Frame<'a> {
+    pub fonts: &'a Fonts,
+    pub tweens: &'a mut Tweens,
+    /// The window's size in CSS pixels.
+    pub size: (f32, f32),
+    /// Device pixels to one CSS pixel.
+    pub scale: f32,
+    pub hovered: Option<Key>,
+    /// The control the pointer was pressed on and is still held over.
+    pub pressed: Option<Key>,
+    pub focused: Option<Key>,
+    /// The focus was moved by the keyboard, so it is drawn (`:focus-visible`).
+    pub focus_visible: bool,
+    /// The window has the focus.
+    pub active: bool,
+    pub maximized: bool,
+    commands: &'a mut Vec<Command>,
+}
+
+impl std::fmt::Debug for Frame<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("size", &self.size)
+            .field("hovered", &self.hovered)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Frame<'a> {
+    /// A frame for a picture drawn off screen: no pointer, no focus, the window active.
+    pub fn still(
+        fonts: &'a Fonts,
+        tweens: &'a mut Tweens,
+        size: (f32, f32),
+        scale: f32,
+        commands: &'a mut Vec<Command>,
+    ) -> Self {
+        Self {
+            fonts,
+            tweens,
+            size,
+            scale,
+            hovered: None,
+            pressed: None,
+            focused: None,
+            focus_visible: false,
+            active: true,
+            maximized: false,
+            commands,
+        }
+    }
+
+    pub fn command(&mut self, command: Command) {
+        self.commands.push(command);
+    }
+}
+
+/// What reaches a screen besides building frames.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A control was pressed and let go over it, or activated from the keyboard or a screen
+    /// reader.
+    Activate(Key),
+    /// A key that no control took.
+    Key(Pressed),
+    /// Something outside the window asked for a new frame (the program's state changed).
+    Woken,
+    /// The window's close button or Alt+F4.
+    CloseRequested,
+}
+
+/// The screen of a window: what it shows, and what it does with events.
+pub trait App {
+    fn view(&mut self, frame: &mut Frame) -> Node;
+    fn event(&mut self, event: Event, frame: &mut Frame);
+}
+
+/// Wakes the window from another thread: the program's state changed.
+#[derive(Clone, Debug)]
+pub struct Waker(EventLoopProxy<UserEvent>);
+
+impl Waker {
+    pub fn wake(&self) {
+        let _ = self.0.send_event(UserEvent::Wake);
+    }
+}
+
+#[derive(Debug)]
+enum UserEvent {
+    Wake,
+    Access(accesskit_winit::Event),
+}
+
+impl From<accesskit_winit::Event> for UserEvent {
+    fn from(event: accesskit_winit::Event) -> Self {
+        UserEvent::Access(event)
+    }
+}
+
+/// Why the window could not run.
+#[derive(Debug)]
+pub enum RunError {
+    Loop(winit::error::EventLoopError),
+    Card(NoCard),
+    Fonts(crate::text::NoFont),
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Loop(error) => write!(f, "the window's event loop: {error}"),
+            RunError::Card(error) => write!(f, "{error}"),
+            RunError::Fonts(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+/// The swap chain and the surfaces Skia draws into.
+struct Screen {
+    swap_chain: IDXGISwapChain3,
+    buffers: Vec<sk::Surface>,
+    /// The four-sample surface every frame is drawn into first.
+    sampled: Option<sk::Surface>,
+    width: u32,
+    height: u32,
+}
+
+/// The window while it is open.
+struct Open {
+    window: Window,
+    card: Card,
+    screen: Screen,
+    access: Adapter,
+}
+
+struct Runner<A: App> {
+    app: A,
+    options: Options,
+    fonts: Fonts,
+    tweens: Tweens,
+    proxy: EventLoopProxy<UserEvent>,
+    open: Option<Open>,
+    failed: Option<RunError>,
+    tree: Option<Tree>,
+    pointer: Option<sk::Point>,
+    hovered: Option<Key>,
+    pressed: Option<Key>,
+    focused: Option<Key>,
+    focus_visible: bool,
+    active: bool,
+    last_press: Option<(Instant, sk::Point)>,
+    dirty: bool,
+    commands: Vec<Command>,
+    /// When each of the last frames was presented, for the record of a measurement.
+    presented: Vec<Instant>,
+    shift: bool,
+    closing: bool,
+}
+
+/// Opens the window and runs until it is closed. `ready` is handed a waker for other threads
+/// once the loop runs.
+pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Result<(), RunError> {
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build().map_err(RunError::Loop)?;
+    let proxy = event_loop.create_proxy();
+    ready(Waker(proxy.clone()));
+    let mut runner = Runner {
+        app,
+        options,
+        fonts: Fonts::new().map_err(RunError::Fonts)?,
+        tweens: Tweens::default(),
+        proxy,
+        open: None,
+        failed: None,
+        tree: None,
+        pointer: None,
+        hovered: None,
+        pressed: None,
+        focused: None,
+        focus_visible: false,
+        active: true,
+        last_press: None,
+        dirty: true,
+        commands: Vec::new(),
+        presented: Vec::new(),
+        shift: false,
+        closing: false,
+    };
+    event_loop.set_control_flow(ControlFlow::Wait);
+    event_loop.run_app(&mut runner).map_err(RunError::Loop)?;
+    match runner.failed {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+fn hwnd(window: &Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
+        _ => None,
+    }
+}
+
+impl Screen {
+    fn new(card: &mut Card, window: &Window) -> Result<Self, NoCard> {
+        let size = window.inner_size();
+        let (width, height) = (size.width.max(1), size.height.max(1));
+        let handle = hwnd(window).ok_or_else(|| NoCard("the window has no handle".into()))?;
+        let description = DXGI_SWAP_CHAIN_DESC1 {
+            Width: width,
+            Height: height,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: BUFFERS,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        };
+        // SAFETY: the queue and the window handle are alive; the description lives for the call.
+        let swap_chain: IDXGISwapChain3 = unsafe {
+            card.factory.CreateSwapChainForHwnd(&card.queue, handle, &description, None, None)
+        }
+        .and_then(|chain| chain.cast())
+        .map_err(|e| NoCard(format!("no swap chain: {e}")))?;
+        let mut screen = Self { swap_chain, buffers: Vec::new(), sampled: None, width, height };
+        screen.wrap(card)?;
+        Ok(screen)
+    }
+
+    /// Wraps the swap chain's buffers for Skia, and makes the sampled surface to match.
+    fn wrap(&mut self, card: &mut Card) -> Result<(), NoCard> {
+        self.buffers.clear();
+        for index in 0..BUFFERS {
+            // SAFETY: the index is below the number of buffers the chain has.
+            let resource = unsafe { self.swap_chain.GetBuffer(index) }
+                .map_err(|e| NoCard(format!("no buffer: {e}")))?;
+            let target = sk::gpu::backend_render_targets::make_d3d(
+                (self.width as i32, self.height as i32),
+                &sk::gpu::d3d::TextureResourceInfo {
+                    resource,
+                    alloc: None,
+                    resource_state: D3D12_RESOURCE_STATE_COMMON,
+                    format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    sample_count: 1,
+                    level_count: 0,
+                    sample_quality_pattern: DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
+                    protected: sk::gpu::Protected::No,
+                },
+            );
+            let surface = sk::gpu::surfaces::wrap_backend_render_target(
+                &mut card.context,
+                &target,
+                sk::gpu::SurfaceOrigin::TopLeft,
+                sk::ColorType::RGBA8888,
+                None,
+                Some(&surface_props()),
+            )
+            .ok_or_else(|| NoCard("a buffer could not be wrapped".into()))?;
+            self.buffers.push(surface);
+        }
+        self.sampled = None;
+        Ok(())
+    }
+
+    fn resize(&mut self, card: &mut Card, width: u32, height: u32) -> Result<(), NoCard> {
+        let (width, height) = (width.max(1), height.max(1));
+        if (width, height) == (self.width, self.height) {
+            return Ok(());
+        }
+        // The buffers are given back before the chain can be resized, and the card has to be
+        // done with them.
+        self.buffers.clear();
+        self.sampled = None;
+        // A failure here leaves the old frame on screen; the resize goes on all the same.
+        let _ = card.context.flush_submit_and_sync_cpu();
+        // SAFETY: no reference to the old buffers is left.
+        unsafe {
+            self.swap_chain.ResizeBuffers(
+                BUFFERS,
+                width,
+                height,
+                DXGI_FORMAT_R8G8B8A8_UNORM,
+                DXGI_SWAP_CHAIN_FLAG(0),
+            )
+        }
+        .map_err(|e| NoCard(format!("the buffers could not be resized: {e}")))?;
+        self.width = width;
+        self.height = height;
+        self.wrap(card)
+    }
+}
+
+impl<A: App> Runner<A> {
+    fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), RunError> {
+        let (width, height) = self.options.size;
+        let mut attributes = WindowAttributes::default()
+            .with_title(self.options.title.clone())
+            .with_decorations(false)
+            .with_resizable(self.options.resizable)
+            .with_inner_size(LogicalSize::new(f64::from(width), f64::from(height)))
+            .with_min_inner_size(LogicalSize::new(
+                f64::from(self.options.min_size.0),
+                f64::from(self.options.min_size.1),
+            ))
+            // Shown once the first frame is drawn, so it never opens blank.
+            .with_visible(false);
+        if let Some((x, y)) = self.options.at {
+            attributes = attributes.with_position(LogicalPosition::new(x, y));
+        }
+        let window = event_loop
+            .create_window(attributes)
+            .map_err(|e| RunError::Card(NoCard(e.to_string())))?;
+        let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
+        let mut card = Card::new().map_err(RunError::Card)?;
+        let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
+        self.open = Some(Open { window, card, screen, access });
+        self.draw();
+        if let Some(open) = &self.open {
+            open.window.set_visible(true);
+        }
+        Ok(())
+    }
+
+    fn scale(&self) -> f32 {
+        self.open.as_ref().map_or(1.0, |open| open.window.scale_factor() as f32)
+    }
+
+    fn logical_size(&self) -> (f32, f32) {
+        let scale = self.scale();
+        self.open.as_ref().map_or(self.options.size, |open| {
+            (open.screen.width as f32 / scale, open.screen.height as f32 / scale)
+        })
+    }
+
+    /// Hands a screen its frame for one call.
+    fn with_frame<R>(&mut self, call: impl FnOnce(&mut A, &mut Frame) -> R) -> R {
+        let size = self.logical_size();
+        let scale = self.scale();
+        let maximized = self.open.as_ref().is_some_and(|open| open.window.is_maximized());
+        let mut frame = Frame {
+            fonts: &self.fonts,
+            tweens: &mut self.tweens,
+            size,
+            scale,
+            hovered: self.hovered,
+            pressed: self.pressed,
+            focused: self.focused,
+            focus_visible: self.focus_visible,
+            active: self.active,
+            maximized,
+            commands: &mut self.commands,
+        };
+        call(&mut self.app, &mut frame)
+    }
+
+    fn send(&mut self, event: Event) {
+        self.with_frame(|app, frame| app.event(event, frame));
+        self.dirty = true;
+        self.run_commands();
+        self.request();
+    }
+
+    fn run_commands(&mut self) {
+        let commands = std::mem::take(&mut self.commands);
+        let Some(open) = &self.open else { return };
+        for command in commands {
+            match command {
+                Command::Minimize => open.window.set_minimized(true),
+                Command::ToggleMaximize => open.window.set_maximized(!open.window.is_maximized()),
+                Command::Close => self.closing = true,
+                Command::Focus(key) => {
+                    self.focused = Some(key);
+                    self.focus_visible = true;
+                }
+            }
+        }
+    }
+
+    fn request(&self) {
+        if let Some(open) = &self.open {
+            open.window.request_redraw();
+        }
+    }
+
+    /// Builds the frame, lays it out and draws it.
+    fn draw(&mut self) {
+        // The buffers follow the window's real size before anything is drawn: a window that
+        // was just moved to a display of another scale would otherwise show one frame
+        // stretched.
+        if let Some(open) = &mut self.open {
+            let size = open.window.inner_size();
+            if (size.width.max(1), size.height.max(1)) != (open.screen.width, open.screen.height)
+                && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+            {
+                log_error(&error.to_string());
+            }
+        }
+        self.tweens.frame(Instant::now());
+        let node = self.with_frame(|app, frame| app.view(frame));
+        self.run_commands();
+        let (width, height) = self.logical_size();
+        let scale = self.scale();
+        let tree = match Tree::new(node) {
+            Ok(mut tree) => match tree.layout(width, height) {
+                Ok(()) => tree,
+                Err(error) => {
+                    log_error(&format!("layout: {error}"));
+                    return;
+                }
+            },
+            Err(error) => {
+                log_error(&format!("tree: {error}"));
+                return;
+            }
+        };
+        let samples = self.options.samples;
+        let Some(open) = &mut self.open else { return };
+        let (w, h) = (open.screen.width as i32, open.screen.height as i32);
+        if open.screen.sampled.is_none() {
+            let info =
+                sk::ImageInfo::new((w, h), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
+            open.screen.sampled = sk::gpu::surfaces::render_target(
+                &mut open.card.context,
+                sk::gpu::Budgeted::Yes,
+                &info,
+                samples,
+                sk::gpu::SurfaceOrigin::TopLeft,
+                Some(&surface_props()),
+                false,
+                None,
+            );
+        }
+        let Some(sampled) = &mut open.screen.sampled else { return };
+        {
+            let canvas = sampled.canvas();
+            canvas.clear(sk::Color::TRANSPARENT);
+            canvas.save();
+            canvas.scale((scale, scale));
+            if let Err(error) = tree.paint(canvas) {
+                log_error(&format!("paint: {error}"));
+            }
+            canvas.restore();
+        }
+        let image = sampled.image_snapshot();
+        // SAFETY: a plain COM call.
+        let index = unsafe { open.screen.swap_chain.GetCurrentBackBufferIndex() } as usize;
+        let Some(buffer) = open.screen.buffers.get_mut(index) else { return };
+        buffer.canvas().draw_image(&image, (0.0, 0.0), None);
+        if open.card.context.flush_and_submit_surface(buffer, None).is_err() {
+            return;
+        }
+        // SAFETY: a plain COM call. One: the next refresh of the display.
+        let _ = unsafe { open.screen.swap_chain.Present(1, DXGI_PRESENT::default()) };
+        self.presented.push(Instant::now());
+        if self.presented.len() > 4096 {
+            self.presented.drain(..2048);
+        }
+        // What a screen reader sees follows the frame.
+        let controls = tree.controls();
+        let focus = self.focused;
+        open.access.update_if_active(|| access_tree(&controls, focus, scale));
+        self.tree = Some(tree);
+        self.dirty = false;
+        if self.tweens.moving() {
+            open.window.request_redraw();
+        }
+    }
+
+    fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
+        let scale = self.scale();
+        let point = sk::Point::new(position.x as f32 / scale, position.y as f32 / scale);
+        self.pointer = Some(point);
+        let hit = self.hit(point);
+        let edge = self.edge(point);
+        if let Some(open) = &self.open {
+            open.window.set_cursor(match edge {
+                Some(ResizeDirection::East | ResizeDirection::West) => CursorIcon::EwResize,
+                Some(ResizeDirection::North | ResizeDirection::South) => CursorIcon::NsResize,
+                Some(ResizeDirection::NorthEast | ResizeDirection::SouthWest) => {
+                    CursorIcon::NeswResize
+                }
+                Some(ResizeDirection::NorthWest | ResizeDirection::SouthEast) => {
+                    CursorIcon::NwseResize
+                }
+                None => CursorIcon::Default,
+            });
+        }
+        let hovered = if edge.is_some() { None } else { hit.key };
+        if hovered != self.hovered {
+            self.hovered = hovered;
+            self.dirty = true;
+            self.request();
+        }
+    }
+
+    fn hit(&self, point: sk::Point) -> Hit {
+        self.tree.as_ref().map(|tree| tree.hit(point)).unwrap_or_default()
+    }
+
+    /// The edge of the window a press would resize from, within 6 pixels of it.
+    fn edge(&self, point: sk::Point) -> Option<ResizeDirection> {
+        let open = self.open.as_ref()?;
+        if !self.options.resizable || open.window.is_maximized() {
+            return None;
+        }
+        let (width, height) = self.logical_size();
+        const BAND: f32 = 6.0;
+        let (west, east) = (point.x < BAND, point.x >= width - BAND);
+        let (north, south) = (point.y < BAND, point.y >= height - BAND);
+        match (north, south, west, east) {
+            (true, _, true, _) => Some(ResizeDirection::NorthWest),
+            (true, _, _, true) => Some(ResizeDirection::NorthEast),
+            (_, true, true, _) => Some(ResizeDirection::SouthWest),
+            (_, true, _, true) => Some(ResizeDirection::SouthEast),
+            (true, ..) => Some(ResizeDirection::North),
+            (_, true, ..) => Some(ResizeDirection::South),
+            (_, _, true, _) => Some(ResizeDirection::West),
+            (_, _, _, true) => Some(ResizeDirection::East),
+            _ => None,
+        }
+    }
+
+    fn mouse(&mut self, state: ElementState, button: MouseButton) {
+        if button != MouseButton::Left {
+            return;
+        }
+        let Some(point) = self.pointer else { return };
+        match state {
+            ElementState::Pressed => {
+                if let Some(direction) = self.edge(point) {
+                    if let Some(open) = &self.open {
+                        let _ = open.window.drag_resize_window(direction);
+                    }
+                    return;
+                }
+                let hit = self.hit(point);
+                self.focus_visible = false;
+                if let Some(key) = hit.key {
+                    self.pressed = Some(key);
+                    self.focused = Some(key);
+                    self.dirty = true;
+                    self.request();
+                } else if hit.drag {
+                    let now = Instant::now();
+                    let double = self.last_press.is_some_and(|(at, place)| {
+                        now.duration_since(at) < Duration::from_millis(500)
+                            && (place.x - point.x).abs() < 4.0
+                            && (place.y - point.y).abs() < 4.0
+                    });
+                    self.last_press = Some((now, point));
+                    if let Some(open) = &self.open {
+                        if double {
+                            open.window.set_maximized(!open.window.is_maximized());
+                            self.last_press = None;
+                        } else {
+                            let _ = open.window.drag_window();
+                        }
+                    }
+                }
+            }
+            ElementState::Released => {
+                let pressed = self.pressed.take();
+                let over = self.hit(point).key;
+                self.dirty = true;
+                if let Some(key) = pressed
+                    && over == Some(key)
+                {
+                    self.send(Event::Activate(key));
+                } else {
+                    self.request();
+                }
+            }
+        }
+    }
+
+    fn keyboard(&mut self, key: Pressed, shift: bool) {
+        let controls: Vec<Control> = self.tree.as_ref().map(Tree::controls).unwrap_or_default();
+        match &key {
+            Pressed::Named(NamedKey::Tab) if !controls.is_empty() => {
+                let at =
+                    self.focused.and_then(|focused| controls.iter().position(|c| c.key == focused));
+                let next = match (at, shift) {
+                    (None, false) => 0,
+                    (None, true) => controls.len() - 1,
+                    (Some(at), false) => (at + 1) % controls.len(),
+                    (Some(at), true) => (at + controls.len() - 1) % controls.len(),
+                };
+                self.focused = Some(controls[next].key);
+                self.focus_visible = true;
+                self.dirty = true;
+                self.request();
+            }
+            Pressed::Named(NamedKey::Enter | NamedKey::Space) if self.focused.is_some() => {
+                if let Some(key) = self.focused {
+                    self.focus_visible = true;
+                    self.send(Event::Activate(key));
+                }
+            }
+            _ => self.send(Event::Key(key)),
+        }
+    }
+}
+
+/// The tree a screen reader is given: the window, and in it every control with its name.
+fn access_tree(controls: &[Control], focus: Option<Key>, scale: f32) -> accesskit::TreeUpdate {
+    use accesskit::{Node as AccessNode, NodeId, Rect, Role, TreeInfo, TreeUpdate};
+    const ROOT: NodeId = NodeId(0);
+    let mut root = AccessNode::new(Role::Window);
+    root.set_label("Orca");
+    let mut nodes = Vec::new();
+    for control in controls {
+        let Some((role, label)) = &control.access else { continue };
+        let mut node = AccessNode::new(*role);
+        node.set_label(label.as_str());
+        node.add_action(accesskit::Action::Click);
+        node.add_action(accesskit::Action::Focus);
+        let r = control.rect;
+        let s = f64::from(scale);
+        node.set_bounds(Rect::new(
+            f64::from(r.left) * s,
+            f64::from(r.top) * s,
+            f64::from(r.right) * s,
+            f64::from(r.bottom) * s,
+        ));
+        root.push_child(NodeId(control.key));
+        nodes.push((NodeId(control.key), node));
+    }
+    let focus = focus.filter(|key| nodes.iter().any(|(id, _)| id.0 == *key)).map_or(ROOT, NodeId);
+    nodes.insert(0, (ROOT, root));
+    TreeUpdate { nodes, tree: Some(TreeInfo::new(ROOT)), tree_id: accesskit::TreeId::ROOT, focus }
+}
+
+fn log_error(message: &str) {
+    eprintln!("orca-ui: {message}");
+}
+
+impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.open.is_some() {
+            return;
+        }
+        if let Err(error) = self.open(event_loop) {
+            self.failed = Some(error);
+            event_loop.exit();
+        }
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            UserEvent::Wake => self.send(Event::Woken),
+            UserEvent::Access(event) => match event.window_event {
+                accesskit_winit::WindowEvent::InitialTreeRequested => {
+                    self.dirty = true;
+                    self.request();
+                }
+                accesskit_winit::WindowEvent::ActionRequested(request) => match request.action {
+                    accesskit::Action::Click => self.send(Event::Activate(request.target_node.0)),
+                    accesskit::Action::Focus => {
+                        self.focused = Some(request.target_node.0);
+                        self.focus_visible = true;
+                        self.dirty = true;
+                        self.request();
+                    }
+                    _ => {}
+                },
+                accesskit_winit::WindowEvent::AccessibilityDeactivated => {}
+            },
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let Some(open) = &mut self.open {
+            open.access.process_event(&open.window, &event);
+        }
+        match event {
+            WindowEvent::CloseRequested => self.send(Event::CloseRequested),
+            WindowEvent::Resized(size) => {
+                if let Some(open) = &mut self.open
+                    && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+                {
+                    log_error(&error.to_string());
+                }
+                self.dirty = true;
+                // Drawn at once, so the window never shows stretched buffers while it is sized.
+                self.draw();
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.dirty = true;
+                self.request();
+            }
+            WindowEvent::Focused(focused) => {
+                self.active = focused;
+                self.dirty = true;
+                self.request();
+            }
+            WindowEvent::CursorMoved { position, .. } => self.pointer_moved(position),
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer = None;
+                if self.hovered.take().is_some() {
+                    self.dirty = true;
+                    self.request();
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => self.mouse(state, button),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let shift = self.shift;
+                self.keyboard(event.logical_key, shift);
+            }
+            WindowEvent::ModifiersChanged(modifiers) => self.shift = modifiers.state().shift_key(),
+            WindowEvent::RedrawRequested => self.draw(),
+            _ => {}
+        }
+        if self.closing {
+            event_loop.exit();
+        }
+    }
+}

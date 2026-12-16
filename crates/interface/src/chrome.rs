@@ -3,16 +3,18 @@
 //! the screen, and the title bar over it with the mark, the name, the sun dial's button and
 //! the window's three controls.
 
+use orca_ui::anim::Key;
 use orca_ui::icon::Icon;
 use orca_ui::sk;
-use orca_ui::text::Fonts;
 use orca_ui::tree::taffy::prelude::*;
-use orca_ui::tree::{Corners, Look, Node};
+use orca_ui::tree::{Corners, Look, Node, solid};
+
+use crate::controls::{Ui, mix};
 
 use crate::dial::sun_shape;
 use crate::sky::Painted;
 use crate::strings;
-use crate::theme::{BAR_HEIGHT, Theme, radius, space, text};
+use crate::theme::{BAR_HEIGHT, radius, space, text};
 
 /// The side the light falls from when no place for the sun is known (tokens.css,
 /// `--sky-angle`).
@@ -140,8 +142,35 @@ pub fn paint_resting_sun(
     canvas.restore();
 }
 
-/// A square control of the title bar: 32 pixels, an icon of 20 in the middle.
-fn cap(name: &'static str, icon: Icon, theme: &Theme) -> Node {
+/// The keys of the title bar's controls.
+pub mod keys {
+    use orca_ui::anim::{Key, key};
+    pub const MINIMIZE: Key = key("bar.minimize");
+    pub const MAXIMIZE: Key = key("bar.maximize");
+    pub const CLOSE: Key = key("bar.close");
+    pub const SUNDIAL: Key = key("bar.sundial");
+}
+
+/// A square control of the title bar: 32 pixels, an icon of 20 in the middle. Its ground is
+/// the wash under a pointer, the close button's the red Windows uses; while another window
+/// has the focus it steps back to 55 percent unless pointed at.
+fn cap(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, label: &str) -> Node {
+    let state = ui.state(key);
+    let theme = ui.theme;
+    let hovered = ui.frame.hovered == Some(key);
+    let close = key == keys::CLOSE;
+    let rest = sk::Color4f::new(0.0, 0.0, 0.0, 0.0);
+    let (hover, press) =
+        if close { (theme.close, theme.close_press) } else { (theme.wash, theme.wash_strong) };
+    let ground = mix(mix(rest, hover, state.hover), press, state.press);
+    let ink = if close && hovered {
+        sk::Color4f::new(1.0, 1.0, 1.0, 1.0)
+    } else if hovered {
+        theme.fg
+    } else {
+        theme.fg_soft
+    };
+    let opacity = if ui.frame.active || hovered { 1.0 } else { 0.55 };
     Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,
@@ -150,12 +179,61 @@ fn cap(name: &'static str, icon: Icon, theme: &Theme) -> Node {
         ..Style::default()
     })
     .name(name)
-    .look(Look { corners: Corners::orca(radius::ROW), ..Look::default() })
-    .child(Node::icon(icon, 20.0, theme.fg_soft))
+    .key(key)
+    .access(accesskit::Role::Button, label)
+    .look(Look {
+        ground: Some(solid(ground)),
+        corners: Corners::orca(radius::ROW),
+        opacity,
+        // `.cap:focus-visible` draws the outline inside: 2 pixels in from the edge.
+        outline: ui.focus_ring(state).map(|(w, _, c)| (w, -2.0, c)),
+        ..Look::default()
+    })
+    .child(Node::icon(icon, 20.0, ink))
 }
 
-/// The title bar as it stands at rest.
-pub fn title_bar(fonts: &Fonts, theme: &Theme, elevation: f64) -> Node {
+/// Draws the sun at rest the way the browser does, in a layer of its own smoothed by
+/// coverage and not by samples, and lays it on.
+fn sun_layer(canvas: &sk::Canvas, rect: sk::Rect, elevation: f64, colour: sk::Color4f) {
+    let scale = canvas.local_to_device_as_3x3().scale_x();
+    let size = (rect.width() * scale).round() as i32;
+    let info = sk::ImageInfo::new_n32_premul((size, size), None);
+    let layer = match canvas.direct_context() {
+        Some(mut card) => sk::gpu::surfaces::render_target(
+            &mut card,
+            sk::gpu::Budgeted::Yes,
+            &info,
+            1,
+            sk::gpu::SurfaceOrigin::TopLeft,
+            Some(&orca_ui::text::surface_props()),
+            false,
+            None,
+        ),
+        None => canvas.new_surface(&info, Some(&orca_ui::text::surface_props())),
+    };
+    let Some(mut layer) = layer else {
+        paint_resting_sun(canvas, rect.center(), elevation, colour);
+        return;
+    };
+    layer.canvas().scale((scale, scale));
+    paint_resting_sun(
+        layer.canvas(),
+        sk::Point::new(rect.width() / 2.0, rect.height() / 2.0),
+        elevation,
+        colour,
+    );
+    let image = layer.image_snapshot();
+    canvas.save();
+    canvas.translate(rect.tl());
+    canvas.scale((1.0 / scale, 1.0 / scale));
+    canvas.draw_image(&image, (0.0, 0.0), None);
+    canvas.restore();
+}
+
+/// The title bar. Its free space moves the window and a double click there maximizes it.
+pub fn title_bar(ui: &mut Ui, elevation: f64) -> Node {
+    let theme = ui.theme;
+    let back = if ui.frame.active { 1.0 } else { 0.55 };
     let row = |gap: f32| Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -171,55 +249,31 @@ pub fn title_bar(fonts: &Fonts, theme: &Theme, elevation: f64) -> Node {
     let identity =
         Node::new(Style { padding: Rect { left: length(space::S4), ..Rect::zero() }, ..row(10.0) })
             .name("identity")
+            .look(Look { opacity: back, ..Look::default() })
             .child(mark)
             .child(Node::text(
-                fonts.shape(strings::BRAND, &text::LABEL),
+                ui.fonts.shape(strings::BRAND, &text::LABEL),
                 text::LABEL.line,
                 theme.fg,
             ));
-    let soft = theme.fg_soft;
+    let dial = ui.state(keys::SUNDIAL);
+    let pointed = ui.frame.hovered == Some(keys::SUNDIAL);
+    let sun_ink = if pointed { theme.fg } else { theme.fg_soft };
+    let rest = sk::Color4f::new(0.0, 0.0, 0.0, 0.0);
     let sun = Node::drawing(
         32.0,
         32.0,
-        Box::new(move |canvas, rect| {
-            // The browser draws the sun in a layer of its own, smoothed by coverage and not by
-            // samples: it is drawn here into a surface of its own the same way, and laid on.
-            let scale = canvas.local_to_device_as_3x3().scale_x();
-            let size = (rect.width() * scale).round() as i32;
-            let info = sk::ImageInfo::new_n32_premul((size, size), None);
-            let layer = match canvas.direct_context() {
-                Some(mut card) => sk::gpu::surfaces::render_target(
-                    &mut card,
-                    sk::gpu::Budgeted::Yes,
-                    &info,
-                    1,
-                    sk::gpu::SurfaceOrigin::TopLeft,
-                    Some(&orca_ui::text::surface_props()),
-                    false,
-                    None,
-                ),
-                None => canvas.new_surface(&info, Some(&orca_ui::text::surface_props())),
-            };
-            let Some(mut layer) = layer else {
-                paint_resting_sun(canvas, rect.center(), elevation, soft);
-                return;
-            };
-            layer.canvas().scale((scale, scale));
-            paint_resting_sun(
-                layer.canvas(),
-                sk::Point::new(rect.width() / 2.0, rect.height() / 2.0),
-                elevation,
-                soft,
-            );
-            let image = layer.image_snapshot();
-            canvas.save();
-            canvas.translate(rect.tl());
-            canvas.scale((1.0 / scale, 1.0 / scale));
-            canvas.draw_image(&image, (0.0, 0.0), None);
-            canvas.restore();
-        }),
+        Box::new(move |canvas, rect| sun_layer(canvas, rect, elevation, sun_ink)),
     )
-    .name("sundial");
+    .name("sundial")
+    .key(keys::SUNDIAL)
+    .access(accesskit::Role::Button, strings::chrome::DIAL)
+    .look(Look {
+        ground: Some(solid(mix(mix(rest, theme.wash, dial.hover), theme.wash_strong, dial.press))),
+        corners: Corners::orca(radius::ROW),
+        outline: ui.focus_ring(dial),
+        ..Look::default()
+    });
     let actions = Node::new(Style {
         flex_grow: 1.0,
         justify_content: JustifyContent::FLEX_END,
@@ -229,15 +283,20 @@ pub fn title_bar(fonts: &Fonts, theme: &Theme, elevation: f64) -> Node {
     })
     .name("bar-actions")
     .child(sun);
+    let maximize = if ui.frame.maximized {
+        (Icon::Restore, strings::chrome::RESTORE)
+    } else {
+        (Icon::Maximize, strings::chrome::MAXIMIZE)
+    };
     let controls = Node::new(Style {
         padding: Rect { right: length(space::S1), ..Rect::zero() },
         ..row(space::S1)
     })
     .name("bar-controls")
     .children([
-        cap("minimize", Icon::Minimize, theme),
-        cap("maximize", Icon::Maximize, theme),
-        cap("close", Icon::X, theme),
+        cap(ui, "minimize", keys::MINIMIZE, Icon::Minimize, strings::chrome::MINIMIZE),
+        cap(ui, "maximize", keys::MAXIMIZE, maximize.0, maximize.1),
+        cap(ui, "close", keys::CLOSE, Icon::X, strings::chrome::CLOSE),
     ]);
     Node::new(Style {
         display: Display::Flex,
@@ -248,6 +307,7 @@ pub fn title_bar(fonts: &Fonts, theme: &Theme, elevation: f64) -> Node {
         ..Style::default()
     })
     .name("bar")
+    .drag()
     .children([identity, actions, controls])
 }
 

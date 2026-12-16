@@ -3,10 +3,12 @@
 //! sheet asks for, and layout (docs/decisions/0025-native-interface-on-skia.md,
 //! docs/plans/native-interface-2.6.md). Nothing here knows Orca's screens.
 
+pub mod anim;
 pub mod gpu;
 pub mod icon;
 pub mod shape;
 pub mod text;
 pub mod tree;
+pub mod window;
 
 pub use skia_safe as sk;

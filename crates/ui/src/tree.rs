@@ -10,6 +10,7 @@
 use skia_safe as sk;
 use taffy::prelude::*;
 
+use crate::anim::Key;
 use crate::icon::Icon;
 use crate::shape::{CORNER_K, CORNER_SCALE, ROUND, Rounded, curvature};
 use crate::text::Shaped;
@@ -63,6 +64,9 @@ pub struct Look {
     pub opacity: f32,
     /// The box and all in it drawn at this scale, about the box's middle.
     pub scale: f32,
+    /// An outline round the box: width, distance out from its edge, colour
+    /// (`outline: 2px solid; outline-offset: 2px`, the focus mark). It follows the corners.
+    pub outline: Option<(f32, f32, sk::Color4f)>,
 }
 
 impl Default for Look {
@@ -74,6 +78,7 @@ impl Default for Look {
             shadow: None,
             opacity: 1.0,
             scale: 1.0,
+            outline: None,
         }
     }
 }
@@ -111,6 +116,32 @@ pub struct Item {
     pub name: &'static str,
     pub look: Look,
     pub content: Content,
+    /// The key a pointer on this box is reported with: it is a control.
+    pub key: Option<Key>,
+    /// A press here moves the window (the title bar's free space).
+    pub drag: bool,
+    /// The box takes no pointer, and nothing in it does (`pointer-events: none`).
+    pub inert: bool,
+    /// What a screen reader is told of a control: its role and its name.
+    pub access: Option<(accesskit::Role, String)>,
+}
+
+/// A control as the keyboard and a screen reader see it.
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub key: Key,
+    pub name: &'static str,
+    pub rect: sk::Rect,
+    pub access: Option<(accesskit::Role, String)>,
+}
+
+/// What is under the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hit {
+    /// The innermost control.
+    pub key: Option<Key>,
+    /// Whether the place moves the window.
+    pub drag: bool,
 }
 
 /// A screen's boxes.
@@ -135,6 +166,30 @@ impl Node {
 
     pub fn name(mut self, name: &'static str) -> Self {
         self.item.name = name;
+        self
+    }
+
+    /// Makes the box a control, reported by this key.
+    pub fn key(mut self, key: Key) -> Self {
+        self.item.key = Some(key);
+        self
+    }
+
+    /// What a screen reader is told of the box.
+    pub fn access(mut self, role: accesskit::Role, label: impl Into<String>) -> Self {
+        self.item.access = Some((role, label.into()));
+        self
+    }
+
+    /// Makes a press on the box move the window.
+    pub fn drag(mut self) -> Self {
+        self.item.drag = true;
+        self
+    }
+
+    /// Makes the box and all in it take no pointer.
+    pub fn inert(mut self) -> Self {
+        self.item.inert = true;
         self
     }
 
@@ -233,6 +288,90 @@ impl Tree {
     /// Paints the tree.
     pub fn paint(&self, canvas: &sk::Canvas) -> Result<(), Error> {
         self.paint_node(canvas, None, self.root, sk::Point::default())
+    }
+
+    /// What is under a point of the window.
+    pub fn hit(&self, point: sk::Point) -> Hit {
+        let mut hit = Hit::default();
+        self.hit_in(None, self.root, sk::Point::default(), point, &mut hit);
+        hit
+    }
+
+    fn hit_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        point: sk::Point,
+        hit: &mut Hit,
+    ) -> bool {
+        let Ok(layout) = self.taffy.layout(node) else { return false };
+        let at = origin + place(&self.taffy, parent, layout);
+        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+        let item = self.taffy.get_node_context(node);
+        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+            return false;
+        }
+        // Children last painted are on top: they are asked first. A child may stand outside
+        // its parent's box, so they are asked whatever the point.
+        let children = self.taffy.children(node).unwrap_or_default();
+        for child in children.into_iter().rev() {
+            if self.hit_in(Some(node), child, at, point, hit) {
+                if hit.key.is_none()
+                    && let Some(key) = item.and_then(|item| item.key)
+                    && inside(rect, point)
+                {
+                    hit.key = Some(key);
+                }
+                return true;
+            }
+        }
+        if !inside(rect, point) {
+            return false;
+        }
+        let Some(item) = item else { return false };
+        if item.key.is_none() && !item.drag {
+            return false;
+        }
+        hit.key = item.key;
+        hit.drag = item.drag;
+        true
+    }
+
+    /// The boxes that are controls, with where they are: what a screen reader and the
+    /// keyboard's focus are given.
+    pub fn controls(&self) -> Vec<Control> {
+        let mut out = Vec::new();
+        self.controls_in(None, self.root, sk::Point::default(), &mut out);
+        out
+    }
+
+    fn controls_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        out: &mut Vec<Control>,
+    ) {
+        let Ok(layout) = self.taffy.layout(node) else { return };
+        let at = origin + place(&self.taffy, parent, layout);
+        let item = self.taffy.get_node_context(node);
+        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+            return;
+        }
+        if let Some(item) = item
+            && let Some(key) = item.key
+        {
+            out.push(Control {
+                key,
+                name: item.name,
+                rect: sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height),
+                access: item.access.clone(),
+            });
+        }
+        for child in self.taffy.children(node).unwrap_or_default() {
+            self.controls_in(Some(node), child, at, out);
+        }
     }
 
     /// Where the first box of this name is, in the window.
@@ -354,6 +493,11 @@ fn place(taffy: &TaffyTree<Item>, parent: Option<NodeId>, layout: &Layout) -> sk
     sk::Point::new(snap_place(layout.location.x, across), snap_place(layout.location.y, down))
 }
 
+/// Whether a point is in a box, its right and bottom edges left out.
+fn inside(rect: sk::Rect, point: sk::Point) -> bool {
+    point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
+}
+
 /// A box's edges as the browser paints them: on whole pixels.
 fn snap_rect(rect: sk::Rect) -> sk::Rect {
     let (left, top) = (rect.left.round(), rect.top.round());
@@ -362,7 +506,11 @@ fn snap_rect(rect: sk::Rect) -> sk::Rect {
 
 /// A box's shadow, ground and border.
 fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
-    if look.ground.is_none() && look.border.is_none() && look.shadow.is_none() {
+    if look.ground.is_none()
+        && look.border.is_none()
+        && look.shadow.is_none()
+        && look.outline.is_none()
+    {
         return;
     }
     let (outer, k) = look.corners.rounded(rect);
@@ -402,6 +550,28 @@ fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
         let mut paint = sk::Paint::new(colour, None);
         paint.set_anti_alias(true);
         canvas.draw_path(&ring, &paint);
+    }
+    if let Some((width, offset, colour)) = look.outline {
+        // The outline's band runs from `offset` out to `offset + width`, its corners grown by
+        // as much, as the browser draws an outline round a rounded box.
+        let grow = offset + width;
+        let band =
+            sk::Rect::new(rect.left - grow, rect.top - grow, rect.right + grow, rect.bottom + grow);
+        let corners = match look.corners {
+            Corners::Round(r) => Corners::Round(if r > 0.0 { r + grow } else { 0.0 }),
+            Corners::Orca(radii) => {
+                Corners::Orca(radii.map(|r| if r > 0.0 { r + grow / CORNER_SCALE } else { 0.0 }))
+            }
+        };
+        let (outer, k) = corners.rounded(band);
+        let inner = outer.inset(width);
+        let mut ring = sk::PathBuilder::new();
+        ring.add_path(&outer.path(k), None);
+        ring.add_path(&outer.inner_path(&inner, k), None);
+        ring.set_fill_type(sk::PathFillType::EvenOdd);
+        let mut paint = sk::Paint::new(colour, None);
+        paint.set_anti_alias(true);
+        canvas.draw_path(&ring.detach(), &paint);
     }
 }
 
