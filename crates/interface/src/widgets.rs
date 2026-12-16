@@ -286,6 +286,8 @@ pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> N
             ground: Some(solid(rgb(ground))),
             corners: Corners::Round(size / 2.0),
             opacity: if away { 0.45 } else { 1.0 },
+            // The disc is opaque, so the browser draws its letter with ClearType's fringes.
+            lcd: !away,
             ..Look::default()
         })
         .child(Node::text(ui.fonts.shape(&crate::pod::initial(name), &style), style.line, rgb(ink)))
