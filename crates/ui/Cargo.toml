@@ -1,0 +1,31 @@
+# <wtl> project: orca | file: crates/ui/Cargo.toml | author: watchthelight </wtl>
+# What the Rust interface is drawn with (docs/decisions/0025-native-interface-on-skia.md): text
+# through Skia and DirectWrite with the settings that give WebView2's picture, the shapes the
+# style sheet draws, and layout. It knows nothing of Orca's screens: crates/interface has those.
+[package]
+name = "orca-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Text, shapes and layout for Orca's interface, drawn with Skia."
+
+[dependencies]
+skia-safe = { workspace = true }
+taffy = { workspace = true }
+windows-gpu = { workspace = true }
+
+# Only the boundary with Direct3D may opt in (src/gpu.rs), as in orca-players.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"

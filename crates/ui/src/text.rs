@@ -1,0 +1,306 @@
+// <wtl> project: orca | file: crates/ui/src/text.rs | author: watchthelight </wtl>
+//! Text as WebView2 draws it (docs/decisions/0025-native-interface-on-skia.md).
+//!
+//! Three things make the picture the browser's, and each was found by laying Skia's picture
+//! over the browser's (`scripts/probes/text-match`):
+//!
+//! - The glyphs come from DirectWrite through Skia, with ClearType asked for
+//!   (`Edging::SubpixelAntiAlias`) on a surface whose pixel order is unknown, so Skia turns the
+//!   ClearType mask to gray as the browser does on a layer of its own. Contrast 1.0 and gamma
+//!   0.0 (sRGB) are the browser's on a computer that sets neither ([`surface_props`]).
+//! - The sans has an optical size axis, and the browser sets it to the font size in CSS
+//!   pixels, whatever the display's scale.
+//! - Positions are the browser's: advances shaped by HarfBuzz, a pen kept to a 64th of a
+//!   pixel, and the baseline where the line box puts it ([`baseline`]).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use skia_safe as sk;
+use skia_safe::shaper::run_handler::{Buffer, RunInfo};
+use skia_safe::shaper::{RunHandler, Shaper};
+
+const DM_SANS: &[u8] = include_bytes!("../../../assets/fonts/dm-sans/dm-sans-latin.ttf");
+const CORMORANT: &[u8] =
+    include_bytes!("../../../assets/fonts/cormorant-garamond/cormorant-garamond-latin.ttf");
+const DM_MONO_400: &[u8] = include_bytes!("../../../assets/fonts/dm-mono/dm-mono-400-latin.ttf");
+const DM_MONO_500: &[u8] = include_bytes!("../../../assets/fonts/dm-mono/dm-mono-500-latin.ttf");
+
+/// The three faces Orca ships, each with one job (docs/design/typography.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Face {
+    /// DM Sans: everything read at text size. Weight and optical size axes.
+    Sans,
+    /// Cormorant Garamond: large titles only. A weight axis, and lining numerals asked for.
+    Display,
+    /// DM Mono: codes and measured numbers. Two weights, 400 and 500.
+    Mono,
+}
+
+/// What a run of text is set in: the parts of a CSS `font` that change the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub face: Face,
+    /// The font size in CSS pixels.
+    pub size: f32,
+    pub weight: f32,
+    /// The line box's height in CSS pixels.
+    pub line: f32,
+    /// `font-variant-numeric: tabular-nums`.
+    pub tabular: bool,
+}
+
+impl Style {
+    pub const fn new(face: Face, weight: f32, size: f32, line: f32) -> Self {
+        Self { face, size, weight, line, tabular: false }
+    }
+
+    /// The same with figures of one width.
+    pub const fn tabular(self) -> Self {
+        Self { tabular: true, ..self }
+    }
+
+    /// The same at another weight.
+    pub const fn weight(self, weight: f32) -> Self {
+        Self { weight, ..self }
+    }
+}
+
+/// The surface properties text is drawn under: gray antialiasing made from a ClearType mask,
+/// at the browser's contrast and gamma.
+pub fn surface_props() -> sk::SurfaceProps {
+    sk::SurfaceProps::new_with_text_properties(
+        sk::SurfacePropsFlags::empty(),
+        sk::PixelGeometry::Unknown,
+        1.0,
+        0.0,
+    )
+}
+
+/// A line of text shaped and ready to draw.
+#[derive(Clone, Debug)]
+pub struct Shaped {
+    blob: Option<sk::TextBlob>,
+    /// The advance of the whole line, in CSS pixels: the width the browser gives the text.
+    pub width: f32,
+    /// The ascent and descent of the first face, rounded as the browser rounds them: the
+    /// text's content area is the two together.
+    pub ascent: f32,
+    pub descent: f32,
+}
+
+impl Shaped {
+    /// Draws the line with its pen at `x` and its baseline at `baseline`, both in the canvas'
+    /// own units.
+    pub fn draw(&self, canvas: &sk::Canvas, x: f32, baseline: f32, colour: sk::Color4f) {
+        if let Some(blob) = &self.blob {
+            let mut paint = sk::Paint::new(colour, None);
+            paint.set_anti_alias(true);
+            canvas.draw_text_blob(blob, (snap(x), baseline), &paint);
+        }
+    }
+
+    /// The baseline of this text in a line box whose top is at `top`.
+    pub fn baseline(&self, top: f32, line: f32) -> f32 {
+        baseline(top, line, self.ascent, self.descent)
+    }
+}
+
+/// Where the browser puts the baseline in a line box: the space the line has over the text's
+/// content area is split in two, the upper half rounded down to a whole pixel (LayoutNG does
+/// that, for its older layout's sake), and the baseline is one ascent below it.
+pub fn baseline(top: f32, line: f32, ascent: f32, descent: f32) -> f32 {
+    top + ((line - (ascent + descent)) / 2.0).floor() + ascent
+}
+
+/// A length as the browser keeps one for layout: in 64ths of a pixel, what does not fit cut
+/// off downward (a label centered in a button lands there).
+pub fn snap(value: f32) -> f32 {
+    (value * 64.0).floor() / 64.0
+}
+
+/// The fonts, made once: each face at each weight and size is a font of its own, since the
+/// variation axes are set on the face.
+pub struct Fonts {
+    manager: sk::FontMgr,
+    shaper: Shaper,
+    sans: sk::Typeface,
+    display: sk::Typeface,
+    mono: [sk::Typeface; 2],
+    made: RefCell<HashMap<(Face, u32, u32), sk::Font>>,
+}
+
+impl std::fmt::Debug for Fonts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fonts").field("made", &self.made.borrow().len()).finish_non_exhaustive()
+    }
+}
+
+/// What can go wrong when the fonts are read.
+#[derive(Debug)]
+pub struct NoFont(pub &'static str);
+
+impl std::fmt::Display for NoFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the font {} could not be read", self.0)
+    }
+}
+
+impl std::error::Error for NoFont {}
+
+impl Fonts {
+    /// Reads the faces from the program itself, through DirectWrite.
+    pub fn new() -> Result<Self, NoFont> {
+        let manager = sk::FontMgr::new();
+        let read = |data: &'static [u8], name: &'static str| {
+            manager.new_from_data(sk::Data::new_copy(data), None).ok_or(NoFont(name))
+        };
+        Ok(Self {
+            shaper: Shaper::new(manager.clone()),
+            sans: read(DM_SANS, "DM Sans")?,
+            display: read(CORMORANT, "Cormorant Garamond")?,
+            mono: [read(DM_MONO_400, "DM Mono 400")?, read(DM_MONO_500, "DM Mono 500")?],
+            manager,
+            made: RefCell::new(HashMap::new()),
+        })
+    }
+
+    /// The font for a style: the face with its axes set, at the style's size, drawn the way
+    /// the browser draws.
+    pub fn font(&self, style: &Style) -> sk::Font {
+        let key = (style.face, style.weight.to_bits(), style.size.to_bits());
+        if let Some(font) = self.made.borrow().get(&key) {
+            return font.clone();
+        }
+        let face = match style.face {
+            Face::Sans => varied(
+                &self.sans,
+                &[(*b"wght", style.weight), (*b"opsz", style.size.clamp(9.0, 40.0))],
+            ),
+            Face::Display => varied(&self.display, &[(*b"wght", style.weight.clamp(300.0, 700.0))]),
+            Face::Mono => self.mono[usize::from(style.weight >= 500.0)].clone(),
+        };
+        let mut font = sk::Font::from_typeface(face, style.size);
+        font.set_edging(sk::font::Edging::SubpixelAntiAlias);
+        font.set_subpixel(true);
+        font.set_hinting(sk::FontHinting::Normal);
+        font.set_linear_metrics(true);
+        font.set_baseline_snap(true);
+        self.made.borrow_mut().insert(key, font.clone());
+        font
+    }
+
+    /// Shapes one line of text. A letter the face does not have comes from the face Windows
+    /// has for it, as in the browser.
+    pub fn shape(&self, text: &str, style: &Style) -> Shaped {
+        let font = self.font(style);
+        let (_, metrics) = font.metrics();
+        let ascent = (-metrics.ascent).round();
+        let descent = metrics.descent.round();
+        if text.is_empty() {
+            return Shaped { blob: None, width: 0.0, ascent, descent };
+        }
+        let mut features = Vec::new();
+        if style.face == Face::Display {
+            features.push(feature(*b"lnum"));
+        }
+        if style.tabular {
+            features.push(feature(*b"tnum"));
+        }
+        let mut fonts = Shaper::new_font_mgr_run_iterator(text, &font, self.manager.clone());
+        let mut bidi = Shaper::new_bidi_run_iterator(text, 0);
+        let mut scripts = Shaper::new_hb_icu_script_run_iterator(text);
+        let mut language = Shaper::new_trivial_language_run_iterator("en", text.len());
+        let mut runs = Runs::default();
+        match bidi.as_mut() {
+            Some(bidi) => self.shaper.shape_with_iterators_and_features(
+                text,
+                &mut fonts,
+                bidi,
+                &mut scripts,
+                &mut language,
+                &features,
+                f32::MAX,
+                &mut runs,
+            ),
+            None => self.shaper.shape(text, &font, true, f32::MAX, &mut runs),
+        }
+        Shaped { blob: runs.blob(), width: runs.pen, ascent, descent }
+    }
+}
+
+fn feature(tag: [u8; 4]) -> sk::shaper::Feature {
+    sk::shaper::Feature {
+        tag: *sk::FourByteTag::from_chars(
+            tag[0] as char,
+            tag[1] as char,
+            tag[2] as char,
+            tag[3] as char,
+        ),
+        value: 1,
+        start: 0,
+        end: usize::MAX,
+    }
+}
+
+/// A face with its variation axes set.
+fn varied(face: &sk::Typeface, axes: &[([u8; 4], f32)]) -> sk::Typeface {
+    use sk::font_arguments::variation_position::Coordinate;
+    let coordinates: Vec<Coordinate> = axes
+        .iter()
+        .map(|(tag, value)| Coordinate {
+            axis: sk::FourByteTag::from_chars(
+                tag[0] as char,
+                tag[1] as char,
+                tag[2] as char,
+                tag[3] as char,
+            ),
+            value: *value,
+        })
+        .collect();
+    let arguments = sk::FontArguments::new().set_variation_design_position(
+        sk::font_arguments::VariationPosition { coordinates: &coordinates },
+    );
+    face.clone_with_arguments(&arguments).unwrap_or_else(|| face.clone())
+}
+
+/// What the shaper hands over, run by run: the glyphs and where they go, and the pen.
+#[derive(Default)]
+struct Runs {
+    runs: Vec<(sk::Font, Vec<sk::GlyphId>, Vec<sk::Point>)>,
+    pen: f32,
+}
+
+impl Runs {
+    fn blob(&self) -> Option<sk::TextBlob> {
+        let mut builder = sk::TextBlobBuilder::new();
+        for (font, glyphs, places) in &self.runs {
+            let (to_glyphs, to_places) = builder.alloc_run_pos(font, glyphs.len(), None);
+            to_glyphs.copy_from_slice(glyphs);
+            to_places.copy_from_slice(places);
+        }
+        builder.make()
+    }
+}
+
+impl RunHandler for Runs {
+    fn begin_line(&mut self) {}
+
+    fn run_info(&mut self, _: &RunInfo) {}
+
+    fn commit_run_info(&mut self) {}
+
+    fn run_buffer(&mut self, info: &RunInfo) -> Buffer<'_> {
+        let count = info.glyph_count;
+        self.runs.push((info.font.clone(), vec![0; count], vec![sk::Point::default(); count]));
+        let pen = self.pen;
+        let (_, glyphs, places) = self.runs.last_mut().expect("the run was just pushed");
+        Buffer::new(glyphs, places, sk::Point::new(pen, 0.0))
+    }
+
+    fn commit_run_buffer(&mut self, info: &RunInfo) {
+        self.pen += info.advance.x;
+    }
+
+    fn commit_line(&mut self) {}
+}
