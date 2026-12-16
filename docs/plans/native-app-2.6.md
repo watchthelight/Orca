@@ -1,0 +1,364 @@
+<!-- <wtl> project: orca | file: docs/plans/native-app-2.6.md | author: watchthelight </wtl> -->
+# The native program for 2.6.0: the two halves in one
+
+This is the last step of docs/plans/native-interface-2.6.md before the release: `apps/native`,
+package `orca-native`, binary `orca-native` (the release renames it). It joins the shell library
+(`crates/app`, docs/plans/native-shell-2.6.md) to the Rust interface (`crates/interface`, drawn by
+`crates/ui`) in one program with no WebView. The Tauri program in `apps/desktop/src-tauri` is
+untouched and is still the program that ships.
+
+What is written here as done was run in the test machine with `scripts/vm/vm-perf.ps1` and
+`scripts/vm/vm-shots.ps1`. What was not run is written as not run.
+
+## How it is put together
+
+```
+main.rs        starts like src-tauri/src/lib.rs `run`, builds the shell, opens the window
+host.rs        `Host` for the shell library: the data folder, the resource folder, a way out
+single.rs      one copy at a time: a named mutex and a message window for the hand-over
+inbox.rs       how other threads leave what happened for the window (`Msg`) and wake it
+shell.rs       `Shell`: the page's App.svelte as state and rules (no drawing)
+scenes.rs      `Shell` as a window: which screen shows, which control calls what
+tray.rs        the tray icon and its two menus (tray-icon crate)
+store.rs       profile.ts as a small JSON file in the data folder
+covers.rs      covers fetched by the shell, decoded and kept on the window's thread
+question.rs    the question dialog (the interface crate has none yet)
+words.rs       the words the interface crate does not hold yet
+marks.rs       the `orca: startup` lines
+dev.rs         ORCA_DEV_LAB, ORCA_DEV_SIZE, ORCA_DEV_AT
+icon.rs        the program's picture, drawn from the title bar's mark
+invite_link.rs lib/invite.ts, the https form of an invitation link
+build.rs       embeds a manifest for the common controls, version 6
+```
+
+`build.rs` is there because a build of the whole workspace (`cargo test --workspace`, which the
+pre-commit gate runs) gives the tray menu's crate the common controls' version 6 imports, and a
+program without a manifest that asks for them loads version 5 and does not start
+(`STATUS_ENTRYPOINT_NOT_FOUND`, found when the gate ran the program's tests). The linker writes
+the manifest, so the program and its tests carry it however they are built.
+
+Two kinds of thread meet in `Shell`:
+
+- The window's thread owns every piece of state. `orca_ui::window` calls `App::view` to build a
+  frame and `App::event` for each press, key and wake.
+- Everything else (the shell library's events, every call that can take time, the second-start
+  listener, the tray's menu handler) puts a `Msg` in the `Inbox` and calls `Waker::wake`. The
+  window takes the lot out at the start of its next event (`Shell::drain`). No call waits for
+  the window and the window never waits for the shell.
+
+`orca-ui` gained what a program around the window needs (all additions, nothing that was
+renamed): `Command::{Hide, Show, Compact, Exit}`, `Waker::{show, exit}`, `Event::Seen`,
+`Options::icon`, and `App::{created, presented}` as default methods. `created` is called when
+the window exists and `presented` when its first frame has been drawn; the startup marks and the
+tray come from them.
+
+### Startup, in order (as `run` in lib.rs does it)
+
+1. `diag::start`, `wait_for_replaced_copy`, `update::clear_leftover`.
+2. `single::claim`: the named mutex `Local\org.watchthelight.orca.native`. A second start hands
+   its arguments (a JSON list, the program's own path first) to the first copy's message-only
+   window and ends with code 0 and no window. The first copy gives them to
+   `App::second_start` and brings its window forward. `ORCA_DEV_MANY` skips all of this.
+3. A tokio runtime of two worker threads; `App::new(host, handle, Config::from_env)`.
+4. `keep_opened_link(arguments)` and `scheme::register()` (a first start only).
+5. `on_event` puts every event in the inbox. `start_services()`. The supervisor runs on its own
+   thread with a `StartupDriver` that does nothing, because the window exists from the start and
+   shows itself when its first frame is drawn.
+6. The window opens (1100 by 740 logical pixels, least 880 by 600, as tauri.conf.json says).
+   `created`: mark `window_created`, stages `request` and `splash_painted`, the tray, and the
+   first reads (version, players, sign-ins, crash note, a link opened outside, the update look,
+   the friends' name). First frame: mark `first_frame`, stage `interface`, then
+   `start_background_work(displays)` and mark `services_up`.
+
+The window of the Tauri program was not remembered between runs (there is no window-state
+plugin in `src-tauri/Cargo.toml`), so this one does not remember either.
+
+### Data
+
+`host::data_folder` is `%LOCALAPPDATA%\org.watchthelight.orca`, the folder Tauri's
+`app_local_data_dir` gives, so an installed copy finds its friends, sign-ins, crash notes and
+Web Control state. `ORCA_DEV_DATA_DIR` replaces it in debug builds. The resource folder is the
+folder the program file is in.
+
+What the page kept in localStorage is `profile.json` in that folder with the same keys and
+values as text: `orca.player`, `orca.name`, `orca.hue`, `orca.queue-hidden`,
+`orca.compact-on-top`, `orca.tray-told`, `orca.intro-seen`, `orca.updateChecks`, `sky.live`,
+`sky.lat`, `sky.lon`, `sky.held`, `cover.light`, `discord.presence`. The values an install kept
+in the WebView's own database are not read: a person who moves from the Tauri program to this
+one is asked for the name again and sees the intro again (risk 3 below).
+
+## The state machine
+
+The screens and the order that chooses between them are `App.svelte`'s (`screenKey`):
+
+| State | Screen |
+| --- | --- |
+| a Pod, and Settings opened in it | Settings |
+| a Pod over; a guest connecting or waiting (outside the compact player's window) | standby |
+| a Pod, host, invitation face | invitation |
+| a Pod otherwise | the Pod: people, stage, queue, controls |
+| a guest whose Pod is connecting | Join, its button saying it waits |
+| the intro is owed | intro |
+| `screen` = settings, name, join, friends | that screen |
+| a Pod this side left that had tracks | standby with "You left the Pod." |
+| otherwise | Home |
+
+The compact player replaces the whole window while it is on and a Pod exists. A question or the
+crash report stands over any screen; they are asked in the page's order: quit, an opened link
+while in a Pod, leave, the crash report, close (once), then this program's own (clear queue,
+remove a friend).
+
+Rules that were carried over, each with a test in `shell_tests.rs`: a Pod new to the window
+opens on the player; somebody asking brings the host back to the invitation, a friend coming in
+takes the host to the player; a join that was turned down or never reached the host goes back to
+the code field with the reason and is never a Pod on this side; a link opened outside goes into
+the code field and nothing is contacted before Join is pressed; leaving after tracks played
+shows the Pod's last screen before Home; the compact player gives way to the full window when
+the Pod is gone or a question comes up; closing the window follows `close_requested`.
+
+## What a control calls
+
+"Call" is the method of `orca_app::App` that the page's `invoke("...")` maps to. Commands to the
+Pod go through `pod_command` with the JSON the page sends (`{"do": ...}`), built with
+`serde_json::json!` and read by the engine's own `Command` type.
+
+| Screen | Control | Calls |
+| --- | --- | --- |
+| Title bar | minimize, maximize | window |
+| | close | `close_requested`: Close ends the program, Ask waits for `CloseAsked`, Hide hides |
+| | update arrow | Settings at Updates |
+| Home | player row, menu | none (choice kept in `profile.json`) |
+| | Open, Restart | `open_player`, `restart_player`, then `player_status` |
+| | Create a Pod | name first if it does not fit; `pod_create(player, name, hue)` |
+| | Join a Pod | name first; Join screen |
+| | Settings, Friends | screens |
+| Name | Continue, Enter | keeps the name; `friends_set` (tell the friends); goes on |
+| Join | Join, Enter | `pod_join(player, name, hue, invitation)` |
+| | Cancel, Back while connecting | `pod_close` (the start is abandoned) |
+| | Refresh | `friends_state` |
+| Invitation | Copy link | `link_shorten`, else the https form; clipboard |
+| | Copy code | clipboard |
+| | New link, New code | `pod_command` `new_link`, `new_code` |
+| | Let in, Decline | `pod_command` `answer` |
+| | Ask before letting anyone in | `pod_command` `confirm_everyone` |
+| | End Pod | `pod_close` |
+| | Queue (title bar) | the player face |
+| Standby | Cancel, Home | `pod_close`, Home |
+| | Join (a join that failed) | `pod_close`, Join |
+| Pod | previous, play or pause, next | `pod_command` `previous`, `play` or `pause`, `next` |
+| | mute | `pod_command` `mute` |
+| | queue toggle | kept in `profile.json` |
+| | compact | `compact_player_used`, the window as the compact player |
+| | shuffle, repeat | `pod_command` `shuffle`, `repeat` |
+| | clear queue | question, then `pod_command` `clear` |
+| | a queue row | `pod_command` `jump` |
+| | a reaction | `pod_command` `react` |
+| | invite (title bar, empty seat) | the invitation face |
+| | Leave or End Pod | `pod_close` |
+| | gear (title bar) | Settings over the Pod |
+| Compact | previous, play or pause, next | as in the Pod |
+| | pin | kept in `profile.json`, the window's level |
+| | full window | the full window again |
+| | close | as the title bar's close |
+| Settings | tabs | which pane |
+| | Save, Enter in the name | `friends_set`; in a Pod `pod_command` `rename` |
+| | back | back |
+| Friends | Make a code | `friends_code` |
+| | Copy | clipboard |
+| | Send request, Enter | `friends_ask(code)` then `friends_list` |
+| | Accept, Decline | `friends_answer` then `friends_list` |
+| | Cancel request | `friends_remove` then `friends_list` |
+| | Remove (after a question) | `friends_remove` then `friends_list` |
+| | Ask to join | `listed_ask` then `pod_join` |
+| | Refresh | `friends_list` |
+| | Open Settings | Settings at Friends |
+| Intro | Next, Back, Skip | the page, `intro-seen` kept at the end |
+| | the artist's name | `open_page("artist")` |
+| Questions | quit | `quit_orca` |
+| | an opened link in a Pod | `pod_close`, the code field |
+| | leave | `pod_close` |
+| | close, once | `profile.json` `orca.tray-told`, then `close_requested` again |
+| Crash report | Send report | `crash_send(id, "", "", with_log)` |
+| | Don't send | `crash_forget` |
+| Tray | click, Open Orca | the window comes forward |
+| | Play or Pause, Resync | `tray_toggle`, `tray_resync` |
+| | Leave Pod, End Pod | `tray_leave` (the window asks first when somebody else is in) |
+| | Quit | `quit_from_tray` (asks first in a Pod) |
+
+Of the 81 commands, 34 are called from this program (counted with the list in
+`apps/desktop/src-tauri/build.rs` against the method names in `apps/native/src`: 33 methods, and
+the window's part of `compact_player`). Reading is also done by event: the Pod view and the
+telemetry come as `Event::PodView` and `Event::PodTelemetry`, so `pod_telemetry` is not asked
+for; `startup_state`, `splash_ready` and `quit_app` have no counterpart because there is no
+loading window.
+
+The events are handled as `App.svelte` and `session.svelte.ts` handle them: `PodRefused`,
+`LeaveAsked` and `QuitAsked` bring the window forward first (a menu that has closed cannot say
+why), `CloseAsked` opens the one-time question, `InvitationOpened` reads `take_invitation`,
+`Tray` is written on the menu on the window's thread.
+
+## The tray, closing and quitting
+
+`tray.rs` makes the icon once, with the outside menu, and keeps a second menu for a Pod whose
+entries are changed in place (as `src-tauri/src/tray.rs` does). The words are
+`orca_app::tray::words` and `as_written`. A click on the icon and Open Orca bring the window
+forward. The picture is drawn at start from the title bar's mark (`icon.rs`), so the tray and
+the taskbar need no file.
+
+Closing the window outside a Pod ends the program. In a Pod the first close asks (once per
+run, and not again for somebody who read it, `orca.tray-told`), and later closes hide the window
+so that the tray icon brings it back. A window that is hidden or minimized (`Event::Seen`)
+stops looking for the players.
+
+## The development switches
+
+`ORCA_DEV_MANY`, `ORCA_DEV_PLAYER=sim`, `ORCA_DEV_ACCOUNTS=off`, `ORCA_DEV_DATA_DIR` work as
+they did (the shell library reads them). `ORCA_DEV_LAB=<state>` shows a state of
+`orca_interface::lab::build` in place of the screens (the compact player with
+`ORCA_DEV_LAB="playing&compact=1"` and `ORCA_DEV_SIZE=360x160`). `ORCA_DEV_SIZE=<w>x<h>` sets
+the size and lowers the least size to it. `ORCA_DEV_AT=<x>,<y>` places the window. A release
+build reads none of the window switches.
+
+## Startup marks
+
+Each of `window_created`, `first_frame` and `services_up` prints a line on standard output
+that starts with `orca: startup ` and holds JSON with every mark so far, in milliseconds since
+the program began: `orca: startup {"first_frame_ms":623,"services_up_ms":623,"window_created_ms":294}`.
+`scripts/probes/window-capture.ps1` reads the last such line from standard output or standard
+error (it read standard error only before) and prints it with the capture. A release build has no
+console of its own; its lines reach a parent that redirects its output, as the capture script does
+(the release run below shows them).
+
+## What is wired, and what is not
+
+Not wired because the interface crate has no control for it (nothing was invented):
+
+- Pod panels: Add tracks (`track_search`, `track_link`, `pod_command` `add`), Sync
+  (`sync_presets`, `pod_reach`, tuning), the phone's page (`webcontrol_*`) and Chat. Their buttons
+  are drawn and do nothing.
+- Seek and volume. The window gives a press to a control that takes typing only, so a slider
+  is a button that is never activated. `pod_command` `seek` and `volume` are not sent.
+- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
+  row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
+  and Resync buttons and the offer of the Pod.
+- The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
+  built, so the host who ends a Pod sees the reason and Home only.
+- Settings beyond Profile's name: the music player, Sky, Friends, Privacy, Updates and Help panes
+  are empty, so `update_install`, `desktop_shortcut`, `clear_matches`, `license_notices`,
+  `usage_*`, `friends_set`'s choices, `friends_forget`, `account_sign_in` and the library are
+  unreachable. The picture choices (service, Discord) are drawn and do nothing: they need a WebP
+  file of at most 32 KiB and the Skia build has no WebP encoder.
+- The sun dial's popover. The button is drawn; the sky follows `sky.live`, `sky.lat`, `sky.lon`
+  and `sky.held` as `profile.json` keeps them, and nothing sets them.
+- The intro's own choices (picture, sky, friends, privacy and usage) and its list of only the new
+  pages: the Rust intro is five pages of words, and the new-pages case shows all of them.
+- Join's list of Pods that hosts listed (`listed_pods`), Friends' notices, a friend's page and the
+  month's summary (`friends_stats`, `friends_summary`, `friends_picture`).
+- The Home screen has no "creating" state and no Cancel beside Create: a press while a Pod is
+  being made is ignored, and the line under the buttons is the player's or the failure's.
+- The crash report has no field for the note or the reply address, so it is sent with none. The
+  logs dialog (`logs_preview`, `logs_send`) opens from Settings' Help pane and so is never opened.
+- Scrolling: the window takes no wheel events, so a long list (the queue, Settings) cannot be
+  scrolled.
+
+Not done in this program, for its own reasons:
+
+- The compact player's glide between sizes (240 ms in `compact.rs`): the window changes size at
+  once. Its saved place is kept for the run only.
+- `web_control_theme` and `log_page`: nothing tells the phone's page what the window wears, and
+  nothing logs what a page caught, because there is no page.
+- The cover of the compact player is the interface crate's drawn horizon, not the cover.
+- The dates in the crash report are UTC (the page used the locale).
+- `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
+  docs/evidence/network must be taken again for this program.
+
+## How to test it
+
+Never start it on the desktop of the person who works there.
+
+- `env -u CC cargo test -p orca-native`: the rules of `Shell` without a window
+  (`shell_tests.rs`), the store, the words, the single-instance hand-over's reader, the tray's
+  entries, the marks and the dev switches.
+- `env -u CC cargo clippy -p orca-native -p orca-ui -p orca-interface -p orca-app --all-targets -- -D warnings`.
+- In the test machine, from the repository:
+
+  ```
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/vm/vm-perf.ps1 `
+    -Exe target/debug/orca-native.exe -Out <dir> -Runs 2 -IdleSeconds 5 -Name orca-native.exe `
+    -Set 'ORCA_DEV_PLAYER=sim','ORCA_DEV_ACCOUNTS=off','ORCA_DEV_MANY=1'
+  ```
+
+  gives times to the window and to its first content, memory and processor time.
+  `scripts/vm/vm-shots.ps1` keeps the pictures: `-Steps 'Create a Pod;Invite'` presses controls
+  by accessible name and keeps a picture after each, `-ProfileFile` gives the run a
+  `profile.json` (a name and the intro seen), `-SecondStart 'orca://join/K7VX4P'` starts a second
+  copy and takes a picture of the first (leave `ORCA_DEV_MANY` out for that), `-Inspect` lists
+  what UI Automation sees. The machine is shared: one job at a time.
+
+## Measured
+
+These were measured in the test machine `orca-test` (the laptop's GPU shared to it) with
+`scripts/vm/vm-perf.ps1`. The times are on that script's stopwatch from
+just before the process is created; the marks are on the program's own, from its first line of
+`main`.
+
+`scripts/vm/vm-perf.ps1 -Runs 3 -IdleSeconds 10` (one start first, not counted), three runs of each:
+
+| Build | window on screen | first content | idle private memory | idle working set | idle processor |
+| --- | --- | --- | --- | --- | --- |
+| debug, with `ORCA_DEV_PLAYER=sim`, `ORCA_DEV_ACCOUNTS=off`, `ORCA_DEV_MANY=1` | 694.5 ms (605.7 to 807.5) | 820.7 ms (744.4 to 893.1) | 130.2 MB (130.0 to 131.5) | 86.8 MB (86.6 to 86.9) | 0.6 percent of one core (0.16 to 0.62) |
+| release (the switches are not read) | 655.6 ms (521.8 to 682.8) | 755.7 ms (612.9 to 792.8) | 130.3 MB (129.7 to 131.9) | 82.8 MB (82.4 to 82.9) | 0.3 percent of one core (0 to 0.62) |
+
+Medians, with the lowest and the highest in brackets. The marks the program printed in those runs
+(milliseconds since its first line of `main`): debug, `window_created` 357 to 490, `first_frame`
+581 to 766; release, `window_created` 317 to 425, `first_frame` 500 to 638. `services_up` was
+within one millisecond of `first_frame` in every run, because `start_background_work` only
+starts threads. Each run was one process: the program has no helper processes. The idle
+processor figure is the process tree's over the ten seconds; the values came in steps of about
+0.15 percent. No run of the Tauri program was made, so there is no comparison
+here; `scripts/vm/vm-perf.ps1` on `orca.exe` would give one.
+
+What was seen with `scripts/vm/vm-shots.ps1`: the intro on a first start; Home with the player's
+menu; Settings, Friends and Join reached by presses; a Pod created with the simulated player
+(the engine's own view, drawn by the Rust Pod screen, then the invitation face, then back); a
+second start with an `orca:` link handed to the first copy, which showed the Join screen with the
+link in the field and contacted nobody (the second copy ended with code 0 after 176 ms); and
+`ORCA_DEV_LAB="playing&compact=1"` at 360 by 160. What was not seen: the tray icon (the log says
+it was made, and nothing more was looked at), a second window in a real Pod with a guest, a
+player that really plays, the question dialogs, the crash report, the update arrow, an update
+install, IME input, a display of another scale, and the program on a computer with the WebView
+program installed next to it.
+
+## Risks in replacing the Tauri program with this one
+
+1. Two copies at once. The mutex and the message window have names of their own, so a copy of
+   each program can run at the same time on one data folder (friends, sign-ins, the Pod's
+   cache). The release has one program, but an update from the Tauri program to this one must
+   end the old copy first (the update's `--after-update` wait does that) and the installer must
+   not leave the old program file next to it.
+2. A Pod's panels are missing: no adding tracks, no chat, no sync panel, no phone, no seek or
+   volume slider. Until they are built the program cannot be used to host a listening session
+   that anybody would call complete. This is the largest gap, and it is in the interface crate.
+3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
+   choice, sky). A first start after the switch asks again. A step in the update that reads the
+   WebView's `Local Storage` folder and writes `profile.json` would close this.
+4. Settings is one pane of seven, so the update install, the sign-ins, Friends' choices,
+   privacy and the licenses cannot be reached from the window. `update_install` has no button:
+   a copy of this program can find that an update exists and show the arrow, and cannot install it.
+5. No scrolling, no slider dragging and no pointer-position events for anything but text:
+   `orca-ui` has to give the window wheel events and drags on controls before the screens that
+   need them can work.
+6. Nothing here was run against a real player (Spotify, TIDAL and the rest) or against a second
+   computer; the end-to-end scripts (`scripts/e2e`) drive the WebView's debugging port and do
+   not work against this program. They need a counterpart that presses by accessible name.
+7. Accessibility is what AccessKit gives the controls that have a name; text in a field and the
+   Pod's lists are not exposed beyond that. Nothing was run against a screen reader.
+8. The icon in the taskbar and the tray is drawn at start from the mark; the installer's icon
+   file is still the Tauri program's.
+9. The window of the Tauri program never showed anything before the page loaded; this one shows
+   its first frame when it is drawn, on the card's own time. A machine with no Direct3D 12 card
+   makes the program end with a message on standard error and exit code 1; the Tauri program
+   would have run on WebView2's software path.
+10. The first content takes about three quarters of a second in the test machine for debug and
+    release alike, and the time before the window exists (`window_created`) is about half of it.
+    Where that goes was not looked into.

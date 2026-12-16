@@ -1,0 +1,1119 @@
+// <wtl> project: orca | file: apps/native/src/shell.rs | author: watchthelight </wtl>
+//! What the window knows and what it does about it: `Shell` is the page's `App.svelte` in Rust.
+//!
+//! It holds the state the page held (which screen, the name, the Pod as last reported, what is
+//! being asked) and moves it by the same rules: `handle` takes what other threads left in the
+//! inbox, `activate` takes a control that was pressed, and every call to the shell library
+//! goes out on the runtime and comes back as a message. Nothing here draws (that is
+//! `scenes.rs`) and nothing waits for the shell, so the window never stops for it.
+//!
+//! Window requests (hide, show, compact, exit) are collected in `out` and given to the window
+//! at the end of the event that made them, which also lets the rules be tested without one.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use orca_app::players::{Player, PlayerStatus, Presence};
+use orca_app::pod::StartFailure;
+use orca_app::{App, CloseAction, Event};
+use orca_interface::field::Field;
+use orca_interface::pod::PodView;
+use orca_interface::screens::friends::{Friend, Friends, Hosting, Person};
+use orca_interface::screens::intro::Intro;
+use orca_interface::screens::pod::Telemetry;
+use orca_interface::screens::settings::Pane;
+use orca_ui::window::Command;
+use serde_json::{Value, json};
+
+use crate::covers::Covers;
+use crate::dev::Dev;
+use crate::inbox::{Inbox, Msg};
+use crate::store::{self, Owed, Store};
+use crate::tray::Tray;
+use crate::words::{self, Words};
+
+/// How often the players are looked for while the window is on screen.
+pub const LOOK_EVERY: Duration = Duration::from_millis(2500);
+/// How long a Pod may take before the screen that asked says it waits (lib/motion.ts, WAIT_MS).
+pub const WAIT: Duration = Duration::from_millis(180);
+/// How long a line about something that did not work stays (pod/Pod.svelte, NOTICE_MS).
+pub const NOTICE: Duration = Duration::from_millis(6000);
+/// How often a new version is looked for (App.svelte, DAY_MS).
+pub const DAY: Duration = Duration::from_secs(24 * 3600);
+/// The compact player's size (src-tauri/src/compact.rs).
+pub const COMPACT: (f32, f32) = (360.0, 160.0);
+/// The least the full window may be (tauri.conf.json, minWidth and minHeight).
+pub const LEAST: (f32, f32) = (880.0, 600.0);
+/// How many seats a Pod has (`orca_protocol::SEATS`), for Discord's head count.
+const SEATS: u8 = 8;
+
+/// The screens outside a Pod that are chosen by a press (`screen` in App.svelte).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Settings,
+    Name,
+    Join,
+    Friends,
+}
+
+/// What the name was asked for, and so what follows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    Create,
+    Join,
+}
+
+/// A Pod is being created or joined and the shell has not answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Starting {
+    Create,
+    Join,
+}
+
+/// What the host looks at: the invitation, or the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Invite,
+    Player,
+}
+
+/// A question the window asks and waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Quit,
+    Link,
+    Leave,
+    Close,
+    Clear,
+    Remove,
+}
+
+/// What stands over the screen and takes the pointer first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Question(Ask),
+    Crash,
+}
+
+/// The state of the window. Lives on the window's thread alone.
+#[allow(missing_debug_implementations)]
+pub struct Shell {
+    pub core: App,
+    pub inbox: Arc<Inbox>,
+    pub store: Store,
+    pub dev: Dev,
+    pub covers: Covers,
+    pub tray: Option<Tray>,
+    /// Window requests made while the state moved.
+    pub out: Vec<Command>,
+    /// What the startup marks print (see `main`).
+    pub marks: Arc<crate::marks::Marks>,
+
+    // Which screen.
+    pub screen: Screen,
+    pub after: After,
+    pub intro_owed: Owed,
+    pub intro: Intro,
+    pub pod_settings: bool,
+    pub settings_pane: Pane,
+    pub settings_from: Screen,
+    pub menu_open: bool,
+
+    // Facts the screens show.
+    pub version: Option<String>,
+    pub statuses: Option<Vec<PlayerStatus>>,
+    pub notice: Option<String>,
+    pub picked: Option<Player>,
+    pub name: String,
+    pub signed_in: Vec<String>,
+    pub available: Option<String>,
+    pub friends_on: Option<bool>,
+
+    // Starting and leaving a Pod.
+    pub starting: Option<Starting>,
+    pub abandoned: bool,
+    pub closing: bool,
+    pub turn: u64,
+    pub open: bool,
+    pub create_notice: Option<String>,
+    pub join_notice: Option<String>,
+    pub connecting_since: Option<Instant>,
+    pub opened: Option<String>,
+    pub leave_asked: bool,
+    pub quit_asked: bool,
+    pub close_asked: bool,
+    pub told: bool,
+    pub clearing: bool,
+    pub removing: Option<(String, String)>,
+
+    // The Pod.
+    pub view: Option<PodView>,
+    pub view_at: Instant,
+    pub telemetry: Option<Telemetry>,
+    pub telemetry_json: Value,
+    pub face: Face,
+    pub reached: bool,
+    pub had_guests: usize,
+    pub was_asked: bool,
+    pub ended: Option<PodView>,
+    pub said: Option<(String, Instant)>,
+    pub queue_shown: bool,
+    pub compact_on: bool,
+    pub compact_on_top: bool,
+    pub last_discord: Option<(bool, Option<(u8, u8)>)>,
+
+    // Fields.
+    pub name_field: Field,
+    pub join_field: Field,
+    pub settings_name: Field,
+    pub friends_field: Field,
+
+    // Friends.
+    pub friends: Friends,
+    pub friend_ids: Vec<String>,
+    pub incoming_ids: Vec<String>,
+    pub outgoing_ids: Vec<String>,
+
+    // Reports.
+    pub crash: Option<orca_diag::crash::Note>,
+    pub crash_sending: bool,
+    pub crash_with_log: bool,
+
+    // Timers and visibility.
+    pub next_look: Instant,
+    pub next_update: Instant,
+    pub seen: bool,
+    pub marks_page: bool,
+    pub displays: Vec<(u32, u32)>,
+    pub tray_lines: Option<Option<orca_app::tray::Lines>>,
+}
+
+impl Shell {
+    pub fn new(
+        core: App,
+        inbox: Arc<Inbox>,
+        mut store: Store,
+        dev: Dev,
+        marks: Arc<crate::marks::Marks>,
+    ) -> Self {
+        let name = store.name();
+        let picked = store.player().and_then(player_named);
+        let hue = store.hue();
+        let _ = hue;
+        let now = Instant::now();
+        let intro_owed = store.intro_owed();
+        let told = store.flag(store::TRAY_TOLD, false);
+        let queue_shown = !store.flag(store::QUEUE_HIDDEN, false);
+        let compact_on_top = store.flag(store::COMPACT_ON_TOP, false);
+        Self {
+            core,
+            inbox,
+            store,
+            dev,
+            covers: Covers::default(),
+            tray: None,
+            out: Vec::new(),
+            marks,
+            screen: Screen::Home,
+            after: After::Create,
+            intro_owed,
+            intro: Intro::first(),
+            pod_settings: false,
+            settings_pane: Pane::Profile,
+            settings_from: Screen::Home,
+            menu_open: false,
+            version: None,
+            statuses: None,
+            notice: None,
+            picked,
+            name: name.clone(),
+            signed_in: Vec::new(),
+            available: None,
+            friends_on: None,
+            starting: None,
+            abandoned: false,
+            closing: false,
+            turn: 0,
+            open: false,
+            create_notice: None,
+            join_notice: None,
+            connecting_since: None,
+            opened: None,
+            leave_asked: false,
+            quit_asked: false,
+            close_asked: false,
+            told,
+            clearing: false,
+            removing: None,
+            view: None,
+            view_at: now,
+            telemetry: None,
+            telemetry_json: Value::Null,
+            face: Face::Invite,
+            reached: false,
+            had_guests: 0,
+            was_asked: false,
+            ended: None,
+            said: None,
+            queue_shown,
+            compact_on: false,
+            compact_on_top,
+            last_discord: None,
+            name_field: Field::new(name.clone()),
+            join_field: Field::new(""),
+            settings_name: Field::new(name),
+            friends_field: Field::new(""),
+            friends: Friends::default(),
+            friend_ids: Vec::new(),
+            incoming_ids: Vec::new(),
+            outgoing_ids: Vec::new(),
+            crash: None,
+            crash_sending: false,
+            crash_with_log: true,
+            next_look: now,
+            next_update: now,
+            seen: true,
+            marks_page: false,
+            displays: Vec::new(),
+            tray_lines: None,
+        }
+    }
+
+    // What derives from the state.
+
+    /// The player in use: the one chosen, or else the first connected, then the first running,
+    /// then Spotify (lib/players.ts, `choose`).
+    pub fn selected(&self) -> Player {
+        if let Some(player) = self.picked {
+            return player;
+        }
+        for wanted in [Presence::Connected, Presence::Running] {
+            if let Some(found) =
+                self.statuses.iter().flatten().find(|status| status.presence == wanted)
+            {
+                return found.player;
+            }
+        }
+        Player::Spotify
+    }
+
+    /// A guest whose Pod has not answered yet: the screen that asked stays, and says it waits.
+    pub fn connecting(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| {
+            view.role == "guest" && view.stage == "connecting" && !self.compact_on
+        })
+    }
+
+    /// The Pod as far as the screens go.
+    pub fn in_pod_screen(&self) -> bool {
+        self.view.is_some() && !self.connecting()
+    }
+
+    pub fn show_intro(&self) -> bool {
+        self.intro_owed != Owed::None
+    }
+
+    /// Whether a Pod that has not ended is open.
+    pub fn in_live_pod(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.stage != "over")
+    }
+
+    /// The other people in the Pod as one phrase, or none when nobody else is in.
+    pub fn others_named(&self) -> Option<String> {
+        let view = self.view.as_ref()?;
+        let names: Vec<String> = view
+            .host
+            .iter()
+            .chain(view.guests.iter())
+            .filter(|person| person.id != view.you)
+            .map(|person| person.name.clone())
+            .collect();
+        (!names.is_empty()).then(|| words::together(&names))
+    }
+
+    /// The question being asked, if one is, in the order the page asks them.
+    pub fn overlay(&self) -> Option<Overlay> {
+        if self.quit_asked {
+            return Some(Overlay::Question(Ask::Quit));
+        }
+        if self.opened.is_some() && self.in_live_pod() && self.starting.is_none() {
+            return Some(Overlay::Question(Ask::Link));
+        }
+        if self.leave_asked && self.in_live_pod() {
+            return Some(Overlay::Question(Ask::Leave));
+        }
+        if self.crash.is_some() && !self.show_intro() {
+            return Some(Overlay::Crash);
+        }
+        if self.close_asked && !self.told && self.in_live_pod() {
+            return Some(Overlay::Question(Ask::Close));
+        }
+        if self.clearing {
+            return Some(Overlay::Question(Ask::Clear));
+        }
+        if self.removing.is_some() {
+            return Some(Overlay::Question(Ask::Remove));
+        }
+        None
+    }
+
+    /// The words of a question.
+    pub fn words_of(&self, ask: Ask) -> Words {
+        let host = self.view.as_ref().is_none_or(|view| view.role == "host");
+        let other = self.others_named();
+        match ask {
+            Ask::Quit => words::quit_question(host, other.as_deref()),
+            Ask::Link => words::link_question(host, other.as_deref()),
+            Ask::Leave => words::leave_question(host, other.as_deref()),
+            Ask::Close => words::close_question(),
+            Ask::Clear => words::clear_question(),
+            Ask::Remove => {
+                let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
+                Words {
+                    title: format!("Remove {name} as a friend?"),
+                    line: "Your time together is deleted for both of you. You can be friends again with a new code."
+                        .into(),
+                    confirm: "Remove".into(),
+                    cancel: "Keep",
+                }
+            }
+        }
+    }
+
+    // Saying something under the Pod.
+
+    pub fn say(&mut self, text: impl Into<String>) {
+        self.said = Some((text.into(), Instant::now() + NOTICE));
+    }
+
+    /// The line that stays, until its time is out.
+    pub fn said_now(&self) -> Option<&str> {
+        self.said
+            .as_ref()
+            .filter(|(_, until)| Instant::now() < *until)
+            .map(|(text, _)| text.as_str())
+    }
+
+    // Asking the shell. Each call runs on the runtime and answers through the inbox.
+
+    fn spawn<F>(&self, work: F)
+    where
+        F: FnOnce(
+            App,
+            Arc<Inbox>,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    {
+        let (core, inbox) = (self.core.clone(), Arc::clone(&self.inbox));
+        let future = work(core.clone(), inbox);
+        core.spawn(future);
+    }
+
+    /// Looks for the players.
+    pub fn look(&self) {
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                inbox.post(Msg::Statuses(core.player_status().await));
+            })
+        });
+    }
+
+    /// Looks for a newer version.
+    pub fn look_for_update(&self) {
+        if !self.store.flag(store::UPDATE_CHECKS, true) {
+            return;
+        }
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let found = core.update_check().await.ok().and_then(|state| state.latest);
+                inbox.post(Msg::Update(found));
+            })
+        });
+    }
+
+    /// Asks the shell for a link that was opened outside Orca.
+    pub fn collect(&self) {
+        let link = self.core.take_invitation();
+        self.inbox.post(Msg::Link(link));
+    }
+
+    /// Tells the friends service who this side is now, while friends are on.
+    pub fn tell_friends(&mut self) {
+        let name = self.name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let hue = self.store.hue();
+        let state = self.core.friends_state();
+        if !state.on {
+            return;
+        }
+        self.spawn(move |core, _| {
+            Box::pin(async move {
+                let _ = core
+                    .friends_set(true, state.show_online, state.list_pod, None, name, hue)
+                    .await;
+            })
+        });
+    }
+
+    /// What Settings reads at the start, so that it stands complete when it opens.
+    pub fn read_facts(&mut self) {
+        self.friends_on = Some(self.core.friends_state().on);
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let signed: Vec<String> = core
+                    .accounts()
+                    .await
+                    .into_iter()
+                    .filter(|account| account.signed_in)
+                    .map(|account| display_name(account.player).to_owned())
+                    .collect();
+                inbox.post(Msg::SignedIn(signed));
+            })
+        });
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                inbox.post(Msg::Version(core.app_info().version.to_owned()));
+                inbox.post(Msg::Crash(core.crash_pending().map(Box::new)));
+            })
+        });
+        self.collect();
+        self.look();
+        self.look_for_update();
+        self.tell_friends();
+        self.next_look = Instant::now() + LOOK_EVERY;
+        self.next_update = Instant::now() + DAY;
+    }
+
+    // Moving between screens.
+
+    pub fn open_settings(&mut self, entry: &str) {
+        self.settings_pane = match entry {
+            "friends" => Pane::Friends,
+            "update" => Pane::Updates,
+            _ => Pane::Profile,
+        };
+        self.settings_name = Field::new(self.name.clone());
+        if entry == "pod" || (entry == "update" && self.view.is_some()) {
+            self.pod_settings = true;
+        } else {
+            self.settings_from = if entry == "friends" { Screen::Friends } else { Screen::Home };
+            self.screen = Screen::Settings;
+        }
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let signed: Vec<String> = core
+                    .accounts()
+                    .await
+                    .into_iter()
+                    .filter(|account| account.signed_in)
+                    .map(|account| display_name(account.player).to_owned())
+                    .collect();
+                inbox.post(Msg::SignedIn(signed));
+            })
+        });
+    }
+
+    pub fn close_settings(&mut self) {
+        if self.pod_settings {
+            self.pod_settings = false;
+        } else {
+            self.screen = self.settings_from;
+        }
+    }
+
+    pub fn want_create(&mut self) {
+        self.create_notice = None;
+        if store::name_fits(&self.name) {
+            self.start(None);
+        } else {
+            self.after = After::Create;
+            self.open_name();
+        }
+    }
+
+    pub fn want_join(&mut self) {
+        self.join_notice = None;
+        if store::name_fits(&self.name) {
+            self.open_join();
+        } else {
+            self.after = After::Join;
+            self.open_name();
+        }
+    }
+
+    fn open_name(&mut self) {
+        self.name_field = Field::new(self.name.clone());
+        self.screen = Screen::Name;
+        self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
+    }
+
+    pub fn open_join(&mut self) {
+        self.screen = Screen::Join;
+        self.friends_on = Some(self.core.friends_state().on);
+        self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
+    }
+
+    pub fn open_friends(&mut self) {
+        self.screen = Screen::Friends;
+        self.friends_field = Field::new("");
+        self.load_friends();
+    }
+
+    /// Reads the friends and the requests, when friends are on.
+    pub fn load_friends(&mut self) {
+        self.friends_on = Some(self.core.friends_state().on);
+        if self.friends_on != Some(true) {
+            self.friends = Friends { on: false, ..Friends::default() };
+            return;
+        }
+        self.friends.on = true;
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let page = core
+                    .friends_list()
+                    .await
+                    .and_then(|page| serde_json::to_value(page).map_err(|e| e.to_string()));
+                inbox.post(Msg::Friends(page));
+            })
+        });
+    }
+
+    /// The name was given or changed: kept, told to the friends, and the screen that asked for
+    /// it goes on.
+    pub fn named(&mut self, value: &str) {
+        self.name = value.trim().to_owned();
+        self.store.set(store::NAME, self.name.clone());
+        self.tell_friends();
+        if self.screen != Screen::Name {
+            return;
+        }
+        match self.after {
+            After::Create => {
+                self.screen = Screen::Home;
+                self.start(None);
+            }
+            After::Join => self.open_join(),
+        }
+    }
+
+    /// A name saved in Settings: kept and, in a Pod, shown there at once.
+    pub fn renamed(&mut self, value: &str) {
+        self.name = value.trim().to_owned();
+        self.store.set(store::NAME, self.name.clone());
+        self.tell_friends();
+        if self.in_live_pod() {
+            self.send(json!({"do": "rename", "name": self.name}));
+        }
+    }
+
+    // Starting and leaving.
+
+    /// Creates a Pod, or joins the one `invitation` names.
+    pub fn start(&mut self, invitation: Option<String>) {
+        if self.starting.is_some() || self.closing {
+            return;
+        }
+        let player = self.selected();
+        let hue = self.store.hue();
+        let name = self.name.clone();
+        self.starting = Some(if invitation.is_none() { Starting::Create } else { Starting::Join });
+        self.connecting_since = Some(Instant::now());
+        self.view = None;
+        self.telemetry = None;
+        self.open = true;
+        self.turn += 1;
+        let turn = self.turn;
+        let join = invitation.is_some();
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = match invitation {
+                    None => core.pod_create(player, name, hue).await,
+                    Some(text) => core.pod_join(player, name, hue, text).await,
+                };
+                inbox.post(Msg::Started { turn, player, invitation: join, result });
+            })
+        });
+    }
+
+    /// The shell answered a start.
+    fn started(
+        &mut self,
+        turn: u64,
+        player: Player,
+        invitation: bool,
+        result: Result<(), StartFailure>,
+    ) {
+        self.starting = None;
+        self.connecting_since = None;
+        if turn != self.turn {
+            // Left while the shell was making the Pod: it was made after the window let go of it.
+            if result.is_ok() && !self.open {
+                self.close_in_shell();
+            }
+            self.abandoned = false;
+            return;
+        }
+        if self.abandoned {
+            self.abandoned = false;
+            return;
+        }
+        match result {
+            Ok(()) => {
+                self.spawn(|core, inbox| {
+                    Box::pin(async move {
+                        inbox.post(Msg::Pod(core.pod_view().await.map(Box::new)));
+                    })
+                });
+            }
+            Err(failure) => {
+                self.open = false;
+                self.view = None;
+                let why = words::start_failure(&failure, display_name(player));
+                if invitation {
+                    self.join_notice = Some(why);
+                    self.screen = Screen::Join;
+                } else {
+                    self.create_notice = Some(why);
+                    self.screen = Screen::Home;
+                }
+            }
+        }
+    }
+
+    /// Gives up a Pod that is being created or joined.
+    pub fn cancel_start(&mut self) {
+        if self.view.is_some() {
+            self.leave(Screen::Home, true);
+            return;
+        }
+        if self.starting.is_none() || self.abandoned {
+            return;
+        }
+        self.abandoned = true;
+        self.session_close();
+    }
+
+    fn close_in_shell(&mut self) {
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                core.pod_close().await;
+                inbox.post(Msg::Closed);
+            })
+        });
+    }
+
+    /// Lets go of the Pod: the window forgets it at once, the shell closes it when it can.
+    pub fn session_close(&mut self) {
+        self.turn += 1;
+        self.open = false;
+        self.view = None;
+        self.telemetry = None;
+        self.quit_asked = false;
+        self.close_asked = false;
+        self.closing = true;
+        self.close_in_shell();
+    }
+
+    /// Leaves or ends the Pod and shows `next` (`Home`, or `Join` for a link). `to_join` is for
+    /// the cancel of a connection, which goes home.
+    pub fn leave(&mut self, next: Screen, _to_join: bool) {
+        self.leave_asked = false;
+        let last = self.view.clone().filter(|view| view.stage == "open");
+        let recap = next == Screen::Home && last.as_ref().is_some_and(played_something);
+        self.screen = next;
+        self.session_close();
+        self.ended = last.filter(|_| recap).map(|mut view| {
+            view.stage = "over".into();
+            view.over = Some(orca_interface::pod::Over { kind: "left".into(), reason: None });
+            view
+        });
+    }
+
+    /// Leave Pod or End Pod was chosen on the tray icon: a host who is not alone is asked.
+    pub fn want_leave(&mut self) {
+        if !self.in_live_pod() || self.closing {
+            return;
+        }
+        self.quit_asked = false;
+        let hosting = self.view.as_ref().is_some_and(|view| view.role == "host");
+        if hosting && self.others_named().is_some() {
+            self.leave_asked = true;
+        } else {
+            self.leave(Screen::Home, false);
+        }
+    }
+
+    /// A link that was opened outside Orca goes into the code field and no further.
+    pub fn follow(&mut self, link: String) {
+        self.opened = None;
+        self.join_field = Field::new(link);
+        if self.view.is_none() {
+            self.want_join();
+        } else {
+            self.leave(Screen::Join, false);
+        }
+    }
+
+    /// The window was asked to close.
+    pub fn close_requested(&mut self) {
+        match self.core.close_requested() {
+            CloseAction::Close => self.out.push(Command::Exit),
+            CloseAction::Ask => {}
+            CloseAction::Hide => self.hide(),
+        }
+    }
+
+    pub fn hide(&mut self) {
+        self.seen = false;
+        self.out.push(Command::Hide);
+    }
+
+    pub fn closing_answered(&mut self, close: bool) {
+        self.close_asked = false;
+        self.store.set_flag(store::TRAY_TOLD, true);
+        self.told = true;
+        if close {
+            self.close_requested();
+        }
+    }
+
+    /// Asks the Pod for something. A refusal comes back in words.
+    pub fn send(&self, command: Value) {
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
+            return;
+        };
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                if let Err(refusal) = core.pod_command(command).await {
+                    let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                    inbox.post(Msg::Refused(words::refusal(&said)));
+                }
+            })
+        });
+    }
+
+    /// The window as the compact player, or the full window again.
+    pub fn compact(&mut self, on: bool) {
+        if on == self.compact_on {
+            return;
+        }
+        if on {
+            self.core.compact_player_used();
+        }
+        self.compact_on = on;
+        self.out.push(Command::Compact {
+            on,
+            on_top: on && self.compact_on_top,
+            size: COMPACT,
+            least: self.least(),
+        });
+    }
+
+    /// The least size of the full window: ORCA_DEV_SIZE lowers it so a small size can be asked.
+    pub fn least(&self) -> (f32, f32) {
+        match self.dev.size {
+            Some((w, h)) => (LEAST.0.min(w), LEAST.1.min(h)),
+            None => LEAST,
+        }
+    }
+
+    pub fn keep_on_top(&mut self, on_top: bool) {
+        self.compact_on_top = on_top;
+        self.store.set_flag(store::COMPACT_ON_TOP, on_top);
+        if self.compact_on {
+            self.out.push(Command::Compact {
+                on: true,
+                on_top,
+                size: COMPACT,
+                least: self.least(),
+            });
+        }
+    }
+
+    // What the other threads left.
+
+    /// Takes everything the inbox holds.
+    pub fn drain(&mut self) {
+        for message in self.inbox.take() {
+            self.handle(message);
+        }
+        self.after_changes();
+    }
+
+    /// What follows from the state having moved.
+    fn after_changes(&mut self) {
+        if self.compact_on && (self.view.is_none() || self.overlay().is_some()) {
+            self.compact(false);
+        }
+        if self.view.is_none() {
+            self.pod_settings = false;
+        }
+        if self.ended.is_some() && (self.view.is_some() || self.screen != Screen::Home) {
+            self.ended = None;
+        }
+        if !self.in_live_pod() {
+            self.leave_asked = false;
+        }
+        // A link opened outside Orca goes into the code field, out of a Pod if there is one.
+        if let Some(link) = self.opened.clone()
+            && self.starting.is_none()
+            && !self.closing
+            && !self.in_live_pod()
+        {
+            self.follow(link);
+        }
+        self.tell_discord();
+    }
+
+    fn tell_discord(&mut self) {
+        let count = self
+            .view
+            .as_ref()
+            .filter(|view| view.stage == "open" || view.stage == "away")
+            .map(|view| view.host.iter().chain(view.guests.iter()).count() as u8);
+        let want =
+            (self.store.flag(crate::store::DISCORD, false), count.map(|count| (count, SEATS)));
+        if self.last_discord != Some(want) {
+            self.last_discord = Some(want);
+            self.core.discord_set(want.0, want.1);
+        }
+    }
+
+    /// One message.
+    pub fn handle(&mut self, message: Msg) {
+        match message {
+            Msg::Event(event) => self.event(event),
+            Msg::Started { turn, player, invitation, result } => {
+                self.started(turn, player, invitation, result);
+            }
+            Msg::Closed => self.closing = false,
+            Msg::Pod(view) => {
+                if let Some(view) = view
+                    && self.open
+                    && self.view.is_none()
+                    && let Some(view) = read_view(&view)
+                {
+                    self.take_view(view);
+                }
+            }
+            Msg::Statuses(result) => match result {
+                Ok(list) => {
+                    self.statuses = Some(list);
+                    self.notice = None;
+                }
+                Err(error) => {
+                    self.statuses = None;
+                    self.notice = Some(words::players_unreadable(&error));
+                }
+            },
+            Msg::PlayerNote(note) => {
+                self.notice = note;
+                self.look();
+            }
+            Msg::Version(version) => self.version = Some(version),
+            Msg::Refused(text) => self.say(text),
+            Msg::Crash(note) => self.crash = note.map(|note| *note),
+            Msg::Update(latest) => self.available = latest,
+            Msg::Link(link) => {
+                if let Some(link) = link {
+                    self.opened = Some(link);
+                }
+            }
+            Msg::Friends(page) => self.take_friends(page),
+            Msg::Code(code) => match code {
+                Ok(code) => self.friends.code = Some(code),
+                Err(error) => log::info!(target: "orca::shell", "friend code: {error}"),
+            },
+            Msg::FriendsChanged(result) => {
+                if let Err(error) = result {
+                    log::info!(target: "orca::shell", "friends: {}", words::friends_failed(&error));
+                }
+                self.load_friends();
+            }
+            Msg::Cover { key, bytes } => self.covers.put(key, bytes),
+            Msg::SignedIn(list) => self.signed_in = list,
+            Msg::Copy(text) => {
+                self.out.push(Command::Copy(text));
+                self.say("Copied");
+            }
+            Msg::Sent(result) => {
+                self.crash_sending = false;
+                match result {
+                    Ok(()) => self.crash = None,
+                    Err(error) => log::info!(target: "orca::shell", "report not sent: {error}"),
+                }
+            }
+        }
+    }
+
+    /// One event the shell library raised.
+    fn event(&mut self, event: Event) {
+        match event {
+            Event::PodView(view) => {
+                if self.open
+                    && let Some(view) = read_view(&view)
+                {
+                    self.take_view(view);
+                }
+            }
+            Event::PodTelemetry(telemetry) => {
+                if self.open
+                    && let Ok(text) = serde_json::to_string(&*telemetry)
+                {
+                    self.telemetry = Telemetry::from_json(&text).ok();
+                    self.telemetry_json = serde_json::from_str(&text).unwrap_or(Value::Null);
+                }
+            }
+            Event::PodRefused(refusal) => {
+                let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                self.say(words::refusal(&said));
+                self.out.push(Command::Show);
+            }
+            Event::LeaveAsked => {
+                self.out.push(Command::Show);
+                self.want_leave();
+            }
+            Event::QuitAsked => {
+                self.out.push(Command::Show);
+                self.quit_asked = true;
+            }
+            Event::CloseAsked => self.close_asked = true,
+            Event::InvitationOpened => self.collect(),
+            Event::Tray(lines) => self.tray_lines = Some(lines),
+            Event::UpdateProgress(_) | Event::StartupProgress(_) => {}
+        }
+    }
+
+    /// The Pod as the shell last reported it.
+    pub fn take_view(&mut self, view: PodView) {
+        if !self.open {
+            return;
+        }
+        let first = self.view.is_none();
+        self.view_at = Instant::now();
+        if view.stage == "open" || view.stage == "away" {
+            self.reached = true;
+        }
+        if first {
+            // A Pod that is new to this window opens on the player.
+            self.face = Face::Player;
+            self.reached = view.stage == "open" || view.stage == "away";
+            self.had_guests = view.guests.len();
+            self.was_asked = view.asking.is_some();
+        }
+        if view.role == "host" {
+            if view.guests.len() > self.had_guests {
+                self.face = Face::Player;
+            }
+            if view.asking.is_some() && !self.was_asked {
+                self.face = Face::Invite;
+            }
+        }
+        self.had_guests = view.guests.len();
+        self.was_asked = view.asking.is_some();
+        if view.stage == "open" {
+            self.join_field = Field::new("");
+        }
+        let failed_join = view.role == "guest"
+            && view.stage == "over"
+            && !self.reached
+            && view.over.as_ref().is_some_and(|over| {
+                matches!(over.kind.as_str(), "refused" | "unreachable" | "unanswered")
+            });
+        if failed_join {
+            self.join_notice =
+                orca_interface::screens::standby::over_reason(&view).map(str::to_owned);
+            self.view = Some(view);
+            self.leave(Screen::Join, false);
+            return;
+        }
+        self.view = Some(view);
+        if self.view.as_ref().is_some_and(|view| view.stage == "over") {
+            self.leave_asked = false;
+        }
+    }
+
+    fn take_friends(&mut self, page: Result<Value, String>) {
+        let Ok(page) = page else { return };
+        let person = |value: &Value| Person {
+            name: value["name"].as_str().unwrap_or("").to_owned(),
+            hue: value["hue"].as_f64().unwrap_or(0.0),
+        };
+        let id = |value: &Value| value["id"].as_str().unwrap_or("").to_owned();
+        let list = |key: &str| page[key].as_array().cloned().unwrap_or_default();
+        let friends = list("friends");
+        self.friend_ids = friends.iter().map(id).collect();
+        self.incoming_ids = list("incoming").iter().map(id).collect();
+        self.outgoing_ids = list("outgoing").iter().map(id).collect();
+        self.friends = Friends {
+            on: true,
+            code: self.friends.code.clone(),
+            incoming: list("incoming").iter().map(person).collect(),
+            outgoing: list("outgoing").iter().map(person).collect(),
+            friends: friends
+                .iter()
+                .map(|value| Friend {
+                    person: person(value),
+                    online: value["online"].as_bool().unwrap_or(false),
+                    hosting: value["hosting"].as_object().map(|hosting| Hosting {
+                        provider: hosting
+                            .get("provider")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        people: hosting.get("people").and_then(Value::as_u64).unwrap_or(0) as u32,
+                        seats: hosting.get("seats").and_then(Value::as_u64).unwrap_or(0) as u32,
+                    }),
+                    together: value["together"].as_object().map(|together| {
+                        (
+                            together.get("listened_ms").and_then(Value::as_u64).unwrap_or(0),
+                            together.get("pods").and_then(Value::as_u64).unwrap_or(0) as u32,
+                        )
+                    }),
+                })
+                .collect(),
+        };
+    }
+
+    /// Puts what the tray was told on the menu. On the window's thread.
+    pub fn apply_tray(&mut self) {
+        if let Some(lines) = self.tray_lines.take()
+            && let Some(tray) = &mut self.tray
+        {
+            tray.put(lines.as_ref());
+        }
+    }
+}
+
+/// Whether a track played in the Pod, which is what gives it a card at its end.
+fn played_something(view: &PodView) -> bool {
+    !view.queue.history.is_empty() || view.queue.current.is_some()
+}
+
+/// The Pod from the engine's JSON, as the interface reads it.
+pub fn read_view(view: &orca_engine::PodView) -> Option<PodView> {
+    PodView::from_json(&serde_json::to_string(view).ok()?).ok()
+}
+
+/// The player a file or a Pod names.
+pub fn player_named(name: &str) -> Option<Player> {
+    serde_json::from_value(Value::String(name.to_owned())).ok()
+}
+
+/// A player's name, as the interface shows it.
+pub fn display_name(player: Player) -> &'static str {
+    use orca_interface::strings::players as names;
+    match player {
+        Player::Spotify => names::SPOTIFY,
+        Player::Tidal => names::TIDAL,
+        Player::YoutubeMusic => names::YOUTUBE_MUSIC,
+        Player::Qobuz => names::QOBUZ,
+        Player::AppleMusic => names::APPLE_MUSIC,
+    }
+}
+
+#[cfg(test)]
+#[path = "shell_tests.rs"]
+mod tests;

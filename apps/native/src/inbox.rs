@@ -1,0 +1,103 @@
+// <wtl> project: orca | file: apps/native/src/inbox.rs | author: watchthelight </wtl>
+//! How what happens on other threads reaches the window.
+//!
+//! The shell library raises events on whatever thread did the work, and every call that can
+//! take time runs on the tokio runtime. The window's state lives on the window's thread alone,
+//! so each thread puts what it has into the inbox and wakes the window, and the window takes
+//! the lot out at the start of its next frame. Nothing here waits for the window.
+
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use orca_app::Event;
+use orca_app::players::{Player, PlayerStatus};
+use orca_app::pod::StartFailure;
+use orca_ui::window::Waker;
+use serde_json::Value;
+
+/// One thing that happened off the window's thread.
+#[derive(Debug)]
+pub enum Msg {
+    /// The shell raised an event.
+    Event(Event),
+    /// A Pod was asked for and the shell answered.
+    Started { turn: u64, player: Player, invitation: bool, result: Result<(), StartFailure> },
+    /// The Pod the window let go of is closed in the shell.
+    Closed,
+    /// The Pod as the shell holds it, read after a start.
+    Pod(Option<Box<orca_engine::PodView>>),
+    /// A reading of the players, or why there is none.
+    Statuses(Result<Vec<PlayerStatus>, String>),
+    /// Something to say under the player's row: why opening or restarting did not work.
+    PlayerNote(Option<String>),
+    /// The version the shell reports.
+    Version(String),
+    /// A request to the Pod was refused, in words.
+    Refused(String),
+    /// A crash note the last run left, if any.
+    Crash(Option<Box<orca_diag::crash::Note>>),
+    /// A newer version the automatic check found.
+    Update(Option<String>),
+    /// An invitation link opened outside Orca, handed out by the shell.
+    Link(Option<String>),
+    /// The friends page, as the shell serializes it, or why not.
+    Friends(Result<Value, String>),
+    /// A new friend code, or why not.
+    Code(Result<String, String>),
+    /// A friend call changed something and the list has to be read again.
+    FriendsChanged(Result<(), String>),
+    /// The bytes of a cover, or none.
+    Cover { key: String, bytes: Option<Vec<u8>> },
+    /// How the sign-ins stand, as the names of the services signed in.
+    SignedIn(Vec<String>),
+    /// A link to put on the clipboard, once the short form is made.
+    Copy(String),
+    /// The report the person sent has gone, or why not.
+    Sent(Result<(), String>),
+}
+
+/// Where the threads leave messages for the window.
+#[derive(Debug, Default)]
+pub struct Inbox {
+    queue: Mutex<Vec<Msg>>,
+    waker: OnceLock<Waker>,
+}
+
+impl Inbox {
+    /// The window's waker, once the loop runs.
+    pub fn attach(&self, waker: Waker) {
+        let _ = self.waker.set(waker);
+    }
+
+    /// Leaves a message and wakes the window. Safe from any thread.
+    pub fn post(&self, message: Msg) {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner).push(message);
+        if let Some(waker) = self.waker.get() {
+            waker.wake();
+        }
+    }
+
+    /// Everything left so far, in the order it was left.
+    pub fn take(&self) -> Vec<Msg> {
+        std::mem::take(&mut *self.queue.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The window's waker, for what needs it by itself.
+    pub fn waker(&self) -> Option<&Waker> {
+        self.waker.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Inbox, Msg};
+
+    #[test]
+    fn messages_come_out_in_the_order_they_went_in_and_only_once() {
+        let inbox = Inbox::default();
+        inbox.post(Msg::Closed);
+        inbox.post(Msg::Version("2.6.0".into()));
+        let taken = inbox.take();
+        assert!(matches!(taken.as_slice(), [Msg::Closed, Msg::Version(v)] if v == "2.6.0"));
+        assert!(inbox.take().is_empty());
+    }
+}

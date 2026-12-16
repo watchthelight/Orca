@@ -1,0 +1,184 @@
+// <wtl> project: orca | file: apps/native/src/shell_tests.rs | author: watchthelight </wtl>
+//! The rules of `Shell`, driven without a window: states in, states and window requests out.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use orca_app::players::{Player, PlayerStatus, Presence};
+use orca_app::{App, Config, Host};
+use orca_interface::lab::fixture;
+use orca_ui::window::Command;
+use tokio::runtime::Handle;
+
+use super::{Ask, Face, Overlay, Screen, Shell};
+use crate::dev::Dev;
+use crate::inbox::{Inbox, Msg};
+use crate::marks::Marks;
+use crate::store::Store;
+
+/// A host with no folders and no window.
+#[derive(Debug)]
+struct Bare;
+
+impl Host for Bare {
+    fn data_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn resource_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn exit(&self, _code: i32) {}
+}
+
+fn shell() -> Shell {
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Bare), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    Shell::new(core, Arc::new(Inbox::default()), Store::memory(), Dev::default(), marks)
+}
+
+#[tokio::test]
+async fn a_new_pod_opens_on_the_player_and_somebody_asking_brings_the_invitation_back() {
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("host-waiting"));
+    assert_eq!(shell.face, Face::Player, "a Pod new to the window opens on the player");
+    shell.take_view(fixture("host-asking"));
+    assert_eq!(shell.face, Face::Invite, "somebody asking shows the question");
+    let mut with_guest = fixture("playing");
+    assert_eq!(with_guest.role, "host");
+    with_guest.guests.truncate(1);
+    shell.take_view(with_guest);
+    assert_eq!(shell.face, Face::Player, "the friend is in, and the player is");
+}
+
+#[tokio::test]
+async fn a_view_that_arrives_after_the_pod_was_let_go_is_not_taken() {
+    let mut shell = shell();
+    shell.take_view(fixture("playing"));
+    assert!(shell.view.is_none());
+}
+
+#[tokio::test]
+async fn a_join_the_host_turned_down_goes_back_to_the_code_field_with_the_reason() {
+    let mut shell = shell();
+    shell.open = true;
+    let mut view = fixture("over-ended");
+    view.role = "guest".into();
+    view.over =
+        Some(orca_interface::pod::Over { kind: "refused".into(), reason: Some("declined".into()) });
+    shell.take_view(view);
+    assert_eq!(shell.screen, Screen::Join);
+    assert_eq!(shell.join_notice.as_deref(), Some("The host declined."));
+    assert!(shell.view.is_none() && !shell.open, "it never was a Pod on this side");
+    assert!(shell.closing, "the shell is still closing what it made");
+}
+
+#[tokio::test]
+async fn leaving_after_tracks_played_shows_the_card_before_home() {
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    assert!(shell.view.is_some());
+    shell.leave(Screen::Home, false);
+    let ended = shell.ended.as_ref().expect("the Pod's last screen");
+    assert_eq!(ended.stage, "over");
+    assert_eq!(ended.over.as_ref().map(|over| over.kind.as_str()), Some("left"));
+    assert!(shell.view.is_none());
+    // Whatever else comes up takes the card's place.
+    shell.screen = Screen::Friends;
+    shell.drain();
+    assert!(shell.ended.is_none());
+}
+
+#[tokio::test]
+async fn an_empty_pod_has_no_card() {
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("host-waiting"));
+    shell.leave(Screen::Home, false);
+    assert!(shell.ended.is_none());
+}
+
+#[tokio::test]
+async fn closing_the_window_outside_a_pod_ends_the_program() {
+    let mut shell = shell();
+    shell.close_requested();
+    assert_eq!(shell.out, [Command::Exit]);
+    shell.out.clear();
+    shell.hide();
+    assert_eq!(shell.out, [Command::Hide]);
+    assert!(!shell.seen);
+}
+
+#[tokio::test]
+async fn questions_come_in_the_order_the_page_asks_them() {
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    shell.close_asked = true;
+    assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Close)));
+    shell.told = true;
+    assert_eq!(shell.overlay(), None, "somebody who has read it is not asked again");
+    shell.leave_asked = true;
+    assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Leave)));
+    shell.opened = Some("orca://join/K7VX4P".into());
+    assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Link)));
+    shell.quit_asked = true;
+    assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Quit)));
+    assert_eq!(shell.words_of(Ask::Quit).title, "End Pod and quit?");
+}
+
+#[tokio::test]
+async fn a_name_is_asked_for_before_the_first_pod_and_a_join_follows_it() {
+    let mut shell = shell();
+    shell.want_join();
+    assert_eq!(shell.screen, Screen::Name);
+    assert_eq!(shell.out, [Command::Focus(orca_interface::screens::name::keys::FIELD)]);
+    shell.named("  Bash ");
+    assert_eq!(shell.name, "Bash");
+    assert_eq!(shell.screen, Screen::Join);
+    assert_eq!(shell.store.name(), "Bash");
+}
+
+#[tokio::test]
+async fn a_link_opened_outside_goes_into_the_code_field_and_nowhere_else() {
+    let mut shell = shell();
+    shell.name = "Bash".into();
+    shell.inbox.post(Msg::Link(Some("orca://join/K7VX4P".into())));
+    shell.drain();
+    assert_eq!(shell.screen, Screen::Join);
+    assert_eq!(shell.join_field.text, "orca://join/K7VX4P");
+    assert!(shell.starting.is_none(), "nobody is contacted before Join is pressed");
+    assert!(shell.opened.is_none());
+}
+
+#[tokio::test]
+async fn the_player_in_use_is_the_one_chosen_else_the_first_that_is_there() {
+    let mut shell = shell();
+    assert_eq!(shell.selected(), Player::Spotify);
+    shell.statuses = Some(vec![
+        PlayerStatus { player: Player::Spotify, presence: Presence::NotRunning, direct: false },
+        PlayerStatus { player: Player::Tidal, presence: Presence::Running, direct: false },
+        PlayerStatus { player: Player::Qobuz, presence: Presence::Connected, direct: true },
+    ]);
+    assert_eq!(shell.selected(), Player::Qobuz);
+    shell.picked = Some(Player::Tidal);
+    assert_eq!(shell.selected(), Player::Tidal);
+}
+
+#[tokio::test]
+async fn the_compact_player_goes_back_to_the_full_window_when_the_pod_is_gone() {
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    shell.compact(true);
+    assert!(matches!(shell.out.last(), Some(Command::Compact { on: true, .. })));
+    shell.session_close();
+    shell.drain();
+    assert!(!shell.compact_on);
+    assert!(matches!(shell.out.last(), Some(Command::Compact { on: false, .. })));
+}

@@ -4236,6 +4236,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-native"
+version = "2.5.6"
+dependencies = [
+ "accesskit",
+ "log",
+ "orca-app",
+ "orca-diag",
+ "orca-engine",
+ "orca-interface",
+ "orca-ui",
+ "serde_json",
+ "tokio",
+ "tray-icon",
+ "windows 0.62.2",
+ "winit",
+]
+
+[[package]]
 name = "orca-players"
 version = "2.5.6"
 dependencies = [

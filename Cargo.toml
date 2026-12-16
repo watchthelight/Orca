@@ -1,7 +1,7 @@
 # <wtl> project: orca | file: Cargo.toml | author: watchthelight </wtl>
 [workspace]
 resolver = "3"
-members = ["apps/desktop/src-tauri", "crates/*", "spikes/*"]
+members = ["apps/desktop/src-tauri", "apps/native", "crates/*", "spikes/*"]
 
 [workspace.package]
 version = "2.5.6"
