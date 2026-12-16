@@ -96,6 +96,10 @@ for (const state of states) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: Number(options.scale), mobile: false });
     }
     await send("Runtime.evaluate", { awaitPromise: true, expression: "document.fonts.ready.then(() => true)" });
+    // The pointer of whoever sits at the computer may be over the window, and a control under
+    // it is drawn as pointed at. The page is told the pointer is in a corner where no control
+    // is, so every picture is of the screen at rest.
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: height - 2 });
     // Long enough for a screen's entrance and the loading window's leave to have ended.
     await sleep(3500);
     const runs = (
