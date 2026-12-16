@@ -157,14 +157,18 @@ Pod go through `pod_command` with the JSON the page sends (`{"do": ...}`), built
 | | Leave or End Pod | `pod_close` |
 | | gear (title bar) | Settings over the Pod |
 | | Pod chat (controls) | opens the chat panel; Enter in its field sends `pod_command` `chat` |
-| | Add tracks (queue) | opens the panel; its Search tab, search field and note field take typing |
+| | Add tracks (queue) | opens the panel (`pod_reach`, `library_state` are read); its Search tab, search field and note field take typing |
+| Add tracks | the search field | after 280 ms of rest: `track_link` for a pasted link, `library_find` when the library can be read, else `track_search`; an answer for an older text is dropped |
+| | Play next, Add (a row) | `pod_command` `add` with `place` `next` or `end`, the cover address along, the note with the first track; the row says "Adding" after 180 ms and "Added" when the Pod took it |
 | | the measurements strip | opens the sync panel with `sync_presets` |
 | Sync panel | Balanced, Precision, Smooth | `pod_command` `tuning` (the preset, the hand-set offset kept) |
 | | Restore defaults | `pod_command` `tuning` (Balanced) |
 | | Follow the Pod | `pod_command` `follow` |
 | | Resync, Reset clock | `pod_command` `resync`, `reset_clock` |
 | | Export diagnostics | clipboard, the report the page copies |
-| | the three sliders | arrow keys on a focused slider move it by its step: `pod_command` `tuning` |
+| | the three sliders | pressed and dragged: the value is shown while the knob is held and `pod_command` `tuning` goes once, at the release; the arrow keys on a focused slider move it by its step |
+| Pod controls | the seek slider | dragged: the knob is shown where it is held, `pod_command` `seek` goes at the release, and the knob stays 1.5 s or until the Pod's timeline has a new generation |
+| | the volume slider | dragged: `pod_command` `volume` at most every 80 ms and always at the release |
 | Compact | previous, play or pause, next | as in the Pod |
 | | pin | kept in `profile.json`, the window's level |
 | | full window | the full window again |
@@ -209,10 +213,11 @@ Pod go through `pod_command` with the JSON the page sends (`{"do": ...}`), built
 | | Leave Pod, End Pod | `tray_leave` (the window asks first when somebody else is in) |
 | | Quit | `quit_from_tray` (asks first in a Pod) |
 
-Of the 81 commands, 46 are called from this program (counted with the list in
-`apps/desktop/src-tauri/build.rs` against the method names in `apps/native/src`: 45 methods, and
+Of the 81 commands, 51 are called from this program (counted with the list in
+`apps/desktop/src-tauri/build.rs` against the method names in `apps/native/src`: 50 methods, and
 the window's part of `compact_player`; the count was made by a short script of that kind and is
-not a test). Reading is also done by event: the Pod view and the
+not a test. The five that the add panel brought are `pod_reach`, `library_state`,
+`library_find`, `track_link` and `track_search`). Reading is also done by event: the Pod view and the
 telemetry come as `Event::PodView` and `Event::PodTelemetry`, so `pod_telemetry` is not asked
 for; `startup_state`, `splash_ready` and `quit_app` have no counterpart because there is no
 loading window.
@@ -258,16 +263,16 @@ console of its own; its lines reach a parent that redirects its output, as the c
 
 Not wired because the interface crate has no control for it (nothing was invented):
 
-- Pod panels. Add tracks has no list of results and no add button in the panel, so
-  `track_search`, `track_link`, `library_*` and `pod_command` `add` are not called (the field and
-  note take typing; the Your library tab is shown disabled, as if the library were out of reach,
-  because `pod_reach` is not read). The phone's panel does not exist (`webcontrol_*`). The chat
-  panel's send button is drawn disabled by the interface crate, so Enter sends; the field is
-  cleared when the line goes, so a refused line (said under the Pod) is not kept to send again as
-  the page keeps it. The sync panel's sliders cannot be dragged (see the next point); the arrow
-  keys move them.
-- Seek and volume. The window gives a press to a control that takes typing only, so a slider
-  is a button that is never activated. `pod_command` `seek` and `volume` are not sent.
+- Pod panels. The add panel lists the results of a search with Play next and Add on each row
+  (`finds.rs`, `adding.rs`), and that is all of it: albums and artists the library finds, the
+  Your library tab (shelves, Liked Songs, opening one in place, Add all), the heart and Add to
+  playlist on a row (`library_playlists`, `library_albums`, `library_tracks`, `library_artist`,
+  `library_liked`, `library_like`, `library_add`), the marks of who in the Pod has a track
+  (`pod_command` `ask`) and the confirmation in the panel's head are not built, and the Your
+  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`). The
+  chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
+  is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
+  again as the page keeps it.
 - The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
   row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
   and Resync buttons and the offer of the Pod.
@@ -298,8 +303,14 @@ Not wired because the interface crate has no control for it (nothing was invente
   being made is ignored, and the line under the buttons is the player's or the failure's.
 - The crash report has no field for the note or the reply address, so it is sent with none. The
   logs dialog is not built as a window of its own here (see Settings above).
-- Scrolling: the window takes no wheel events, so a long list (the queue, Settings) cannot be
-  scrolled.
+- Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
+  Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
+  does not say whether it does). The queue list is not a scrolling region in the interface
+  crate, so a long queue is still cut off.
+- Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
+  view to draw it from) does not fade out, it goes at once. Not built: the queue's reflow when
+  rows move (`Reflow`), the cover cross-fade, the confirm chip and the compact player's glide.
+  What crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
@@ -311,6 +322,33 @@ Not done in this program, for its own reasons:
 - The dates in the crash report are UTC (the page used the locale).
 - `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
   docs/evidence/network must be taken again for this program.
+
+## Scrolling, dragging and moving, as they run
+
+- Wheel and keys (`crates/ui/src/scroll.rs`, `window.rs`). A wheel notch is 120 of Windows'
+  delta, times Windows' lines (`SPI_GETWHEELSCROLLLINES`, read at every turn, 3 by default) times
+  100/3 pixels, so 100 pixels at the default; `WHEEL_PAGESCROLL` makes a notch a page. A key
+  steps 40 pixels, a page key 0.875 of the view. The wheel animates along
+  cubic-bezier(0.42, 0, 0.58, 1) for 14 - delta/60 sixtieths of a second kept in 6 to 12 (200 ms
+  to 100 ms), a key for 9 sixtieths, and a scroll that arrives on a running one retargets it
+  from where it stands. A touchpad's pixel deltas and Windows' animation setting off scroll at
+  once. All of it is Chromium's, read from its source on 2026-12-16; `scroll.rs` names each
+  file. The innermost region under the pointer that can move that way takes the wheel, an outer
+  one takes it when the inner is at its end. Home, End, Page keys and the up and down arrows
+  scroll the region that holds the focused control or else the one under the pointer; a focused
+  slider keeps its keys. Regions are known by the key of their name, and the window keeps their
+  offsets between frames, so a screen built again keeps its scroll.
+- Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
+  each give the place of the knob as a share of its travel (the knob's middle under the
+  pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page
+  (`oninput` while held, `onchange` at the release), see the table above.
+- Motion (`router.rs`, `scenes.rs`). Screens cross with `Crossing` (in 200 ms after 50 ms, out
+  140 ms), the middle softening and the whole fading, the leaving screen built again from the
+  state as it is and taking no pointer. The Settings page crosses on a tab change, the intro's
+  parts land on the spring while the old page slides back, the player menu and the dialogs
+  grow in and out, a panel fades in over the queue and out again. Frames are asked for by the
+  tweens and by `WakeAt` while anything moves, and not otherwise; Windows' reduced motion makes
+  every change at once.
 
 ## How to test it
 
@@ -330,7 +368,8 @@ Never start it on the desktop of the person who works there.
 
   gives times to the window and to its first content, memory and processor time.
   `scripts/vm/vm-shots.ps1` keeps the pictures: `-Steps 'Create a Pod;Invite'` presses controls
-  by accessible name and keeps a picture after each, `-ProfileFile` gives the run a
+  by accessible name and keeps a picture after each (a step `Wheel:-4:0.6,0.6` turns the mouse
+  wheel at that place in the window), `-ProfileFile` gives the run a
   `profile.json` (a name and the intro seen), `-SecondStart 'orca://join/K7VX4P'` starts a second
   copy and takes a picture of the first (leave `ORCA_DEV_MANY` out for that), `-Inspect` lists
   what UI Automation sees. The machine is shared: one job at a time.
@@ -384,6 +423,17 @@ player that really plays, the question dialogs, the crash report, the update arr
 install, IME input, a display of another scale, and the program on a computer with the WebView
 program installed next to it.
 
+After scrolling, dragging, moving and the add panel were built, two runs of `vm-shots.ps1` (debug
+build, simulated player, 2026-12-16): at 900 by 600 the Help and about pane of Settings was
+turned by the mouse wheel (`Wheel:-4`, `Wheel:-8`, then `Wheel:20`), and each picture showed
+the pane scrolled to its end with the bar's thumb at the bottom and then back at the top, so the
+wheel reaches the pane, the offset is kept between frames and the bar follows; and in a Pod the
+add panel opened with its search field and note, and Close brought the queue back. Not seen:
+rows of results (the simulated player has no catalog, so no search can be made against it, and
+the run cannot type), a slider dragged, the key scrolling, a touchpad, and the screens
+crossing (a picture is taken 900 ms after a press, when a crossing is over). The rows were seen
+in an off-screen picture of the laboratory state `add-results` only.
+
 ## Risks in replacing the Tauri program with this one
 
 1. Two copies at once. The mutex and the message window have names of their own, so a copy of
@@ -391,19 +441,20 @@ program installed next to it.
    cache). The release has one program, but an update from the Tauri program to this one must
    end the old copy first (the update's `--after-update` wait does that) and the installer must
    not leave the old program file next to it.
-2. A Pod's panels are partly there: chat, sync and the add panel's fields work, and the add panel
-   lists no results, so tracks cannot be added from the window; there is no phone panel and no
-   seek or volume slider. A listening session can be run, but queued tracks cannot be added from
-   this program yet. This is the largest gap, and it is in the interface crate.
+2. A Pod's panels are partly there: chat, sync and the add panel's search and rows work, and the
+   sliders are dragged. Tracks can be added by search or by a pasted link; the library tab, the
+   hearts and the marks of who has a track are not built, and there is no phone panel. None of
+   the add panel's calls was run against a real catalog: the simulated player has none.
 3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
    choice, sky). A first start after the switch asks again. A step in the update that reads the
    WebView's `Local Storage` folder and writes `profile.json` would close this.
 4. Settings has all seven panes. What is left (see the list above) is the licenses, the logs
    dialog, the policies and the friend settings. A Settings pane taller than the window, and the
    sync panel below its first screen, cannot be scrolled (point 5).
-5. No scrolling, no slider dragging and no pointer-position events for anything but text:
-   `orca-ui` has to give the window wheel events and drags on controls before the screens that
-   need them can work.
+5. Scrolling, slider dragging and the crossing of screens run (see the section on them), seen in
+   the test machine for the wheel and the add panel's opening only; dragging a slider and
+   typing a search were not run there, because `vm-shots.ps1` presses controls and turns the
+   wheel and does not drag or type.
 6. Nothing here was run against a real player (Spotify, TIDAL and the rest) or against a second
    computer; the end-to-end scripts (`scripts/e2e`) drive the WebView's debugging port and do
    not work against this program. They need a counterpart that presses by accessible name.

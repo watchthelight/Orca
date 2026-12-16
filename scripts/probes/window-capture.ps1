@@ -22,7 +22,9 @@
                  a time, so the second hands them over and ends), record how long that took
                  and its exit code, and take a picture of the first copy's window: second.png
   -Steps         after watching, press these controls one after another (by accessible name),
-                 and take a picture of the window after each one: step-<n>.png
+                 and take a picture of the window after each one: step-<n>.png. A step written
+                 Wheel:<notches> (or Wheel:<notches>:<across>,<down> for a place in the window,
+                 each 0 to 1) turns the mouse wheel there instead; negative scrolls down.
   -IdleSeconds   after watching, measure the process tree over this many seconds (default 0: skip)
   -Runs          repeat the whole thing this many times (default 1)
 
@@ -92,7 +94,21 @@ public static class OrcaWindows
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+
+    // Turns the mouse wheel by this many notches (negative: toward the user, which scrolls down)
+    // with the pointer at this share of the window's width and height. The pointer is the
+    // machine's, so this only runs inside the test machine.
+    public static void Wheel(IntPtr hwnd, int notches, double across, double down)
+    {
+        RECT rect;
+        if (!GetWindowRect(hwnd, out rect)) return;
+        SetCursorPos(rect.Left + (int)((rect.Right - rect.Left) * across), rect.Top + (int)((rect.Bottom - rect.Top) * down));
+        System.Threading.Thread.Sleep(150);
+        mouse_event(0x0800, 0, 0, notches * 120, UIntPtr.Zero);
+    }
 
     const int ExtendedFrameBounds = 9;
     const uint RenderFullContent = 2;
@@ -452,7 +468,15 @@ function Invoke-Run([int]$Number, [string]$Folder) {
     foreach ($step in $Steps) {
         if ($process.HasExited) { break }
         $number += 1
-        $done = Invoke-Control @(Get-Watched $process.Id) $step
+        if ($step -match '^Wheel:(-?\d+)(?::([0-9.]+),([0-9.]+))?$') {
+            # Wheel:<notches>[:<across>,<down>] turns the wheel over the window (the middle by default).
+            $across = 0.5; $down = 0.5
+            if ($Matches[2]) { $across = [double]$Matches[2]; $down = [double]$Matches[3] }
+            foreach ($hwnd in @(Get-Watched $process.Id)) { [OrcaWindows]::Wheel($hwnd, [int]$Matches[1], $across, $down) }
+            $done = $true
+        } else {
+            $done = Invoke-Control @(Get-Watched $process.Id) $step
+        }
         Start-Sleep -Milliseconds 900
         $file = ''
         foreach ($hwnd in @(Get-Watched $process.Id)) {
