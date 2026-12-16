@@ -218,8 +218,10 @@ pub fn build<'a>(
         scrub_ms: None,
         level: None,
     };
-    let panel =
-        p.panel_open.map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which));
+    let results = state == "add-results";
+    let panel = p
+        .panel_open
+        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, results));
     let screen = pod(&mut ui, &p, panel, BAR);
     let mut actions = Vec::new();
     if view.is_host() {

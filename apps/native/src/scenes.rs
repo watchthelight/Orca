@@ -119,7 +119,7 @@ impl Shell {
     }
 
     /// What the Pod's player is called in the shell, for covers.
-    fn pod_player(&self) -> Option<Player> {
+    pub(crate) fn pod_player(&self) -> Option<Player> {
         crate::shell::player_named(&self.view.as_ref()?.player.provider)
     }
 
@@ -592,6 +592,12 @@ impl Shell {
         );
         let which = self.panel.or(if panel_t > 0.0 { self.last_panel } else { None });
         let room = panel_room::room(ui, BAR).0;
+        let rows = if which == Some(Panel::Add) {
+            self.want_result_covers();
+            self.add_rows(view, Instant::now())
+        } else {
+            Vec::new()
+        };
         let panel = match which {
             Some(Panel::Add) => Some(add::add(
                 ui,
@@ -601,6 +607,10 @@ impl Shell {
                     note: &mut self.add_note,
                     library: false,
                     room,
+                    rows,
+                    stale: self.finds.stale(),
+                    status: self.finds.status(),
+                    hint: self.finds.hint(),
                 },
             )),
             Some(Panel::Sync) => {
@@ -660,6 +670,17 @@ impl Shell {
         {
             soonest(now + Duration::from_millis(8));
         }
+        if self.panel == Some(Panel::Add) {
+            if let Some(until) = self.finds.rest_until {
+                soonest(until);
+            }
+            // A row that is on its way into the queue says so once a moment has passed.
+            if let Some(since) = self.finds.sending.values().min()
+                && *since + crate::finds::SLOW > now
+            {
+                soonest(*since + crate::finds::SLOW);
+            }
+        }
         let held = [
             self.scrub.map(|held| held.until),
             self.level.map(|held| held.until),
@@ -716,6 +737,7 @@ impl Shell {
         if self.draft.is_some_and(|(_, until)| now >= until) {
             self.draft = None;
         }
+        self.follow_add(now);
         if now >= self.next_update {
             self.look_for_update();
             self.next_update = now + crate::shell::DAY;
@@ -1286,7 +1308,7 @@ impl Shell {
             return true;
         }
         if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
-            self.panel = Some(Panel::Add);
+            self.open_add();
             return true;
         }
         if pressed == add::keys::BACK
@@ -1302,6 +1324,7 @@ impl Shell {
                     self.add_tab = Tab::Search;
                     return true;
                 }
+                return self.row_keys(pressed, view);
             }
             Some(Panel::Sync) => return self.sync_keys(pressed, view),
             _ => {}

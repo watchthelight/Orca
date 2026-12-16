@@ -20,7 +20,7 @@ use crate::screens::pod::{BAR, Panel, chat};
 /// The panel a state opens, if it opens one.
 pub fn wanted(state: &str) -> Option<Panel> {
     match state {
-        "add" => Some(Panel::Add),
+        "add" | "add-results" => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" => Some(Panel::Chat),
         _ => None,
@@ -30,14 +30,21 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "sync" | "playing&panel=chat" => ("playing", "telemetry-host"),
+        "add" | "add-results" | "sync" | "playing&panel=chat" => ("playing", "telemetry-host"),
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
 }
 
-/// The panel, built.
-pub fn panel(ui: &mut Ui, view: &PodView, telemetry: Option<&Telemetry>, which: Panel) -> Node {
+/// The panel, built. `results` fills the list of the add panel (`add-results`, a state 2.5.6's
+/// laboratory does not have).
+pub fn panel(
+    ui: &mut Ui,
+    view: &PodView,
+    telemetry: Option<&Telemetry>,
+    which: Panel,
+    results: bool,
+) -> Node {
     let (width, _) = room(ui, BAR);
     match which {
         Panel::Add => {
@@ -53,6 +60,10 @@ pub fn panel(ui: &mut Ui, view: &PodView, telemetry: Option<&Telemetry>, which: 
                     note: &mut note,
                     library: false,
                     room: width,
+                    rows: if results { sample_rows() } else { Vec::new() },
+                    stale: false,
+                    status: None,
+                    hint: None,
                 },
             )
         }
@@ -68,4 +79,22 @@ pub fn panel(ui: &mut Ui, view: &PodView, telemetry: Option<&Telemetry>, which: 
             chat::chat(ui, view, &mut typed, width)
         }
     }
+}
+
+/// Four results as a search for "blue" might leave them: one already added.
+fn sample_rows() -> Vec<add::Row> {
+    let row = |title: &str, by: &str, time: &str, done| add::Row {
+        title: title.into(),
+        by: by.into(),
+        time: time.into(),
+        cover: None,
+        done,
+        off: false,
+    };
+    vec![
+        row("Blue Hour", "The Marlowes", "3:42", add::Done::Added),
+        row("Blue in Green", "Miles Davis", "5:37", add::Done::Nothing),
+        row("Blue Monday", "New Order, Hot Chip", "7:29", add::Done::Nothing),
+        row("Bluebird", "Paul McCartney, Wings", "3:22", add::Done::Adding),
+    ]
 }

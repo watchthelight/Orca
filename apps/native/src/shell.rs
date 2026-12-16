@@ -257,6 +257,7 @@ pub struct Shell {
     pub add_tab: Tab,
     pub add_search: Field,
     pub add_note: Field,
+    pub finds: crate::finds::Finds,
     pub chat_field: Field,
     pub chat_seen: u64,
 
@@ -371,6 +372,7 @@ impl Shell {
             add_tab: Tab::Search,
             add_search: Field::new(""),
             add_note: Field::new(""),
+            finds: crate::finds::Finds::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
             scrub: None,
@@ -507,7 +509,7 @@ impl Shell {
 
     // Asking the shell. Each call runs on the runtime and answers through the inbox.
 
-    fn spawn<F>(&self, work: F)
+    pub fn spawn<F>(&self, work: F)
     where
         F: FnOnce(
             App,
@@ -1200,6 +1202,27 @@ impl Shell {
                 self.load_friends();
             }
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
+            Msg::Reach { reach, reachable } => {
+                if self.panel == Some(Panel::Add) {
+                    self.finds.reach = reach;
+                    self.finds.reach_read = true;
+                    self.finds.reachable = reachable;
+                }
+            }
+            Msg::Found { turn, query, link, result } => {
+                self.finds.answer(turn, query, result, link);
+            }
+            Msg::Added { keys, ok, note_used } => {
+                for key in keys {
+                    self.finds.sending.remove(&key);
+                    if ok {
+                        self.finds.added.insert(key);
+                    }
+                }
+                if note_used {
+                    self.add_note = Field::new("");
+                }
+            }
             Msg::Accounts(list) => self.accounts = list,
             Msg::Checked { state, asked } => {
                 if matches!(self.update, Update::Installing { .. }) {
