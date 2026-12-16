@@ -250,7 +250,14 @@ pub fn title_bar_with(
 }
 
 /// The window: the screen under the title bar, on the sky.
-pub fn window(painted: Painted, screen: Node, bar: Option<Node>) -> Node {
+pub fn window(mut painted: Painted, screen: Node, bar: Option<Node>) -> Node {
+    // The night sky of the thread, if one is set (nightsky.rs): behind the screen, over the
+    // ground, as Stars.svelte sits in Frame.svelte. The held time of the dial also gives the
+    // light its side.
+    let night = crate::nightsky::current();
+    if let Some(angle) = night.as_ref().and_then(|night| night.angle) {
+        painted.angle = Some(angle);
+    }
     let screen = Node::new(Style {
         grid_row: line(if bar.is_some() { 2 } else { 1 }),
         position: Position::Relative,
@@ -280,7 +287,12 @@ pub fn window(painted: Painted, screen: Node, bar: Option<Node>) -> Node {
         }
         .name("ground")
         .look(Look::default())
-        .with(Box::new(move |canvas, rect| paint_ground(canvas, rect, &painted))),
+        .with(Box::new(move |canvas, rect| {
+            paint_ground(canvas, rect, &painted);
+            if let Some(night) = &night {
+                night.paint(canvas, rect);
+            }
+        })),
     )
     .child(screen);
     if let Some(bar) = bar {

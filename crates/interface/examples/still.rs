@@ -6,6 +6,14 @@
 //!     [--size 1100x740] [--cpu] [--samples 4]
 //!     [--inactive] [--enter <movement> [--from <state>] --at <ms>]
 //!
+//! `--night <minutes>` holds the sun at a time of day on the even day (as the dial's hand does
+//! in 2.5.6) and draws the night sky behind the window: the Milky Way and the stars at that
+//! instant on 2026-12-16 over 40 N, 0 E (what scripts/ab/reference.mjs `--night` fixes in the
+//! page). It takes the sun's height from the time, so `--sky` is not used. `--stars-seeded`
+//! draws the seeded stars of before instead, `--sky-dir <folder>` says where the finer maps
+//! are (the default is 2.5.6's own folder, `ORCA_DEV_SKY_DIR` first), `--when <unix seconds>`
+//! and `--place <lat>,<lon>` set another instant and place for the sky.
+//!
 //! `--enter` draws the state as it stands `--at` milliseconds into a movement that arrives at
 //! it (see crates/interface/src/lab/motion.rs for the movements): `--enter screen --from home
 //! --at 75`, `--enter dial --at 100`.
@@ -15,6 +23,7 @@
 use std::process::ExitCode;
 
 use orca_interface::lab;
+use orca_interface::nightsky;
 use orca_ui::anim::Tweens;
 use orca_ui::gpu::Card;
 use orca_ui::sk;
@@ -31,7 +40,11 @@ fn main() -> ExitCode {
         eprintln!("still <state> <out.png> [--sky 30] [--scale 1] [--size 1100x740]");
         return ExitCode::FAILURE;
     };
-    let elevation: f64 = value("--sky").and_then(|v| v.parse().ok()).unwrap_or(30.0);
+    let mut elevation: f64 = value("--sky").and_then(|v| v.parse().ok()).unwrap_or(30.0);
+    let held: Option<f64> = value("--night").and_then(|v| v.parse().ok());
+    if let Some(minutes) = held {
+        elevation = orca_interface::dial::even_day().elevation_at(minutes);
+    }
     let scale: f32 = value("--scale").and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let (width, height) = value("--size")
         .and_then(|v| {
@@ -46,6 +59,40 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(minutes) = held {
+        let sky = orca_interface::sky::sky_at(elevation);
+        let stars = orca_interface::sky::painted(&sky, None).stars;
+        let unix = value("--when")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(nightsky::REFERENCE_DAY + minutes * 60.0);
+        let place = value("--place")
+            .and_then(|v| {
+                let (lat, lon) = v.split_once(',')?;
+                Some((lat.parse().ok()?, lon.parse().ok()?))
+            })
+            .unwrap_or(nightsky::REFERENCE_PLACE);
+        let dir =
+            value("--sky-dir").map(std::path::PathBuf::from).or_else(nightsky::default_sky_dir);
+        let seeded = || nightsky::Night::seeded(stars, orca_interface::theme::Theme::of(&sky).fg);
+        let mut night = if arguments.iter().any(|a| a == "--stars-seeded") {
+            seeded()
+        } else {
+            match nightsky::shared_maps(dir.clone()) {
+                Ok(maps) => nightsky::Night::at(maps, unix, place, stars, elevation),
+                Err(error) => {
+                    eprintln!("night sky: {error}; the seeded stars stand in");
+                    seeded()
+                }
+            }
+        };
+        night.angle =
+            Some(orca_interface::sky::gradient_angle(orca_interface::dial::angle_of(minutes)));
+        eprintln!(
+            "night sky: sun at {elevation:.3} deg, finer maps in {}",
+            nightsky::describe_dir(dir.as_deref())
+        );
+        nightsky::set_current(Some(night));
+    }
     let mut tweens = Tweens::default();
     let mut commands = Vec::new();
     let mut frame = Frame::still(&fonts, &mut tweens, (width, height), scale, &mut commands);
