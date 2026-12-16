@@ -1,0 +1,127 @@
+/* <wtl> project: orca | file: web/app/sunrise.css | author: watchthelight </wtl> */
+/* Static Sunrise palette from apps/desktop/src/styles/tokens.css. */
+html[data-theme="light"] {
+  color-scheme: light;
+  background: #fff7d9;
+}
+[data-theme="light"] body {
+  background: transparent;
+}
+[data-theme="light"] .design-root {
+  --design-text: #49372d;
+  --design-secondary: #6b5749;
+  --design-accent: #874724;
+  --design-bg: #fff7d9;
+  --design-trough:
+    inset 0 2px 4px #74411b38, inset 0 0 0 1px #a98b7243, 0 1px 0 #fffbe9db;
+  --cream: linear-gradient(180deg, #fffdf3, #fff1d2 58%, #f8d4ac);
+  --rim: inset 0 1px 0 #fff, inset 0 0 0 1px #a98b7273, inset 0 -1px 1px #b774442b;
+  --lift: 0 3px 6px #70412430, 0 1px 1px #70412421;
+  background: linear-gradient(
+    128deg in oklab,
+    #fffbe9, #fff7d9 20%, #fff1d2 40%, #ffe8bf 60%, #f8d4ac 82%, #f2c8ae
+  );
+}
+[data-theme="light"] .design-header {
+  --surface-shadow: 0 4px 9px #79462438, 0 1px 2px #79462426;
+}
+[data-theme="light"] .design-header > .design-tint {
+  --surface-bg:
+    linear-gradient(180deg, #fffef4d9, #fffbe94d 32%, #e1934a0a 72%, #c981393b),
+    linear-gradient(115deg, #fff7d9, #ffe8bf 52%, #f8d4ac);
+  --surface-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #a36c3d61;
+}
+[data-theme="light"] .design-wordmark {
+  --surface-bg: linear-gradient(180deg, #fff4d6, #ffdfab 35%, #f8d4ac 76%, #efbf96);
+  --surface-shadow: var(--rim), var(--lift);
+}
+[data-theme="light"] .design-brand-well {
+  --surface-bg: var(--cream);
+  --surface-shadow: var(--rim), var(--lift);
+}
+[data-theme="light"] .design-icon-well {
+  --surface-bg: #49372d0f;
+}
+[data-theme="light"] .design-wordmark .design-brand-well {
+  --surface-bg: #fff1d2;
+  --surface-shadow: var(--design-trough);
+}
+[data-theme="light"] .design-root h2,
+[data-theme="light"] .design-root .design-lede {
+  text-shadow: 0 1px 1px #fffbe9;
+}
+[data-theme="light"] .design-wordmark > span:last-child,
+[data-theme="light"] .design-root .design-catalog-hero h1 {
+  text-shadow: 0 -1px 0 #fffbe9, 0 2px 2px #854f2736, 0 6px 10px #854f2733;
+}
+[data-theme="light"] .design-swimmer {
+  filter: drop-shadow(0 6px 9px #854f273d);
+}
+[data-theme="light"] .design-catalog-arrow {
+  filter: drop-shadow(0 1px 1px #fffbe9);
+}
+[data-theme="light"] .design-button {
+  --icon-shadow: drop-shadow(0 -1px 0 #fffbe9) drop-shadow(0 2px 1px #713b2059)
+    drop-shadow(0 3px 3px #854f2733);
+  --surface-shadow: var(--lift);
+  text-shadow: 0 1px 0 #fffbe9;
+}
+[data-theme="light"] .design-button > .design-tint {
+  --surface-bg: var(--cream);
+  --surface-shadow: var(--rim);
+}
+[data-theme="light"] .design-button[data-surface-hover] {
+  --surface-shadow: 0 2px 12px #b6652d52, 0 1px 2px #75432636;
+}
+[data-theme="light"] .design-button[data-surface-hover] > .design-tint {
+  --surface-bg: linear-gradient(180deg, #fff, #fff7d9 60%, #ffe8bf);
+}
+[data-theme="light"] .design-button[data-surface-pressed] > .design-tint {
+  --surface-bg: #f8d4ac;
+  --surface-shadow: var(--design-trough);
+}
+[data-theme="light"] .design-button.is-primary {
+  --icon-shadow: drop-shadow(0 1px 0 #281306cc) drop-shadow(0 2px 2px #1d0b0299);
+  color: #fff6df !important;
+  text-shadow: 0 1px 2px #291408aa;
+  --surface-shadow: 0 5px 12px #7c421c4d, 0 2px 3px #49372d38;
+}
+[data-theme="light"] .design-button.is-primary > .design-tint {
+  --surface-bg: linear-gradient(180deg, #977661, #644b3c 15%, #4a3a30 54%, #392a22);
+  --surface-shadow: inset 0 1px 0 #ffe8bfaa, inset 0 0 0 1px #35292288, inset 0 -2px 4px #24140855;
+}
+[data-theme="light"] .design-button.is-primary[data-surface-hover] > .design-tint {
+  --surface-bg: linear-gradient(180deg, #ad8c73, #775541 15%, #594234 54%, #3f3129);
+}
+[data-theme="light"] .design-button.is-primary[data-surface-pressed] > .design-tint {
+  --surface-bg: #352922;
+  --surface-shadow: inset 0 3px 6px #24140888;
+}
+[data-theme="light"] .is-primary .design-icon-well {
+  --surface-bg: #29140866;
+  --surface-shadow: inset 0 2px 4px #1c0d0788, 0 1px 0 #ffe8bf40;
+}
+[data-theme="light"] .design-release {
+  color: #ffe8bf;
+}
+[data-theme="light"] .design-rea-panel {
+  --surface-bg: #49372d0f;
+  --surface-shadow: inset 0 4px 9px #71441d30, inset 0 0 0 1px #a98b726b, 0 1px 0 #fffbe9cc;
+}
+[data-theme="light"] .design-sync-track:first-child {
+  color: #2f4a3a;
+}
+[data-theme="light"] .design-sync-track:nth-child(2) {
+  color: #2e2723;
+}
+[data-theme="light"] .design-passage {
+  fill: currentColor;
+  filter: drop-shadow(0 1px 0 #fffbe9a6);
+}
+[data-theme="light"] .design-playhead::after {
+  box-shadow: 0 0 4px #fffbe9;
+}
+[data-theme="light"] .design-sync figcaption::before {
+  background: linear-gradient(#75442359, #a98b7242);
+  box-shadow: 0 1px #fffbe9b3;
+}

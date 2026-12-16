@@ -1,0 +1,6 @@
+# <wtl> project: orca | file: web/.gitignore | author: watchthelight </wtl>
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+/AGENTS.md

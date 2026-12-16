@@ -1,0 +1,26 @@
+// <wtl> project: orca | file: web/wrangler.jsonc | author: watchthelight </wtl>
+// Orca's website, https://getorca.online: the exported pages in out/ and nothing else, with no
+// Worker code. Deployed by hand after `npm run build`; putting it on the internet is the
+// owner's decision each time (CLAUDE.md). The build asks GitHub for the newest release, so the
+// site is built and deployed again after every release, or its download button stays on the
+// one before.
+//
+//   cd web && npm ci && npm run build && npx wrangler@4 deploy
+//
+// It needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID: Workers Scripts Edit on the account
+// and, on the zone getorca.online, Workers Routes Edit, Zone Read and DNS Edit for the two
+// names below.
+{
+  "name": "orca-web",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "getorca.online", "custom_domain": true },
+    { "pattern": "www.getorca.online", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
