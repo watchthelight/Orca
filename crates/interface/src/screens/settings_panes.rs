@@ -149,6 +149,16 @@ pub mod words {
     pub const VERSION: &str = "Version";
     pub const RUNTIME: &str = "WebView2";
     pub const RUNTIME_UNKNOWN: &str = "Version unknown";
+    /// The native program's row in place of WebView2's: what draws the window.
+    pub const RENDERER: &str = "Renderer";
+    pub const RENDERER_OF: &str = "Skia with DirectWrite";
+    pub const GRAPHICS: &str = "Graphics";
+    pub fn graphics_of(card: Option<&str>) -> String {
+        match card {
+            Some(card) => format!("Direct3D 12, {card}"),
+            None => "Direct3D 12".to_string(),
+        }
+    }
     pub const PROTOCOL: &str = "Protocol";
     pub const LICENSE: &str = "License";
     pub const LICENSE_OF: &str = "Orca Source License 1.0";
@@ -274,9 +284,18 @@ pub struct UpdatesPane {
 pub struct Info {
     pub version: String,
     pub debug: bool,
-    pub webview: Option<String>,
+    pub runtime: Runtime,
     pub protocol: String,
     pub protocol_minor: u32,
+}
+
+/// What draws the interface, for its row under About.
+#[derive(Clone, Debug)]
+pub enum Runtime {
+    /// The WebView program (2.5.6 and the laboratory): WebView2's version, if it is known.
+    WebView(Option<String>),
+    /// The native program: the card it draws with, if one was chosen.
+    Native(Option<String>),
 }
 
 /// What Help and about knows.
@@ -1006,7 +1025,18 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
 
 /// One line of the build's facts (`.settings__facts`): its name soft, its value strong.
 fn fact(ui: &Ui, name: &str, value: &str) -> [Node; 2] {
-    let cell = |words: &str, colour: sk::Color4f| {
+    fact_with(ui, name, value, false)
+}
+
+/// A row whose value may be longer than its column (a card's name) wraps onto more lines, as
+/// a `<dd>` does in the page.
+fn fact_with(ui: &Ui, name: &str, value: &str, wraps: bool) -> [Node; 2] {
+    let cell = |words: &str, colour: sk::Color4f, wraps: bool| {
+        let words_node = if wraps {
+            Node::paragraph(words, text::BODY, colour, Align::Start)
+        } else {
+            Node::text(ui.fonts.shape(words, &text::BODY), text::BODY.line, colour)
+        };
         let body = Node::new(Style {
             display: Display::Flex,
             align_items: AlignItems::CENTER,
@@ -1014,12 +1044,12 @@ fn fact(ui: &Ui, name: &str, value: &str) -> [Node; 2] {
             ..Style::default()
         })
         .name("fact")
-        .child(Node::text(ui.fonts.shape(words, &text::BODY), text::BODY.line, colour));
+        .child(words_node);
         Node::new(Style { display: Display::Grid, ..Style::default() })
             .name("fact-cell")
             .children([body, rule(ui)])
     };
-    [cell(name, ui.theme.fg_soft), cell(value, ui.theme.fg)]
+    [cell(name, ui.theme.fg_soft, false), cell(value, ui.theme.fg, wraps)]
 }
 
 /// Help and about.
@@ -1047,11 +1077,22 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
     let mut facts = Vec::new();
     if let Some(info) = &pane.info {
         facts.extend(fact(ui, words::VERSION, version.as_deref().unwrap_or("")));
-        facts.extend(fact(
-            ui,
-            words::RUNTIME,
-            info.webview.as_deref().unwrap_or(words::RUNTIME_UNKNOWN),
-        ));
+        match &info.runtime {
+            Runtime::WebView(version) => facts.extend(fact(
+                ui,
+                words::RUNTIME,
+                version.as_deref().unwrap_or(words::RUNTIME_UNKNOWN),
+            )),
+            Runtime::Native(card) => {
+                facts.extend(fact(ui, words::RENDERER, words::RENDERER_OF));
+                facts.extend(fact_with(
+                    ui,
+                    words::GRAPHICS,
+                    &words::graphics_of(card.as_deref()),
+                    true,
+                ));
+            }
+        }
         facts.extend(fact(
             ui,
             words::PROTOCOL,

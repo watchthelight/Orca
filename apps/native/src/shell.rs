@@ -25,7 +25,7 @@ use orca_interface::screens::pod::Telemetry;
 use orca_interface::screens::pod::add::Tab;
 use orca_interface::screens::pod::sync::Presets;
 use orca_interface::screens::settings::Pane;
-use orca_interface::screens::settings_panes::{Extra, Info, Month, Update};
+use orca_interface::screens::settings_panes::{Extra, Info, Month, Runtime, Update};
 use orca_ui::window::Command;
 use serde_json::{Value, json};
 
@@ -694,7 +694,7 @@ impl Shell {
         self.info = Some(Info {
             version: info.version.to_owned(),
             debug: info.debug_build,
-            webview: info.webview,
+            runtime: Runtime::Native(orca_ui::gpu::chosen().map(str::to_owned)),
             protocol: info.protocol,
             protocol_minor: u32::from(info.protocol_minor),
         });
