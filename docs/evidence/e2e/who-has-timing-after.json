@@ -1,0 +1,148 @@
+{
+  "players": [
+    "apple_music",
+    "spotify",
+    "tidal"
+  ],
+  "runs": [
+    {
+      "query": "C418",
+      "tracks": 10,
+      "with_isrc": 10,
+      "command_ms": 3,
+      "complete": true,
+      "seats": [
+        {
+          "who": 0,
+          "player": "apple_music",
+          "answers": 1,
+          "first_ms": 5,
+          "middle_ms": 5,
+          "last_ms": 5,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 1,
+          "player": "spotify",
+          "answers": 5,
+          "first_ms": 321,
+          "middle_ms": 446,
+          "last_ms": 986,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 2,
+          "player": "tidal",
+          "answers": 1,
+          "first_ms": 321,
+          "middle_ms": 321,
+          "last_ms": 321,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        }
+      ],
+      "all_ms": 986
+    },
+    {
+      "query": "Snail's House",
+      "tracks": 10,
+      "with_isrc": 10,
+      "command_ms": 2,
+      "complete": true,
+      "seats": [
+        {
+          "who": 0,
+          "player": "apple_music",
+          "answers": 1,
+          "first_ms": 4,
+          "middle_ms": 4,
+          "last_ms": 4,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 1,
+          "player": "spotify",
+          "answers": 4,
+          "first_ms": 295,
+          "middle_ms": 584,
+          "last_ms": 775,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 2,
+          "player": "tidal",
+          "answers": 1,
+          "first_ms": 136,
+          "middle_ms": 136,
+          "last_ms": 136,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        }
+      ],
+      "all_ms": 775
+    },
+    {
+      "query": "Aphex Twin",
+      "tracks": 10,
+      "with_isrc": 10,
+      "command_ms": 3,
+      "complete": true,
+      "seats": [
+        {
+          "who": 0,
+          "player": "apple_music",
+          "answers": 1,
+          "first_ms": 5,
+          "middle_ms": 5,
+          "last_ms": 5,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 1,
+          "player": "spotify",
+          "answers": 3,
+          "first_ms": 391,
+          "middle_ms": 645,
+          "last_ms": 707,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 2,
+          "player": "tidal",
+          "answers": 1,
+          "first_ms": 131,
+          "middle_ms": 131,
+          "last_ms": 131,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        }
+      ],
+      "all_ms": 707
+    }
+  ],
+  "failed": null
+}

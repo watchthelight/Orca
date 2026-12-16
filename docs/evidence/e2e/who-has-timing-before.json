@@ -1,0 +1,102 @@
+{
+  "players": [
+    "apple_music",
+    "spotify",
+    "tidal"
+  ],
+  "runs": [
+    {
+      "query": "C418",
+      "tracks": 10,
+      "with_isrc": 10,
+      "command_ms": 3,
+      "complete": true,
+      "seats": [
+        {
+          "who": 0,
+          "player": "apple_music",
+          "answers": 1,
+          "first_ms": 1075,
+          "middle_ms": 1075,
+          "last_ms": 1075,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 1,
+          "player": "spotify",
+          "answers": 1,
+          "first_ms": 3295,
+          "middle_ms": 3295,
+          "last_ms": 3295,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 2,
+          "player": "tidal",
+          "answers": 1,
+          "first_ms": 5007,
+          "middle_ms": 5007,
+          "last_ms": 5007,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        }
+      ],
+      "all_ms": 5007
+    },
+    {
+      "query": "Snail's House",
+      "tracks": 10,
+      "with_isrc": 10,
+      "command_ms": 2,
+      "complete": true,
+      "seats": [
+        {
+          "who": 0,
+          "player": "apple_music",
+          "answers": 1,
+          "first_ms": 1148,
+          "middle_ms": 1148,
+          "last_ms": 1148,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 1,
+          "player": "spotify",
+          "answers": 1,
+          "first_ms": 2855,
+          "middle_ms": 2855,
+          "last_ms": 2855,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        },
+        {
+          "who": 2,
+          "player": "tidal",
+          "answers": 1,
+          "first_ms": 8963,
+          "middle_ms": 8963,
+          "last_ms": 8963,
+          "matched": 10,
+          "alternative": 0,
+          "unavailable": 0,
+          "not_known": 0
+        }
+      ],
+      "all_ms": 8963
+    }
+  ],
+  "failed": null
+}
