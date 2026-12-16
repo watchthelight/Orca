@@ -262,7 +262,9 @@ pub struct Shell {
     pub chat_seen: u64,
 
     // Timers and visibility.
-    pub next_look: Instant,
+    pub looker: crate::looker::Looker,
+    /// Whether something the window shows changed since it last asked ([`App::changed`]).
+    pub moved: bool,
     pub next_update: Instant,
     pub seen: bool,
     pub marks_page: bool,
@@ -379,7 +381,8 @@ impl Shell {
             level: None,
             draft: None,
             volume_sent: now,
-            next_look: now,
+            looker: crate::looker::Looker::default(),
+            moved: false,
             next_update: now,
             seen: true,
             marks_page: false,
@@ -581,10 +584,9 @@ impl Shell {
             })
         });
         self.collect();
-        self.look();
+        self.looker.start(&self.core, Arc::clone(&self.inbox), LOOK_EVERY);
         self.look_for_update();
         self.tell_friends();
-        self.next_look = Instant::now() + LOOK_EVERY;
         self.next_update = Instant::now() + DAY;
     }
 
@@ -1037,6 +1039,7 @@ impl Shell {
 
     pub fn hide(&mut self) {
         self.seen = false;
+        self.looker.show(false);
         self.out.push(Command::Hide);
     }
 
@@ -1107,9 +1110,38 @@ impl Shell {
     /// Takes everything the inbox holds.
     pub fn drain(&mut self) {
         for message in self.inbox.take() {
+            self.moved |= self.shows(&message);
             self.handle(message);
         }
         self.after_changes();
+        self.moved |= !self.out.is_empty();
+    }
+
+    /// Whether the message changes anything the window shows. What is read again and found the
+    /// same, and what the window never draws, leaves the window as it is: it is not drawn anew.
+    fn shows(&self, message: &Msg) -> bool {
+        match message {
+            Msg::Statuses(Ok(list)) => {
+                self.notice.is_some() || self.statuses.as_deref() != Some(list.as_slice())
+            }
+            Msg::Statuses(Err(error)) => {
+                self.statuses.is_some()
+                    || self.notice.as_deref() != Some(words::players_unreadable(error).as_str())
+            }
+            Msg::Event(Event::Tray(_) | Event::UpdateProgress(_) | Event::StartupProgress(_)) => {
+                false
+            }
+            Msg::Checked { state: Ok(state), asked: false } => {
+                matches!(self.update, Update::Installing { .. }) || state.latest != self.available
+            }
+            _ => true,
+        }
+    }
+
+    /// Whether the window has to be drawn anew since it was asked last, and the question
+    /// answered.
+    pub fn take_moved(&mut self) -> bool {
+        std::mem::take(&mut self.moved)
     }
 
     /// What follows from the state having moved.

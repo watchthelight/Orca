@@ -651,9 +651,6 @@ impl Shell {
         let now = Instant::now();
         let mut at: Option<Instant> = None;
         let mut soonest = |when: Instant| at = Some(at.map_or(when, |was| was.min(when)));
-        if self.seen {
-            soonest(self.next_look);
-        }
         if let Some(since) = self.connecting_since
             && since + WAIT > now
         {
@@ -707,10 +704,6 @@ impl Shell {
     /// What happens on the timers: the players looked for, the day's look for a new version.
     fn tick(&mut self) {
         let now = Instant::now();
-        if self.seen && now >= self.next_look {
-            self.look();
-            self.next_look = now + crate::shell::LOOK_EVERY;
-        }
         if now >= self.next_discord
             && self.settings_pane == Pane::Privacy
             && (self.screen == Screen::Settings || self.pod_settings)
@@ -748,7 +741,7 @@ impl Shell {
         for command in std::mem::take(&mut self.out) {
             if command == Command::Show {
                 self.seen = true;
-                self.next_look = Instant::now();
+                self.looker.show(true);
             }
             frame.command(command);
         }
@@ -1698,6 +1691,10 @@ impl Shell {
     }
 }
 
+/// A Pod in the two states it is first drawn in, for warming the card (`Shell::warm`).
+const WARM_PLAYING: &str = include_str!("../../desktop/fixtures/pod/playing.json");
+const WARM_WAITING: &str = include_str!("../../desktop/fixtures/pod/host-waiting.json");
+
 /// How long a page of the intro takes to arrive: the longest stagger and the spring.
 const INTRO_MS: f64 = 1200.0;
 
@@ -1736,9 +1733,7 @@ impl App for Shell {
             }
             Event::Seen(seen) => {
                 self.seen = *seen;
-                if *seen {
-                    self.next_look = Instant::now();
-                }
+                self.looker.show(*seen);
             }
             Event::CloseRequested => self.close_requested(),
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
@@ -1774,6 +1769,39 @@ impl App for Shell {
             }
         }
         self.read_facts();
+    }
+
+    fn changed(&mut self) -> bool {
+        self.take_moved()
+    }
+
+    fn warm(&mut self, frame: &mut Frame) -> Vec<Node> {
+        let fonts = frame.fonts;
+        let (elevation, _) = self.sun();
+        let mut ui = Ui { fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        let mut screens = Vec::new();
+        let was = self.settings_pane;
+        for pane in Pane::ALL {
+            self.settings_pane = pane;
+            screens.push(self.settings_node(&mut ui));
+        }
+        self.settings_pane = was;
+        // The Pod, as it first shows: a playing one, with each panel that stands beside the
+        // queue, the invitation and the waiting screen. The shell's own state is put back.
+        if let Ok(view) = PodView::from_json(WARM_PLAYING) {
+            let (panel, seen) = (self.panel, self.chat_seen);
+            screens.push(self.pod_node(&mut ui, &view, None));
+            for beside in [Panel::Chat, Panel::Sync] {
+                self.panel = Some(beside);
+                screens.push(self.pod_node(&mut ui, &view, None));
+            }
+            (self.panel, self.chat_seen) = (panel, seen);
+        }
+        if let Ok(view) = PodView::from_json(WARM_WAITING) {
+            screens.push(invite::invite(&mut ui, &view, None));
+            screens.push(standby::standby(&mut ui, Some(&view), true, None));
+        }
+        screens
     }
 
     fn presented(&mut self) {

@@ -254,3 +254,20 @@ async fn a_screen_change_keeps_the_old_screen_under_the_new_one_while_it_goes() 
     assert_eq!(after, Some(2), "Home is still there while Friends comes in");
     assert!(tweens.moving(), "frames are asked for while the screens cross");
 }
+
+#[tokio::test]
+async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
+    let mut shell = shell();
+    let status =
+        PlayerStatus { player: Player::Spotify, presence: Presence::Running, direct: false };
+    shell.inbox.post(Msg::Statuses(Ok(vec![status])));
+    shell.drain();
+    assert!(shell.take_moved(), "the first reading is news");
+    assert!(!shell.take_moved(), "asking again says no");
+    shell.inbox.post(Msg::Statuses(Ok(vec![status])));
+    shell.drain();
+    assert!(!shell.take_moved(), "the same reading again changes nothing on show");
+    shell.inbox.post(Msg::Statuses(Ok(Vec::new())));
+    shell.drain();
+    assert!(shell.take_moved(), "another reading does");
+}

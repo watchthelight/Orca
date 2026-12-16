@@ -819,8 +819,14 @@ impl<A: App> Runner<A> {
         let Some(step) = self.warm else { return };
         if step == BLURS.len() + 1 {
             // The screens the app has, laid out here at the size of the window.
+            // Built with tweens of their own, so that nothing of them is left in the window's.
             let (width, height) = self.logical_size();
-            let nodes = self.with_frame(|app, frame| app.warm(frame));
+            let (scale, mut tweens, mut commands) = (self.scale(), Tweens::default(), Vec::new());
+            let nodes = {
+                let mut frame =
+                    Frame::still(&self.fonts, &mut tweens, (width, height), scale, &mut commands);
+                self.app.warm(&mut frame)
+            };
             for node in nodes {
                 if let Ok(mut tree) = Tree::new(node)
                     && tree.layout(&self.fonts, width, height).is_ok()

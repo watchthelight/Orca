@@ -17,6 +17,7 @@ mod host;
 mod icon;
 mod inbox;
 mod invite_link;
+mod looker;
 mod marks;
 mod question;
 mod router;
