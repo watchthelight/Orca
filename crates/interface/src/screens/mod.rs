@@ -6,4 +6,5 @@ pub mod home;
 pub mod intro;
 pub mod invite;
 pub mod name;
+pub mod settings;
 pub mod standby;

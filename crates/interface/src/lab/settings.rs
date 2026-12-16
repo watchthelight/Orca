@@ -11,6 +11,7 @@ use crate::controls::Ui;
 use crate::field::Field;
 use crate::screens::friends::{self, Friend, Friends, Hosting, Person};
 use crate::screens::intro;
+use crate::screens::settings::{self, Pane, Profile, Settings, Source};
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
 
@@ -25,6 +26,11 @@ pub fn build<'a>(
     let theme = Theme::of(&sky);
     let mut ui = Ui { fonts, theme, frame };
     let screen = match state {
+        "settings" => {
+            let mut name = Field::new("Bash");
+            name.caret_off();
+            settings::settings(&mut ui, &lab_settings(), &mut name)
+        }
         "friends" => friends::friends(&mut ui, &lab_friends(), &mut Field::new("")),
         "intro" => intro::intro(&mut ui, &intro::Intro::first()),
         _ => return None,
@@ -57,5 +63,23 @@ fn lab_friends() -> Friends {
             },
         ],
         outgoing: vec![person("Sam", 300.0)],
+    }
+}
+
+/// Settings as the laboratory opens it (lab/Lab.svelte): Profile, for a listener called Bash
+/// whose disc is of hue 30, signed in to Spotify through its app, in a build without Discord's
+/// client id.
+fn lab_settings() -> Settings {
+    Settings {
+        pane: Pane::Profile,
+        profile: Profile {
+            saved: "Bash".into(),
+            hue: 30.0,
+            source: Source::Color,
+            signed_in: vec!["Spotify".into()],
+            missing: Vec::new(),
+            discord_available: false,
+            in_pod: false,
+        },
     }
 }
