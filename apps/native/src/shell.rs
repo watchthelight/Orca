@@ -20,8 +20,12 @@ use orca_interface::field::Field;
 use orca_interface::pod::PodView;
 use orca_interface::screens::friends::{Friend, Friends, Hosting, Person};
 use orca_interface::screens::intro::Intro;
+use orca_interface::screens::pod::Panel;
 use orca_interface::screens::pod::Telemetry;
+use orca_interface::screens::pod::add::Tab;
+use orca_interface::screens::pod::sync::Presets;
 use orca_interface::screens::settings::Pane;
+use orca_interface::screens::settings_panes::{Extra, Info, Month, Update};
 use orca_ui::window::Command;
 use serde_json::{Value, json};
 
@@ -87,6 +91,7 @@ pub enum Ask {
     Close,
     Clear,
     Remove,
+    EndPodForUpdate,
 }
 
 /// What stands over the screen and takes the pointer first.
@@ -126,7 +131,7 @@ pub struct Shell {
     pub notice: Option<String>,
     pub picked: Option<Player>,
     pub name: String,
-    pub signed_in: Vec<String>,
+    pub accounts: Vec<orca_app::accounts::Account>,
     pub available: Option<String>,
     pub friends_on: Option<bool>,
 
@@ -171,6 +176,7 @@ pub struct Shell {
 
     // Friends.
     pub friends: Friends,
+    pub extras: Vec<Extra>,
     pub friend_ids: Vec<String>,
     pub incoming_ids: Vec<String>,
     pub outgoing_ids: Vec<String>,
@@ -179,6 +185,26 @@ pub struct Shell {
     pub crash: Option<orca_diag::crash::Note>,
     pub crash_sending: bool,
     pub crash_with_log: bool,
+
+    // The settings panes' own readings.
+    pub update: Update,
+    pub usage: Option<bool>,
+    pub discord: Option<orca_app::discord::DiscordState>,
+    pub shortcut: Option<bool>,
+    pub month: Option<Month>,
+    pub info: Option<Info>,
+    pub presets: Option<Presets>,
+    pub code_field: Field,
+    pub end_pod_for_update: bool,
+    pub next_discord: Instant,
+
+    // The panels beside the stage.
+    pub panel: Option<Panel>,
+    pub add_tab: Tab,
+    pub add_search: Field,
+    pub add_note: Field,
+    pub chat_field: Field,
+    pub chat_seen: u64,
 
     // Timers and visibility.
     pub next_look: Instant,
@@ -228,7 +254,7 @@ impl Shell {
             notice: None,
             picked,
             name: name.clone(),
-            signed_in: Vec::new(),
+            accounts: Vec::new(),
             available: None,
             friends_on: None,
             starting: None,
@@ -265,12 +291,29 @@ impl Shell {
             settings_name: Field::new(name),
             friends_field: Field::new(""),
             friends: Friends::default(),
+            extras: Vec::new(),
             friend_ids: Vec::new(),
             incoming_ids: Vec::new(),
             outgoing_ids: Vec::new(),
             crash: None,
             crash_sending: false,
             crash_with_log: true,
+            update: Update::Idle,
+            usage: None,
+            discord: None,
+            shortcut: None,
+            month: None,
+            info: None,
+            presets: None,
+            code_field: Field::new(""),
+            end_pod_for_update: false,
+            next_discord: Instant::now(),
+            panel: None,
+            add_tab: Tab::Search,
+            add_search: Field::new(""),
+            add_note: Field::new(""),
+            chat_field: Field::new(""),
+            chat_seen: 0,
             next_look: now,
             next_update: now,
             seen: true,
@@ -355,6 +398,9 @@ impl Shell {
         if self.removing.is_some() {
             return Some(Overlay::Question(Ask::Remove));
         }
+        if self.end_pod_for_update {
+            return Some(Overlay::Question(Ask::EndPodForUpdate));
+        }
         None
     }
 
@@ -368,6 +414,7 @@ impl Shell {
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
             Ask::Clear => words::clear_question(),
+            Ask::EndPodForUpdate => words::update_question(host),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
                 Words {
@@ -425,8 +472,8 @@ impl Shell {
         }
         self.spawn(|core, inbox| {
             Box::pin(async move {
-                let found = core.update_check().await.ok().and_then(|state| state.latest);
-                inbox.post(Msg::Update(found));
+                let state = core.update_check().await;
+                inbox.post(Msg::Checked { state, asked: false });
             })
         });
     }
@@ -460,18 +507,8 @@ impl Shell {
     /// What Settings reads at the start, so that it stands complete when it opens.
     pub fn read_facts(&mut self) {
         self.friends_on = Some(self.core.friends_state().on);
-        self.spawn(|core, inbox| {
-            Box::pin(async move {
-                let signed: Vec<String> = core
-                    .accounts()
-                    .await
-                    .into_iter()
-                    .filter(|account| account.signed_in)
-                    .map(|account| display_name(account.player).to_owned())
-                    .collect();
-                inbox.post(Msg::SignedIn(signed));
-            })
-        });
+        self.read_accounts();
+        self.read_pane_facts();
         self.spawn(|core, inbox| {
             Box::pin(async move {
                 inbox.post(Msg::Version(core.app_info().version.to_owned()));
@@ -501,18 +538,184 @@ impl Shell {
             self.settings_from = if entry == "friends" { Screen::Friends } else { Screen::Home };
             self.screen = Screen::Settings;
         }
-        self.spawn(|core, inbox| {
+        self.read_accounts();
+        self.read_pane_facts();
+    }
+
+    /// Opens a player, or starts it again with the port Orca needs.
+    pub fn open_player(&self, player: Player, restart: bool) {
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
-                let signed: Vec<String> = core
-                    .accounts()
-                    .await
-                    .into_iter()
-                    .filter(|account| account.signed_in)
-                    .map(|account| display_name(account.player).to_owned())
-                    .collect();
-                inbox.post(Msg::SignedIn(signed));
+                let result = if restart {
+                    core.restart_player(player).await
+                } else {
+                    core.open_player(player).await
+                };
+                let name = display_name(player);
+                let note = result.err().map(|error| {
+                    if restart {
+                        words::not_restarted(name, &error)
+                    } else {
+                        words::not_opened(name, &error)
+                    }
+                });
+                inbox.post(Msg::PlayerNote(note));
             })
         });
+    }
+
+    /// Signs in to a service through the browser.
+    pub fn sign_in(&mut self, player: Player) {
+        for account in &mut self.accounts {
+            if account.player == player {
+                account.waiting = true;
+            }
+        }
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                if let Err(failure) = core.account_sign_in(player).await
+                    && let Some(text) = words::sign_in_failed(display_name(player), &failure)
+                {
+                    inbox.post(Msg::Refused(text));
+                }
+                inbox.post(Msg::Accounts(core.accounts().await));
+            })
+        });
+    }
+
+    /// Forgets the listener at a service.
+    pub fn sign_out(&self, player: Player) {
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                if let Err(reason) = core.account_sign_out(player).await {
+                    let name = display_name(player);
+                    inbox.post(Msg::Refused(format!(
+                        "Sign-out from {name} failed ({reason}). Try again."
+                    )));
+                }
+                inbox.post(Msg::Accounts(core.accounts().await));
+            })
+        });
+    }
+
+    /// Gives up the sign-in that waits for its browser.
+    pub fn cancel_sign_in(&self) {
+        self.core.account_cancel();
+        self.read_accounts();
+    }
+
+    /// Asks the release page for a newer version.
+    pub fn check_updates(&mut self) {
+        self.update = Update::Checking;
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let state = core.update_check().await;
+                inbox.post(Msg::Checked { state, asked: true });
+            })
+        });
+    }
+
+    /// Installs the version that was found. In a Pod the shell asks first, unless `end_pod`.
+    pub fn install_update(&mut self, end_pod: bool) {
+        let Update::Found { version, installable: true } = self.update.clone() else { return };
+        self.update = Update::Installing { version };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.update_install(end_pod.then_some(true)).await;
+                inbox.post(Msg::Installed(result));
+            })
+        });
+    }
+
+    /// The choice to send usage counts.
+    pub fn set_usage(&mut self, on: bool) {
+        self.core.usage_set(on);
+        self.usage = Some(self.core.usage_state().enabled);
+    }
+
+    /// The choice to show Orca in the Discord status.
+    pub fn set_discord(&mut self, on: bool) {
+        self.store.set_flag(store::DISCORD, on);
+        self.tell_discord();
+        self.discord = Some(self.core.discord_state());
+        self.next_discord = Instant::now() + std::time::Duration::from_secs(2);
+    }
+
+    /// Puts the desktop shortcut there or takes it away.
+    pub fn set_shortcut(&self, on: bool) {
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                inbox.post(Msg::Shortcut(core.desktop_shortcut(Some(on))));
+            })
+        });
+    }
+
+    /// The sky follows the sun, which needs a place: if none is kept, this computer's is asked.
+    pub fn set_sun(&mut self, on: bool) {
+        self.store.set_flag(store::SKY_LIVE, on);
+        if on && self.store.sky_place().is_none() {
+            self.spawn(|core, inbox| {
+                Box::pin(async move {
+                    inbox.post(Msg::Place(core.sky_locate().await));
+                })
+            });
+        }
+    }
+
+    /// Reads the named sets of sync values and their ranges.
+    pub fn read_presets(&mut self) {
+        self.presets = serde_json::to_string(&self.core.sync_presets())
+            .ok()
+            .and_then(|text| Presets::from_json(&text).ok());
+    }
+
+    /// Lets go of what stood beside the stage.
+    pub fn reset_panels(&mut self) {
+        self.panel = None;
+        self.add_tab = Tab::Search;
+        self.add_search = Field::new("");
+        self.add_note = Field::new("");
+        self.chat_field = Field::new("");
+        self.chat_seen = 0;
+    }
+
+    /// How each service's sign-in stands.
+    pub fn read_accounts(&self) {
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                inbox.post(Msg::Accounts(core.accounts().await));
+            })
+        });
+    }
+
+    /// What the panes beyond Profile read from the shell, as the page reads them on opening.
+    pub fn read_pane_facts(&mut self) {
+        let info = self.core.app_info();
+        self.info = Some(Info {
+            version: info.version.to_owned(),
+            debug: info.debug_build,
+            webview: info.webview,
+            protocol: info.protocol,
+            protocol_minor: u32::from(info.protocol_minor),
+        });
+        self.usage = Some(self.core.usage_state().enabled);
+        self.discord = Some(self.core.discord_state());
+        self.shortcut = self.core.desktop_shortcut(None).ok().flatten();
+        self.read_presets();
+        if self.core.friends_state().on {
+            self.spawn(|core, inbox| {
+                Box::pin(async move {
+                    let summary = core
+                        .friends_summary()
+                        .await
+                        .ok()
+                        .and_then(|summary| serde_json::to_value(summary).ok());
+                    inbox.post(Msg::Summary(summary));
+                })
+            });
+        } else {
+            self.month = None;
+        }
     }
 
     pub fn close_settings(&mut self) {
@@ -622,6 +825,7 @@ impl Shell {
         self.connecting_since = Some(Instant::now());
         self.view = None;
         self.telemetry = None;
+        self.reset_panels();
         self.open = true;
         self.turn += 1;
         let turn = self.turn;
@@ -710,6 +914,7 @@ impl Shell {
         self.open = false;
         self.view = None;
         self.telemetry = None;
+        self.reset_panels();
         self.quit_asked = false;
         self.close_asked = false;
         self.closing = true;
@@ -915,7 +1120,6 @@ impl Shell {
             Msg::Version(version) => self.version = Some(version),
             Msg::Refused(text) => self.say(text),
             Msg::Crash(note) => self.crash = note.map(|note| *note),
-            Msg::Update(latest) => self.available = latest,
             Msg::Link(link) => {
                 if let Some(link) = link {
                     self.opened = Some(link);
@@ -933,7 +1137,77 @@ impl Shell {
                 self.load_friends();
             }
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
-            Msg::SignedIn(list) => self.signed_in = list,
+            Msg::Accounts(list) => self.accounts = list,
+            Msg::Checked { state, asked } => {
+                if matches!(self.update, Update::Installing { .. }) {
+                    return;
+                }
+                match state {
+                    Ok(state) => {
+                        self.available = state.latest.clone();
+                        self.update = match state.latest {
+                            Some(version) => {
+                                Update::Found { version, installable: state.installable }
+                            }
+                            None if asked => Update::Newest,
+                            None => Update::Idle,
+                        };
+                    }
+                    Err(error) => {
+                        if asked {
+                            self.update = Update::Idle;
+                            self.say(format!("Couldn't check for updates: {error}. Try again."));
+                        }
+                        log::info!(target: "orca::shell", "update check: {error}");
+                    }
+                }
+            }
+            Msg::Place(result) => match result {
+                Ok([lat, lon]) => {
+                    self.store.set(store::SKY_LAT, format!("{lat:.4}"));
+                    self.store.set(store::SKY_LON, format!("{lon:.4}"));
+                    self.say("Location set.");
+                }
+                Err(reason) => {
+                    self.store.set_flag(store::SKY_LIVE, false);
+                    self.say(if reason == "off" {
+                        "Windows location is off, or off for desktop apps. Turn it on in Windows Settings."
+                    } else {
+                        "Couldn't read your location."
+                    });
+                }
+            },
+            Msg::Shortcut(result) => match result {
+                Ok(now) => self.shortcut = now,
+                Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),
+            },
+            Msg::Installed(result) => {
+                if let Err(error) = result {
+                    let found = self.available.clone();
+                    self.update = match found {
+                        Some(version) => Update::Found { version, installable: true },
+                        None => Update::Idle,
+                    };
+                    if error == "in_pod" {
+                        self.end_pod_for_update = true;
+                    } else {
+                        self.say(format!(
+                            "The new version wasn't installed: {error}. This version keeps running."
+                        ));
+                    }
+                }
+            }
+            Msg::Summary(page) => {
+                self.month = page.map(|value| Month {
+                    pod_ms: value["pod_ms"].as_u64().unwrap_or(0),
+                    most: value["most"].as_object().and_then(|most| {
+                        let name = most.get("name")?.as_str()?.to_owned();
+                        (!name.is_empty())
+                            .then(|| (name, most.get("ms").and_then(Value::as_u64).unwrap_or(0)))
+                    }),
+                    local: value["local"].as_bool().unwrap_or(false),
+                });
+            }
             Msg::Copy(text) => {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
@@ -1047,6 +1321,18 @@ impl Shell {
         self.friend_ids = friends.iter().map(id).collect();
         self.incoming_ids = list("incoming").iter().map(id).collect();
         self.outgoing_ids = list("outgoing").iter().map(id).collect();
+        self.extras = friends
+            .iter()
+            .map(|value| {
+                let last = |key: &str| value[key].as_u64().unwrap_or(0);
+                let together = value["together"]["last_ms"].as_u64().unwrap_or(0);
+                let latest = last("last_together_ms").max(together);
+                Extra {
+                    last_day: (latest > 0).then(|| crate::scenes::day_text(latest)),
+                    streak: last("streak").max(last("local_streak")) as u32,
+                }
+            })
+            .collect();
         self.friends = Friends {
             on: true,
             code: self.friends.code.clone(),

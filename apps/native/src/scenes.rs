@@ -18,14 +18,22 @@ use orca_interface::screens::home::{self, Act, Home, home as home_screen};
 use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
+use orca_interface::screens::pod::add::{self, Add, Tab};
 use orca_interface::screens::pod::art::backdrop;
+use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
+use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::{BAR, Pod, luminous, pod};
+use orca_interface::screens::pod::sync as sync_panel;
+use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
 use orca_interface::screens::settings::{self, Pane, Profile, Settings, Source};
+use orca_interface::screens::settings_panes::{
+    self as panes, FriendsPane, HelpPane, PlayerPane, PlayerRow, PrivacyPane, SignIn, SkyPane,
+    UpdatesPane, Usage,
+};
 use orca_interface::screens::standby;
 use orca_interface::sky::{SUNRISE_ELEVATION, Sky, painted, sky_at};
 use orca_interface::strings::players as strings;
@@ -41,6 +49,7 @@ use crate::covers::key_of;
 use crate::question::{keys as asks, question};
 use crate::shell::{Ask, Face, Overlay, Screen, Shell, Starting, WAIT, display_name};
 use crate::store;
+use orca_interface::screens::settings_panes::Update;
 
 /// The gear in the title bar, over a Pod, and the arrow of a new version.
 const GEAR: Key = key("app.settings");
@@ -283,6 +292,66 @@ impl Shell {
         root
     }
 
+    /// The players in the order the list of Music player shows them: those whose state is read.
+    fn listed_players(&self) -> Vec<Player> {
+        let Some(list) = &self.statuses else { return Vec::new() };
+        Player::ALL
+            .iter()
+            .copied()
+            .filter(|player| list.iter().any(|status| status.player == *player))
+            .collect()
+    }
+
+    /// The services that have a sign-in, in the order the list shows them.
+    fn sign_ins(&self) -> Vec<orca_app::accounts::Account> {
+        self.accounts.iter().filter(|account| !account.through_player).copied().collect()
+    }
+
+    fn player_pane(&self) -> PlayerPane {
+        let rows = self
+            .listed_players()
+            .into_iter()
+            .filter_map(|player| {
+                let presence = match self.presence_of(player)? {
+                    Presence::Connected => panes::Presence::Connected,
+                    Presence::Running => panes::Presence::Running,
+                    Presence::NotRunning => panes::Presence::NotRunning,
+                };
+                let through = self
+                    .accounts
+                    .iter()
+                    .any(|a| a.player == player && a.through_player && !a.signed_in);
+                Some(PlayerRow {
+                    player: mark_of(player),
+                    presence,
+                    open: presence == panes::Presence::NotRunning || through,
+                })
+            })
+            .collect();
+        let accounts = self
+            .sign_ins()
+            .iter()
+            .map(|account| {
+                let state = if !account.available {
+                    SignIn::NotInBuild
+                } else if account.waiting {
+                    SignIn::Waiting
+                } else if account.signed_in {
+                    SignIn::SignedIn
+                } else {
+                    SignIn::SignedOut
+                };
+                (mark_of(account.player), state)
+            })
+            .collect();
+        PlayerPane {
+            selected: mark_of(self.selected()),
+            rows,
+            accounts,
+            in_pod: self.view.is_some(),
+        }
+    }
+
     fn settings_node(&mut self, ui: &mut Ui) -> Node {
         let discord = self.core.discord_account();
         let source = match self.core.avatar_get().and_then(|saved| saved.source) {
@@ -292,23 +361,74 @@ impl Shell {
             None => Source::Color,
         };
         let hue = f64::from(self.store.hue());
+        let signed_in = self
+            .accounts
+            .iter()
+            .filter(|account| account.signed_in)
+            .map(|account| display_name(account.player).to_owned())
+            .collect();
         let view = Settings {
             pane: self.settings_pane,
             profile: Profile {
                 saved: self.name.clone(),
                 hue,
                 source,
-                signed_in: self.signed_in.clone(),
+                signed_in,
                 missing: Vec::new(),
                 discord_available: discord.available,
                 in_pod: self.view.is_some(),
             },
+            player: self.player_pane(),
+            sky: SkyPane {
+                follow_sun: self.store.flag(store::SKY_LIVE, false),
+                cover_light: self.store.flag(store::COVER_LIGHT, true),
+            },
+            friends: FriendsPane {
+                list: self.friends.clone(),
+                month: self.month.clone(),
+                extra: self.extras.clone(),
+            },
+            privacy: PrivacyPane {
+                usage: self.usage.map(|enabled| Usage { enabled }),
+                discord_on: self.store.flag(store::DISCORD, false),
+                discord_available: self.discord.as_ref().map(|state| state.available),
+                discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+            },
+            updates: UpdatesPane {
+                update: self.update.clone(),
+                auto_checks: self.store.flag(store::UPDATE_CHECKS, true),
+                shortcut: self.shortcut,
+            },
+            help: HelpPane { info: self.info.clone(), in_pod: self.view.is_some() },
         };
-        settings::settings(ui, &view, &mut self.settings_name)
+        settings::settings(ui, &view, &mut self.settings_name, &mut self.code_field)
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
         let telemetry = self.telemetry.clone();
+        if self.panel == Some(Panel::Chat)
+            && let Some(last) = view.chat.last()
+        {
+            self.chat_seen = last.n;
+        }
+        let room = panel_room::room(ui, BAR).0;
+        let panel = match self.panel {
+            Some(Panel::Add) => Some(add::add(
+                ui,
+                Add {
+                    tab: self.add_tab,
+                    search: &mut self.add_search,
+                    note: &mut self.add_note,
+                    library: false,
+                    room,
+                },
+            )),
+            Some(Panel::Sync) => {
+                Some(sync_panel::sync(ui, view, telemetry.as_ref(), self.presets.as_ref()))
+            }
+            Some(Panel::Chat) => Some(chat::chat(ui, view, &mut self.chat_field, room)),
+            _ => None,
+        };
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let shown = Pod {
@@ -317,11 +437,10 @@ impl Shell {
             elapsed_ms: self.view_at.elapsed().as_millis() as u64,
             art: &art,
             queue_shown: self.queue_shown,
-            panel_open: None,
-            // No chat panel yet, so nothing is counted as unread.
-            chat_seen: u64::MAX,
+            panel_open: self.panel,
+            chat_seen: self.chat_seen,
         };
-        pod(ui, &shown, None, BAR)
+        pod(ui, &shown, panel, BAR)
     }
 
     /// When the window next has to be drawn though nothing changed.
@@ -363,6 +482,13 @@ impl Shell {
         if self.seen && now >= self.next_look {
             self.look();
             self.next_look = now + crate::shell::LOOK_EVERY;
+        }
+        if now >= self.next_discord
+            && self.settings_pane == Pane::Privacy
+            && (self.screen == Screen::Settings || self.pod_settings)
+        {
+            self.discord = Some(self.core.discord_state());
+            self.next_discord = now + Duration::from_secs(2);
         }
         if now >= self.next_update {
             self.look_for_update();
@@ -421,6 +547,12 @@ impl Shell {
                 self.clearing = false;
                 if yes {
                     self.send(serde_json::json!({"do": "clear"}));
+                }
+            }
+            Overlay::Question(Ask::EndPodForUpdate) => {
+                self.end_pod_for_update = false;
+                if yes {
+                    self.install_update(true);
                 }
             }
             Overlay::Question(Ask::Remove) => {
@@ -629,8 +761,121 @@ impl Shell {
             for (index, pane) in Pane::ALL.iter().enumerate() {
                 if pressed == sub(settings::keys::TAB, index as u64) {
                     self.settings_pane = *pane;
+                    if *pane == Pane::Friends {
+                        self.load_friends();
+                    }
+                    return;
                 }
             }
+            match self.settings_pane {
+                Pane::Profile => {}
+                Pane::Player => self.player_keys_in_settings(pressed),
+                Pane::Sky => self.sky_keys(pressed),
+                Pane::Friends => self.friends_keys(pressed),
+                Pane::Privacy => self.privacy_keys(pressed),
+                Pane::Updates => self.updates_keys(pressed),
+                Pane::Help => self.help_keys(pressed),
+            }
+        }
+    }
+
+    /// Music player: choose, open, sign in and out, clear the matches.
+    fn player_keys_in_settings(&mut self, pressed: Key) {
+        for (at, player) in self.listed_players().into_iter().enumerate() {
+            let at = at as u64;
+            if pressed == sub(panes::keys::PLAYER, at) {
+                self.picked = Some(player);
+                self.store.set(store::PLAYER, store::player_id(player));
+                return;
+            }
+            if pressed == sub(panes::keys::OPEN, at) {
+                self.open_player(player, false);
+                return;
+            }
+        }
+        for (at, account) in self.sign_ins().into_iter().enumerate() {
+            if pressed == sub(panes::keys::SIGN, at as u64) {
+                if account.waiting {
+                    self.cancel_sign_in();
+                } else if account.signed_in {
+                    self.sign_out(account.player);
+                } else {
+                    self.sign_in(account.player);
+                }
+                return;
+            }
+        }
+        if pressed == panes::keys::CLEAR {
+            match self.core.clear_matches() {
+                Ok(0) => self.say("No matches were saved."),
+                Ok(_) => self.say("Matches cleared."),
+                Err(reason) if reason == "in_pod" => {
+                    self.say(
+                        "Matches can't be cleared during a Pod. Leave the Pod, then clear them.",
+                    );
+                }
+                Err(reason) => {
+                    self.say(format!(
+                        "Couldn't clear the matches ({reason}). Restart Orca and try again."
+                    ));
+                }
+            }
+        }
+    }
+
+    fn sky_keys(&mut self, pressed: Key) {
+        if pressed == panes::keys::SKY_LIVE {
+            let on = !self.store.flag(store::SKY_LIVE, false);
+            self.set_sun(on);
+        } else if pressed == panes::keys::COVER_LIGHT {
+            let on = !self.store.flag(store::COVER_LIGHT, true);
+            self.store.set_flag(store::COVER_LIGHT, on);
+        }
+    }
+
+    fn privacy_keys(&mut self, pressed: Key) {
+        if pressed == panes::keys::USAGE {
+            if let Some(on) = self.usage {
+                self.set_usage(!on);
+            }
+        } else if pressed == panes::keys::DISCORD
+            && self.discord.as_ref().is_some_and(|state| state.available)
+        {
+            let on = !self.store.flag(store::DISCORD, false);
+            self.set_discord(on);
+        }
+    }
+
+    fn updates_keys(&mut self, pressed: Key) {
+        if pressed == panes::keys::CHECK {
+            if matches!(self.update, Update::Found { .. }) {
+                if self.view.is_some() {
+                    self.end_pod_for_update = true;
+                } else {
+                    self.install_update(false);
+                }
+            } else if self.update != Update::Checking {
+                self.check_updates();
+            }
+        } else if pressed == panes::keys::AUTO_CHECKS {
+            let on = !self.store.flag(store::UPDATE_CHECKS, true);
+            self.store.set_flag(store::UPDATE_CHECKS, on);
+        } else if pressed == key("settings.shortcut")
+            && let Some(on) = self.shortcut
+        {
+            self.set_shortcut(!on);
+        }
+    }
+
+    fn help_keys(&mut self, pressed: Key) {
+        if pressed == panes::keys::COPY_EMAIL {
+            self.out.push(Command::Copy(panes::words::SUPPORT_EMAIL.to_owned()));
+            self.say("Copied");
+        } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
+            self.intro_owed = store::Owed::All;
+            self.intro = intro::Intro::first();
+            self.pod_settings = false;
+            self.screen = Screen::Home;
         }
     }
 
@@ -670,11 +915,13 @@ impl Shell {
     }
 
     fn ask_friend(&mut self) {
-        let code = clean_code(&self.friends_field.text);
+        let in_settings = self.screen == Screen::Settings || self.pod_settings;
+        let field = if in_settings { &mut self.code_field } else { &mut self.friends_field };
+        let code = clean_code(&field.text);
         if code.is_empty() {
             return;
         }
-        self.friends_field = Field::new("");
+        *field = Field::new("");
         self.friend_call(move |core| {
             Box::pin(async move { core.friends_ask(Some(code), None).await.map(|_| ()) })
         });
@@ -792,7 +1039,169 @@ impl Shell {
             self.leave(Screen::Home, false);
             return;
         }
+        if self.panel_keys(pressed, &view) {
+            return;
+        }
         self.player_keys(pressed, &view);
+    }
+
+    /// What stands beside the stage: opening and closing, and each panel's controls. Whether
+    /// the press was one of theirs.
+    fn panel_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+        let toggle =
+            |now: Option<Panel>, panel| if now == Some(panel) { None } else { Some(panel) };
+        if pressed == controls::SYNC {
+            self.panel = toggle(self.panel, Panel::Sync);
+            self.read_presets();
+            return true;
+        }
+        if pressed == controls::CHAT {
+            self.panel = toggle(self.panel, Panel::Chat);
+            return true;
+        }
+        if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
+            self.panel = Some(Panel::Add);
+            return true;
+        }
+        if pressed == add::keys::BACK
+            || pressed == sync_panel::keys::BACK
+            || pressed == chat::keys::BACK
+        {
+            self.panel = None;
+            return true;
+        }
+        match self.panel {
+            Some(Panel::Add) => {
+                if pressed == add::keys::SEARCH {
+                    self.add_tab = Tab::Search;
+                    return true;
+                }
+            }
+            Some(Panel::Sync) => return self.sync_keys(pressed, view),
+            _ => {}
+        }
+        false
+    }
+
+    /// The sync panel's presets and buttons.
+    fn sync_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+        let presets = self.core.sync_presets();
+        let sets = [presets.balanced, presets.precision, presets.smooth];
+        for (at, preset) in sets.iter().enumerate() {
+            if pressed == sub(sync_panel::keys::PRESET, at as u64) {
+                // A preset leaves the shift the person set by hand alone.
+                let mut next = serde_json::to_value(preset).unwrap_or_default();
+                let offset = self
+                    .telemetry
+                    .as_ref()
+                    .and_then(|t| t.tuning)
+                    .map_or(f64::from(presets.balanced.offset_ms), |t| t.offset_ms);
+                next["offset_ms"] = serde_json::json!(offset);
+                self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+                return true;
+            }
+        }
+        if pressed == sync_panel::keys::RESTORE {
+            let next = serde_json::to_value(presets.balanced).unwrap_or_default();
+            self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+        } else if pressed == sync_panel::keys::RESYNC {
+            self.send(serde_json::json!({"do": "resync"}));
+        } else if pressed == sync_panel::keys::RESET_CLOCK {
+            self.send(serde_json::json!({"do": "reset_clock"}));
+        } else if pressed == sync_panel::keys::FOLLOW {
+            let following = view.player.follow != "independent";
+            self.send(serde_json::json!({"do": "follow", "on": !following}));
+        } else if pressed == sync_panel::keys::EXPORT {
+            let report = self.diagnostics(view);
+            self.out.push(Command::Copy(serde_json::to_string_pretty(&report).unwrap_or_default()));
+            self.say("Copied to the clipboard");
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// The measurements without anything that names a person, a track or a Pod
+    /// (SyncPanel.svelte, `exportDiagnostics`).
+    fn diagnostics(&self, view: &PodView) -> serde_json::Value {
+        let other = view.host.iter().chain(view.guests.iter()).find(|person| person.id != view.you);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        serde_json::json!({
+            "app": "Orca",
+            "exported_at": iso_text(now),
+            "role": view.role,
+            "stage": view.stage,
+            "telemetry": self.telemetry_json,
+            "player": {
+                "provider": view.player.provider,
+                "state": view.player.state,
+                "caps": view.player.caps,
+                "follow": view.player.follow,
+                "preview": view.player.preview,
+                "parked": view.player.parked,
+            },
+            "other_side": other.map(|p| serde_json::json!({
+                "provider": p.provider, "presence": p.presence
+            })),
+            "playback": {
+                "state": view.playback.timeline.state,
+                "readiness": view.playback.readiness,
+                "failure": view.playback.failure,
+            },
+            "queue": {
+                "rev": view.queue.rev,
+                "repeat": view.queue.repeat,
+                "upcoming": view.queue.upcoming.len(),
+            },
+        })
+    }
+
+    /// The arrow keys on a focused slider of the sync panel move it by its step.
+    fn slide(&mut self, event: &Event, frame: &Frame) -> bool {
+        let Event::Key { key: Pressed::Named(named), .. } = event else { return false };
+        if self.panel != Some(Panel::Sync) {
+            return false;
+        }
+        let Some(focused) = frame.focused else { return false };
+        let sliders =
+            [sync_panel::keys::THRESHOLD, sync_panel::keys::INTERVAL, sync_panel::keys::OFFSET];
+        let Some(which) = sliders.iter().position(|slider| *slider == focused) else {
+            return false;
+        };
+        let direction = match named {
+            NamedKey::ArrowLeft | NamedKey::ArrowDown => -1.0,
+            NamedKey::ArrowRight | NamedKey::ArrowUp => 1.0,
+            _ => return false,
+        };
+        let Some(presets) = self.presets else { return false };
+        let Some(tuning) =
+            self.telemetry.as_ref().and_then(|t| t.tuning).or(Some(presets.balanced))
+        else {
+            return false;
+        };
+        let limits = presets.limits;
+        let (field, now, limit) = match which {
+            0 => ("threshold_ms", tuning.threshold_ms, limits.threshold_ms),
+            1 => ("cooldown_ms", tuning.cooldown_ms, limits.cooldown_ms),
+            _ => ("offset_ms", tuning.offset_ms, limits.offset_ms),
+        };
+        let next = (now + direction * limit.step).clamp(limit.least, limit.most);
+        let mut value = serde_json::json!({
+            "clock_interval_ms": tuning.clock_interval_ms,
+            "clock_window": tuning.clock_window,
+            "observe_interval_ms": tuning.observe_interval_ms,
+            "deadband_ms": tuning.deadband_ms,
+            "threshold_ms": tuning.threshold_ms,
+            "cooldown_ms": tuning.cooldown_ms,
+            "start_lead_ms": tuning.start_lead_ms,
+            "corrections_per_minute": tuning.corrections_per_minute,
+            "offset_ms": tuning.offset_ms,
+        });
+        value[field] = serde_json::json!(next);
+        self.send(serde_json::json!({"do": "tuning", "tuning": value}));
+        true
     }
 
     fn invite_keys(&mut self, pressed: Key, view: &PodView) {
@@ -904,7 +1313,7 @@ impl Shell {
             if self.pod_settings {
                 return self.type_settings(event, frame);
             }
-            return false;
+            return self.type_panel(event, frame);
         }
         if self.show_intro() {
             return false;
@@ -937,7 +1346,38 @@ impl Shell {
         }
     }
 
+    /// The fields of the panel beside the stage.
+    fn type_panel(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        match self.panel {
+            Some(Panel::Add) => {
+                let a = self.add_search.event(add::keys::FIELD, event, frame, false);
+                let b = self.add_note.event(add::keys::NOTE, event, frame, false);
+                a.taken || b.taken
+            }
+            Some(Panel::Chat) => {
+                let out = self.chat_field.event(chat::keys::FIELD, event, frame, false);
+                if out.submit {
+                    let said = self.chat_field.text.trim().to_owned();
+                    if !said.is_empty() && self.view.as_ref().is_some_and(|view| view.chat_on) {
+                        self.send(serde_json::json!({"do": "chat", "text": said}));
+                        self.chat_field = Field::new("");
+                    }
+                }
+                out.taken
+            }
+            Some(Panel::Sync) => self.slide(event, frame),
+            _ => false,
+        }
+    }
+
     fn type_settings(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        if self.settings_pane == Pane::Friends {
+            let out = self.code_field.event(friends::keys::FIELD, event, frame, false);
+            if out.submit {
+                self.ask_friend();
+            }
+            return out.taken;
+        }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
             self.save_name();
@@ -1016,6 +1456,35 @@ impl App for Shell {
     }
 }
 
+/// The time as `toISOString` writes it, in UTC (`2026-12-16T14:07:00.000Z`).
+pub fn iso_text(ms: u64) -> String {
+    let seconds = (ms / 1000) as i64;
+    let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_part = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    let month = if month_part < 10 { month_part + 3 } else { month_part - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        of_day / 3600,
+        (of_day % 3600) / 60,
+        of_day % 60,
+        ms % 1000
+    )
+}
+
+/// A day as the Friends settings write it, in UTC (`Dec 13, 2026`).
+pub fn day_text(ms: u64) -> String {
+    let full = date_text(ms);
+    full.rsplit_once(',').map_or(full.as_str(), |(day, _)| day).to_owned()
+}
+
 /// A date as the report shows it, in UTC (`Dec 13, 2026, 6:02 PM`).
 pub fn date_text(ms: u64) -> String {
     let seconds = (ms / 1000) as i64;
@@ -1049,12 +1518,19 @@ pub fn date_text(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::date_text;
+    use super::{date_text, day_text, iso_text};
 
     #[test]
     fn a_date_reads_as_the_report_writes_it_in_utc() {
         assert_eq!(date_text(1_797_184_937_812), "Dec 13, 2026, 6:02 PM UTC");
         assert_eq!(date_text(0), "Jan 1, 1970, 12:00 AM UTC");
         assert_eq!(date_text(951_782_400_000), "Feb 29, 2000, 12:00 AM UTC");
+    }
+
+    #[test]
+    fn a_day_and_an_iso_time_read_as_the_page_writes_them() {
+        assert_eq!(day_text(1_797_184_937_812), "Dec 13, 2026");
+        assert_eq!(iso_text(1_797_184_937_812), "2026-12-13T18:02:17.812Z");
+        assert_eq!(iso_text(951_782_400_000), "2000-02-29T00:00:00.000Z");
     }
 }

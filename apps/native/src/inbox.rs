@@ -35,8 +35,6 @@ pub enum Msg {
     Refused(String),
     /// A crash note the last run left, if any.
     Crash(Option<Box<orca_diag::crash::Note>>),
-    /// A newer version the automatic check found.
-    Update(Option<String>),
     /// An invitation link opened outside Orca, handed out by the shell.
     Link(Option<String>),
     /// The friends page, as the shell serializes it, or why not.
@@ -47,8 +45,18 @@ pub enum Msg {
     FriendsChanged(Result<(), String>),
     /// The bytes of a cover, or none.
     Cover { key: String, bytes: Option<Vec<u8>> },
-    /// How the sign-ins stand, as the names of the services signed in.
-    SignedIn(Vec<String>),
+    /// How each service's sign-in stands.
+    Accounts(Vec<orca_app::accounts::Account>),
+    /// What an update check found, or why it failed. `asked` is whether the person asked.
+    Checked { state: Result<orca_app::update::UpdateState, String>, asked: bool },
+    /// An update was installed (this program ends) or why not.
+    Installed(Result<(), String>),
+    /// This month's Pod time, as the shell serializes it.
+    Summary(Option<Value>),
+    /// Where this computer is, for the live sky, or why not.
+    Place(Result<[f64; 2], String>),
+    /// The desktop shortcut after a change, or why it did not change.
+    Shortcut(Result<Option<bool>, String>),
     /// A link to put on the clipboard, once the short form is made.
     Copy(String),
     /// The report the person sent has gone, or why not.

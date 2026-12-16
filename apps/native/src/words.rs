@@ -170,6 +170,41 @@ pub fn close_question() -> Words {
     }
 }
 
+/// Updating while in a Pod (strings/settings.ts, `updateEndsPod` and `updateLeavesPod`).
+pub fn update_question(host: bool) -> Words {
+    Words {
+        title: "Update now?".into(),
+        line: if host {
+            "Updating ends the Pod for everyone.".into()
+        } else {
+            "Updating takes you out of the Pod. It goes on without you.".into()
+        },
+        confirm: if host { "End Pod and update".into() } else { "Leave Pod and update".into() },
+        cancel: "Not now",
+    }
+}
+
+/// Why a sign-in did not happen, in the page's words (`signInBusy`, `noSignInWhy`,
+/// `signInFailed`). A sign-in the listener gave up on says nothing.
+pub fn sign_in_failed(
+    service: &str,
+    failure: &orca_app::accounts::SignInFailure,
+) -> Option<String> {
+    use orca_app::accounts::SignInFailure;
+    match failure {
+        SignInFailure::Busy => {
+            Some("Another sign-in is waiting for the browser. Finish it or cancel it first.".into())
+        }
+        SignInFailure::Unavailable => Some(format!(
+            "This build has no sign-in for {service}. It was built without the service's client id."
+        )),
+        SignInFailure::Failed { detail } => {
+            Some(format!("Sign-in to {service} failed ({detail}). Try again."))
+        }
+        SignInFailure::Cancelled => None,
+    }
+}
+
 /// Clear queue (strings/pod.ts, `clearQuestion`).
 pub fn clear_question() -> Words {
     Words {

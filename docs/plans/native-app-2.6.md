@@ -156,11 +156,35 @@ Pod go through `pod_command` with the JSON the page sends (`{"do": ...}`), built
 | | invite (title bar, empty seat) | the invitation face |
 | | Leave or End Pod | `pod_close` |
 | | gear (title bar) | Settings over the Pod |
+| | Pod chat (controls) | opens the chat panel; Enter in its field sends `pod_command` `chat` |
+| | Add tracks (queue) | opens the panel; its Search tab, search field and note field take typing |
+| | the measurements strip | opens the sync panel with `sync_presets` |
+| Sync panel | Balanced, Precision, Smooth | `pod_command` `tuning` (the preset, the hand-set offset kept) |
+| | Restore defaults | `pod_command` `tuning` (Balanced) |
+| | Follow the Pod | `pod_command` `follow` |
+| | Resync, Reset clock | `pod_command` `resync`, `reset_clock` |
+| | Export diagnostics | clipboard, the report the page copies |
+| | the three sliders | arrow keys on a focused slider move it by its step: `pod_command` `tuning` |
 | Compact | previous, play or pause, next | as in the Pod |
 | | pin | kept in `profile.json`, the window's level |
 | | full window | the full window again |
 | | close | as the title bar's close |
-| Settings | tabs | which pane |
+| Settings | tabs | which pane; Friends also `friends_list`; opening reads `app_info`, `usage_state`, `discord_state`, `desktop_shortcut(None)`, `sync_presets`, `friends_summary`, `accounts` |
+| Music player | a player's row | kept in `profile.json` (as Home's menu) |
+| | Open <player> | `open_player`, then `player_status` |
+| | Sign in, Cancel, Sign out | `account_sign_in`, `account_cancel`, `account_sign_out`, then `accounts` |
+| | Clear matches | `clear_matches` (the result is said under the Pod's line) |
+| Sky | Follow the sun | `sky.live` in `profile.json`; with no place kept, `sky_locate` stores `sky.lat` and `sky.lon` |
+| | Light the window with the cover | `cover.light` in `profile.json` |
+| Friends (Settings) | Refresh, Make a code, Copy, Send request, Accept, Decline, Cancel, Remove, Ask to join | as on the Friends screen, the code in its own field |
+| Privacy | Send usage counts | `usage_set`, then `usage_state` |
+| | Show Orca in my Discord status | `discord_set` (through `tell_discord`); `discord_state` is read every 2 s while the pane shows |
+| Updates | Check for updates | `update_check` |
+| | Install (after a check found one) | `update_install(None)`; in a Pod a question first, then `update_install(Some(true))` |
+| | Check automatically | `orca.updateChecks` in `profile.json` |
+| | Desktop shortcut | `desktop_shortcut(Some(on))` |
+| Help and about | Copy address | clipboard |
+| | Show the intro again | `orca.intro-seen` is owed again; Home shows the intro |
 | | Save, Enter in the name | `friends_set`; in a Pod `pod_command` `rename` |
 | | back | back |
 | Friends | Make a code | `friends_code` |
@@ -185,9 +209,10 @@ Pod go through `pod_command` with the JSON the page sends (`{"do": ...}`), built
 | | Leave Pod, End Pod | `tray_leave` (the window asks first when somebody else is in) |
 | | Quit | `quit_from_tray` (asks first in a Pod) |
 
-Of the 81 commands, 34 are called from this program (counted with the list in
-`apps/desktop/src-tauri/build.rs` against the method names in `apps/native/src`: 33 methods, and
-the window's part of `compact_player`). Reading is also done by event: the Pod view and the
+Of the 81 commands, 46 are called from this program (counted with the list in
+`apps/desktop/src-tauri/build.rs` against the method names in `apps/native/src`: 45 methods, and
+the window's part of `compact_player`; the count was made by a short script of that kind and is
+not a test). Reading is also done by event: the Pod view and the
 telemetry come as `Event::PodView` and `Event::PodTelemetry`, so `pod_telemetry` is not asked
 for; `startup_state`, `splash_ready` and `quit_app` have no counterpart because there is no
 loading window.
@@ -233,9 +258,14 @@ console of its own; its lines reach a parent that redirects its output, as the c
 
 Not wired because the interface crate has no control for it (nothing was invented):
 
-- Pod panels: Add tracks (`track_search`, `track_link`, `pod_command` `add`), Sync
-  (`sync_presets`, `pod_reach`, tuning), the phone's page (`webcontrol_*`) and Chat. Their buttons
-  are drawn and do nothing.
+- Pod panels. Add tracks has no list of results and no add button in the panel, so
+  `track_search`, `track_link`, `library_*` and `pod_command` `add` are not called (the field and
+  note take typing; the Your library tab is shown disabled, as if the library were out of reach,
+  because `pod_reach` is not read). The phone's panel does not exist (`webcontrol_*`). The chat
+  panel's send button is drawn disabled by the interface crate, so Enter sends; the field is
+  cleared when the line goes, so a refused line (said under the Pod) is not kept to send again as
+  the page keeps it. The sync panel's sliders cannot be dragged (see the next point); the arrow
+  keys move them.
 - Seek and volume. The window gives a press to a control that takes typing only, so a slider
   is a button that is never activated. `pod_command` `seek` and `volume` are not sent.
 - The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
@@ -243,21 +273,31 @@ Not wired because the interface crate has no control for it (nothing was invente
   and Resync buttons and the offer of the Pod.
 - The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
   built, so the host who ends a Pod sees the reason and Home only.
-- Settings beyond Profile's name: the music player, Sky, Friends, Privacy, Updates and Help panes
-  are empty, so `update_install`, `desktop_shortcut`, `clear_matches`, `license_notices`,
-  `usage_*`, `friends_set`'s choices, `friends_forget`, `account_sign_in` and the library are
-  unreachable. The picture choices (service, Discord) are drawn and do nothing: they need a WebP
-  file of at most 32 KiB and the Skia build has no WebP encoder.
+- Settings panes, what has no control in the interface crate: Profile's picture choices (service,
+  Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
+  Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
+  kept asks `sky_locate` itself, and a refusal switches it off again, which the page does not
+  do); the Friend settings button and a friend's own page (`friends_set`'s choices,
+  `friends_forget`, `friends_stats`, `friends_picture`); Privacy policy, Terms and What the next
+  report holds; Show licenses (`license_notices`); Send logs (the dialog has no field to type
+  into, so `logs_preview` and `logs_send` are not called); the install's progress line
+  (`Event::UpdateProgress`: the pane has no place for it). Sign-in to Discord (`discord_*`) and
+  the services' picture sources are not reachable.
+- Values with no source in orca-app, shown as the interface shows them when it has none: the
+  WebView2 version row reads "Version unknown" because this program has no WebView2
+  (`app_info.webview` is empty), and the pane still carries the row's name. While `player_status`
+  has not answered, the Music player list is empty and not guessed. Usage, Discord, the shortcut
+  and the month are read when Settings opens; the month is left out when friends are off or the
+  service does not answer.
 - The sun dial's popover. The button is drawn; the sky follows `sky.live`, `sky.lat`, `sky.lon`
   and `sky.held` as `profile.json` keeps them, and nothing sets them.
 - The intro's own choices (picture, sky, friends, privacy and usage) and its list of only the new
   pages: the Rust intro is five pages of words, and the new-pages case shows all of them.
-- Join's list of Pods that hosts listed (`listed_pods`), Friends' notices, a friend's page and the
-  month's summary (`friends_stats`, `friends_summary`, `friends_picture`).
+- Join's list of Pods that hosts listed (`listed_pods`) and Friends' notices.
 - The Home screen has no "creating" state and no Cancel beside Create: a press while a Pod is
   being made is ignored, and the line under the buttons is the player's or the failure's.
 - The crash report has no field for the note or the reply address, so it is sent with none. The
-  logs dialog (`logs_preview`, `logs_send`) opens from Settings' Help pane and so is never opened.
+  logs dialog is not built as a window of its own here (see Settings above).
 - Scrolling: the window takes no wheel events, so a long list (the queue, Settings) cannot be
   scrolled.
 
@@ -325,6 +365,17 @@ second start with an `orca:` link handed to the first copy, which showed the Joi
 link in the field and contacted nobody (the second copy ended with code 0 after 176 ms);
 `ORCA_DEV_LAB="playing&compact=1"` at 360 by 160; and, in a Pod made with the simulated player,
 the compact player entered with its button, left with Full window, and End Pod back to Home.
+After the settings panes and panels were wired, two more runs of `vm-shots.ps1` (debug build,
+`-Steps 'Wait;Settings;Music player;Sky;Friends;Privacy;Updates;Check for updates;Help & about'`
+and `'Wait;Create a Pod;...;Pod chat'`): every pane drew and took its press; Music player listed
+the five players with their states and Open buttons, and TIDAL's sign-in disabled as "Not in this
+build" (the run had `ORCA_DEV_ACCOUNTS=off`); Check for updates ended at "This is the newest
+version." (the VM reached the release page); Help and about showed the version, protocol and
+license; the chat panel opened beside the stage in a Pod. The first step of such a run must be a
+press of nothing (`Wait`): a press right after the window appears is lost. Not looked at: the add
+panel (the queue column with its button was not on screen), the sync panel (its strip has no fixed
+name to press), a sign-in, an install, the shortcut, Discord, Follow the sun (it would ask
+Windows for a location), typing in the code or chat field, and Settings Friends with friends on.
 One of nine runs of `vm-shots.ps1` saw no window at all (the program had printed its marks
 and the log was normal); two runs of the same command straight after showed it. That was not
 explained. What was not seen: the tray icon (the log says
@@ -340,15 +391,16 @@ program installed next to it.
    cache). The release has one program, but an update from the Tauri program to this one must
    end the old copy first (the update's `--after-update` wait does that) and the installer must
    not leave the old program file next to it.
-2. A Pod's panels are missing: no adding tracks, no chat, no sync panel, no phone, no seek or
-   volume slider. Until they are built the program cannot be used to host a listening session
-   that anybody would call complete. This is the largest gap, and it is in the interface crate.
+2. A Pod's panels are partly there: chat, sync and the add panel's fields work, and the add panel
+   lists no results, so tracks cannot be added from the window; there is no phone panel and no
+   seek or volume slider. A listening session can be run, but queued tracks cannot be added from
+   this program yet. This is the largest gap, and it is in the interface crate.
 3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
    choice, sky). A first start after the switch asks again. A step in the update that reads the
    WebView's `Local Storage` folder and writes `profile.json` would close this.
-4. Settings is one pane of seven, so the update install, the sign-ins, Friends' choices,
-   privacy and the licenses cannot be reached from the window. `update_install` has no button:
-   a copy of this program can find that an update exists and show the arrow, and cannot install it.
+4. Settings has all seven panes. What is left (see the list above) is the licenses, the logs
+   dialog, the policies and the friend settings. A Settings pane taller than the window, and the
+   sync panel below its first screen, cannot be scrolled (point 5).
 5. No scrolling, no slider dragging and no pointer-position events for anything but text:
    `orca-ui` has to give the window wheel events and drags on controls before the screens that
    need them can work.
