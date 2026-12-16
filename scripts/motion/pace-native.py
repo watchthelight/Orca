@@ -163,7 +163,7 @@ def main(argv):
         match = re.match(r"(.+)-(\d+)\.marks\.json$", os.path.basename(path))
         if match:
             found.append((match.group(1), int(match.group(2))))
-    order = {"drag": 0, "next-track": 1, "screen": 2, "idle": 3}
+    order = {"drag": 0, "row-drag": 1, "next-track": 2, "screen": 3, "idle": 4}
     for case, run in sorted(found, key=lambda item: (order.get(item[0], 9), item[1])):
         print(json.dumps(run_line(folder, case, run, label)))
 

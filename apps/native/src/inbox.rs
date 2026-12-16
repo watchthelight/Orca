@@ -67,6 +67,8 @@ pub enum Msg {
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
     Sent(Result<(), String>),
+    /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
+    Moved { key: u64, ok: bool },
 }
 
 /// Where the threads leave messages for the window.

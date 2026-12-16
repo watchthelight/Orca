@@ -57,6 +57,8 @@ pub struct Pod<'a> {
     pub scrub_ms: Option<u64>,
     /// The volume the person is setting, 0 to 1, until the player reports it.
     pub level: Option<f32>,
+    /// How the queue's rows move about the list, and the row in the hand.
+    pub motion: &'a queue::Motion<'a>,
 }
 
 impl Pod<'_> {
@@ -130,7 +132,7 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
         let mut stack = vec![rule];
         let shows_panel = panel.is_some();
         let thumb = |item: &Item| (p.art)(item);
-        let list = queue::queue(ui, p.view, &thumb);
+        let list = queue::queue(ui, p.view, &thumb, p.motion);
         if let Some(panel) = panel {
             stack.push(Node::new(cell.clone()).name("panel").child(panel));
         }

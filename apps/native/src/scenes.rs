@@ -25,7 +25,9 @@ use orca_interface::screens::pod::controls::keys as controls;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
+use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::stage::keys as stage;
+use orca_interface::screens::pod::standing::queue_off;
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
@@ -43,7 +45,7 @@ use orca_interface::widgets::{Button, Kind, button, icon_button};
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
 use orca_ui::tree::Node;
-use orca_ui::window::{App, Command, Event, Frame};
+use orca_ui::window::{App, Carrying, Command, Event, Frame};
 use winit::keyboard::{Key as Pressed, NamedKey};
 
 use crate::covers::key_of;
@@ -563,6 +565,13 @@ impl Shell {
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
+        // The queue as this side shows it: the host's with the moves asked for on top.
+        let replayed = crate::reorder::replay(&view.queue.upcoming, &self.moves).map(|rows| {
+            let mut changed = view.clone();
+            changed.queue.upcoming = rows;
+            changed
+        });
+        let view = replayed.as_ref().unwrap_or(view);
         let mut telemetry = self.telemetry.clone();
         if let Some((tuning, _)) = self.draft {
             telemetry.get_or_insert_with(orca_interface::screens::pod::Telemetry::default).tuning =
@@ -621,6 +630,8 @@ impl Shell {
         };
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
+        let held = self.carry.as_ref().map(|carried| carried.held.clone());
+        let motion = lane::Motion { reflow: &self.queue_reflow, held: held.as_ref() };
         let shown = Pod {
             view,
             telemetry: telemetry.as_ref(),
@@ -631,6 +642,7 @@ impl Shell {
             chat_seen: self.chat_seen,
             scrub_ms: self.scrub.map(|held| held.ms),
             level: self.level.map(|held| held.level),
+            motion: &motion,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -696,6 +708,9 @@ impl Shell {
         if self.store.flag(store::SKY_LIVE, false) {
             soonest(now + SKY_EVERY);
         }
+        if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
+            soonest(at + crate::reorder::SETTLE);
+        }
         if let Some(at) = at {
             frame.command(Command::WakeAt(at));
         }
@@ -731,6 +746,7 @@ impl Shell {
             self.draft = None;
         }
         self.follow_add(now);
+        self.settle_moves(now);
         if now >= self.next_update {
             self.look_for_update();
             self.next_update = now + crate::shell::DAY;
@@ -1402,6 +1418,103 @@ impl Shell {
 
     /// A slider was pressed, moved over or let go: what the Svelte `Slider` hands its page
     /// through `oninput` while the knob is in the hand and `onchange` once it is let go.
+    /// The rows to come as the window shows them: the host's with the moves asked for on top.
+    fn shown_upcoming(&self) -> Vec<Item> {
+        let Some(view) = &self.view else { return Vec::new() };
+        crate::reorder::replay(&view.queue.upcoming, &self.moves)
+            .unwrap_or_else(|| view.queue.upcoming.clone())
+    }
+
+    /// Moves the answered ones out once the host's list shows them or a moment has passed, and
+    /// ends a carry that a lock has come over (the footer says why).
+    fn settle_moves(&mut self, now: Instant) {
+        if let Some(view) = &self.view {
+            let upcoming = &view.queue.upcoming;
+            self.moves.retain(|each| match each.answered {
+                Some(at) => {
+                    now.duration_since(at) < crate::reorder::SETTLE
+                        && !crate::reorder::shown(upcoming, each)
+                }
+                None => true,
+            });
+            if self.carry.is_some() && queue_off(view).is_some() {
+                self.carry = None;
+            }
+        } else {
+            self.moves.clear();
+            self.carry = None;
+        }
+    }
+
+    /// A grip was pressed, moved over or let go (`pod/Queue.svelte`, `grab`, `carry`,
+    /// `dropped`). `rect` is the grip's reach, which is as high as its row.
+    pub(crate) fn carried(
+        &mut self,
+        key: Key,
+        at: orca_ui::sk::Point,
+        rect: orca_ui::sk::Rect,
+        phase: Carrying,
+    ) {
+        let rows = self.shown_upcoming();
+        let Some(view) = self.view.clone() else { return };
+        if queue_off(&view).is_some() {
+            self.carry = None;
+            return;
+        }
+        if phase == Carrying::Taken {
+            let Some(from) = (0..rows.len()).find(|index| sub(queue::GRIP, *index as u64) == key)
+            else {
+                return;
+            };
+            self.carry = Some(crate::reorder::Carried {
+                base: rect.top - from as f32 * lane::ROW,
+                grip: at.y - rect.top,
+                held: Held { id: rows[from].id.clone(), to: from, dy: 0.0 },
+            });
+        }
+        let Some(carried) = &mut self.carry else { return };
+        // Where the row is in the list now, whatever was added or removed above it.
+        let Some(from) = rows.iter().position(|row| row.id == carried.held.id) else {
+            self.carry = None;
+            return;
+        };
+        carried.held.to = lane::gap_at(at.y - carried.base, rows.len());
+        carried.held.dy = at.y - carried.grip - (carried.base + from as f32 * lane::ROW);
+        if phase != Carrying::Dropped {
+            return;
+        }
+        let (id, to) = (carried.held.id.clone(), carried.held.to);
+        self.carry = None;
+        let index = lane::landing(from, to);
+        if index == from {
+            return;
+        }
+        let place = crate::reorder::Place::at(&rows, &id, index);
+        self.moves_asked += 1;
+        let asked = self.moves_asked;
+        self.moves.push(crate::reorder::Move {
+            key: asked,
+            item: id.clone(),
+            place: place.clone(),
+            answered: None,
+        });
+        let command = serde_json::json!({"do": "move", "item": id, "place": place.json()});
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
+            self.moves.retain(|each| each.key != asked);
+            return;
+        };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.pod_command(command).await;
+                if let Err(refusal) = &result {
+                    let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+                    inbox.post(crate::inbox::Msg::Refused(crate::words::refusal(&said)));
+                }
+                inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
+            })
+        });
+    }
+
     pub(crate) fn slide_to(&mut self, key: Key, at: f32, last: bool) {
         let now = Instant::now();
         let Some(view) = self.view.clone() else { return };
@@ -1743,6 +1856,7 @@ impl App for Shell {
             }
             Event::Activate(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
+            Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),
             _ => {
                 if self.typing(&event, frame) {
                     self.flush(frame);

@@ -19,17 +19,24 @@
   to it as this program allows:
 
     drag        the pointer goes down on the title bar and moves along a line in -Moves steps,
-                -StepMs apart, then lets go; 900 ms after that the case ends. pace.mjs drags a
-                queue row, which this program does not draw yet, so this moves the window.
+                -StepMs apart, then lets go; 900 ms after that the case ends. This moves the
+                window; pace.mjs's drag carries a queue row, which is the next case.
+    row-drag    in a Pod made with the simulated player and eight tracks queued, the pointer
+                goes down on the grip of the sixth row to come, moves in -Moves steps (60),
+                -StepMs apart (16), to the grip of the second, and lets go; 900 ms after that
+                the case ends. It is pace.mjs's drag: the grips are found by their name,
+                "Drag to reorder", and ordered by their height on screen.
     next-track  in a Pod made with the simulated player: Next, 150 ms, Next, then 900 ms.
     screen      from Home: Settings, 500 ms, Back, then 900 ms.
-    idle        nothing at all for -IdleMs.
+    idle        nothing at all for -IdleMs, begun once the window has presented nothing for a
+                second (the first readings of the players arrive about two seconds in).
 
   -Prep is what is done before the case begins, steps separated by semicolons: a control's
-  accessible name (pressed), Wait:<ms>, Focus:<name>, Key:<virtual key number>, Type:<text> (typed with the keyboard), Dump (writes the
+  accessible name (pressed), Hover:<name> (the pointer to its middle), Wait:<ms>, Focus:<name>, Key:<virtual key number>, Type:<text> (typed with the keyboard), Dump (writes the
   names of what the window exposes to <case>-<run>.names.txt). For next-track it defaults to
   making a Pod and adding four tracks of the simulated catalog through the Add tracks panel
-  (the queue starts empty, and a Pod with nothing queued has no next track).
+  (the queue starts empty, and a Pod with nothing queued has no next track). For row-drag it
+  defaults to the same with eight tracks: the six of the catalog, then two of them again.
 
   Before a case the program has been up for 1500 ms with a frame on screen, and the case starts
   300 ms after that, as in pace.mjs. -Set adds NAME=VALUE entries to the program's environment.
@@ -37,17 +44,18 @@
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [Parameter(Mandatory = $true)][ValidateSet('drag', 'next-track', 'screen', 'idle')][string]$Case,
+    [Parameter(Mandatory = $true)][ValidateSet('drag', 'row-drag', 'next-track', 'screen', 'idle')][string]$Case,
     [int]$Run = 1,
     [string[]]$Set = @(),
     [int]$Moves = 60,
-    [int]$StepMs = 50,
+    [int]$StepMs = -1,
     [int]$Distance = 200,
     [int]$IdleMs = 5000,
     [string]$Prep = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ($StepMs -lt 0) { $StepMs = $(if ($Case -eq 'row-drag') { 16 } else { 50 }) }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -154,6 +162,15 @@ public static class PaceInput
         int w = GetSystemMetrics(0), h = GetSystemMetrics(1);
         Send(Absolute | Move, (int)Math.Round(x * 65535.0 / (w - 1)), (int)Math.Round(y * 65535.0 / (h - 1)));
     }
+    // Waits this many milliseconds on the clock, not on the scheduler's tick, which is 15.6.
+    public static void Wait(int ms)
+    {
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < ms)
+        {
+            if (ms - watch.ElapsedMilliseconds > 3) System.Threading.Thread.Sleep(1);
+        }
+    }
     public static void Press() { Send(Down, 0, 0); }
     public static void Release() { Send(Up, 0, 0); }
 }
@@ -201,6 +218,13 @@ function Find-Control([IntPtr]$Hwnd, [string]$Name, [int]$WaitMs = 6000) {
     return $null
 }
 
+# The names of the rows in the window, top to bottom.
+function Get-Rows([IntPtr]$Hwnd) {
+    $list = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $found = [System.Windows.Automation.AutomationElement]::FromHandle($Hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, $list)
+    return @($found | Sort-Object { $_.Current.BoundingRectangle.Top } | ForEach-Object { $_.Current.Name })
+}
+
 function Invoke-Found($Element) {
     $pattern = $null
     if ($null -ne $Element -and $Element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
@@ -228,17 +252,25 @@ try {
     # What a case needs in place before it begins.
     $first = $null
     $second = $null
-    if ($Prep -eq '' -and $Case -eq 'next-track') {
-        # Four tracks of the simulated catalog, each found by one whole word of its title.
+    if ($Prep -eq '' -and ($Case -eq 'next-track' -or $Case -eq 'row-drag')) {
+        # Tracks of the simulated catalog, each found by one whole word of its title: four, or
+        # for the row drag the six there are and two of them again.
         $Prep = 'Create a Pod;Wait:1500'
-        foreach ($pair in @(@('horizon', 'A distant horizon'), @('blue', 'Blue hour'), @('weightless', 'Weightless'), @('night', 'Night drive'))) {
-            $Prep += ';Add tracks;Wait:800;Focus:Search or paste a track link;Wait:300;Type:' + $pair[0] + ';Wait:2000;' + $pair[1] + ';Wait:800;Close;Wait:800'
+        $tracks = @(@('horizon', 'A distant horizon'), @('blue', 'Blue hour'), @('weightless', 'Weightless'), @('night', 'Night drive'))
+        if ($Case -eq 'row-drag') { $tracks += @(@('tide', 'Low tide'), @('lanterns', 'Paper lanterns'), @('horizon', 'A distant horizon'), @('blue', 'Blue hour')) }
+        foreach ($pair in $tracks) {
+            $Prep += ';Add tracks;Wait:800;Focus:Search or paste a track link;Wait:300;Type:' + $pair[0] + ';Wait:2000;Hover:' + $pair[1] + ';Wait:500;Add;Wait:800;Close;Wait:800'
         }
         $Prep += ';Wait:1500'
     }
     foreach ($step in @($Prep -split ';' | Where-Object { $_ -ne '' })) {
         if ($step -match '^Wait:(\d+)$') { Start-Sleep -Milliseconds ([int]$Matches[1]) }
         elseif ($step -match '^Focus:(.*)$') { (Find-Control $hwnd $Matches[1]).SetFocus() }
+        elseif ($step -match '^Hover:(.*)$') {
+            # The pointer over a control, which is what shows a result's buttons.
+            $box = (Find-Control $hwnd $Matches[1]).Current.BoundingRectangle
+            [PaceInput]::To([int](($box.Left + $box.Right) / 2), [int](($box.Top + $box.Bottom) / 2))
+        }
         elseif ($step -match '^Key:(\d+)$') { [PaceInput]::Key([int]$Matches[1]) }
         elseif ($step -match '^Type:(.*)$') { [PaceInput]::Type($Matches[1]) }
         elseif ($step -eq 'Dump') {
@@ -252,6 +284,24 @@ try {
         $first = Find-Control $hwnd 'Next' 15000
         if ($null -eq $first) { throw 'no Next control in the Pod' }
     }
+    if ($Case -eq 'row-drag') {
+        # The grips, top to bottom: the sixth to come is dragged to the place of the second.
+        $until = [DateTime]::UtcNow.AddSeconds(15)
+        $grips = @()
+        do {
+            Start-Sleep -Milliseconds 200
+            $all = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Drag to reorder')))
+            $grips = @($all | ForEach-Object { $_.Current.BoundingRectangle } | Sort-Object { $_.Top })
+        } while ($grips.Count -lt 6 -and [DateTime]::UtcNow -lt $until)
+        if ($grips.Count -lt 6) {
+            $every = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            @($every | ForEach-Object { try { '{0} | {1}' -f $_.Current.ControlType.ProgrammaticName, $_.Current.Name } catch { } }) | Set-Content -Path "$stem.names.txt" -Encoding ascii
+            throw "only $($grips.Count) grips in the queue, six are needed"
+        }
+        $first = $grips[5]
+        $second = $grips[1]
+        $rowsBefore = Get-Rows $hwnd
+    }
     if ($Case -eq 'screen') {
         $first = Find-Control $hwnd 'Settings'
         if ($null -eq $first) { throw 'no Settings control' }
@@ -260,6 +310,18 @@ try {
     $scale = $rect[4] / 96.0
     Start-Sleep -Milliseconds 300
 
+    if ($Case -eq 'idle') {
+        # Whatever the program is still doing from its start is over when it has presented
+        # nothing for a second (at most ten).
+        $quiet = [System.Diagnostics.Stopwatch]::StartNew()
+        $seen = @(Get-Content $framesFile).Count
+        $until = [DateTime]::UtcNow.AddSeconds(10)
+        while ($quiet.ElapsedMilliseconds -lt 1000 -and [DateTime]::UtcNow -lt $until) {
+            Start-Sleep -Milliseconds 100
+            $now = @(Get-Content $framesFile).Count
+            if ($now -ne $seen) { $seen = $now; $quiet.Restart() }
+        }
+    }
     $hz = [System.Diagnostics.Stopwatch]::Frequency
     $began = [System.Diagnostics.Stopwatch]::GetTimestamp()
     switch ($Case) {
@@ -278,6 +340,22 @@ try {
             [PaceInput]::Release()
             Start-Sleep -Milliseconds 900
         }
+        'row-drag' {
+            $x = [int](($first.Left + $first.Right) / 2)
+            $y = [int](($first.Top + $first.Bottom) / 2)
+            $toY = [int](($second.Top + $second.Bottom) / 2)
+            [PaceInput]::To($x, $y)
+            Start-Sleep -Milliseconds 50
+            $began = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            [PaceInput]::Press()
+            for ($i = 1; $i -le $Moves; $i += 1) {
+                [PaceInput]::To($x, [int]($y + (($toY - $y) * $i) / $Moves))
+                [PaceInput]::Wait($StepMs)
+            }
+            [PaceInput]::Release()
+            Start-Sleep -Milliseconds 900
+            $rowsAfter = Get-Rows $hwnd
+        }
         'next-track' {
             for ($i = 0; $i -lt 2; $i += 1) {
                 [void](Invoke-Found $first)
@@ -295,6 +373,7 @@ try {
     }
     $ended = [System.Diagnostics.Stopwatch]::GetTimestamp()
     $marks = [ordered]@{ case = $Case; run = $Run; hz = $hz; start = $began; end = $ended; moves = $Moves; step_ms = $StepMs; scale = $scale; top_before = $rect[1]; top_after = [PaceInput]::Rect($hwnd)[1] }
+    if ($Case -eq 'row-drag') { $marks['from'] = @($first.Left, $first.Top, $first.Right, $first.Bottom); $marks['to'] = @($second.Left, $second.Top, $second.Right, $second.Bottom); $marks['window'] = $rect; $marks['rows_before'] = $rowsBefore; $marks['rows_after'] = $rowsAfter }
     Start-Sleep -Milliseconds 400
 }
 catch { $problem = $_.Exception.Message }

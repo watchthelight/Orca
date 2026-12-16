@@ -197,6 +197,9 @@ pub struct Item {
     /// The control is a slider: a press on it is followed by `Event::Drag` until the button is
     /// let go, and the arrow, Home and End keys are its own.
     pub slider: bool,
+    /// The control is a handle a part is carried by: a press on it is followed by
+    /// Event::Carry until the button is let go, and it is not reached with the keyboard.
+    pub carry: bool,
 }
 
 /// A scrolling region as the window moves it.
@@ -223,6 +226,8 @@ pub struct Control {
     pub disabled: bool,
     /// The control is a slider ([`Node::slider`]).
     pub slider: bool,
+    /// The control is a handle to carry a part by ([`Node::carry`]).
+    pub carry: bool,
 }
 
 /// What is under the pointer.
@@ -316,6 +321,13 @@ impl Node {
     /// held, and the keys that move a slider are not taken by a scrolling region.
     pub fn slider(mut self) -> Self {
         self.item.slider = true;
+        self
+    }
+
+    /// Makes the control a handle a part is carried by: it is told where the pointer is while a
+    /// press on it is held (`Event::Carry`). The keyboard does not reach it.
+    pub fn carry(mut self) -> Self {
+        self.item.carry = true;
         self
     }
 
@@ -746,6 +758,7 @@ impl Tree {
                 value: item.value.clone(),
                 disabled: item.disabled,
                 slider: item.slider,
+                carry: item.carry,
             });
         }
         for child in self.taffy.children(node).unwrap_or_default() {

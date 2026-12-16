@@ -2,14 +2,20 @@
 //! The Pod queue (pod/Queue.svelte, pod/TrackRow.svelte): the track that plays, then what comes
 //! after it, in order, with the sum and the tools under them.
 //!
+//! A row is carried by its grip: the rows beside it make room for it on the move curve, and
+//! when it is let go every row travels from where it was drawn to its place (`lib/drag.ts`,
+//! `lib/reflow.ts`).
+//!
 //! Not drawn yet: the row's buttons that show on pointing (move to top, remove, use it, paste a
-//! link), the dragged row, the link field, scrolling a list that is taller than its place, and
-//! the question before the queue is cleared.
+//! link), the link field, scrolling a list that is taller than its place (and so the list moving
+//! along under a carried row), and the question before the queue is cleared.
+
+use std::cell::RefCell;
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
 use orca_ui::tree::taffy::prelude::*;
-use orca_ui::tree::{Align, Corners, Look, Node, solid};
+use orca_ui::tree::{Align, Corners, Look, Node, Shadow, solid};
 
 use super::art::{Cover, framed};
 use super::parts::{Tool, tool};
@@ -18,7 +24,62 @@ use super::words;
 use crate::controls::{Ui, mix};
 use crate::pod::{Item, PodView};
 use crate::theme::{radius, space, text};
+use crate::transition::{Drawn, Reflow};
 use crate::widgets::{Button, CLEAR, Kind, avatar, button};
+
+/// The height of a row, which is the room a neighbour makes for a carried one.
+pub const ROW: f32 = 56.0;
+
+/// What a grip is called to a screen reader (`words.reorderHint`).
+pub const REORDER: &str = "Drag to reorder";
+
+/// A row in the hand (`pod/Queue.svelte`, `drag`): the gap it is over, counted in rows, and
+/// how far it is drawn from its place, in pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub id: String,
+    pub to: usize,
+    pub dy: f32,
+}
+
+/// What the queue moves with: the rows' travel from list to list, and the row in the hand.
+#[allow(missing_debug_implementations)]
+pub struct Motion<'a> {
+    pub reflow: &'a RefCell<Reflow>,
+    pub held: Option<&'a Held>,
+}
+
+/// Where a carried row lands among the others when it is let go over gap `to`
+/// (`lib/drag.ts`, `landing`).
+pub const fn landing(from: usize, to: usize) -> usize {
+    if to > from { to - 1 } else { to }
+}
+
+/// How far row `index` moves aside, in pixels, while the row from `from`, `height` pixels
+/// high, is held over gap `to` (`lib/drag.ts`, `makeRoom`).
+pub fn make_room(index: usize, from: usize, to: usize, height: f32) -> f32 {
+    if index == from {
+        0.0
+    } else if to > from && index > from && index < to {
+        -height
+    } else if to < from && index >= to && index < from {
+        height
+    } else {
+        0.0
+    }
+}
+
+/// The gap a pointer `at` pixels below the first upcoming row's top is over, of `rows` rows:
+/// the first row whose middle is below it.
+pub fn gap_at(at: f32, rows: usize) -> usize {
+    (0..rows).find(|index| at < *index as f32 * ROW + ROW / 2.0).unwrap_or(rows)
+}
+
+/// A name for a row that lasts while it moves about the list.
+pub fn row_id(id: &str) -> u64 {
+    id.bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
 
 pub mod keys {
     use super::{Key, key};
@@ -27,6 +88,8 @@ pub mod keys {
     pub const ADD_TRACKS: Key = key("queue.add-tracks");
     pub const CLEAR: Key = key("queue.clear");
     pub const SHUFFLE: Key = key("queue.shuffle");
+    pub const GRIP: Key = key("queue.grip");
+    pub const SHIFT: Key = key("queue.shift");
     pub const REPEAT: Key = key("queue.repeat");
 }
 
@@ -72,6 +135,8 @@ fn row(
     index: Option<usize>,
     cover: Option<Cover>,
     allowed: bool,
+    drawn: Option<Drawn>,
+    carried: bool,
 ) -> Node {
     let theme = ui.theme;
     let current = index.is_none();
@@ -164,16 +229,57 @@ fn row(
     parts.push(if current {
         Node::new(handle).name("mark").child(Node::icon(Icon::Bars, 18.0, theme.fg))
     } else if allowed {
-        Node::new(handle).name("grip").child(Node::icon(Icon::Grip, 18.0, theme.fg_soft))
+        // The grip is drawn 24 by 32 and takes a press on 40 by 56: the whole height of its
+        // row and the gaps on both sides of it, which belong to nothing else.
+        let grip = sub(keys::GRIP, index.map_or(0, |i| i as u64));
+        let pointed = ui.state(grip).hover;
+        let reach = Style {
+            position: Position::Absolute,
+            inset: Rect {
+                left: length(-space::S2),
+                top: length(-12.0),
+                right: auto(),
+                bottom: auto(),
+            },
+            size: Size { width: length(24.0 + 2.0 * space::S2), height: length(ROW) },
+            ..Style::default()
+        };
+        Node::new(handle)
+            .name("grip")
+            .child(Node::icon(Icon::Grip, 18.0, mix(theme.fg_soft, theme.fg, pointed)))
+            .child(
+                Node::new(reach)
+                    .name("grip-reach")
+                    .key(grip)
+                    .carry()
+                    .access(accesskit::Role::Button, REORDER),
+            )
     } else {
         Node::new(handle).name("mark")
     });
 
-    Node::new(Style {
+    let mut look = Look {
+        ground: Some(solid(ground)),
+        corners: Corners::orca(radius::ROW),
+        outline: ui.focus_ring(state).map(|(w, _, c)| (w, -2.0, c)),
+        ..Look::default()
+    };
+    if let Some(drawn) = drawn {
+        look.shift = (0.0, drawn.dy);
+        look.opacity = drawn.opacity;
+    }
+    if carried {
+        // Lifted by a shadow above the others, not scaled (`.row--dragged`).
+        look.ground = Some(solid(theme.panel));
+        look.backdrop = theme.panel_blur();
+        look.layer = look.backdrop > 0.0;
+        look.shadow = Some(Shadow { x: 0.0, y: 6.0, blur: 18.0, colour: theme.shadow });
+    }
+    let node = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         gap: Size { width: length(space::S2), height: zero() },
-        size: Size { width: auto(), height: length(56.0) },
+        size: Size { width: auto(), height: length(ROW) },
         padding: Rect { left: length(space::S2), right: length(space::S2), ..Rect::zero() },
         flex_shrink: 0.0,
         ..Style::default()
@@ -181,17 +287,18 @@ fn row(
     .name("row")
     .key(id)
     .access(accesskit::Role::ListItem, item.track.title.clone())
-    .look(Look {
-        ground: Some(solid(ground)),
-        corners: Corners::orca(radius::ROW),
-        outline: ui.focus_ring(state).map(|(w, _, c)| (w, -2.0, c)),
-        ..Look::default()
-    })
-    .children(parts)
+    .look(look)
+    .children(parts);
+    if carried { node.top() } else { node }
 }
 
 /// The queue: its head, the rows or the words for an empty one, and the foot.
-pub fn queue(ui: &mut Ui, view: &PodView, thumb: &dyn Fn(&Item) -> Option<Cover>) -> Node {
+pub fn queue(
+    ui: &mut Ui,
+    view: &PodView,
+    thumb: &dyn Fn(&Item) -> Option<Cover>,
+    motion: &Motion,
+) -> Node {
     let theme = ui.theme;
     let reason = queue_off(view);
     let allowed = reason.is_none();
@@ -239,11 +346,49 @@ pub fn queue(ui: &mut Ui, view: &PodView, thumb: &dyn Fn(&Item) -> Option<Cover>
         let mut rows = Vec::new();
         if let Some(item) = current {
             let cover = thumb(item);
-            rows.push(row(ui, view, item, None, cover, allowed));
+            rows.push(row(ui, view, item, None, cover, allowed, None, false));
         }
+        // Where each upcoming row stands in the layout, and where it is drawn: while one is in
+        // the hand the others rest aside for it, and when the list changes each row travels
+        // from where it was drawn.
+        let first = usize::from(current.is_some());
+        let places: Vec<(u64, f32)> = upcoming
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (row_id(&item.id), (first + index) as f32 * ROW))
+            .collect();
+        let held = motion.held.and_then(|held| {
+            let from = upcoming.iter().position(|item| item.id == held.id)?;
+            Some((from, held))
+        });
+        let beside = |id: u64| {
+            held.and_then(|(from, held)| {
+                let index = upcoming.iter().position(|item| row_id(&item.id) == id)?;
+                Some(make_room(index, from, held.to, ROW))
+            })
+            .unwrap_or(0.0)
+        };
+        let carried = held.map(|(_, held)| (row_id(&held.id), held.dy));
+        let drawn = motion.reflow.borrow_mut().play_beside(
+            ui.frame.tweens,
+            keys::SHIFT,
+            &places,
+            &beside,
+            carried,
+        );
         for (index, item) in upcoming.iter().enumerate() {
             let cover = thumb(item);
-            rows.push(row(ui, view, item, Some(index), cover, allowed));
+            let is_held = carried.is_some_and(|(id, _)| id == row_id(&item.id));
+            rows.push(row(
+                ui,
+                view,
+                item,
+                Some(index),
+                cover,
+                allowed,
+                drawn.get(index).copied(),
+                is_held,
+            ));
         }
         Node::new(Style {
             display: Display::Flex,
@@ -345,4 +490,36 @@ pub fn queue(ui: &mut Ui, view: &PodView, thumb: &dyn Fn(&Item) -> Option<Cover>
     })
     .name("queue")
     .children([head, body, foot])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ROW, gap_at, landing, make_room};
+
+    #[test]
+    fn a_row_carried_down_lands_one_place_above_the_gap_it_is_over() {
+        assert_eq!(landing(1, 4), 3);
+        assert_eq!(landing(4, 1), 1);
+        assert_eq!(landing(2, 2), 2);
+        assert_eq!(landing(2, 3), 2, "the gap just below its own row is where it already is");
+    }
+
+    #[test]
+    fn rows_between_the_two_places_close_the_old_one_and_open_the_new() {
+        // The row at 1 carried over the gap 4: rows 2 and 3 move up, the rest stay.
+        let up: Vec<f32> = (0..6).map(|index| make_room(index, 1, 4, ROW)).collect();
+        assert_eq!(up, [0.0, 0.0, -ROW, -ROW, 0.0, 0.0]);
+        // The row at 4 carried over the gap 1: rows 1, 2 and 3 move down.
+        let down: Vec<f32> = (0..6).map(|index| make_room(index, 4, 1, ROW)).collect();
+        assert_eq!(down, [0.0, ROW, ROW, ROW, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_gap_under_the_pointer_is_found_by_the_middles_of_the_rows() {
+        assert_eq!(gap_at(-10.0, 5), 0);
+        assert_eq!(gap_at(27.0, 5), 0);
+        assert_eq!(gap_at(29.0, 5), 1);
+        assert_eq!(gap_at(ROW * 4.6, 5), 5);
+        assert_eq!(gap_at(900.0, 5), 5);
+    }
 }

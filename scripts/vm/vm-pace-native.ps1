@@ -7,7 +7,7 @@
 # (<case>-<run>.marks.json) and the log. scripts/motion/pace-native.py reads those.
 #
 #   powershell.exe -File scripts\vm\vm-pace-native.ps1 -Exe <orca-native.exe> -Out <folder>
-#       [-Runs 3] [-Cases drag,next-track,screen] [-Name orca-native.exe] [-Prep '<steps>'] [-Set 'NAME=VALUE','...']
+#       [-Runs 3] [-Cases drag,row-drag,next-track,screen,idle] [-Name orca-native.exe] [-Prep '<steps>'] [-Set 'NAME=VALUE','...']
 #
 # The cases drive a Pod with the simulated player, a 1100 by 740 window at 40,40, and a profile
 # that has been through the intro: those switches are read by a build with debug assertions on
@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Runs = 3,
-    [string[]]$Cases = @('drag', 'next-track', 'screen'),
+    [string[]]$Cases = @('drag', 'row-drag', 'next-track', 'screen', 'idle'),
     [string]$Name = 'orca-native.exe',
     [string]$Prep = '',
     [string[]]$Set = @('ORCA_DEV_PLAYER=sim', 'ORCA_DEV_ACCOUNTS=off', 'ORCA_DEV_MANY=1', 'ORCA_DEV_SIZE=1100x740', 'ORCA_DEV_AT=40,40'),

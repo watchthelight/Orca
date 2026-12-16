@@ -198,6 +198,9 @@ pub enum Event {
     /// the knob would stand, 0 to 1 of its travel, which the pointer's place gives as the
     /// browser's range control reads it. A slider is not activated by the pointer.
     Slide { key: Key, at: f32, last: bool },
+    /// A handle ([`Node::carry`]) was pressed, moved while held, or let go: where the pointer is
+    /// in the window and where the handle is, in the window's pixels.
+    Carry { key: Key, at: sk::Point, rect: sk::Rect, phase: Carrying },
     /// An input method's word for the control with the focus.
     Compose(Compose),
     /// Something outside the window asked for a new frame (the program's state changed).
@@ -207,6 +210,17 @@ pub enum Event {
     /// Whether anybody can see the window now: it went out of sight or into the taskbar
     /// (`false`), or came back (`true`).
     Seen(bool),
+}
+
+/// How far a carry has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Carrying {
+    /// The handle was pressed.
+    Taken,
+    /// The pointer moved with the handle held.
+    Moved,
+    /// The button was let go.
+    Dropped,
 }
 
 /// The screen of a window: what it shows, and what it does with events.
@@ -894,6 +908,10 @@ impl<A: App> Runner<A> {
             });
         }
         if let Some(key) = self.pressed
+            && let Some(control) = self.control(key).filter(|c| c.carry)
+        {
+            self.send(Event::Carry { key, at: point, rect: control.rect, phase: Carrying::Moved });
+        } else if let Some(key) = self.pressed
             && let Some(control) = self.control(key).filter(|c| c.editable || c.slider)
         {
             if control.slider {
@@ -963,6 +981,14 @@ impl<A: App> Runner<A> {
                     self.dirty = true;
                     if let Some(control) = self.control(key).filter(|c| c.slider) {
                         self.send(Event::Slide { key, at: travel(&control, point), last: false });
+                    } else if let Some(control) = self.control(key).filter(|c| c.carry) {
+                        self.focused = None;
+                        self.send(Event::Carry {
+                            key,
+                            at: point,
+                            rect: control.rect,
+                            phase: Carrying::Taken,
+                        });
                     } else if let Some(control) = self.control(key).filter(|c| c.editable) {
                         // A field shows its focus however it was given (`:focus-visible`).
                         self.focus_visible = true;
@@ -1011,6 +1037,15 @@ impl<A: App> Runner<A> {
                 {
                     self.send(Event::Slide { key, at: travel(&control, point), last: true });
                 } else if let Some(key) = pressed
+                    && let Some(control) = self.control(key).filter(|c| c.carry)
+                {
+                    self.send(Event::Carry {
+                        key,
+                        at: point,
+                        rect: control.rect,
+                        phase: Carrying::Dropped,
+                    });
+                } else if let Some(key) = pressed
                     && over == Some(key)
                 {
                     self.send(Event::Activate(key));
@@ -1023,7 +1058,8 @@ impl<A: App> Runner<A> {
 
     fn keyboard(&mut self, key: Pressed, text: Option<String>) {
         let controls: Vec<Control> = self.tree.as_ref().map(Tree::controls).unwrap_or_default();
-        let controls: Vec<Control> = controls.into_iter().filter(|c| !c.disabled).collect();
+        let controls: Vec<Control> =
+            controls.into_iter().filter(|c| !c.disabled && !c.carry).collect();
         let mods = self.mods;
         let editing = self
             .focused

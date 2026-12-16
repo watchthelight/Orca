@@ -377,6 +377,21 @@ pub struct Drawn {
 impl Reflow {
     /// Takes the layout's place for each row (`id`, top) and gives where each is drawn now.
     pub fn play(&mut self, tweens: &mut Tweens, base: Key, rows: &[(u64, f32)]) -> Vec<Drawn> {
+        self.play_beside(tweens, base, rows, &|_| 0.0, None)
+    }
+
+    /// The same while a row is carried (`pod/Queue.svelte`, `lib/drag.ts`): every other row
+    /// rests `aside(id)` pixels from its place, on the move curve, and the carried row
+    /// `held` is drawn where the pointer has it, with no transition. When the carry ends and
+    /// the list changes, each row starts from where it was drawn and travels to its place.
+    pub fn play_beside(
+        &mut self,
+        tweens: &mut Tweens,
+        base: Key,
+        rows: &[(u64, f32)],
+        aside: &dyn Fn(u64) -> f32,
+        held: Option<(u64, f32)>,
+    ) -> Vec<Drawn> {
         let mut out = Vec::with_capacity(rows.len());
         // The first list there is stands where it is: nothing arrives on it.
         let first = self.seen.is_empty();
@@ -396,7 +411,14 @@ impl Reflow {
                 Some(_) => {}
             }
             self.seen.insert(id, top);
-            let dy = tweens.to(moved, 0.0, smooth_ms(), spring_smooth);
+            let dy = match held {
+                Some((carried, at)) if carried == id => {
+                    tweens.set(moved, at);
+                    at
+                }
+                Some(_) => tweens.to(moved, aside(id), duration::MOVE as f32, curve::standard),
+                None => tweens.to(moved, 0.0, smooth_ms(), spring_smooth),
+            };
             let opacity = tweens.to(fade, 1.0, duration::ENTER as f32, curve::enter);
             out.push(Drawn { id, dy, opacity });
         }

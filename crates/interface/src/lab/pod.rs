@@ -4,6 +4,8 @@
 //! measurements it was taken with, drawn in the environment 2.5.6 gives it: the artwork of the
 //! track that plays behind the window, or the sky when nothing plays.
 
+use std::cell::RefCell;
+
 use orca_ui::sk;
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
@@ -13,10 +15,12 @@ use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::pod::{ChatLine, Item, PodView};
 use crate::screens::pod::art::{backdrop, prepare};
+use crate::screens::pod::queue::Motion;
 use crate::screens::pod::standing::Telemetry;
 use crate::screens::pod::{BAR, Cover, Pod, luminous, people, pod};
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
+use crate::transition::Reflow;
 use crate::widgets::{Button, Kind, button};
 
 /// How long the page had been up when 2.5.6's pictures were taken. The laboratory counts a
@@ -217,6 +221,7 @@ pub fn build<'a>(
         chat_seen: 0,
         scrub_ms: None,
         level: None,
+        motion: &Motion { reflow: &RefCell::new(Reflow::default()), held: None },
     };
     let results = state == "add-results";
     let panel = p

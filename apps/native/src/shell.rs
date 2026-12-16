@@ -218,6 +218,13 @@ pub struct Shell {
     pub ended: Option<PodView>,
     pub said: Option<(String, Instant)>,
     pub queue_shown: bool,
+    /// The queue row in the hand, if one is.
+    pub carry: Option<crate::reorder::Carried>,
+    /// Moves of queue rows asked for and not yet answered by the Pod's list.
+    pub moves: Vec<crate::reorder::Move>,
+    pub moves_asked: u64,
+    /// How the queue's rows travel when the list changes.
+    pub queue_reflow: std::cell::RefCell<orca_interface::transition::Reflow>,
     pub compact_on: bool,
     pub compact_on_top: bool,
     pub last_discord: Option<(bool, Option<(u8, u8)>)>,
@@ -383,6 +390,10 @@ impl Shell {
             volume_sent: now,
             looker: crate::looker::Looker::default(),
             moved: false,
+            carry: None,
+            moves: Vec::new(),
+            moves_asked: 0,
+            queue_reflow: std::cell::RefCell::default(),
             next_update: now,
             seen: true,
             marks_page: false,
@@ -1329,6 +1340,15 @@ impl Shell {
             Msg::Copy(text) => {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
+            }
+            Msg::Moved { key, ok } => {
+                if ok {
+                    for each in self.moves.iter_mut().filter(|each| each.key == key) {
+                        each.answered = Some(Instant::now());
+                    }
+                } else {
+                    self.moves.retain(|each| each.key != key);
+                }
             }
             Msg::Sent(result) => {
                 self.crash_sending = false;
