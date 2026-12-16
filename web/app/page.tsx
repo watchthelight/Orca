@@ -43,7 +43,7 @@ export default async function Home() {
                         <div className="design-hero-copy">
                             <h1>Fish don&apos;t need matching subscriptions</h1>
                             <div className="design-lede">
-                                <p>The Orca is waiting for you and your friends.</p>
+                                <p>Orca is waiting for you and your friends.</p>
                             </div>
                             <div className="design-actions">
                                 <GlassButton href={url} primary icon="download" windows>
