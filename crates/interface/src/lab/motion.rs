@@ -212,6 +212,28 @@ pub(super) fn build<'a>(
                 queue.item.inert = queue_t <= 0.0;
             }
         }
+        "intro-page" => {
+            // The page that leaves slides back and fades on the exit curve; each part of the
+            // one that arrives lands on the spring, the first part first.
+            let from = enter.from.as_deref().unwrap_or("intro");
+            let way = 1.0;
+            let leaving = presence_at(1.0, false, ways::PAGE_OUT, ways::PAGE_OUT, at);
+            let mut old_root = super::build_state(frame, fonts, from, elevation)?;
+            let old = find_mut(&mut old_root, "step").map(std::mem::take);
+            let stage = find_mut(&mut root, "stage")?;
+            if let Some(page) = stage.children.first_mut() {
+                for (index, part) in page.children.iter_mut().enumerate() {
+                    modify(part, |n| Effect::part_in(index as u32, way, at as f32).apply(n));
+                }
+                one_cell(page);
+            }
+            if let Some(old) = old {
+                let mut old = Effect::page_out(leaving, way).apply(old);
+                old.item.inert = true;
+                one_cell(&mut old);
+                stage.children.insert(0, old);
+            }
+        }
         "art" => {
             let t = presence_at(0.0, true, ways::ART_IN, ways::ART_OUT, at);
             if let Some(cover) = find_mut(&mut root, "cover") {

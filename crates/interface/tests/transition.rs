@@ -271,3 +271,79 @@ fn whoever_asked_for_less_motion_gets_every_change_at_once() {
     assert_eq!(tweens.presence(k, true, ways::SCREEN_IN, ways::SCREEN_OUT), 1.0);
     assert!(!tweens.moving());
 }
+
+#[test]
+fn the_stage_move_and_the_chip_and_the_parts_of_a_page() {
+    // `moveStage`: translate and scale about the top left from where it was, to none.
+    let start = Effect::flip(30.0, -10.0, 0.6, 0.0);
+    assert_eq!((start.shift, start.scale, start.pivot), ((30.0, -10.0), 0.6, Some((0.0, 0.0))));
+    let end = Effect::flip(30.0, -10.0, 0.6, 1.0);
+    assert_eq!((end.shift, end.scale), ((0.0, 0.0), 1.0));
+    // The chip of `Confirm.svelte`: 220 in, 900 held, 150 out.
+    let confirm = source("ui/Confirm.svelte");
+    assert!(confirm.contains("const total = enter + DURATION.hold + exit;"));
+    assert_eq!(Effect::chip(0.0).opacity, 0.0);
+    assert_eq!(Effect::chip(0.0).scale, SCALE_FROM);
+    assert_eq!(Effect::chip(500.0), Effect::REST);
+    assert_eq!(Effect::chip(220.0 + 900.0 + 150.0).opacity, 0.0);
+    let half_out = Effect::chip(220.0 + 900.0 + 75.0).opacity;
+    assert!((half_out - (1.0 - orca_interface::motion::curve::exit(0.5))).abs() < 1e-5);
+    // The parts of an arriving page: the first at once, later ones after their delays, all
+    // there when the spring has run.
+    assert_eq!(Effect::part_in(0, 1.0, 0.0).opacity, 0.0);
+    assert!(Effect::part_in(0, 1.0, 100.0).opacity > 0.0);
+    assert_eq!(Effect::part_in(2, 1.0, 100.0).opacity, 0.0);
+    assert_eq!(Effect::part_in(2, 1.0, 157.0 + 2000.0), Effect::page_in(1.0, 1.0));
+}
+
+#[test]
+fn rows_move_from_where_they_were_on_the_spring() {
+    use orca_interface::transition::Reflow;
+    let t0 = Instant::now();
+    let mut tweens = Tweens::default();
+    let mut flow = Reflow::default();
+    let base = key("test.rows");
+    tweens.frame(t0);
+    let at_rest = flow.play(&mut tweens, base, &[(1, 0.0), (2, 56.0)]);
+    assert!(at_rest.iter().all(|row| row.dy == 0.0 && row.opacity == 1.0));
+    // The rows swap: each starts from where it was drawn.
+    tweens.frame(t0 + Duration::from_millis(1000));
+    let swapped = flow.play(&mut tweens, base, &[(2, 0.0), (1, 56.0)]);
+    assert_eq!((swapped[0].id, swapped[0].dy), (2, 56.0));
+    assert_eq!((swapped[1].id, swapped[1].dy), (1, -56.0));
+    // Part of the way through, turned round again: it bends from where it is.
+    tweens.frame(t0 + Duration::from_millis(1100));
+    let mid = flow.play(&mut tweens, base, &[(2, 0.0), (1, 56.0)]);
+    assert!(mid[0].dy > 0.0 && mid[0].dy < 56.0);
+    let back = flow.play(&mut tweens, base, &[(1, 0.0), (2, 56.0)]);
+    let (one, two) = (back[0].dy, back[1].dy);
+    assert!((one - (mid[1].dy + 56.0)).abs() < 1e-3, "{one}");
+    assert!((two - (mid[0].dy - 56.0)).abs() < 1e-3, "{two}");
+    // A new row fades in where it is.
+    tweens.frame(t0 + Duration::from_millis(3000));
+    flow.play(&mut tweens, base, &[(1, 0.0), (2, 56.0)]);
+    let fresh = flow.play(&mut tweens, base, &[(1, 0.0), (2, 56.0), (3, 112.0)]);
+    assert_eq!((fresh[2].id, fresh[2].opacity), (3, 0.0));
+    tweens.frame(t0 + Duration::from_millis(3000 + u64::from(duration::ENTER)));
+    let there = flow.play(&mut tweens, base, &[(1, 0.0), (2, 56.0), (3, 112.0)]);
+    assert_eq!(there[2].opacity, 1.0);
+}
+
+#[test]
+fn a_label_that_changes_keeps_both_for_a_moment() {
+    use orca_interface::transition::swap;
+    use orca_ui::tree::Node;
+    let t0 = Instant::now();
+    let mut tweens = Tweens::default();
+    let mut crossing: Crossing<String> = Crossing::default();
+    let base = key("test.swap");
+    tweens.frame(t0);
+    let node = swap(&mut tweens, &mut crossing, base, "Create", |_| Node::default(), true);
+    assert_eq!(node.children.len(), 1);
+    tweens.frame(t0 + Duration::from_millis(20));
+    let node = swap(&mut tweens, &mut crossing, base, "Connecting", |_| Node::default(), true);
+    assert_eq!(node.children.len(), 2);
+    tweens.frame(t0 + Duration::from_millis(400));
+    let node = swap(&mut tweens, &mut crossing, base, "Connecting", |_| Node::default(), true);
+    assert_eq!(node.children.len(), 1);
+}

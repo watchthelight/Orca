@@ -277,6 +277,27 @@ struct Runner<A: App> {
     clicks: Option<(Instant, sk::Point, u8)>,
 }
 
+/// Whether the listener turned Windows' animation effects off (Settings, Accessibility, Visual
+/// effects), which a page reads as `prefers-reduced-motion: reduce`. Read at every frame, so
+/// a change applies at once.
+pub fn animations_off() -> bool {
+    use windows_gpu::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut on: i32 = 1;
+    // SAFETY: the call writes one BOOL (four bytes) through the pointer, which is to a live
+    // `i32` for the whole call.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && on == 0
+}
+
 /// Opens the window and runs until it is closed. `ready` is handed a waker for other threads
 /// once the loop runs.
 pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Result<(), RunError> {
@@ -536,6 +557,7 @@ impl<A: App> Runner<A> {
                 log_error(&error.to_string());
             }
         }
+        self.tweens.reduced = animations_off();
         self.tweens.frame(Instant::now());
         let node = self.with_frame(|app, frame| app.view(frame));
         self.run_commands();

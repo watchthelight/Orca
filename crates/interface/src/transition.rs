@@ -124,10 +124,56 @@ pub struct Effect {
     /// A move on paper, in pixels.
     pub shift: (f32, f32),
     pub scale: f32,
+    /// Where a scale is about, if not the middle.
+    pub pivot: Option<(f32, f32)>,
 }
 
 impl Effect {
-    pub const REST: Effect = Effect { opacity: 1.0, blur: 0.0, shift: (0.0, 0.0), scale: 1.0 };
+    pub const REST: Effect =
+        Effect { opacity: 1.0, blur: 0.0, shift: (0.0, 0.0), scale: 1.0, pivot: None };
+
+    /// A box that moved and changed size, played from where it was drawn to where it is
+    /// (`Pod.svelte`, `moveStage`): `translate(dx, dy) scale(k)` about the top left corner,
+    /// coming to rest along `t`, 0 to 1. `dx`, `dy` are where it was less where it is, and `k`
+    /// is its old width over its new.
+    pub fn flip(dx: f32, dy: f32, k: f32, t: f32) -> Self {
+        Self {
+            pivot: Some((0.0, 0.0)),
+            shift: (dx * (1.0 - t), dy * (1.0 - t)),
+            scale: k + (1.0 - k) * t,
+            ..Self::REST
+        }
+    }
+
+    /// The chip that says a change was made (`Confirm.svelte`): in over the enter time from
+    /// `SCALE_FROM`, held, and out over the exit time, `ms` after it began.
+    pub fn chip(ms: f32) -> Self {
+        let (enter, hold, exit) =
+            (duration::ENTER as f32, duration::HOLD as f32, duration::EXIT as f32);
+        if ms <= 0.0 {
+            return Self { opacity: 0.0, scale: SCALE_FROM, ..Self::REST };
+        }
+        if ms < enter {
+            let t = curve::enter(ms / enter);
+            return Self { opacity: t, scale: SCALE_FROM + (1.0 - SCALE_FROM) * t, ..Self::REST };
+        }
+        if ms < enter + hold {
+            return Self::REST;
+        }
+        if ms < enter + hold + exit {
+            let t = curve::exit((ms - enter - hold) / exit);
+            return Self { opacity: 1.0 - t, ..Self::REST };
+        }
+        Self { opacity: 0.0, ..Self::REST }
+    }
+
+    /// A part of an arriving page, `ms` after the page came (`pages.ts`, `arrive`): each part
+    /// lands on the smooth spring after the delay of its place in the page, and is not there
+    /// before it.
+    pub fn part_in(index: u32, way: f32, ms: f32) -> Self {
+        let t = ((ms - stagger_ms(index) as f32) / smooth_ms()).clamp(0.0, 1.0);
+        Self::page_in(spring_smooth(t), way)
+    }
 
     /// `enter.ts`, `fade`: opacity is the progress.
     pub fn fade(t: f32) -> Self {
@@ -186,6 +232,9 @@ impl Effect {
         look.blur += self.blur;
         look.shift = (look.shift.0 + self.shift.0, look.shift.1 + self.shift.1);
         look.scale *= self.scale;
+        if let Some(pivot) = self.pivot {
+            look.pivot = pivot;
+        }
         if self != Self::REST {
             look.lcd = false;
         }
@@ -307,3 +356,85 @@ pub const EASES: [(&str, crate::motion::Curve); 4] = [
     ("exit", ease::EXIT),
     ("ambient", ease::AMBIENT),
 ];
+
+/// Rows that move to new places along the smooth spring when a list changes
+/// (`lib/reflow.ts`): each row starts from where it was drawn, a row still on its way from the
+/// last change bends from where it is, a new row fades in where it is over the enter time, and
+/// movements under half a pixel are left alone.
+#[derive(Debug, Default)]
+pub struct Reflow {
+    seen: std::collections::HashMap<u64, f32>,
+}
+
+/// Where a row is drawn, as a move from its place in the layout and an opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drawn {
+    pub id: u64,
+    pub dy: f32,
+    pub opacity: f32,
+}
+
+impl Reflow {
+    /// Takes the layout's place for each row (`id`, top) and gives where each is drawn now.
+    pub fn play(&mut self, tweens: &mut Tweens, base: Key, rows: &[(u64, f32)]) -> Vec<Drawn> {
+        let mut out = Vec::with_capacity(rows.len());
+        // The first list there is stands where it is: nothing arrives on it.
+        let first = self.seen.is_empty();
+        for &(id, top) in rows {
+            let moved = sub(base, id);
+            let fade = sub(base, id ^ 0x5a5a);
+            match self.seen.get(&id).copied() {
+                None => {
+                    if !first {
+                        tweens.set(fade, 0.0);
+                    }
+                }
+                Some(before) if (before - top).abs() >= 0.5 => {
+                    let now = tweens.get(moved).unwrap_or(0.0);
+                    tweens.set(moved, now + before - top);
+                }
+                Some(_) => {}
+            }
+            self.seen.insert(id, top);
+            let dy = tweens.to(moved, 0.0, smooth_ms(), spring_smooth);
+            let opacity = tweens.to(fade, 1.0, duration::ENTER as f32, curve::enter);
+            out.push(Drawn { id, dy, opacity });
+        }
+        let present: std::collections::HashSet<u64> = rows.iter().map(|row| row.0).collect();
+        self.seen.retain(|id, _| present.contains(id));
+        out
+    }
+}
+
+/// A label that changed where it stands (`Swap.svelte`): the old words go and the new come in
+/// the same place, each crossed with a blur, in a cell as large as the larger of the two.
+pub fn swap(
+    tweens: &mut Tweens,
+    crossing: &mut Crossing<String>,
+    base: Key,
+    text: &str,
+    mut label: impl FnMut(&str) -> Node,
+    centered: bool,
+) -> Node {
+    use orca_ui::tree::taffy::prelude::*;
+    let id = text
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let shown = crossing.show(tweens, base, id, text.to_string(), ways::LABEL_IN, ways::LABEL_OUT);
+    let parts: Vec<Node> = shown
+        .into_iter()
+        .map(|(words, t)| {
+            let mut node = Effect::cross(t).apply(label(&words));
+            node.style.grid_row = line(1);
+            node.style.grid_column = line(1);
+            node
+        })
+        .collect();
+    Node::new(Style {
+        display: Display::Grid,
+        justify_items: if centered { AlignItems::CENTER } else { AlignItems::START },
+        ..Style::default()
+    })
+    .name("swap")
+    .children(parts)
+}
