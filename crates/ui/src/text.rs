@@ -85,6 +85,18 @@ pub fn surface_props() -> sk::SurfaceProps {
     )
 }
 
+/// The same for a surface the browser could draw ClearType on: its pixel order is known
+/// (red, green, blue), which is the case where the layer is opaque all through, as a page over
+/// the artwork of a cover is.
+pub fn surface_props_lcd() -> sk::SurfaceProps {
+    sk::SurfaceProps::new_with_text_properties(
+        sk::SurfacePropsFlags::empty(),
+        sk::PixelGeometry::RGBH,
+        1.0,
+        0.0,
+    )
+}
+
 /// A line of text shaped and ready to draw.
 #[derive(Clone, Debug)]
 pub struct Shaped {

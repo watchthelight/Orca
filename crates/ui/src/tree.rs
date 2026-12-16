@@ -69,6 +69,9 @@ pub struct Look {
     /// An outline round the box: width, distance out from its edge, colour
     /// (`outline: 2px solid; outline-offset: 2px`, the focus mark). It follows the corners.
     pub outline: Option<(f32, f32, sk::Color4f)>,
+    /// The box and all in it are drawn in a layer that is opaque all through, so text is
+    /// drawn with ClearType's colour fringes ([`crate::layer::lcd`]). Set on a screen's root.
+    pub lcd: bool,
 }
 
 impl Default for Look {
@@ -81,6 +84,7 @@ impl Default for Look {
             opacity: 1.0,
             scale: 1.0,
             outline: None,
+            lcd: false,
         }
     }
 }
@@ -574,6 +578,17 @@ impl Tree {
         let look = &item.look;
         if look.opacity <= 0.0 {
             return Ok(());
+        }
+        // A layer that is opaque all through takes ClearType's text. Its inside is painted
+        // with the same call, on a canvas that already knows its pixel order.
+        if look.lcd
+            && canvas.props().is_none_or(|p| p.pixel_geometry() == sk::PixelGeometry::Unknown)
+        {
+            let mut result = Ok(());
+            crate::layer::lcd(canvas, rect, 4, |inner| {
+                result = self.paint_node(inner, parent, node, origin, top);
+            });
+            return result;
         }
         let layered = look.opacity < 1.0;
         let saved = canvas.save();
