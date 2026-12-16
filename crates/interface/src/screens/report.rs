@@ -12,7 +12,7 @@ use orca_ui::tree::{Align, Corners, Look, Node, Shadow, rgba, solid};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::theme::{radius, space, text};
-use crate::widgets::{Button, Kind, button};
+use crate::widgets::{Button, Kind, button, checkbox};
 
 pub mod keys {
     use super::{Key, key};
@@ -213,41 +213,6 @@ fn textarea(ui: &Ui, key: Key, rows: u32, label: &str, placeholder: &str, value:
     node
 }
 
-/// The browser's own check box, checked: 13 pixels, the accent blue, a white tick.
-fn checkbox(on: bool) -> Node {
-    let mut node = Node::drawing(
-        13.0,
-        13.0,
-        Box::new(move |canvas, rect| {
-            // The browser puts the box on whole pixels.
-            let s = canvas.local_to_device_as_3x3().scale_x();
-            let snap = |v: f32| (v * s).round() / s;
-            let rect =
-                sk::Rect::new(snap(rect.left), snap(rect.top), snap(rect.right), snap(rect.bottom));
-            let blue = orca_ui::tree::hex(0x0075ff);
-            let mut paint = sk::Paint::new(blue, None);
-            paint.set_anti_alias(true);
-            if on {
-                canvas.draw_round_rect(rect, 2.0, 2.0, &paint);
-                let mut tick = sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None);
-                tick.set_anti_alias(true);
-                tick.set_style(sk::PaintStyle::Stroke);
-                tick.set_stroke_width(2.2);
-                tick.set_stroke_cap(sk::PaintCap::Butt);
-                tick.set_stroke_join(sk::PaintJoin::Miter);
-                let mut path = sk::PathBuilder::new();
-                path.move_to((rect.left + 2.5, rect.top + 6.6));
-                path.line_to((rect.left + 5.2, rect.top + 9.7));
-                path.line_to((rect.left + 10.3, rect.top + 2.9));
-                canvas.draw_path(&path.detach(), &tick);
-            }
-        }),
-    );
-    node.style.margin =
-        Rect { left: length(4.0), right: length(3.0), top: length(3.0), bottom: length(3.0) };
-    node
-}
-
 /// `<details>` closed: the disclosure triangle and the summary.
 fn details(ui: &Ui, summary: &str) -> Node {
     let style = text::META;
@@ -316,7 +281,7 @@ pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
     .name("with-log")
     .key(keys::LOG)
     .access(accesskit::Role::CheckBox, words::CRASH_WITH_LOG)
-    .child(checkbox(crash.with_log))
+    .child(checkbox(crash.with_log, false))
     .child(Node::text(
         ui.fonts.shape(words::CRASH_WITH_LOG, &text::BODY),
         text::BODY.line,
