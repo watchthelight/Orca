@@ -8,6 +8,7 @@ import type {
   FindFailure,
   InviteNotice,
   LoadFailure,
+  OfferPast,
   PathKind,
   PresetName,
   Provider,
@@ -209,6 +210,45 @@ export const pod = {
   allGuests: "All guests",
   /** The same menu item once chosen: choosing it again removes the friend. */
   removeGuestSure: (name: string): string => `Yes, remove ${name}`,
+
+  // Handing the Pod to a guest (2.5.5). The guest's Orca starts hosting only on Accept.
+  transferHost: "Transfer host",
+  transferHostTo: (name: string): string => `Transfer host to ${name}`,
+  transferTakeBack: "Take back the offer",
+  /** Why the item is off: somebody would be left behind, or this build cannot do it. */
+  transferNeedsUpdate: "Everyone in the Pod needs Orca 2.5.5 or later.",
+  transferUnsupported: "This build can't hand a Pod over.",
+  /** The request the guest gets, with the host's name. */
+  offerToYou: (host: string): string => `${host} offered to transfer host to you`,
+  offerAccept: "Accept",
+  offerDecline: "Decline",
+  /** Under Accept on pointing: what a yes does on this computer. */
+  offerAcceptHint: "Your Orca hosts the Pod from then on. Nothing starts before you accept.",
+  offerStarting: "Starting to host\u2026",
+  offerCantHost: "This build can't host a Pod.",
+  /** At the host while the guest has not answered. Short: it shares the row with the people. */
+  offerWaiting: (name: string): string => `Asked ${name} to host`,
+  offerTakeBack: "Take back",
+  /** For everybody else in the Pod. */
+  offerToOther: (host: string, name: string): string => `${host} offered to transfer host to ${name}.`,
+  /** How it came out. `yours`: the Pod was offered to this side. `hosting`: this side hosts. */
+  offerPast: (past: OfferPast, hosting: boolean): string | null => {
+    const still = hosting ? " You're still the host." : "";
+    switch (past.outcome) {
+      case "moved":
+        return past.yours ? "You're the host now." : `${past.name} is the host now.`;
+      case "declined":
+        return past.yours ? null : `${past.name} declined.${still}`;
+      case "no_answer":
+        return past.yours ? "The offer ran out." : `${past.name} didn't answer.${still}`;
+      case "left":
+        return past.yours ? null : `${past.name} left.${still}`;
+      case "failed":
+        return past.yours ? "Couldn't start hosting." : `${past.name} couldn't start hosting.${still}`;
+      case "withdrawn":
+        return past.yours ? "The offer was taken back." : null;
+    }
+  },
   simulated: "Simulated player. No sound is played.",
 
   // Playback.
@@ -463,6 +503,10 @@ export const pod = {
         return "The last request is still running.";
       case "player":
         return `The player didn't respond (${refusal.what}).`;
+      case "no_offer":
+        return "The offer is over.";
+      case "hosting":
+        return `Couldn't start hosting (${refusal.what}).`;
     }
   },
 

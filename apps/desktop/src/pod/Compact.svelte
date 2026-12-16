@@ -48,6 +48,24 @@
 
   const item = $derived(view.queue.current);
   const asking = $derived(view.role === "host" ? view.asking : null);
+  /** The host offers this side the Pod (2.5.5): the question takes the player's place. */
+  const offered = $derived(
+    view.role === "guest" && view.offer !== null && view.offer !== undefined && view.offer === view.you
+      ? view.host
+      : null,
+  );
+  let accepting = $state(false);
+  $effect(() => {
+    if (offered === null) accepting = false;
+  });
+  async function answerOffer(accept: boolean): Promise<void> {
+    accepting = accept;
+    const refusal = await link.send({ do: "answer_offer", accept });
+    if (refusal !== null) {
+      accepting = false;
+      onrefused(refusal);
+    }
+  }
   const other = $derived(friend(view));
   const phase = $derived(view.playback.timeline.state);
   /** The Pod plays or is about to, so the button in the middle pauses. */
@@ -77,7 +95,7 @@
   <div class="compact__side">
     <!-- A question to let somebody in, the player, or the Pod's end: one takes the other's
          place in the same box, the two crossing once (lib/enter.ts, body). -->
-    {#key reason !== null ? "over" : asking !== null ? "asks" : "player"}
+    {#key reason !== null ? "over" : asking !== null ? "asks" : offered !== null ? "offer" : "player"}
     <div class="compact__which" transition:body>
     {#if reason !== null}
       <p class="compact__reason" role="status">{reason}</p>
@@ -108,6 +126,32 @@
           onclick={() => void ask({ do: "answer", admit: false })}
         >
           {words.decline}
+        </button>
+      </div>
+    {:else if offered !== null}
+      <div class="compact__names" role="group" aria-labelledby="compact-offer">
+        <p id="compact-offer" class="compact__asks" title={words.offerToYou(offered.name)}>
+          {accepting ? words.offerStarting : words.offerToYou(offered.name)}
+        </p>
+        <p class="compact__under">{notice ?? words.offerAcceptHint}</p>
+      </div>
+      <div class="compact__foot compact__foot--words">
+        <button
+          class="button button--solid corner compact__word"
+          type="button"
+          disabled={accepting || view.can_host === false}
+          title={view.can_host === false ? words.offerCantHost : words.offerAcceptHint}
+          onclick={() => void answerOffer(true)}
+        >
+          {words.offerAccept}
+        </button>
+        <button
+          class="button button--line corner compact__word"
+          type="button"
+          disabled={accepting}
+          onclick={() => void answerOffer(false)}
+        >
+          {words.offerDecline}
         </button>
       </div>
     {:else}

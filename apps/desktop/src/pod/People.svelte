@@ -38,6 +38,43 @@
   /** The seat whose Remove from Pod was chosen once; the item now asks to be chosen again. */
   let removing = $state<number | null>(null);
 
+  // Handing the Pod to a guest (2.5.5). The host offers from a guest's menu; the guest gets
+  // the question where the end of the row is, with Accept and Decline; the host stays the
+  // host until that guest's Orca has started to host on Accept.
+  /** The guest the Pod is offered to, if any. */
+  const offer = $derived(view.offer ?? null);
+  const offered = $derived(offer === null ? null : (view.guests.find((guest) => guest.id === offer) ?? null));
+  const offeredToMe = $derived(offer !== null && offer === view.you && view.role === "guest");
+  const canOffer = $derived(view.can_offer ?? "no");
+  /** Why Transfer host is off, in words, or null when it works. */
+  const offerOff = $derived(
+    canOffer === "needs_update"
+      ? words.transferNeedsUpdate
+      : canOffer === "unsupported"
+        ? words.transferUnsupported
+        : null,
+  );
+  /** Accept was pressed: this side is starting to host, and the buttons wait. */
+  let accepting = $state(false);
+  $effect(() => {
+    if (!offeredToMe) accepting = false;
+  });
+  /** What the others read while an offer stands: the two it is between see their own lines. */
+  const offerLine = $derived(
+    offered !== null && !offeredToMe && view.role === "guest" && view.host !== null
+      ? words.offerToOther(view.host.name, offered.name)
+      : null,
+  );
+
+  async function answerOffer(accept: boolean): Promise<void> {
+    accepting = accept;
+    const refusal = await link.send({ do: "answer_offer", accept });
+    if (refusal !== null) {
+      accepting = false;
+      onrefused(refusal);
+    }
+  }
+
   const hosting = $derived(view.role === "host");
   const crowded = $derived(1 + view.guests.length >= CROWDED_FROM);
   /** Name and line on pointing, where a crowded row shows only the picture. */
@@ -249,6 +286,41 @@
                 {friendWords.addFriend}
               </button>
             {/if}
+            <!-- The guest is asked first: nothing starts on their computer before they accept.
+                 Off with its reason when somebody would be left behind. -->
+            {#if offer === guest.id}
+              <button
+                class="people__item corner"
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  menus[guest.id]?.hidePopover();
+                  void ask({ do: "offer_host", to: null });
+                }}
+              >
+                <span class="people__check"></span>
+                {words.transferTakeBack}
+              </button>
+            {:else}
+              <button
+                class="people__item corner"
+                type="button"
+                role="menuitem"
+                aria-disabled={offerOff !== null || canOffer !== "yes"}
+                title={offerOff ?? undefined}
+                onclick={() => {
+                  if (canOffer !== "yes") return;
+                  menus[guest.id]?.hidePopover();
+                  void ask({ do: "offer_host", to: guest.id });
+                }}
+              >
+                <span class="people__check"></span>
+                <span class="people__label">
+                  {words.transferHostTo(guest.name)}
+                  {#if offerOff !== null}<span class="people__why">{offerOff}</span>{/if}
+                </span>
+              </button>
+            {/if}
             <button
               class="people__item corner"
               type="button"
@@ -290,15 +362,52 @@
   <div class="people__end">
     <p
       class="note people__notice"
-      class:people__notice--empty={notice === null && friendNotice === null && adWait === null}
+      class:people__notice--empty={notice === null &&
+        friendNotice === null &&
+        offerLine === null &&
+        adWait === null}
       role="status"
     >
-      {notice ?? friendNotice ?? adWait ?? ""}
+      {notice ?? friendNotice ?? offerLine ?? adWait ?? ""}
     </p>
     {#if view.player.provider === "simulated"}
       <p class="note" title={words.simulated}>{words.services.simulated}</p>
     {/if}
-    {#if asking && theOthers.length > 0}
+    {#if offeredToMe && view.host !== null}
+      <!-- The host's offer of the Pod: the question stands where the way out of the Pod is,
+           as the question before ending a Pod does. -->
+      <span class="people__ask people__offer" role="status" title={words.offerToYou(view.host.name)}>
+        {accepting ? words.offerStarting : words.offerToYou(view.host.name)}
+      </span>
+      <button
+        class="button button--solid corner people__word people__offer"
+        type="button"
+        disabled={accepting || view.can_host === false}
+        title={view.can_host === false ? words.offerCantHost : words.offerAcceptHint}
+        onclick={() => void answerOffer(true)}
+      >
+        {words.offerAccept}
+      </button>
+      <button
+        class="button button--quiet corner people__word people__offer"
+        type="button"
+        disabled={accepting}
+        onclick={() => void answerOffer(false)}
+      >
+        {words.offerDecline}
+      </button>
+    {:else if hosting && offered !== null}
+      <span class="people__ask people__offer" role="status" title={words.offerWaiting(offered.name)}>
+        {words.offerWaiting(offered.name)}
+      </span>
+      <button
+        class="button button--quiet corner people__word people__offer"
+        type="button"
+        onclick={() => void ask({ do: "offer_host", to: null })}
+      >
+        {words.offerTakeBack}
+      </button>
+    {:else if asking && theOthers.length > 0}
       <!-- Names only when they fit: with two guests or a long name the question asks about everyone. -->
       <span class="people__ask" title={words.endQuestion(otherNames)}>
         {theOthers.length === 1 && otherNames.length <= ASK_NAME_CHARS
@@ -538,19 +647,39 @@
   }
 
   /* Somebody arriving, or the empty seat coming back after they left: the seat fades in where
-     it stands. */
-  .people__list > li {
+     it stands. The offer of the Pod comes the same way. */
+  .people__list > li,
+  .people__offer {
     transition: opacity var(--t-enter) var(--ease-enter);
   }
 
   @starting-style {
-    .people__list > li {
+    .people__list > li,
+    .people__offer {
       opacity: 0;
     }
   }
 
+  /* A menu item with its reason under it, when it is off. */
+  .people__label {
+    display: grid;
+    gap: 2px;
+    text-align: start;
+  }
+
+  .people__why {
+    font: var(--text-meta);
+    color: var(--fg-soft);
+  }
+
+  .people__item[aria-disabled="true"] {
+    color: var(--fg-soft);
+    cursor: default;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .people__list > li {
+    .people__list > li,
+    .people__offer {
       transition: none;
     }
   }

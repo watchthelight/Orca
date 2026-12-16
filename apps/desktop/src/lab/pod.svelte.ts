@@ -243,6 +243,34 @@ function carry(view: PodView, command: Command, by?: ParticipantId): PodView {
         })),
         command.place,
       );
+    case "offer_host":
+      // The host offers the Pod to a guest, or takes the offer back (2.5.5). Nobody answers
+      // in the laboratory: the offer stands until it is taken back.
+      return { ...view, offer: command.to as ParticipantId | null };
+    case "answer_offer": {
+      // This side was offered the Pod. A no ends the offer. A yes makes this side the host:
+      // the two swap seats, as the engine does it.
+      if (view.offer === null || view.offer === undefined || view.host === null) return view;
+      const n = (view.offer_past?.n ?? 0) + 1;
+      const mine = view.guests.find((guest) => guest.id === view.you);
+      if (!command.accept || mine === undefined) {
+        const past = { n, name: mine?.name ?? "", yours: true, outcome: "declined" as const };
+        return { ...view, offer: null, offer_past: past };
+      }
+      const seat = mine.id;
+      const guests = view.guests.map((guest) => (guest.id === seat ? { ...view.host!, id: seat } : guest));
+      return {
+        ...view,
+        role: "host",
+        you: 0,
+        host: { ...mine, id: 0 },
+        guests,
+        offer: null,
+        can_offer: "yes",
+        can_host: false,
+        offer_past: { n, name: mine.name, yours: true, outcome: "moved" },
+      };
+    }
     case "ask":
       // Who has these tracks (2.5): the question stands at once, the answers follow (`send`).
       return {
@@ -437,6 +465,11 @@ export class LabPod implements PodLink {
       reactions: view.reactions ?? true,
       chat_on: view.chat_on ?? true,
       can_ask: view.can_ask ?? true,
+      // The Pod can be handed to a guest (2.5.5): the host may offer, a guest may take it.
+      can_offer: view.can_offer ?? (view.role === "host" && view.guests.length > 0 ? "yes" : "no"),
+      can_host: view.can_host ?? view.role === "guest",
+      offer: view.offer ?? null,
+      offer_past: view.offer_past ?? null,
       adverts: view.adverts ?? (wishes.adverts ?? []).filter((seat): seat is ParticipantId => seat >= 0 && seat <= 7),
       // A few made-up lines of chat to look at: two people, the second with two in a row.
       chat: view.chat ?? [
