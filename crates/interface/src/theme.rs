@@ -35,6 +35,8 @@ pub struct Theme {
     pub apple_music: sk::Color4f,
     pub close: sk::Color4f,
     pub close_press: sk::Color4f,
+    /// The dot of a state that waits on somebody (`--presence`).
+    pub presence: sk::Color4f,
 }
 
 /// `color-mix(in srgb, a part, b)`.
@@ -44,6 +46,11 @@ fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
 }
 
 impl Theme {
+    /// The soft ink, or the full one while pointed at.
+    pub fn fg_soft_or(&self, pointed: bool) -> sk::Color4f {
+        if pointed { self.fg } else { self.fg_soft }
+    }
+
     /// The colours under a sky, as the root element wears them (tokens.css, the rule for the
     /// sky's foreground, with `--soft-firm` and `--tint-hold` from the sky).
     pub fn of(sky: &Sky) -> Self {
@@ -85,6 +92,7 @@ impl Theme {
                     apple_music: hex(0x4a2440),
                     close,
                     close_press,
+                    presence: hex(0x8b9679),
                 }
             }
             Ink::Blue => {
@@ -113,6 +121,7 @@ impl Theme {
                     apple_music: hex(0x47203a),
                     close,
                     close_press,
+                    presence: hex(0x8b9679),
                 }
             }
             Ink::Pale => {
@@ -142,6 +151,7 @@ impl Theme {
                     apple_music: pale,
                     close,
                     close_press,
+                    presence: hex(0xb9c4a6),
                 }
             }
         }

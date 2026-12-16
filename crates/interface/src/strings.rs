@@ -56,3 +56,21 @@ pub mod pod {
     pub const HOSTED_NONE: &str = "No Pods are listed right now.";
     pub const HOSTED_LINE: &str = "The host is asked before you come in.";
 }
+
+/// The words of the invitation screen (strings/pod.ts).
+pub mod invite {
+    pub const POD_CODE: &str = "Pod code";
+    pub const COPY_LINK: &str = "Copy link";
+    pub const COPY_CODE: &str = "Copy code";
+    pub const NEW_LINK: &str = "New link";
+    pub const NEW_CODE: &str = "New code";
+    pub const EMPTY_SEAT: &str = "Your friend";
+    pub const WAITING: &str = "Waiting for someone to join";
+    pub const FULL: &str = "Pod is full";
+    pub const SAME_NUMBER: &str = "Your friend sees the same number.";
+    pub const ADMIT: &str = "Let in";
+    pub const DECLINE: &str = "Decline";
+    pub const ASK_FIRST: &str = "Ask before letting anyone in";
+    pub const END_POD: &str = "End Pod";
+    pub const QUEUE: &str = "Queue";
+}

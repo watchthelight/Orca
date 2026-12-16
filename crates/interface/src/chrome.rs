@@ -231,7 +231,7 @@ fn sun_layer(canvas: &sk::Canvas, rect: sk::Rect, elevation: f64, colour: sk::Co
 }
 
 /// The title bar. Its free space moves the window and a double click there maximizes it.
-pub fn title_bar(ui: &mut Ui, elevation: f64) -> Node {
+pub fn title_bar(ui: &mut Ui, elevation: f64, before: Vec<Node>) -> Node {
     let theme = ui.theme;
     let back = if ui.frame.active { 1.0 } else { 0.55 };
     let row = |gap: f32| Style {
@@ -282,6 +282,7 @@ pub fn title_bar(ui: &mut Ui, elevation: f64) -> Node {
         ..row(space::S1)
     })
     .name("bar-actions")
+    .children(before)
     .child(sun);
     let maximize = if ui.frame.maximized {
         (Icon::Restore, strings::chrome::RESTORE)

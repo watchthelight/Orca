@@ -13,6 +13,8 @@ publish.workspace = true
 orca-ui = { workspace = true }
 accesskit = { workspace = true }
 winit = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [lints.rust]
 unsafe_code = "forbid"

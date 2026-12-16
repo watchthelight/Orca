@@ -228,3 +228,65 @@ pub fn head(ui: &mut Ui, back: Key, back_label: &str, title: &str, after: Vec<No
     .name("head")
     .children(row)
 }
+
+/// A person's disc (ui/Avatar.svelte): their initial on a soft colour of their hue, or, for a
+/// seat nobody sits in, a dashed ring with a plus. `away` is a person whose connection is down.
+pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> Node {
+    let theme = ui.theme;
+    let base = Style {
+        display: Display::Grid,
+        align_items: AlignItems::CENTER,
+        justify_items: AlignItems::CENTER,
+        size: Size { width: length(size), height: length(size) },
+        flex_shrink: 0.0,
+        ..Style::default()
+    };
+    let Some(name) = name else {
+        let plus = (size * 0.3).round().max(14.0);
+        let rule = theme.rule;
+        let ring = Node::drawing(
+            size,
+            size,
+            Box::new(move |canvas, rect| {
+                // `border: 1.5px dashed` on a circle.
+                // Chromium draws a border no wider than the whole device pixels it covers.
+                let scale = canvas.local_to_device_as_3x3().scale_x();
+                let width = ((1.5 * scale).floor() / scale).max(1.0 / scale);
+                let mut paint = sk::Paint::new(rule, None);
+                paint.set_anti_alias(true);
+                paint.set_style(sk::PaintStyle::Stroke);
+                paint.set_stroke_width(width);
+                let radius = rect.width() / 2.0 - width / 2.0;
+                let round = 2.0 * std::f32::consts::PI * radius;
+                // Chromium's dashes on a border thinner than 3 pixels: three widths long, two
+                // widths apart, the gaps stretched so a whole number of them goes round.
+                let (dash, gap) = (width * 3.0, width * 2.0);
+                let count = (round / (dash + gap)).round().max(1.0);
+                let gap = round / count - dash;
+                if let Some(effect) = sk::PathEffect::dash(&[dash, gap], 0.0) {
+                    paint.set_path_effect(effect);
+                }
+                canvas.draw_circle(rect.center(), radius, &paint);
+            }),
+        );
+        let mut ring = ring;
+        ring.style.position = Position::Absolute;
+        ring.style.inset = Rect { left: zero(), top: zero(), right: auto(), bottom: auto() };
+        return Node::new(base)
+            .name("avatar")
+            .children([ring, Node::icon(Icon::Plus, plus, theme.fg_soft)]);
+    };
+    let ground = crate::sky::oklch(0.73, 0.045, hue);
+    let ink = crate::sky::oklch(0.3, 0.03, hue);
+    let rgb = |c: [u8; 3]| orca_ui::tree::rgba(c[0], c[1], c[2], 1.0);
+    let style = TextStyle::new(orca_ui::text::Face::Sans, 600.0, size * 0.4, size * 0.4);
+    Node::new(base)
+        .name("avatar")
+        .look(Look {
+            ground: Some(solid(rgb(ground))),
+            corners: Corners::Round(size / 2.0),
+            opacity: if away { 0.45 } else { 1.0 },
+            ..Look::default()
+        })
+        .child(Node::text(ui.fonts.shape(&crate::pod::initial(name), &style), style.line, rgb(ink)))
+}

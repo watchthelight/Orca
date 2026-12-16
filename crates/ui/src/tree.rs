@@ -293,7 +293,8 @@ impl Node {
         align: Align,
     ) -> Self {
         Self {
-            style: Style::default(),
+            // A block of text takes the whole width of its line, as a `p` does.
+            style: Style { size: Size { width: percent(1.0), height: auto() }, ..Style::default() },
             item: Item {
                 content: Content::Paragraph {
                     text: text.into(),

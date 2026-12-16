@@ -11,6 +11,7 @@ pub mod dial;
 pub mod field;
 pub mod marks;
 pub mod motion;
+pub mod pod;
 pub mod screens;
 pub mod sky;
 pub mod strings;

@@ -27,7 +27,7 @@ impl App for Lab {
         let fonts = frame.fonts;
         let mut ui = Ui { fonts, theme, frame };
         let screen = home(&mut ui, &self.home);
-        let bar = title_bar(&mut ui, self.elevation);
+        let bar = title_bar(&mut ui, self.elevation, Vec::new());
         window(painted(&sky, None), screen, Some(bar))
     }
 

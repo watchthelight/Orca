@@ -14,8 +14,9 @@ use orca_interface::chrome::{title_bar, window};
 use orca_interface::controls::Ui;
 use orca_interface::field::Field;
 use orca_interface::marks::Player;
+use orca_interface::pod::PodView;
 use orca_interface::screens::home::{Act, Home, home};
-use orca_interface::screens::name;
+use orca_interface::screens::{invite, name};
 use orca_interface::sky::{painted, sky_at};
 use orca_interface::strings::players;
 use orca_interface::theme::Theme;
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
     let mut frame = Frame::still(&fonts, &mut tweens, (width, height), scale, &mut commands);
     frame.active = !arguments.iter().any(|a| a == "--inactive");
     let mut ui = Ui { fonts: &fonts, theme, frame: &mut frame };
+    let mut bar_actions = Vec::new();
     let screen = match state.as_str() {
         "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" => {
             let mut h = Home {
@@ -111,12 +113,22 @@ fn main() -> ExitCode {
                 )
             }
         }
+        "hosting" | "asking" => {
+            let fixture = if state == "hosting" {
+                include_str!("../../../apps/desktop/fixtures/pod/host-waiting.json")
+            } else {
+                include_str!("../../../apps/desktop/fixtures/pod/host-asking.json")
+            };
+            let view = PodView::from_json(fixture).unwrap_or_default();
+            bar_actions = invite::bar_actions(&mut ui, &view);
+            invite::invite(&mut ui, &view, None)
+        }
         other => {
             eprintln!("no state {other}");
             return ExitCode::FAILURE;
         }
     };
-    let bar = title_bar(&mut ui, elevation);
+    let bar = title_bar(&mut ui, elevation, bar_actions);
     let root = window(painted(&sky, None), screen, Some(bar));
     let mut tree = match Tree::new(root) {
         Ok(tree) => tree,

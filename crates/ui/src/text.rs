@@ -48,11 +48,13 @@ pub struct Style {
     pub line: f32,
     /// `font-variant-numeric: tabular-nums`.
     pub tabular: bool,
+    /// `letter-spacing` in CSS pixels: added after every character, the last one too.
+    pub spacing: f32,
 }
 
 impl Style {
     pub const fn new(face: Face, weight: f32, size: f32, line: f32) -> Self {
-        Self { face, size, weight, line, tabular: false }
+        Self { face, size, weight, line, tabular: false, spacing: 0.0 }
     }
 
     /// The same with figures of one width.
@@ -61,6 +63,12 @@ impl Style {
     }
 
     /// The same at another weight.
+    /// The same with this much letter spacing, in CSS pixels.
+    pub const fn spacing(mut self, spacing: f32) -> Self {
+        self.spacing = spacing;
+        self
+    }
+
     pub const fn weight(self, weight: f32) -> Self {
         Self { weight, ..self }
     }
@@ -211,7 +219,7 @@ impl Fonts {
         let mut bidi = Shaper::new_bidi_run_iterator(text, 0);
         let mut scripts = Shaper::new_hb_icu_script_run_iterator(text);
         let mut language = Shaper::new_trivial_language_run_iterator("en", text.len());
-        let mut runs = Runs::default();
+        let mut runs = Runs { spacing: style.spacing, ..Runs::default() };
         match bidi.as_mut() {
             Some(bidi) => self.shaper.shape_with_iterators_and_features(
                 text,
@@ -294,6 +302,7 @@ fn varied(face: &sk::Typeface, axes: &[([u8; 4], f32)]) -> sk::Typeface {
 struct Runs {
     runs: Vec<(sk::Font, Vec<sk::GlyphId>, Vec<sk::Point>)>,
     pen: f32,
+    spacing: f32,
 }
 
 impl Runs {
@@ -324,7 +333,15 @@ impl RunHandler for Runs {
     }
 
     fn commit_run_buffer(&mut self, info: &RunInfo) {
-        self.pen += info.advance.x;
+        let spacing = self.spacing;
+        if spacing != 0.0
+            && let Some((_, _, places)) = self.runs.last_mut()
+        {
+            for (index, place) in places.iter_mut().enumerate() {
+                place.x += spacing * index as f32;
+            }
+        }
+        self.pen += info.advance.x + spacing * info.glyph_count as f32;
     }
 
     fn commit_line(&mut self) {}
