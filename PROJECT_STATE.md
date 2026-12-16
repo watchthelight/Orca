@@ -42,6 +42,16 @@ that time. What holds today:
   publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
   changed player code (the list further down); Spotify, by itself, answered a catalog search
   through the new code.
+- Work on `2.6.0` began on 2026-12-16, on the owner's word of that day: "Please release 2.6 as
+  a full Rust UI, but carefully research how to do it perfectly and most performantly without
+  making visual changes", and "Show me A/B visual and perf reports before asking me if you can
+  publish." Decided so far (docs/decisions/0025-native-interface-on-skia.md): the interface is
+  written in Rust and drawn with Skia through DirectWrite, the only option that draws Orca's
+  text as WebView2 does (`scripts/probes/text-match`: 0 of 17103 text pixels more than 3
+  levels apart at 100 percent, 146 of 32361 at 150; a Rust rasterizer 14051 of 17103).
+  Nothing of the new interface is built yet, and its start time, memory and frame times are
+  not measured. The WebView interface keeps shipping until every screen has been laid over
+  2.5.6. 2.6.0 is not published without the owner's word.
 - `v2.5.6` is the latest published release: published 2026-12-16 13:53 UTC on the owner's word
   ("merge both PRs, release as 2.5.5, and bring the website online at getorca.online"; 2.5.5
   was already published, so the next number). The tag is at `d5a3e36`, run 49810556156
