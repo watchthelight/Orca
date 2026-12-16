@@ -9,6 +9,7 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
+mod panels;
 mod pod;
 
 use crate::chrome::{title_bar, window};

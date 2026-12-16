@@ -26,6 +26,9 @@ const ELAPSED_MS: u64 = 3000;
 
 /// The fixture and the measurements of a state (lab/pod.svelte.ts, `states`).
 fn files(state: &str) -> Option<(&'static str, &'static str)> {
+    if let Some(found) = super::panels::files(state) {
+        return Some(found);
+    }
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
         "playing" => ("playing", "telemetry-host"),
@@ -37,7 +40,7 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn read(name: &str) -> String {
+pub(super) fn read(name: &str) -> String {
     let path =
         format!("{}/../../apps/desktop/fixtures/pod/{name}.json", env!("CARGO_MANIFEST_DIR"));
     std::fs::read_to_string(path).unwrap_or_default()
@@ -210,10 +213,12 @@ pub fn build<'a>(
         elapsed_ms: ELAPSED_MS,
         art: &art,
         queue_shown: true,
-        panel_open: None,
+        panel_open: super::panels::wanted(state),
         chat_seen: 0,
     };
-    let screen = pod(&mut ui, &p, None, BAR);
+    let panel =
+        p.panel_open.map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which));
+    let screen = pod(&mut ui, &p, panel, BAR);
     let mut actions = Vec::new();
     if view.is_host() {
         actions.push(button(
