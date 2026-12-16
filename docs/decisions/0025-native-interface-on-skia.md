@@ -184,9 +184,15 @@ process holding as much, and not a measurement.
 
 - Text at 150 percent in rare places, until letters are placed with the browser's own
   arithmetic: 146 of 32361 pixels in the probe.
-- Everything that is not text has not been measured yet. It is expected to match because it
-  is the same library, and expected is not measured: each screen is laid over 2.5.6 before
-  it counts as done.
+- Of what is not text, one thing is measured: the window's ground, the style sheet's
+  `linear-gradient(in oklab 128deg, ...)` of the sky's six colours, drawn by Skia with the
+  same interpolation (`native-window ground`) and laid over the home screen of 2.5.6 with
+  the sun at 30 degrees. Of the 631400 pixels that are bare ground there, 290952 are equal
+  and 340448 are one level apart; none is further. Whether the browser dithers or rounds
+  another way was not found out; a level cannot be seen. Everything else (the blur behind a
+  panel, shadows, the cover's blur, the stars) is expected to match because it is the same
+  library, and expected is not measured: each screen is laid over 2.5.6 before it counts as
+  done.
 - Scrolling. The browser's scroll animation and its scroll bars are the browser's own. They
   are written again from captures and can differ in feel.
 - Text fields: the caret, the selection color and where the input method puts its window.

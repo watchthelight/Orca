@@ -1,0 +1,8 @@
+// <wtl> project: orca | file: crates/interface/src/lib.rs | author: watchthelight </wtl>
+//! Orca's interface in Rust (docs/decisions/0025-native-interface-on-skia.md,
+//! docs/plans/native-interface-2.6.md). It is built next to the WebView interface, part by
+//! part, and is not what the program shows until every screen has been laid over the one it
+//! replaces. What is here so far knows nothing of drawing: it is the arithmetic the screens
+//! stand on, moved over from `apps/desktop/src/lib` with its tests.
+
+pub mod sky;
