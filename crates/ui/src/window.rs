@@ -28,6 +28,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, WindowId};
 
 use crate::anim::{Key, Tweens};
+use crate::frame_log::{self, FrameLog, Timing};
 use crate::gpu::{Card, NoCard};
 use crate::scroll::{self, How, Scrolls};
 use crate::text::{Fonts, surface_props};
@@ -314,6 +315,10 @@ struct Runner<A: App> {
     commands: Vec<Command>,
     /// When each of the last frames was presented, for the record of a measurement.
     presented: Vec<Instant>,
+    /// The frame record (`ORCA_DEV_FRAME_LOG`), when it was asked for.
+    frame_log: Option<FrameLog>,
+    /// When the swap chain's statistics are read once more for the record, after the last frame.
+    stats_due: Option<Instant>,
     mods: Mods,
     closing: bool,
     /// When the next frame is due though nothing changes.
@@ -412,6 +417,8 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         dirty: true,
         commands: Vec::new(),
         presented: Vec::new(),
+        frame_log: FrameLog::from_env(),
+        stats_due: None,
         mods: Mods::default(),
         closing: false,
         wake_at: None,
@@ -663,6 +670,7 @@ impl<A: App> Runner<A> {
 
     /// Builds the frame, lays it out and draws it.
     fn draw(&mut self) {
+        let began = self.frame_log.as_ref().map(|_| frame_log::now());
         // The buffers follow the window's real size before anything is drawn: a window that
         // was just moved to a display of another scale would otherwise show one frame
         // stretched.
@@ -736,8 +744,10 @@ impl<A: App> Runner<A> {
         if open.card.context.flush_and_submit_surface(buffer, None).is_err() {
             return;
         }
+        let submitted = began.map(|_| frame_log::now());
         // SAFETY: a plain COM call. One: the next refresh of the display.
         let _ = unsafe { open.screen.swap_chain.Present(1, DXGI_PRESENT::default()) };
+        let returned = began.map(|_| frame_log::now());
         self.presented.push(Instant::now());
         let first = !self.shown;
         self.shown = true;
@@ -753,8 +763,18 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
-        if self.tweens.moving() || self.scrolls.moving() {
+        let more = self.tweens.moving() || self.scrolls.moving();
+        if more {
             open.window.request_redraw();
+        }
+        if let (Some(log), Some(start), Some(end), Some(ret)) =
+            (&mut self.frame_log, began, submitted, returned)
+        {
+            let swap_chain = &open.screen.swap_chain;
+            // SAFETY: a plain COM call.
+            let id = unsafe { swap_chain.GetLastPresentCount() }.unwrap_or(0);
+            log.frame(&Timing { id, start, end, ret, more, shown: frame_log::shown(swap_chain) });
+            self.stats_due = Some(Instant::now() + Duration::from_millis(60));
         }
         self.follow_typing();
     }
@@ -1190,15 +1210,27 @@ fn log_error(message: &str) {
 
 impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
-        if let winit::event::StartCause::ResumeTimeReached { .. } = cause {
-            self.wake_at = None;
-            self.dirty = true;
-            self.request();
+        if let winit::event::StartCause::ResumeTimeReached { requested_resume, .. } = cause {
+            if self.wake_at.is_some_and(|at| at <= requested_resume) {
+                self.wake_at = None;
+                self.dirty = true;
+                self.request();
+            }
+            if self.stats_due.is_some_and(|at| at <= requested_resume) {
+                self.stats_due = None;
+                if let (Some(log), Some(open)) = (&mut self.frame_log, &self.open) {
+                    log.stats(frame_log::shown(&open.screen.swap_chain));
+                }
+            }
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(match self.wake_at {
+        let at = match (self.wake_at, self.stats_due) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        event_loop.set_control_flow(match at {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
