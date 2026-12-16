@@ -47,6 +47,8 @@ pub struct Options {
     pub resizable: bool,
     /// Samples a pixel: 4, as WebView2 draws.
     pub samples: usize,
+    /// The window's own picture for the taskbar and Alt+Tab: RGBA pixels, width, height.
+    pub icon: Option<(Vec<u8>, u32, u32)>,
 }
 
 impl Default for Options {
@@ -58,6 +60,7 @@ impl Default for Options {
             at: None,
             resizable: true,
             samples: 4,
+            icon: None,
         }
     }
 }
@@ -79,6 +82,22 @@ pub enum Command {
     TypingAt(sk::Rect),
     /// Puts text on the clipboard.
     Copy(String),
+    /// Takes the window out of sight. A program that keeps a tray icon brings it back with
+    /// [`Waker::show`].
+    Hide,
+    /// Brings the window up from the tray, from a minimized state or from behind others.
+    Show,
+    /// The window as the compact player (a small fixed size in the lower right corner of where
+    /// the full window stood, or where it was last put) or as the full window again. `least` is
+    /// the full window's smallest size, given back when it grows.
+    Compact {
+        on: bool,
+        on_top: bool,
+        size: (f32, f32),
+        least: (f32, f32),
+    },
+    /// Ends the loop: the program closes its window and returns from [`run`].
+    Exit,
 }
 
 /// The keys held with a key.
@@ -179,12 +198,22 @@ pub enum Event {
     Woken,
     /// The window's close button or Alt+F4.
     CloseRequested,
+    /// Whether anybody can see the window now: it went out of sight or into the taskbar
+    /// (`false`), or came back (`true`).
+    Seen(bool),
 }
 
 /// The screen of a window: what it shows, and what it does with events.
 pub trait App {
     fn view(&mut self, frame: &mut Frame) -> Node;
     fn event(&mut self, event: Event, frame: &mut Frame);
+
+    /// The window exists (it is still out of sight) and the card is ready to draw. `displays`
+    /// are the sizes in pixels of the displays the system has.
+    fn created(&mut self, _displays: &[(u32, u32)]) {}
+
+    /// The first frame was presented, which is the moment the window is shown.
+    fn presented(&mut self) {}
 }
 
 /// Wakes the window from another thread: the program's state changed.
@@ -195,11 +224,23 @@ impl Waker {
     pub fn wake(&self) {
         let _ = self.0.send_event(UserEvent::Wake);
     }
+
+    /// Brings the window up, from the tray or from behind other windows.
+    pub fn show(&self) {
+        let _ = self.0.send_event(UserEvent::Show);
+    }
+
+    /// Ends the loop, from any thread.
+    pub fn exit(&self) {
+        let _ = self.0.send_event(UserEvent::Exit);
+    }
 }
 
 #[derive(Debug)]
 enum UserEvent {
     Wake,
+    Show,
+    Exit,
     Access(accesskit_winit::Event),
 }
 
@@ -275,6 +316,22 @@ struct Runner<A: App> {
     typing: bool,
     /// The quick presses so far: when, where, how many.
     clicks: Option<(Instant, sk::Point, u8)>,
+    /// Whether a frame has been presented yet.
+    shown: bool,
+    /// The window is minimized (it reports a size of nothing).
+    minimized: bool,
+    /// How the full window stood while the compact player is up.
+    full: Option<FullWindow>,
+    /// Where the compact player was last put, if it was.
+    last_compact: Option<PhysicalPosition<i32>>,
+}
+
+/// The full window's size, place and state, kept while it is the compact player.
+#[derive(Clone, Copy, Debug)]
+struct FullWindow {
+    size: winit::dpi::PhysicalSize<u32>,
+    at: PhysicalPosition<i32>,
+    maximized: bool,
 }
 
 /// Opens the window and runs until it is closed. `ready` is handed a waker for other threads
@@ -307,6 +364,10 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         wake_at: None,
         typing: false,
         clicks: None,
+        shown: false,
+        minimized: false,
+        full: None,
+        last_compact: None,
     };
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.run_app(&mut runner).map_err(RunError::Loop)?;
@@ -429,6 +490,11 @@ impl<A: App> Runner<A> {
         if let Some((x, y)) = self.options.at {
             attributes = attributes.with_position(LogicalPosition::new(x, y));
         }
+        if let Some((pixels, w, h)) = &self.options.icon
+            && let Ok(icon) = winit::window::Icon::from_rgba(pixels.clone(), *w, *h)
+        {
+            attributes = attributes.with_window_icon(Some(icon));
+        }
         let window = event_loop
             .create_window(attributes)
             .map_err(|e| RunError::Card(NoCard(e.to_string())))?;
@@ -436,6 +502,11 @@ impl<A: App> Runner<A> {
         let mut card = Card::new().map_err(RunError::Card)?;
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
         self.open = Some(Open { window, card, screen, access });
+        let displays: Vec<(u32, u32)> = event_loop
+            .available_monitors()
+            .map(|monitor| (monitor.size().width, monitor.size().height))
+            .collect();
+        self.app.created(&displays);
         self.draw();
         if let Some(open) = &self.open {
             open.window.set_visible(true);
@@ -513,6 +584,20 @@ impl<A: App> Runner<A> {
                     );
                 }
                 Command::Copy(text) => crate::clip::put(&text),
+                Command::Hide => open.window.set_visible(false),
+                Command::Show => bring_forward(&open.window),
+                Command::Exit => self.closing = true,
+                Command::Compact { on, on_top, size, least } => {
+                    compact_window(
+                        &open.window,
+                        on,
+                        on_top,
+                        size,
+                        least,
+                        &mut self.full,
+                        &mut self.last_compact,
+                    );
+                }
             }
         }
     }
@@ -593,6 +678,11 @@ impl<A: App> Runner<A> {
         // SAFETY: a plain COM call. One: the next refresh of the display.
         let _ = unsafe { open.screen.swap_chain.Present(1, DXGI_PRESENT::default()) };
         self.presented.push(Instant::now());
+        let first = !self.shown;
+        self.shown = true;
+        if first {
+            self.app.presented();
+        }
         if self.presented.len() > 4096 {
             self.presented.drain(..2048);
         }
@@ -824,6 +914,78 @@ fn access_tree(controls: &[Control], focus: Option<Key>, scale: f32) -> accesski
     TreeUpdate { nodes, tree: Some(TreeInfo::new(ROOT)), tree_id: accesskit::TreeId::ROOT, focus }
 }
 
+/// Brings a window up: shown, not minimized, in front and with the keyboard.
+fn bring_forward(window: &Window) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.focus_window();
+}
+
+/// Puts a window into the compact player or back. The glide between the two sizes that the
+/// WebView program made is not made here: the window changes at once.
+fn compact_window(
+    window: &Window,
+    on: bool,
+    on_top: bool,
+    size: (f32, f32),
+    least: (f32, f32),
+    full: &mut Option<FullWindow>,
+    last: &mut Option<PhysicalPosition<i32>>,
+) {
+    use winit::window::WindowLevel;
+    let level = |top: bool| if top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal };
+    match (on, *full) {
+        (true, None) => {
+            let maximized = window.is_maximized();
+            if maximized {
+                window.set_maximized(false);
+            }
+            let (Ok(at), size_before) = (window.outer_position(), window.inner_size()) else {
+                return;
+            };
+            let outer = window.outer_size();
+            *full = Some(FullWindow { size: size_before, at, maximized });
+            window.set_min_inner_size(None::<LogicalSize<f64>>);
+            window.set_enabled_buttons(
+                winit::window::WindowButtons::all() & !winit::window::WindowButtons::MAXIMIZE,
+            );
+            window.set_resizable(false);
+            let _ =
+                window.request_inner_size(LogicalSize::new(f64::from(size.0), f64::from(size.1)));
+            let scale = window.scale_factor();
+            let small = (
+                (f64::from(size.0) * scale).round() as i32,
+                (f64::from(size.1) * scale).round() as i32,
+            );
+            // The first time, the small window stands in the full window's lower right corner.
+            let to = last.unwrap_or(PhysicalPosition::new(
+                at.x + outer.width as i32 - small.0,
+                at.y + outer.height as i32 - small.1,
+            ));
+            window.set_outer_position(to);
+            window.set_window_level(level(on_top));
+        }
+        (true, Some(_)) => window.set_window_level(level(on_top)),
+        (false, Some(was)) => {
+            *full = None;
+            if let Ok(stood) = window.outer_position() {
+                *last = Some(stood);
+            }
+            window.set_window_level(WindowLevel::Normal);
+            window.set_enabled_buttons(winit::window::WindowButtons::all());
+            window.set_resizable(true);
+            window.set_outer_position(was.at);
+            let _ = window.request_inner_size(was.size);
+            window
+                .set_min_inner_size(Some(LogicalSize::new(f64::from(least.0), f64::from(least.1))));
+            if was.maximized {
+                window.set_maximized(true);
+            }
+        }
+        (false, None) => {}
+    }
+}
+
 fn log_error(message: &str) {
     eprintln!("orca-ui: {message}");
 }
@@ -854,9 +1016,17 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Wake => self.send(Event::Woken),
+            UserEvent::Show => {
+                if let Some(open) = &self.open {
+                    bring_forward(&open.window);
+                }
+                self.minimized = false;
+                self.send(Event::Seen(true));
+            }
+            UserEvent::Exit => event_loop.exit(),
             UserEvent::Access(event) => match event.window_event {
                 accesskit_winit::WindowEvent::InitialTreeRequested => {
                     self.dirty = true;
@@ -884,6 +1054,14 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         match event {
             WindowEvent::CloseRequested => self.send(Event::CloseRequested),
             WindowEvent::Resized(size) => {
+                let gone = size.width == 0 || size.height == 0;
+                if gone != self.minimized {
+                    self.minimized = gone;
+                    self.send(Event::Seen(!gone));
+                }
+                if gone {
+                    return;
+                }
                 if let Some(open) = &mut self.open
                     && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
                 {
