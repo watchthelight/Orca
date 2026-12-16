@@ -11,7 +11,7 @@
   import { signInFailure, type Account, type AccountDesk } from "../lib/accounts";
   import type { BuildFacts } from "../lib/info";
   import { onUpdateProgress, type UpdateProgress } from "../lib/events";
-  import type { UpdateState } from "../lib/shell";
+  import { desktopShortcut, type UpdateState } from "../lib/shell";
   import { players as all, presenceOf, type Player, type PlayerStatus } from "../lib/players";
   import { MAX_NAME, nameFits, storeUpdateChecks, updateChecks } from "../lib/profile";
   import { copyText, selectText, type Copied } from "../lib/copy";
@@ -353,6 +353,41 @@
   /** Whether Orca looks for a new version by itself (lib/profile.ts). */
   let autoChecks = $state(updateChecks());
   let autoChecksNotice = $state<string | null>(null);
+
+  let shortcut = $state<boolean | null>(null);
+  let shortcutBusy = $state(false);
+  let shortcutNotice = $state<string | null>(null);
+  $effect(() => {
+    if (pane !== "updates") return;
+    let active = true;
+    function readShortcut(): void {
+      if (shortcutBusy) return;
+      desktopShortcut().then(
+        (value) => { if (active) shortcut = value; },
+        () => { if (active) shortcutNotice = words.readFailed; },
+      );
+    }
+    untrack(readShortcut);
+    window.addEventListener("focus", readShortcut);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", readShortcut);
+    };
+  });
+
+  async function changeShortcut(box: HTMLInputElement): Promise<void> {
+    shortcutBusy = true;
+    shortcutNotice = null;
+    try {
+      shortcut = await desktopShortcut(box.checked);
+      if (shortcut !== null) feel("updates", felt.saved);
+    } catch (error) {
+      shortcutNotice = words.notSaved(why(error));
+    } finally {
+      box.checked = shortcut ?? false;
+      shortcutBusy = false;
+    }
+  }
 
   const startPlace = skyPlace();
   let skyOn = $state(skyLive());
@@ -1259,6 +1294,20 @@
                 <p class="settings__notice settings__problem" role="status">{autoChecksNotice}</p>
               {/if}
               <p class="settings__notice">{words.autoChecksLine}</p>
+              {#if shortcut !== null}
+                <label class="settings__switch settings__switch--apart">
+                  <input
+                    type="checkbox"
+                    checked={shortcut}
+                    disabled={shortcutBusy}
+                    onchange={(event) => void changeShortcut(event.currentTarget)}
+                  />
+                  <span class="choice__name">{words.desktopShortcut}</span>
+                </label>
+              {/if}
+              {#if shortcutNotice !== null}
+                <p class="settings__notice settings__problem" role="status">{shortcutNotice}</p>
+              {/if}
             </section>
       {:else if pane === "help"}
             <section class="settings__group" aria-labelledby="settings-help">

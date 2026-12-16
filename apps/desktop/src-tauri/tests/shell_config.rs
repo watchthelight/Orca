@@ -24,13 +24,14 @@ const SPLASH_PAGE: &str = "splash/splash.ts";
 const MAIN_PAGE: &str = "lib/shell.ts";
 
 /// The commands each window may call. No command is granted to both.
-const SPLASH_COMMANDS: &[&str] = &["startup_state", "splash_painted", "quit_app"];
+const SPLASH_COMMANDS: &[&str] = &["startup_state", "splash_ready", "splash_painted", "quit_app"];
 const MAIN_COMMANDS: &[&str] = &[
     "interface_ready",
     "app_info",
     "player_status",
     "open_player",
     "restart_player",
+    "desktop_shortcut",
     "update_check",
     "update_install",
     "pod_create",
@@ -196,11 +197,10 @@ fn the_loading_window_comes_first_and_the_main_window_waits() {
         windows.iter().map(|window| window["label"].as_str().expect("a label")).collect();
     assert_eq!(labels, ["splash", "main"]);
 
-    // A missing `create` or `visible` means true: Tauri creates and shows the window at launch,
-    // so a click on the icon is answered at once.
+    // Create the loading window immediately, but keep it hidden until the page is ready.
     let splash = &windows[0];
     assert_ne!(splash["create"], json!(false));
-    assert_ne!(splash["visible"], json!(false));
+    assert_eq!(splash["visible"], json!(false));
     assert_eq!(splash["url"], json!("splash.html"));
 
     let main = &windows[1];

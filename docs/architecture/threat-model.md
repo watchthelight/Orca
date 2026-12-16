@@ -235,8 +235,7 @@ The pages can do only what the shell lets them.
   folder, 4 MB at most, no argument), and four commands for sign-in. The clearing command removes two files with fixed names in Orca's
   own folder and takes no argument, so it cannot be pointed at another file. The sign-in
   commands take the name of a service and nothing else: the page cannot name an address to
-  open, and it never receives a token. The loading window: three commands of
-  its own. No file access, no shell, no free network request. The pages have none
+  open, and it never receives a token. The loading window has four commands, including one to show itself when ready. No file access, no shell, no free network request. The pages have none
   of Tauri's own grants for a window's size, place or standing above others: the one command
   for the compact player makes the main window 360 by 160, keeps it above other windows or not,
   and puts it back. Pinned by

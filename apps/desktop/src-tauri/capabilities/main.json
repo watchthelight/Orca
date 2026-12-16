@@ -18,6 +18,7 @@
     "allow-player-status",
     "allow-open-player",
     "allow-restart-player",
+    "allow-desktop-shortcut",
     "allow-update-check",
     "allow-update-install",
     "allow-pod-create",

@@ -1,11 +1,12 @@
 {
   "identifier": "splash",
-  "description": "The loading window: hear startup progress, ask where startup stands, report that it has drawn, be moved by dragging, close Orca when startup stalls or fails.",
+  "description": "The loading window: hear startup progress, ask where startup stands, show itself when ready, report that it has drawn, be moved by dragging, close Orca when startup stalls or fails.",
   "windows": ["splash"],
   "permissions": [
     "core:event:allow-listen",
     "core:window:allow-start-dragging",
     "allow-startup-state",
+    "allow-splash-ready",
     "allow-splash-painted",
     "allow-quit-app"
   ]

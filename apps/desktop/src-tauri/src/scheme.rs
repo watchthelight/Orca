@@ -61,6 +61,9 @@ pub(crate) fn register() {
         return;
     }
     let Ok(program) = std::env::current_exe() else { return };
+    if orca_install::preserve_handler(&program) {
+        return;
+    }
     let Some(entries) = entries(&program) else { return };
     for entry in &entries {
         if let Err(error) = write(entry) {

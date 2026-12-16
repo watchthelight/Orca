@@ -168,6 +168,11 @@ export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
 }
 
+/** Null for copies without a per-user installation. */
+export function desktopShortcut(enabled: boolean | null = null): Promise<boolean | null> {
+  return invoke<boolean | null>("desktop_shortcut", { enabled });
+}
+
 /** What a look at the release page found. */
 export interface UpdateState {
   current: string;
