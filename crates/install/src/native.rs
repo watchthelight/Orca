@@ -2,7 +2,9 @@
 //! Win32 operations with no overwrite and a Start menu link for this account.
 #![allow(unsafe_code)]
 
+use std::ffi::OsString;
 use std::io;
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use windows::Win32::Storage::FileSystem::{CopyFileW, MOVE_FILE_FLAGS, MoveFileExW};
 use windows::Win32::System::Com::{
@@ -91,6 +93,18 @@ pub fn points_to(path: &Path, program: &Path) -> Result<bool> {
         file.Load(&HSTRING::from(path), STGM_READ)?;
         let mut target = vec![0u16; 32768];
         link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
-        Ok(target.split(|c| *c == 0).next() == Some(&HSTRING::from(program)[..]))
+        let end = target.iter().position(|c| *c == 0).unwrap_or(target.len());
+        Ok(same_file(&PathBuf::from(OsString::from_wide(&target[..end])), program))
     })
+}
+
+/// A link keeps the long name of its target. The program can be known by a short (8.3) name
+/// or in another case: the temp folder of a CI runner is `RUNNER~1`, and a profile folder can
+/// be. Compare what the two names resolve to. A name that resolves to nothing equals only
+/// itself.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
 }
