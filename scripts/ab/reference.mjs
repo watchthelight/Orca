@@ -1,0 +1,132 @@
+// <wtl> project: orca | file: scripts/ab/reference.mjs | author: watchthelight </wtl>
+// Takes the pictures the WebView interface draws of the design laboratory's states, one
+// program start for each state, as the side of an A/B comparison that does not change
+// (docs/plans/native-interface-2.6.md).
+//
+//   node scripts/ab/reference.mjs --exe <orca.exe> --out <folder> [--sky 30] [--scale 1.5]
+//        [--states home,settings,...] [--size 1100x740] [--port 9391]
+//
+// The program has to be a build that reads the development switches and has the laboratory
+// inside: a debug build made with `tauri build --debug --no-bundle --config
+// src-tauri/tauri.lab.conf.json`, or the same without `--debug` and with
+// CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true. It runs with the simulated player, signed
+// out, next to any other copy, with a data folder and a browser profile of its own under the
+// out folder. No player is touched and nothing sounds.
+//
+// For each state it writes `<state>@<scale>.png`, the browser's own picture of the page
+// through its debugging port, and `<state>.json`, every run of text with the place and the
+// font the browser gave it. `--sky` fixes the sun's height in degrees, since the sky follows
+// the clock otherwise. `--scale` has the browser draw as on a display of that scale.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export const STATES = [
+  "home", "home-tidal", "home-closed", "home-menu", "home-failed", "intro", "name", "join",
+  "settings", "friends", "hosting", "asking", "connecting", "waiting", "pod-empty", "playing",
+  "playing-guest", "paused", "away", "away-guest", "add", "sync", "sync-guest", "over-left",
+  "over-ended", "over-unreachable", "playing&compact=1", "playing&panel=chat", "crash", "logs",
+  "type", "support",
+];
+
+const options = { sky: "30", scale: "1", size: "1100x740", port: "9391", states: null, exe: null, out: null };
+const words = process.argv.slice(2);
+while (words.length) options[words.shift().replace(/^--/, "")] = words.shift();
+if (!options.exe || !options.out) {
+  console.error("usage: reference.mjs --exe <orca.exe> --out <folder> [--sky deg] [--scale n] [--states a,b] [--size WxH] [--port n]");
+  process.exit(2);
+}
+const out = path.resolve(options.out);
+mkdirSync(path.join(out, "_profile"), { recursive: true });
+const [width, height] = options.size.split("x").map(Number);
+const states = options.states ? options.states.split(",") : STATES;
+
+async function page(port) {
+  for (let tries = 0; tries < 80; tries++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const found = list.find((entry) => entry.type === "page" && entry.url.includes("lab="));
+      if (found) return found;
+    } catch {
+      // Not listening yet.
+    }
+    await sleep(250);
+  }
+  throw new Error("the page did not come up");
+}
+
+for (const state of states) {
+  const name = state.replace(/[^a-z0-9=-]+/g, "_");
+  const child = spawn(path.resolve(options.exe), [], {
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      ORCA_DEV_MANY: "1",
+      ORCA_DEV_ACCOUNTS: "off",
+      ORCA_DEV_PLAYER: "sim",
+      ORCA_DEV_LAB: `${state}&sky=${options.sky}`,
+      ORCA_DEV_SIZE: options.size,
+      ORCA_DEV_DEBUG_PORT: options.port,
+      ORCA_DEV_DATA_DIR: path.join(out, "_profile", "data"),
+      ORCA_DEV_FRIENDS_DIR: path.join(out, "_profile", "data"),
+      WEBVIEW2_USER_DATA_FOLDER: path.join(out, "_profile", "browser"),
+    },
+  });
+  try {
+    const target = await page(options.port);
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((done) => socket.addEventListener("open", done));
+    let next = 0;
+    const waiting = new Map();
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      if (waiting.has(message.id)) {
+        waiting.get(message.id)(message.result);
+        waiting.delete(message.id);
+      }
+    });
+    const send = (method, params = {}) =>
+      new Promise((done) => {
+        const id = ++next;
+        waiting.set(id, done);
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+    if (Number(options.scale) !== 1) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: Number(options.scale), mobile: false });
+    }
+    await send("Runtime.evaluate", { awaitPromise: true, expression: "document.fonts.ready.then(() => true)" });
+    // Long enough for a screen's entrance and the loading window's leave to have ended.
+    await sleep(3500);
+    const runs = (
+      await send("Runtime.evaluate", {
+        returnByValue: true,
+        expression: `(() => {
+          const runs = [];
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent.trim();
+            if (!text) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = range.getBoundingClientRect();
+            if (box.width === 0) continue;
+            const style = getComputedStyle(node.parentElement);
+            runs.push({ text, x: box.x, y: box.y, w: box.width, h: box.height, family: style.fontFamily.split(",")[0].replaceAll('"', ""), size: style.fontSize, weight: style.fontWeight, line: style.lineHeight, spacing: style.letterSpacing, color: style.color, transform: style.textTransform });
+          }
+          return { scale: devicePixelRatio, inner: [innerWidth, innerHeight], runs };
+        })()`,
+      })
+    ).result.value;
+    const shot = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(path.join(out, `${name}@${options.scale}.png`), Buffer.from(shot.data, "base64"));
+    writeFileSync(path.join(out, `${name}.json`), JSON.stringify(runs, null, 1));
+    console.log(`${state}: ${runs.runs.length} runs of text, ${runs.inner.join(" by ")} at ${runs.scale}`);
+    socket.close();
+  } catch (error) {
+    console.log(`${state}: failed, ${error.message ?? error}`);
+  }
+  spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  await sleep(700);
+}
+process.exit(0);
