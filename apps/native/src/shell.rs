@@ -1142,6 +1142,11 @@ impl Shell {
             Msg::Event(Event::Tray(_) | Event::UpdateProgress(_) | Event::StartupProgress(_)) => {
                 false
             }
+            Msg::Event(Event::PodTelemetry(telemetry)) => {
+                !self.open
+                    || serde_json::to_value(&**telemetry).ok().as_ref()
+                        != Some(&self.telemetry_json)
+            }
             Msg::Checked { state: Ok(state), asked: false } => {
                 matches!(self.update, Update::Installing { .. }) || state.latest != self.available
             }
