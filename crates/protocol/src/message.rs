@@ -565,6 +565,131 @@ pub struct NewItem {
     pub note: Option<String>,
 }
 
+// ---------------------------------------------------------------------------------------------
+// Handing the Pod to a guest (minor 8)
+// ---------------------------------------------------------------------------------------------
+
+/// The public key of somebody's endpoint: thirty-two bytes, written as 64 lower-case hex
+/// characters. It names a connection and is no secret.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PeerKey(pub [u8; 32]);
+
+impl fmt::Debug for PeerKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PeerKey(..)")
+    }
+}
+
+impl Serialize for PeerKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&data_encoding::HEXLOWER.encode(&self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for PeerKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let mut out = [0u8; 32];
+        let ok = text.len() == 64
+            && data_encoding::HEXLOWER.decode_mut(text.as_bytes(), &mut out).is_ok_and(|n| n == 32);
+        if ok { Ok(Self(out)) } else { Err(serde::de::Error::custom("not 64 hex characters")) }
+    }
+}
+
+/// Where a Pod's host is reached: the key of its Pod endpoint, and the relay to try first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostAt {
+    /// The public key of the Pod endpoint.
+    pub key: PeerKey,
+    /// The relay to try first, as an address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<String>,
+}
+
+/// Why an offer to hand the Pod over came to nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferEnd {
+    /// The guest said no.
+    Declined,
+    /// The guest did not answer in time.
+    NoAnswer,
+    /// The host took the offer back.
+    Withdrawn,
+    /// The guest left the Pod or lost the connection.
+    Left,
+    /// The guest said yes and could not start hosting, or the host could not hand over.
+    Failed,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// A guest's seat with the key of its endpoint, as the host hands it on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeatKey {
+    /// The seat.
+    pub who: ParticipantId,
+    /// The key its guest connects with.
+    pub key: PeerKey,
+    /// The minor protocol version agreed with that guest.
+    pub minor: u16,
+}
+
+/// The host hands the Pod to the guest who said yes (minor 8). What the Pod holds, the queue,
+/// the timeline, the people, that guest has already: this adds what only the host knew.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Takeover {
+    /// The other guests' seats and the keys they will connect with.
+    pub seats: Vec<SeatKey>,
+    /// The key the host that hands over will connect with, as a guest in the seat the new
+    /// host leaves.
+    pub former: PeerKey,
+}
+
+/// The Pod has a new host (minor 8): connect there and keep the seat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    /// Where the new host is reached.
+    pub host: HostAt,
+    /// The seat the new host held. The host that handed over sits there now.
+    pub was: ParticipantId,
+}
+
+impl Validate for HostAt {
+    fn validate(&self) -> Result<(), Invalid> {
+        if let Some(relay) = &self.relay {
+            ensure(relay.len() <= crate::invite::MAX_RELAY_URL, "host.relay", "too long")?;
+            ensure(relay.is_ascii(), "host.relay", "not ASCII")?;
+        }
+        Ok(())
+    }
+}
+
+impl Validate for Takeover {
+    fn validate(&self) -> Result<(), Invalid> {
+        ensure(self.seats.len() < crate::SEATS, "takeover.seats", "too many")?;
+        let mut seen = HashSet::with_capacity(self.seats.len());
+        ensure(
+            self.seats.iter().all(|seat| seen.insert(seat.who)),
+            "takeover.seats",
+            "the same seat twice",
+        )?;
+        ensure(
+            self.seats.iter().all(|seat| seat.who != ParticipantId::HOST),
+            "takeover.seats",
+            "names the host's seat",
+        )
+    }
+}
+
+impl Validate for Moved {
+    fn validate(&self) -> Result<(), Invalid> {
+        ensure(self.was != ParticipantId::HOST, "moved.was", "the host's seat")?;
+        self.host.validate()
+    }
+}
+
 /// What a participant asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -671,6 +796,23 @@ pub enum Action {
         n: u32,
         /// One state for each track of the question, in its order.
         found: Vec<AvailabilityState>,
+    },
+    /// The host offers to hand the Pod to a guest, or takes the offer back (minor 8). Only the
+    /// host's own side does this; from a guest it is not allowed.
+    Offer {
+        /// The guest, or nobody to take the offer back.
+        #[serde(default)]
+        to: Option<ParticipantId>,
+    },
+    /// The guest the Pod was offered to says yes or no (minor 8). A yes comes after that
+    /// guest's side has started to listen for the others, and says where.
+    OfferAnswer {
+        /// Yes or no.
+        accept: bool,
+        /// Where this side is reached as the Pod's host. A yes without it says that this side
+        /// wanted to and could not start.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<HostAt>,
     },
     /// An action this build does not know. The host rejects it as invalid.
     #[serde(other)]
@@ -898,6 +1040,16 @@ pub enum Event {
         n: u32,
         /// One state for each track of the question, in its order.
         found: Vec<AvailabilityState>,
+    },
+    /// The host offered to hand the Pod to a guest, or that offer is over (minor 8). A version
+    /// before 2.5.5 skips it; it changes nothing in the queue or the timeline.
+    Offer {
+        /// The guest the Pod is offered to now, if any.
+        #[serde(default)]
+        to: Option<ParticipantId>,
+        /// Why the offer before this is over, when it came to nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<OfferEnd>,
     },
     /// An event this build does not know. It is skipped, and the queue check tells whether that
     /// mattered.
@@ -1132,6 +1284,10 @@ pub enum HostMessage {
     Ended(Ended),
     /// The host's profile picture (minor version 1 and later).
     Picture(Picture),
+    /// The Pod is handed to this guest, who said yes to the host's offer (minor 8).
+    Takeover(Box<Takeover>),
+    /// The Pod has a new host: connect there (minor 8).
+    Moved(Moved),
     /// A message this build does not know. It is counted and ignored.
     #[serde(other)]
     Unknown,
@@ -1350,6 +1506,10 @@ impl Validate for Action {
                 "action.found",
                 "more answers than a question holds",
             ),
+            Self::Offer { to } => {
+                ensure(*to != Some(ParticipantId::HOST), "action.to", "the host's own seat")
+            }
+            Self::OfferAnswer { host, .. } => host.as_ref().map_or(Ok(()), Validate::validate),
         }
     }
 }
@@ -1472,6 +1632,9 @@ impl Validate for Event {
             Self::Answered { found, .. } => {
                 ensure(found.len() <= ASK_MOST, "ev.found", "more answers than a question holds")
             }
+            Self::Offer { to, .. } => {
+                ensure(*to != Some(ParticipantId::HOST), "ev.to", "the host's own seat")
+            }
         }
     }
 }
@@ -1548,6 +1711,8 @@ impl Validate for HostMessage {
             Self::Ack(ack) => ack.validate(),
             Self::Status(status) => status.validate(),
             Self::Picture(picture) => picture.validate(),
+            Self::Takeover(takeover) => takeover.validate(),
+            Self::Moved(moved) => moved.validate(),
             Self::Pending(_) | Self::Refused(_) | Self::Ended(_) | Self::Unknown => Ok(()),
         }
     }

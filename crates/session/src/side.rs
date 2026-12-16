@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use orca_protocol::{
     Action, GuestMessage, Hello, HostMessage, HostMicros, ItemId, LoadFailure, OpId, Outcome,
     ParticipantId, PeerStatus, Permissions, PlayerState, Proof, RefuseReason, RejectReason,
-    Timeline,
+    Takeover, Timeline,
 };
 use orca_sync::{ClockConfig, ClockEstimate, Tuning};
 
@@ -299,6 +299,43 @@ impl HostSide {
     /// The session, to read.
     pub const fn session(&self) -> &HostSession {
         &self.session
+    }
+
+    /// The guest who was offered the Pod said yes and this side could not get ready to hand
+    /// over (minor 8). The host stays the host.
+    pub fn offer_failed(&mut self, now: HostMicros) -> Vec<HostEffect> {
+        let out = self.session.offer_failed(now);
+        self.after(now, out)
+    }
+
+    /// Hands the Pod to the guest who said yes (minor 8). `former` is the key this side
+    /// connects with as a guest, and `config` what it joins with. Gives what to send to the
+    /// guests, with their connections closed after it, and this side as the guest it is from
+    /// now on: the same player on the same track, on its way to the new host. This value is
+    /// done with after that. `None`: nothing was handed over, and
+    /// [`HostSide::offer_failed`] says so.
+    pub fn hand_over(
+        &mut self,
+        now: HostMicros,
+        former: Key,
+        config: GuestConfig,
+        tuning: Tuning,
+    ) -> Option<(Vec<HostEffect>, GuestSide)> {
+        // Taken before the session is over, so that the player is not told the Pod ended.
+        let local = self.local.clone();
+        let (out, estate, you) = self.session.hand_over(now, former)?;
+        let session = GuestSession::moved_in(config, estate, you, now)?;
+        let mut side = GuestSide { session, local, from_player: HashSet::new() };
+        side.pace_clock(tuning.clamped());
+        Some((out.into_iter().map(HostEffect::Session).collect(), side))
+    }
+
+    /// The first step of a side that took a Pod over: the follower hears that its own clock
+    /// is the Pod's clock now, and what the Pod wants by it.
+    pub fn begin(&mut self, now: HostMicros) -> Vec<HostEffect> {
+        let first = self.local.follower.set_clock(now, Some((0, true)));
+        self.local.next_status = now.saturating_add(STATUS_EVERY_US);
+        self.route(now, first, Vec::new())
     }
 
     /// The follower of the host's player, to read.
@@ -648,6 +685,34 @@ impl GuestSide {
     /// The session, to read.
     pub const fn session(&self) -> &GuestSession {
         &self.session
+    }
+
+    /// Takes the Pod over from the host, who handed it to this guest (minor 8). Gives this
+    /// side as the host it is from now on: the Pod as this guest held it, its own seat and
+    /// the host's swapped, the same player on the same track. The engine calls
+    /// [`HostSide::begin`] on it once and is done with this value. `None`: this guest is not
+    /// in a Pod.
+    pub fn take_over(&self, now: u64, takeover: &Takeover, seed: u64) -> Option<HostSide> {
+        let mut estate = self.session.estate(now)?;
+        let you = self.session.you();
+        for (id, person) in &mut estate.people {
+            if *id == you {
+                person.key = Some(takeover.former.0);
+            } else if let Some(seat) = takeover.seats.iter().find(|seat| seat.who == *id) {
+                person.key = Some(seat.key.0);
+                person.minor = seat.minor;
+            }
+        }
+        let mut config = HostConfig::new(
+            estate.pod,
+            self.session.started_unix_ms(),
+            self.session.profile().clone(),
+            seed,
+        );
+        config.permissions = estate.permissions;
+        config.picture = self.session.picture().cloned();
+        let session = HostSession::taking_over(config, estate, now);
+        Some(HostSide { session, local: self.local.clone() })
     }
 
     /// The follower of the guest's player, to read.

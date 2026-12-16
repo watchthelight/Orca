@@ -42,6 +42,14 @@ impl Chat {
     pub fn lines(&self) -> &[ChatLine] {
         &self.lines
     }
+
+    /// Two seats swapped, as when the Pod is handed to a guest (minor 8): what the host said
+    /// stays that person's, in the seat that person sits in now.
+    pub(crate) fn swap_seats(&mut self, a: ParticipantId, b: ParticipantId) {
+        for line in &mut self.lines {
+            line.who = crate::handover::swapped(line.who, a, b);
+        }
+    }
 }
 
 #[cfg(test)]

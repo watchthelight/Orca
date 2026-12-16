@@ -130,6 +130,19 @@ pub enum Command {
     NewCode,
     /// Host: every open invitation stops working.
     CancelInvitations,
+    /// Host: offer the Pod to a guest, who becomes its host on saying yes, or take the offer
+    /// back with nobody (minor 8). Nothing starts on the guest's computer before that yes.
+    OfferHost {
+        /// The guest, or nobody to take the offer back.
+        #[serde(default)]
+        to: Option<ParticipantId>,
+    },
+    /// Guest: say yes or no to the host's offer of the Pod (minor 8). On a yes this side
+    /// starts to listen for the others, and the host hands the Pod over.
+    AnswerOffer {
+        /// Yes or no.
+        accept: bool,
+    },
     /// Guest: leave the Pod. Host: end it.
     Leave,
     /// Set the player's volume: its own slider, or its level in the Windows mixer without its page.
@@ -221,6 +234,15 @@ pub enum Refusal {
     #[error("the player did not take the command: {what}")]
     Player {
         /// What the player's adapter said.
+        what: String,
+    },
+    /// The Pod is not offered to this side, or no longer.
+    #[error("the Pod is not offered to this side")]
+    NoOffer,
+    /// This side could not start to host the Pod.
+    #[error("this side could not start hosting: {what}")]
+    Hosting {
+        /// What the transport said.
         what: String,
     },
 }
