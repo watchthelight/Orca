@@ -63,13 +63,39 @@ impl Default for Options {
 }
 
 /// What a screen may ask of its window while it is built or answers an event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Minimize,
     ToggleMaximize,
     Close,
     /// Puts the keyboard's focus on a control.
     Focus(Key),
+    /// Takes the keyboard's focus off every control.
+    Blur,
+    /// Another frame at this moment, though nothing else changes (a caret's blink, a clock).
+    WakeAt(Instant),
+    /// Where the text being typed stands, in CSS pixels of the window: an input method puts
+    /// its window by it.
+    TypingAt(sk::Rect),
+    /// Puts text on the clipboard.
+    Copy(String),
+}
+
+/// The keys held with a key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+/// What an input method sends while a word is composed in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Compose {
+    /// The word so far, and where its own caret stands in it (bytes), if it shows one.
+    Preedit(String, Option<(usize, usize)>),
+    /// The word is done: this text goes in.
+    Commit(String),
 }
 
 /// What a screen knows of its window when it builds a frame.
@@ -89,6 +115,8 @@ pub struct Frame<'a> {
     /// The window has the focus.
     pub active: bool,
     pub maximized: bool,
+    /// Shift is held: a press extends the selection.
+    pub shift: bool,
     commands: &'a mut Vec<Command>,
 }
 
@@ -121,6 +149,7 @@ impl<'a> Frame<'a> {
             focus_visible: false,
             active: true,
             maximized: false,
+            shift: false,
             commands,
         }
     }
@@ -136,8 +165,16 @@ pub enum Event {
     /// A control was pressed and let go over it, or activated from the keyboard or a screen
     /// reader.
     Activate(Key),
-    /// A key that no control took.
-    Key(Pressed),
+    /// A key that no control took, or one for the control that takes typing, with the text it
+    /// types, if any.
+    Key { key: Pressed, text: Option<String>, mods: Mods },
+    /// A press on a control that takes typing: where in it (from its top left), and the count
+    /// of quick presses (two selects a word, three the whole line).
+    Press { key: Key, at: sk::Point, clicks: u8 },
+    /// The pointer moved while it held that control.
+    Drag { key: Key, at: sk::Point },
+    /// An input method's word for the control with the focus.
+    Compose(Compose),
     /// Something outside the window asked for a new frame (the program's state changed).
     Woken,
     /// The window's close button or Alt+F4.
@@ -230,8 +267,14 @@ struct Runner<A: App> {
     commands: Vec<Command>,
     /// When each of the last frames was presented, for the record of a measurement.
     presented: Vec<Instant>,
-    shift: bool,
+    mods: Mods,
     closing: bool,
+    /// When the next frame is due though nothing changes.
+    wake_at: Option<Instant>,
+    /// Whether the window's text input is on: a control that takes typing has the focus.
+    typing: bool,
+    /// The quick presses so far: when, where, how many.
+    clicks: Option<(Instant, sk::Point, u8)>,
 }
 
 /// Opens the window and runs until it is closed. `ready` is handed a waker for other threads
@@ -259,8 +302,11 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         dirty: true,
         commands: Vec::new(),
         presented: Vec::new(),
-        shift: false,
+        mods: Mods::default(),
         closing: false,
+        wake_at: None,
+        typing: false,
+        clicks: None,
     };
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.run_app(&mut runner).map_err(RunError::Loop)?;
@@ -424,6 +470,7 @@ impl<A: App> Runner<A> {
             focus_visible: self.focus_visible,
             active: self.active,
             maximized,
+            shift: self.mods.shift,
             commands: &mut self.commands,
         };
         call(&mut self.app, &mut frame)
@@ -448,6 +495,24 @@ impl<A: App> Runner<A> {
                     self.focused = Some(key);
                     self.focus_visible = true;
                 }
+                Command::Blur => self.focused = None,
+                Command::WakeAt(at) => {
+                    self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
+                }
+                Command::TypingAt(rect) => {
+                    let scale = open.window.scale_factor();
+                    open.window.set_ime_cursor_area(
+                        winit::dpi::PhysicalPosition::new(
+                            f64::from(rect.left) * scale,
+                            f64::from(rect.top) * scale,
+                        ),
+                        winit::dpi::PhysicalSize::new(
+                            f64::from(rect.width()) * scale,
+                            f64::from(rect.height()) * scale,
+                        ),
+                    );
+                }
+                Command::Copy(text) => crate::clip::put(&text),
             }
         }
     }
@@ -477,7 +542,7 @@ impl<A: App> Runner<A> {
         let (width, height) = self.logical_size();
         let scale = self.scale();
         let tree = match Tree::new(node) {
-            Ok(mut tree) => match tree.layout(width, height) {
+            Ok(mut tree) => match tree.layout(&self.fonts, width, height) {
                 Ok(()) => tree,
                 Err(error) => {
                     log_error(&format!("layout: {error}"));
@@ -540,6 +605,7 @@ impl<A: App> Runner<A> {
         if self.tweens.moving() {
             open.window.request_redraw();
         }
+        self.follow_typing();
     }
 
     fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
@@ -561,12 +627,22 @@ impl<A: App> Runner<A> {
                 None => CursorIcon::Default,
             });
         }
+        if let Some(key) = self.pressed
+            && let Some(control) = self.control(key).filter(|c| c.editable)
+        {
+            let at = sk::Point::new(point.x - control.rect.left, point.y - control.rect.top);
+            self.send(Event::Drag { key, at });
+        }
         let hovered = if edge.is_some() { None } else { hit.key };
         if hovered != self.hovered {
             self.hovered = hovered;
             self.dirty = true;
             self.request();
         }
+    }
+
+    fn control(&self, key: Key) -> Option<Control> {
+        self.tree.as_ref()?.controls().into_iter().find(|c| c.key == key)
     }
 
     fn hit(&self, point: sk::Point) -> Hit {
@@ -615,7 +691,27 @@ impl<A: App> Runner<A> {
                     self.pressed = Some(key);
                     self.focused = Some(key);
                     self.dirty = true;
-                    self.request();
+                    if let Some(control) = self.control(key).filter(|c| c.editable) {
+                        // A field shows its focus however it was given (`:focus-visible`).
+                        self.focus_visible = true;
+                        let now = Instant::now();
+                        let clicks = match self.clicks {
+                            Some((at, place, n))
+                                if now.duration_since(at) < Duration::from_millis(500)
+                                    && (place.x - point.x).abs() < 4.0
+                                    && (place.y - point.y).abs() < 4.0 =>
+                            {
+                                n % 3 + 1
+                            }
+                            _ => 1,
+                        };
+                        self.clicks = Some((now, point, clicks));
+                        let at =
+                            sk::Point::new(point.x - control.rect.left, point.y - control.rect.top);
+                        self.send(Event::Press { key, at, clicks });
+                    } else {
+                        self.request();
+                    }
                 } else if hit.drag {
                     let now = Instant::now();
                     let double = self.last_press.is_some_and(|(at, place)| {
@@ -649,13 +745,19 @@ impl<A: App> Runner<A> {
         }
     }
 
-    fn keyboard(&mut self, key: Pressed, shift: bool) {
+    fn keyboard(&mut self, key: Pressed, text: Option<String>) {
         let controls: Vec<Control> = self.tree.as_ref().map(Tree::controls).unwrap_or_default();
+        let controls: Vec<Control> = controls.into_iter().filter(|c| !c.disabled).collect();
+        let mods = self.mods;
+        let editing = self
+            .focused
+            .and_then(|f| controls.iter().find(|c| c.key == f))
+            .is_some_and(|c| c.editable);
         match &key {
-            Pressed::Named(NamedKey::Tab) if !controls.is_empty() => {
+            Pressed::Named(NamedKey::Tab) if !controls.is_empty() && !mods.ctrl && !mods.alt => {
                 let at =
                     self.focused.and_then(|focused| controls.iter().position(|c| c.key == focused));
-                let next = match (at, shift) {
+                let next = match (at, mods.shift) {
                     (None, false) => 0,
                     (None, true) => controls.len() - 1,
                     (Some(at), false) => (at + 1) % controls.len(),
@@ -666,13 +768,29 @@ impl<A: App> Runner<A> {
                 self.dirty = true;
                 self.request();
             }
-            Pressed::Named(NamedKey::Enter | NamedKey::Space) if self.focused.is_some() => {
+            Pressed::Named(NamedKey::Enter | NamedKey::Space)
+                if self.focused.is_some() && !editing =>
+            {
                 if let Some(key) = self.focused {
                     self.focus_visible = true;
                     self.send(Event::Activate(key));
                 }
             }
-            _ => self.send(Event::Key(key)),
+            _ => self.send(Event::Key { key, text, mods }),
+        }
+    }
+
+    /// Turns the window's text input on while a control that takes typing has the focus.
+    fn follow_typing(&mut self) {
+        let editing = self
+            .focused
+            .and_then(|f| self.tree.as_ref()?.controls().into_iter().find(|c| c.key == f))
+            .is_some_and(|c| c.editable);
+        if editing != self.typing {
+            self.typing = editing;
+            if let Some(open) = &self.open {
+                open.window.set_ime_allowed(editing);
+            }
         }
     }
 }
@@ -711,6 +829,21 @@ fn log_error(message: &str) {
 }
 
 impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
+        if let winit::event::StartCause::ResumeTimeReached { .. } = cause {
+            self.wake_at = None;
+            self.dirty = true;
+            self.request();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(match self.wake_at {
+            Some(at) => ControlFlow::WaitUntil(at),
+            None => ControlFlow::Wait,
+        });
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_some() {
             return;
@@ -779,10 +912,24 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
             }
             WindowEvent::MouseInput { state, button, .. } => self.mouse(state, button),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let shift = self.shift;
-                self.keyboard(event.logical_key, shift);
+                let text = event.text.as_ref().map(ToString::to_string);
+                self.keyboard(event.logical_key, text);
             }
-            WindowEvent::ModifiersChanged(modifiers) => self.shift = modifiers.state().shift_key(),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                self.mods = Mods {
+                    shift: state.shift_key(),
+                    ctrl: state.control_key(),
+                    alt: state.alt_key(),
+                };
+            }
+            WindowEvent::Ime(ime) => match ime {
+                winit::event::Ime::Preedit(text, cursor) => {
+                    self.send(Event::Compose(Compose::Preedit(text, cursor)))
+                }
+                winit::event::Ime::Commit(text) => self.send(Event::Compose(Compose::Commit(text))),
+                winit::event::Ime::Enabled | winit::event::Ime::Disabled => {}
+            },
             WindowEvent::RedrawRequested => self.draw(),
             _ => {}
         }

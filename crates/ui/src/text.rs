@@ -229,6 +229,31 @@ impl Fonts {
     }
 }
 
+impl Fonts {
+    /// Breaks text into lines no wider than `width`, as a block of text in the browser:
+    /// at spaces, a word wider than the line left whole on a line of its own, and at every
+    /// line break in the text. Each line is shaped by itself, its spaces at the end left out.
+    pub fn wrap(&self, text: &str, style: &Style, width: f32) -> Vec<Shaped> {
+        let mut lines = Vec::new();
+        for paragraph in text.split('\n') {
+            let mut line = String::new();
+            for word in paragraph.split_inclusive(' ') {
+                let candidate = format!("{line}{word}");
+                if !line.is_empty()
+                    && self.shape(candidate.trim_end(), style).width > width + 1.0 / 128.0
+                {
+                    lines.push(self.shape(line.trim_end(), style));
+                    line = word.to_string();
+                } else {
+                    line = candidate;
+                }
+            }
+            lines.push(self.shape(line.trim_end(), style));
+        }
+        lines
+    }
+}
+
 fn feature(tag: [u8; 4]) -> sk::shaper::Feature {
     sk::shaper::Feature {
         tag: *sk::FourByteTag::from_chars(

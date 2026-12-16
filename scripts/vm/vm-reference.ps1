@@ -1,0 +1,63 @@
+# <wtl> project: orca | file: scripts/vm/vm-reference.ps1 | author: watchthelight </wtl>
+# Takes the 2.5.6 side of the A/B pictures (scripts/ab/reference.mjs) inside the test machine,
+# so no window opens on this desktop. Copies Node, the program and the script in through
+# PowerShell Direct, runs the script in the machine's signed-in session through a scheduled
+# task, waits for it, and copies the pictures back.
+#
+#   powershell.exe -File scripts\vm\vm-reference.ps1 -Exe target\ref256\release\orca.exe `
+#       -Out C:\caps\r3-150 -Scale 1.5 [-States home,join] [-Sky 30]
+param(
+    [Parameter(Mandatory = $true)][string]$Exe,
+    [Parameter(Mandatory = $true)][string]$Out,
+    [string]$Scale = '1',
+    [string]$Sky = '30',
+    [string]$States = '',
+    [string]$Root = 'C:\OrcaVM',
+    [string]$Name = 'orca-test',
+    [int]$TimeoutMin = 40
+)
+$ErrorActionPreference = 'Stop'
+$credential = Import-Clixml (Join-Path $Root 'guest.xml')
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$session = New-PSSession -VMName $Name -Credential $credential
+try {
+    $inside = 'C:\orca\ab'
+    $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $outInside = "$inside\out-$runId"
+    Invoke-Command -Session $session -ScriptBlock { param($d, $o) New-Item -ItemType Directory -Force $d, $o | Out-Null } -ArgumentList $inside, $outInside
+    $node = (Get-Command node).Source
+    $have = Invoke-Command -Session $session -ScriptBlock { param($d) Test-Path "$d\node.exe" } -ArgumentList $inside
+    if (-not $have) { Copy-Item -ToSession $session -Path $node -Destination "$inside\node.exe" -Force }
+    Copy-Item -ToSession $session -Path (Resolve-Path $Exe) -Destination "$inside\orca.exe" -Force
+    Copy-Item -ToSession $session -Path (Join-Path $repo 'scripts\ab\reference.mjs') -Destination "$inside\reference.mjs" -Force
+    $arguments = "reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
+    if ($States -ne '') { $arguments += " --states $States" }
+    Invoke-Command -Session $session -ScriptBlock {
+        param($dir, $arguments, $outInside)
+        $cmd = "$dir\run.cmd"
+        # The machine's own pointer is parked in the corner first: where Windows puts it, at
+        # the middle of the screen, it lies over a control of the window and shows it hovered.
+        $park = @'
+Add-Type -Name P -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);'
+[W.P]::SetCursorPos(0, 0) | Out-Null
+'@
+        Set-Content -Path "$dir\park.ps1" -Encoding ascii -Value $park
+        Set-Content -Path $cmd -Encoding ascii -Value "@echo off`r`ncd /d $dir`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File park.ps1`r`nnode.exe $arguments > `"$outInside\log.txt`" 2>&1`r`necho done> `"$outInside\done.txt`""
+        $user = (Get-CimInstance Win32_ComputerSystem).UserName
+        schtasks.exe /Create /F /TN OrcaReference /SC ONCE /ST 23:59 /RU $user /IT /TR "cmd.exe /c `"$cmd`"" | Out-Null
+        schtasks.exe /Run /TN OrcaReference | Out-Null
+    } -ArgumentList $inside, $arguments, $outInside
+    $until = (Get-Date).AddMinutes($TimeoutMin)
+    do {
+        Start-Sleep -Seconds 10
+        $done = Invoke-Command -Session $session -ScriptBlock { param($o) Test-Path "$o\done.txt" } -ArgumentList $outInside
+    } while (-not $done -and (Get-Date) -lt $until)
+    New-Item -ItemType Directory -Force $Out | Out-Null
+    $files = Invoke-Command -Session $session -ScriptBlock { param($o) Get-ChildItem $o -File | ForEach-Object FullName } -ArgumentList $outInside
+    foreach ($file in $files) { Copy-Item -FromSession $session -Path $file -Destination $Out -Force }
+    if (-not $done) { throw "the run did not finish in $TimeoutMin minutes; what it had is in $Out" }
+    Get-Content (Join-Path $Out 'log.txt') | Select-Object -Last 3
+}
+finally {
+    Remove-PSSession $session
+}

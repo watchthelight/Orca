@@ -8,6 +8,7 @@
 pub mod chrome;
 pub mod controls;
 pub mod dial;
+pub mod field;
 pub mod marks;
 pub mod motion;
 pub mod screens;
@@ -15,3 +16,4 @@ pub mod sky;
 pub mod strings;
 pub mod sun;
 pub mod theme;
+pub mod widgets;

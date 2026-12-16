@@ -13,7 +13,9 @@ use taffy::prelude::*;
 use crate::anim::Key;
 use crate::icon::Icon;
 use crate::shape::{CORNER_K, CORNER_SCALE, ROUND, Rounded, curvature};
-use crate::text::Shaped;
+use std::cell::RefCell;
+
+use crate::text::{Fonts, Shaped, Style as TextStyle};
 
 pub use taffy;
 
@@ -86,6 +88,15 @@ impl Default for Look {
 /// A picture drawn into a box by the code that made the tree.
 pub type Drawing = Box<dyn Fn(&sk::Canvas, sk::Rect)>;
 
+/// Where the lines of a paragraph stand in its box (`text-align`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
 /// What is in a box.
 #[derive(Default)]
 pub enum Content {
@@ -95,6 +106,14 @@ pub enum Content {
     Text { shaped: Shaped, colour: sk::Color4f },
     /// An icon as large as the box.
     Icon { icon: Icon, colour: sk::Color4f },
+    /// A block of text that breaks into lines to fit its box (`p`, a note, a message).
+    Paragraph {
+        text: String,
+        style: TextStyle,
+        colour: sk::Color4f,
+        align: Align,
+        lines: RefCell<Vec<Shaped>>,
+    },
     /// Anything else.
     Draw(Drawing),
 }
@@ -105,6 +124,7 @@ impl std::fmt::Debug for Content {
             Content::Nothing => write!(f, "Nothing"),
             Content::Text { shaped, .. } => write!(f, "Text({})", shaped.width),
             Content::Icon { icon, .. } => write!(f, "Icon({})", icon.name()),
+            Content::Paragraph { text, .. } => write!(f, "Paragraph({text:?})"),
             Content::Draw(_) => write!(f, "Draw"),
         }
     }
@@ -124,6 +144,16 @@ pub struct Item {
     pub inert: bool,
     /// What a screen reader is told of a control: its role and its name.
     pub access: Option<(accesskit::Role, String)>,
+    /// The control cannot work now.
+    pub disabled: bool,
+    /// The control takes typing: spaces and Enter go to it, and the window's text input
+    /// (and an input method) is on while it has the focus.
+    pub editable: bool,
+    /// What the control holds, for a screen reader: the text of a field.
+    pub value: Option<String>,
+    /// The box is in the top layer (a popover, a dialog): painted after everything else and
+    /// asked first for the pointer, whatever its place in the tree.
+    pub top: bool,
 }
 
 /// A control as the keyboard and a screen reader see it.
@@ -133,6 +163,10 @@ pub struct Control {
     pub name: &'static str,
     pub rect: sk::Rect,
     pub access: Option<(accesskit::Role, String)>,
+    pub editable: bool,
+    pub value: Option<String>,
+    /// The control cannot work now (`disabled`): it takes no pointer and no focus.
+    pub disabled: bool,
 }
 
 /// What is under the pointer.
@@ -178,6 +212,25 @@ impl Node {
     /// What a screen reader is told of the box.
     pub fn access(mut self, role: accesskit::Role, label: impl Into<String>) -> Self {
         self.item.access = Some((role, label.into()));
+        self
+    }
+
+    /// Makes the control one that takes typing, holding this text.
+    pub fn editable(mut self, value: impl Into<String>) -> Self {
+        self.item.editable = true;
+        self.item.value = Some(value.into());
+        self
+    }
+
+    /// Marks the control as one that cannot work now.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.item.disabled = disabled;
+        self
+    }
+
+    /// Puts the box in the top layer.
+    pub fn top(mut self) -> Self {
+        self.item.top = true;
         self
     }
 
@@ -232,6 +285,29 @@ impl Node {
         }
     }
 
+    /// A block of text that breaks into lines to fit the width it is given.
+    pub fn paragraph(
+        text: impl Into<String>,
+        style: TextStyle,
+        colour: sk::Color4f,
+        align: Align,
+    ) -> Self {
+        Self {
+            style: Style::default(),
+            item: Item {
+                content: Content::Paragraph {
+                    text: text.into(),
+                    style,
+                    colour,
+                    align,
+                    lines: RefCell::new(Vec::new()),
+                },
+                ..Item::default()
+            },
+            children: Vec::new(),
+        }
+    }
+
     /// An icon `size` pixels square.
     pub fn icon(icon: Icon, size: f32, colour: sk::Color4f) -> Self {
         let style = Style {
@@ -274,27 +350,93 @@ impl Tree {
         Ok(Self { taffy, root })
     }
 
-    /// Lays the tree out in a window of this size.
-    pub fn layout(&mut self, width: f32, height: f32) -> Result<(), Error> {
-        self.taffy.compute_layout(
+    /// Lays the tree out in a window of this size. Paragraphs are broken into lines here, at
+    /// the width each is given.
+    pub fn layout(&mut self, fonts: &Fonts, width: f32, height: f32) -> Result<(), Error> {
+        self.taffy.compute_layout_with_measure(
             self.root,
             Size {
                 width: AvailableSpace::Definite(width),
                 height: AvailableSpace::Definite(height),
+            },
+            |inputs, _node, item, style| {
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| measure(fonts, known, available, item),
+                )
             },
         )
     }
 
     /// Paints the tree.
     pub fn paint(&self, canvas: &sk::Canvas) -> Result<(), Error> {
-        self.paint_node(canvas, None, self.root, sk::Point::default())
+        self.paint_node(canvas, None, self.root, sk::Point::default(), false)?;
+        self.paint_top(canvas, None, self.root, sk::Point::default())
+    }
+
+    /// Finds the boxes of the top layer and paints them, in the order of the tree.
+    fn paint_top(
+        &self,
+        canvas: &sk::Canvas,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+    ) -> Result<(), Error> {
+        let layout = self.taffy.layout(node)?;
+        let at = origin + place(&self.taffy, parent, layout);
+        if let Some(item) = self.taffy.get_node_context(node) {
+            if item.top {
+                return self.paint_node(canvas, parent, node, origin, true);
+            }
+            if item.look.opacity <= 0.0 {
+                return Ok(());
+            }
+        }
+        for child in self.taffy.children(node)? {
+            self.paint_top(canvas, Some(node), child, at)?;
+        }
+        Ok(())
     }
 
     /// What is under a point of the window.
     pub fn hit(&self, point: sk::Point) -> Hit {
         let mut hit = Hit::default();
-        self.hit_in(None, self.root, sk::Point::default(), point, &mut hit);
+        // The top layer first, as it is painted over everything.
+        let mut tops = Vec::new();
+        self.tops(None, self.root, sk::Point::default(), &mut tops);
+        for (parent, node, origin) in tops.into_iter().rev() {
+            if self.hit_in(parent, node, origin, point, &mut hit, true) {
+                return hit;
+            }
+        }
+        self.hit_in(None, self.root, sk::Point::default(), point, &mut hit, false);
         hit
+    }
+
+    /// The boxes of the top layer, with their parents and the origin they are placed from.
+    fn tops(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        out: &mut Vec<(Option<NodeId>, NodeId, sk::Point)>,
+    ) {
+        let Ok(layout) = self.taffy.layout(node) else { return };
+        if let Some(item) = self.taffy.get_node_context(node) {
+            if item.top {
+                out.push((parent, node, origin));
+                return;
+            }
+            if item.inert || item.look.opacity <= 0.0 {
+                return;
+            }
+        }
+        let at = origin + place(&self.taffy, parent, layout);
+        for child in self.taffy.children(node).unwrap_or_default() {
+            self.tops(Some(node), child, at, out);
+        }
     }
 
     fn hit_in(
@@ -304,19 +446,20 @@ impl Tree {
         origin: sk::Point,
         point: sk::Point,
         hit: &mut Hit,
+        top: bool,
     ) -> bool {
         let Ok(layout) = self.taffy.layout(node) else { return false };
         let at = origin + place(&self.taffy, parent, layout);
         let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0 || (item.top && !top)) {
             return false;
         }
         // Children last painted are on top: they are asked first. A child may stand outside
         // its parent's box, so they are asked whatever the point.
         let children = self.taffy.children(node).unwrap_or_default();
         for child in children.into_iter().rev() {
-            if self.hit_in(Some(node), child, at, point, hit) {
+            if self.hit_in(Some(node), child, at, point, hit, false) {
                 if hit.key.is_none()
                     && let Some(key) = item.and_then(|item| item.key)
                     && inside(rect, point)
@@ -330,8 +473,12 @@ impl Tree {
             return false;
         }
         let Some(item) = item else { return false };
-        if item.key.is_none() && !item.drag {
+        if (item.key.is_none() || item.disabled) && !item.drag {
             return false;
+        }
+        if item.disabled {
+            hit.drag = item.drag;
+            return true;
         }
         hit.key = item.key;
         hit.drag = item.drag;
@@ -367,6 +514,9 @@ impl Tree {
                 name: item.name,
                 rect: sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height),
                 access: item.access.clone(),
+                editable: item.editable,
+                value: item.value.clone(),
+                disabled: item.disabled,
             });
         }
         for child in self.taffy.children(node).unwrap_or_default() {
@@ -398,22 +548,28 @@ impl Tree {
             .find_map(|child| self.find_in(Some(node), child, at, name))
     }
 
+    /// Paints a box and what is in it. A box of the top layer is left for later unless
+    /// `top` says this is its turn.
     fn paint_node(
         &self,
         canvas: &sk::Canvas,
         parent: Option<NodeId>,
         node: NodeId,
         origin: sk::Point,
+        top: bool,
     ) -> Result<(), Error> {
         let layout = self.taffy.layout(node)?;
         let at = origin + place(&self.taffy, parent, layout);
         let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
         let Some(item) = self.taffy.get_node_context(node) else {
             for child in self.taffy.children(node)? {
-                self.paint_node(canvas, Some(node), child, at)?;
+                self.paint_node(canvas, Some(node), child, at, false)?;
             }
             return Ok(());
         };
+        if item.top && !top {
+            return Ok(());
+        }
         let look = &item.look;
         if look.opacity <= 0.0 {
             return Ok(());
@@ -444,13 +600,51 @@ impl Tree {
                 *colour,
             ),
             Content::Draw(draw) => draw(canvas, rect),
+            Content::Paragraph { style, colour, align, lines, .. } => {
+                for (index, line) in lines.borrow().iter().enumerate() {
+                    let top = rect.top + style.line * index as f32;
+                    let x = match align {
+                        Align::Start => rect.left,
+                        Align::Center => {
+                            rect.left + (rect.width() - (line.width * 64.0).ceil() / 64.0) / 2.0
+                        }
+                        Align::End => rect.right - (line.width * 64.0).ceil() / 64.0,
+                    };
+                    line.draw(canvas, x, line.baseline(top, style.line), *colour);
+                }
+            }
         }
         for child in self.taffy.children(node)? {
-            self.paint_node(canvas, Some(node), child, at)?;
+            self.paint_node(canvas, Some(node), child, at, false)?;
         }
         canvas.restore_to_count(saved);
         Ok(())
     }
+}
+
+/// How large a box's own content makes it: only paragraphs have a size of their own.
+fn measure(
+    fonts: &Fonts,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    item: Option<&mut Item>,
+) -> Size<f32> {
+    let Some(Item { content: Content::Paragraph { text, style, lines, .. }, .. }) = item else {
+        return Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) };
+    };
+    let limit = known.width.unwrap_or(match available.width {
+        AvailableSpace::Definite(width) => width,
+        AvailableSpace::MinContent => 0.0,
+        AvailableSpace::MaxContent => f32::INFINITY,
+    });
+    let wrapped = fonts.wrap(text, style, limit);
+    let widest = wrapped.iter().map(|line| (line.width * 64.0).ceil() / 64.0).fold(0.0, f32::max);
+    let size = Size {
+        width: known.width.unwrap_or(widest),
+        height: known.height.unwrap_or(style.line * wrapped.len() as f32),
+    };
+    *lines.borrow_mut() = wrapped;
+    size
 }
 
 fn add(taffy: &mut TaffyTree<Item>, node: Node) -> Result<NodeId, Error> {

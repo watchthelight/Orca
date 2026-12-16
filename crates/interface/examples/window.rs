@@ -56,6 +56,9 @@ fn main() -> ExitCode {
             player: Player::Spotify,
             presence: players::CONNECTED,
             version: Some("2.5.6".into()),
+            act: None,
+            menu: None,
+            failure: None,
         },
     };
     match run(Options { at, ..Options::default() }, lab, |_| {}) {

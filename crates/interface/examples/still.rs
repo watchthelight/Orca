@@ -12,8 +12,10 @@ use std::process::ExitCode;
 
 use orca_interface::chrome::{title_bar, window};
 use orca_interface::controls::Ui;
+use orca_interface::field::Field;
 use orca_interface::marks::Player;
-use orca_interface::screens::home::{Home, home};
+use orca_interface::screens::home::{Act, Home, home};
+use orca_interface::screens::name;
 use orca_interface::sky::{painted, sky_at};
 use orca_interface::strings::players;
 use orca_interface::theme::Theme;
@@ -56,14 +58,59 @@ fn main() -> ExitCode {
     frame.active = !arguments.iter().any(|a| a == "--inactive");
     let mut ui = Ui { fonts: &fonts, theme, frame: &mut frame };
     let screen = match state.as_str() {
-        "home" => home(
-            &mut ui,
-            &Home {
+        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" => {
+            let mut h = Home {
                 player: Player::Spotify,
                 presence: players::CONNECTED,
                 version: Some("2.5.6".into()),
-            },
-        ),
+                act: None,
+                menu: None,
+                failure: None,
+            };
+            match state.as_str() {
+                "home-tidal" => h.player = Player::Tidal,
+                "home-closed" => {
+                    h.presence = players::NOT_RUNNING;
+                    h.act = Some(Act::Open);
+                }
+                "home-failed" => {
+                    h.failure = Some(
+                        "Orca can't see Spotify. Open Spotify and try again (no media session)."
+                            .into(),
+                    );
+                }
+                "home-menu" => {
+                    use Player::*;
+                    h.menu = Some(vec![
+                        (Spotify, players::CONNECTED),
+                        (Tidal, players::CONNECTED),
+                        (YoutubeMusic, players::NOT_RUNNING),
+                        (Qobuz, players::NOT_RUNNING),
+                        (AppleMusic, players::NOT_RUNNING),
+                    ]);
+                    ui.frame.focused =
+                        Some(orca_ui::anim::sub(orca_interface::screens::home::keys::MENU, 0));
+                    ui.frame.focus_visible = true;
+                }
+                _ => {}
+            }
+            home(&mut ui, &h)
+        }
+        "name" | "join" => {
+            ui.frame.focused = Some(name::keys::FIELD);
+            ui.frame.focus_visible = true;
+            let mut field = Field::new("");
+            field.caret_off();
+            if state == "name" {
+                name::name(&mut ui, &mut field)
+            } else {
+                name::join(
+                    &mut ui,
+                    &mut field,
+                    &name::Join { friends_on: Some(false), ..name::Join::default() },
+                )
+            }
+        }
         other => {
             eprintln!("no state {other}");
             return ExitCode::FAILURE;
@@ -78,7 +125,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = tree.layout(width, height) {
+    if let Err(error) = tree.layout(&fonts, width, height) {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
@@ -110,6 +157,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        eprintln!("card: {}", card.name);
         let mut failed = None;
         let samples = value("--samples").and_then(|v| v.parse().ok()).unwrap_or(4);
         match card.picture(w, h, samples, |canvas| failed = draw(canvas).err()) {

@@ -1,0 +1,230 @@
+// <wtl> project: orca | file: crates/interface/src/widgets.rs | author: watchthelight </wtl>
+//! The controls of styles/ui.css that every screen uses: the buttons in their kinds, the icon
+//! button, the note, and the centered column of the small screens (`.middle`).
+
+use orca_ui::anim::Key;
+use orca_ui::icon::Icon;
+use orca_ui::sk;
+use orca_ui::text::Style as TextStyle;
+use orca_ui::tree::taffy::prelude::*;
+use orca_ui::tree::{Align, Corners, Look, Node, solid};
+
+use crate::controls::{Ui, mix};
+use crate::theme::{BAR_HEIGHT, radius, space, text};
+
+pub const CLEAR: sk::Color4f = sk::Color4f::new(0.0, 0.0, 0.0, 0.0);
+
+/// The kinds of `.button`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `.button--solid`: the one thing to do.
+    Solid,
+    /// `.button--line`: outlined, on a faint lift.
+    Line,
+    /// `.button--quiet`: sits in the text, soft until pointed at.
+    Quiet,
+}
+
+/// What a button holds and how it stands.
+#[derive(Clone, Debug)]
+pub struct Button<'w> {
+    pub key: Key,
+    pub name: &'static str,
+    pub kind: Kind,
+    pub words: &'w str,
+    pub icon: Option<Icon>,
+    /// `disabled`: drawn at 45 percent and deaf to the pointer.
+    pub disabled: bool,
+    /// The text style; `.button` is the strong one, `.middle__action` the action one.
+    pub style: TextStyle,
+    pub height: f32,
+    /// The design radius before Orca's corners make it larger.
+    pub radius: f32,
+    /// Stretches across its column (`width: 100%` or a grid's stretch).
+    pub wide: bool,
+}
+
+impl<'w> Button<'w> {
+    pub fn new(key: Key, name: &'static str, kind: Kind, words: &'w str) -> Self {
+        let (style, height, radius) = match kind {
+            Kind::Quiet => (text::BODY, 32.0, radius::ROW),
+            _ => (text::STRONG, 36.0, radius::CONTROL),
+        };
+        Self {
+            key,
+            name,
+            kind,
+            words,
+            icon: None,
+            disabled: false,
+            style,
+            height,
+            radius,
+            wide: false,
+        }
+    }
+
+    /// The large button at the foot of a small screen (`.middle__action`).
+    pub fn action(mut self) -> Self {
+        self.style = text::ACTION;
+        self.height = 48.0;
+        self.radius = 12.0;
+        self.wide = true;
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+}
+
+/// A `.button` as a box.
+pub fn button(ui: &mut Ui, b: Button) -> Node {
+    let theme = ui.theme;
+    let state = ui.state(b.key);
+    let hovered = ui.frame.hovered == Some(b.key) && !b.disabled;
+    let (rest, hover, press, ink, border) = match b.kind {
+        Kind::Solid => (theme.solid, theme.solid_hover, theme.solid_press, theme.on_solid, CLEAR),
+        Kind::Line => (theme.lift, theme.lift_hover, theme.wash_strong, theme.fg, theme.rule),
+        Kind::Quiet => (
+            CLEAR,
+            theme.wash,
+            theme.wash_strong,
+            if hovered { theme.fg } else { theme.fg_soft },
+            CLEAR,
+        ),
+    };
+    let padding = if b.kind == Kind::Quiet { space::S2 } else { space::S4 };
+    let mut children = Vec::new();
+    if let Some(icon) = b.icon {
+        children.push(Node::icon(icon, if b.kind == Kind::Quiet { 18.0 } else { 20.0 }, ink));
+    }
+    children.push(Node::text(ui.fonts.shape(b.words, &b.style), b.style.line, ink));
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::CENTER,
+        gap: Size { width: length(space::S2), height: zero() },
+        size: Size { width: if b.wide { percent(1.0) } else { auto() }, height: length(b.height) },
+        padding: Rect {
+            left: length(padding),
+            right: length(padding),
+            top: zero(),
+            bottom: zero(),
+        },
+        border: Rect::length(1.0),
+        flex_shrink: 0.0,
+        ..Style::default()
+    })
+    .name(b.name)
+    .key(b.key)
+    .disabled(b.disabled)
+    .access(accesskit::Role::Button, b.words)
+    .look(Look {
+        ground: Some(solid(mix(mix(rest, hover, state.hover), press, state.press))),
+        border: Some((1.0, border)),
+        corners: Corners::orca(b.radius),
+        scale: if b.disabled { 1.0 } else { state.scale },
+        opacity: if b.disabled { 0.45 } else { 1.0 },
+        outline: ui.focus_ring(state),
+        ..Look::default()
+    })
+    .children(children)
+}
+
+/// A control that is only an icon (`.icon-button`): 32 pixels, its name for a screen reader.
+pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str) -> Node {
+    let theme = ui.theme;
+    let state = ui.state(key);
+    let ink = if ui.frame.hovered == Some(key) { theme.fg } else { theme.fg_soft };
+    Node::new(Style {
+        display: Display::Grid,
+        align_items: AlignItems::CENTER,
+        justify_items: AlignItems::CENTER,
+        size: Size { width: length(32.0), height: length(32.0) },
+        flex_shrink: 0.0,
+        ..Style::default()
+    })
+    .name(name)
+    .key(key)
+    .access(accesskit::Role::Button, label)
+    .look(Look {
+        ground: Some(solid(mix(
+            mix(CLEAR, theme.wash, state.hover),
+            theme.wash_strong,
+            state.press,
+        ))),
+        corners: Corners::orca(radius::ROW),
+        scale: state.scale,
+        outline: ui.focus_ring(state),
+        ..Look::default()
+    })
+    .child(Node::icon(icon, 20.0, ink))
+}
+
+/// A `.note`: small soft words that break into lines.
+pub fn note(ui: &Ui, words: &str) -> Node {
+    Node::paragraph(words, text::META, ui.theme.fg_soft, Align::Start)
+}
+
+/// `.middle`: the screen with one column in its middle, clear of the title bar's height.
+pub fn middle(column: Node) -> Node {
+    Node::new(Style {
+        position: Position::Relative,
+        size: Size { width: percent(1.0), height: percent(1.0) },
+        display: Display::Grid,
+        align_items: AlignItems::CENTER,
+        justify_items: AlignItems::CENTER,
+        padding: Rect { bottom: length(BAR_HEIGHT), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("middle")
+    .child(column)
+}
+
+/// `.middle__column`: 320 pixels, its rows 16 apart.
+pub fn column(rows: Vec<Node>) -> Node {
+    Node::new(Style {
+        size: Size { width: length(320.0), height: auto() },
+        display: Display::Grid,
+        gap: Size { width: zero(), height: length(space::S4) },
+        ..Style::default()
+    })
+    .name("column")
+    .children(rows)
+}
+
+/// `.middle__head`: the way back hanging in the margin, the title beside it, and anything
+/// after.
+pub fn head(ui: &mut Ui, back: Key, back_label: &str, title: &str, after: Vec<Node>) -> Node {
+    let mut row = vec![
+        icon_button(ui, back, "back", Icon::ArrowLeft, back_label),
+        Node::text(ui.fonts.shape(title, &text::HEADING), text::HEADING.line, ui.theme.fg),
+    ];
+    row.extend(after);
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S2), height: zero() },
+        margin: Rect {
+            left: length(-(32.0 + space::S2)),
+            right: zero(),
+            top: zero(),
+            bottom: zero(),
+        },
+        ..Style::default()
+    })
+    .name("head")
+    .children(row)
+}

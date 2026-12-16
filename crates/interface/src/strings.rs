@@ -25,6 +25,8 @@ pub mod players {
     pub const CONNECTED: &str = "Connected";
     pub const RUNNING: &str = "Not visible to Orca";
     pub const NOT_RUNNING: &str = "Not running";
+    pub const OPEN_SHORT: &str = "Open";
+    pub const RESTART_SHORT: &str = "Restart";
 }
 
 /// The window's own controls (strings/chrome.ts) and the sun dial's button (strings/sky.ts).
@@ -34,4 +36,23 @@ pub mod chrome {
     pub const RESTORE: &str = "Restore";
     pub const CLOSE: &str = "Close";
     pub const DIAL: &str = "Sky";
+}
+
+/// The words of the small screens before a Pod (strings/pod.ts and strings/friends.ts).
+pub mod pod {
+    pub const BACK: &str = "Back";
+    pub const NAME_TITLE: &str = "Your name";
+    pub const NAME_HINT: &str = "The people in your Pod see this name.";
+    pub const NAME_CONTINUE: &str = "Continue";
+    pub const NAME_TOO_LONG: &str = "The name can be up to 40 characters.";
+    pub const JOIN_TITLE: &str = "Join a Pod";
+    pub const JOIN_FIELD: &str = "Pod code or link";
+    pub const JOIN: &str = "Join";
+    pub const CONNECTING: &str = "Connecting\u{2026}";
+    pub const CANCEL: &str = "Cancel";
+    pub const HOSTED_TITLE: &str = "Hosted Pods";
+    pub const REFRESH: &str = "Refresh";
+    pub const HOSTED_OFF: &str = "Turn on friends in Settings to see listed Pods.";
+    pub const HOSTED_NONE: &str = "No Pods are listed right now.";
+    pub const HOSTED_LINE: &str = "The host is asked before you come in.";
 }

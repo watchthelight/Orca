@@ -2,11 +2,13 @@
 //! Home (screens/Home.svelte): which music player is in use, and the two ways into a Pod.
 //! Nothing else is needed to begin, so nothing else is here.
 
-use orca_ui::anim::{Key, key};
+use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
 use orca_ui::sk;
 use orca_ui::tree::taffy::prelude::*;
-use orca_ui::tree::{Corners, Look, Node, solid};
+use orca_ui::tree::{Corners, Look, Node, Shadow, solid};
+
+use crate::widgets::{Button, Kind as WidgetKind, button};
 
 use crate::controls::{Ui, mix};
 use crate::marks::{Player, paint_mark};
@@ -21,6 +23,19 @@ pub struct Home {
     /// reading.
     pub presence: &'static str,
     pub version: Option<String>,
+    /// What can be done about the player from its row: open it, or restart it.
+    pub act: Option<Act>,
+    /// The menu of players is open, with each one's state.
+    pub menu: Option<Vec<(Player, &'static str)>>,
+    /// Why the last Pod could not begin, under the buttons.
+    pub failure: Option<String>,
+}
+
+/// What the player's row offers beside its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Open,
+    Restart,
 }
 
 /// The keys of the home screen's controls.
@@ -31,6 +46,9 @@ pub mod keys {
     pub const JOIN: Key = key("home.join");
     pub const SETTINGS: Key = key("home.settings");
     pub const FRIENDS: Key = key("home.friends");
+    pub const ACT: Key = key("home.act");
+    /// The menu's rows: `sub(MENU, index)`.
+    pub const MENU: Key = key("home.menu");
 }
 
 const CLEAR: sk::Color4f = sk::Color4f::new(0.0, 0.0, 0.0, 0.0);
@@ -56,10 +74,14 @@ fn player_row(ui: &mut Ui, home: &Home) -> Node {
         36.0,
         Box::new(move |canvas, rect| paint_mark(canvas, rect, player, mark_colour)),
     );
+    // The words make room for what the row offers (`.player__text--short`).
+    let room = if home.act.is_some() { 84.0 } else { 0.0 };
     let words = Node::new(Style {
         display: Display::Grid,
         flex_grow: 1.0,
+        flex_basis: zero(),
         min_size: Size { width: length(0.0), height: auto() },
+        padding: Rect { right: length(room), ..Rect::zero() },
         ..Style::default()
     })
     .name("player-text")
@@ -104,7 +126,7 @@ fn player_row(ui: &mut Ui, home: &Home) -> Node {
     )
     .look(Look {
         ground: Some(solid(mix(
-            mix(CLEAR, theme.wash, state.hover),
+            mix(CLEAR, theme.wash, if home.menu.is_some() { 1.0 } else { state.hover }),
             theme.wash_strong,
             state.press,
         ))),
@@ -114,13 +136,147 @@ fn player_row(ui: &mut Ui, home: &Home) -> Node {
         ..Look::default()
     })
     .children([mark, words, Node::icon(Icon::ChevronDown, 20.0, theme.fg)]);
+    let mut children = vec![pick];
+    if let Some(act) = home.act {
+        let (short, label) = match act {
+            Act::Open => (strings::players::OPEN_SHORT, format!("Open {}", player.name())),
+            Act::Restart => (strings::players::RESTART_SHORT, format!("Restart {}", player.name())),
+        };
+        let mut b = Button::new(keys::ACT, "player-act", WidgetKind::Quiet, short);
+        b.style = text::STRONG;
+        let mut node = button(ui, b);
+        // On the row, before the chevron, in the middle of its height; the ink is the
+        // foreground, not the soft one of a quiet button.
+        node.style.position = Position::Absolute;
+        node.style.inset = Rect {
+            top: length(12.0),
+            right: length(space::S3 + 20.0),
+            left: auto(),
+            bottom: auto(),
+        };
+        recolour(&mut node, theme.fg);
+        node.item.access = Some((accesskit::Role::Button, label));
+        children.push(node);
+    }
+    if let Some(menu) = &home.menu {
+        children.push(player_menu(ui, player, menu));
+    }
     Node::new(Style {
+        position: Position::Relative,
         display: Display::Grid,
         justify_items: AlignItems::START,
         ..Style::default()
     })
     .name("player")
-    .child(pick)
+    .children(children)
+}
+
+/// Gives every word and icon in a box this colour.
+fn recolour(node: &mut Node, colour: sk::Color4f) {
+    match &mut node.item.content {
+        orca_ui::tree::Content::Text { colour: c, .. }
+        | orca_ui::tree::Content::Icon { colour: c, .. } => *c = colour,
+        _ => {}
+    }
+    for child in &mut node.children {
+        recolour(child, colour);
+    }
+}
+
+/// The menu of players (`.player__menu`): under the row, as wide as it, a raised surface with
+/// a row for each player and a check by the one in use. It opens with the focus on that row.
+fn player_menu(ui: &mut Ui, selected: Player, menu: &[(Player, &'static str)]) -> Node {
+    let theme = ui.theme;
+    let mut rows = Vec::new();
+    for (index, (player, presence)) in menu.iter().enumerate() {
+        let key = sub(keys::MENU, index as u64);
+        let state = ui.state(key);
+        let focused = ui.frame.focused == Some(key);
+        let lit = if focused { 1.0 } else { state.hover };
+        let colour = player.colour(&theme);
+        let p = *player;
+        let mark = Node::drawing(
+            28.0,
+            28.0,
+            Box::new(move |canvas, rect| paint_mark(canvas, rect, p, colour)),
+        );
+        let words =
+            Node::new(Style {
+                display: Display::Grid,
+                flex_grow: 1.0,
+                flex_basis: zero(),
+                min_size: Size { width: zero(), height: auto() },
+                ..Style::default()
+            })
+            .child(Node::new(Style { display: Display::Flex, ..Style::default() }).child(
+                Node::text(ui.fonts.shape(player.name(), &text::LABEL), text::LABEL.line, theme.fg),
+            ))
+            .child(
+                Node::new(Style {
+                    display: Display::Flex,
+                    min_size: Size { width: auto(), height: length(16.0) },
+                    ..Style::default()
+                })
+                .child(Node::text(
+                    ui.fonts.shape(presence, &text::META),
+                    text::META.line,
+                    theme.fg_soft,
+                )),
+            );
+        let mut parts = vec![mark, words];
+        if *player == selected {
+            parts.push(Node::icon(Icon::Check, 18.0, theme.fg));
+        }
+        rows.push(
+            Node::new(Style {
+                size: Size { width: percent(1.0), height: length(48.0) },
+                padding: Rect {
+                    left: length(space::S2),
+                    right: length(space::S3),
+                    top: zero(),
+                    bottom: zero(),
+                },
+                ..flex_row(space::S3)
+            })
+            .name("menu-row")
+            .key(key)
+            .access(accesskit::Role::MenuItemRadio, format!("{}, {}", player.name(), presence))
+            .look(Look {
+                ground: Some(solid(mix(CLEAR, theme.wash, lit))),
+                corners: Corners::orca(radius::ROW),
+                // `.player__item:focus-visible` draws its outline 2 pixels inside.
+                outline: (focused && ui.frame.focus_visible).then_some((2.0, -2.0, theme.fg)),
+                ..Look::default()
+            })
+            .children(parts),
+        );
+    }
+    Node::new(Style {
+        position: Position::Absolute,
+        inset: Rect {
+            top: length(56.0 + space::S1),
+            left: length(-space::S2),
+            right: auto(),
+            bottom: auto(),
+        },
+        size: Size { width: length(320.0 + space::S2 + space::S3), height: auto() },
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        padding: Rect::length(space::S1),
+        border: Rect::length(1.0),
+        ..Style::default()
+    })
+    .name("player-menu")
+    .top()
+    .access(accesskit::Role::Menu, strings::players::LABEL)
+    .look(Look {
+        ground: Some(solid(theme.menu)),
+        border: Some((1.0, theme.rule_soft)),
+        corners: Corners::orca(radius::PANEL),
+        shadow: Some(Shadow { x: 0.0, y: 14.0, blur: 36.0, colour: theme.shadow }),
+        ..Look::default()
+    })
+    .children(rows)
 }
 
 /// The two large buttons' colours: at rest, under a pointer and under a press, with the ink
@@ -264,7 +420,25 @@ pub fn home(ui: &mut Ui, home: &Home) -> Node {
         ..Style::default()
     })
     .name("stack")
-    .children([player, actions]);
+    .children([player, actions])
+    .children(home.failure.as_ref().map(|failure| {
+        // `.home__under`: just under the buttons, across the column, centered.
+        Node::new(Style {
+            position: Position::Absolute,
+            inset: Rect { top: percent(1.0), left: zero(), right: auto(), bottom: auto() },
+            margin: Rect { top: length(space::S4), ..Rect::zero() },
+            size: Size { width: percent(1.0), height: auto() },
+            display: Display::Grid,
+            ..Style::default()
+        })
+        .name("under")
+        .child(Node::paragraph(
+            failure.clone(),
+            text::META,
+            theme.fg,
+            orca_ui::tree::Align::Center,
+        ))
+    }));
     let settings = quiet(ui, "settings", keys::SETTINGS, Icon::Settings, strings::home::SETTINGS);
     let friends = quiet(ui, "friends", keys::FRIENDS, Icon::People, strings::FRIENDS);
     let mut foot = Node::new(Style {

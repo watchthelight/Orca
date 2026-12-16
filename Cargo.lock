@@ -4216,6 +4216,7 @@ version = "2.5.6"
 dependencies = [
  "accesskit",
  "orca-ui",
+ "winit",
 ]
 
 [[package]]

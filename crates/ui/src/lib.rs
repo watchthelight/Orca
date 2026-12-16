@@ -4,6 +4,7 @@
 //! docs/plans/native-interface-2.6.md). Nothing here knows Orca's screens.
 
 pub mod anim;
+pub mod clip;
 pub mod gpu;
 pub mod icon;
 pub mod shape;
