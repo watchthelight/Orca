@@ -41,7 +41,8 @@ mod app_tests;
 use orca_protocol::invite::{Invitation, MAX_LINK_CHARS};
 
 pub use app::{
-    AFTER_UPDATE, App, AppInfo, CloseAction, Config, Host, StartupDriver, wait_for_replaced_copy,
+    AFTER_UPDATE, App, AppInfo, CloseAction, Config, Host, InstallationState, StartupDriver,
+    wait_for_replaced_copy,
 };
 pub use event::Event;
 

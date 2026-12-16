@@ -250,7 +250,7 @@ fn clear_matches(app: State<'_, App>) -> Result<u32, String> {
 }
 
 #[tauri::command]
-fn installation_state(app: State<'_, App>) -> Result<Option<bool>, String> {
+fn installation_state(app: State<'_, App>) -> Result<Option<orca_app::InstallationState>, String> {
     app.installation_state()
 }
 

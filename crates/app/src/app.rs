@@ -74,6 +74,12 @@ impl Config {
     }
 }
 
+/// A missing version means this account has no registered installation.
+#[derive(Debug, Serialize)]
+pub struct InstallationState {
+    pub version: Option<String>,
+}
+
 /// What the interface shows about this build. Every value is read at run time.
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
@@ -637,12 +643,12 @@ impl App {
     }
 
     /// A development binary must never become the registered program.
-    pub fn installation_state(&self) -> Result<Option<bool>, String> {
+    pub fn installation_state(&self) -> Result<Option<InstallationState>, String> {
         if cfg!(debug_assertions) {
             return Ok(None);
         }
         orca_install::installed()
-            .map(|copy| Some(copy.is_some()))
+            .map(|copy| Some(InstallationState { version: copy.map(|(_, version)| version) }))
             .map_err(|error| error.to_string())
     }
 

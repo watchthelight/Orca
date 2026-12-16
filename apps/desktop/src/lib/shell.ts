@@ -168,9 +168,14 @@ export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
 }
 
-/** Null in a development build. A portable download can see an earlier installation. */
-export function installationState(): Promise<boolean | null> {
-  return invoke<boolean | null>("installation_state");
+/** The installed version is independent of the running executable's version. */
+export interface InstallationState {
+  version: string | null;
+}
+
+/** Development builds have no installation controls. */
+export function installationState(): Promise<InstallationState | null> {
+  return invoke<InstallationState | null>("installation_state");
 }
 
 export function installOrca(): Promise<void> {

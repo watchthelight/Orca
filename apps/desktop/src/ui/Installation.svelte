@@ -2,14 +2,23 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { onUpdateProgress } from "../lib/events";
-  import { installationState, installOrca, reason, uninstallOrca, updateCheck, updateInstall } from "../lib/shell";
+  import {
+    installationState,
+    installOrca,
+    reason,
+    uninstallOrca,
+    updateCheck,
+    updateInstall,
+    type InstallationState,
+  } from "../lib/shell";
   import { settings as words } from "../strings/settings";
   import { pod } from "../strings/pod";
   import Icon from "./Icon.svelte";
   import Question from "./Question.svelte";
 
   let { footer = false }: { footer?: boolean } = $props();
-  let installed = $state<boolean | null>(null);
+  let installation = $state<InstallationState | null>(null);
+  const installed = $derived(installation?.version ?? null);
   let busy = $state(false);
   let notice = $state<string | null>(null);
   let question = $state<"remove" | "update" | null>(null);
@@ -17,9 +26,9 @@
 
   async function read(): Promise<void> {
     try {
-      installed = await installationState();
+      installation = await installationState();
     } catch (error) {
-      installed = null;
+      installation = null;
       notice = reason(error);
     }
   }
@@ -33,8 +42,9 @@
     notice = words.checkingUpdates;
     try {
       const found = await updateCheck(true);
+      installation = { version: found.current };
       if (found.latest === null) {
-        notice = words.upToDate;
+        notice = words.installedCurrent;
       } else if (!found.installable) {
         notice = words.updateNotInDebug;
       } else {
@@ -80,25 +90,30 @@
   }
 </script>
 
-{#if installed !== null || notice !== null}
+{#if installation !== null || notice !== null}
   <div class="installation" class:installation--footer={footer}>
     {#if installed !== null}
+      <div class="installation__group" role="group" aria-label={words.installedCopy(installed)}>
+        <span class="installation__label">{words.installedCopy(installed)}</span>
+        <button class="button button--quiet corner" type="button" disabled={busy} onclick={() => void check()}>
+          {words.checkUpdates}
+        </button>
+        <button class="button button--quiet corner" type="button" disabled={busy} onclick={() => (question = "remove")}>
+          {words.uninstall}
+        </button>
+      </div>
+    {:else if installation !== null}
       <button
         class="button corner"
         class:button--line={!footer}
         class:button--quiet={footer}
         type="button"
         disabled={busy}
-        onclick={() => installed ? void check() : void change("install")}
+        onclick={() => void change("install")}
       >
         <Icon name="update" size={18} />
-        {installed ? words.updateOrca : words.installOrca}
+        {words.installOrca}
       </button>
-      {#if installed}
-        <button class="button button--quiet corner" type="button" disabled={busy} onclick={() => (question = "remove")}>
-          {words.uninstallOrca}
-        </button>
-      {/if}
     {/if}
     {#if notice !== null}
       <p class="installation__notice" role="status">{notice}</p>
@@ -108,9 +123,9 @@
 
 {#if question !== null}
   <Question
-    title={question === "remove" ? words.uninstallTitle : words.updateFound(version)}
-    line={question === "remove" ? words.uninstallLine : words.installUpdateLine}
-    confirm={question === "remove" ? words.uninstallOrca : words.installUpdate(version)}
+    title={question === "remove" ? words.uninstallTitle : words.updateInstalled}
+    line={question === "remove" ? words.uninstallLine : words.updateInstalledLine(version)}
+    confirm={question === "remove" ? words.uninstallOrca : words.updateTo(version)}
     cancel={pod.cancel}
     oncancel={() => (question = null)}
     onconfirm={() => { if (question !== null) void change(question); }}
@@ -130,6 +145,23 @@
   .installation--footer {
     position: relative;
     margin-top: 0;
+  }
+
+  .installation__group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--s1);
+  }
+
+  .installation__label {
+    font: var(--text-meta);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-soft);
+    padding-right: var(--s3);
+    border-right: 1px solid var(--rule);
   }
 
   .installation__notice {

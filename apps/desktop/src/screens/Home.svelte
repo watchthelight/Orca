@@ -126,7 +126,7 @@
     </button>
     <Installation footer />
     {#if version !== null}
-      <span class="home__version">{version}</span>
+      <span class="home__version">{words.running(version)}</span>
     {/if}
   </footer>
 </div>
