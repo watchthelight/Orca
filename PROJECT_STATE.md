@@ -42,9 +42,28 @@ that time. What holds today:
   publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
   changed player code (the list further down); Spotify, by itself, answered a catalog search
   through the new code.
-- Next version: `2.5.6`, on the owner's word of 2026-12-16 ("merge both PRs, release as
-  2.5.5, and bring the website online at getorca.online"; 2.5.5 was already published, so the
-  next number). Three things by samboland, pull requests 40 and 41:
+- `v2.5.6` is the latest published release: published 2026-12-16 13:53 UTC on the owner's word
+  ("merge both PRs, release as 2.5.5, and bring the website online at getorca.online"; 2.5.5
+  was already published, so the next number). The tag is at `d5a3e36`, run 49810556156
+  (build, verify, draft passed). No trial build. Checked on the draft: sums, Authenticode
+  valid with a timestamp (same subject and issuer as 2.5.5), version 2.5.6, attestations of
+  `Orca.exe` and `latest.json`, `update verify` for 27320080 bytes, all 17 scripts callable
+  (`scripts/probes/embedded-scripts.mjs`), and in the Windows 11 test machine the signed
+  program under the name `Orca-Install.exe` installed itself, ran and answered as 2.5.6 from
+  the account's programs folder, and uninstalled with nothing left
+  (`scripts/vm/vm-install-walk.ps1 -Stage check`). After publishing the address Orca reads
+  named 2.5.6 within half a minute, and `update -- fetch 2.5.5` was offered 2.5.6 after
+  350 ms and got the released `Orca.exe`, SHA-256
+  `27b82493774e8b242a9f275190f0e3a69533871ec091fd19cf8131cd6e81e21c`. Not done before
+  publishing: the network records, and a Pod with real players on the released program.
+- The website is live at https://getorca.online and https://www.getorca.online since
+  2026-12-16, on the owner's word of that day: the Cloudflare Worker `orca-web`, the exported
+  pages of `web/` and no code (`web/wrangler.jsonc`). Built and deployed again after 2.5.6
+  was published, so its download button names v2.5.6. Read from the live pages with curl:
+  both names answer 200 with the owner's headline and the link to the released `Orca.exe`.
+  Open: the plain http address answers by itself and does not send the visitor on to https,
+  and `www` shows the page and does not send the visitor on to the bare name.
+- What `2.5.6` holds, three things by samboland, pull requests 40 and 41:
   - Orca installs itself for one account (`crates/install`), with a "Desktop shortcut" switch
     in Settings: its own tests pass, and it was run in the Windows 11 test machine with a
     release build of the branch (`scripts/vm/vm-install-walk.ps1`): installed, a second run
