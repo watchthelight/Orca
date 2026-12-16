@@ -568,7 +568,7 @@
     openSettings("update");
   }
 
-  // Orca in Discord's activity status, when the listener turned it on (src-tauri/src/discord.rs):
+  // Orca in Discord's activity status, when the listener turned it on (crates/app/src/discord.rs):
   // plain Orca, or "In a Pod" with the head count while a Pod is open. Counts only, no names.
   const headCount = $derived(
     view === null || (view.stage !== "open" && view.stage !== "away") ? null : people(view).length,

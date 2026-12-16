@@ -308,7 +308,7 @@ review line in the release checklist.
 - I added a case after the 8 of 8 check (friends.mjs: 7 of 8 after 8 of 8 can be asked again). It
   was not run: it needs a running Worker (`wrangler dev` or the live one) and I started nothing.
   `node --check` passes.
-- Client: apps/desktop/src-tauri/src/friends.rs:513-526 counts people as the host plus guests that
+- Client: crates/app/src/friends.rs:513-526 counts people as the host plus guests that
   are not gone, and lists only while the invitation link exists. The engine closes the link at
   eight (crates/engine/tests/pod.rs `eight_people_hold_one_queue...`, "no invitation while full").
   So at 8 of 8 the app stops listing: the Pod vanishes for friends (a 404 for a stale ask) instead
@@ -320,7 +320,7 @@ of eight leaves the list and returns after one leaves, within one tick.
 
 ## 13. LOW: Web Control at eight seats (Not tested)
 
-apps/desktop/src-tauri/src/webcontrol.rs sends the phone a trimmed state (tests at :893-928 assert
+crates/app/src/webcontrol.rs sends the phone a trimmed state (tests at :893-928 assert
 that history, pictures, availability, refs and role are cut) and has no seat-indexed list in
 source I read (searched for availability, added_by, guests, SEATS, PerPeer). Those tests ran green
 in the workspace run. No test or run uses more than two people: Not tested. Decision 0019 already
