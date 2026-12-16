@@ -1,8 +1,8 @@
 <!-- <wtl> project: orca | file: docs/decisions/0025-native-interface-on-skia.md | author: watchthelight </wtl> -->
 # 0025: the interface moves from the WebView to Rust, drawn with Skia
 
-- Status: accepted for how it is drawn. The performance part stays open until the first
-  window of the new interface is measured against 2.5.6 (see "Not measured yet").
+- Status: accepted for how it is drawn. The performance part stays open until the new
+  interface itself is measured against 2.5.6 (see "Not measured yet").
 - Date: 2026-12-16
 
 ## Context
@@ -131,6 +131,35 @@ widgets, text fields with selection and the input method, transitions with the m
 tokens, scrolling, focus, menus and tooltips, the tree a screen reader reads (the
 `accesskit` crate), the window frame and the tray.
 
+## Measured: what the stack costs at least
+
+`scripts/probes/native-window` is one window drawn by Skia on Direct3D 12 with the home
+screen's ground, buttons and words and nothing else of the program: no engine, no tray, no
+player. Its numbers are the floor of the stack, not the cost of the new interface. Next to it
+stands 2.5.6 as an optimized build that still reads the development switches
+(`CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true`, `tauri build --no-bundle` with the laboratory
+configuration), with the simulated player and its own data folder, on its home screen. Both
+were watched by `scripts/probes/window-capture.ps1` on the same computer on 2026-12-16:
+Windows 11 build 26200, an NVIDIA GeForce RTX 5070 Laptop GPU, the window on a display the
+compositor ran at 144 Hz and 100 percent.
+
+| | 2.5.6 (WebView2) | the probe window |
+| --- | --- | --- |
+| Main window there, five starts, no pictures | 917 to 940 ms, the first start 1209 | 18 to 30 ms |
+| Content in the main window, one start with pictures | 1156 ms | 284 ms |
+| Processes, idle | 7 | 1 |
+| Private memory, idle over 10 s | 429.3 MB | 179.4 MB |
+| Working sets, idle over 10 s | 531.2 MB | 131.3 MB |
+| Processor, idle over 10 s | 1.09 percent of one core | 0.15 percent |
+
+2.5.6 shows its loading window first, at 234 to 249 ms (511 on the first start); the probe
+has none. The probe's own count while a dot crossed the window for five seconds, each time
+taken when `Present` returned: 713 frames, the middle one 6.94 ms after the one before, 99 of
+100 within 7.40 ms, the longest 31.31 ms, and one frame later than one and a half periods of
+the 144 Hz display. The same for 2.5.6 is not measured yet. The probe took the NVIDIA card;
+its 179 MB of private memory is mostly what Direct3D 12 and the driver hold for one window,
+which is a guess from the size of the program (12 MB) and not a measurement.
+
 ## What can come out different, and why
 
 - Text at 150 percent in rare places, until letters are placed with the browser's own
@@ -146,9 +175,11 @@ tokens, scrolling, focus, menus and tooltips, the tree a screen reader reads (th
 
 ## Not measured yet
 
-- Start time, memory and frame times of the new interface against 2.5.6. No number exists
-  until the first window exists. If it does not beat 2.5.6 on this computer, this record is
-  opened again.
+- Start time, memory and frame times of the new interface itself against 2.5.6. The numbers
+  above are an empty window's. If the interface does not beat 2.5.6 on this computer, this
+  record is opened again.
+- Frame times of 2.5.6 with the same count as the probe's, and whether another graphics
+  interface or the built-in adapter holds less memory.
 - Whether the sky's shader, moved from WebGL to Skia's shader language, gives the same pixels.
 - Whether the text matches on a display that really runs at 150 percent, and on Windows 10.
 - Whether Skia's Direct3D surface presents every frame of a 165 Hz display.
