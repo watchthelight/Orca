@@ -163,7 +163,7 @@ export function storeCoverLight(on: boolean): void {
   localStorage.setItem(COVER_LIGHT, on ? "1" : "0");
 }
 
-// Whether Orca shows in Discord's activity status (src-tauri/src/discord.rs). Off until the
+// Whether Orca shows in Discord's activity status (crates/app/src/discord.rs). Off until the
 // listener turns it on: it tells the people who see their Discord status that they use Orca.
 const DISCORD = "discord.presence";
 

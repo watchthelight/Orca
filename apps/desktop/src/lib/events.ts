@@ -46,7 +46,7 @@ export function onLeaveAsked(report: () => void): Promise<() => void> {
   return hear<null>("leave-asked", report);
 }
 
-/** How far an update install has come (src-tauri/src/update.rs). */
+/** How far an update install has come (crates/app/src/update.rs). */
 export interface UpdateProgress {
   step: "downloading" | "verifying" | "installing" | "restarting";
   received: number;

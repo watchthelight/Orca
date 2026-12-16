@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/library.ts | author: watchthelight </wtl>
 // The listener's own library at their service, as the shell reports it
-// (`apps/desktop/src-tauri/src/library.rs`): playlists, liked songs, saved albums, albums and
+// (`crates/app/src/library.rs`): playlists, liked songs, saved albums, albums and
 // artists in search. Everything here goes through the service's web API on the listener's own
 // sign-in.
 import type { Hit } from "./pod";

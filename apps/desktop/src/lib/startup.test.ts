@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: apps/desktop/src/lib/startup.test.ts | author: watchthelight </wtl>
-// The fixture files are also read by the Rust tests in src-tauri/src/startup.rs, which hold the
+// The fixture files are also read by the Rust tests in crates/app/src/startup.rs, which hold the
 // shell's own serialization to them. The times in them are test inputs, not measurements.
 import { describe, expect, it } from "vitest";
 import failed from "../../fixtures/startup-failed.json";
