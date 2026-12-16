@@ -47,6 +47,12 @@ fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
 
 impl Theme {
     /// The soft ink, or the full one while pointed at.
+    /// The blur of what lies behind a panel (`--panel-blur`): a panel that is see-through is
+    /// glass, blurred by 16 pixels; one that is solid blurs nothing.
+    pub fn panel_blur(&self) -> f32 {
+        if self.panel.a < 1.0 { 16.0 } else { 0.0 }
+    }
+
     pub fn fg_soft_or(&self, pointed: bool) -> sk::Color4f {
         if pointed { self.fg } else { self.fg_soft }
     }

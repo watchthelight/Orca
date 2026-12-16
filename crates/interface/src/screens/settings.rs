@@ -21,6 +21,8 @@ pub mod keys {
     pub const BACK: Key = key("settings.back");
     /// The categories: `sub(TAB, index)`.
     pub const TAB: Key = key("settings.tab");
+    /// The ground that glides to the chosen category (`.settings__glide`).
+    pub const GLIDE: Key = key("settings.glide");
     pub const NAME: Key = key("settings.name");
     pub const SAVE: Key = key("settings.save");
     pub const USE_SPOTIFY: Key = key("settings.picture.spotify");
@@ -159,15 +161,17 @@ fn side(ui: &mut Ui, pane: Pane) -> Node {
         back(ui),
         Node::text(ui.fonts.shape(words::TITLE, &text::HEADING), text::HEADING.line, theme.fg),
     ]);
-    // Rows are 36 pixels with 2 between them: the block moves 38 a row.
+    // Rows are 36 pixels with 2 between them: the block moves 38 a row, on the shared move
+    // time and curve (`transition: translate var(--t-move) var(--ease)`).
+    let at = ui.frame.tweens.to(
+        keys::GLIDE,
+        38.0 * pane.index() as f32,
+        crate::motion::duration::MOVE as f32,
+        crate::motion::curve::standard,
+    );
     let glide = Node::new(Style {
         position: Position::Absolute,
-        inset: Rect {
-            left: length(0.0),
-            right: length(0.0),
-            top: length(38.0 * pane.index() as f32),
-            bottom: auto(),
-        },
+        inset: Rect { left: length(0.0), right: length(0.0), top: length(at), bottom: auto() },
         size: Size { width: auto(), height: length(36.0) },
         ..Style::default()
     })

@@ -4,7 +4,10 @@
 //! interface has a file here; `build` asks them in turn.
 
 pub mod extras;
+mod motion;
 mod settings;
+
+pub use motion::{Enter, Options};
 
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
@@ -34,6 +37,28 @@ pub fn fixture(name: &str) -> PodView {
 
 /// The whole window in a laboratory state, or `None` for a state no area knows.
 pub fn build<'a>(
+    frame: &mut Frame<'a>,
+    fonts: &'a Fonts,
+    state: &str,
+    elevation: f64,
+) -> Option<Node> {
+    build_with(frame, fonts, state, elevation, &Options::default())
+}
+
+/// The whole window in a laboratory state, with the state of one movement if one is asked
+/// for (see [`motion`]).
+pub fn build_with<'a>(
+    frame: &mut Frame<'a>,
+    fonts: &'a Fonts,
+    state: &str,
+    elevation: f64,
+    options: &Options,
+) -> Option<Node> {
+    motion::build(frame, fonts, state, elevation, options)
+}
+
+/// The states themselves, without a movement.
+fn build_state<'a>(
     frame: &mut Frame<'a>,
     fonts: &'a Fonts,
     state: &str,

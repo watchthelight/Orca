@@ -11,9 +11,9 @@ use orca_ui::tree::{Corners, Look, Node, solid};
 
 use crate::controls::{Ui, mix};
 
-use crate::dial::sun_shape;
 use crate::sky::Painted;
 use crate::strings;
+use crate::sundial::DialView;
 use crate::theme::{BAR_HEIGHT, radius, space, text};
 
 /// The side the light falls from when no place for the sun is known (tokens.css,
@@ -104,42 +104,7 @@ pub fn paint_resting_sun(
     elevation: f64,
     colour: sk::Color4f,
 ) {
-    const SMALL: f32 = 0.7;
-    let (rays, moon) = sun_shape(elevation);
-    let (rays, moon) = (rays as f32, moon as f32);
-    canvas.save();
-    canvas.translate(middle);
-    canvas.scale((SMALL, SMALL));
-    let mut paint = sk::Paint::new(colour, None);
-    paint.set_anti_alias(true);
-    // The crescent: the disc with a bite out of it, always there.
-    let disc = sk::Path::circle((0.0, 0.0), 6.5, None);
-    let bite = sk::Path::circle((4.0, -3.5), 6.0, None);
-    if let Some(crescent) = disc.op(&bite, sk::PathOp::Difference) {
-        canvas.draw_path(&crescent, &paint);
-    }
-    // The rest of the disc over it, fading as the sun goes under.
-    let mut full = paint.clone();
-    full.set_alpha_f(colour.a * (1.0 - moon));
-    canvas.draw_circle((0.0, 0.0), 6.5, &full);
-    if rays > 0.0 {
-        let mut ray = paint.clone();
-        ray.set_alpha_f(colour.a * rays);
-        ray.set_style(sk::PaintStyle::Stroke);
-        ray.set_stroke_width(1.75);
-        ray.set_stroke_cap(sk::PaintCap::Round);
-        let grow = 0.82 + 0.18 * rays;
-        canvas.save();
-        canvas.scale((grow, grow));
-        for step in 0..8 {
-            canvas.save();
-            canvas.rotate(step as f32 * 45.0, None);
-            canvas.draw_line((0.0, -9.5), (0.0, -12.0), &ray);
-            canvas.restore();
-        }
-        canvas.restore();
-    }
-    canvas.restore();
+    crate::sundial::paint_sun(canvas, middle, crate::sundial::SMALL, elevation, colour, None);
 }
 
 /// The keys of the title bar's controls.
@@ -202,6 +167,17 @@ fn sun_layer(canvas: &sk::Canvas, rect: sk::Rect, elevation: f64, colour: sk::Co
 
 /// The title bar. Its free space moves the window and a double click there maximizes it.
 pub fn title_bar(ui: &mut Ui, elevation: f64, before: Vec<Node>) -> Node {
+    title_bar_with(ui, elevation, before, None)
+}
+
+/// The title bar with the sun dial's panel in the state `dial` gives, if it is open or on its
+/// way.
+pub fn title_bar_with(
+    ui: &mut Ui,
+    elevation: f64,
+    before: Vec<Node>,
+    dial_view: Option<&DialView>,
+) -> Node {
     let theme = ui.theme;
     let back = if ui.frame.active { 1.0 } else { 0.55 };
     let row = |gap: f32| Style {
@@ -226,24 +202,15 @@ pub fn title_bar(ui: &mut Ui, elevation: f64, before: Vec<Node>) -> Node {
                 text::LABEL.line,
                 theme.fg,
             ));
-    let dial = ui.state(keys::SUNDIAL);
     let pointed = ui.frame.hovered == Some(keys::SUNDIAL);
     let sun_ink = if pointed { theme.fg } else { theme.fg_soft };
-    let rest = sk::Color4f::new(0.0, 0.0, 0.0, 0.0);
-    let sun = Node::drawing(
+    let rest_sun = Node::drawing(
         32.0,
         32.0,
         Box::new(move |canvas, rect| sun_layer(canvas, rect, elevation, sun_ink)),
     )
-    .name("sundial")
-    .key(keys::SUNDIAL)
-    .access(accesskit::Role::Button, strings::chrome::DIAL)
-    .look(Look {
-        ground: Some(solid(mix(mix(rest, theme.wash, dial.hover), theme.wash_strong, dial.press))),
-        corners: Corners::orca(radius::ROW),
-        outline: ui.focus_ring(dial),
-        ..Look::default()
-    });
+    .access(accesskit::Role::Button, strings::chrome::DIAL);
+    let sun = crate::sundial::slot(ui, dial_view, rest_sun);
     let actions = Node::new(Style {
         flex_grow: 1.0,
         justify_content: JustifyContent::FLEX_END,

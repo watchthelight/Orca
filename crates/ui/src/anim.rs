@@ -28,6 +28,14 @@ pub const fn sub(parent: Key, part: u64) -> Key {
     (parent ^ part.wrapping_mul(0x9e37_79b9_7f4a_7c15)).wrapping_mul(0x0100_0000_01b3)
 }
 
+/// How one change goes: its time, the wait before it and its curve.
+#[derive(Clone, Copy, Debug)]
+pub struct Way {
+    pub ms: f32,
+    pub delay_ms: f32,
+    pub curve: fn(f32) -> f32,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Tween {
     from: f32,
@@ -42,6 +50,9 @@ struct Tween {
 
 impl Tween {
     fn at(&self, now: Instant) -> (f32, bool) {
+        if self.duration <= 0.0 && self.delay <= 0.0 {
+            return (self.to, false);
+        }
         let elapsed = now.saturating_duration_since(self.start).as_secs_f32() - self.delay;
         if elapsed <= 0.0 {
             return (self.from, true);
@@ -109,8 +120,24 @@ impl Tweens {
         delay_ms: f32,
         curve: fn(f32) -> f32,
     ) -> f32 {
+        self.drive(key, target, Way { ms, delay_ms, curve }, false)
+    }
+
+    /// Whether something is there, as a Svelte `transition:` runs it: 1 when it is, 0 when it
+    /// is not, going to the one or the other along the way that fits the direction. A turn
+    /// round on the way starts from where the value is and takes the share of the time that
+    /// is left to cover, and an arrival that turns a departure round does not wait first.
+    /// A key seen for the first time is already where it is told: nothing plays on the first
+    /// frame. Put a key at 0 with [`Tweens::set`] to have it arrive.
+    pub fn presence(&mut self, key: Key, shown: bool, arrive: Way, depart: Way) -> f32 {
+        if shown { self.drive(key, 1.0, arrive, true) } else { self.drive(key, 0.0, depart, true) }
+    }
+
+    fn drive(&mut self, key: Key, target: f32, way: Way, scaled: bool) -> f32 {
         let now = self.now;
+        let Way { ms, delay_ms, curve } = way;
         let (ms, delay_ms) = if self.reduced { (0.0, 0.0) } else { (ms, delay_ms) };
+        let mut turned = false;
         let current = match self.running.get(&key) {
             Some(tween) => {
                 if tween.to == target {
@@ -123,6 +150,7 @@ impl Tweens {
                     }
                     return value;
                 }
+                turned = true;
                 tween.at(now).0
             }
             None => match self.settled.get(&key) {
@@ -133,6 +161,11 @@ impl Tweens {
                     return target;
                 }
             },
+        };
+        let (ms, delay_ms) = if scaled {
+            (ms * (target - current).abs(), if turned { 0.0 } else { delay_ms })
+        } else {
+            (ms, delay_ms)
         };
         let tween = Tween {
             from: current,

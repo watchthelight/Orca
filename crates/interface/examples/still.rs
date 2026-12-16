@@ -4,7 +4,11 @@
 //!
 //!   cargo run -p orca-interface --example still -- <state> <out.png> [--sky 30] [--scale 1]
 //!     [--size 1100x740] [--cpu] [--samples 4]
-//!     [--inactive]
+//!     [--inactive] [--enter <movement> [--from <state>] --at <ms>]
+//!
+//! `--enter` draws the state as it stands `--at` milliseconds into a movement that arrives at
+//! it (see crates/interface/src/lab/motion.rs for the movements): `--enter screen --from home
+//! --at 75`, `--enter dial --at 100`.
 //!
 //! The states are the design laboratory's (crates/interface/src/lab).
 
@@ -46,7 +50,14 @@ fn main() -> ExitCode {
     let mut commands = Vec::new();
     let mut frame = Frame::still(&fonts, &mut tweens, (width, height), scale, &mut commands);
     frame.active = !arguments.iter().any(|a| a == "--inactive");
-    let Some(root) = lab::build(&mut frame, &fonts, state, elevation) else {
+    let options = lab::Options {
+        enter: value("--enter").map(|what| lab::Enter {
+            what,
+            from: value("--from"),
+            at_ms: value("--at").and_then(|v| v.parse().ok()).unwrap_or(0.0),
+        }),
+    };
+    let Some(root) = lab::build_with(&mut frame, &fonts, state, elevation, &options) else {
         eprintln!("no state {state}");
         return ExitCode::FAILURE;
     };

@@ -66,6 +66,22 @@ pub struct Look {
     pub opacity: f32,
     /// The box and all in it drawn at this scale, about the box's middle.
     pub scale: f32,
+    /// Where the scale is about, as a share of the box: (0.5, 0.5) is the middle,
+    /// (1.0, 0.0) the top right corner (`transform-origin`).
+    pub pivot: (f32, f32),
+    /// The box and all in it moved by this much, in pixels, on paper only: its layout and
+    /// what a pointer finds stay where they were (`translate`).
+    pub shift: (f32, f32),
+    /// The box and all in it blurred by this many pixels (`filter: blur(Npx)`): drawn in a
+    /// layer of its own, the blur reaching past the box's edge as the browser's does.
+    pub blur: f32,
+    /// What is behind the box, in its shape, blurred by this many pixels before its ground is
+    /// laid on (`backdrop-filter: blur(Npx)`).
+    pub backdrop: f32,
+    /// The box and all in it are drawn in a compositor layer of their own, smoothed by
+    /// coverage, with text in gray: what the browser does for a box with a `backdrop-filter`
+    /// over it and for a part that is its own layer.
+    pub layer: bool,
     /// An outline round the box: width, distance out from its edge, colour
     /// (`outline: 2px solid; outline-offset: 2px`, the focus mark). It follows the corners.
     pub outline: Option<(f32, f32, sk::Color4f)>,
@@ -83,6 +99,11 @@ impl Default for Look {
             shadow: None,
             opacity: 1.0,
             scale: 1.0,
+            pivot: (0.5, 0.5),
+            shift: (0.0, 0.0),
+            blur: 0.0,
+            backdrop: 0.0,
+            layer: false,
             outline: None,
             lcd: false,
         }
@@ -678,16 +699,62 @@ impl Tree {
             });
             return result;
         }
+        if look.layer {
+            let mut result = Ok(());
+            // The shadow of a box reaches past it: the layer is made wide enough for it.
+            let reach = sk::Rect::new(
+                rect.left - 80.0,
+                rect.top - 80.0,
+                rect.right + 80.0,
+                rect.bottom + 80.0,
+            );
+            crate::layer::coverage(canvas, reach, |inner| {
+                result = self.paint_inside(inner, node, layout, rect, at, item);
+            });
+            return result;
+        }
+        self.paint_inside(canvas, node, layout, rect, at, item)
+    }
+
+    /// A box and what is in it, once it is known which canvas it goes on.
+    fn paint_inside(
+        &self,
+        canvas: &sk::Canvas,
+        node: NodeId,
+        layout: &taffy::Layout,
+        rect: sk::Rect,
+        at: sk::Point,
+        item: &Item,
+    ) -> Result<(), Error> {
+        let look = &item.look;
         let layered = look.opacity < 1.0;
         let saved = canvas.save();
-        if layered {
-            canvas.save_layer_alpha_f(None, look.opacity);
+        // The scale is the box's own transform: the layer that blurs and fades it is laid
+        // under it, so the blur is of the scaled picture, as `filter` is on a `transform`.
+        if look.shift != (0.0, 0.0) {
+            canvas.translate(look.shift);
         }
         if look.scale != 1.0 {
-            let middle = rect.center();
-            canvas.translate(middle);
+            let about = sk::Point::new(
+                rect.left + rect.width() * look.pivot.0,
+                rect.top + rect.height() * look.pivot.1,
+            );
+            canvas.translate(about);
             canvas.scale((look.scale, look.scale));
-            canvas.translate(-middle);
+            canvas.translate(-about);
+        }
+        if look.blur > 0.0 {
+            let mut paint = sk::Paint::default();
+            paint.set_alpha_f(look.opacity);
+            paint.set_image_filter(sk::image_filters::blur(
+                (look.blur, look.blur),
+                sk::TileMode::Decal,
+                None,
+                None,
+            ));
+            canvas.save_layer(&sk::canvas::SaveLayerRec::default().paint(&paint));
+        } else if layered {
+            canvas.save_layer_alpha_f(None, look.opacity);
         }
         paint_box(canvas, look, snap_rect(rect));
         match &item.content {
@@ -896,6 +963,7 @@ fn snap_rect(rect: sk::Rect) -> sk::Rect {
 /// A box's shadow, ground and border.
 fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
     if look.ground.is_none()
+        && look.backdrop <= 0.0
         && look.border.is_none()
         && look.shadow.is_none()
         && look.outline.is_none()
@@ -919,6 +987,17 @@ fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
         canvas.clip_path(&outline, sk::ClipOp::Difference, true);
         canvas.translate((shadow.x, shadow.y));
         canvas.draw_path(&outline, &paint);
+        canvas.restore();
+    }
+    if look.backdrop > 0.0 {
+        canvas.save();
+        canvas.clip_path(&outline, sk::ClipOp::Intersect, true);
+        let blur = look.backdrop;
+        if let Some(filter) = sk::image_filters::blur((blur, blur), sk::TileMode::Clamp, None, None)
+        {
+            canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter));
+            canvas.restore();
+        }
         canvas.restore();
     }
     if let Some(ground) = &look.ground {
