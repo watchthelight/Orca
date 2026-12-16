@@ -43,6 +43,7 @@ export const settings = {
   versionOf: (version: string, debug: boolean): string =>
     debug ? `${version}, debug build` : version,
   checkUpdates: "Check for updates",
+  desktopShortcut: "Desktop shortcut",
   autoChecks: "Check for updates automatically",
   autoChecksLine:
     "At startup and once a day, Orca asks its release page on GitHub for a newer version and " +

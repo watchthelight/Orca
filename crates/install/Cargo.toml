@@ -1,0 +1,36 @@
+# <wtl> project: orca | file: crates/install/Cargo.toml | author: watchthelight </wtl>
+[package]
+name = "orca-install"
+description = "Install Orca for the current Windows account"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
+self-replace = "1.5.1"
+windows = { workspace = true, features = [
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# As in orca-players, only the Win32 boundary may opt in.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"

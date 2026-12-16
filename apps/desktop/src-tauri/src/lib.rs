@@ -166,6 +166,18 @@ fn startup_state(shell: State<'_, Arc<Shell>>) -> Snapshot {
     shell.tracker().snapshot()
 }
 
+/// The loading page has laid out its first state. WebView2 may withhold frame callbacks
+/// while hidden, so the separate paint report comes only after this window is visible.
+#[tauri::command]
+fn splash_ready(app: AppHandle) -> Result<(), String> {
+    if !app.state::<Arc<Shell>>().tracker().is_revealed()
+        && let Some(splash) = app.get_webview_window(SPLASH)
+    {
+        splash.show().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// The loading window has drawn a frame with that state on it. The main window is not created
 /// before this, so the stages that follow are seen as they complete.
 #[tauri::command]
@@ -284,6 +296,12 @@ fn clear_matches(app: AppHandle, pods: State<'_, Pods>) -> Result<u32, String> {
     }
     let folder = pod::cache_folder(&app).ok_or("Orca's data folder cannot be opened")?;
     pod::forget_matches(&folder).map_err(|error| error.to_string())
+}
+
+/// Read or change only the installed copy's desktop shortcut.
+#[tauri::command]
+fn desktop_shortcut(enabled: Option<bool>) -> Result<Option<bool>, String> {
+    orca_install::desktop_shortcut(enabled).map_err(|error| error.to_string())
 }
 
 /// "Check for updates": asks the release page whether a newer version is published.
@@ -983,6 +1001,10 @@ fn show_main(app: &AppHandle) {
         page_seen(app, true);
     }
     if let Some(window) = app.get_webview_window(if revealed { MAIN } else { SPLASH }) {
+        // A second launch or tray click must not expose the empty loading page.
+        if !revealed && !window.is_visible().unwrap_or(false) {
+            return;
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -1389,6 +1411,7 @@ pub fn run(launched: Instant) -> ExitCode {
         .plugin(own_pages())
         .invoke_handler(tauri::generate_handler![
             startup_state,
+            splash_ready,
             splash_painted,
             interface_ready,
             quit_app,
@@ -1396,6 +1419,7 @@ pub fn run(launched: Instant) -> ExitCode {
             player_status,
             open_player,
             restart_player,
+            desktop_shortcut,
             update_check,
             update_install,
             pod_create,

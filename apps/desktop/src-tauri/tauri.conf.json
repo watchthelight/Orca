@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "splash",
+        "visible": false,
         "url": "splash.html",
         "useHttpsScheme": true,
         "title": "Orca",

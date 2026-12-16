@@ -8,6 +8,7 @@
 /// Every command in `src/lib.rs`. A command missing here cannot be called by any window.
 const COMMANDS: &[&str] = &[
     "startup_state",
+    "splash_ready",
     "splash_painted",
     "interface_ready",
     "quit_app",
@@ -15,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "player_status",
     "open_player",
     "restart_player",
+    "desktop_shortcut",
     "update_check",
     "update_install",
     "pod_create",

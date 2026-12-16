@@ -73,10 +73,21 @@ function drawn(): Promise<void> {
 }
 
 async function follow(): Promise<void> {
-  // Listen first, then ask. A report that arrives in between is kept, and `newer` sorts out
-  // which of the two is the later state.
-  await listen<unknown>("startup-progress", (event) => accept(event.payload));
-  accept(await invoke<unknown>("startup_state"));
+  try {
+    // Subscribe before reading so a newer progress report wins even if the reply is late.
+    await listen<unknown>("startup-progress", (event) => accept(event.payload));
+    accept(await invoke<unknown>("startup_state"));
+  } catch (error) {
+    draw(failureView(current, words.unreachable(reason(error))));
+  }
+
+  // Finish layout and load the local mark and fonts before showing the window.
+  // Waiting for a frame here would block a hidden WebView2.
+  if (document.readyState !== "complete") {
+    await new Promise<void>((resolve) => window.addEventListener("load", () => resolve(), { once: true }));
+  }
+  await document.fonts.ready;
+  await invoke("splash_ready");
   // The shell holds the main window back until this report, so the stages that follow are
   // seen on the bar as they complete.
   await drawn();
