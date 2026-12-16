@@ -130,7 +130,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     let phase = view.playback.timeline.state.as_str();
     let going = phase == "playing" || phase == "preparing";
     let length_ms = view.playback.duration_ms;
-    let position = words::position_after(view, p.elapsed_ms);
+    let position = p.scrub_ms.unwrap_or_else(|| words::position_after(view, p.elapsed_ms));
     let at = if length_ms > 0 { position as f32 / length_ms as f32 } else { 0.0 };
 
     let rule = Node::new(Style {
@@ -223,7 +223,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     .children([previous, play, next]);
 
     // Right: volume, the chat, the phone, the queue, the compact player.
-    let volume = view.player.volume;
+    let volume = view.player.volume.map(|reported| p.level.map_or(reported, f64::from));
     let muted = view.player.muted;
     let mute = tool(
         ui,

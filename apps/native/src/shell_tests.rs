@@ -182,3 +182,75 @@ async fn the_compact_player_goes_back_to_the_full_window_when_the_pod_is_gone() 
     assert!(!shell.compact_on);
     assert!(matches!(shell.out.last(), Some(Command::Compact { on: false, .. })));
 }
+
+#[tokio::test]
+async fn the_position_knob_is_held_where_it_is_dragged_until_the_pod_follows() {
+    use orca_interface::screens::pod::controls::keys;
+    let mut shell = shell();
+    shell.open = true;
+    let mut view = fixture("playing");
+    view.playback.duration_ms = 200_000;
+    shell.take_view(view);
+    shell.slide_to(keys::POSITION, 0.25, false);
+    assert_eq!(shell.scrub.map(|held| held.ms), Some(50_000));
+    shell.slide_to(keys::POSITION, 0.5, true);
+    assert_eq!(shell.scrub.map(|held| held.ms), Some(100_000));
+}
+
+#[tokio::test]
+async fn the_volume_knob_keeps_to_its_step_and_sends_at_most_every_80_ms() {
+    use orca_interface::screens::pod::controls::keys;
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    shell.slide_to(keys::VOLUME, 0.4349, false);
+    assert_eq!(shell.level.map(|held| held.level), Some(0.43));
+    let sent = shell.volume_sent;
+    shell.slide_to(keys::VOLUME, 0.5, false);
+    assert_eq!(shell.volume_sent, sent, "a move 80 ms inside the last request waits");
+    shell.slide_to(keys::VOLUME, 0.5, true);
+    assert!(shell.volume_sent > sent, "the release is always sent");
+}
+
+#[tokio::test]
+async fn a_sync_slider_keeps_to_its_step_from_its_least() {
+    use orca_interface::screens::pod::sync::{Limit, Limits, Presets, keys};
+    let mut shell = shell();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    let limit = Limit { least: 10.0, most: 110.0, step: 25.0 };
+    shell.presets = Some(Presets {
+        limits: Limits { threshold_ms: limit, ..Limits::default() },
+        ..Presets::default()
+    });
+    shell.slide_to(keys::THRESHOLD, 0.4, false);
+    let held = shell.draft.map(|(tuning, _)| tuning.threshold_ms);
+    assert_eq!(held, Some(60.0), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
+}
+
+#[tokio::test]
+async fn a_screen_change_keeps_the_old_screen_under_the_new_one_while_it_goes() {
+    use orca_ui::anim::Tweens;
+    use orca_ui::text::Fonts;
+    use orca_ui::window::{App, Frame};
+    let mut shell = shell();
+    shell.intro_owed = crate::store::Owed::None;
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut first = {
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        shell.view(&mut frame)
+    };
+    let before = crate::router::find_mut(&mut first, "screen").map(|c| c.children.len());
+    assert_eq!(before, Some(1), "the first screen is alone: nothing arrives on the first frame");
+    shell.screen = Screen::Friends;
+    tweens.frame(Instant::now());
+    let mut second = {
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        shell.view(&mut frame)
+    };
+    let after = crate::router::find_mut(&mut second, "screen").map(|c| c.children.len());
+    assert_eq!(after, Some(2), "Home is still there while Friends comes in");
+    assert!(tweens.moving(), "frames are asked for while the screens cross");
+}

@@ -192,6 +192,22 @@ pub struct Item {
     /// A scrolling region shows the browser's own scroll bar while what is in it is taller
     /// than it is ([`paint_scrollbar`]).
     pub bar: bool,
+    /// The box is a scrolling region: the window keeps its place, by the key of its name.
+    pub region: bool,
+    /// The control is a slider: a press on it is followed by `Event::Drag` until the button is
+    /// let go, and the arrow, Home and End keys are its own.
+    pub slider: bool,
+}
+
+/// A scrolling region as the window moves it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    /// The key of the box's name: what the window keeps its place under.
+    pub key: Key,
+    /// Where the box is in the window.
+    pub rect: sk::Rect,
+    /// How far what is in it can be scrolled: 0 when it fits.
+    pub max: f32,
 }
 
 /// A control as the keyboard and a screen reader see it.
@@ -205,6 +221,8 @@ pub struct Control {
     pub value: Option<String>,
     /// The control cannot work now (`disabled`): it takes no pointer and no focus.
     pub disabled: bool,
+    /// The control is a slider ([`Node::slider`]).
+    pub slider: bool,
 }
 
 /// What is under the pointer.
@@ -276,6 +294,7 @@ impl Node {
     /// `offset` pixels. The still state of such a screen is its top, offset 0.
     pub fn scrolls(mut self, offset: f32) -> Self {
         self.item.clip = true;
+        self.item.region = true;
         self.item.scroll = offset;
         self
     }
@@ -290,6 +309,13 @@ impl Node {
     /// Chromium draws when the page asks for no other (`overflow-y: auto`).
     pub fn classic_scrollbar(mut self) -> Self {
         self.item.bar = true;
+        self
+    }
+
+    /// Makes the control a slider: it is told where the pointer is while a press on it is
+    /// held, and the keys that move a slider are not taken by a scrolling region.
+    pub fn slider(mut self) -> Self {
+        self.item.slider = true;
         self
     }
 
@@ -599,6 +625,70 @@ impl Tree {
         true
     }
 
+    /// The scrolling regions that have a name, outer ones before the ones in them, each with
+    /// how far it can be scrolled.
+    pub fn regions(&self) -> Vec<Region> {
+        let mut out = Vec::new();
+        self.regions_in(None, self.root, sk::Point::default(), &mut out);
+        out
+    }
+
+    fn regions_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        out: &mut Vec<Region>,
+    ) {
+        let Ok(layout) = self.taffy.layout(node) else { return };
+        let at = origin + place(&self.taffy, parent, layout);
+        let item = self.taffy.get_node_context(node);
+        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+            return;
+        }
+        if let Some(item) = item
+            && item.region
+            && !item.name.is_empty()
+        {
+            let max = (self.content_height(node).unwrap_or(0.0) - layout.size.height).max(0.0);
+            out.push(Region {
+                key: crate::anim::key(item.name),
+                rect: sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height),
+                max,
+            });
+        }
+        for child in self.taffy.children(node).unwrap_or_default() {
+            self.regions_in(Some(node), child, self.below(node, at), out);
+        }
+    }
+
+    /// Puts every named scrolling region where the window keeps it: `place` is given the
+    /// region's key and how far it can be scrolled, and answers the offset to use.
+    pub fn scroll_to(&mut self, mut place: impl FnMut(Key, f32) -> f32) {
+        let mut found = Vec::new();
+        self.regions_of(self.root, &mut found);
+        for (node, key, max) in found {
+            let offset = place(key, max);
+            if let Some(item) = self.taffy.get_node_context_mut(node) {
+                item.scroll = offset;
+            }
+        }
+    }
+
+    fn regions_of(&self, node: NodeId, out: &mut Vec<(NodeId, Key, f32)>) {
+        if let Some(item) = self.taffy.get_node_context(node)
+            && item.region
+            && !item.name.is_empty()
+            && let Ok(layout) = self.taffy.layout(node)
+        {
+            let max = (self.content_height(node).unwrap_or(0.0) - layout.size.height).max(0.0);
+            out.push((node, crate::anim::key(item.name), max));
+        }
+        for child in self.taffy.children(node).unwrap_or_default() {
+            self.regions_of(child, out);
+        }
+    }
+
     /// The boxes that are controls, with where they are: what a screen reader and the
     /// keyboard's focus are given.
     pub fn controls(&self) -> Vec<Control> {
@@ -631,6 +721,7 @@ impl Tree {
                 editable: item.editable,
                 value: item.value.clone(),
                 disabled: item.disabled,
+                slider: item.slider,
             });
         }
         for child in self.taffy.children(node).unwrap_or_default() {

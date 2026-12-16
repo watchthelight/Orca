@@ -53,6 +53,10 @@ pub struct Pod<'a> {
     pub panel_open: Option<Panel>,
     /// The newest chat line seen with the chat open.
     pub chat_seen: u64,
+    /// Where the person holds the position knob, in milliseconds, until the Pod has followed.
+    pub scrub_ms: Option<u64>,
+    /// The volume the person is setting, 0 to 1, until the player reports it.
+    pub level: Option<f32>,
 }
 
 impl Pod<'_> {

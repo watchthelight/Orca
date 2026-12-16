@@ -59,6 +59,12 @@ pub enum Msg {
     Shortcut(Result<Option<bool>, String>),
     /// A link to put on the clipboard, once the short form is made.
     Copy(String),
+    /// What the Pod says this side can look things up in, and whether the library can be read.
+    Reach { reach: Option<orca_app::pod::Reach>, reachable: bool },
+    /// The answer to a search of the add panel, for the search that was sent as `turn`.
+    Found { turn: u64, query: String, link: bool, result: Result<Vec<orca_app::pod::Hit>, String> },
+    /// Tracks were put into the queue from the add panel, or the Pod would not take them.
+    Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
     Sent(Result<(), String>),
 }

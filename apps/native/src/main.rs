@@ -9,14 +9,17 @@
 //! docs/plans/native-app-2.6.md says how the parts fit and what is not done.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adding;
 mod covers;
 mod dev;
+mod finds;
 mod host;
 mod icon;
 mod inbox;
 mod invite_link;
 mod marks;
 mod question;
+mod router;
 mod scenes;
 mod shell;
 mod single;

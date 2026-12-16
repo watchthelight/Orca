@@ -4246,6 +4246,7 @@ dependencies = [
  "orca-diag",
  "orca-engine",
  "orca-interface",
+ "orca-protocol",
  "orca-ui",
  "serde_json",
  "tokio",

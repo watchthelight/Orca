@@ -64,3 +64,21 @@ fn a_scrolled_region_moves_what_is_in_it() {
     assert_eq!(controls.len(), 1);
     assert_eq!(controls[0].rect.top, 50.0);
 }
+
+#[test]
+fn the_window_finds_a_named_region_and_places_it() {
+    let mut tree = region(0.0);
+    let regions = tree.regions();
+    assert_eq!(regions.len(), 1);
+    // The column is 300 tall in a region of 100.
+    assert_eq!(regions[0].max, 200.0);
+    assert_eq!(regions[0].key, key("region"));
+    tree.scroll_to(|at, max| {
+        assert_eq!(at, key("region"));
+        max
+    });
+    let at = tree.find("control").expect("the control is in the tree");
+    assert_eq!(at.top, -50.0);
+    // The region's own place does not move with what is in it.
+    assert_eq!(tree.regions()[0].rect.top, 0.0);
+}

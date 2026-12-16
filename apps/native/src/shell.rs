@@ -23,9 +23,11 @@ use orca_interface::screens::intro::Intro;
 use orca_interface::screens::pod::Panel;
 use orca_interface::screens::pod::Telemetry;
 use orca_interface::screens::pod::add::Tab;
+use orca_interface::screens::pod::standing::Tuning;
 use orca_interface::screens::pod::sync::Presets;
 use orca_interface::screens::settings::Pane;
 use orca_interface::screens::settings_panes::{Extra, Info, Month, Runtime, Update};
+use orca_interface::transition::Crossing;
 use orca_ui::window::Command;
 use serde_json::{Value, json};
 
@@ -101,6 +103,40 @@ pub enum Overlay {
     Crash,
 }
 
+/// How long a value the person set is shown before the player's own is trusted again
+/// (pod/Controls.svelte, 1500 ms).
+pub const SCRUB_FOR: Duration = Duration::from_millis(1500);
+/// The same for the sync settings (pod/SyncPanel.svelte, `SETTLE_MS`).
+pub const SETTLE: Duration = Duration::from_millis(2500);
+/// The least time between two volume requests while the knob moves (`VOLUME_EVERY_MS`).
+pub const VOLUME_EVERY: Duration = Duration::from_millis(80);
+
+/// The intro going from one page to another, and when it began.
+#[derive(Clone, Copy, Debug)]
+pub struct IntroMove {
+    pub from: usize,
+    pub to: usize,
+    pub since: Instant,
+}
+
+/// A seek the person made, shown until the Pod's timeline has moved on
+/// (pod/Controls.svelte, `scrub`).
+#[derive(Clone, Copy, Debug)]
+pub struct Scrub {
+    pub ms: u64,
+    pub until: Instant,
+    pub generation: u64,
+}
+
+/// A volume the person set, shown until the player reports it (`level`).
+#[derive(Clone, Copy, Debug)]
+pub struct Level {
+    pub level: f32,
+    pub until: Instant,
+    /// What the player reported when the knob was first moved: a different report ends it.
+    pub reported: Option<f64>,
+}
+
 /// The state of the window. Lives on the window's thread alone.
 #[allow(missing_debug_implementations)]
 pub struct Shell {
@@ -124,6 +160,16 @@ pub struct Shell {
     pub settings_pane: Pane,
     pub settings_from: Screen,
     pub menu_open: bool,
+    /// The intro's page turning, for the pages that cross.
+    pub intro_move: Option<IntroMove>,
+    /// The panel that was open last, drawn while it goes out.
+    pub last_panel: Option<Panel>,
+    /// The dialog that was open last, drawn while it goes out.
+    pub last_dialog: Option<(Overlay, Option<Words>)>,
+    /// The screens on show, the one that is there and the ones that are leaving.
+    pub screens: Crossing<u64>,
+    /// The pages of Settings, the same.
+    pub pages: Crossing<Pane>,
 
     // Facts the screens show.
     pub version: Option<String>,
@@ -157,6 +203,14 @@ pub struct Shell {
     pub view_at: Instant,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,
+    /// Where the person holds the position knob, until the Pod has followed.
+    pub scrub: Option<Scrub>,
+    /// The volume the person is setting, until the player reports it.
+    pub level: Option<Level>,
+    /// The sync settings the person is setting, until the engine reports them back.
+    pub draft: Option<(Tuning, Instant)>,
+    /// When a volume was last sent while the knob moved.
+    pub volume_sent: Instant,
     pub face: Face,
     pub reached: bool,
     pub had_guests: usize,
@@ -203,6 +257,7 @@ pub struct Shell {
     pub add_tab: Tab,
     pub add_search: Field,
     pub add_note: Field,
+    pub finds: crate::finds::Finds,
     pub chat_field: Field,
     pub chat_seen: u64,
 
@@ -249,6 +304,11 @@ impl Shell {
             settings_pane: Pane::Profile,
             settings_from: Screen::Home,
             menu_open: false,
+            intro_move: None,
+            last_panel: None,
+            last_dialog: None,
+            screens: Crossing::default(),
+            pages: Crossing::default(),
             version: None,
             statuses: None,
             notice: None,
@@ -312,8 +372,13 @@ impl Shell {
             add_tab: Tab::Search,
             add_search: Field::new(""),
             add_note: Field::new(""),
+            finds: crate::finds::Finds::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
+            scrub: None,
+            level: None,
+            draft: None,
+            volume_sent: now,
             next_look: now,
             next_update: now,
             seen: true,
@@ -444,7 +509,7 @@ impl Shell {
 
     // Asking the shell. Each call runs on the runtime and answers through the inbox.
 
-    fn spawn<F>(&self, work: F)
+    pub fn spawn<F>(&self, work: F)
     where
         F: FnOnce(
             App,
@@ -1137,6 +1202,27 @@ impl Shell {
                 self.load_friends();
             }
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
+            Msg::Reach { reach, reachable } => {
+                if self.panel == Some(Panel::Add) {
+                    self.finds.reach = reach;
+                    self.finds.reach_read = true;
+                    self.finds.reachable = reachable;
+                }
+            }
+            Msg::Found { turn, query, link, result } => {
+                self.finds.answer(turn, query, result, link);
+            }
+            Msg::Added { keys, ok, note_used } => {
+                for key in keys {
+                    self.finds.sending.remove(&key);
+                    if ok {
+                        self.finds.added.insert(key);
+                    }
+                }
+                if note_used {
+                    self.add_note = Field::new("");
+                }
+            }
             Msg::Accounts(list) => self.accounts = list,
             Msg::Checked { state, asked } => {
                 if matches!(self.update, Update::Installing { .. }) {

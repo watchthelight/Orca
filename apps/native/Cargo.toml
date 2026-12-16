@@ -13,6 +13,9 @@ publish.workspace = true
 name = "orca-native"
 path = "src/main.rs"
 
+[dev-dependencies]
+orca-protocol.workspace = true
+
 [dependencies]
 orca-app.workspace = true
 orca-diag.workspace = true

@@ -53,7 +53,7 @@ pub struct Pings {
 }
 
 /// The values that steer how the players are held together (lib/pod.ts, Tuning).
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Tuning {
     pub clock_interval_ms: f64,

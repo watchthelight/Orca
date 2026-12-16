@@ -133,6 +133,7 @@ pub fn slider(ui: &mut Ui, label: &str, s: Slider) -> Node {
     .name(s.name)
     .key(s.key)
     .disabled(s.off)
+    .slider()
     .access(accesskit::Role::Slider, label)
     .with(Box::new(move |canvas, rect| paint_slider(canvas, rect, s, pointed, fg, rule)))
 }
