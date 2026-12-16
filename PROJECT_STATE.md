@@ -42,7 +42,19 @@ that time. What holds today:
   publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
   changed player code (the list further down); Spotify, by itself, answered a catalog search
   through the new code.
-- `v2.5.5` is the latest published release: published 2026-12-16 06:06 UTC on the owner's word
+- Next version: `2.5.6`, on the owner's word of 2026-12-16 ("merge both PRs, release as
+  2.5.5, and bring the website online at getorca.online"; 2.5.5 was already published, so the
+  next number). Three things by samboland, pull requests 40 and 41:
+  - Orca installs itself for one account (`crates/install`), with a "Desktop shortcut" switch
+    in Settings: its own tests pass, and it was run in the Windows 11 test machine with a
+    release build of the branch (`scripts/vm/vm-install-walk.ps1`): installed, a second run
+    refused, the switch made the link, uninstalled, nothing left behind. Seen once there: the
+    desktop link's icon showed only after the desktop was refreshed. Not tested: Windows 10,
+    an install next to an older machine-wide one, an update of an installed copy.
+    `Orca-Install.exe` is not a file of the release (docs/RELEASING.md).
+  - The loading window opens complete: seen in the same run, in the first frame it showed.
+  - The website in `web/`, for getorca.online, with the owner's headline.
+- `v2.5.5` was published 2026-12-16 06:06 UTC on the owner's word
   ("then publish the signed 2.5.5 release directly (no trial build)"). The tag is at `85f1c19`,
   run 49730115101 (build, verify, draft passed). Checked on the draft: sums, Authenticode
   valid with a timestamp (same subject and issuer as 2.5.0), version 2.5.5, attestations of

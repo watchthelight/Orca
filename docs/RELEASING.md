@@ -22,6 +22,12 @@ The installer is still built and tried by `verify`, and stays with the run as an
 not part of a release since version 1.0.0, on the owner's word: the release is the portable
 program. The draft of v0.1.0 held the installer and the program under longer names.
 
+From 2.5.6 the program can also install itself for one Windows account (`crates/install`): a
+copy named `Orca-Install.exe` moves itself to `%LOCALAPPDATA%\Programs\Orca`, writes the
+Installed apps entry and the Start menu link, and starts. It is the same file as `Orca.exe`
+under another name, so it carries the same signature. It is not a file of a release either,
+for the same reason. `scripts/vm/vm-install-walk.ps1` tries it in the test machine.
+
 ## The installer
 
 It installs for one account, into `%LOCALAPPDATA%\Orca`, and asks for no administrator rights. It
@@ -207,6 +213,8 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
    `update verify`, and start the program once. Then publish the draft by hand. Only the owner
    publishes, or a session on his word for that release. Once it is published, older copies
    are offered the version.
+7. Build and deploy the website again (`web/wrangler.jsonc`). Its build asks GitHub for the
+   newest release, so until then its download button names the release before.
 
 If the run of a tag fails over the workflow file itself, fix the file on `main` and run it for
 the tag: `gh workflow run release.yml -f tag=v0.1.0`. The tag's own source is built, with the
