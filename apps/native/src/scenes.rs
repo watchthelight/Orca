@@ -1119,6 +1119,11 @@ impl Shell {
         if pressed == panes::keys::COPY_EMAIL {
             self.out.push(Command::Copy(panes::words::SUPPORT_EMAIL.to_owned()));
             self.say("Copied");
+        } else if pressed == panes::keys::SPONSOR {
+            let core = self.core.clone();
+            self.core.spawn(async move {
+                let _ = core.open_page("sponsor");
+            });
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
