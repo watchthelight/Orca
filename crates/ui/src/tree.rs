@@ -163,6 +163,11 @@ pub struct Item {
     /// How far what is in the box is moved up: the place a scrolling region has been
     /// scrolled to, in pixels. A region at its top has 0.
     pub scroll: f32,
+    /// The region draws the thin scroll bar when what is in it is taller than it is, in this
+    /// colour, and loses the bar's width from its own while it does.
+    pub scrollbar: Option<sk::Color4f>,
+    /// The bar's width has been taken from the region's padding (done by `layout`).
+    pub gutter: bool,
 }
 
 /// A control as the keyboard and a screen reader see it.
@@ -248,6 +253,12 @@ impl Node {
     pub fn scrolls(mut self, offset: f32) -> Self {
         self.item.clip = true;
         self.item.scroll = offset;
+        self
+    }
+
+    /// Gives a scrolling region the bar the browser draws (`scrollbar-width: thin`).
+    pub fn scrollbar(mut self, colour: sk::Color4f) -> Self {
+        self.item.scrollbar = Some(colour);
         self
     }
 
@@ -371,6 +382,16 @@ impl Tree {
     /// Lays the tree out in a window of this size. Paragraphs are broken into lines here, at
     /// the width each is given.
     pub fn layout(&mut self, fonts: &Fonts, width: f32, height: f32) -> Result<(), Error> {
+        self.compute(fonts, width, height)?;
+        // A list with a bar that holds more than it shows gives up the bar's width, which can
+        // change how what is in it breaks into lines: the layout is done again.
+        if self.grow_gutters(self.root)? {
+            self.compute(fonts, width, height)?;
+        }
+        Ok(())
+    }
+
+    fn compute(&mut self, fonts: &Fonts, width: f32, height: f32) -> Result<(), Error> {
         self.taffy.compute_layout_with_measure(
             self.root,
             Size {
@@ -386,6 +407,38 @@ impl Tree {
                 )
             },
         )
+    }
+
+    /// How tall what is in a box is: the lowest edge of its children and its bottom padding.
+    fn content_height(&self, node: NodeId) -> Result<f32, Error> {
+        let mut lowest: f32 = 0.0;
+        for child in self.taffy.children(node)? {
+            let layout = self.taffy.layout(child)?;
+            lowest = lowest.max(layout.location.y + layout.size.height);
+        }
+        Ok(lowest + self.taffy.layout(node)?.padding.bottom)
+    }
+
+    fn grow_gutters(&mut self, node: NodeId) -> Result<bool, Error> {
+        let mut grew = false;
+        let wants = self
+            .taffy
+            .get_node_context(node)
+            .is_some_and(|item| item.scrollbar.is_some() && !item.gutter);
+        if wants && self.content_height(node)? > self.taffy.layout(node)?.size.height + 0.01 {
+            let mut style = self.taffy.style(node)?.clone();
+            let right = style.padding.right.into_raw().value();
+            style.padding.right = length(right + crate::scrollbar::WIDTH);
+            self.taffy.set_style(node, style)?;
+            if let Some(item) = self.taffy.get_node_context_mut(node) {
+                item.gutter = true;
+            }
+            grew = true;
+        }
+        for child in self.taffy.children(node)? {
+            grew |= self.grow_gutters(child)?;
+        }
+        Ok(grew)
     }
 
     /// Paints the tree.
@@ -655,12 +708,42 @@ impl Tree {
                 }
             }
         }
+        let unclipped = canvas.save();
         if item.clip {
             canvas.clip_rect(snap_rect(rect), None, true);
         }
         let inner = self.below(node, at);
-        for child in self.taffy.children(node)? {
-            self.paint_node(canvas, Some(node), child, inner, false)?;
+        // At more than 100 percent the browser keeps a list that scrolls in a layer of its
+        // own, and draws its text in gray: measured on 2.5.6's sync panel at 150 percent.
+        let own_layer = item.scrollbar.is_some()
+            && item.clip
+            && self.content_height(node)? > rect.height() + 0.01
+            && canvas.local_to_device_as_3x3().scale_x() > 1.01;
+        if own_layer {
+            let mut result = Ok(());
+            crate::layer::coverage(canvas, snap_rect(rect), |inner_canvas| {
+                for child in self.taffy.children(node).unwrap_or_default() {
+                    if result.is_ok() {
+                        result = self.paint_node(inner_canvas, Some(node), child, inner, false);
+                    }
+                }
+            });
+            result?;
+        } else {
+            for child in self.taffy.children(node)? {
+                self.paint_node(canvas, Some(node), child, inner, false)?;
+            }
+        }
+        if let (true, Some(colour)) = (item.clip, item.scrollbar) {
+            // The bar is over the list, outside the cut.
+            canvas.restore_to_count(unclipped);
+            crate::scrollbar::paint(
+                canvas,
+                snap_rect(rect),
+                self.content_height(node)?,
+                item.scroll,
+                colour,
+            );
         }
         canvas.restore_to_count(saved);
         Ok(())

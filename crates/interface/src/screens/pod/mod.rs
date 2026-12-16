@@ -13,13 +13,17 @@ use crate::controls::Ui;
 use crate::pod::{Item, Participant, PodView};
 use crate::theme::{BAR_HEIGHT, Theme, space};
 
+pub mod add;
 pub mod art;
+pub mod chat;
 pub mod controls;
+pub mod panel;
 pub mod parts;
 pub mod people;
 pub mod queue;
 pub mod stage;
 pub mod standing;
+pub mod sync;
 pub mod words;
 
 pub use art::Cover;

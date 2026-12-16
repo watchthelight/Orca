@@ -175,15 +175,21 @@ fn paint_slider(
         return;
     }
     // The browser's own control: the line takes two colours at the knob's share of it.
-    canvas.save();
-    canvas.clip_rrect(line, sk::ClipOp::Intersect, true);
-    canvas.draw_rect(line.rect(), &paint);
+    // One fill with a hard stop where the knob stands, smoothed once at the line's edge.
+    // The line is one shape with two colours that meet where the knob stands: each colour
+    // fills its side, so the edge is smoothed once.
+    let to = (rect.left + rect.width() * at).round();
     let mut played = sk::Paint::new(faded(fg, by), None);
     played.set_anti_alias(true);
-    let to = rect.left + rect.width() * at;
-    canvas.draw_rect(sk::Rect::new(rect.left, line.rect().top, to, line.rect().bottom), &played);
+    canvas.save();
+    canvas.clip_rect(sk::Rect::new(rect.left, rect.top, to, rect.bottom), None, false);
+    canvas.draw_rrect(line, &played);
     canvas.restore();
-    if !s.off && pointed {
+    canvas.save();
+    canvas.clip_rect(sk::Rect::new(to, rect.top, rect.right, rect.bottom), None, false);
+    canvas.draw_rrect(line, &paint);
+    canvas.restore();
+    if !s.off && (!s.quiet || pointed) {
         knob(canvas, rect, at, fg);
     }
 }
@@ -191,7 +197,7 @@ fn paint_slider(
 /// The knob: 12 pixels, its middle where the control's own knob is, which travels the width
 /// less the knob's own.
 fn knob(canvas: &sk::Canvas, rect: sk::Rect, at: f32, colour: sk::Color4f) {
-    let middle = rect.left + 6.0 + (rect.width() - 12.0) * at;
+    let middle = (rect.left + (rect.width() - 12.0) * at).round() + 6.0;
     let mut paint = sk::Paint::new(colour, None);
     paint.set_anti_alias(true);
     canvas.draw_circle((middle, rect.top + 10.0), 6.0, &paint);
