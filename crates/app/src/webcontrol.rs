@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/webcontrol.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/webcontrol.rs | author: watchthelight </wtl>
 //! Web Control: a small server on the home network that lets a phone drive the Pod, opened by
 //! scanning a QR code (docs/decisions/0016-web-control-from-a-phone.md).
 //!
@@ -11,18 +11,16 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
+use crate::app::App;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, sleep, timeout};
 
-use crate::accounts::Accounts;
 use crate::players::Player;
-use crate::pod::Pods;
 use orca_catalog::ShelfKind;
 use orca_engine::{Command, Refusal};
 use orca_protocol::{ItemId, Place, ProviderKind, RejectReason, RepeatMode, Track};
@@ -59,6 +57,12 @@ pub struct WebControl {
     /// The app's look as the page last told it (`web_control_theme`), handed to the phone with
     /// every state so the phone wears the same sky. Null until the page told one.
     theme: std::sync::Mutex<Value>,
+}
+
+impl std::fmt::Debug for WebControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebControl").finish_non_exhaustive()
+    }
 }
 
 struct Live {
@@ -116,7 +120,7 @@ impl WebControl {
 
     /// Turns Web Control on: binds the listener on the home network, makes a fresh token, and
     /// starts serving. Turning it on again replaces the old listener and token.
-    pub async fn start(&self, app: AppHandle, mode: Mode) -> Result<Opened, String> {
+    pub async fn start(&self, app: App, mode: Mode) -> Result<Opened, String> {
         let (token, url, server) = match mode {
             Mode::Local => start_local(app).await?,
             Mode::Relay => start_relay(app).await?,
@@ -144,7 +148,7 @@ impl WebControl {
 
 /// Starts the home-network server: binds on the local address and serves. Returns the token, the
 /// URL for the QR, and the task to stop it.
-async fn start_local(app: AppHandle) -> Result<(String, String, JoinHandle<()>), String> {
+async fn start_local(app: App) -> Result<(String, String, JoinHandle<()>), String> {
     let ip = lan_ipv4().ok_or("this computer is not on a home network")?;
     let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(ip), 0))
         .await
@@ -161,7 +165,7 @@ async fn start_local(app: AppHandle) -> Result<(String, String, JoinHandle<()>),
 
 /// Starts the "any network" mode: opens a room on the relay and holds a long-poll to it. Returns
 /// the token, the relay URL for the QR, and the task to stop it (docs/decisions/0017).
-async fn start_relay(app: AppHandle) -> Result<(String, String, JoinHandle<()>), String> {
+async fn start_relay(app: App) -> Result<(String, String, JoinHandle<()>), String> {
     let client = relay_client()?;
     let (room, host_key, token) = open_room(&client).await?;
     let url = format!("{RELAY_BASE}/control/{room}/#t={token}");
@@ -209,7 +213,7 @@ async fn open_room(client: &reqwest::Client) -> Result<(String, String, String),
 
 /// Holds the long-poll to the room: takes each request the phone makes, runs it, and sends the
 /// answer back. Ends when the task is aborted (on stop or drop).
-async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_key: String) {
+async fn run_relay(app: App, client: reqwest::Client, room: String, host_key: String) {
     let pull = format!("{RELAY_BASE}/v1/control/{room}/pull");
     let reply = format!("{RELAY_BASE}/v1/control/{room}/reply");
     let turns = Arc::new(Semaphore::new(RELAY_AT_ONCE));
@@ -251,7 +255,7 @@ async fn run_relay(app: AppHandle, client: reqwest::Client, room: String, host_k
 }
 
 /// The answer to one request that came through the relay.
-async fn relay_value(app: &AppHandle, kind: &str, payload: &Value) -> Value {
+async fn relay_value(app: &App, kind: &str, payload: &Value) -> Value {
     let text = |name: &str| payload.get(name).and_then(Value::as_str).unwrap_or("");
     match kind {
         "state" => state_value(app, RELAY_STATE_LIMIT).await,
@@ -267,7 +271,7 @@ async fn relay_value(app: &AppHandle, kind: &str, payload: &Value) -> Value {
 }
 
 /// The accept loop. It ends when the task is aborted (on stop or drop).
-async fn serve(listener: TcpListener, token: String, app: AppHandle) {
+async fn serve(listener: TcpListener, token: String, app: App) {
     let token = Arc::new(token);
     loop {
         let Ok((sock, _peer)) = listener.accept().await else {
@@ -282,7 +286,7 @@ async fn serve(listener: TcpListener, token: String, app: AppHandle) {
 }
 
 /// Reads one request and writes one response. One request per connection; it is then closed.
-async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::Result<()> {
+async fn handle(mut sock: TcpStream, token: &str, app: &App) -> std::io::Result<()> {
     // Only the reading is short of patience. Under one limit for the whole request, a search
     // that took longer than that was cut off without an answer.
     let Ok(read) = timeout(REQUEST_PATIENCE, read_request(&mut sock)).await else {
@@ -342,7 +346,7 @@ async fn handle(mut sock: TcpStream, token: &str, app: &AppHandle) -> std::io::R
 }
 
 /// Maps the request body to one of the allowed commands and runs it.
-async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io::Result<()> {
+async fn command(sock: &mut TcpStream, body: &[u8], app: &App) -> std::io::Result<()> {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return respond(sock, 400, "application/json", br#"{"ok":false,"why":"body"}"#).await;
     };
@@ -353,7 +357,7 @@ async fn command(sock: &mut TcpStream, body: &[u8], app: &AppHandle) -> std::io:
 
 /// Maps a request to one of the allowed commands and runs it. Returns `{ok:true}` or
 /// `{ok:false, why}`. Shared by the home-network server and the relay (docs/decisions/0017).
-async fn command_value(app: &AppHandle, value: &Value) -> Value {
+async fn command_value(app: &App, value: &Value) -> Value {
     let which = value.get("do").and_then(Value::as_str).unwrap_or("");
     let command = match which {
         "play" => Command::Play,
@@ -396,7 +400,7 @@ async fn command_value(app: &AppHandle, value: &Value) -> Value {
         },
         _ => return serde_json::json!({"ok": false, "why": "unknown"}),
     };
-    match app.state::<Pods>().command(command).await {
+    match app.pods().command(command).await {
         Ok(()) => serde_json::json!({"ok": true}),
         Err(refusal) => serde_json::json!({"ok": false, "why": why_of(&refusal)}),
     }
@@ -418,7 +422,7 @@ fn why_of(refusal: &Refusal) -> &'static str {
 /// Searches the player's own catalog for the phone. Returns each hit as its title, artists, and
 /// the full track to send back with an `add` command. The search runs through the same path the
 /// desktop uses (`Pods::search`), so nothing new reaches the provider.
-async fn search(sock: &mut TcpStream, raw_path: &str, app: &AppHandle) -> std::io::Result<()> {
+async fn search(sock: &mut TcpStream, raw_path: &str, app: &App) -> std::io::Result<()> {
     let query = query_param(raw_path, "q").unwrap_or_default();
     let out = search_value(app, &query).await;
     let bytes = serde_json::to_vec(&out).unwrap_or_default();
@@ -427,12 +431,12 @@ async fn search(sock: &mut TcpStream, raw_path: &str, app: &AppHandle) -> std::i
 
 /// Searches and returns `{hits:[{title, artists, track}]}`. Shared by the home-network server and
 /// the relay. The cover is carried where the address is one the rules allow, so an add never fails.
-async fn search_value(app: &AppHandle, query: &str) -> Value {
+async fn search_value(app: &App, query: &str) -> Value {
     let query: String = query.chars().take(MAX_QUERY).collect();
     if query.trim().is_empty() {
         return serde_json::json!({ "hits": [] });
     }
-    let hits = match app.state::<Pods>().search(&query).await {
+    let hits = match app.pods().search(&query).await {
         Ok(hits) => hits,
         Err(_) => return serde_json::json!({ "hits": [], "error": true }),
     };
@@ -466,11 +470,11 @@ fn repeat_mode(mode: Value) -> Option<RepeatMode> {
 }
 
 /// The Pod's state for the phone, shared by both transports, of at most `limit` bytes.
-async fn state_value(app: &AppHandle, limit: usize) -> Value {
-    let view = serde_json::to_value(app.state::<Pods>().view().await).unwrap_or(Value::Null);
+async fn state_value(app: &App, limit: usize) -> Value {
+    let view = serde_json::to_value(app.pods().view().await).unwrap_or(Value::Null);
     let mut state = phone_state(&view, limit);
     if let Some(fields) = state.as_object_mut() {
-        fields.insert("theme".into(), app.state::<WebControl>().theme());
+        fields.insert("theme".into(), app.webcontrol().theme());
     }
     state
 }
@@ -592,8 +596,8 @@ fn phone_state(view: &Value, limit: usize) -> Value {
 }
 
 /// The player this side hosts the Pod with, so the library is the host's own. None without a Pod.
-async fn host_player(app: &AppHandle) -> Option<Player> {
-    let view = app.state::<Pods>().view().await?;
+async fn host_player(app: &App) -> Option<Player> {
+    let view = app.pods().view().await?;
     match view.state.player.provider {
         ProviderKind::Spotify => Some(Player::Spotify),
         ProviderKind::Tidal => Some(Player::Tidal),
@@ -614,11 +618,11 @@ fn hit_value(hit: crate::pod::Hit) -> Value {
 
 /// The host player's library for the phone: the liked songs, then playlists, then saved albums,
 /// each as a shelf with its cover. `{signed_in, shelves:[...]}`.
-async fn library_value(app: &AppHandle) -> Value {
+async fn library_value(app: &App) -> Value {
     let Some(player) = host_player(app).await else {
         return serde_json::json!({ "signed_in": false, "shelves": [] });
     };
-    let accounts = app.state::<Accounts>();
+    let accounts = app.sign_ins();
     let state = accounts.library_state(player).await;
     if !state.signed_in {
         return serde_json::json!({ "signed_in": false, "shelves": [] });
@@ -645,14 +649,14 @@ async fn library_value(app: &AppHandle) -> Value {
 
 /// The tracks of one shelf (a playlist, an album, or the liked songs) for the phone, a page at
 /// a time: `from` is the `next` of the page before, and `next` is null on the last one.
-async fn shelf_value(app: &AppHandle, kind: &str, id: &str, from: Option<String>) -> Value {
+async fn shelf_value(app: &App, kind: &str, id: &str, from: Option<String>) -> Value {
     let Some(player) = host_player(app).await else {
         return serde_json::json!({ "hits": [] });
     };
     let Ok(kind) = serde_json::from_value::<ShelfKind>(Value::String(kind.to_owned())) else {
         return serde_json::json!({ "hits": [], "error": true });
     };
-    let accounts = app.state::<Accounts>();
+    let accounts = app.sign_ins();
     match accounts.shelf_tracks(player, kind, id.to_owned(), from).await {
         Ok(page) => {
             let next = page.next;

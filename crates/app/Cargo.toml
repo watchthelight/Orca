@@ -1,0 +1,43 @@
+# <wtl> project: orca | file: crates/app/Cargo.toml | author: watchthelight </wtl>
+[package]
+name = "orca-app"
+description = "What the Orca shell does, without a window: the commands of the interface as plain Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orca-catalog.workspace = true
+orca-diag.workspace = true
+orca-engine.workspace = true
+orca-friends.workspace = true
+orca-install.workspace = true
+orca-players.workspace = true
+orca-protocol.workspace = true
+orca-sync.workspace = true
+orca-transport.workspace = true
+orca-update.workspace = true
+log.workspace = true
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+# Web Control's local server (docs/decisions/0016) adds the net and io-util features: a listener on
+# the home network and async reads of a request.
+tokio = { workspace = true, features = ["net", "io-util", "fs"] }
+# A random pairing token for Web Control, and its encoding for the URL.
+getrandom.workspace = true
+data-encoding.workspace = true
+# The relay client for Web Control's "any network" mode (docs/decisions/0017).
+reqwest = { workspace = true, features = ["json"] }
+rustls.workspace = true
+sha2.workspace = true
+# Writes the `orca:` link scheme for the person who runs a release program without installer.
+windows-registry = "0.101"
+# Storage_Streams reads the cover a player hands to the system media controls.
+windows = { workspace = true, features = ["Storage_Streams", "Foundation", "Devices_Geolocation"] }
+
+[lints]
+workspace = true

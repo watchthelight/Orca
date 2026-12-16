@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/short_link.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/short_link.rs | author: watchthelight </wtl>
 //! Short invitation links, `https://orca.watchthelight.org/j#<token>`
 //! (docs/decisions/0006-invitations-without-a-server.md, "Short links").
 //!

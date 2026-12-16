@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/skymap.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/skymap.rs | author: watchthelight </wtl>
 //! The night sky's finer maps (docs/design/milky-way.md). They do not ship in the program.
 //!
 //! Right after launch, before the window is shown, a thread of its own picks the level the
@@ -15,10 +15,10 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::app::App;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager};
 
 /// The service's address for the maps, version 1 of the files (services/reports).
 const BASE: &str = "https://api.orca.watchthelight.org/v1/sky/1";
@@ -77,6 +77,12 @@ enum Held {
 #[derive(Clone)]
 pub struct SkyMaps(Arc<(Mutex<Held>, Condvar)>);
 
+impl std::fmt::Debug for SkyMaps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SkyMaps").finish_non_exhaustive()
+    }
+}
+
 impl Default for SkyMaps {
     fn default() -> Self {
         Self(Arc::new((Mutex::new(Held::Coming), Condvar::new())))
@@ -110,7 +116,7 @@ fn sound(bytes: &[u8], size: u64, sha256: &str) -> bool {
 
 /// The folder the maps are kept in. A debug build may be given another with `ORCA_DEV_SKY_DIR`,
 /// so a measurement can start from an empty one (scripts/probes/sky-ahead.mjs).
-fn folder(app: &AppHandle) -> Result<PathBuf, String> {
+fn folder(app: &App) -> Result<PathBuf, String> {
     let dev = if cfg!(debug_assertions) {
         std::env::var_os("ORCA_DEV_SKY_DIR").map(PathBuf::from)
     } else {
@@ -118,9 +124,11 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     };
     let folder = match dev {
         Some(folder) => folder,
-        None => {
-            app.path().app_local_data_dir().map_err(|e| format!("no data folder: {e}"))?.join("sky")
-        }
+        None => app
+            .host()
+            .data_dir()
+            .ok_or_else(|| "no data folder: the host has none".to_owned())?
+            .join("sky"),
     };
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("could not make {}: {e}", folder.display()))?;
@@ -147,7 +155,11 @@ fn client() -> Result<reqwest::Client, String> {
 
 /// Makes sure the map of `level` is on disk, from `folder`, or fetched and kept there. Says
 /// whether it was fetched.
-fn make_sure(folder: &std::path::Path, level: u32) -> Result<(PathBuf, bool), String> {
+fn make_sure(
+    folder: &std::path::Path,
+    level: u32,
+    runtime: &tokio::runtime::Handle,
+) -> Result<(PathBuf, bool), String> {
     let (_, name, size, sha256) = MAPS
         .iter()
         .copied()
@@ -160,7 +172,7 @@ fn make_sure(folder: &std::path::Path, level: u32) -> Result<(PathBuf, bool), St
         }
         let _ = std::fs::remove_file(&path);
     }
-    let bytes = tauri::async_runtime::block_on(async {
+    let bytes = runtime.block_on(async {
         let answer = client()?
             .get(format!("{BASE}/{name}"))
             .send()
@@ -193,17 +205,14 @@ pub const FIRST_START_WAIT: Duration = Duration::from_secs(9);
 /// any window is shown; `launched` is when the program started, for the log line a measurement
 /// reads. `settled` is called once: when the maps are on disk, when they cannot be had, when no
 /// display needs them, or after [`FIRST_START_WAIT`], whichever is first.
-pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send + 'static) {
-    let maps = app.state::<SkyMaps>().inner().clone();
+pub fn start(app: &App, monitors: &[(u32, u32)], settled: impl FnOnce() + Send + 'static) {
+    let launched = app.launched();
+    let runtime = app.runtime().clone();
+    let maps = app.skymaps().clone();
     let settled = Settled::new(settled);
     // The largest display, by its pixels: a window may be made to fill any of them.
-    let level = app
-        .available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|m| level_for(m.size().width, m.size().height))
-        .max()
-        .unwrap_or(SHIPPED);
+    let level =
+        monitors.iter().map(|&(width, height)| level_for(width, height)).max().unwrap_or(SHIPPED);
     if level == SHIPPED {
         maps.set(Held::NotNeeded);
         settled.call();
@@ -249,7 +258,10 @@ pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send +
                     .filter(|&l| l <= level)
                     .map(|wanted| {
                         let folder = folder.clone();
-                        (wanted, std::thread::spawn(move || make_sure(&folder, wanted)))
+                        (wanted, {
+                            let runtime = runtime.clone();
+                            std::thread::spawn(move || make_sure(&folder, wanted, &runtime))
+                        })
                     })
                     .collect();
                 let mut ready = Vec::new();
@@ -280,7 +292,7 @@ pub fn start(app: &AppHandle, launched: Instant, settled: impl FnOnce() + Send +
         done.call();
     });
     if let Err(error) = spawned {
-        app.state::<SkyMaps>().set(Held::Failed(format!("no thread: {error}")));
+        app.skymaps().set(Held::Failed(format!("no thread: {error}")));
         settled.call();
     }
 }
@@ -324,9 +336,7 @@ pub async fn map(maps: SkyMaps, level: u32) -> Result<Vec<u8>, String> {
     if level <= SHIPPED {
         return Ok(Vec::new());
     }
-    let held = tauri::async_runtime::spawn_blocking(move || maps.wait())
-        .await
-        .map_err(|e| e.to_string())?;
+    let held = tokio::task::spawn_blocking(move || maps.wait()).await.map_err(|e| e.to_string())?;
     match held {
         Held::Ready(ready) => match pick(&ready, level) {
             Some(path) => {

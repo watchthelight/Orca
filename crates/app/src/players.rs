@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/players.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/players.rs | author: watchthelight </wtl>
 //! Which music players are open on this machine, read from two lists Windows publishes.
 //!
 //! - The system media controls list every program that has registered a media session. A player

@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/startup.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/startup.rs | author: watchthelight </wtl>
 //! What has to happen before the main window is shown, and how far along it is.
 //!
 //! The loading window draws its bar from a [`Snapshot`], and a snapshot only counts stages that
@@ -701,7 +701,7 @@ mod tests {
     /// The pages hold the wording for every id in this file, and their tests read it too.
     #[test]
     fn the_ids_the_pages_have_words_for_are_the_ids_the_shell_sends() {
-        let expected = fixture(include_str!("../../fixtures/startup-ids.json"));
+        let expected = fixture(include_str!("../../../apps/desktop/fixtures/startup-ids.json"));
         let stages: Vec<&str> = Stage::ALL.into_iter().map(Stage::id).collect();
         let steps: Vec<&str> = FailedStep::ALL.into_iter().map(FailedStep::id).collect();
         assert_eq!(serde_json::json!({ "stages": stages, "failed_steps": steps }), expected);
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn a_loading_snapshot_has_the_agreed_shape() {
         let tracker = two_stages_in();
-        let expected = fixture(include_str!("../../fixtures/startup-loading.json"));
+        let expected = fixture(include_str!("../../../apps/desktop/fixtures/startup-loading.json"));
         assert_eq!(as_json(&tracker), expected);
     }
 
@@ -730,7 +730,7 @@ mod tests {
         let mut tracker = two_stages_in();
         tracker.complete(Stage::Page, ms(400));
         tracker.tick(STALL_NOTICE);
-        let expected = fixture(include_str!("../../fixtures/startup-stalled.json"));
+        let expected = fixture(include_str!("../../../apps/desktop/fixtures/startup-stalled.json"));
         assert_eq!(as_json(&tracker), expected);
     }
 
@@ -740,7 +740,7 @@ mod tests {
         tracker.complete(Stage::Shell, ms(40));
         tracker.splash_painted(ms(180));
         tracker.fail(FailedStep::OpenMain, "test input");
-        let expected = fixture(include_str!("../../fixtures/startup-failed.json"));
+        let expected = fixture(include_str!("../../../apps/desktop/fixtures/startup-failed.json"));
         assert_eq!(as_json(&tracker), expected);
     }
 
@@ -751,7 +751,8 @@ mod tests {
         tracker.complete(Stage::Interface, ms(430));
         tracker.complete(Stage::Sky, ms(330));
         tracker.revealed(ms(781));
-        let expected = fixture(include_str!("../../fixtures/startup-finished.json"));
+        let expected =
+            fixture(include_str!("../../../apps/desktop/fixtures/startup-finished.json"));
         assert_eq!(as_json(&tracker), expected);
     }
 }

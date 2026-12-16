@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: scripts/webcontrol-sync.mjs | author: watchthelight </wtl>
 // The phone page of Web Control exists twice: Orca serves one on the home network
-// (apps/desktop/src-tauri/src/webcontrol.html) and the relay serves the other
+// (crates/app/src/webcontrol.html) and the relay serves the other
 // (services/reports/src/control.js). Their look and their logic are the same text, kept between
 // marks; only the transport differs. This copies the marked parts from the first into the
 // second. `node scripts/webcontrol-sync.mjs` writes, `--check` only compares and fails when
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const home = `${root}apps/desktop/src-tauri/src/webcontrol.html`;
+const home = `${root}crates/app/src/webcontrol.html`;
 const relay = `${root}services/reports/src/control.js`;
 
 const MARKS = [

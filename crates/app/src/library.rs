@@ -1,4 +1,4 @@
-// <wtl> project: orca | file: apps/desktop/src-tauri/src/library.rs | author: watchthelight </wtl>
+// <wtl> project: orca | file: crates/app/src/library.rs | author: watchthelight </wtl>
 //! The listener's own library at their service, for the Add tracks panel: playlists, liked songs,
 //! saved albums, albums and artists in search, and the two changes the listener can ask for (a
 //! like, tracks added to one of their playlists). Everything goes through the service's official
