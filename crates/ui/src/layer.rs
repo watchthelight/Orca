@@ -10,6 +10,28 @@ use crate::text::{surface_props, surface_props_lcd};
 
 /// Draws `draw` in the canvas' own coordinates, smoothed by coverage, over the box `rect`.
 pub fn coverage(canvas: &sk::Canvas, rect: sk::Rect, draw: impl FnOnce(&sk::Canvas)) {
+    coverage_with(canvas, rect, &surface_props(), draw);
+}
+
+/// The same with a layout of the display's pixels named, so that text in it is drawn with
+/// real ClearType colour fringes (what the browser does for a layer that is opaque where its
+/// text is).
+pub fn coverage_lcd(canvas: &sk::Canvas, rect: sk::Rect, draw: impl FnOnce(&sk::Canvas)) {
+    let props = sk::SurfaceProps::new_with_text_properties(
+        sk::SurfacePropsFlags::empty(),
+        sk::PixelGeometry::RGBH,
+        1.0,
+        0.0,
+    );
+    coverage_with(canvas, rect, &props, draw);
+}
+
+fn coverage_with(
+    canvas: &sk::Canvas,
+    rect: sk::Rect,
+    props: &sk::SurfaceProps,
+    draw: impl FnOnce(&sk::Canvas),
+) {
     let matrix = canvas.local_to_device_as_3x3();
     let (device, _) = matrix.map_rect(rect);
     let left = device.left.floor();
@@ -24,11 +46,11 @@ pub fn coverage(canvas: &sk::Canvas, rect: sk::Rect, draw: impl FnOnce(&sk::Canv
             &info,
             1,
             sk::gpu::SurfaceOrigin::TopLeft,
-            Some(&surface_props()),
+            Some(props),
             false,
             None,
         ),
-        None => canvas.new_surface(&info, Some(&surface_props())),
+        None => canvas.new_surface(&info, Some(props)),
     };
     let Some(mut layer) = layer else {
         draw(canvas);

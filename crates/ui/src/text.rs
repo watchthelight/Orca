@@ -120,6 +120,13 @@ impl Shaped {
         }
     }
 
+    /// Where the glyphs reach into a band below or above the baseline, as pairs of x from
+    /// the pen: what an underline is cut around (`text-decoration-skip-ink`). `band` is the
+    /// top and bottom of the stripe, measured from the baseline, down positive.
+    pub fn intercepts(&self, band: [f32; 2]) -> Vec<f32> {
+        self.blob.as_ref().map(|blob| blob.get_intercepts(band, None)).unwrap_or_default()
+    }
+
     /// The baseline of this text in a line box whose top is at `top`.
     pub fn baseline(&self, top: f32, line: f32) -> f32 {
         baseline(top, line, self.ascent, self.descent)

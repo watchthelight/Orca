@@ -3,6 +3,8 @@
 //! it, from the laboratory's own fixtures, for the pictures laid over 2.5.6's. Each area of the
 //! interface has a file here; `build` asks them in turn.
 
+mod settings;
+
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
@@ -41,7 +43,7 @@ pub fn build<'a>(
     if let Some(root) = first(frame, fonts, state, elevation) {
         return Some(root);
     }
-    None
+    settings::build(frame, fonts, state, elevation)
 }
 
 /// The screens before a Pod and the Pod's own screens without a queue.
