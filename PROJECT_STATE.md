@@ -1,14 +1,14 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.
 
 ## State on 2026-12-14
 
 The sections below this one were written for the first releases and are kept as the record of
 that time. What holds today:
 
-- The latest published release is `v2.3.0`, published 2026-12-15 20:06 UTC on the owner's word
+- `v2.3.0` was published 2026-12-15 20:06 UTC on the owner's word
   ("Publish signed 2.3.0 directly when done", "no trial build"): the tag at `bb19f9f`, run
   49631780814 (build, verify, draft passed); sums, Authenticode valid with a timestamp and the
   same signer as 2.2.0, version 2.3.0, attestation, `update verify` for 26503440 bytes, all 10
@@ -27,8 +27,23 @@ that time. What holds today:
   Next version: 2.5.0, on the owner's word of the same day: Qobuz as a fourth player, the
   YouTube Music to Spotify lookup of one named track, and who a search result is available
   for before it is added.
-- `2.5.0` is prepared on branch `qobuz` and is not tagged or published (2026-12-15). Seven
-  things, on the owner's word of that day, with what was measured for each:
+- `v2.5.0` is the latest published release: published 2026-12-16 04:07 UTC on the owner's word
+  ("please fully public 2.5.0"; and of the trial build: "I dont care for a trial build it wastes
+  time"). The tag is at `3f05ecf`, run 49713404940 (build, verify, draft passed). Checked on the
+  draft: sums, Authenticode valid with a timestamp (same subject and issuer as 2.3.0, a newer
+  three-day certificate), version 2.5.0, attestations of `Orca.exe` and `latest.json`,
+  `update verify` for 27003152 bytes, all 17 scripts callable
+  (`scripts/probes/embedded-scripts.mjs`), and started once in the Windows 11 test machine
+  (the process ran and answered, with its WebView2 processes; its window was not captured).
+  After publishing the address Orca reads named 2.3.0 for about twenty seconds more, then
+  2.5.0, and `update -- fetch 2.3.0` was offered 2.5.0 after 380 ms and got the released
+  `Orca.exe`, SHA-256 `ca3cd9de7409d318d8ab80d18b6c4dbbf1bd3665cab8d57508ebbb4403bf32f1`.
+  A trial build of the branch had also passed (run 49667859893). Not done before
+  publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
+  changed player code (the list further down); Spotify, by itself, answered a catalog search
+  through the new code.
+- What `2.5.0` holds, seven things on the owner's word of 2026-12-15, with what was measured
+  for each:
   - Qobuz as a fourth player: Passed live, host of a Pod with a guest on Spotify
     (docs/evidence/e2e/qobuz.md) and guest of a host on Apple Music.
   - Apple Music's web player as a fifth player, with a kept profile: Passed live, signed in,
@@ -56,9 +71,8 @@ that time. What holds today:
   Not run again since they changed: YouTube Music in a Pod (the watcher's 60 ms, the page
   treated as on show, `WebPlayer` in place of its own player type), and Spotify and TIDAL
   since the shared code around them changed, because the owner's own Orca was using the
-  players. The Rust tests, the page tests and the type check pass. Before a tag: merge
-  Orca-attach's branch `qobuz` into its `master` (the release build clones `master` and wants
-  seventeen scripts), and take the network records again (two new hosts' covers and
+  players. The Rust tests, the page tests and the type check pass. Orca-attach's `master`
+  holds the seventeen scripts since the release. Still to do: take the network records again (two new hosts' covers and
   music.apple.com are the players' own traffic, not Orca's).
   The friends Worker was deployed on 2026-12-15 (version 62cf8f5b) from this branch, so a Pod
   on Qobuz or Apple Music is listed under its name; its own test passed before, and the
