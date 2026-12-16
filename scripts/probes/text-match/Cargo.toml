@@ -1,0 +1,17 @@
+# <wtl> project: orca | file: scripts/probes/text-match/Cargo.toml | author: watchthelight </wtl>
+# A probe by itself, outside the workspace: it draws Orca's own words with several Rust text
+# renderers so that the result can be laid over a capture of the WebView2 window
+# (docs/decisions/0025). Nothing of the program depends on it.
+[package]
+name = "text-match"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+skia-safe = { version = "0.159.0", features = ["textlayout"] }
+swash = "0.2.11"
+skrifa = "0.50.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
