@@ -41,16 +41,9 @@ export default async function Home() {
                 <section className="design-container">
                     <div className="design-catalog-hero">
                         <div className="design-hero-copy">
-                            <h1>
-                                You&rsquo;re on Spotify.
-                                <br />
-                                They&rsquo;re on TIDAL🤦‍♂️.
-                            </h1>
+                            <h1>Fish don&apos;t need matching subscriptions</h1>
                             <div className="design-lede">
-                                <p><i>Or maybe your Jam just keeps breaking randomly.</i></p>
-                                <p>
-                                    Keep both your tracks in sync for once. Orca is waiting for you and your friends.
-                                </p>
+                                <p>The Orca is waiting for you and your friends.</p>
                             </div>
                             <div className="design-actions">
                                 <GlassButton href={url} primary icon="download" windows>
