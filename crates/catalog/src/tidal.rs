@@ -260,6 +260,30 @@ impl Catalog for TidalCatalog {
         Ok(found)
     }
 
+    fn isrcs_at_once(&self) -> usize {
+        MAX_IDS_PER_CALL
+    }
+
+    /// One call for up to twenty codes, and no album is read: the place in the album only
+    /// matters for a track that is going to be played. For several codes the API gives one
+    /// track for each (its reference, read on 2026-12-15: "When multiple ISRCs are provided,
+    /// one track per ISRC is returned without pagination").
+    async fn by_isrcs(&self, isrcs: &[String]) -> Result<Vec<CatalogTrack>, CatalogError> {
+        let codes: Vec<String> =
+            isrcs.iter().filter_map(|isrc| normalize_isrc(isrc)).take(MAX_IDS_PER_CALL).collect();
+        if codes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let joined = codes.join(",");
+        let url = self.url("/tracks", &[("filter[isrc]", &joined), ("include", TRACK_INCLUDE)])?;
+        let Some(doc) = self.get_doc(&url).await? else { return Ok(Vec::new()) };
+        let mut found = convert_tracks(&doc);
+        found.retain(|t| {
+            t.track.isrc.as_deref().is_some_and(|have| codes.iter().any(|c| c == have))
+        });
+        Ok(found)
+    }
+
     async fn by_id(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError> {
         let Some(id) = safe_id(id) else { return Ok(None) };
         let mut found = self.tracks_by_ids(std::slice::from_ref(&id)).await?;

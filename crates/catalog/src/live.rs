@@ -140,3 +140,60 @@ async fn live_resolver_finds_the_reference_track_by_text() {
     );
     assert_eq!(report.resolution.availability.state, AvailabilityState::Matched);
 }
+
+/// What a yes or no about ten tracks costs: one call for all their codes, against the full
+/// lookup of each code with its albums read (2.5.1).
+#[tokio::test]
+#[ignore = "calls the live TIDAL API"]
+async fn live_ten_codes_in_one_call_against_one_lookup_each() {
+    let catalog = tidal();
+    // Ten recordings: C418, Snail's House and others, and one code that is nobody's.
+    let codes: Vec<String> = [
+        "TCAAW1157080",
+        "TCAAW1157071",
+        "TCABR1368227",
+        "TCAAW1157082",
+        "TCJPL2055648",
+        "GBAYE0601498",
+        "USUM71703861",
+        "GBUM71029604",
+        "USRC11700142",
+        "USAAA2600001",
+    ]
+    .iter()
+    .map(|code| (*code).to_owned())
+    .collect();
+    assert!(catalog.isrcs_at_once() >= codes.len());
+
+    let started = Instant::now();
+    let light = catalog.by_isrcs(&codes).await.expect("ten codes in one call");
+    let one_call = started.elapsed();
+    let had = |code: &str| light.iter().any(|t| t.track.isrc.as_deref() == Some(code));
+    let there: Vec<&String> = codes.iter().filter(|code| had(code)).collect();
+    eprintln!(
+        "LIVE by_isrcs: {} codes in one call, {} ms, {} tracks, {} of the codes found, steps read for {}",
+        codes.len(),
+        one_call.as_millis(),
+        light.len(),
+        there.len(),
+        light.iter().filter(|t| t.steps.is_some()).count()
+    );
+
+    let started = Instant::now();
+    let mut full = 0;
+    let mut slowest = 0;
+    for code in &codes {
+        let one = Instant::now();
+        let found = catalog.by_isrc(code).await.expect("one code");
+        slowest = slowest.max(one.elapsed().as_millis());
+        full += usize::from(!found.is_empty());
+    }
+    eprintln!(
+        "LIVE by_isrc: the same {} codes one after another with their albums, {} ms in all, slowest {} ms, {} found",
+        codes.len(),
+        started.elapsed().as_millis(),
+        slowest,
+        full
+    );
+    assert_eq!(there.len(), full, "the light lookup finds what the full one finds");
+}

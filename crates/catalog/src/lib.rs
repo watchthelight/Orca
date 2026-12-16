@@ -112,4 +112,21 @@ pub trait Catalog: Send + Sync + std::fmt::Debug {
     async fn by_isrc(&self, isrc: &str) -> Result<Vec<CatalogTrack>, CatalogError>;
     /// One track by its id in this catalog. `None` when the catalog does not know it.
     async fn by_id(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError>;
+    /// How many ISRCs one call of [`Catalog::by_isrcs`] takes. 1 for a catalog that is asked
+    /// about one recording at a time.
+    fn isrcs_at_once(&self) -> usize {
+        1
+    }
+    /// The tracks that carry any of these ISRCs, found the cheapest way the catalog has: in one
+    /// call where it takes several codes, in no order, and with nothing a yes or no does not
+    /// need (no place in the album). It is for saying whether a track is there before it is
+    /// queued; what is queued is looked up with [`Catalog::by_isrc`]. At most
+    /// [`Catalog::isrcs_at_once`] codes.
+    async fn by_isrcs(&self, isrcs: &[String]) -> Result<Vec<CatalogTrack>, CatalogError> {
+        let mut found = Vec::new();
+        for isrc in isrcs {
+            found.extend(self.by_isrc(isrc).await?);
+        }
+        Ok(found)
+    }
 }
