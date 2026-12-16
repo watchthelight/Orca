@@ -56,6 +56,8 @@ def main():
     parser.add_argument("--states", default="")
     parser.add_argument("--still", default=os.path.join("target", "debug", "examples", "still.exe"))
     parser.add_argument("--sky", default="30")
+    # A night picture of reference.mjs --night: the same minutes, drawn with the night sky.
+    parser.add_argument("--night", default="")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     tag = args.scale.rstrip("0").rstrip(".") if "." in args.scale else args.scale
@@ -73,7 +75,7 @@ def main():
         ref = Image.open(ref_path).convert("RGB")
         size = f"{round(ref.width / float(args.scale))}x{round(ref.height / float(args.scale))}"
         run = subprocess.run(
-            [args.still, state.replace("_", "&"), rust_path, "--scale", args.scale, "--sky", args.sky, "--size", size],
+            [args.still, state.replace("_", "&"), rust_path, "--scale", args.scale, *(["--night", args.night] if args.night else ["--sky", args.sky]), "--size", size],
             capture_output=True, text=True,
         )
         if run.returncode != 0 or not os.path.exists(rust_path):

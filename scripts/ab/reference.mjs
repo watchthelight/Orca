@@ -17,8 +17,20 @@
 // through its debugging port, and `<state>.json`, every run of text with the place and the
 // font the browser gave it. `--sky` fixes the sun's height in degrees, since the sky follows
 // the clock otherwise. `--scale` has the browser draw as on a display of that scale.
+//
+// `--night <minutes>` is for the night sky, whose stars and Milky Way the laboratory's `sky=`
+// does not draw (chrome/Stars.svelte is told the sky by the live sky, and `sky=` only paints the
+// colours). It holds the dial at that time of day on the even day, as the dial's hand does
+// (lib/livesky.ts `holdSky`: `sky.held` in the page's storage, then a reload), so the sun
+// stands where the time puts it and `--sky` is not used. The stars turn with the clock, so the
+// page is given a fixed one: the time zone is UTC and `new Date()` gives 2026-12-16 12:00 UTC,
+// which makes the held time the instant 2026-12-16 00:00 UTC plus those minutes over 40 N,
+// 0 E. `still --night <minutes>` draws the same instant. `--sky-maps <folder>` is where the
+// finer maps (glow-8k.bin, glow-16k.bin) are: they are copied to the profile and handed to the
+// program as `ORCA_DEV_SKY_DIR`, so nothing is fetched. A second picture is taken a few seconds
+// after the first and compared, to show that the sky stands still.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -43,7 +55,7 @@ export const EXTRA = {
   ...Object.fromEntries([1, 2, 3, 4].map((n) => [`intro-${n + 1}`, { lab: "intro", steps: Array(n).fill(next) }])),
 };
 
-const options = { sky: "30", scale: "1", size: "1100x740", port: "9391", states: null, exe: null, out: null };
+const options = { sky: "30", scale: "1", size: "1100x740", port: "9391", states: null, exe: null, out: null, night: null, "sky-maps": null };
 const words = process.argv.slice(2);
 while (words.length) options[words.shift().replace(/^--/, "")] = words.shift();
 if (!options.exe || !options.out) {
@@ -52,6 +64,8 @@ if (!options.exe || !options.out) {
 }
 const out = path.resolve(options.out);
 mkdirSync(path.join(out, "_profile"), { recursive: true });
+const night = options.night !== null;
+if (options["sky-maps"]) cpSync(path.resolve(options["sky-maps"]), path.join(out, "_profile", "sky"), { recursive: true });
 const [width, height] = options.size.split("x").map(Number);
 const states =
   options.states === "extra" ? Object.keys(EXTRA) : options.states ? options.states.split(",") : STATES;
@@ -81,7 +95,8 @@ for (const state of states) {
       ORCA_DEV_MANY: "1",
       ORCA_DEV_ACCOUNTS: "off",
       ORCA_DEV_PLAYER: "sim",
-      ORCA_DEV_LAB: `${lab}&sky=${options.sky}`,
+      ORCA_DEV_LAB: night ? lab : `${lab}&sky=${options.sky}`,
+      ...(options["sky-maps"] ? { ORCA_DEV_SKY_DIR: path.join(out, "_profile", "sky") } : {}),
       ORCA_DEV_SIZE: options.size,
       ORCA_DEV_DEBUG_PORT: options.port,
       ORCA_DEV_DATA_DIR: path.join(out, "_profile", "data"),
@@ -108,6 +123,18 @@ for (const state of states) {
         waiting.set(id, done);
         socket.send(JSON.stringify({ id, method, params }));
       });
+    if (night) {
+      // The clock the sky reads, fixed; the page is then given the held time and loaded again.
+      await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+      await send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `(() => { const Real = Date; const fixed = Real.UTC(2026, 11, 16, 12, 0, 0);
+          class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } }
+          window.Date = Fixed; })()`,
+      });
+      await send("Runtime.evaluate", { expression: `localStorage.setItem("sky.held", ${JSON.stringify(String(options.night))})` });
+      await send("Page.reload", {});
+      await sleep(1500);
+    }
     if (Number(options.scale) !== 1) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: Number(options.scale), mobile: false });
     }
@@ -121,7 +148,7 @@ for (const state of states) {
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await send("Runtime.evaluate", { expression: "window.dispatchEvent(new Event('focus'))" });
     // Long enough for a screen's entrance and the loading window's leave to have ended.
-    await sleep(3500);
+    await sleep(night ? 8000 : 3500);
     for (const step of extra?.steps ?? []) {
       await send("Runtime.evaluate", { expression: step });
       await sleep(1500);
@@ -151,6 +178,13 @@ for (const state of states) {
     ).result.value;
     const shot = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(path.join(out, `${name}@${options.scale}.png`), Buffer.from(shot.data, "base64"));
+    if (night) {
+      // A second picture a few seconds on: the same if nothing in the sky moves or twinkles.
+      await sleep(4000);
+      const again = await send("Page.captureScreenshot", { format: "png" });
+      console.log(`${state}: second picture ${again.data === shot.data ? "is identical to" : "differs from"} the first`);
+      writeFileSync(path.join(out, `${name}@${options.scale}-later.png`), Buffer.from(again.data, "base64"));
+    }
     writeFileSync(path.join(out, `${name}.json`), JSON.stringify(runs, null, 1));
     console.log(`${state}: ${runs.runs.length} runs of text, ${runs.inner.join(" by ")} at ${runs.scale}`);
     socket.close();
