@@ -38,6 +38,8 @@ const press = (selector, index = 0) =>
 const next = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Next")?.click()`;
 export const EXTRA = {
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`settings-${i}`, { lab: "settings", steps: [press('[role="tab"]', i)] }])),
+  dial: { lab: "home", steps: [press('button[aria-label="Sky"]')] },
+  "dial-playing": { lab: "playing", steps: [press('button[aria-label="Sky"]')] },
   ...Object.fromEntries([1, 2, 3, 4].map((n) => [`intro-${n + 1}`, { lab: "intro", steps: Array(n).fill(next) }])),
 };
 
