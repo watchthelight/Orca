@@ -1,0 +1,116 @@
+// <wtl> project: orca | file: crates/interface/src/screens/pod/words.rs | author: watchthelight </wtl>
+//! The words of the Pod screen, as strings/pod.ts has them: only those the screen can show,
+//! and the small arithmetic of lib/pod.ts that turns numbers into words.
+
+use crate::pod::PodView;
+
+pub const QUEUE: &str = "Queue";
+pub const INVITE: &str = "Invite";
+pub const INVITE_SOMEONE: &str = "Invite someone";
+pub const END_POD: &str = "End Pod";
+pub const LEAVE_POD: &str = "Leave Pod";
+pub const RECONNECTING: &str = "Reconnecting\u{2026}";
+pub const DISCONNECTED: &str = "Disconnected";
+pub const IN_AD: &str = "Playing an ad";
+pub const NOTHING_PLAYING: &str = "Nothing is playing";
+pub const ADD_TRACKS: &str = "Add tracks";
+pub const QUEUE_EMPTY: &str = "Queue is empty";
+pub const CLEAR_QUEUE: &str = "Clear queue";
+pub const SHUFFLE: &str = "Shuffle";
+pub const CONNECTING: &str = "Connecting\u{2026}";
+pub const QUEUE_LOCKED: &str = "The host has locked the queue.";
+pub const PLAYBACK_LOCKED: &str = "The host has locked playback.";
+pub const NO_VOLUME: &str = "Can't read the player's volume.";
+pub const POSITION: &str = "Position";
+pub const VOLUME: &str = "Volume";
+pub const PLAY: &str = "Play";
+pub const PAUSE: &str = "Pause";
+pub const NEXT: &str = "Next";
+pub const PREVIOUS: &str = "Previous";
+pub const MUTE: &str = "Mute";
+pub const CHAT_OPEN: &str = "Pod chat";
+pub const WEB_CONTROL: &str = "Control from a phone";
+pub const COMPACT_PLAYER: &str = "Compact player";
+pub const HIDE_QUEUE: &str = "Hide queue";
+pub const SHOW_QUEUE: &str = "Show queue";
+pub const ADD_TRACKS_LABEL: &str = "Add tracks";
+pub const REACTIONS_OFF: &str = "Reactions need Orca 2.1 on the host's computer.";
+
+/// The name of a player as the Pod says it (strings/pod.ts, services).
+pub fn service(provider: &str) -> &'static str {
+    crate::screens::invite::service(provider)
+}
+
+/// The line under a name: the service, and the word Host for the host.
+pub fn role_line(service: &str, host: bool) -> String {
+    if host { format!("{service} \u{b7} Host") } else { service.to_string() }
+}
+
+/// `Up next: 4 tracks, 16 min`.
+pub fn summary(tracks: usize, minutes: u64) -> String {
+    format!("Up next: {tracks} {}, {minutes} min", if tracks == 1 { "track" } else { "tracks" })
+}
+
+pub fn unavailable_on(service: &str) -> String {
+    format!("Track unavailable on {service}")
+}
+
+pub fn unavailable_for(names: &str) -> String {
+    format!("Track unavailable for {names}")
+}
+
+/// Names as a sentence says them.
+pub fn together(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    }
+}
+
+/// The reaction's name for a pointer and a screen reader (strings/pod.ts, reactions.names).
+pub fn reaction_name(reaction: &str) -> &'static str {
+    match reaction {
+        "love" => "Love",
+        "fire" => "Fire",
+        "laugh" => "Funny",
+        _ => "Wow",
+    }
+}
+
+/// Whole minutes, rounded, at least one for anything that plays at all (lib/pod.ts).
+pub fn minutes(ms: u64) -> u64 {
+    if ms == 0 { 0 } else { ((ms as f64 / 60000.0).round() as u64).max(1) }
+}
+
+/// 102000 as "1:42", and an hour or more as "1:02:03" (lib/pod.ts, clock).
+pub fn clock(ms: u64) -> String {
+    let whole = ms / 1000;
+    let (seconds, minutes, hours) = (whole % 60, (whole / 60) % 60, whole / 3600);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The chat's count: up to nine, then "9+" (lib/chat.ts, unreadLabel).
+pub fn unread_label(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1..=9 => count.to_string(),
+        _ => "9+".into(),
+    }
+}
+
+/// Where the Pod is in its current item `elapsed_ms` after the view arrived (lib/pod.ts,
+/// positionAfter).
+pub fn position_after(view: &PodView, elapsed_ms: u64) -> u64 {
+    let length = view.playback.duration_ms;
+    if view.queue.current.is_none() {
+        return 0;
+    }
+    let running = view.playback.timeline.state == "playing";
+    let at = view.position_ms + if running { elapsed_ms } else { 0 };
+    if length > 0 { at.min(length) } else { at }
+}

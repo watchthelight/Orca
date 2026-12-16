@@ -7,6 +7,8 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
+mod pod;
+
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
@@ -33,6 +35,9 @@ pub fn build<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
+    if let Some(root) = pod::build(frame, fonts, state, elevation) {
+        return Some(root);
+    }
     if let Some(root) = first(frame, fonts, state, elevation) {
         return Some(root);
     }

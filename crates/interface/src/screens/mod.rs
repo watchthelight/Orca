@@ -4,4 +4,5 @@
 pub mod home;
 pub mod invite;
 pub mod name;
+pub mod pod;
 pub mod standby;
