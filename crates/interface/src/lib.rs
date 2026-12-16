@@ -6,5 +6,6 @@
 //! stand on, moved over from `apps/desktop/src/lib` with its tests.
 
 pub mod dial;
+pub mod motion;
 pub mod sky;
 pub mod sun;
