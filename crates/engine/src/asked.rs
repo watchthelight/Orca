@@ -7,7 +7,7 @@
 //! more is known. The session keeps the newest answer of each person, so a side of 2.5.0,
 //! which answered once at the end, reads these the same way.
 //!
-//! It is a yes or a no and nothing more (2.5.1). What is known without asking is said at once:
+//! It is a yes or a no and nothing more (2.5.5). What is known without asking is said at once:
 //! a track that carries this service's own id, one matched before, one answered a moment ago.
 //! The rest is asked of the catalog by ISRC, as many tracks in one call as the catalog takes,
 //! and only what the codes did not find is searched by text. The version to play, its place in

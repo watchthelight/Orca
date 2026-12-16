@@ -142,7 +142,7 @@ async fn live_resolver_finds_the_reference_track_by_text() {
 }
 
 /// What a yes or no about ten tracks costs: one call for all their codes, against the full
-/// lookup of each code with its albums read (2.5.1).
+/// lookup of each code with its albums read (2.5.5).
 #[tokio::test]
 #[ignore = "calls the live TIDAL API"]
 async fn live_ten_codes_in_one_call_against_one_lookup_each() {

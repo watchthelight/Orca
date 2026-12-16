@@ -42,6 +42,20 @@ that time. What holds today:
   publishing: the network records, and a Pod on Spotify, TIDAL or YouTube Music with the
   changed player code (the list further down); Spotify, by itself, answered a catalog search
   through the new code.
+- Next version: `2.5.5`, on the owner's word of 2026-12-15 and 2026-12-16 ("then publish the
+  signed 2.5.5 release directly (no trial build)"). Two things, on branch `who-has-fast`:
+  - Who has a track, much faster (docs/decisions/0022, "Faster, in 2.5.5"): Passed live for
+    the catalogs of Apple Music, Spotify and TIDAL in a Pod of three, nothing played: every
+    mark on ten rows after 0.7 to 1.0 s, where the code of 2.5.0 took 5.0 and 9.0 s
+    (`scripts/e2e/who-has-timing.mjs`, docs/evidence/e2e/who-has-timing.md). Not tested: a
+    track a service lacks, Qobuz and YouTube Music, the marks in the page with live players.
+  - The host hands the Pod to a guest who says yes (protocol minor 8,
+    docs/decisions/0024-handing-the-pod-to-a-guest.md): Passed simulation, in the engine's
+    test and between three copies of the program with simulated players over the real
+    transport on one computer (`scripts/e2e/host-transfer.mjs`,
+    docs/evidence/e2e/host-transfer.md): about 3.6 s from the yes to everyone with the new
+    host, no player stopped, every player locked afterwards. Not tested: real players, two
+    computers, a Pod of eight, a guest that is away when the Pod moves, Windows 10.
 - What `2.5.0` holds, seven things on the owner's word of 2026-12-15, with what was measured
   for each:
   - Qobuz as a fourth player: Passed live, host of a Pod with a guest on Spotify

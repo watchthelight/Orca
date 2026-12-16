@@ -588,7 +588,7 @@ export class LabPod implements PodLink {
   }
 
   /**
-   * The made-up answers to a question about tracks, as they come since 2.5.1: track by track.
+   * The made-up answers to a question about tracks, as they come since 2.5.5: track by track.
    * This side's own service has them all and says so at once. The others say what they know
    * of the first half a moment later, with "pending" for the rest, and the rest after that;
    * each answer of a seat takes the place of its last one. Which track somebody lacks follows

@@ -69,7 +69,7 @@
   /** How long the field has to rest before a search goes out. */
   const REST_MS = 280;
   /** How long a list that was moved has to stand before the Pod is asked about its rows. New
-   *  results are asked about at once (2.5.1; it was 350 ms for both). */
+   *  results are asked about at once (2.5.5; it was 350 ms for both). */
   const ASK_REST_MS = 150;
   /** A row that got no answer is asked about again this much later at the earliest. */
   const ASK_AGAIN_MS = 15_000;
