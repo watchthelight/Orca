@@ -44,7 +44,7 @@ export const settings = {
     debug ? `${version}, debug build` : version,
   checkUpdates: "Check for updates",
   desktopShortcut: "Desktop shortcut",
-  installOrca: "Install Orca",
+  installOrca: "Install Orca (optional)",
   installedCopy: (version: string): string => `Installed copy ${version}`,
   installedCurrent: "The installed copy is up to date.",
   updateInstalled: "Update the installed copy?",
