@@ -20,6 +20,7 @@ pub struct Path {
 #[serde(default)]
 pub struct Clock {
     pub offset_us: f64,
+    pub uncertainty_us: f64,
     pub rtt_us: f64,
     pub stale: bool,
 }
@@ -29,12 +30,41 @@ pub struct Clock {
 pub struct Follow {
     pub lock: String,
     pub error_ms: Option<f64>,
+    pub play_latency_ms: f64,
+    pub corrections: u64,
+    pub last_correction_ago_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Peer {
     pub lock: String,
+    pub error_ms: Option<f64>,
+    pub offset_us: Option<f64>,
+    pub uncertainty_us: Option<f64>,
+    pub rtt_us: Option<f64>,
+}
+
+/// What the ping exchange measured, as far as the sync panel reads it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Pings {
+    pub jitter_us: Option<f64>,
+}
+
+/// The values that steer how the players are held together (lib/pod.ts, Tuning).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Tuning {
+    pub clock_interval_ms: f64,
+    pub clock_window: f64,
+    pub observe_interval_ms: f64,
+    pub deadband_ms: f64,
+    pub threshold_ms: f64,
+    pub cooldown_ms: f64,
+    pub start_lead_ms: f64,
+    pub corrections_per_minute: f64,
+    pub offset_ms: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -53,6 +83,9 @@ pub struct Telemetry {
     pub mine: Follow,
     pub theirs: Option<Peer>,
     pub others: Vec<Seat>,
+    pub pings: Option<Pings>,
+    pub tuning: Option<Tuning>,
+    pub relay_ignored: bool,
 }
 
 impl Telemetry {

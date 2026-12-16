@@ -28,6 +28,8 @@ pub mod keys {
     pub const JOIN: Key = key("friends.join");
     pub const REMOVE: Key = key("friends.remove");
     pub const CANCEL: Key = key("friends.cancel");
+    /// A friend's row in Settings: `sub(OPEN, index)`.
+    pub const OPEN: Key = key("friends.open");
 }
 
 /// The words of the Friends screen (strings/friends.ts).
@@ -137,12 +139,12 @@ pub struct Friends {
 }
 
 /// A group's label: small, strong and soft.
-fn label(ui: &Ui, words: &str) -> Node {
+pub(super) fn label(ui: &Ui, words: &str) -> Node {
     let style = text::META.weight(600.0);
     Node::text(ui.fonts.shape(words, &style), style.line, ui.theme.fg_soft)
 }
 
-fn group(rows: Vec<Node>) -> Node {
+pub(super) fn group(rows: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Flex,
         flex_direction: FlexDirection::Column,
@@ -153,7 +155,7 @@ fn group(rows: Vec<Node>) -> Node {
     .children(rows)
 }
 
-fn row(children: Vec<Node>) -> Node {
+pub(super) fn row(children: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Flex,
         flex_wrap: FlexWrap::Wrap,
@@ -166,7 +168,7 @@ fn row(children: Vec<Node>) -> Node {
 }
 
 /// A person's line (`.friends__person`): the disc, then what is said, then the buttons.
-fn person_row(children: Vec<Node>) -> Node {
+pub(super) fn person_row(children: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -179,7 +181,7 @@ fn person_row(children: Vec<Node>) -> Node {
 }
 
 /// A name that takes the room there is (`.friends__name`).
-fn name_of(ui: &Ui, name: &str) -> Node {
+pub(super) fn name_of(ui: &Ui, name: &str) -> Node {
     let style = text::STRONG;
     let mut node = Node::text(ui.fonts.shape(name, &style), style.line, ui.theme.fg);
     node.style.flex_grow = 1.0;
@@ -189,7 +191,7 @@ fn name_of(ui: &Ui, name: &str) -> Node {
 }
 
 /// One of the soft lines under a friend's name.
-fn sub_line(ui: &Ui, words: &str, dot: Option<bool>) -> Node {
+pub(super) fn sub_line(ui: &Ui, words: &str, dot: Option<bool>) -> Node {
     let theme = ui.theme;
     let style = text::BODY;
     let mut parts = Vec::new();
@@ -261,7 +263,7 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend) -> Node {
     person_row(cells)
 }
 
-fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
+pub(super) fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
     let mut cells = vec![
         avatar_with(ui, Some(&person.name), person.hue, 36.0, false, false),
         name_of(ui, &person.name),
@@ -270,7 +272,7 @@ fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
     person_row(cells)
 }
 
-fn list(rows: Vec<Node>) -> Node {
+pub(super) fn list(rows: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Flex,
         flex_direction: FlexDirection::Column,

@@ -11,4 +11,5 @@ pub mod name;
 pub mod pod;
 pub mod report;
 pub mod settings;
+pub mod settings_panes;
 pub mod standby;

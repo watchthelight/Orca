@@ -119,9 +119,18 @@ fn main() -> ExitCode {
         eprintln!("{out}: {error}");
         return ExitCode::FAILURE;
     }
-    for name in
-        ["identity", "sundial", "player-pick", "create", "join", "settings", "friends", "foot"]
-    {
+    for name in [
+        "identity",
+        "sundial",
+        "player-pick",
+        "create",
+        "join",
+        "settings",
+        "settings-pane",
+        "settings-column",
+        "friends",
+        "foot",
+    ] {
         if let Some(rect) = tree.find(name) {
             println!(
                 "{name:12} {:8.3} {:8.3} {:8.3} {:8.3}",

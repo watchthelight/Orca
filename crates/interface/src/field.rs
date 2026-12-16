@@ -39,6 +39,24 @@ pub struct Field {
     blink: Instant,
     /// The field's width inside its padding, from the last frame.
     room: f32,
+    /// The padding to the left of the text, from the last frame.
+    left: f32,
+}
+
+/// How a field is shaped where it is not the plain `.field`.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    pub height: f32,
+    /// The padding left of the text.
+    pub left: f32,
+    /// The width the text has, where the column is known; else a column of 320.
+    pub room: Option<f32>,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self { height: 44.0, left: space::S3, room: None }
+    }
 }
 
 /// What a field did with an event.
@@ -64,7 +82,14 @@ impl Field {
             scroll: 0.0,
             blink: Instant::now(),
             room: 0.0,
+            left: space::S3,
         }
+    }
+
+    /// Puts the caret in the on half of its blink for a long while, as a still picture taken
+    /// at such a moment.
+    pub fn caret_on(&mut self) {
+        self.blink = Instant::now() + Duration::from_secs(3600);
     }
 
     /// Puts the caret in the off half of its blink, as a still picture taken at such a moment.
@@ -137,7 +162,7 @@ impl Field {
         match event {
             Event::Press { key: k, at, clicks } if *k == key => {
                 out.taken = true;
-                let x = at.x - 1.0 - space::S3 + self.scroll;
+                let x = at.x - 1.0 - self.left + self.scroll;
                 let edge = self.edge_at(fonts, &style, x);
                 match clicks {
                     2 => {
@@ -157,7 +182,7 @@ impl Field {
             }
             Event::Drag { key: k, at } if *k == key => {
                 out.taken = true;
-                let x = at.x - 1.0 - space::S3 + self.scroll;
+                let x = at.x - 1.0 - self.left + self.scroll;
                 self.caret = self.edge_at(fonts, &style, x);
             }
             Event::Compose(compose) if frame.focused == Some(key) => {
@@ -292,6 +317,19 @@ impl Field {
         label: &str,
         placeholder: &str,
     ) -> Node {
+        self.node_shaped(ui, key, name, label, placeholder, Shape::default())
+    }
+
+    /// The same, of another height, with more room left of the text, or in a wider column.
+    pub fn node_shaped(
+        &mut self,
+        ui: &mut Ui,
+        key: Key,
+        name: &'static str,
+        label: &str,
+        placeholder: &str,
+        shape: Shape,
+    ) -> Node {
         let theme = ui.theme;
         let fonts = ui.fonts;
         let style = text::BODY;
@@ -391,13 +429,14 @@ impl Field {
             )));
         }
         // The room the text has: the field is as wide as its column, less border and padding.
-        self.room = (ui.frame.size.0).min(320.0) - 2.0 - 2.0 * space::S3;
+        self.left = shape.left;
+        self.room = shape.room.unwrap_or((ui.frame.size.0).min(320.0) - 2.0 - 2.0 * space::S3);
         Node::new(Style {
             display: Display::Flex,
             align_items: AlignItems::CENTER,
-            size: Size { width: percent(1.0), height: length(44.0) },
+            size: Size { width: percent(1.0), height: length(shape.height) },
             padding: Rect {
-                left: length(space::S3),
+                left: length(shape.left),
                 right: length(space::S3),
                 top: zero(),
                 bottom: zero(),

@@ -10,6 +10,9 @@ use orca_ui::tree::{Align, Corners, Look, Node, solid};
 
 use crate::controls::{Ui, mix};
 use crate::field::Field;
+use crate::screens::settings_panes::{
+    self, FriendsPane, HelpPane, PlayerPane, PrivacyPane, SkyPane, UpdatesPane,
+};
 use crate::theme::{radius, space, text};
 use crate::widgets::{Button, CLEAR, Kind, avatar_with, button};
 
@@ -121,6 +124,12 @@ pub struct Profile {
 pub struct Settings {
     pub pane: Pane,
     pub profile: Profile,
+    pub player: PlayerPane,
+    pub sky: SkyPane,
+    pub friends: FriendsPane,
+    pub privacy: PrivacyPane,
+    pub updates: UpdatesPane,
+    pub help: HelpPane,
 }
 
 /// A button that is only an icon (`.button--quiet` of 32 pixels with `Icon` inside, 20 pixels).
@@ -383,7 +392,7 @@ fn picture_group(ui: &mut Ui, profile: &Profile) -> Node {
 }
 
 /// The pane of one category: its name, then what it holds.
-fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field) -> Node {
+fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> Node {
     let title = words::PANES[view.pane.index()];
     let head = Node::new(Style {
         display: Display::Flex,
@@ -398,7 +407,12 @@ fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field) -> Node {
             space::S6,
             vec![name_group(ui, &view.profile, typed), picture_group(ui, &view.profile)],
         ),
-        _ => grid(space::S6, Vec::new()),
+        Pane::Player => settings_panes::player(ui, &view.player),
+        Pane::Sky => settings_panes::sky(ui, &view.sky),
+        Pane::Friends => settings_panes::friends_pane(ui, &view.friends, code),
+        Pane::Privacy => settings_panes::privacy(ui, &view.privacy),
+        Pane::Updates => settings_panes::updates(ui, &view.updates),
+        Pane::Help => settings_panes::help(ui, &view.help),
     };
     let page = grid(space::S6, vec![head, body]).name("settings-page");
     let column = Node::new(Style {
@@ -412,25 +426,31 @@ fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field) -> Node {
     })
     .name("settings-column")
     .child(page);
+    // A block, so that the column is as tall as what is in it and the pane scrolls over it.
     Node::new(Style {
-        min_size: Size { width: zero(), height: auto() },
+        display: Display::Block,
+        min_size: Size { width: zero(), height: zero() },
         size: Size { width: auto(), height: percent(1.0) },
         ..Style::default()
     })
     .name("settings-pane")
     .scrolls(0.0)
+    .classic_scrollbar()
     .access(accesskit::Role::TabPanel, title)
     .child(column)
 }
 
-/// Settings. `typed` is the field holding the name.
-pub fn settings(ui: &mut Ui, view: &Settings, typed: &mut Field) -> Node {
+/// Settings. `typed` is the field holding the name, `code` the one for a friend code.
+pub fn settings(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> Node {
     let side = side(ui, view.pane);
-    let pane = pane(ui, view, typed);
+    let pane = pane(ui, view, typed, code);
     Node::new(Style {
         size: Size { width: percent(1.0), height: percent(1.0) },
+        min_size: Size { width: zero(), height: zero() },
         display: Display::Grid,
         grid_template_columns: vec![length(200.0), minmax(zero(), fr(1.0))],
+        // The one row is as tall as the window: a pane that is longer scrolls in it.
+        grid_template_rows: vec![minmax(zero(), fr(1.0))],
         ..Style::default()
     })
     .name("settings")
