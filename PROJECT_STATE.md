@@ -50,8 +50,10 @@ that time. What holds today:
   text as WebView2 does (`scripts/probes/text-match`: 0 of 17103 text pixels more than 3
   levels apart at 100 percent, 146 of 32361 at 150; a Rust rasterizer 14051 of 17103).
   Built of the new interface so far: `crates/interface` with the sky's colour arithmetic
-  (`sky.rs`, held to the TypeScript sky at 1969 points by `tests/sky.rs`). No screen is
-  drawn yet. An empty window on the same stack was measured against 2.5.6 (the record's two
+  (`sky.rs`, held to the TypeScript sky at 1969 points by `tests/sky.rs`), the sun's place
+  (`sun.rs`, 64 points) and the sun dial's arithmetic (`dial.rs`, 105 lines of points). No
+  screen is drawn yet; the window's ground, drawn by Skia in a probe, is within one level
+  of the picture 2.5.6 draws. An empty window on the same stack was measured against 2.5.6 (the record's two
   tables, the second from System Informer); the interface itself is not measured.
   The plan is docs/plans/native-interface-2.6.md, the A/B tools are in `scripts/ab`. The WebView interface keeps shipping until every screen has been laid over
   2.5.6. 2.6.0 is not published without the owner's word.
