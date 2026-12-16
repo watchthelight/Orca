@@ -1066,6 +1066,11 @@ async fn the_host_hands_the_pod_to_a_guest_who_says_yes() {
     sleep(Duration::from_secs(8)).await;
     assert!(apart(&host_player, &sam_player) < 60.0, "{} ms", apart(&host_player, &sam_player));
     assert!(apart(&ren_player, &sam_player) < 60.0, "{} ms", apart(&ren_player, &sam_player));
+    // And each player is held to the timeline again, the two that changed clocks as well.
+    for pod in [&host, &sam, &ren] {
+        let lock = pod.telemetry().borrow().mine.lock;
+        assert_eq!(lock, orca_protocol::LockState::Locked);
+    }
 
     // Sam runs the Pod now, and Bash is a guest like any other.
     sam.command(Command::Pause).await.expect("the new host pauses");
