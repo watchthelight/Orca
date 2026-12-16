@@ -4,6 +4,42 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 2.5.5 - 2026-12-16
+
+There is no 2.5.1 to 2.5.4.
+
+### Added
+
+- Transfer host. The host can hand the Pod to someone in it, for example before going to
+  sleep: "Transfer host to <name>" in that person's menu. They are asked first ("<host>
+  offered to transfer host to you", Accept or Decline), and their Orca starts hosting only
+  when they accept. The queue, the track that plays and its place, the people and the chat go
+  with the Pod, the others stay in it, and no player stops. A no, or no answer within a
+  minute, leaves the host the host and says so. The new host can hand the Pod on or back.
+
+### Changed
+
+- Who has a track, in Add tracks, is answered much faster. Measured in a Pod of three on
+  Apple Music, Spotify and TIDAL: every mark on ten results after 0.7 to 1.0 seconds, where it
+  took 5.0 and 9.0 seconds (docs/evidence/e2e/who-has-timing.md). Each side now only says
+  whether it has the track, asks its service about several tracks in one request where the
+  service allows it (TIDAL and Apple Music), asks six things at a time where it asked two,
+  and answers track by track. The marks fill in as the answers arrive.
+- Add tracks asks about the results as soon as they are there. It used to wait 350 ms.
+
+### Protocol
+
+- Minor 8: the host can offer the Pod to a guest, and on a yes the Pod moves to that guest's
+  Orca (docs/decisions/0024-handing-the-pod-to-a-guest.md). Everyone in the Pod has to run
+  2.5.5 or later for it; with an older Orca in the Pod the menu item is off and says why.
+  Older versions still join and play.
+
+### Fixed
+
+- A player that went on playing while the Pod's clock was unknown for a moment is corrected
+  for drift again afterwards. Nothing set that going again before; it could only happen
+  when a Pod moves to a new host.
+
 ## 2.5.0 - 2026-12-15
 
 There is no 2.4.0.

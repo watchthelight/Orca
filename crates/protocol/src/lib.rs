@@ -20,11 +20,11 @@ pub use check::Check;
 pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId, SEATS};
 pub use message::{
     ASK_MOST, Ack, Action, Admit, Avatar, Capability, EndReason, Ended, Event, EventEnvelope,
-    FollowMode, GuestMessage, Hello, HostMessage, Intent, LoadFailure, LockState, NewItem, Outcome,
-    Participant, ParticipantChange, PeerStatus, Pending, Permissions, Picture, PictureBytes, Place,
-    PlayState, PlayerState, Presence, Profile, Proof, QueueSnapshot, Readiness, Ready,
-    ReadyOutcome, RefuseReason, Refused, RejectReason, RepeatMode, Snapshot, Timeline,
-    TimelineCause, TransitionReason, Welcome,
+    FollowMode, GuestMessage, Hello, HostAt, HostMessage, Intent, LoadFailure, LockState, Moved,
+    NewItem, OfferEnd, Outcome, Participant, ParticipantChange, PeerKey, PeerStatus, Pending,
+    Permissions, Picture, PictureBytes, Place, PlayState, PlayerState, Presence, Profile, Proof,
+    QueueSnapshot, Readiness, Ready, ReadyOutcome, RefuseReason, Refused, RejectReason, RepeatMode,
+    SeatKey, Snapshot, Takeover, Timeline, TimelineCause, TransitionReason, Welcome,
 };
 pub use track::{
     Availability, AvailabilityState, ProviderKind, ProviderRef, QueueItem, Reacted, Reaction, Track,
@@ -48,8 +48,13 @@ pub const MAJOR: u8 = 1;
 /// Minor 7 (Orca 2.5) adds the question before a track is queued: a side asks who can play a
 /// few tracks it is looking at, the host passes the question on, and every side of minor 7
 /// answers from its own catalog. A side asks only a host of minor 7; an older side never
-/// answers, and nothing is said about it.
-pub const MINOR: u16 = 7;
+/// answers, and nothing is said about it. Minor 8 (Orca 2.5.5) lets the host hand the Pod to a
+/// guest who says yes (docs/decisions/0024-handing-the-pod-to-a-guest.md): the offer, the
+/// answer, and the two messages that move everyone to the new host. A side before it would be
+/// left behind, so the host offers only when every seat speaks minor 8.
+pub const MINOR: u16 = 8;
+/// The first minor version that can hand a Pod over and follow one that moves.
+pub const MINOR_HANDOVER: u16 = 8;
 /// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca
 /// 2.0) and a minor 4 side agree on 3, and reactions and notes are left out between them.
 pub const MIN_MINOR: u16 = 3;
@@ -64,6 +69,8 @@ pub mod close {
     pub const REFUSED: u32 = 2;
     /// The Pod is over.
     pub const ENDED: u32 = 3;
+    /// The Pod has a new host and goes on there (minor 8).
+    pub const MOVED: u32 = 4;
 }
 
 /// Host time: microseconds on the host's monotonic clock, zero when the Pod was created.

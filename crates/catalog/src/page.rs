@@ -149,6 +149,32 @@ impl Catalog for PageCatalog {
         Ok(found)
     }
 
+    fn isrcs_at_once(&self) -> usize {
+        // Apple's catalog takes several codes in one question. The page's script gives two rows
+        // a code at most then, and a question carries twenty rows at most.
+        if self.provider == ProviderKind::AppleMusic { MAX_LIMIT / 2 } else { 1 }
+    }
+
+    async fn by_isrcs(&self, isrcs: &[String]) -> Result<Vec<CatalogTrack>, CatalogError> {
+        let codes: Vec<String> =
+            isrcs.iter().filter_map(|isrc| normalize_isrc(isrc)).take(MAX_LIMIT / 2).collect();
+        if self.provider != ProviderKind::AppleMusic || codes.len() < 2 {
+            let mut found = Vec::new();
+            for code in &codes {
+                found.extend(self.by_isrc(code).await?);
+            }
+            return Ok(found);
+        }
+        // Codes with commas between them are asked of Apple's catalog in one request by the
+        // page's script (read on music.apple.com on 2026-12-16).
+        let question = PageQuestion::Search { text: codes.join(","), limit: MAX_LIMIT };
+        let mut found = self.rows(question).await?;
+        found.retain(|hit| {
+            hit.track.isrc.as_deref().is_some_and(|have| codes.iter().any(|code| code == have))
+        });
+        Ok(found)
+    }
+
     async fn by_id(&self, id: &str) -> Result<Option<CatalogTrack>, CatalogError> {
         if !self.knows(id) {
             return Ok(None);

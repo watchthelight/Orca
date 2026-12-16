@@ -1224,6 +1224,13 @@ impl Follower {
             self.issue(now, command, Purpose::Align, generation, out);
             return;
         }
+        if self.controller.lock() == LockState::Idle {
+            // The player runs on the track and nothing holds it to the timeline. That is so
+            // after the Pod's clock was unknown for a moment while the player went on, as when
+            // the Pod goes to a new host (minor 8): no command was needed to put the player
+            // in place, and a command is what starts the controller otherwise.
+            self.controller.restart(now);
+        }
         if let Some(started) = self.started
             && now >= started.saturating_add(JUDGE_US)
         {

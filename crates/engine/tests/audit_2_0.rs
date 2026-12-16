@@ -48,6 +48,9 @@ fn host_setup(net: &MemoryNet, player: &SimPlayer) -> HostSetup {
         confirm_everyone: false,
         permissions: Permissions::default(),
         orca_id: None,
+        app: "orca-engine tests".into(),
+        next_dialer: None,
+        next_entrance: None,
     }
 }
 
@@ -65,6 +68,10 @@ fn guest_setup(net: &MemoryNet, player: &SimPlayer, name: &str, key: u8) -> Gues
         seek_lead_guess_ms: None,
         picture: None,
         orca_id: None,
+        next_entrance: None,
+        next_dialer: None,
+        seed: 9,
+        code_lifetime: orca_engine::CODE_LIFETIME,
     }
 }
 

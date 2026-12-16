@@ -132,6 +132,9 @@ async fn run(out: Out) {
         confirm_everyone: false,
         permissions: Permissions::default(),
         orca_id: None,
+        app: "orca-engine views".into(),
+        next_dialer: None,
+        next_entrance: None,
     })
     .expect("host");
     let mut host_view = host.view();
@@ -157,6 +160,10 @@ async fn run(out: Out) {
             seek_lead_guess_ms: None,
             picture: None,
             orca_id: None,
+            next_entrance: None,
+            next_dialer: None,
+            seed: 9,
+            code_lifetime: orca_engine::CODE_LIFETIME,
         },
         Invitation::Code(Code::parse(&code).expect("the code reads")),
     )
@@ -269,6 +276,10 @@ async fn run(out: Out) {
             seek_lead_guess_ms: None,
             picture: None,
             orca_id: None,
+            next_entrance: None,
+            next_dialer: None,
+            seed: 9,
+            code_lifetime: orca_engine::CODE_LIFETIME,
         },
         Invitation::Code(Code::parse("222222").expect("six symbols read as a code")),
     )

@@ -333,6 +333,16 @@
         pod.view = { ...view, guests };
       }
     }
+    // Handing the Pod to a guest (2.5.5). `offer=you`: the host offers this side the Pod, for a
+    // guest's state such as `guest`. `offer=<seat>`: this side, the host, has offered it to
+    // that guest. `offer=update`: somebody runs an older Orca, so the item is off.
+    const offer = wishes.get("offer");
+    if (offer !== null && pod !== null) {
+      const view = pod.view;
+      if (offer === "update") pod.view = { ...view, can_offer: "needs_update" };
+      else if (offer === "you") pod.view = { ...view, offer: view.you, can_host: true };
+      else if (/^[1-7]$/.test(offer)) pod.view = { ...view, offer: Number(offer) as ParticipantId };
+    }
     if (wishes.get("long") !== null && pod !== null) {
       const long = (stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
       const view = pod.view;

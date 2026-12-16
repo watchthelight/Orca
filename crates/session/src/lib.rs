@@ -17,6 +17,7 @@ mod asks;
 mod chat;
 mod follow;
 mod guest;
+mod handover;
 mod host;
 mod ops;
 mod side;
@@ -30,6 +31,7 @@ pub use guest::{
     Finish, GuestConfig, GuestOutput, GuestSession, HELLO_MS, MAX_PENDING, PENDING_SLACK_MS, Seat,
     Stage,
 };
+pub use handover::OFFER_MS;
 pub use host::{
     ANSWER_MS, END_GUARD_MS, GRACE_MS, HostConfig, HostOutput, HostSession, Key, Knock, PREPARE_MS,
     PREVIOUS_RESTART_MS, Proven, To, Verdict,

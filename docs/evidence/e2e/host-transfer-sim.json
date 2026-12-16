@@ -1,0 +1,104 @@
+{
+  "players": [
+    "spotify",
+    "spotify",
+    "spotify"
+  ],
+  "steps": [
+    {
+      "name": "a Pod of three",
+      "ms": 3941
+    },
+    {
+      "name": "two tracks, the first playing on all three, and a line of chat",
+      "ms": 4331
+    },
+    {
+      "name": "the host offers, the guest says no, the host stays",
+      "ms": 13
+    },
+    {
+      "name": "the host offers again, the guest says yes, the Pod is the guest's",
+      "ms": 9582
+    },
+    {
+      "name": "the seats, the queue and the chat went with it",
+      "ms": 0
+    },
+    {
+      "name": "the new host pauses and plays, the old host adds a track, a new link is open",
+      "ms": 16
+    },
+    {
+      "name": "and back: the new host offers, the old host says yes",
+      "ms": 9602
+    },
+    {
+      "name": "the Pod ends when its host ends it",
+      "ms": 5
+    }
+  ],
+  "hands": [
+    {
+      "from": "Bash",
+      "to": "Sam",
+      "ms": 3565,
+      "order": [
+        "Sam",
+        "Bash",
+        "Ren"
+      ],
+      "position_off_ms": [
+        -1,
+        -357,
+        -1
+      ],
+      "position_off_after_6s_ms": [
+        -2,
+        -2,
+        -1
+      ],
+      "follow_before": {
+        "Bash": "locked/playing/-21",
+        "Sam": "locked/playing/-22",
+        "Ren": "locked/playing/-28"
+      },
+      "follow_after_6s": [
+        "locked/playing/-20",
+        "locked/playing/-20",
+        "locked/playing/-27"
+      ]
+    },
+    {
+      "from": "Sam",
+      "to": "Bash",
+      "ms": 3583,
+      "order": [
+        "Bash",
+        "Sam",
+        "Ren"
+      ],
+      "position_off_ms": [
+        0,
+        -355,
+        -1
+      ],
+      "position_off_after_6s_ms": [
+        0,
+        0,
+        -1
+      ],
+      "follow_before": {
+        "Bash": "locked/playing/-20",
+        "Sam": "locked/playing/-20",
+        "Ren": "locked/playing/-27"
+      },
+      "follow_after_6s": [
+        "locked/playing/-24",
+        "locked/playing/-26",
+        "locked/playing/-24"
+      ]
+    }
+  ],
+  "failed": null
+}

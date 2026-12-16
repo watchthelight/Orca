@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orca_protocol::{
-    Hello, RefuseReason,
+    Hello, HostAt, PeerKey, RefuseReason,
     invite::{Code, Invitation},
 };
 use orca_transport::{
@@ -55,6 +55,9 @@ pub trait Entrance: Send + Sync + std::fmt::Debug {
     fn cancel_invitations(&self);
     /// What happens to invitations without anyone asking.
     fn notices(&self) -> mpsc::UnboundedReceiver<Notice>;
+    /// Where this door is reached by a guest who already has a seat: its key and the relay to
+    /// try first. A Pod that is handed to a guest tells the others this (minor 8).
+    fn address(&self) -> HostAt;
     /// Closes the door and every connection.
     async fn close(&self);
 }
@@ -66,6 +69,8 @@ pub trait Dialer: Send + Sync + std::fmt::Debug {
     async fn dial(&self, invitation: &Invitation) -> Result<Dialed, DialError>;
     /// Connects again, to the seat held for this dialer's key.
     async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError>;
+    /// The key this endpoint connects with.
+    fn key(&self) -> [u8; 32];
     /// Closes the endpoint.
     async fn close(&self);
 }
@@ -128,6 +133,10 @@ impl Entrance for PodListener {
         Self::notices(self)
     }
 
+    fn address(&self) -> HostAt {
+        HostAt { key: PeerKey(Self::key(self)), relay: Self::relay(self) }
+    }
+
     async fn close(&self) {
         Self::close(self).await;
     }
@@ -141,6 +150,10 @@ impl Dialer for GuestEndpoint {
 
     async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError> {
         Self::redial(self, host).await
+    }
+
+    fn key(&self) -> [u8; 32] {
+        Self::key(self)
     }
 
     async fn close(&self) {

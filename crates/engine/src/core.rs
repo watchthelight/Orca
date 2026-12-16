@@ -25,9 +25,9 @@ use crate::{
     event::{Local, Reply, Request, Sink},
     library::Library,
     view::{
-        AskingView, ClockView, FollowView, Happening, HistoryEntry, InvitationView, ItemView, Over,
-        PathView, PictureView, PingView, PlaybackView, PlayerView, PodState, PodView, QueueView,
-        Role, SeatStatus, Showing, Stage, Telemetry,
+        AskingView, ClockView, FollowView, Happening, HistoryEntry, InvitationView, ItemView,
+        OfferOutcome, Over, PathView, PictureView, PingView, PlaybackView, PlayerView, PodState,
+        PodView, QueueView, Role, SeatStatus, Showing, Stage, Telemetry,
     },
     wire::Farewell,
 };
@@ -68,6 +68,10 @@ pub(crate) struct Facts<'a> {
     /// Whether this side can ask who has a track (minor 7), and what its question came to.
     pub(crate) can_ask: bool,
     pub(crate) who_has: Option<crate::asked::WhoHas>,
+    /// Handing the Pod to a guest (minor 8).
+    pub(crate) can_offer: crate::view::CanOffer,
+    pub(crate) can_host: bool,
+    pub(crate) offer: Option<ParticipantId>,
     pub(crate) pictures: Vec<PictureView>,
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
@@ -119,6 +123,8 @@ pub(crate) struct Core {
     /// The last time a loop saw. Time never goes back for the session.
     last: u64,
     lines: u64,
+    /// How the last offer of the Pod came out (minor 8). Kept across a change of role.
+    offer_past: Option<crate::view::OfferPast>,
 }
 
 /// The two channels of one engine and what the tasks send into.
@@ -200,9 +206,23 @@ impl Core {
             farewells: Vec::new(),
             last: 0,
             lines: 0,
+            offer_past: None,
         };
         core.read_volume();
         (core, view_rx, telemetry_rx)
+    }
+
+    /// An offer of the Pod came out: the interface is told once.
+    pub(crate) fn offer_ended(&mut self, name: String, yours: bool, outcome: OfferOutcome) {
+        let n = self.offer_past.as_ref().map_or(0, |past| past.n) + 1;
+        self.offer_past = Some(crate::view::OfferPast { n, name, yours, outcome });
+    }
+
+    /// This side holds another role in the same Pod from now on: its player, its catalog and
+    /// what it publishes stay.
+    pub(crate) fn become_role(&mut self, role: Role) {
+        self.role = role;
+        self.library.set_paced(role == Role::Guest);
     }
 
     /// The time now. It never goes back.
@@ -416,6 +436,10 @@ impl Core {
             adverts: facts.adverts,
             can_ask: facts.can_ask,
             who_has: facts.who_has,
+            can_offer: facts.can_offer,
+            can_host: facts.can_host,
+            offer: facts.offer,
+            offer_past: self.offer_past.clone(),
             pictures: facts.pictures,
             queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
             playback: PlaybackView {

@@ -27,7 +27,8 @@ use orca_catalog::{
     SimCatalog, SpotifyCatalog, TidalCatalog, parse_track_link,
 };
 use orca_engine::{
-    CODE_LIFETIME, Command, GuestSetup, HostSetup, Pod, PodView, Refusal, StartError, Telemetry,
+    CODE_LIFETIME, Command, Dialer, Entrance, GuestSetup, HostSetup, Maker, Pod, PodView, Refusal,
+    StartError, Telemetry,
 };
 use orca_players::{
     Player as MediaPlayer, QobuzPlayer, SimConfig, SimPlayer, WebPlayer, WinConfig, WinMediaPlayer,
@@ -328,6 +329,34 @@ impl Pods {
         let config = Config::default();
         let hosting = invitation.is_none();
         let orca_id = app.state::<crate::friends::Friends>().pod_id();
+        // What this side needs for the role it does not have, made only when the Pod changes
+        // hands (docs/decisions/0024-handing-the-pod-to-a-guest.md): a door for the others
+        // when the listener says yes to hosting, an endpoint to dial with when the host hands
+        // the Pod on. Nothing listens before the listener's yes.
+        let next_entrance = {
+            let config = config.clone();
+            Maker::new(move || {
+                let config = config.clone();
+                async move {
+                    let listener = PodListener::bind(&config).await?;
+                    listener.ready(REACHABLE).await;
+                    let door: Arc<dyn Entrance> = Arc::new(listener);
+                    Ok(door)
+                }
+            })
+        };
+        let next_dialer = {
+            let config = config.clone();
+            Maker::new(move || {
+                let config = config.clone();
+                async move {
+                    let endpoint: Arc<dyn Dialer> = Arc::new(GuestEndpoint::bind(&config).await?);
+                    Ok(endpoint)
+                }
+            })
+        };
+        let build = format!("Orca {}", env!("CARGO_PKG_VERSION"));
+        let seed = || std::collections::hash_map::RandomState::new().build_hasher().finish();
         let started = match invitation {
             None => {
                 let listener = PodListener::bind(&config).await.map_err(network)?;
@@ -343,11 +372,14 @@ impl Pods {
                     first_start_delay_guess_ms: first_start_delay_guess(provider),
                     seek_lead_guess_ms: seek_lead_guess(provider),
                     picture: crate::avatar::saved_avatar(app),
-                    seed: std::collections::hash_map::RandomState::new().build_hasher().finish(),
+                    seed: seed(),
                     code_lifetime: CODE_LIFETIME,
                     confirm_everyone: false,
                     permissions: Permissions::default(),
                     orca_id: orca_id.clone(),
+                    app: build,
+                    next_dialer: Some(next_dialer),
+                    next_entrance: Some(next_entrance),
                 })
             }
             Some(invitation) => {
@@ -356,7 +388,7 @@ impl Pods {
                     GuestSetup {
                         name,
                         avatar,
-                        app: format!("Orca {}", env!("CARGO_PKG_VERSION")),
+                        app: build,
                         player,
                         resolver: Arc::clone(&shelf.resolver),
                         dialer: Arc::new(endpoint),
@@ -366,6 +398,10 @@ impl Pods {
                         seek_lead_guess_ms: seek_lead_guess(provider),
                         picture: crate::avatar::saved_avatar(app),
                         orca_id,
+                        next_entrance: Some(next_entrance),
+                        next_dialer: Some(next_dialer),
+                        seed: seed(),
+                        code_lifetime: CODE_LIFETIME,
                     },
                     invitation,
                 )

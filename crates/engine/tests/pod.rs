@@ -9,8 +9,8 @@ use std::{sync::Arc, time::Duration};
 
 use orca_catalog::{Catalog, CatalogError, Resolver, SimCatalog};
 use orca_engine::{
-    CODE_LIFETIME, Command, GuestSetup, HostSetup, Lookup, MemoryNet, Over, Pod, PodView, Refusal,
-    Stage,
+    CODE_LIFETIME, CanOffer, Command, Dialer, Entrance, GuestSetup, HostSetup, Lookup, Maker,
+    MemoryNet, OfferOutcome, Over, Pod, PodView, Refusal, Role, Stage,
 };
 use orca_players::{Player, SimConfig, SimPlayer};
 use orca_protocol::{
@@ -26,6 +26,28 @@ use tokio::{
 };
 
 const GUEST_KEY: [u8; 32] = [0x47; 32];
+/// The key a host connects with once it has handed its Pod to a guest.
+const FORMER_HOST_KEY: [u8; 32] = [0x46; 32];
+/// The key of the door a guest opens when it takes a Pod over.
+const NEXT_HOST_KEY: [u8; 32] = [0x4e; 32];
+
+/// A door at another key of the same network, made when it is asked for.
+fn next_entrance(net: &MemoryNet, key: [u8; 32]) -> Maker<dyn Entrance> {
+    let net = net.clone();
+    Maker::new(move || {
+        let door: Arc<dyn Entrance> = Arc::new(net.another(key).entrance());
+        async move { Ok(door) }
+    })
+}
+
+/// An endpoint to dial with, made when it is asked for.
+fn next_dialer(net: &MemoryNet, key: [u8; 32]) -> Maker<dyn Dialer> {
+    let net = net.clone();
+    Maker::new(move || {
+        let dialer: Arc<dyn Dialer> = Arc::new(net.dialer(key));
+        async move { Ok(dialer) }
+    })
+}
 
 fn catalog() -> Arc<SimCatalog> {
     Arc::new(
@@ -68,6 +90,9 @@ fn host_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> HostSe
         confirm_everyone: false,
         permissions: Permissions::default(),
         orca_id: None,
+        app: "orca-engine tests".into(),
+        next_dialer: Some(next_dialer(net, FORMER_HOST_KEY)),
+        next_entrance: None,
     }
 }
 
@@ -85,6 +110,10 @@ fn guest_setup(net: &MemoryNet, player: &SimPlayer, resolver: Resolver) -> Guest
         seek_lead_guess_ms: None,
         picture: None,
         orca_id: None,
+        next_entrance: Some(next_entrance(net, NEXT_HOST_KEY)),
+        next_dialer: None,
+        seed: 9,
+        code_lifetime: CODE_LIFETIME,
     }
 }
 
@@ -867,4 +896,227 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
         Some(vec![(ParticipantId::HOST, vec![Matched]), (ParticipantId::GUEST, vec![Pending])]);
     see(&mut host_view, "an answer that says not known", |view| answers(view) == unknown).await;
     drop(guest);
+}
+
+/// The host hands the Pod to a guest (minor 8, docs/decisions/0024-handing-the-pod-to-a-guest.md).
+/// A no leaves everything as it was. A yes makes that guest the host: the queue, the track
+/// that plays and its place, the people and what they said go with it, the two swap seats,
+/// the third person keeps theirs, and no player stops or starts its track again. Then the Pod
+/// is handed back the same way.
+#[tokio::test(start_paused = true)]
+async fn the_host_hands_the_pod_to_a_guest_who_says_yes() {
+    let net = net();
+    let tracks = catalog();
+    let host_player = SimPlayer::new(SimConfig::default());
+    let sam_player = SimPlayer::new(SimConfig {
+        start_latency: Duration::from_millis(300),
+        load_time: Duration::from_millis(900),
+        seed: 2,
+        ..SimConfig::default()
+    });
+    let ren_player = SimPlayer::new(SimConfig {
+        start_latency: Duration::from_millis(120),
+        load_time: Duration::from_millis(400),
+        rate_error_ppm: 150,
+        seed: 3,
+        ..SimConfig::default()
+    });
+
+    // Bash hosts, Sam and Ren are in the Pod. Each can open a door and dial, for both turns.
+    let mut setup = host_setup(&net, &host_player, Resolver::new(catalog()));
+    setup.next_entrance = Some(next_entrance(&net, [0x4f; 32]));
+    let host = Pod::host(setup).expect("host");
+    let mut host_view = host.view();
+    let link_of = |view: &PodView| view.state.invitation.as_ref().and_then(|i| i.link.clone());
+    let mut join = Vec::new();
+    for (at, (name, player, key)) in
+        [("Sam", &sam_player, GUEST_KEY), ("Ren", &ren_player, [0x51; 32])].into_iter().enumerate()
+    {
+        let invited = see(&mut host_view, "a link", |view| link_of(view).is_some()).await;
+        let link = link_of(&invited).expect("a link");
+        let mut setup = guest_setup(&net, player, Resolver::new(catalog()));
+        setup.name = name.into();
+        setup.dialer = Arc::new(net.dialer(key));
+        setup.next_dialer = Some(next_dialer(&net, [0x45; 32]));
+        let guest =
+            Pod::join(setup, Invitation::parse(&link).expect("the link reads")).expect("in");
+        see(&mut guest.view(), "the guest in the Pod", |view| {
+            view.state.stage == Stage::Open && view.state.guests.len() == at + 1
+        })
+        .await;
+        see(&mut host_view, "the guest at the host", |view| view.state.guests.len() == at + 1)
+            .await;
+        join.push(guest);
+    }
+    let (sam, ren) = (join.remove(0), join.remove(0));
+    let (mut sam_view, mut ren_view) = (sam.view(), ren.view());
+    let (bash_seat, ren_seat) = (ParticipantId::GUEST, ParticipantId::SECOND_GUEST);
+
+    // Something plays, and the host says good night.
+    let two = vec![track(&tracks, "blue-hour").await, track(&tracks, "weightless").await];
+    host.command(Command::Add { tracks: two, place: Place::End, note: None }).await.expect("added");
+    for view in [&mut host_view, &mut sam_view, &mut ren_view] {
+        see(view, "the first track playing", |view| playing(view, "Blue hour")).await;
+    }
+    host.command(Command::Chat { text: "good night".into() }).await.expect("said");
+    sleep(Duration::from_secs(6)).await;
+    assert!(host_player.is_sounding() && sam_player.is_sounding() && ren_player.is_sounding());
+
+    // Only the host offers, and a no changes nothing.
+    assert_eq!(host_view.borrow().state.can_offer, CanOffer::Yes);
+    assert!(sam_view.borrow().state.can_host);
+    let refused = ren.command(Command::OfferHost { to: Some(ParticipantId::GUEST) }).await;
+    assert_eq!(refused, Err(Refusal::HostOnly));
+    let nobody = ren.command(Command::AnswerOffer { accept: true }).await;
+    assert_eq!(nobody, Err(Refusal::NoOffer));
+    host.command(Command::OfferHost { to: Some(ParticipantId::GUEST) }).await.expect("offered");
+    for view in [&mut host_view, &mut sam_view, &mut ren_view] {
+        see(view, "the offer", |view| view.state.offer == Some(ParticipantId::GUEST)).await;
+    }
+    sam.command(Command::AnswerOffer { accept: false }).await.expect("declined");
+    let declined = see(&mut host_view, "the no at the host", |view| {
+        view.state.offer.is_none() && view.state.offer_past.is_some()
+    })
+    .await;
+    let past = declined.state.offer_past.expect("how it came out");
+    assert_eq!(
+        (past.name.as_str(), past.outcome, past.yours),
+        ("Sam", OfferOutcome::Declined, false)
+    );
+    assert_eq!(declined.state.role, Role::Host);
+    let told = see(&mut sam_view, "the no at Sam", |view| view.state.offer_past.is_some()).await;
+    assert!(told.state.offer_past.is_some_and(|past| past.yours));
+
+    // A yes: Sam hosts from here on. While the Pod changes hands every player goes on with
+    // its track, which the positions show: none falls back to the start.
+    host.command(Command::OfferHost { to: Some(ParticipantId::GUEST) })
+        .await
+        .expect("offered again");
+    see(&mut sam_view, "the offer again", |view| view.state.offer == Some(ParticipantId::GUEST))
+        .await;
+    let before = [&host_player, &sam_player, &ren_player]
+        .map(|player| player.audible_position_ms().expect("a track is held"));
+    sam.command(Command::AnswerOffer { accept: true }).await.expect("accepted");
+    let watch_players = async {
+        let mut last = before;
+        for _ in 0..100 {
+            sleep(Duration::from_millis(50)).await;
+            for (at, player) in [&host_player, &sam_player, &ren_player].into_iter().enumerate() {
+                let now = player.audible_position_ms().expect("a track is held");
+                assert!(player.is_sounding(), "player {at} went silent while the Pod moved");
+                assert!(
+                    now + 400.0 >= last[at],
+                    "player {at} went back from {} to {now}",
+                    last[at]
+                );
+                last[at] = now;
+            }
+        }
+    };
+    let moved = async {
+        let sam = see(&mut sam_view, "Sam as the host", |view| {
+            view.state.role == Role::Host
+                && view.state.you == ParticipantId::HOST
+                && view.state.guests.iter().filter(|g| g.presence == Presence::Here).count() == 2
+        })
+        .await;
+        let bash = see(&mut host_view, "Bash as a guest", |view| {
+            view.state.role == Role::Guest
+                && view.state.stage == Stage::Open
+                && view.state.host.as_ref().is_some_and(|host| host.profile.name == "Sam")
+        })
+        .await;
+        let ren = see(&mut ren_view, "Ren with the new host", |view| {
+            view.state.stage == Stage::Open
+                && view.state.host.as_ref().is_some_and(|host| host.profile.name == "Sam")
+                && view.state.guests.iter().all(|guest| guest.presence == Presence::Here)
+        })
+        .await;
+        (sam, bash, ren)
+    };
+    let ((sam_now, bash_now, ren_now), ()) = tokio::join!(moved, watch_players);
+
+    // The seats: Sam in the host's, Bash where Sam sat, Ren where Ren sat.
+    assert_eq!(bash_now.state.you, bash_seat);
+    assert_eq!(ren_now.state.you, ren_seat);
+    let names = |view: &PodView| {
+        let mut names: Vec<(ParticipantId, String)> =
+            view.state.guests.iter().map(|guest| (guest.id, guest.profile.name.clone())).collect();
+        names.sort();
+        names
+    };
+    let seated = vec![(bash_seat, "Bash".to_owned()), (ren_seat, "Ren".to_owned())];
+    assert_eq!(names(&sam_now), seated);
+    assert_eq!(names(&bash_now), seated);
+    assert_eq!(names(&ren_now), seated);
+    // The Pod: the same track at the mark, playing, the second one waiting, and Bash's as
+    // Bash's, both the tracks and the words.
+    for view in [&sam_now, &bash_now, &ren_now] {
+        assert!(playing(view, "Blue hour"), "{:?}", view.state.playback.timeline);
+        assert_eq!(view.state.queue.upcoming.len(), 1);
+        assert_eq!(view.state.queue.current.as_ref().map(|item| item.added_by), Some(bash_seat));
+        let said: Vec<_> =
+            view.state.chat.iter().map(|line| (line.who, line.text.as_str())).collect();
+        assert_eq!(said, vec![(bash_seat, "good night")]);
+        let past = view.state.offer_past.as_ref().expect("how the offer came out");
+        assert_eq!(past.outcome, OfferOutcome::Moved);
+    }
+    assert!(sam_now.state.offer_past.is_some_and(|past| past.yours));
+    // In time with each other again a little later, on the new host's clock.
+    sleep(Duration::from_secs(8)).await;
+    assert!(apart(&host_player, &sam_player) < 60.0, "{} ms", apart(&host_player, &sam_player));
+    assert!(apart(&ren_player, &sam_player) < 60.0, "{} ms", apart(&ren_player, &sam_player));
+    // And each player is held to the timeline again, the two that changed clocks as well.
+    for pod in [&host, &sam, &ren] {
+        let lock = pod.telemetry().borrow().mine.lock;
+        assert_eq!(lock, orca_protocol::LockState::Locked);
+    }
+
+    // Sam runs the Pod now, and Bash is a guest like any other.
+    sam.command(Command::Pause).await.expect("the new host pauses");
+    for view in [&mut host_view, &mut sam_view, &mut ren_view] {
+        see(view, "paused", |view| view.state.playback.timeline.state == PlayState::Paused).await;
+    }
+    let third = vec![track(&tracks, "night-drive").await];
+    host.command(Command::Add { tracks: third, place: Place::End, note: None })
+        .await
+        .expect("added");
+    see(&mut ren_view, "three tracks", |view| view.state.queue.upcoming.len() == 2).await;
+    sam.command(Command::Play).await.expect("the new host plays");
+    see(&mut host_view, "playing again", |view| playing(view, "Blue hour")).await;
+    assert!(sam_view.borrow().state.invitation.as_ref().is_some_and(|i| i.link.is_some()));
+
+    // And back: Sam offers the Pod to Bash, who takes it.
+    see(&mut sam_view, "able to offer", |view| view.state.can_offer == CanOffer::Yes).await;
+    sam.command(Command::OfferHost { to: Some(bash_seat) }).await.expect("offered back");
+    see(&mut host_view, "the offer back", |view| view.state.offer == Some(bash_seat)).await;
+    host.command(Command::AnswerOffer { accept: true }).await.expect("accepted back");
+    let back = see(&mut host_view, "Bash as the host again", |view| {
+        view.state.role == Role::Host
+            && view.state.guests.iter().filter(|g| g.presence == Presence::Here).count() == 2
+    })
+    .await;
+    assert_eq!(names(&back), vec![(bash_seat, "Sam".to_owned()), (ren_seat, "Ren".to_owned())]);
+    assert_eq!(
+        back.state.queue.current.as_ref().map(|item| item.added_by),
+        Some(ParticipantId::HOST)
+    );
+    see(&mut sam_view, "Sam as a guest", |view| {
+        view.state.role == Role::Guest
+            && view.state.stage == Stage::Open
+            && view.state.you == bash_seat
+    })
+    .await;
+    see(&mut ren_view, "Ren with Bash again", |view| {
+        view.state.stage == Stage::Open
+            && view.state.host.as_ref().is_some_and(|host| host.profile.name == "Bash")
+    })
+    .await;
+
+    // The Pod ends when its host ends it, as ever.
+    host.command(Command::Leave).await.expect("ended");
+    for view in [&mut sam_view, &mut ren_view] {
+        see(view, "the end", |view| view.state.over.is_some()).await;
+    }
+    assert_eq!(sam_view.borrow().state.over, Some(Over::Ended { reason: EndReason::HostEnded }));
 }

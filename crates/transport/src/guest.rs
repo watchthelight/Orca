@@ -144,6 +144,11 @@ impl GuestEndpoint {
         }
     }
 
+    /// The public key of this endpoint: what a host sees a guest connect with.
+    pub fn key(&self) -> [u8; 32] {
+        net::key_bytes(&self.endpoint.id())
+    }
+
     /// Connects to a Pod this guest was in before, with no invitation.
     pub async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError> {
         let before = self.allow.ignored();

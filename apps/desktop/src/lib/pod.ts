@@ -277,6 +277,19 @@ export interface PodView {
   can_ask?: boolean;
   /** This side's open question about tracks that are not queued, and the answers so far. */
   who_has?: WhoHas | null;
+  /**
+   * Whether this side can offer the Pod to a guest, who becomes its host on saying yes (2.5.5,
+   * protocol minor 8), and what stands in the way: "no" for a guest or a host alone,
+   * "needs_update" when somebody runs an Orca before 2.5.5, "unsupported" for a build that
+   * cannot go on as a guest.
+   */
+  can_offer?: "yes" | "no" | "needs_update" | "unsupported";
+  /** Whether this side could take the Pod over when the host offers it. */
+  can_host?: boolean;
+  /** The guest the host offers the Pod to, if any. */
+  offer?: ParticipantId | null;
+  /** How the last offer of the Pod came out, for as long as this side is in the Pod. */
+  offer_past?: OfferPast | null;
   invitation: Invitation | null;
   asking: Asking | null;
   match_number: number | null;
@@ -441,6 +454,10 @@ export type Command =
   | { do: "permissions"; permissions: Permissions }
   | { do: "confirm_everyone"; on: boolean }
   | { do: "remove_guest"; who: number }
+  /** Host: offer the Pod to a guest, or take the offer back with null (2.5.5). */
+  | { do: "offer_host"; to: number | null }
+  /** Guest: yes or no to the host's offer. On a yes this side starts to host. */
+  | { do: "answer_offer"; accept: boolean }
   | { do: "new_link" }
   | { do: "new_code" }
   | { do: "cancel_invitations" }
@@ -467,7 +484,20 @@ export type Refusal =
   | { kind: "nothing_current" }
   | { kind: "no_such_track" }
   | { kind: "busy" }
-  | { kind: "player"; what: string };
+  | { kind: "player"; what: string }
+  | { kind: "no_offer" }
+  | { kind: "hosting"; what: string };
+
+/** How an offer of the Pod came out (engine `OfferPast`). */
+export interface OfferPast {
+  /** Counts the offers this side saw end, so a new one is told from the last. */
+  n: number;
+  /** The name of the guest the Pod was offered to. */
+  name: string;
+  /** Whether that guest is this side. */
+  yours: boolean;
+  outcome: "declined" | "no_answer" | "withdrawn" | "left" | "failed" | "moved";
+}
 
 /** Why a Pod could not be created or joined. */
 export type StartFailure =

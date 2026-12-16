@@ -22,6 +22,10 @@ use crate::{Catalog, CatalogError, CatalogTrack};
 
 /// How long a failed or empty lookup is remembered before the catalog is asked again.
 pub const FAILURE_TTL: Duration = Duration::from_secs(300);
+/// How long a quick yes is kept ([`Resolver::known`]).
+const QUICK_TTL: Duration = Duration::from_secs(600);
+/// Most quick answers kept.
+const MAX_QUICK: usize = 4_000;
 /// Hits asked for by the text search.
 const SEARCH_LIMIT: usize = 10;
 /// Version of the mapping file.
@@ -112,6 +116,9 @@ struct State {
     /// Verified mappings, with the full track once it has been fetched in this run.
     mappings: HashMap<String, (Mapping, Option<CatalogTrack>)>,
     failures: HashMap<String, (Instant, Option<CatalogError>)>,
+    /// Quick answers of [`Resolver::has_by_isrc`] and [`Resolver::has_by_text`], with when they
+    /// were given. They are a yes or a no and never a track to play.
+    quick: HashMap<String, (Instant, AvailabilityState)>,
 }
 
 /// Resolves wanted tracks against one provider's catalog.
@@ -268,6 +275,127 @@ impl Resolver {
                     self.remember_failure(&keys, cause.clone());
                 }
                 report(Resolution::unavailable(), Source::Search, cause)
+            }
+        }
+    }
+
+    // A yes or no before a track is queued (minor 7). The full lookup above finds the entry to
+    // play: the best version, its place in its album, its cover. Somebody who only looks at a
+    // track in a search needs none of that, and with ten tracks on show and several people
+    // answering, the full lookup made the marks take seconds. So the quick way says what is
+    // known without asking, asks by ISRC for as many tracks in one call as the catalog takes,
+    // stops at the first recording that carries the code, and searches by text only for what
+    // is left. Nothing it finds becomes a mapping: a track that is queued is looked up in full.
+
+    /// How many tracks one [`Resolver::has_by_isrc`] call asks about in one go.
+    pub fn isrcs_at_once(&self) -> usize {
+        self.catalog.as_ref().map_or(1, |catalog| catalog.isrcs_at_once()).max(1)
+    }
+
+    /// Whether `wanted` carries an ISRC to ask by.
+    pub fn has_code(wanted: &Track) -> bool {
+        wanted.isrc.as_deref().and_then(normalize_isrc).is_some()
+    }
+
+    /// What can be said about `wanted` without asking the catalog. `Matched` for a track that
+    /// carries this provider's own id or was matched before, `Alternative` or `Unavailable`
+    /// from an earlier answer, `Pending` when there is no catalog to ask. `None`: the catalog
+    /// has to be asked.
+    pub fn known(&self, wanted: &Track) -> Option<AvailabilityState> {
+        if wanted.refs.iter().any(|r| r.provider == self.provider) {
+            return Some(AvailabilityState::Matched);
+        }
+        let keys = keys_of(wanted);
+        let ready = self.catalog.as_ref().is_some_and(|c| c.ready());
+        {
+            let state = self.state.lock().ok()?;
+            if let Some(found) =
+                keys.iter().find_map(|k| state.mappings.get(k)).and_then(|(m, _)| m.state())
+            {
+                return Some(found);
+            }
+            let quick = keys.iter().find_map(|k| state.quick.get(k)).filter(|(when, has)| {
+                let ttl = if *has == AvailabilityState::Unavailable {
+                    self.failure_ttl
+                } else {
+                    QUICK_TTL
+                };
+                when.elapsed() < ttl
+            });
+            if let Some((_, has)) = quick {
+                return Some(*has);
+            }
+        }
+        if !ready {
+            return Some(AvailabilityState::Pending);
+        }
+        // A lookup that found nothing a moment ago is not asked again.
+        self.recent_failure(&keys).map(|_| AvailabilityState::Unavailable)
+    }
+
+    /// Asks the catalog which of these tracks it has by their ISRCs, in one call where it takes
+    /// several (at most [`Resolver::isrcs_at_once`] tracks). One answer for each track, in
+    /// their order: `Some` when a recording with the code is there, `None` when the code found
+    /// nothing or the catalog could not be asked, which leaves the text search to say.
+    pub async fn has_by_isrc(&self, wanted: &[&Track]) -> Vec<Option<AvailabilityState>> {
+        let nothing = || vec![None; wanted.len()];
+        let Some(catalog) = self.catalog.as_ref().filter(|c| c.ready()) else { return nothing() };
+        let codes: Vec<Option<String>> =
+            wanted.iter().map(|track| track.isrc.as_deref().and_then(normalize_isrc)).collect();
+        let mut asked: Vec<String> = codes.iter().flatten().cloned().collect();
+        asked.sort();
+        asked.dedup();
+        if asked.is_empty() {
+            return nothing();
+        }
+        let Ok(found) = catalog.by_isrcs(&asked).await else { return nothing() };
+        wanted
+            .iter()
+            .zip(&codes)
+            .map(|(track, code)| {
+                let code = code.as_deref()?;
+                let same: Vec<CatalogTrack> = found
+                    .iter()
+                    .filter(|one| {
+                        one.track.isrc.as_deref().and_then(normalize_isrc).as_deref() == Some(code)
+                    })
+                    .cloned()
+                    .collect();
+                let has = pick(track, same)?.state;
+                self.remember_quick(track, has);
+                Some(has)
+            })
+            .collect()
+    }
+
+    /// Asks the catalog whether it has `wanted` with one text search. `Pending` when the
+    /// catalog could not be asked or did not answer: no answer is not a no.
+    pub async fn has_by_text(&self, wanted: &Track) -> AvailabilityState {
+        let Some(catalog) = self.catalog.as_ref().filter(|c| c.ready()) else {
+            return AvailabilityState::Pending;
+        };
+        let has = match catalog.search(&search_text(wanted), SEARCH_LIMIT).await {
+            Ok(list) => {
+                pick(wanted, list).map_or(AvailabilityState::Unavailable, |found| found.state)
+            }
+            Err(error) if error.passes() => return AvailabilityState::Pending,
+            Err(_) => AvailabilityState::Unavailable,
+        };
+        self.remember_quick(wanted, has);
+        has
+    }
+
+    fn remember_quick(&self, wanted: &Track, has: AvailabilityState) {
+        if let Ok(mut state) = self.state.lock() {
+            let now = Instant::now();
+            if state.quick.len() >= MAX_QUICK {
+                state.quick.retain(|_, (when, _)| now.duration_since(*when) < QUICK_TTL);
+            }
+            if state.quick.len() >= MAX_QUICK {
+                state.quick.clear();
+            }
+            for key in keys_of(wanted) {
+                state.quick.insert(key, (now, has));
             }
         }
     }
