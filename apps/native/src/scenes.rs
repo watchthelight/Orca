@@ -47,7 +47,10 @@ use winit::keyboard::{Key as Pressed, NamedKey};
 
 use crate::covers::key_of;
 use crate::question::{keys as asks, question};
-use crate::shell::{Ask, Face, Overlay, Screen, Shell, Starting, WAIT, display_name};
+use crate::shell::{
+    Ask, Face, Overlay, SCRUB_FOR, SETTLE, Screen, Shell, Starting, VOLUME_EVERY, WAIT,
+    display_name,
+};
 use crate::store;
 use orca_interface::screens::settings_panes::Update;
 
@@ -405,7 +408,11 @@ impl Shell {
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
-        let telemetry = self.telemetry.clone();
+        let mut telemetry = self.telemetry.clone();
+        if let Some((tuning, _)) = self.draft {
+            telemetry.get_or_insert_with(orca_interface::screens::pod::Telemetry::default).tuning =
+                Some(tuning);
+        }
         if self.panel == Some(Panel::Chat)
             && let Some(last) = view.chat.last()
         {
@@ -439,6 +446,8 @@ impl Shell {
             queue_shown: self.queue_shown,
             panel_open: self.panel,
             chat_seen: self.chat_seen,
+            scrub_ms: self.scrub.map(|held| held.ms),
+            level: self.level.map(|held| held.level),
         };
         pod(ui, &shown, panel, BAR)
     }
@@ -460,6 +469,14 @@ impl Shell {
             && *until > now
         {
             soonest(*until);
+        }
+        let held = [
+            self.scrub.map(|held| held.until),
+            self.level.map(|held| held.until),
+            self.draft.map(|(_, until)| until),
+        ];
+        for until in held.into_iter().flatten().filter(|until| *until > now) {
+            soonest(until);
         }
         let playing = self
             .view
@@ -489,6 +506,25 @@ impl Shell {
         {
             self.discord = Some(self.core.discord_state());
             self.next_discord = now + Duration::from_secs(2);
+        }
+        let generation = self.view.as_ref().map(|view| view.playback.timeline.generation);
+        if self.scrub.is_some_and(|held| {
+            now >= held.until || generation.is_some_and(|g| g != held.generation)
+        }) {
+            self.scrub = None;
+        }
+        // The player reported another volume: that is the truth again, unless a request went
+        // out in the last 400 ms (pod/Controls.svelte).
+        let reported = self.view.as_ref().and_then(|view| view.player.volume);
+        if self.level.is_some_and(|held| {
+            now >= held.until
+                || (reported != held.reported
+                    && now.duration_since(self.volume_sent) > Duration::from_millis(400))
+        }) {
+            self.level = None;
+        }
+        if self.draft.is_some_and(|(_, until)| now >= until) {
+            self.draft = None;
         }
         if now >= self.next_update {
             self.look_for_update();
@@ -1158,6 +1194,69 @@ impl Shell {
         })
     }
 
+    /// A slider was pressed, moved over or let go: what the Svelte `Slider` hands its page
+    /// through `oninput` while the knob is in the hand and `onchange` once it is let go.
+    pub(crate) fn slide_to(&mut self, key: Key, at: f32, last: bool) {
+        let now = Instant::now();
+        let Some(view) = self.view.clone() else { return };
+        if key == controls::POSITION {
+            // pod/Controls.svelte: the knob is shown where it is held; the seek is asked once,
+            // at the release, and the knob stays there until the Pod has followed or 1.5 s.
+            let length = view.playback.duration_ms.max(1);
+            let ms = (f64::from(at) * length as f64).round() as u64;
+            self.scrub = Some(crate::shell::Scrub {
+                ms,
+                until: now + SCRUB_FOR,
+                generation: view.playback.timeline.generation,
+            });
+            if last {
+                self.send(serde_json::json!({"do": "seek", "position_ms": ms}));
+            }
+        } else if key == controls::VOLUME {
+            // One request in 80 ms while the knob moves, and always the last.
+            let level = (at * 100.0).round() / 100.0;
+            let reported = self.level.map_or(view.player.volume, |held| held.reported);
+            self.level = Some(crate::shell::Level { level, until: now + SCRUB_FOR, reported });
+            if last || now.duration_since(self.volume_sent) >= VOLUME_EVERY {
+                self.volume_sent = now;
+                self.send(serde_json::json!({"do": "volume", "level": level}));
+            }
+        } else if let Some(presets) = self.presets {
+            let (field, limit) = if key == sync_panel::keys::THRESHOLD {
+                ("threshold_ms", presets.limits.threshold_ms)
+            } else if key == sync_panel::keys::INTERVAL {
+                ("cooldown_ms", presets.limits.cooldown_ms)
+            } else if key == sync_panel::keys::OFFSET {
+                ("offset_ms", presets.limits.offset_ms)
+            } else {
+                return;
+            };
+            let base = self
+                .draft
+                .map(|(tuning, _)| tuning)
+                .or_else(|| self.telemetry.as_ref().and_then(|t| t.tuning))
+                .unwrap_or(presets.balanced);
+            // The browser's range control keeps to its step from its least.
+            let raw = limit.least + f64::from(at) * (limit.most - limit.least);
+            let value = if limit.step > 0.0 {
+                (limit.least + ((raw - limit.least) / limit.step).round() * limit.step)
+                    .clamp(limit.least, limit.most)
+            } else {
+                raw
+            };
+            let mut next = base;
+            match field {
+                "threshold_ms" => next.threshold_ms = value,
+                "cooldown_ms" => next.cooldown_ms = value,
+                _ => next.offset_ms = value,
+            }
+            self.draft = Some((next, now + SETTLE));
+            if last && let Ok(tuning) = serde_json::to_value(next) {
+                self.send(serde_json::json!({"do": "tuning", "tuning": tuning}));
+            }
+        }
+    }
+
     /// The arrow keys on a focused slider of the sync panel move it by its step.
     fn slide(&mut self, event: &Event, frame: &Frame) -> bool {
         let Event::Key { key: Pressed::Named(named), .. } = event else { return false };
@@ -1418,6 +1517,7 @@ impl App for Shell {
                 }
             }
             Event::Activate(pressed) => self.activate(*pressed),
+            Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
             _ => {
                 if self.typing(&event, frame) {
                     self.flush(frame);

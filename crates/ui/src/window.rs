@@ -193,6 +193,10 @@ pub enum Event {
     Press { key: Key, at: sk::Point, clicks: u8 },
     /// The pointer moved while it held that control.
     Drag { key: Key, at: sk::Point },
+    /// A slider ([`Node::slider`]) was pressed, held and moved over, or let go (`last`): where
+    /// the knob would stand, 0 to 1 of its travel, which the pointer's place gives as the
+    /// browser's range control reads it. A slider is not activated by the pointer.
+    Slide { key: Key, at: f32, last: bool },
     /// An input method's word for the control with the focus.
     Compose(Compose),
     /// Something outside the window asked for a new frame (the program's state changed).
@@ -775,10 +779,14 @@ impl<A: App> Runner<A> {
             });
         }
         if let Some(key) = self.pressed
-            && let Some(control) = self.control(key).filter(|c| c.editable)
+            && let Some(control) = self.control(key).filter(|c| c.editable || c.slider)
         {
-            let at = sk::Point::new(point.x - control.rect.left, point.y - control.rect.top);
-            self.send(Event::Drag { key, at });
+            if control.slider {
+                self.send(Event::Slide { key, at: travel(&control, point), last: false });
+            } else {
+                let at = sk::Point::new(point.x - control.rect.left, point.y - control.rect.top);
+                self.send(Event::Drag { key, at });
+            }
         }
         let hovered = if edge.is_some() { None } else { hit.key };
         if hovered != self.hovered {
@@ -838,7 +846,9 @@ impl<A: App> Runner<A> {
                     self.pressed = Some(key);
                     self.focused = Some(key);
                     self.dirty = true;
-                    if let Some(control) = self.control(key).filter(|c| c.editable) {
+                    if let Some(control) = self.control(key).filter(|c| c.slider) {
+                        self.send(Event::Slide { key, at: travel(&control, point), last: false });
+                    } else if let Some(control) = self.control(key).filter(|c| c.editable) {
                         // A field shows its focus however it was given (`:focus-visible`).
                         self.focus_visible = true;
                         let now = Instant::now();
@@ -882,6 +892,10 @@ impl<A: App> Runner<A> {
                 let over = self.hit(point).key;
                 self.dirty = true;
                 if let Some(key) = pressed
+                    && let Some(control) = self.control(key).filter(|c| c.slider)
+                {
+                    self.send(Event::Slide { key, at: travel(&control, point), last: true });
+                } else if let Some(key) = pressed
                     && over == Some(key)
                 {
                     self.send(Event::Activate(key));
@@ -1153,6 +1167,16 @@ fn compact_window(
         }
         (false, None) => {}
     }
+}
+
+/// The width of a slider's knob: the travel of its middle is the control's width less this.
+const KNOB: f32 = 12.0;
+
+/// How far along its travel a slider's knob would stand with the pointer at `point`: the
+/// browser puts the middle of the knob under the pointer, so the ends are half a knob in.
+fn travel(control: &Control, point: sk::Point) -> f32 {
+    let run = (control.rect.width() - KNOB).max(1.0);
+    ((point.x - control.rect.left - KNOB / 2.0) / run).clamp(0.0, 1.0)
 }
 
 /// Whether a point is in a rectangle.

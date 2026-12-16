@@ -215,6 +215,8 @@ pub fn build<'a>(
         queue_shown: true,
         panel_open: super::panels::wanted(state),
         chat_seen: 0,
+        scrub_ms: None,
+        level: None,
     };
     let panel =
         p.panel_open.map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which));

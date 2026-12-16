@@ -23,6 +23,7 @@ use orca_interface::screens::intro::Intro;
 use orca_interface::screens::pod::Panel;
 use orca_interface::screens::pod::Telemetry;
 use orca_interface::screens::pod::add::Tab;
+use orca_interface::screens::pod::standing::Tuning;
 use orca_interface::screens::pod::sync::Presets;
 use orca_interface::screens::settings::Pane;
 use orca_interface::screens::settings_panes::{Extra, Info, Month, Runtime, Update};
@@ -101,6 +102,32 @@ pub enum Overlay {
     Crash,
 }
 
+/// How long a value the person set is shown before the player's own is trusted again
+/// (pod/Controls.svelte, 1500 ms).
+pub const SCRUB_FOR: Duration = Duration::from_millis(1500);
+/// The same for the sync settings (pod/SyncPanel.svelte, `SETTLE_MS`).
+pub const SETTLE: Duration = Duration::from_millis(2500);
+/// The least time between two volume requests while the knob moves (`VOLUME_EVERY_MS`).
+pub const VOLUME_EVERY: Duration = Duration::from_millis(80);
+
+/// A seek the person made, shown until the Pod's timeline has moved on
+/// (pod/Controls.svelte, `scrub`).
+#[derive(Clone, Copy, Debug)]
+pub struct Scrub {
+    pub ms: u64,
+    pub until: Instant,
+    pub generation: u64,
+}
+
+/// A volume the person set, shown until the player reports it (`level`).
+#[derive(Clone, Copy, Debug)]
+pub struct Level {
+    pub level: f32,
+    pub until: Instant,
+    /// What the player reported when the knob was first moved: a different report ends it.
+    pub reported: Option<f64>,
+}
+
 /// The state of the window. Lives on the window's thread alone.
 #[allow(missing_debug_implementations)]
 pub struct Shell {
@@ -157,6 +184,14 @@ pub struct Shell {
     pub view_at: Instant,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,
+    /// Where the person holds the position knob, until the Pod has followed.
+    pub scrub: Option<Scrub>,
+    /// The volume the person is setting, until the player reports it.
+    pub level: Option<Level>,
+    /// The sync settings the person is setting, until the engine reports them back.
+    pub draft: Option<(Tuning, Instant)>,
+    /// When a volume was last sent while the knob moved.
+    pub volume_sent: Instant,
     pub face: Face,
     pub reached: bool,
     pub had_guests: usize,
@@ -314,6 +349,10 @@ impl Shell {
             add_note: Field::new(""),
             chat_field: Field::new(""),
             chat_seen: 0,
+            scrub: None,
+            level: None,
+            draft: None,
+            volume_sent: now,
             next_look: now,
             next_update: now,
             seen: true,
