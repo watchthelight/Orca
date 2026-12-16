@@ -5,13 +5,13 @@
 
 use orca_ui::anim::{Key, key};
 use orca_ui::sk;
-use orca_ui::text::{Face, Style as TextStyle};
+use orca_ui::text::{Face, Shaped, Style as TextStyle};
 use orca_ui::tree::taffy::prelude::*;
-use orca_ui::tree::{Look, Node, solid};
+use orca_ui::tree::{Align, Look, Node, solid};
 
 use crate::controls::Ui;
 use crate::theme::{space, text};
-use crate::widgets::{Button, Kind, button};
+use crate::widgets::{Button, Kind, button, checkbox};
 
 pub mod keys {
     use super::{Key, key};
@@ -19,6 +19,13 @@ pub mod keys {
     pub const NEXT: Key = key("intro.next");
     pub const BACK: Key = key("intro.back");
     pub const ARTIST: Key = key("intro.artist");
+    pub const LOCATE: Key = key("intro.sky.locate");
+    pub const FRIENDS_YES: Key = key("intro.friends.yes");
+    pub const FRIENDS_NO: Key = key("intro.friends.no");
+    pub const USAGE: Key = key("intro.usage");
+    pub const DISCORD: Key = key("intro.discord");
+    pub const TERMS: Key = key("intro.terms");
+    pub const PRIVACY: Key = key("intro.privacy");
 }
 
 /// The words of the intro (strings/intro.ts).
@@ -32,6 +39,35 @@ pub mod words {
     pub const BACK: &str = "Back";
     pub const SKIP: &str = "Skip";
     pub const START: &str = "Done";
+    pub const ABOUT_TITLE: &str = "How Orca works";
+    pub const ABOUT_LINES: [&str; 3] = [
+        "Orca plays the same music for up to eight people at the same moment, each on their own Spotify, TIDAL, YouTube Music, Qobuz or Apple Music.",
+        "Start a Pod and send the invitation, or join a Pod with one you got.",
+        "No audio is sent between you. Each of you hears the music from your own app.",
+    ];
+    pub const SKY_TITLE: &str = "Follow the sun";
+    pub const SKY_LINE: &str = "The light behind Orca's window can follow the real sun, from daylight through sunset to night. For that, Orca needs to know where you are.";
+    pub const SKY_USE_LOCATION: &str = "Use my location";
+    pub const SKY_LOCATING: &str = "Locating\u{2026}";
+    pub const SKY_OFF: &str = "Turn off";
+    pub const SKY_ON: &str = "On. The sky follows the sun where you are.";
+    pub const SKY_NOTE: &str = "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.";
+    pub const FRIENDS_TITLE: &str = "Friends";
+    pub const FRIENDS_LINE: &str = "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is sent only if you keep your time together there (below).";
+    pub const FRIENDS_YES: &str = "Use friends";
+    pub const FRIENDS_NO: &str = "Not now";
+    pub const FRIENDS_ON: &str = "Friends are on.";
+    pub const FRIENDS_OFF: &str = "Friends are off.";
+    pub const FRIENDS_NOTE: &str = "You can change this in Settings, under Friends.";
+    pub const PRIVACY_TITLE: &str = "Your privacy";
+    pub const USAGE_CHOICE: &str = "Send usage counts to help improve Orca";
+    pub const DISCORD_NAME: &str = "Show Orca in my Discord status";
+    pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
+    pub const AGREE_BEFORE: &str = "By using Orca you agree to the ";
+    pub const AGREE_TERMS: &str = "terms of use";
+    pub const AGREE_MIDDLE: &str = ". The ";
+    pub const AGREE_PRIVACY: &str = "privacy policy";
+    pub const AGREE_AFTER: &str = " says what happens to your data.";
 }
 
 /// The picture of the first page, as the owner supplied it, decoded (apps/desktop/src/assets,
@@ -44,19 +80,32 @@ const DILATION: f32 = 1.0;
 /// The title of a page: Cormorant, 34 pixels, tightened by `--track-title`.
 const TITLE: TextStyle = TextStyle::new(Face::Display, 600.0, 34.0, 40.0).spacing(-0.34);
 
-/// What the intro shows: which of its pages, and where it stands among them.
+/// What the intro shows: which of its pages, and where it stands among them, with what the
+/// choices on the pages stand at.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Intro {
-    /// The page on show, from 0.
+    /// The page on show, from 0: the welcome, how Orca works, the sky, friends, privacy.
     pub at: usize,
     /// How many pages there are.
     pub pages: usize,
+    /// The sky follows the sun where the listener is.
+    pub sky_on: bool,
+    /// Windows is being asked for the place.
+    pub locating: bool,
+    /// The friends choice if it was made: on or off.
+    pub friends: Option<bool>,
+    /// Usage counts are sent.
+    pub usage: bool,
+    /// Whether this copy can show itself in Discord; `None` until known.
+    pub discord_available: Option<bool>,
+    /// The Discord choice.
+    pub discord_on: bool,
 }
 
 impl Intro {
     /// The whole intro at its first page.
     pub fn first() -> Self {
-        Self { at: 0, pages: 5 }
+        Self { at: 0, pages: 5, discord_available: Some(false), ..Self::default() }
     }
 }
 
@@ -91,6 +140,30 @@ fn portrait(ui: &Ui) -> Node {
     .name("portrait")
 }
 
+/// A word drawn as a link: the text, and under it a line (`text-decoration: underline;
+/// text-underline-offset: 2px`), cut around the descenders that reach it
+/// (`text-decoration-skip-ink: auto`).
+fn draw_link(canvas: &sk::Canvas, shaped: &Shaped, cuts: &[f32], at: (f32, f32), fg: sk::Color4f) {
+    let (x, baseline) = at;
+    shaped.draw(canvas, x, baseline, fg);
+    let y = (baseline + 2.0).round();
+    let mut paint = sk::Paint::new(fg, None);
+    paint.set_anti_alias(false);
+    let mut from = 0.0;
+    for gap in cuts.chunks(2) {
+        if let [a, b] = *gap {
+            let (a, b) = (a - DILATION, b + DILATION);
+            if a > from {
+                canvas.draw_rect(sk::Rect::new(x + from, y, x + a, y + 1.0), &paint);
+            }
+            from = from.max(b);
+        }
+    }
+    if from < shaped.width {
+        canvas.draw_rect(sk::Rect::new(x + from, y, x + shaped.width, y + 1.0), &paint);
+    }
+}
+
 /// The credit line: "Credit:" and the artist's name as a link, on the middle line.
 fn credit(ui: &Ui) -> Node {
     let theme = ui.theme;
@@ -104,31 +177,7 @@ fn credit(ui: &Ui) -> Node {
         (width * 64.0).ceil() / 64.0,
         line,
         Box::new(move |canvas, rect| {
-            name.draw(canvas, rect.left, name.baseline(rect.top, line), fg);
-            // `text-decoration: underline; text-underline-offset: 2px`, cut around the
-            // descenders that reach it (`text-decoration-skip-ink: auto`).
-            let y = (name.baseline(rect.top, line) + 2.0).round();
-            let mut paint = sk::Paint::new(fg, None);
-            paint.set_anti_alias(false);
-            let mut from = 0.0;
-            for gap in cuts.chunks(2) {
-                if let [a, b] = *gap {
-                    let (a, b) = (a - DILATION, b + DILATION);
-                    if a > from {
-                        canvas.draw_rect(
-                            sk::Rect::new(rect.left + from, y, rect.left + a, y + 1.0),
-                            &paint,
-                        );
-                    }
-                    from = from.max(b);
-                }
-            }
-            if from < width {
-                canvas.draw_rect(
-                    sk::Rect::new(rect.left + from, y, rect.left + width, y + 1.0),
-                    &paint,
-                );
-            }
+            draw_link(canvas, &name, &cuts, (rect.left, name.baseline(rect.top, line)), fg);
         }),
     )
     .name("artist")
@@ -145,11 +194,8 @@ fn credit(ui: &Ui) -> Node {
     .child(link)
 }
 
-/// The first page: the portrait, the title and the credit.
-fn welcome(ui: &Ui) -> Node {
-    let mut face = portrait(ui);
-    face.style.margin.bottom = length(space::S3);
-    let title = Node::text(ui.fonts.shape(words::MADE_BY, &TITLE), TITLE.line, ui.theme.fg);
+/// One page (`.intro__step`): 460 wide, its parts centered and 12 apart.
+fn step(parts: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Grid,
         justify_items: AlignItems::CENTER,
@@ -161,7 +207,282 @@ fn welcome(ui: &Ui) -> Node {
         ..Style::default()
     })
     .name("step")
-    .children([face, title, credit(ui)])
+    .children(parts)
+}
+
+/// The first page: the portrait, the title and the credit.
+fn welcome(ui: &Ui) -> Node {
+    let mut face = portrait(ui);
+    face.style.margin.bottom = length(space::S3);
+    let title = Node::text(ui.fonts.shape(words::MADE_BY, &TITLE), TITLE.line, ui.theme.fg);
+    step(vec![face, title, credit(ui)])
+}
+
+fn title(ui: &Ui, words: &str) -> Node {
+    Node::text(ui.fonts.shape(words, &TITLE), TITLE.line, ui.theme.fg)
+}
+
+/// `.intro__line`: soft, centered, no wider than 44 characters.
+fn line(ui: &Ui, words: &str) -> Node {
+    let one = ui.fonts.shape("0", &text::BODY).width;
+    let mut node = Node::paragraph(words, text::BODY, ui.theme.fg_soft, Align::Center);
+    node.style.max_size.width = length((one * 44.0 * 64.0).round() / 64.0);
+    node
+}
+
+/// `.intro__small`: small and soft, centered.
+fn small(ui: &Ui, words: &str) -> Node {
+    Node::paragraph(words, text::META, ui.theme.fg_soft, Align::Center)
+}
+
+/// A small line with nothing in it yet (a status the page keeps a place for): no height, but
+/// the page's gap still stands round it.
+fn status(ui: &Ui, words: &str) -> Node {
+    if words.is_empty() {
+        Node::new(Style { size: Size { width: auto(), height: length(0.0) }, ..Style::default() })
+            .name("status")
+    } else {
+        small(ui, words)
+    }
+}
+
+/// `.intro__picture`: a control centered on the page's line.
+fn centered(child: Node) -> Node {
+    Node::new(Style {
+        display: Display::Grid,
+        justify_items: AlignItems::CENTER,
+        size: Size { width: percent(1.0), height: auto() },
+        ..Style::default()
+    })
+    .name("centered")
+    .child(child)
+}
+
+fn about(ui: &Ui) -> Node {
+    let mut parts = vec![title(ui, words::ABOUT_TITLE)];
+    parts.extend(words::ABOUT_LINES.iter().map(|each| line(ui, each)));
+    step(parts)
+}
+
+fn sky(ui: &mut Ui, intro: &Intro) -> Node {
+    let (label, key, name) = if intro.sky_on {
+        (words::SKY_OFF, keys::LOCATE, "sky-off")
+    } else if intro.locating {
+        (words::SKY_LOCATING, keys::LOCATE, "locate")
+    } else {
+        (words::SKY_USE_LOCATION, keys::LOCATE, "locate")
+    };
+    let go = button(
+        ui,
+        Button::new(key, name, Kind::Line, label).disabled(intro.locating && !intro.sky_on),
+    );
+    step(vec![
+        title(ui, words::SKY_TITLE),
+        line(ui, words::SKY_LINE),
+        centered(go),
+        status(ui, if intro.sky_on { words::SKY_ON } else { "" }),
+        small(ui, words::SKY_NOTE),
+    ])
+}
+
+fn friends(ui: &mut Ui, intro: &Intro) -> Node {
+    let (yes, no) = (words::FRIENDS_YES, words::FRIENDS_NO);
+    // Two choices of one width, so the space between them is on the middle line.
+    let width = {
+        let w = |label: &str| ui.fonts.shape(label, &text::STRONG).width;
+        (w(yes).max(w(no)) * 64.0).ceil() / 64.0 + 2.0 * (space::S4 + 1.0)
+    };
+    let choice = |ui: &mut Ui, key: Key, name: &'static str, label: &str, on: bool| {
+        let chosen = intro.friends == Some(on);
+        let mut node = button(
+            ui,
+            Button::new(key, name, if chosen { Kind::Solid } else { Kind::Line }, label),
+        );
+        node.style.size.width = length(width);
+        node
+    };
+    let yes_button = choice(ui, keys::FRIENDS_YES, "friends-yes", yes, true);
+    let no_button = choice(ui, keys::FRIENDS_NO, "friends-no", no, false);
+    let choices = Node::new(Style {
+        display: Display::Flex,
+        gap: Size { width: length(space::S3), height: zero() },
+        margin: Rect { top: length(space::S3), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("choices")
+    .children([yes_button, no_button]);
+    let felt = Node::new(Style {
+        display: Display::Flex,
+        justify_content: JustifyContent::CENTER,
+        size: Size { width: percent(1.0), height: auto() },
+        min_size: Size { width: auto(), height: length(24.0) },
+        ..Style::default()
+    })
+    .name("felt");
+    let said = match intro.friends {
+        Some(true) => words::FRIENDS_ON,
+        Some(false) => words::FRIENDS_OFF,
+        None => "",
+    };
+    step(vec![
+        title(ui, words::FRIENDS_TITLE),
+        line(ui, words::FRIENDS_LINE),
+        choices,
+        felt,
+        status(ui, said),
+        small(ui, words::FRIENDS_NOTE),
+    ])
+}
+
+/// `.intro__switch`: a check box and what it chooses, with the room the moment of "Saved"
+/// keeps at its end.
+fn switch(ui: &Ui, key: Key, label: &str, on: bool, disabled: bool) -> Node {
+    let confirm = Node::new(Style {
+        size: Size { width: length(2.0 * space::S2), height: length(space::S2) },
+        flex_shrink: 0.0,
+        ..Style::default()
+    })
+    .name("confirm");
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S3), height: zero() },
+        margin: Rect { top: length(space::S3), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("switch")
+    .key(key)
+    .disabled(disabled)
+    .access(accesskit::Role::CheckBox, label)
+    .children([
+        checkbox(on, disabled),
+        Node::text(ui.fonts.shape(label, &text::BODY), text::BODY.line, ui.theme.fg),
+        confirm,
+    ])
+}
+
+/// A small line with links in it, centered, broken into lines as text is: `parts` are the
+/// pieces in order, each with whether it is a link.
+fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
+    let style = text::META;
+    let fonts = ui.fonts;
+    // Words stick to what follows them up to the next space, across the pieces.
+    let mut words_: Vec<Vec<(String, bool)>> = vec![Vec::new()];
+    for (piece, link) in parts {
+        for ch in piece.chars() {
+            let word = words_.last_mut().expect("one word at least");
+            match word.last_mut() {
+                Some((so_far, on)) if *on == *link => so_far.push(ch),
+                _ => word.push((ch.to_string(), *link)),
+            }
+            if ch == ' ' {
+                words_.push(Vec::new());
+            }
+        }
+    }
+    let measure = |line: &[(String, bool)]| -> f32 {
+        let mut total = 0.0;
+        let mut merged: Vec<(String, bool)> = Vec::new();
+        for (piece, link) in line {
+            match merged.last_mut() {
+                Some((so_far, on)) if on == link => so_far.push_str(piece),
+                _ => merged.push((piece.clone(), *link)),
+            }
+        }
+        if let Some((last, _)) = merged.last_mut() {
+            *last = last.trim_end().to_string();
+        }
+        for (piece, _) in &merged {
+            total += fonts.shape(piece, &style).width;
+        }
+        total
+    };
+    let mut lines: Vec<Vec<(String, bool)>> = Vec::new();
+    let mut now: Vec<(String, bool)> = Vec::new();
+    for word in words_ {
+        let mut candidate = now.clone();
+        candidate.extend(word.iter().cloned());
+        if !now.is_empty() && measure(&candidate) > width + 1.0 / 128.0 {
+            lines.push(std::mem::take(&mut now));
+            now = word;
+        } else {
+            now = candidate;
+        }
+    }
+    lines.push(now);
+    // Each line as pieces of one kind, shaped, ready to draw.
+    type Piece = (Shaped, Vec<f32>, bool);
+    let shaped: Vec<Vec<Piece>> = lines
+        .iter()
+        .map(|line| {
+            let mut merged: Vec<(String, bool)> = Vec::new();
+            for (piece, link) in line {
+                match merged.last_mut() {
+                    Some((so_far, on)) if on == link => so_far.push_str(piece),
+                    _ => merged.push((piece.clone(), *link)),
+                }
+            }
+            if let Some((last, _)) = merged.last_mut() {
+                *last = last.trim_end().to_string();
+            }
+            merged
+                .into_iter()
+                .map(|(piece, link)| {
+                    let one = fonts.shape(&piece, &style);
+                    let cuts = if link { one.intercepts([2.0, 3.0]) } else { Vec::new() };
+                    (one, cuts, link)
+                })
+                .collect()
+        })
+        .collect();
+    let (soft, strong, line) = (ui.theme.fg_soft, ui.theme.fg, style.line);
+    let mut node = Node::drawing(
+        width,
+        line * shaped.len() as f32,
+        Box::new(move |canvas, rect| {
+            for (index, pieces) in shaped.iter().enumerate() {
+                let top = rect.top + line * index as f32;
+                let total: f32 = pieces.iter().map(|(one, _, _)| one.width).sum();
+                let mut x = rect.left + (rect.width() - (total * 64.0).ceil() / 64.0) / 2.0;
+                for (one, cuts, link) in pieces {
+                    let baseline = one.baseline(top, line);
+                    if *link {
+                        draw_link(canvas, one, cuts, (x, baseline), strong);
+                    } else {
+                        one.draw(canvas, x, baseline, soft);
+                    }
+                    x += one.width;
+                }
+            }
+        }),
+    )
+    .name("agree");
+    node.style.size.width = percent(1.0);
+    node
+}
+
+fn privacy(ui: &Ui, intro: &Intro) -> Node {
+    let blocked = intro.discord_available == Some(false);
+    let mut parts = vec![
+        title(ui, words::PRIVACY_TITLE),
+        switch(ui, keys::USAGE, words::USAGE_CHOICE, intro.usage, false),
+        switch(ui, keys::DISCORD, words::DISCORD_NAME, intro.discord_on, blocked),
+    ];
+    if blocked {
+        parts.push(small(ui, words::DISCORD_UNAVAILABLE));
+    }
+    parts.push(linked(
+        ui,
+        &[
+            (words::AGREE_BEFORE, false),
+            (words::AGREE_TERMS, true),
+            (words::AGREE_MIDDLE, false),
+            (words::AGREE_PRIVACY, true),
+            (words::AGREE_AFTER, false),
+        ],
+        460.0,
+    ));
+    step(parts)
 }
 
 /// The row of dots, the page on show drawn out into a short bar.
@@ -191,8 +512,24 @@ fn dots(ui: &Ui, intro: &Intro) -> Node {
 
 /// The intro at one of its pages.
 pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
-    let skip = button(ui, Button::new(keys::SKIP, "skip", Kind::Quiet, words::SKIP));
-    let next = button(ui, Button::new(keys::NEXT, "next", Kind::Solid, words::NEXT));
+    let (way, way_name, way_key) = if intro.at > 0 {
+        (words::BACK, "back", keys::BACK)
+    } else {
+        (words::SKIP, "skip", keys::SKIP)
+    };
+    let last = intro.at + 1 >= intro.pages;
+    let skip = button(ui, Button::new(way_key, way_name, Kind::Quiet, way));
+    let next = button(
+        ui,
+        Button::new(keys::NEXT, "next", Kind::Solid, if last { words::START } else { words::NEXT }),
+    );
+    let page = match intro.at {
+        0 => welcome(ui),
+        1 => about(ui),
+        2 => sky(ui, intro),
+        3 => friends(ui, intro),
+        _ => privacy(ui, intro),
+    };
     let actions = Node::new(Style {
         display: Display::Flex,
         gap: Size { width: length(space::S2), height: zero() },
@@ -215,7 +552,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         ..Style::default()
     })
     .name("stage")
-    .child(welcome(ui));
+    .child(page);
     Node::new(Style {
         size: Size { width: percent(1.0), height: percent(1.0) },
         display: Display::Grid,
