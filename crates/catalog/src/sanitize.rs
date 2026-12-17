@@ -67,6 +67,20 @@ pub(crate) fn safe_id(raw: &str) -> Option<String> {
     ok.then(|| raw.to_owned())
 }
 
+/// The id of a track for its reference. SoundCloud's may also hold `:` and `.`, which the
+/// protocol allows in an id (a number, a dot and an address, `293.forss:flickermood`).
+fn ref_id(provider: ProviderKind, raw: &str) -> Option<String> {
+    if provider == ProviderKind::SoundCloud {
+        let ok = !raw.is_empty()
+            && raw.len() <= MAX_REF_BYTES
+            && raw
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.'));
+        return ok.then(|| raw.to_owned());
+    }
+    safe_id(raw)
+}
+
 /// Turns an ISO 8601 duration such as `PT3M28S` or `PT1H2M3.5S` into milliseconds.
 pub(crate) fn parse_iso_duration_ms(raw: &str) -> Option<u32> {
     let rest = raw.strip_prefix("PT")?;
@@ -144,7 +158,7 @@ pub(crate) fn build_track(raw: RawTrack, provider: ProviderKind, id: &str) -> Op
         duration_ms,
         explicit: raw.explicit,
         year: raw.year.filter(|y| (1..=9999).contains(y)),
-        refs: vec![ProviderRef { provider, id: safe_id(id)? }],
+        refs: vec![ProviderRef { provider, id: ref_id(provider, id)? }],
     };
     // The last gate: whatever the protocol would refuse is dropped here.
     track.validate().ok()?;

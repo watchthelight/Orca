@@ -39,10 +39,11 @@ pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
     }
 }
 
-/// A SoundCloud track id has three forms: the number (1 to 12 digits, no leading zero), the
-/// address `<user>:<track>` of lower case letters, digits, `-` and `_` (at most 64 bytes), and
-/// `.<code>` for the code of an `on.soundcloud.com` share link. The colon and the dot are what
-/// the protocol allows in an id besides letters and digits.
+/// A SoundCloud track id has four forms: the number (1 to 12 digits, no leading zero), the
+/// address `<user>:<track>` of lower case letters, digits, `-` and `_` (at most 64 bytes),
+/// both together as `<number>.<address>` (at most 64 bytes), and `.<code>` for the code of an
+/// `on.soundcloud.com` share link. The colon and the dot are what the protocol allows in an id
+/// besides letters, digits, `-` and `_`.
 fn soundcloud_id(id: &str) -> bool {
     let part = |text: &str| {
         !text.is_empty()
@@ -50,15 +51,21 @@ fn soundcloud_id(id: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
     };
-    let number = (1..=12).contains(&id.len())
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && !id.starts_with('0');
-    let address =
-        id.len() <= 64 && id.split_once(':').is_some_and(|(user, track)| part(user) && part(track));
+    let number = |text: &str| {
+        (1..=12).contains(&text.len())
+            && text.bytes().all(|b| b.is_ascii_digit())
+            && !text.starts_with('0')
+    };
+    let address = |text: &str| {
+        text.len() <= 64
+            && text.split_once(':').is_some_and(|(user, track)| part(user) && part(track))
+    };
     let short = id.strip_prefix('.').is_some_and(|code| {
         (3..=24).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric())
     });
-    number || address || short
+    let both = id.len() <= 64
+        && id.split_once('.').is_some_and(|(first, rest)| number(first) && address(rest));
+    number(id) || address(id) || both || short
 }
 
 /// A title reduced to what has to agree: lower case, letters and digits, single spaces, without a
@@ -228,7 +235,14 @@ mod tests {
 
     #[test]
     fn soundcloud_ids_are_a_number_an_address_or_a_share_code() {
-        for id in ["293", "2302601423", "c418:minecraft", "forss:flicker-mood_2", ".Ab3dE9"] {
+        for id in [
+            "293",
+            "2302601423",
+            "c418:minecraft",
+            "forss:flicker-mood_2",
+            ".Ab3dE9",
+            "293.forss:flickermood",
+        ] {
             assert!(valid_track_id(ProviderKind::SoundCloud, id), "{id}");
         }
         for id in [
@@ -244,6 +258,10 @@ mod tests {
             ".ab",
             ". Ab3",
             "a b:c",
+            "293.",
+            "293.forss",
+            "0293.a:b",
+            "293.A:b",
         ] {
             assert!(!valid_track_id(ProviderKind::SoundCloud, id), "{id:?}");
         }

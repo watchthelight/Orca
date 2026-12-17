@@ -982,4 +982,37 @@ mod tests {
         std::fs::remove_file(&other).expect("the other file goes");
         std::fs::remove_dir(&folder).expect("the folder goes");
     }
+
+    /// The listener stays signed in to SoundCloud (decision 0026): the browser profile of its
+    /// window is a folder beside Orca's data that "Clear matches" never touches, and that is the
+    /// same folder on every start, restart and update.
+    #[test]
+    fn clearing_matches_leaves_the_kept_browser_profiles_alone() {
+        let folder = std::env::temp_dir().join(format!("orca-profiles-{}", std::process::id()));
+        let profile = folder.join("soundcloud");
+        std::fs::create_dir_all(&profile).expect("a profile folder");
+        let cookies = profile.join("Cookies");
+        std::fs::write(&cookies, "kept").expect("a file of the profile");
+        std::fs::write(folder.join(super::MATCHES_SOUNDCLOUD), "{}").expect("a match file");
+
+        assert_eq!(forget_matches(&folder).expect("the match file goes"), 1);
+        assert_eq!(std::fs::read_to_string(&cookies).expect("still there"), "kept");
+
+        // Its place is a fixed one: not in the temporary folder, and the same on each call, which
+        // is what a restart of Orca or of the player asks for again.
+        let first = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        let again = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        assert_eq!(first, again);
+        if let Some(path) = first {
+            assert!(
+                path.ends_with("org.watchthelight.orca/soundcloud")
+                    || path.ends_with("org.watchthelight.orca\\soundcloud")
+            );
+            assert!(!path.starts_with(std::env::temp_dir()));
+        }
+
+        std::fs::remove_file(&cookies).expect("the file goes");
+        std::fs::remove_dir(&profile).expect("the profile folder goes");
+        std::fs::remove_dir(&folder).expect("the folder goes");
+    }
 }

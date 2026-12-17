@@ -203,16 +203,36 @@ pub fn is_apple_music_id(id: &str) -> bool {
         && !id.starts_with('0')
 }
 
-/// Whether `id` has the form of a SoundCloud track id. A track has three forms in Orca:
+/// Whether `id` has the form of a SoundCloud track id. A track has four forms in Orca:
 ///
 /// - the number SoundCloud gives it, 1 to 12 digits that do not start with 0: what the catalog
 ///   answers with and what two sides of a Pod share;
 /// - its address on soundcloud.com, `<user>:<track>` (a colon is the one separator the Pod's
 ///   protocol allows in an id), at most 64 bytes, which is all a pasted link tells
 ///   ([`soundcloud_path`]); the page's own script turns it into the number;
-/// - `.<code>`, the code of an `on.soundcloud.com` share link, which the page has to follow.
+/// - `.<code>`, the code of an `on.soundcloud.com` share link, which the page has to follow;
+/// - both together, `<number>.<address>` ([`is_soundcloud_compound`]), which is what the catalog
+///   answers with when it fits 64 bytes: the number names the track and the address lets any
+///   side load it from the id alone.
 pub fn is_soundcloud_id(id: &str) -> bool {
-    is_soundcloud_number(id) || is_soundcloud_address(id) || is_soundcloud_short(id)
+    is_soundcloud_number(id)
+        || is_soundcloud_compound(id)
+        || is_soundcloud_address(id)
+        || is_soundcloud_short(id)
+}
+
+/// `<number>.<address>`: both, in one id of at most 64 bytes, so a track loads from its id alone.
+pub fn is_soundcloud_compound(id: &str) -> bool {
+    id.len() <= SOUNDCLOUD_ADDRESS_MAX
+        && id.split_once('.').is_some_and(|(number, address)| {
+            is_soundcloud_number(number) && is_soundcloud_address(address)
+        })
+}
+
+/// The number in a SoundCloud id that has one: the id itself, or the part before the address.
+pub fn soundcloud_number_of(id: &str) -> Option<&str> {
+    let number = id.split_once('.').map_or(id, |(number, _)| number);
+    is_soundcloud_number(number).then_some(number)
 }
 
 /// The number SoundCloud gives a track.
@@ -478,7 +498,14 @@ mod tests {
 
     #[test]
     fn soundcloud_ids_have_three_forms() {
-        for id in ["293", "2302601423", "forss:flickermood", "c418:minecraft-2", ".Ab3dE9"] {
+        for id in [
+            "293",
+            "2302601423",
+            "forss:flickermood",
+            "c418:minecraft-2",
+            ".Ab3dE9",
+            "293.forss:flickermood",
+        ] {
             assert!(is_soundcloud_id(id), "{id}");
         }
         for id in [
@@ -490,6 +517,9 @@ mod tests {
             ":x",
             "a:b:c",
             "Forss:x",
+            "293.",
+            "293.forss",
+            "0293.a:b",
             ".",
             ".a b",
             "forss/flickermood",

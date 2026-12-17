@@ -25,8 +25,9 @@ use crate::sanitize::{
     RawTrack, build_track, clean_text, normalize_isrc, safe_artwork, safe_id, year_of,
 };
 use crate::{
-    Catalog, CatalogTrack, is_apple_music_id, is_qobuz_id, is_soundcloud_id, is_soundcloud_number,
-    is_spotify_id, is_tidal_id, is_youtube_music_id,
+    Catalog, CatalogTrack, is_apple_music_id, is_qobuz_id, is_soundcloud_compound,
+    is_soundcloud_id, is_soundcloud_number, is_spotify_id, is_tidal_id, is_youtube_music_id,
+    soundcloud_number_of,
 };
 
 /// Most hits one search brings back.
@@ -182,10 +183,17 @@ impl Catalog for PageCatalog {
             return Ok(None);
         }
         let found = self.rows(PageQuestion::Id(id.to_owned())).await?;
-        if self.provider == ProviderKind::SoundCloud && !is_soundcloud_number(id) {
-            // A link names its track by address. The page's script followed the address to the
-            // one track it names, and its row carries the number.
-            return Ok(found.into_iter().next());
+        if self.provider == ProviderKind::SoundCloud {
+            return Ok(match soundcloud_number_of(id) {
+                // The track is named by its number: the row with that number, whether the id
+                // had the address beside it or not.
+                Some(number) => found.into_iter().find(|track| {
+                    track.id_in(self.provider).and_then(soundcloud_number_of) == Some(number)
+                }),
+                // A link names its track by address, or by the code of a share link. The page's
+                // script followed it to the one track it names, and its row carries the number.
+                None => found.into_iter().next(),
+            });
         }
         Ok(found.into_iter().find(|track| track.id_in(self.provider) == Some(id)))
     }
@@ -201,8 +209,8 @@ pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrac
         ProviderKind::YoutubeMusic => is_youtube_music_id(&id),
         ProviderKind::Qobuz => is_qobuz_id(&id),
         ProviderKind::AppleMusic => is_apple_music_id(&id),
-        // A row always names its track by number: the address a link gave is only a question.
-        ProviderKind::SoundCloud => is_soundcloud_number(&id),
+        // A row names its track by number, with its address when both fit the id.
+        ProviderKind::SoundCloud => is_soundcloud_number(&id) || is_soundcloud_compound(&id),
         _ => false,
     };
     if !ok {
@@ -400,7 +408,7 @@ mod tests {
 
     fn soundcloud_row() -> Value {
         json!({
-            "id": "2302601423", "title": "Minecraft", "version": null,
+            "id": "2302601423.c418:minecraft", "title": "Minecraft", "version": null,
             "artists": ["C418"], "album": null, "durationMs": 254_046,
             "isrc": "TCAAW1157077", "explicit": null, "year": "2011",
             "cover": "https://i1.sndcdn.com/artworks-nA2nFgusTK0Y-0-large.jpg"
@@ -410,17 +418,17 @@ mod tests {
     #[tokio::test]
     async fn a_soundcloud_row_is_a_track_by_number_and_a_link_is_followed_by_the_page() {
         let mut elsewhere = soundcloud_row();
-        elsewhere["id"] = json!("2302601424");
+        elsewhere["id"] = json!("2302601424.c418:other");
         elsewhere["cover"] = json!("https://example.com/cover.jpg");
         let (catalog, asked) = page(ProviderKind::SoundCloud, vec![soundcloud_row(), elsewhere]);
         // By number, the row with that number.
         let one = catalog.by_id("2302601423").await.expect("answers").expect("found");
-        assert_eq!(one.id_in(ProviderKind::SoundCloud), Some("2302601423"));
+        assert_eq!(one.id_in(ProviderKind::SoundCloud), Some("2302601423.c418:minecraft"));
         assert_eq!(one.track.isrc.as_deref(), Some("TCAAW1157077"));
         assert!(one.artwork.as_deref().is_some_and(|at| at.starts_with("https://i1.sndcdn.com/")));
         // By address, the first row the page answered: the page followed the address.
         let by_link = catalog.by_id("c418:minecraft").await.expect("answers").expect("found");
-        assert_eq!(by_link.id_in(ProviderKind::SoundCloud), Some("2302601423"));
+        assert_eq!(by_link.id_in(ProviderKind::SoundCloud), Some("2302601423.c418:minecraft"));
         // A cover on another host is dropped, the track stays.
         let rows = catalog.search("c418 minecraft", 5).await.expect("search");
         assert_eq!(rows[1].artwork, None);
