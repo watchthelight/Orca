@@ -4,8 +4,8 @@
 //! guest's name: what guests may do, the offer of the Pod, taking a guest out. The end of the
 //! row is also where a guest reads the host's offer and answers it.
 //!
-//! Not drawn: the button that adds a person as a friend (it needs the friends' list) and the
-//! hint a pointer shows on a crowded row's pictures.
+//! A crowded row shows only the pictures, and a pointer on one reads the name and line as a
+//! tooltip (`hint`); the button that adds a person as a friend stands beside a name.
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
