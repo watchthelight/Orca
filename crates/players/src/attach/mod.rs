@@ -319,6 +319,24 @@ pub async fn reachable(provider: ProviderKind) -> bool {
 const QOBUZ_MODULES: &str = include_str!(concat!(env!("OUT_DIR"), "/qobuz-modules.js"));
 /// What a script says when the table is not in the page yet: a page that just started, or one
 /// that the app loaded again.
+/// Most presses a script may ask for in one request, and the pause after each before it is
+/// asked again.
+const MOST_PRESSES: usize = 8;
+const PRESS_SETTLE: Duration = Duration::from_millis(350);
+
+/// The point a script asks the browser to press: `{"ok": false, "press": [x, y]}`. A point
+/// that is not a finite place inside a page of a plausible size is no request.
+fn press_point(answer: &Value) -> Option<(f64, f64)> {
+    if answer.get("ok").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let point = answer.get("press")?.as_array()?;
+    let [x, y] = point.as_slice() else { return None };
+    let (x, y) = (x.as_f64()?, y.as_f64()?);
+    let inside = |at: f64| at.is_finite() && (0.0..=8000.0).contains(&at);
+    (inside(x) && inside(y)).then_some((x, y))
+}
+
 const NOT_HANDED: &str = "were not handed over";
 /// What handing the table over may take: a few questions to the port.
 const HAND_PATIENCE: Duration = Duration::from_secs(4);
@@ -343,7 +361,17 @@ async fn ask(
     expression: &str,
     patience: Duration,
 ) -> Result<Value, AttachError> {
-    let answer = page.evaluate(expression, patience).await?;
+    let mut answer = page.evaluate(expression, patience).await?;
+    // SoundCloud's page, signed out, answers a pressed button that a script made with its
+    // sign-in box. Its script says where the button is and is asked again once it was pressed.
+    if provider == ProviderKind::SoundCloud {
+        for _ in 0..MOST_PRESSES {
+            let Some((x, y)) = press_point(&answer) else { break };
+            page.press_at(x, y).await?;
+            tokio::time::sleep(PRESS_SETTLE).await;
+            answer = page.evaluate(expression, patience).await?;
+        }
+    }
     let missing = provider == ProviderKind::Qobuz
         && answer.get("ok").and_then(Value::as_bool) == Some(false)
         && answer.get("why").and_then(Value::as_str).is_some_and(|why| why.contains(NOT_HANDED));
@@ -373,13 +401,15 @@ pub(crate) async fn load(
     let mut page = cdp::Page::open(target.port, &page).await?;
     on_show(provider, &mut page).await;
     let id = serde_json::to_string(id).map_err(|_| AttachError::Protocol("the id".into()))?;
-    // YouTube Music without Premium plays an advertisement in front of many tracks. Its script
-    // waits that out, and is given the time for two of them.
-    let (more, patience) = if provider == ProviderKind::YoutubeMusic {
-        (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
-    } else {
-        (String::new(), SCRIPT_PATIENCE)
-    };
+    // YouTube Music without Premium plays an advertisement in front of many tracks, and so does
+    // SoundCloud's page without the plan (30 seconds, seen 2026-12-17). Their scripts wait that
+    // out, and are given the time for two of them.
+    let (more, patience) =
+        if matches!(provider, ProviderKind::YoutubeMusic | ProviderKind::SoundCloud) {
+            (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
+        } else {
+            (String::new(), SCRIPT_PATIENCE)
+        };
     let expression = format!("({})({id}, {start_ms}{more})", script_body(target.script));
     let answer = ask(provider, &mut page, &expression, patience).await?;
     if answer.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -614,6 +644,17 @@ mod tests {
     /// scripts are verified where they live, in the private Orca-attach repository.
     fn is_placeholder(body: &str) -> bool {
         body.contains("closed source and is not part of this build")
+    }
+
+    #[test]
+    fn a_press_is_asked_for_only_by_a_refusal_with_a_place_in_the_page() {
+        use serde_json::json;
+        assert_eq!(press_point(&json!({"ok": false, "press": [72, 934]})), Some((72.0, 934.0)));
+        assert_eq!(press_point(&json!({"ok": true, "press": [72, 934]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": [-5, 10]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": [1, 2, 3]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": ["a", 2]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "why": "no"})), None);
     }
 
     #[test]

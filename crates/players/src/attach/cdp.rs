@@ -281,6 +281,26 @@ impl Page {
         timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
     }
 
+    /// Presses the left button at a point of the page, as a hand does, through the browser's own
+    /// input. A page that tells a pressed button of its own from one a script made (SoundCloud
+    /// without a sign-in opens its sign-in box for the second kind, seen 2026-12-17) takes this
+    /// one. `x` and `y` are in the page's own pixels. Nothing is read.
+    pub(super) async fn press_at(&mut self, x: f64, y: f64) -> Result<(), AttachError> {
+        let work = async {
+            for (kind, buttons) in [("mouseMoved", 0), ("mousePressed", 1), ("mouseReleased", 0)] {
+                let mut params = json!({
+                    "type": kind, "x": x, "y": y, "button": "left", "buttons": buttons,
+                });
+                if kind != "mouseMoved" {
+                    params["clickCount"] = json!(1);
+                }
+                self.call("Input.dispatchMouseEvent", params).await?;
+            }
+            Ok(())
+        };
+        timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+    }
+
     /// Has the page run `source` before its own scripts, at every load from now on (Liminal's
     /// window, liminal_window.rs).
     pub(super) async fn add_on_new_document(&mut self, source: &str) -> Result<(), AttachError> {
