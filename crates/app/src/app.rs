@@ -1037,7 +1037,12 @@ impl App {
     fn start_liminal(&self) {
         let folder = self.0.host.data_dir().map(|dir| dir.join("liminal"));
         match crate::liminal::Reader::new(folder.clone()) {
-            Ok(reader) => self.0.liminal.start(&self.0.runtime, reader, folder),
+            Ok(reader) => self.0.liminal.start(
+                &self.0.runtime,
+                reader,
+                folder,
+                Arc::new(crate::liminal::OrcaWindow),
+            ),
             Err(_) => log::warn!(target: "orca::liminal", "the Liminal sync could not start"),
         }
     }
@@ -1046,6 +1051,27 @@ impl App {
     /// with `None`). The address is read by [`crate::liminal::parse_profile_url`] first.
     pub fn liminal_connect(&self, username: Option<&str>) {
         self.0.liminal.connect(username);
+    }
+
+    /// `liminal_sign_in`: Liminal's own window is read from now on (it is opened by
+    /// [`Self::liminal_open_window`]). The listener signs in in the window, not in Orca.
+    pub fn liminal_sign_in(&self) {
+        self.0.liminal.sign_in();
+    }
+
+    /// `liminal_open_window`: opens Liminal's own window (Edge, a profile of Orca's, a port on
+    /// the loopback address). A copy run for tests and the laboratory (`quiet_accounts`) opens
+    /// no window.
+    pub async fn liminal_open_window(&self) -> Result<(), String> {
+        if self.0.config.quiet_accounts {
+            return Ok(());
+        }
+        orca_players::open_liminal_window().await.map_err(|error| error.to_string())
+    }
+
+    /// `liminal_sign_out`: Orca stops reading the window. Nothing of the window is cleared.
+    pub fn liminal_sign_out(&self) {
+        self.0.liminal.sign_out();
     }
 
     /// `liminal_state`: what the Liminal sync knows now.

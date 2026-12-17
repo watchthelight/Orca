@@ -398,7 +398,12 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
     let folder = std::env::temp_dir().join(format!("orca-liminal-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let liminal = Liminal::new(|| {});
-    liminal.start(&tokio::runtime::Handle::current(), reader_of(&origin), Some(folder.clone()));
+    liminal.start(
+        &tokio::runtime::Handle::current(),
+        reader_of(&origin),
+        Some(folder.clone()),
+        Arc::new(Made::new(Vec::new())),
+    );
     liminal.connect(Some("sameoldshell"));
     let mut waited = 0;
     while liminal.state().status != Status::Synced {
@@ -426,6 +431,134 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
     assert_eq!(again.state().status, Status::Off);
     assert!(read_cache(&folder).is_none());
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A window that answers from a list, the last answer for ever.
+struct Made(Mutex<Vec<WindowAnswer>>);
+
+impl Made {
+    fn new(answers: Vec<WindowAnswer>) -> Self {
+        Self(Mutex::new(answers))
+    }
+}
+
+impl Window for Made {
+    fn read(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WindowAnswer> + Send + '_>> {
+        let mut list = self.0.lock().expect("lock");
+        let answer = if list.len() > 1 {
+            list.remove(0)
+        } else {
+            list.first().cloned().unwrap_or(WindowAnswer::Closed)
+        };
+        Box::pin(async move { answer })
+    }
+}
+
+fn own_members() -> Value {
+    json!([
+        {"id": "m1", "name": "Sage", "aka": "Kitty, Nebula", "avatar_url": null,
+         "color": "#d9b9f9", "currently_fronting": true, "presence_type": "fronting",
+         "deleted_at": null},
+        {"id": "m2", "name": "Private One", "aka": "", "avatar_url": null, "color": null,
+         "currently_fronting": true, "presence_type": "co-conscious", "deleted_at": null},
+        {"id": "m3", "name": "Gone", "aka": null, "avatar_url": null, "color": null,
+         "currently_fronting": true, "presence_type": "fronting",
+         "deleted_at": "2026-12-01T00:00:00+00:00"},
+        {"id": "m4", "name": "Alex", "aka": "", "avatar_url": null, "color": null,
+         "currently_fronting": false, "presence_type": null, "deleted_at": null}
+    ])
+}
+
+fn own_front() -> Value {
+    json!([{"member_id": "m1", "started_at": "2026-12-17T10:00:00+00:00"},
+           {"member_id": "m2", "started_at": "2026-12-17T09:00:00+00:00"}])
+}
+
+#[test]
+fn the_window_gives_every_member_that_is_not_deleted_and_those_fronting_in_order() {
+    let snapshot =
+        snapshot_from_window(&own_members(), &own_front(), "geministarlights").expect("read");
+    assert!(snapshot.from_window && snapshot.shares_front);
+    let names: Vec<_> = snapshot.members.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Sage", "Private One", "Alex"]);
+    // The one that fronts comes before the one near the front, though that began earlier.
+    let fronting: Vec<_> = snapshot.fronting.iter().map(|f| f.member.name.as_str()).collect();
+    assert_eq!(fronting, ["Sage", "Private One"]);
+    assert_eq!(snapshot.first_fronter().expect("front").member.nicknames, ["Kitty", "Nebula"]);
+    assert!(matches!(snapshot_from_window(&json!("no"), &json!([]), "x"), Err(Failure::Shape(_))));
+    assert!(matches!(
+        snapshot_from_window(&json!([{"x": 1}]), &json!([]), "x"),
+        Err(Failure::Shape(_))
+    ));
+    assert!(snapshot_from_window(&json!([]), &Value::Null, "x").expect("empty").members.is_empty());
+}
+
+async fn until(liminal: &Liminal, what: impl Fn(&State) -> bool) {
+    let mut waited = 0;
+    while !what(&liminal.state()) {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        waited += 1;
+        assert!(waited < 400, "the worker did not get there: {:?}", liminal.state().sign);
+    }
+}
+
+#[tokio::test]
+async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
+    let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
+    let window = Made::new(vec![
+        WindowAnswer::Closed,
+        WindowAnswer::NotYet,
+        WindowAnswer::Signed { members: own_members(), front: own_front() },
+    ]);
+    let liminal = Liminal::new(|| {});
+    liminal.start(&tokio::runtime::Handle::current(), reader_of(&origin), None, Arc::new(window));
+    liminal.sign_in();
+    assert_eq!(liminal.state().sign, Sign::Closed);
+    until(&liminal, |state| state.sign == Sign::On).await;
+    let state = liminal.state();
+    assert_eq!(state.status, Status::Synced);
+    let snapshot = state.snapshot.expect("a picture");
+    assert!(snapshot.from_window);
+    assert_eq!(snapshot.members.len(), 3, "a member that is not public is there");
+    assert_eq!(site.lock().expect("lock").hits.len(), 0, "Orca asked the site nothing");
+
+    // Sign out lets go of what came from the window and leaves it at that.
+    liminal.sign_out();
+    let after = liminal.state();
+    assert_eq!(after.sign, Sign::Off);
+    assert!(after.snapshot.is_none());
+    assert_eq!(after.status, Status::Off);
+}
+
+#[tokio::test]
+async fn a_window_that_closes_takes_its_members_with_it_and_the_public_profile_stays() {
+    let (origin, _site) = made_up_site(B_PROFILE, B_SYSTEMS, B_MEMBERS, B_FRONT).await;
+    let window = Made::new(vec![
+        WindowAnswer::Signed { members: own_members(), front: own_front() },
+        WindowAnswer::Closed,
+    ]);
+    let liminal = Liminal::new(|| {});
+    liminal.start(&tokio::runtime::Handle::current(), reader_of(&origin), None, Arc::new(window));
+    liminal.sign_in();
+    until(&liminal, |state| state.sign == Sign::On).await;
+    // The window answers "closed" at its next reading, a wake later.
+    liminal.connect(Some("geministarlights"));
+    until(&liminal, |state| state.sign == Sign::Closed).await;
+    until(&liminal, |state| state.snapshot.as_ref().is_some_and(|s| !s.from_window)).await;
+    let state = liminal.state();
+    assert_eq!(state.snapshot.expect("public").members.len(), 4);
+}
+
+#[tokio::test]
+async fn asking_for_the_window_twice_changes_nothing() {
+    let liminal = Liminal::new(|| {});
+    liminal.sign_in();
+    let version = liminal.state().version;
+    liminal.sign_in();
+    assert_eq!(liminal.state().version, version);
+    assert_eq!(liminal.state().sign, Sign::Closed);
 }
 
 #[tokio::test]

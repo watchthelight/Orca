@@ -27,8 +27,10 @@ pub mod keys {
     pub const DISCONNECT: Key = key("settings.liminal.disconnect");
     /// "Use who is fronting as my name and picture".
     pub const FOLLOW: Key = key("settings.liminal.follow");
-    /// Sign in: disabled until the next phase.
+    /// Sign in: opens Liminal's own window, or brings it back when it was closed.
     pub const SIGN_IN: Key = key("settings.liminal.sign-in");
+    /// Sign out: Orca stops reading the window.
+    pub const SIGN_OUT: Key = key("settings.liminal.sign-out");
 }
 
 /// The words of the section.
@@ -48,7 +50,19 @@ pub mod words {
     pub const FOLLOW_LINE: &str = "The people in your Pod see the name and picture of the member who is fronting, and they change when the front does. Your own name and picture come back when this is off.";
     pub const FOLLOW_NEEDS: &str = "Connect a profile first.";
     pub const SIGN_IN: &str = "Sign in to Liminal";
-    pub const SIGN_IN_WHY: &str = "Signing in, for members and fronts you share only with friends, comes in a later version. Public profiles work without it.";
+    pub const OPEN_WINDOW: &str = "Open the Liminal window";
+    pub const SIGN_OUT: &str = "Sign out";
+    pub const SIGN_WHAT: &str = "Signing in opens a Liminal window of Orca's own. You sign in there, once, as in any browser, and stay signed in. Orca never sees your password and reads nothing from the window but your members and who is fronting. With it, members you do not share publicly are seen too.";
+    pub const SIGN_CLOSED: &str = "The Liminal window is not open.";
+    pub const SIGN_WAITING: &str = "Sign in in the Liminal window. Orca is waiting for it.";
+    pub const SIGN_OUT_WHAT: &str = "Sign out stops Orca reading the window. It does not sign you out of the window: do that in the window itself.";
+
+    pub fn signed_in(members: usize) -> String {
+        match members {
+            1 => "Signed in through the Liminal window. 1 member.".to_owned(),
+            n => format!("Signed in through the Liminal window. {n} members."),
+        }
+    }
     pub const SHOWN: &str = "What leaves this computer: the name and picture of the member who is fronting, shown to the people in your Pod. Orca asks Liminal for your public page about every five minutes.";
 
     pub fn connected(system: &str, members: usize) -> String {
@@ -97,6 +111,22 @@ pub struct LiminalView {
     pub typed_ok: bool,
     /// What is typed is not empty.
     pub typed_any: bool,
+    /// How Liminal's own window stands.
+    pub sign: SignView,
+}
+
+/// How Liminal's own window stands, as far as the listener is told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SignView {
+    /// Not asked for.
+    #[default]
+    Off,
+    /// Asked for, and the window is not open.
+    Closed,
+    /// Open, and not signed in yet.
+    Waiting,
+    /// Signed in.
+    On,
 }
 
 fn said(ui: &Ui, text_of: &str) -> Node {
@@ -113,6 +143,16 @@ fn status(ui: &Ui, view: &LiminalView) -> Vec<Node> {
         Link::Off => {}
         Link::Reading => lines.push(said(ui, words::READING)),
         Link::NotPublic => lines.push(said(ui, words::NOT_PUBLIC)),
+        Link::Held if view.sign == SignView::On => {
+            lines.push(said(ui, &words::signed_in(view.members)));
+            lines.push(said(
+                ui,
+                &match &view.fronting {
+                    Some(name) => words::fronting(name),
+                    None => words::NOBODY.to_owned(),
+                },
+            ));
+        }
         Link::Held => {
             lines.push(said(ui, &words::connected(&view.system, view.members)));
             lines.push(said(
@@ -126,6 +166,12 @@ fn status(ui: &Ui, view: &LiminalView) -> Vec<Node> {
         }
     }
     lines
+}
+
+fn sign_button(ui: &mut Ui, key: Key, name: &'static str, label: &str) -> Node {
+    let mut node = button(ui, Button::new(key, name, Kind::Line, label));
+    node.style.justify_self = Some(AlignItems::START);
+    node
 }
 
 /// The section.
@@ -175,13 +221,27 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         rows.push(said(ui, words::FOLLOW_NEEDS));
     }
     rows.push(said(ui, words::SHOWN));
-    // Sign-in: a button that cannot work is disabled and says why.
-    let mut sign = button(
-        ui,
-        Button::new(keys::SIGN_IN, "liminal-sign-in", Kind::Line, words::SIGN_IN).disabled(true),
-    );
-    sign.style.justify_self = Some(AlignItems::START);
-    rows.push(sign);
-    rows.push(said(ui, words::SIGN_IN_WHY));
+    // Sign-in, in Liminal's own window.
+    match view.sign {
+        SignView::Off => {
+            rows.push(sign_button(ui, keys::SIGN_IN, "liminal-sign-in", words::SIGN_IN));
+            rows.push(said(ui, words::SIGN_WHAT));
+        }
+        SignView::Closed => {
+            rows.push(said(ui, words::SIGN_CLOSED));
+            rows.push(sign_button(ui, keys::SIGN_IN, "liminal-open", words::OPEN_WINDOW));
+            rows.push(sign_button(ui, keys::SIGN_OUT, "liminal-sign-out", words::SIGN_OUT));
+            rows.push(said(ui, words::SIGN_OUT_WHAT));
+        }
+        SignView::Waiting => {
+            rows.push(said(ui, words::SIGN_WAITING));
+            rows.push(sign_button(ui, keys::SIGN_OUT, "liminal-sign-out", words::SIGN_OUT));
+            rows.push(said(ui, words::SIGN_OUT_WHAT));
+        }
+        SignView::On => {
+            rows.push(sign_button(ui, keys::SIGN_OUT, "liminal-sign-out", words::SIGN_OUT));
+            rows.push(said(ui, words::SIGN_OUT_WHAT));
+        }
+    }
     group(rows)
 }

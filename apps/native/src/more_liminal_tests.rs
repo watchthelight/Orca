@@ -1,9 +1,9 @@
 // <wtl> project: orca | file: apps/native/src/more_liminal_tests.rs | author: watchthelight </wtl>
 //! The rules of more_liminal.rs, driven without a window or a network.
 
-use orca_app::liminal::{Fronter, Member, Snapshot};
+use orca_app::liminal::{Fronter, Member, Sign, Snapshot};
 use orca_interface::field::Field;
-use orca_interface::screens::settings::liminal::{Link, keys};
+use orca_interface::screens::settings::liminal::{Link, SignView, keys};
 
 use crate::more::tests::shell;
 use crate::shell::Shell;
@@ -30,6 +30,7 @@ fn system(fronting: Option<&str>, shares: bool) -> Snapshot {
             .into_iter()
             .collect(),
         shares_front: shares,
+        from_window: false,
     }
 }
 
@@ -143,11 +144,25 @@ async fn disconnecting_forgets_the_profile_and_puts_the_own_name_back() {
 }
 
 #[tokio::test]
-async fn signing_in_is_a_press_of_nothing_for_now() {
+async fn signing_in_asks_for_the_window_and_signing_out_lets_it_go() {
     let mut shell = shell();
     assert!(shell.liminal_key(keys::SIGN_IN));
+    // The window is asked for, and a listener who is not a Liminal user is not made one.
     assert_eq!(shell.store.liminal_user(), None);
-    assert_eq!(shell.core.liminal_state().username, None);
+    assert!(shell.store.flag(store::LIMINAL_SIGN, false));
+    assert_eq!(shell.core.liminal_state().sign, Sign::Closed);
+    assert_eq!(shell.more.beyond.liminal.sign, SignView::Closed);
+
+    assert!(shell.liminal_key(keys::SIGN_OUT));
+    assert!(!shell.store.flag(store::LIMINAL_SIGN, true));
+    assert_eq!(shell.core.liminal_state().sign, Sign::Off);
+    assert_eq!(shell.more.beyond.liminal.sign, SignView::Off);
+}
+
+#[tokio::test]
+async fn a_press_of_no_key_of_the_section_is_not_taken() {
+    let mut shell = shell();
+    assert!(!shell.liminal_key(orca_ui::anim::key("settings.something-else")));
 }
 
 #[tokio::test]

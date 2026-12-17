@@ -107,8 +107,24 @@ Recorded fixtures with made-up ids and pictures, ASCII only, are in
 
 ## Authentication of a signed-in user
 
-Not exercised: no sign-in was made. What the script and the stock Supabase client show, to be
-checked in phase 2 with the owner present:
+Read on 2026-12-17 from a new tab in the owner's signed-in Chrome, read only, closed after.
+The tool shows each request's address and status and hides its headers and bodies, so the
+bearer token was not seen and no cookie, token or member data was copied. What it showed:
+
+- A signed-in `liminaldid.com/app` loads and then asks the data service directly (not through
+  the `/sb` proxy) for: `profiles?select=*&id=eq.<user id>`, `systems?created_by=eq.<user id>`,
+  `rpc/members_slim` (POST, `offset=0&limit=1000`; the body names the system), `front_log?select=
+  member_id,started_at&system_id=eq.<system>&ended_at=is.null`, `memories`, `notifications`,
+  `glossary_terms`, `systems?select=health_vault|custom_tags`, and one `PATCH` of the person's
+  own profile row that the page makes by itself at every load. The public calls of the section
+  above are not among them.
+- So a signed-in page reads the person's own members with `members_slim` and who is fronting
+  with `front_log` rows that have no `ended_at`, plus `currently_fronting` on the member rows
+  (the script of the site does this: `RM` in the front code).
+- Orca reads these two through the page itself (decision 0027): nothing of the session is
+  asked for.
+
+What the script and the stock Supabase client show about the session:
 
 - Sign-in is by email and password, or Google. The session is a Supabase session: a short JWT
   access token and a refresh token, kept by the page in the browser's local storage, and sent as

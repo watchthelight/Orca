@@ -8,8 +8,8 @@
 //! fronting member's name and picture as theirs. A failed reading is never shown: the library
 //! keeps the last good picture and logs the fault once.
 
-use orca_app::liminal::{self, Status};
-use orca_interface::screens::settings::liminal::{Link, keys};
+use orca_app::liminal::{self, Sign, Status};
+use orca_interface::screens::settings::liminal::{Link, SignView, keys};
 use orca_ui::anim::Key;
 
 use crate::inbox::Msg;
@@ -65,10 +65,14 @@ impl Shell {
     }
 
     /// Starts: the profile that was connected is asked for again. What was read last time shows
-    /// at once.
+    /// at once. A listener who signed in through Liminal's window has it looked for, not opened:
+    /// the window is theirs to open.
     pub fn start_liminal(&mut self) {
         if let Some(user) = self.store.liminal_user() {
             self.core.liminal_connect(Some(&user));
+        }
+        if self.store.flag(store::LIMINAL_SIGN, false) {
+            self.core.liminal_sign_in();
         }
         self.liminal_changed();
     }
@@ -101,6 +105,12 @@ impl Shell {
             Status::Synced => Link::Held,
         };
         view.follow = self.store.flag(store::LIMINAL_FOLLOW, false);
+        view.sign = match state.sign {
+            Sign::Off => SignView::Off,
+            Sign::Closed => SignView::Closed,
+            Sign::Waiting => SignView::Waiting,
+            Sign::On => SignView::On,
+        };
         match &state.snapshot {
             Some(snapshot) => {
                 view.system = if snapshot.system_name.is_empty() {
@@ -250,10 +260,31 @@ impl Shell {
             let on = !self.store.flag(store::LIMINAL_FOLLOW, false);
             self.liminal_set_follow(on);
             true
+        } else if pressed == keys::SIGN_IN {
+            self.liminal_sign_in();
+            true
+        } else if pressed == keys::SIGN_OUT {
+            self.store.set_flag(store::LIMINAL_SIGN, false);
+            self.core.liminal_sign_out();
+            self.liminal_changed();
+            true
         } else {
-            // The disabled sign-in button is a press of nothing.
-            pressed == keys::SIGN_IN
+            false
         }
+    }
+
+    /// Opens Liminal's own window, off the window's thread, and has it read. The listener signs
+    /// in there.
+    fn liminal_sign_in(&mut self) {
+        self.store.set_flag(store::LIMINAL_SIGN, true);
+        self.core.liminal_sign_in();
+        let core = self.core.clone();
+        self.core.spawn(async move {
+            if let Err(why) = core.liminal_open_window().await {
+                log::info!(target: "orca::liminal", "the Liminal window could not be opened: {why}");
+            }
+        });
+        self.liminal_changed();
     }
 
     /// Enter in the address field.

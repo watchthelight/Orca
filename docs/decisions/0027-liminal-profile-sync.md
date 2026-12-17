@@ -1,9 +1,9 @@
 <!-- <wtl> project: orca | file: docs/decisions/0027-liminal-profile-sync.md | author: watchthelight </wtl> -->
 # 0027: Liminal profile sync
 
-Status: draft, written 2026-12-17 on branch `v3-liminal` for Orca 3.0.0. Phase 1 (public
-profiles) is built; phase 2 (sign-in) is prepared and waits for the owner at the computer. The
-owner's words of 2026-12-16, repeated 2026-12-17:
+Status: accepted by the owner on 2026-12-17 (his answers are under "How sign-in works"), on
+branch `v3-liminal` for Orca 3.0.0. Phase 1 (public profiles) and phase 2 (Liminal's own
+window) are built. The owner's words of 2026-12-16, repeated 2026-12-17:
 
 > "Liminal sync: use github.com/kalil0321/reverse-api-engineer, driven by browser control, to
 > reverse liminaldid.com so profile pictures, nicknames and who's fronting sync into Orca,
@@ -87,43 +87,58 @@ somebody else's public profile is possible, as it is for anyone with the link. O
 check that the profile is the listener's own and cannot. The fronting member's name and picture
 are then shown to the Pod as the listener's; that is the listener's act, and the text says so.
 
-## How sign-in will work without Orca reading a password
+## How sign-in works without Orca reading a password
 
-Phase 2, not built. Public profiles cover who is fronting and the members' names and pictures
-for a system that made itself public. Signing in would add the members and fronts a system
-shares only with friends, and a system that is not public at all. There are three ways, in the
-order Orca prefers them. None has been tried; each needs the owner at the computer.
+Decided by the owner on 2026-12-17, by his own answers in the main conversation:
 
-1. A sign-in window of Orca's own, the way YouTube Music and Apple Music already work (decisions
-   0020 and 0023): an Edge app window of `liminaldid.com` with a browser profile that belongs
-   to Orca and a debugging port on the loopback address. The listener signs in there, as in
-   any browser, and Orca never sees the password. The session stays in that profile. Orca then
-   asks the page, through the port, to run the same calls the page runs and hand back only the
-   answers (members, front); the page's token never leaves the window, and Orca does not read
-   cookies, local storage or the token. This is the use of the port that decision 0007 allows
-   in its own terms ("the port is used for those things and nothing else"), so it needs the
-   owner's word and this record accepted first.
-2. The page's own widget token: the page calls `create_widget_token` and hands it to an Android
-   widget. If that is a narrow, read-only token the listener makes in Liminal and pastes into
-   Orca, Orca could hold only that. Whether it exists for the web and what it allows is not
-   known until read with a session.
-3. Nothing: public profiles only.
+> Sign-in: "Own window". Orca opens its own Liminal window (an Edge app window, Orca's own kept
+> profile, a debugging port on the loopback address, like YouTube Music, decision 0020). He
+> signs in there once and stays signed in; Orca never sees the password, never reads cookies,
+> local storage or the token; the page runs its own calls and hands back only members and
+> front.
+>
+> Operator: "Ship, no ask": keep the small cached schedule and quiet failure.
+>
+> Pod display: "Name, first fronter": the fronting member's name and picture, the first one if
+> several.
 
-What the owner has to do, at the computer, for phase 2:
+and, of his own Chrome: "Yes, read only": a new tab on liminaldid.com, to observe which requests
+the signed-in page makes.
 
-1. Say which way (1, 2 or 3), and, for way 1, say in words that Orca may open a Liminal window
-   of its own with a debugging port on the loopback address and ask its page for the members and
-   the front, as decision 0020 does for YouTube Music. Accept or change this record.
-2. Sign in to Liminal himself, in the window Orca opens, with his own account. Nobody types or
-   reads the password for him, and no other browser is touched.
-3. Tell the session when that is done. It then makes the calls of the section above through the
-   page, reads only the answers, and records their shapes (without values) in
-   docs/research/liminal-api.md. Making a widget token (way 2) changes his Liminal account
-   (a token is created), so it is done only if he says so.
+So Orca has two sources, and the public one needs no sign-in:
 
-In every case the sign-in window never touches the listener's real browsers, their cookies or
-saved passwords, and Orca does not use the watchthelight vault or any credential that was not
-provided for Orca.
+1. The public profile, as above.
+2. Liminal's own window (`crates/players/src/attach/liminal_window.rs`), when the listener
+   presses "Sign in to Liminal" in Settings. Orca starts Edge (or else Chrome) in app mode on
+   `liminaldid.com/app`, with `--user-data-dir=%LOCALAPPDATA%\org.watchthelight.orca\liminal`
+   and `--remote-debugging-port=43127`. The listener signs in in that window, as in any browser,
+   and stays signed in, because the profile is kept. Orca is never given the password.
+
+What Orca does through the port is one small script and one read. Before the page's own scripts
+run, Orca hands the page a script (`TAP` in that file, readable in the repository) that wraps
+the page's `fetch` and keeps the answers to two of the page's own requests: the member list
+(`rpc/members_slim`) and who is fronting (`front_log`, the open rows). It reads no cookie, no
+local storage, no session and no token, never looks at a request's headers, and sends nothing
+anywhere. To ask again, five minutes later, it has the page repeat its own two requests, inside
+the page, with what the page itself sent; the repeat and its answer stay in the page. What Orca
+reads back is, for each member, the id, name, nicknames, picture address, color and whether the
+member is fronting, and for who is fronting the start times. The page is loaded once more when
+the script is first given to it, so that it is there before the page's own. A test checks that
+the script contains no word for storage, cookie, header or token and that Orca asks the port for
+nothing but `Runtime.evaluate`, `Page.reload` and
+`Page.addScriptToEvaluateOnNewDocument`.
+
+While the window is signed in, Orca asks the site for nothing itself: the picture of the system
+is the window's. What it shows is every member that is not deleted, whatever it is shared as.
+It is kept in memory and never written to the disk. When the window is closed the picture of it
+is dropped and the public profile, if one is connected, shows again.
+
+"Sign out" in Settings stops Orca reading the window and lets go of what came from it. It clears
+nothing of the window or its profile: the listener is still signed in there until they sign out
+of Liminal in the window, which the text beside the button says.
+
+This is a new use of the debugging port, on the owner's word above. It is recorded in
+CLAUDE.md's Providers section.
 
 ## Fail quietly
 
@@ -149,9 +164,10 @@ is public. Its `robots.txt` disallows crawlers from everything except a list of 
 says why: public profiles are kept from being aggregated by a crawler. Orca is not a crawler: it
 reads one profile the listener named, on the listener's computer, with an honest `User-Agent`
 (`Orca/<version> (Liminal profile sync)`), a few times an hour. That is a reading of the file
-and not a permission. Before 3.0.0 is published the owner should decide whether to write to
-Liminal's operator (an independent developer) about it, and may want Orca to stop at once on a
-request. Orca does not log in, bypass any limit or hide what it is.
+and not a permission. The owner's answer on 2026-12-17 was "Ship, no ask": the operator is not
+written to first, the schedule stays small and cached, and a failure stays quiet. Orca should
+stop at once if the operator ever asks, and the section can be taken out without touching
+anything else. Orca's own reading of the public profile does not log in, bypass any limit or hide what it is.
 
 ## Network record
 
@@ -161,18 +177,24 @@ above. docs/evidence/network has to be taken again before a release
 (`docs/evidence/network/README.md`), and Settings' privacy text should name Liminal. Neither is
 done in this branch.
 
-## Open for the owner
-
-- The name shown in the Pod: the member's name (built), or a chosen nickname.
-- Several fronting at once: the first is used (built); a joined name such as "A and B" is
-  possible.
-- Whether to ask Liminal's operator first (above).
-- Phase 2: which of the three sign-in ways, and the owner at the computer to try one.
-
 ## Not tested
 
-A Pod with a Liminal name and picture on real peers; a signed-in profile; a Liminal change in
-the wild (the shape change is tested against made-up answers); the network records.
+A Pod with a Liminal name and picture on real peers; a real sign-in in Orca's own window (the
+owner has not yet signed in there, and no Edge window was opened by tests: the reading of the
+window is tested against a made-up debugging port); a Liminal change in the wild (the shape
+change is tested against made-up answers); the network records.
+
+What the owner's signed-in Chrome showed (a new tab of mine, read only, closed after; no cookie,
+token, header or real member data was copied): on opening `liminaldid.com/app` the page asks
+the data service for the person's own profile row (`profiles?select=*&id=eq.<user>`), the
+person's systems (`systems?created_by=eq.<user>`), the members (`rpc/members_slim`, a POST with
+paging, once or twice), who is fronting (`front_log?select=member_id,started_at&...&ended_at=is.null`),
+memories, notifications, glossary terms and a few `systems` columns, and writes one `PATCH` of
+the person's own profile row (the site does this itself on every load; Orca's window does the
+same as any browser would). The public calls do not appear: a signed-in page uses these. The
+request headers are not shown by that tool, so which calls need the bearer token was not seen;
+it is expected for all of these, and Orca never needs to know, because the page repeats its
+own requests.
 
 ## Status
 
@@ -183,18 +205,23 @@ Done:
 - `crates/app/src/liminal.rs`: profile address parsing, the four reads, fronting merge, the
   quiet failure rule, cache, a worker on a respectful timer; tests with fixtures;
 - avatar source `liminal`, with the listener's own picture put aside and given back;
-- Settings, Profile: a Liminal section (address field, Connect or Disconnect, status, the
-  switch for using the front as name and picture, a disabled sign-in with its reason) and lab
-  states `settings-liminal-*`; the shell keeps the profile and the choice and applies the name
-  and picture (apps/native/src/more_liminal.rs).
+- Settings, Profile: a Liminal section (address field, Connect or Disconnect, status lines,
+  the switch for using the front as name and picture) and lab states `settings-liminal-*`;
+  the shell keeps the profile and the choice and applies the name and picture
+  (apps/native/src/more_liminal.rs);
+- sign-in through Liminal's own window: `crates/players/src/attach/liminal_window.rs` (start,
+  the script, the read, tests against a made-up port), the worker's window branch, Sign in and
+  Sign out in Settings, lab states `settings-liminal-sign-*`.
 
 Next:
-- phase 2, sign-in, after the owner says which way (above) in person;
+- the owner signs in once in the window (press "Sign in to Liminal" in Settings > Profile), and
+  a real read is compared with the made-up one: the shapes of `members_slim` and `front_log`
+  rows are those of the page's own script, and not yet seen in an answer;
 - take the network records again and name Liminal in Settings' privacy text;
 - A/B captures of Profile against 2.5.6 will differ by the new section, as intended.
 
 Open:
-- the questions under "Open for the owner" above;
-- a browser session of the owner's was offered second hand on 2026-12-17 ("take control of it").
-  It was not used: the instruction for this work is that no cookie or token is read from his
-  real browsers, and sign-in is to be a flow of his own in Settings.
+- whether the window should be minimized by Orca once the owner is signed in, as the players'
+  windows are;
+- Chrome in place of Edge when Edge is not there: the window opens in whichever is found, and
+  has been tried in neither.

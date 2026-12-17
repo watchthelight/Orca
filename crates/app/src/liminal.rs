@@ -39,6 +39,13 @@ pub const FULL_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 pub const BACKOFF_FIRST: Duration = Duration::from_secs(10 * 60);
 pub const BACKOFF_MOST: Duration = Duration::from_secs(60 * 60);
 
+/// How long to wait before looking at Liminal's window again: it is a local port, so nothing is
+/// asked of the site.
+const WINDOW_CLOSED_WAIT: Duration =
+    if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(30) };
+const WINDOW_WAITING_WAIT: Duration =
+    if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(15) };
+
 /// The most a page or a script of the site may be before it is not read.
 const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 /// The most one answer of the data service may be.
@@ -148,6 +155,10 @@ pub struct Snapshot {
     pub fronting: Vec<Fronter>,
     /// The system shares who is fronting.
     pub shares_front: bool,
+    /// Read from the listener's own signed-in window, so that it may hold members that are not
+    /// public. Never written to the disk.
+    #[serde(default)]
+    pub from_window: bool,
 }
 
 impl Snapshot {
@@ -341,7 +352,61 @@ pub fn join(profile: &ProfileRow, username: &str, members: Vec<Member>, front: F
         members,
         fronting,
         shares_front: front.shared,
+        from_window: false,
     }
+}
+
+/// The listener's own system, as their window's page gave it: every member that is not deleted,
+/// whatever it is shared as, and those whose `currently_fronting` is set as the fronting ones,
+/// those that front before those near it, and in the order they began.
+pub fn snapshot_from_window(
+    members: &Value,
+    front: &Value,
+    username: &str,
+) -> Result<Snapshot, Failure> {
+    let rows = members.as_array().ok_or(Failure::Shape("window members is not a list"))?;
+    let started: HashMap<&str, &str> = front
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    Some((row.get("member_id")?.as_str()?, row.get("started_at")?.as_str()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut all = Vec::new();
+    let mut fronting = Vec::new();
+    for row in rows.iter().take(MAX_MEMBERS) {
+        if !row.get("deleted_at").is_none_or(Value::is_null) {
+            continue;
+        }
+        let Some(member) = member_of(row) else { continue };
+        if row.get("currently_fronting").and_then(Value::as_bool) == Some(true) {
+            let kind = row.get("presence_type").and_then(Value::as_str).unwrap_or("fronting");
+            let since = started.get(member.id.as_str()).map(|text| (*text).to_owned());
+            fronting.push((
+                kind != "fronting",
+                since.clone(),
+                Fronter { member: member.clone(), since },
+            ));
+        }
+        all.push(member);
+    }
+    if all.is_empty() && !rows.is_empty() {
+        return Err(Failure::Shape("window members have no id or name"));
+    }
+    // Stable: the page's order among those that began together.
+    fronting.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    Ok(Snapshot {
+        username: username.to_owned(),
+        system_name: String::new(),
+        display_name: String::new(),
+        members: all,
+        fronting: fronting.into_iter().map(|(_, _, each)| each).collect(),
+        shares_front: true,
+        from_window: true,
+    })
 }
 
 // ---- Finding the data service -------------------------------------------------------------
@@ -649,6 +714,56 @@ pub struct State {
     pub snapshot: Option<Snapshot>,
     /// Bumped at every change the listener could see, so that a front end knows to look.
     pub version: u64,
+    /// How the listener's own window stands.
+    pub sign: Sign,
+}
+
+/// How Liminal's own window stands (liminal_window.rs in the players crate).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    /// Not asked for: only the public profile is read.
+    Off,
+    /// Asked for, and the window is not open.
+    Closed,
+    /// The window is open and the listener has not signed in yet.
+    Waiting,
+    /// The window is signed in and its members are what Orca shows.
+    On,
+}
+
+/// What a reading of the window came to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WindowAnswer {
+    Signed { members: Value, front: Value },
+    NotYet,
+    Closed,
+}
+
+/// Liminal's window, as the worker asks it. The real one is the Edge window of Orca's
+/// ([`OrcaWindow`]); a test has a made-up one.
+pub trait Window: Send + Sync {
+    fn read(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WindowAnswer> + Send + '_>>;
+}
+
+/// The Edge window of Orca's, through its debugging port.
+#[derive(Debug, Default)]
+pub struct OrcaWindow;
+
+impl Window for OrcaWindow {
+    fn read(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WindowAnswer> + Send + '_>> {
+        use orca_players::attach::liminal_window::{self, Reading};
+        Box::pin(async {
+            match liminal_window::read().await {
+                Ok(Reading::Signed { members, front }) => WindowAnswer::Signed { members, front },
+                Ok(Reading::NotYet) => WindowAnswer::NotYet,
+                Err(_) => WindowAnswer::Closed,
+            }
+        })
+    }
 }
 
 struct Shared {
@@ -690,6 +805,7 @@ fn write_cache(folder: &Path, snapshot: Option<&Snapshot>) {
         None => {
             let _ = std::fs::remove_file(place);
         }
+        Some(snapshot) if snapshot.from_window => {}
         Some(snapshot) => {
             let _ = std::fs::create_dir_all(folder);
             let part = place.with_extension("part");
@@ -712,6 +828,7 @@ impl Liminal {
                 username: None,
                 snapshot: None,
                 version: 0,
+                sign: Sign::Off,
             }),
             wake: Notify::new(),
             changed: Box::new(changed),
@@ -731,10 +848,106 @@ impl Liminal {
 
     /// Starts the worker on `runtime`, reading with `reader` and keeping what it learns in
     /// `folder`. Called once.
-    pub fn start(&self, runtime: &tokio::runtime::Handle, reader: Reader, folder: Option<PathBuf>) {
+    pub fn start(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        reader: Reader,
+        folder: Option<PathBuf>,
+        window: Arc<dyn Window>,
+    ) {
         *self.0.folder.lock().unwrap_or_else(PoisonError::into_inner) = folder;
         *self.0.reader.lock().unwrap_or_else(PoisonError::into_inner) = Some(reader.clone());
-        runtime.spawn(self.clone().run(reader));
+        runtime.spawn(self.clone().run(reader, window));
+    }
+
+    /// The listener asked for the window: it is read from now on. The window itself is opened by
+    /// the caller. Nothing of the window is kept when this is asked again.
+    pub fn sign_in(&self) {
+        {
+            let mut state = self.lock();
+            if state.sign == Sign::Off {
+                state.sign = Sign::Closed;
+                state.version += 1;
+            }
+        }
+        (self.0.changed)();
+        self.0.wake.notify_one();
+    }
+
+    /// Sign out: Orca stops reading the window and lets go of what it took from it. The window,
+    /// its profile and the listener's sign-in in it are not touched.
+    pub fn sign_out(&self) {
+        {
+            let mut state = self.lock();
+            state.sign = Sign::Off;
+            if state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window) {
+                state.snapshot = None;
+                state.status = if state.username.is_some() { Status::Waiting } else { Status::Off };
+            }
+            state.version += 1;
+        }
+        (self.0.changed)();
+        self.0.wake.notify_one();
+    }
+
+    /// The window stands as `sign` now. A snapshot taken from it is let go of when it no longer
+    /// shows a signed-in page.
+    fn set_sign(&self, sign: Sign) {
+        let mut state = self.lock();
+        if state.sign == Sign::Off || state.sign == sign {
+            return;
+        }
+        state.sign = sign;
+        if sign != Sign::On && state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window)
+        {
+            state.snapshot = None;
+            state.status = if state.username.is_some() { Status::Waiting } else { Status::Off };
+        }
+        state.version += 1;
+        drop(state);
+        (self.0.changed)();
+    }
+
+    /// One reading of the window. Says how long to wait before the next.
+    async fn window_step(&self, window: &dyn Window, name: Option<&str>) -> Duration {
+        match window.read().await {
+            WindowAnswer::Closed => {
+                self.set_sign(Sign::Closed);
+                WINDOW_CLOSED_WAIT
+            }
+            WindowAnswer::NotYet => {
+                self.set_sign(Sign::Waiting);
+                WINDOW_WAITING_WAIT
+            }
+            WindowAnswer::Signed { members, front } => {
+                match snapshot_from_window(&members, &front, name.unwrap_or("")) {
+                    Ok(snapshot) => {
+                        let mut state = self.lock();
+                        if state.sign == Sign::Off {
+                            return FRONT_EVERY;
+                        }
+                        let before = (state.sign, state.snapshot.clone());
+                        state.sign = Sign::On;
+                        state.snapshot = Some(snapshot);
+                        state.status = Status::Synced;
+                        if before != (state.sign, state.snapshot.clone()) {
+                            state.version += 1;
+                            drop(state);
+                            (self.0.changed)();
+                        }
+                        FRONT_EVERY
+                    }
+                    Err(Failure::Shape(what)) => {
+                        self.log_once(
+                            2,
+                            &format!("the Liminal window answered with a shape not known: {what}"),
+                        );
+                        BACKOFF_FIRST
+                    }
+                    Err(_) => BACKOFF_FIRST,
+                }
+            }
+        }
     }
 
     fn folder(&self) -> Option<PathBuf> {
@@ -846,7 +1059,7 @@ impl Liminal {
     }
 
     /// The worker: reads when asked and when its time comes, for as long as the program runs.
-    async fn run(self, reader: Reader) {
+    async fn run(self, reader: Reader, window: Arc<dyn Window>) {
         let mut full_at: Option<tokio::time::Instant> = None;
         let mut misses: u32 = 0;
         let mut wait = Duration::from_secs(3600);
@@ -855,18 +1068,28 @@ impl Liminal {
                 () = self.0.wake.notified() => true,
                 () = tokio::time::sleep(wait) => false,
             };
-            let (name, held) = {
+            let (name, held, sign) = {
                 let state = self.lock();
-                (state.username.clone(), state.snapshot.clone())
-            };
-            let Some(name) = name else {
-                wait = Duration::from_secs(3600);
-                continue;
+                (
+                    state.username.clone(),
+                    state.snapshot.clone().filter(|snapshot| !snapshot.from_window),
+                    state.sign,
+                )
             };
             if asked {
                 full_at = None;
                 misses = 0;
             }
+            let mut next = Duration::from_secs(3600);
+            if sign != Sign::Off {
+                next = next.min(self.window_step(window.as_ref(), name.as_deref()).await);
+            }
+            // The window's answer is the picture while it is signed in: the site is not asked
+            // for the public one besides.
+            let Some(name) = name.filter(|_| self.lock().sign != Sign::On) else {
+                wait = next;
+                continue;
+            };
             let now = tokio::time::Instant::now();
             let full = full_at.is_none_or(|at| now >= at) || held.is_none();
             let result = match (&held, full) {
@@ -879,11 +1102,11 @@ impl Liminal {
                 if full {
                     full_at = Some(now + FULL_EVERY);
                 }
-                wait = FRONT_EVERY;
+                wait = FRONT_EVERY.min(next);
             } else {
                 misses = misses.saturating_add(1);
                 let doubled = BACKOFF_FIRST.saturating_mul(1 << (misses - 1).min(4));
-                wait = doubled.min(BACKOFF_MOST);
+                wait = doubled.min(BACKOFF_MOST).min(next);
             }
         }
     }

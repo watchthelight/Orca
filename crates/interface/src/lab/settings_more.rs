@@ -13,7 +13,7 @@ use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::longtext::LongText;
-use crate::screens::settings::liminal::{LiminalView, Link};
+use crate::screens::settings::liminal::{LiminalView, Link, SignView};
 use crate::screens::settings::picture::DiscordChoice;
 use crate::screens::settings::{self, Pane};
 use crate::screens::settings_panes::{
@@ -82,6 +82,7 @@ fn held_view(follow: bool) -> LiminalView {
         follow,
         typed_ok: true,
         typed_any: true,
+        sign: SignView::Off,
     }
 }
 
@@ -230,6 +231,17 @@ pub fn build<'a>(
             beyond.liminal_url = Field::new("nobody-here");
             beyond.liminal.connected = Some("nobody-here".into());
             beyond.liminal.link = Link::NotPublic;
+        }
+        // Sign-in: the window is not open, is open and waiting, or is signed in.
+        "settings-liminal-sign-closed" => {
+            beyond.liminal.sign = SignView::Closed;
+        }
+        "settings-liminal-sign-waiting" => {
+            beyond.liminal.sign = SignView::Waiting;
+        }
+        "settings-liminal-sign-on" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal = LiminalView { sign: SignView::On, members: 9, ..held_view(true) };
         }
         "settings-friend-page" => {
             view.pane = Pane::Friends;
