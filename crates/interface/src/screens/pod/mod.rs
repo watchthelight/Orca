@@ -20,6 +20,7 @@ pub mod controls;
 pub mod found;
 pub mod library;
 pub mod lines;
+pub mod lyrics;
 pub mod news;
 pub mod panel;
 pub mod parts;
@@ -42,6 +43,8 @@ pub enum Panel {
     Sync,
     Control,
     Chat,
+    /// Synced lyrics (decision 0029).
+    Lyrics,
 }
 
 /// What the Pod screen is built from.
@@ -80,6 +83,11 @@ pub struct Pod<'a> {
     pub dedication: &'a [stage::Dedication],
     /// The names of the stage that are giving way to the new ones.
     pub crossing: Option<&'a stage::Crossing>,
+    /// The shell can show lyrics (3.0): the lyrics button is in the controls. Off, the Pod
+    /// screen is the one 2.5.6 draws.
+    pub lyrics: bool,
+    /// There are no synced lyrics for the track: the button is off and says so.
+    pub lyrics_none: bool,
 }
 
 impl Pod<'_> {

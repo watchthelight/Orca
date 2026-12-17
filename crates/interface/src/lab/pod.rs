@@ -421,6 +421,8 @@ pub fn build<'a>(
         reacting: [state == "stage-waiting", false, false, false],
         dedication: &dedication,
         crossing: crossing.as_ref(),
+        lyrics: state.starts_with("lyrics-"),
+        lyrics_none: state == "lyrics-none",
     };
     let panel = p
         .panel_open

@@ -26,6 +26,7 @@ mod leveldb;
 mod library;
 mod localtime;
 mod looker;
+mod lyrics;
 mod marks;
 mod more;
 mod more_focus;

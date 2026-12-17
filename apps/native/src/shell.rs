@@ -210,6 +210,8 @@ pub struct Shell {
     // The Pod.
     pub view: Option<PodView>,
     pub view_at: Instant,
+    /// The lyrics panel: what the window remembers between frames (decision 0029).
+    pub lyrics: crate::lyrics::Follow,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,
     /// Where the person holds the position knob, until the Pod has followed.
@@ -377,6 +379,7 @@ impl Shell {
             removing: None,
             view: None,
             view_at: now,
+            lyrics: crate::lyrics::Follow::default(),
             telemetry: None,
             telemetry_json: Value::Null,
             face: Face::Invite,
@@ -1572,6 +1575,9 @@ impl Shell {
             Event::Tray(lines) => self.tray_lines = Some(lines),
             Event::UpdateProgress(told) => self.more.told(&told),
             Event::StartupProgress(_) => {}
+            // The panel reads the lyrics from the library on every frame it is drawn: the
+            // event is what wakes the window.
+            Event::Lyrics(_) => {}
         }
     }
 

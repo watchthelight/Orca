@@ -123,6 +123,19 @@ that time. What holds today:
   Tested by `cargo test` (crates balance, queue, protocol, session, engine, interface, app,
   native) and `apps/desktop/src/webcontrol-page.test.js`, and drawn off screen
   (`still queue-balance`). Not tried: a Pod of two computers, one of them on 2.5.6.
+- Synced lyrics for 3.0.0, on the owner's word of 2026-12-16 and 2026-12-17, on branch
+  `v3-lyrics` off `native-ui-window` (docs/decisions/0029-synced-lyrics-from-lrclib.md, status
+  proposed): `crates/lyrics` (LRC parsing, the line at a position, the LRCLIB query and its
+  reading), the lookup in `crates/app/src/lyrics.rs` (off by default, nothing sent while off,
+  `get` then `search`, memory cache, Retry-After honoured, `Event::Lyrics`), the panel in
+  `crates/interface/src/screens/pod/lyrics.rs` with the button in the Pod's controls and four
+  laboratory states for the `still` example (`lyrics-on`, `lyrics-loading`, `lyrics-none`,
+  `lyrics-off`), and its wiring in `apps/native/src/lyrics.rs`. Passed simulation: the Rust
+  tests (a stand-in service that counts requests; the layout of the lit line; the names, the
+  live region and the tooltips in the laid-out tree). Not tested: a lookup from the program
+  itself (only three public lookups with `curl`, 2026-12-17), a real Pod, a window (none was
+  opened). The network records must be taken again before release
+  (docs/evidence/network/README.md, "Not measured").
 - `v2.5.6` is the latest published release: published 2026-12-16 13:53 UTC on the owner's word
   ("merge both PRs, release as 2.5.5, and bring the website online at getorca.online"; 2.5.5
   was already published, so the next number). The tag is at `d5a3e36`, run 49810556156

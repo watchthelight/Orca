@@ -22,6 +22,7 @@ use orca_interface::screens::pod::add::{self, Add, Tab};
 use orca_interface::screens::pod::art::backdrop_crossing;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
+use orca_interface::screens::pod::lyrics as lyrics_panel;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
@@ -677,6 +678,7 @@ impl Shell {
             privacy: PrivacyPane {
                 usage: self.usage.map(|enabled| Usage { enabled }),
                 discord_on: self.store.flag(store::DISCORD, false),
+                lyrics: Some(self.core.lyrics_state().on),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
                 preview: self.more.preview,
@@ -722,6 +724,14 @@ impl Shell {
             && let Some(last) = view.chat.last()
         {
             self.chat_seen = last.n;
+        }
+        // No synced lyrics for the track: the panel shuts, and the lyrics button says why it
+        // cannot open (decision 0029).
+        let lyrics_state = self.core.lyrics_state();
+        let none = lyrics_state.on && lyrics_state.shown == orca_app::lyrics::Shown::NotFound;
+        if none && self.panel == Some(Panel::Lyrics) {
+            self.panel = None;
+            self.lyrics.closed();
         }
         // A panel comes in over the queue and goes out again, the queue under it fading the
         // other way (`transition:screen`, `queue`).
@@ -780,6 +790,10 @@ impl Shell {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
+            Some(Panel::Lyrics) => {
+                let elapsed = self.view_at.elapsed().as_millis() as u64;
+                Some(self.lyrics.panel(ui, &self.core, view, elapsed, &mut self.out))
+            }
             _ => None,
         };
         let notice = self.said_now().map(str::to_owned);
@@ -831,6 +845,8 @@ impl Shell {
             reacting,
             dedication: &dedication,
             crossing: crossing.as_ref(),
+            lyrics: true,
+            lyrics_none: none,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -880,6 +896,11 @@ impl Shell {
             if let Some(at) = self.library_wake(now) {
                 soonest(at);
             }
+        }
+        if self.panel == Some(Panel::Lyrics)
+            && let Some(at) = self.lyrics.wake(now)
+        {
+            soonest(at);
         }
         if let Some(at) = self.heart_wake(now) {
             soonest(at);
@@ -1457,6 +1478,14 @@ impl Shell {
                 self.set_usage(!on);
                 self.felt_at("privacy", "Saved");
             }
+        } else if pressed == panes::keys::LYRICS {
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            self.felt_at("privacy", "Saved");
         } else if pressed == panes::keys::DISCORD
             && self.discord.as_ref().is_some_and(|state| state.available)
         {
@@ -1713,6 +1742,25 @@ impl Shell {
             }
             return true;
         }
+        if pressed == controls::LYRICS {
+            // The button of a track with no lyrics is off: it says why in its tooltip.
+            if self.core.lyrics_state().shown == orca_app::lyrics::Shown::NotFound {
+                return true;
+            }
+            self.panel = toggle(self.panel, Panel::Lyrics);
+            self.lyrics.closed();
+            return true;
+        }
+        if pressed == lyrics_panel::keys::SWITCH {
+            // The switch asks the library, which looks lyrics up only while it is on.
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            return true;
+        }
         if pressed == controls::PHONE {
             self.panel = toggle(self.panel, Panel::Control);
             if self.panel == Some(Panel::Control) {
@@ -1731,6 +1779,7 @@ impl Shell {
         if pressed == add::keys::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == lyrics_panel::keys::BACK
             || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
             // The way back of an add panel with a list open in place closes the list first.
@@ -1741,6 +1790,7 @@ impl Shell {
                 Some(Panel::Sync) => controls::SYNC,
                 Some(Panel::Chat) => controls::CHAT,
                 Some(Panel::Control) => controls::PHONE,
+                Some(Panel::Lyrics) => controls::LYRICS,
                 _ => queue::ADD,
             };
             self.close_panel(opener);
@@ -2614,6 +2664,9 @@ impl App for Shell {
                 {
                     // Escape in an empty chat field closes the panel (`Chat.svelte`).
                     self.close_panel(controls::CHAT);
+                } else if self.panel == Some(Panel::Lyrics) {
+                    // Escape closes the lyrics panel from anywhere in it.
+                    self.close_panel(controls::LYRICS);
                 } else if self.row.open || self.menu_open {
                     self.row.close();
                     self.menu_open = false;

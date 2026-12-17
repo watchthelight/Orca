@@ -15,6 +15,14 @@ Protocol-breaking changes are called out under their own heading.
   as its tooltip, when the host has locked the queue, when one person added everything, when the
   queue is in turns already, and when the host's Orca is older than 3.0
   (docs/decisions/0028-queue-balance.md).
+- Synced lyrics, like the ones Spotify shows: a panel of the Pod whose list scrolls with the
+  track and lights the line being sung, for every member of the Pod who turns it on. Off
+  until you turn it on. While it is on, Orca asks lrclib.net (no key, no account) for each
+  track's lyrics with its title, first artist, album and length, and shows nothing when the
+  service has none (docs/decisions/0029-synced-lyrics-from-lrclib.md). Nothing about lyrics
+  goes over the Pod's connection, so Pods with older versions are not affected. The privacy
+  policy says what is sent. For the native interface only: the lyrics button is in the Pod's
+  controls and the switch is in the panel.
 
 ### Protocol
 
