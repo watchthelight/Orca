@@ -205,16 +205,6 @@ pub fn sign_in_failed(
     }
 }
 
-/// Clear queue (strings/pod.ts, `clearQuestion`).
-pub fn clear_question() -> Words {
-    Words {
-        title: "Clear queue?".into(),
-        line: String::new(),
-        confirm: "Clear queue".into(),
-        cancel: CANCEL,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;

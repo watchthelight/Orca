@@ -62,7 +62,7 @@ sha2 = "0.11"
 skia-safe = { version = "0.159.0", features = ["d3d", "textlayout"] }
 # The Direct3D 12 calls the Rust interface makes itself: the device Skia draws with. The same
 # release skia-safe's Direct3D support is built on, so the two share one set of types.
-windows-gpu = { package = "windows", version = "0.101.0", features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance"] }
+windows-gpu = { package = "windows", version = "0.101.0", features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance"] }
 # The Rust interface's window and its events. The default features are off: they bring the
 # windowing of Linux, which Orca is not built for.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }

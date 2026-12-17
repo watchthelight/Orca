@@ -179,6 +179,9 @@ pub struct Item {
     /// The box is in the top layer (a popover, a dialog): painted after everything else and
     /// asked first for the pointer, whatever its place in the tree.
     pub top: bool,
+    /// The box in the top layer is still cut at the edge of the scrolling regions it lies in:
+    /// it is above its neighbours and no more ([`Node::raised`]).
+    pub raised: bool,
     /// What is in the box is cut at its edge (`overflow: clip`, or `auto` that scrolls).
     pub clip: bool,
     /// How far what is in the box is moved up: the place a scrolling region has been
@@ -200,6 +203,19 @@ pub struct Item {
     /// The control is a handle a part is carried by: a press on it is followed by
     /// Event::Carry until the button is let go, and it is not reached with the keyboard.
     pub carry: bool,
+    /// The scrolling region the carried part lies in, by the key of its name: while the handle
+    /// is held the window scrolls it when the pointer rests near its top or bottom edge.
+    pub carry_in: Option<Key>,
+    /// A pointer press and release on the control does nothing; a double click is told as
+    /// `Event::Double` (`Node::double`). The keyboard activates it as any control.
+    pub double: bool,
+    /// The up and down arrows move the focus to the control before or after this one among
+    /// those that have the same (`Node::walks`).
+    pub walks: bool,
+    /// The tooltip the browser shows for the box (`title=`): after the pointer rests on it.
+    pub title: Option<String>,
+    /// A screen reader is told the control is busy (`aria-busy`).
+    pub busy: bool,
 }
 
 /// A scrolling region as the window moves it.
@@ -228,6 +244,16 @@ pub struct Control {
     pub slider: bool,
     /// The control is a handle to carry a part by ([`Node::carry`]).
     pub carry: bool,
+    /// The region the carried part lies in ([`Node::carry_in`]).
+    pub carry_in: Option<Key>,
+    /// A press and release does nothing, a double click is told ([`Node::double`]).
+    pub double: bool,
+    /// The arrows walk the focus along controls like this ([`Node::walks`]).
+    pub walks: bool,
+    /// The control is busy (`aria-busy`: its change waits for an answer).
+    pub busy: bool,
+    /// The key of the innermost scrolling region the control lies in.
+    pub region: Option<Key>,
 }
 
 /// What is under the pointer.
@@ -295,6 +321,15 @@ impl Node {
         self
     }
 
+    /// Paints the box over its neighbours, as `z-index` does, but still cut at the edge of the
+    /// scrolling regions it lies in, as the layer of a popover is not: a row carried through a
+    /// list.
+    pub fn raised(mut self) -> Self {
+        self.item.top = true;
+        self.item.raised = true;
+        self
+    }
+
     /// Makes the box a scrolling region: what is in it is cut at its edge and moved up by
     /// `offset` pixels. The still state of such a screen is its top, offset 0.
     pub fn scrolls(mut self, offset: f32) -> Self {
@@ -331,9 +366,46 @@ impl Node {
         self
     }
 
+    /// The same, for a part that lies in the scrolling region of this name: while the handle
+    /// is held and the pointer rests near an edge of the region, the window scrolls it
+    /// (`pod/Queue.svelte`, `EDGE`, `EDGE_SPEED`).
+    pub fn carry_in(mut self, region: &'static str) -> Self {
+        self.item.carry = true;
+        self.item.carry_in = Some(crate::anim::key(region));
+        self
+    }
+
     /// Makes a press on the box move the window.
     pub fn drag(mut self) -> Self {
         self.item.drag = true;
+        self
+    }
+
+    /// The tooltip the browser shows while the pointer rests on the box (`title=`). An empty
+    /// text is none.
+    pub fn title(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        self.item.title = if text.trim().is_empty() { None } else { Some(text) };
+        self
+    }
+
+    /// Tells a screen reader the control is busy while `busy` (`aria-busy="true"`).
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.item.busy = busy;
+        self
+    }
+
+    /// Makes a pointer press and release on the control do nothing, as a list row does, and a
+    /// double click an `Event::Double`: Enter and Space still activate it.
+    pub fn double(mut self) -> Self {
+        self.item.double = true;
+        self
+    }
+
+    /// Makes the up and down arrows move the focus from this control to the next or the
+    /// previous of those that are marked so (the rows of a list).
+    pub fn walks(mut self) -> Self {
+        self.item.walks = true;
         self
     }
 
@@ -513,7 +585,7 @@ impl Tree {
     /// Paints the tree.
     pub fn paint(&self, canvas: &sk::Canvas) -> Result<(), Error> {
         self.paint_node(canvas, None, self.root, sk::Point::default(), false)?;
-        self.paint_top(canvas, None, self.root, sk::Point::default())
+        self.paint_top(canvas, None, self.root, sk::Point::default(), None)
     }
 
     /// Paints the tree as a screen is painted while it crosses into another: faded to
@@ -547,19 +619,39 @@ impl Tree {
         parent: Option<NodeId>,
         node: NodeId,
         origin: sk::Point,
+        cut: Option<sk::Rect>,
     ) -> Result<(), Error> {
         let layout = self.taffy.layout(node)?;
         let at = origin + place(&self.taffy, parent, layout);
+        let mut cut = cut;
         if let Some(item) = self.taffy.get_node_context(node) {
             if item.top {
-                return self.paint_node(canvas, parent, node, origin, true);
+                let saved = canvas.save();
+                if item.raised
+                    && let Some(cut) = cut
+                {
+                    canvas.clip_rect(snap_rect(cut), None, true);
+                }
+                let result = self.paint_node(canvas, parent, node, origin, true);
+                canvas.restore_to_count(saved);
+                return result;
             }
             if item.look.opacity <= 0.0 {
                 return Ok(());
             }
+            if item.clip {
+                let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+                cut = Some(match cut {
+                    Some(outer) => {
+                        let mut both = rect;
+                        if both.intersect(outer) { both } else { sk::Rect::new_empty() }
+                    }
+                    None => rect,
+                });
+            }
         }
         for child in self.taffy.children(node)? {
-            self.paint_top(canvas, Some(node), child, self.below(node, at))?;
+            self.paint_top(canvas, Some(node), child, self.below(node, at), cut)?;
         }
         Ok(())
     }
@@ -661,6 +753,51 @@ impl Tree {
         true
     }
 
+    /// The title of what is under a point (`title=`): that of the innermost box there, or
+    /// of the nearest box around it that has one. A box that takes no pointer, and what is cut
+    /// off by a scrolling region's edge, is not there.
+    pub fn title_at(&self, point: sk::Point) -> Option<String> {
+        let mut tops = Vec::new();
+        self.tops(None, self.root, sk::Point::default(), &mut tops);
+        for (parent, node, origin) in tops.into_iter().rev() {
+            if let Some(found) = self.title_in(parent, node, origin, point, None, true) {
+                return found;
+            }
+        }
+        self.title_in(None, self.root, sk::Point::default(), point, None, false).flatten()
+    }
+
+    /// `Some` when the point is in the box or in what is in it: the title that is then the
+    /// nearest, if any.
+    fn title_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        point: sk::Point,
+        inherited: Option<&str>,
+        top: bool,
+    ) -> Option<Option<String>> {
+        let layout = self.taffy.layout(node).ok()?;
+        let at = origin + place(&self.taffy, parent, layout);
+        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+        let item = self.taffy.get_node_context(node);
+        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0 || (item.top && !top)) {
+            return None;
+        }
+        let own = item.and_then(|item| item.title.as_deref()).or(inherited);
+        let cut = item.is_some_and(|item| item.clip) && !inside(rect, point);
+        let inner = self.below(node, at);
+        if !cut {
+            for child in self.taffy.children(node).unwrap_or_default().into_iter().rev() {
+                if let Some(found) = self.title_in(Some(node), child, inner, point, own, false) {
+                    return Some(found);
+                }
+            }
+        }
+        inside(rect, point).then(|| own.map(str::to_owned))
+    }
+
     /// The scrolling regions that have a name, outer ones before the ones in them, each with
     /// how far it can be scrolled.
     pub fn regions(&self) -> Vec<Region> {
@@ -729,7 +866,7 @@ impl Tree {
     /// keyboard's focus are given.
     pub fn controls(&self) -> Vec<Control> {
         let mut out = Vec::new();
-        self.controls_in(None, self.root, sk::Point::default(), &mut out);
+        self.controls_in(None, self.root, sk::Point::default(), None, &mut out);
         out
     }
 
@@ -738,6 +875,7 @@ impl Tree {
         parent: Option<NodeId>,
         node: NodeId,
         origin: sk::Point,
+        region: Option<Key>,
         out: &mut Vec<Control>,
     ) {
         let Ok(layout) = self.taffy.layout(node) else { return };
@@ -759,10 +897,20 @@ impl Tree {
                 disabled: item.disabled,
                 slider: item.slider,
                 carry: item.carry,
+                carry_in: item.carry_in,
+                double: item.double,
+                walks: item.walks,
+                busy: item.busy,
+                region,
             });
         }
+        // What is in a scrolling region lies in it, and the region is the innermost there is.
+        let region = match item {
+            Some(item) if item.region && !item.name.is_empty() => Some(crate::anim::key(item.name)),
+            _ => region,
+        };
         for child in self.taffy.children(node).unwrap_or_default() {
-            self.controls_in(Some(node), child, self.below(node, at), out);
+            self.controls_in(Some(node), child, self.below(node, at), region, out);
         }
     }
 
@@ -830,21 +978,34 @@ impl Tree {
         if look.layer {
             let mut result = Ok(());
             // The shadow of a box reaches past it: the layer is made wide enough for it.
+            // The box may be drawn away from its place (`look.shift`), the layer with it.
+            let (dx, dy) = look.shift;
             let reach = sk::Rect::new(
-                rect.left - 80.0,
-                rect.top - 80.0,
-                rect.right + 80.0,
-                rect.bottom + 80.0,
+                rect.left + dx - 80.0,
+                rect.top + dy - 80.0,
+                rect.right + dx + 80.0,
+                rect.bottom + dy + 80.0,
             );
+            // What lies behind the box is blurred on the canvas it lies on: in the box's own
+            // layer there is nothing behind it to blur.
+            if look.backdrop > 0.0 {
+                canvas.save();
+                if look.shift != (0.0, 0.0) {
+                    canvas.translate(look.shift);
+                }
+                paint_backdrop(canvas, look, snap_rect(rect));
+                canvas.restore();
+            }
             crate::layer::coverage(canvas, reach, |inner| {
-                result = self.paint_inside(inner, node, layout, rect, at, item);
+                result = self.paint_inside(inner, node, layout, rect, at, item, false);
             });
             return result;
         }
-        self.paint_inside(canvas, node, layout, rect, at, item)
+        self.paint_inside(canvas, node, layout, rect, at, item, true)
     }
 
     /// A box and what is in it, once it is known which canvas it goes on.
+    #[allow(clippy::too_many_arguments)]
     fn paint_inside(
         &self,
         canvas: &sk::Canvas,
@@ -853,6 +1014,7 @@ impl Tree {
         rect: sk::Rect,
         at: sk::Point,
         item: &Item,
+        backdrop: bool,
     ) -> Result<(), Error> {
         let look = &item.look;
         let layered = look.opacity < 1.0;
@@ -884,7 +1046,7 @@ impl Tree {
         } else if layered {
             canvas.save_layer_alpha_f(None, look.opacity);
         }
-        paint_box(canvas, look, snap_rect(rect));
+        paint_box(canvas, look, snap_rect(rect), backdrop);
         match &item.content {
             Content::Nothing => {}
             Content::Text { shaped, colour } => {
@@ -1089,7 +1251,20 @@ fn snap_rect(rect: sk::Rect) -> sk::Rect {
 }
 
 /// A box's shadow, ground and border.
-fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
+/// What lies behind a box blurred, within the box's corners (`backdrop-filter: blur()`).
+fn paint_backdrop(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
+    let (outer, k) = look.corners.rounded(rect);
+    canvas.save();
+    canvas.clip_path(&outer.path(k), sk::ClipOp::Intersect, true);
+    let blur = look.backdrop;
+    if let Some(filter) = sk::image_filters::blur((blur, blur), sk::TileMode::Clamp, None, None) {
+        canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter));
+        canvas.restore();
+    }
+    canvas.restore();
+}
+
+fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect, backdrop: bool) {
     if look.ground.is_none()
         && look.backdrop <= 0.0
         && look.border.is_none()
@@ -1117,16 +1292,8 @@ fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
         canvas.draw_path(&outline, &paint);
         canvas.restore();
     }
-    if look.backdrop > 0.0 {
-        canvas.save();
-        canvas.clip_path(&outline, sk::ClipOp::Intersect, true);
-        let blur = look.backdrop;
-        if let Some(filter) = sk::image_filters::blur((blur, blur), sk::TileMode::Clamp, None, None)
-        {
-            canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter));
-            canvas.restore();
-        }
-        canvas.restore();
+    if backdrop && look.backdrop > 0.0 {
+        paint_backdrop(canvas, look, rect);
     }
     if let Some(ground) = &look.ground {
         let mut paint = ground.clone();

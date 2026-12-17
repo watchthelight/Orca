@@ -69,6 +69,8 @@ pub enum Msg {
     Sent(Result<(), String>),
     /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
     Moved { key: u64, ok: bool },
+    /// A link pasted for a queue row was taken, or why not, in words.
+    Attached { item: String, result: Result<(), String> },
 }
 
 /// Where the threads leave messages for the window.

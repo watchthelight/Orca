@@ -360,10 +360,45 @@ pub const EASES: [(&str, crate::motion::Curve); 4] = [
 /// Rows that move to new places along the smooth spring when a list changes
 /// (`lib/reflow.ts`): each row starts from where it was drawn, a row still on its way from the
 /// last change bends from where it is, a new row fades in where it is over the enter time, and
-/// movements under half a pixel are left alone.
+/// movements under half a pixel are left alone. A row that left is reported in `gone`, with
+/// where it was drawn, for the list to fade a copy of it out.
+///
+/// A long list builds only the rows near its view. The rest are told to it as places, so that a
+/// row that comes into view is not taken for a new one, and they are not given a movement: a
+/// row that was out of sight and still is travels unseen (`seenBefore`, `seenNow`).
 #[derive(Debug, Default)]
 pub struct Reflow {
     seen: std::collections::HashMap<u64, f32>,
+    /// Where the rows that were built were drawn in the last list: their place and the move.
+    drawn: std::collections::HashMap<u64, f32>,
+    /// The rows of the last list that the new one does not have, and where each was drawn.
+    pub gone: Vec<(u64, f32)>,
+    /// What the list that owns this keeps between its frames.
+    pub memo: Memo,
+}
+
+/// A place for the list that owns a [`Reflow`] to keep what it needs from one frame to the next
+/// (the rows it built, and the copies of rows that left): of any one type.
+#[derive(Default)]
+pub struct Memo(Option<Box<dyn std::any::Any>>);
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
+}
+
+impl Memo {
+    /// The kept value of this type, made when there is none (or one of another type) yet.
+    pub fn of<T: std::any::Any + Default>(&mut self) -> &mut T {
+        if !self.0.as_ref().is_some_and(|kept| kept.is::<T>()) {
+            self.0 = Some(Box::new(T::default()));
+        }
+        match self.0.as_mut().and_then(|kept| kept.downcast_mut::<T>()) {
+            Some(kept) => kept,
+            None => unreachable!("the value was just made with this type"),
+        }
+    }
 }
 
 /// Where a row is drawn, as a move from its place in the layout and an opacity.
@@ -377,28 +412,42 @@ pub struct Drawn {
 impl Reflow {
     /// Takes the layout's place for each row (`id`, top) and gives where each is drawn now.
     pub fn play(&mut self, tweens: &mut Tweens, base: Key, rows: &[(u64, f32)]) -> Vec<Drawn> {
-        self.play_beside(tweens, base, rows, &|_| 0.0, None)
+        self.play_beside(tweens, base, rows, &|_| true, &|_| 0.0, None)
+    }
+
+    /// Where the row was drawn in the last list, if it was built then: its place and its move.
+    pub fn drawn_top(&self, id: u64) -> Option<f32> {
+        self.drawn.get(&id).copied()
     }
 
     /// The same while a row is carried (`pod/Queue.svelte`, `lib/drag.ts`): every other row
     /// rests `aside(id)` pixels from its place, on the move curve, and the carried row
     /// `held` is drawn where the pointer has it, with no transition. When the carry ends and
     /// the list changes, each row starts from where it was drawn and travels to its place.
+    /// Only the rows `live` names (by their order) are moved; the others are noted at their
+    /// places and given nothing.
     pub fn play_beside(
         &mut self,
         tweens: &mut Tweens,
         base: Key,
         rows: &[(u64, f32)],
+        live: &dyn Fn(usize) -> bool,
         aside: &dyn Fn(u64) -> f32,
         held: Option<(u64, f32)>,
     ) -> Vec<Drawn> {
         let mut out = Vec::with_capacity(rows.len());
         // The first list there is stands where it is: nothing arrives on it.
         let first = self.seen.is_empty();
-        for &(id, top) in rows {
+        let before = std::mem::take(&mut self.drawn);
+        for (at, &(id, top)) in rows.iter().enumerate() {
             let moved = sub(base, id);
             let fade = sub(base, id ^ 0x5a5a);
-            match self.seen.get(&id).copied() {
+            let was = self.seen.insert(id, top);
+            if !live(at) {
+                out.push(Drawn { id, dy: 0.0, opacity: 1.0 });
+                continue;
+            }
+            match was {
                 None => {
                     if !first {
                         tweens.set(fade, 0.0);
@@ -410,7 +459,6 @@ impl Reflow {
                 }
                 Some(_) => {}
             }
-            self.seen.insert(id, top);
             let dy = match held {
                 Some((carried, at)) if carried == id => {
                     tweens.set(moved, at);
@@ -420,10 +468,16 @@ impl Reflow {
                 None => tweens.to(moved, 0.0, smooth_ms(), spring_smooth),
             };
             let opacity = tweens.to(fade, 1.0, duration::ENTER as f32, curve::enter);
+            self.drawn.insert(id, top + dy);
             out.push(Drawn { id, dy, opacity });
         }
-        let present: std::collections::HashSet<u64> = rows.iter().map(|row| row.0).collect();
-        self.seen.retain(|id, _| present.contains(id));
+        // Every row of the list was put in `seen`: more than that is rows that left.
+        self.gone.clear();
+        if self.seen.len() != rows.len() {
+            let present: std::collections::HashSet<u64> = rows.iter().map(|row| row.0).collect();
+            self.seen.retain(|id, _| present.contains(id));
+            self.gone.extend(before.into_iter().filter(|(id, _)| !present.contains(id)));
+        }
         out
     }
 }

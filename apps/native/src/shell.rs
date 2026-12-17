@@ -91,7 +91,6 @@ pub enum Ask {
     Link,
     Leave,
     Close,
-    Clear,
     Remove,
     EndPodForUpdate,
 }
@@ -223,6 +222,8 @@ pub struct Shell {
     /// Moves of queue rows asked for and not yet answered by the Pod's list.
     pub moves: Vec<crate::reorder::Move>,
     pub moves_asked: u64,
+    /// The link being pasted for a queue row, if one is.
+    pub attaching: Option<crate::reorder::Attach>,
     /// How the queue's rows travel when the list changes.
     pub queue_reflow: std::cell::RefCell<orca_interface::transition::Reflow>,
     pub compact_on: bool,
@@ -393,6 +394,7 @@ impl Shell {
             carry: None,
             moves: Vec::new(),
             moves_asked: 0,
+            attaching: None,
             queue_reflow: std::cell::RefCell::default(),
             next_update: now,
             seen: true,
@@ -471,9 +473,6 @@ impl Shell {
         if self.close_asked && !self.told && self.in_live_pod() {
             return Some(Overlay::Question(Ask::Close));
         }
-        if self.clearing {
-            return Some(Overlay::Question(Ask::Clear));
-        }
         if self.removing.is_some() {
             return Some(Overlay::Question(Ask::Remove));
         }
@@ -492,7 +491,6 @@ impl Shell {
             Ask::Link => words::link_question(host, other.as_deref()),
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
-            Ask::Clear => words::clear_question(),
             Ask::EndPodForUpdate => words::update_question(host),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
@@ -755,6 +753,7 @@ impl Shell {
         self.add_note = Field::new("");
         self.chat_field = Field::new("");
         self.chat_seen = 0;
+        self.attaching = None;
     }
 
     /// How each service's sign-in stands.
@@ -1353,6 +1352,16 @@ impl Shell {
                     }
                 } else {
                     self.moves.retain(|each| each.key != key);
+                }
+            }
+            Msg::Attached { item, result } => {
+                if let Some(attach) = &mut self.attaching
+                    && attach.item == item
+                {
+                    match result {
+                        Ok(()) => self.attaching = None,
+                        Err(notice) => attach.notice = Some(notice),
+                    }
                 }
             }
             Msg::Sent(result) => {

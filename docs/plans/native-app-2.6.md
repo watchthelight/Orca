@@ -273,9 +273,8 @@ Not wired because the interface crate has no control for it (nothing was invente
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.
-- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
-  row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
-  and Resync buttons and the offer of the Pod.
+- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the stage's
+  Follow and Resync buttons and the offer of the Pod.
 - The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
   built, so the host who ends a Pod sees the reason and Home only.
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
@@ -304,13 +303,21 @@ Not wired because the interface crate has no control for it (nothing was invente
 - The crash report has no field for the note or the reply address, so it is sent with none. The
   logs dialog is not built as a window of its own here (see Settings above).
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
-  Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
-  does not say whether it does). The queue list is not a scrolling region in the interface
-  crate, so a long queue is still cut off.
+  Friends, the panels' lists, the queue's rows). The Settings pane keeps its offset when the tab
+  changes (the page does not say whether it does). The queue list ends where the list does: a
+  queue of 500 rows scrolls to its last row. A click on a row does nothing and a double click
+  or Enter plays it, as the page's (`Node::double`, `Event::Double`); the up and down arrows
+  walk the focus along the rows as the page's do, and Tab and the arrows bring the focused
+  control into view as a browser does for a focus from the keyboard: not at all when it is in
+  view, to the nearer edge when it is partly in view, to the middle when it is out of view
+  (`scroll::reveal_delta`, Blink's `ScrollAlignment::CenterIfNeeded`, from memory of its
+  source and not read on a date). The focused row and two on each side are always built.
+  The dim of a row that waits for the host (`row--waiting`, after 180 ms), the dedication under
+  a title (`row__note`, italic as the browser slants a face with no italic) and the question
+  before the queue is cleared (in the footer, not a dialog) are drawn as the page draws them.
 - Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
-  view to draw it from) does not fade out, it goes at once. Not built: the queue's reflow when
-  rows move (`Reflow`), the cover cross-fade, the confirm chip and the compact player's glide.
-  What crosses live is in the next section.
+  view to draw it from) does not fade out, it goes at once. Not built: the cover cross-fade,
+  the confirm chip and the compact player's glide. What crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
@@ -338,6 +345,52 @@ Not done in this program, for its own reasons:
   scroll the region that holds the focused control or else the one under the pointer; a focused
   slider keeps its keys. Regions are known by the key of their name, and the window keeps their
   offsets between frames, so a screen built again keeps its scroll.
+- The queue's rows (`screens/pod/queue.rs`). The rows are a region named `queue-rows` with the
+  thin bar. Every row is 56 pixels, so only the rows within four rows of the view (the place
+  the list stands and the place it is going to, and the rows still on their way from a place
+  in view) are built, and a spacer of the right height stands for each stretch left out: the
+  bar and the offsets are the whole list's, and a frame costs what the view holds and not what
+  the queue holds. A row held by its grip (`Node::carry_in`) is carried along by the window:
+  while the pointer is within 36 pixels of the list's top or bottom edge or beyond it, the list
+  moves at up to 720 pixels a second (`scroll::edge_speed`, the page's `EDGE` and `EDGE_SPEED`),
+  by the time since the last frame, at most 50 ms, with frames only while it can still move, and
+  the window tells the shell with a `Carry` whose `scroll` is the offset; the gap and the place
+  of the held row are read from where the rows stand in the layout, so they do not depend on
+  where they are drawn. A row's own buttons show while it is pointed at or holds the focus
+  (`:hover`, `:focus-within`, 150 ms): the other recording (Use it, `accept_alternative`), a
+  link to paste (Paste link, for a track the service does not have unless the player is the
+  simulated one, with its field, Use link and Cancel; `track_link` and then `attach`, a link of
+  another service refused in words under the field), move to top (not on the first row, a
+  `move` to `next` shown at once like a drag) and remove (`remove`, which stays in the list until
+  the Pod has answered, as the page's does). Delete removes the focused row and Alt with an
+  arrow moves it. A row that left fades out where it was drawn (150 ms, the exit curve) and the
+  rows after it close the gap on the spring, as `lib/reflow.ts` has it.
+- Tooltips (`crates/ui/src/tooltip.rs`, `Node::title`). A box with a `title` shows its text 500
+  ms after the pointer came to rest on it, 10 pixels right of and 15 below the pointer, for 10
+  seconds; moving on the same title does not start the wait again and a showing tooltip stays
+  where it came up; another title or none, a press, the wheel, a held button and leaving the
+  window take it away. The numbers are from Chromium's `tooltip_controller.cc`,
+  `tooltip_state_manager.cc`, `tooltip_aura.cc` and `tooltip_view_aura.cc`, read on 2026-12-17.
+  Those files draw the tooltip as a window of Chromium's own (`TooltipAura`); the native Win32
+  tooltip the coordinator named (`TooltipWin`) is gone from main. Here it is the same: a popup
+  of its own (`crates/ui/src/tipwin.rs`) that is never active (`WS_EX_NOACTIVATE`), not in the
+  taskbar (`WS_EX_TOOLWINDOW`) and click-through, kept inside the work area of the display the
+  pointer is on, and made and destroyed with the tooltip, so while none shows there is no
+  window and no frame of the main window is asked for. Its colours follow the system's apps
+  setting (`AppsUseLightTheme`: white and gray 900 at 0xDE alpha, or 0x292A2D and gray 200),
+  not the page's `color-scheme`, which Chromium does not use for its own windows; the 2.5.6
+  program sets no theme on its WebView2. The popup has not been opened by a session on this
+  computer (no window may be), so its look on screen waits for the VM.
+- A row with an unanswered change tells a screen reader it is busy (`Node::busy`, AccessKit's
+  busy flag), as the page's `aria-busy` does.
+  Titles are given where the Rust screens have the control: every `Tool` and `icon_button` (its
+  name), the queue, the transport and mute, the stage's title, artists and reactions, the
+  measurements and settings of the sync panel. Not given yet, from the grep of `title=` in the
+  Svelte sources: the people row (hints, guest menu, add friend, invite, simulated, offers,
+  end question), Faces (Pod is full), the compact player's lines and buttons, the add panel
+  (`off`, the note hint, track rows' like, playlist and has marks), Like, Settings (no
+  sign-in why, forget, update ends the Pod), Friends' remove, Invite's ask-first tip, the
+  intro's artist link, PictureChoice, PlayerSelect, Slider's `off`, Recap.
 - Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
   each give the place of the knob as a share of its travel (the knob's middle under the
   pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page

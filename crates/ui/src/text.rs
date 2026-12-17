@@ -35,7 +35,12 @@ pub enum Face {
     Display,
     /// DM Mono: codes and measured numbers. Two weights, 400 and 500.
     Mono,
+    /// The face Windows gives its own controls (Segoe UI), which the browser's tooltips use.
+    System,
 }
+
+/// The text of a tooltip: the system face at 12 pixels, 16 high (`ui/views/corewm`).
+pub const TOOLTIP: Style = Style::new(Face::System, 400.0, 12.0, 16.0);
 
 /// What a run of text is set in: the parts of a CSS `font` that change the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,11 +55,18 @@ pub struct Style {
     pub tabular: bool,
     /// `letter-spacing` in CSS pixels: added after every character, the last one too.
     pub spacing: f32,
+    /// `font-style: italic`. The face has no italic of its own, so the browser slants it.
+    pub italic: bool,
 }
 
 impl Style {
     pub const fn new(face: Face, weight: f32, size: f32, line: f32) -> Self {
-        Self { face, size, weight, line, tabular: false, spacing: 0.0 }
+        Self { face, size, weight, line, tabular: false, spacing: 0.0, italic: false }
+    }
+
+    /// The same slanted, as the browser slants a face that has no italic.
+    pub const fn italic(self) -> Self {
+        Self { italic: true, ..self }
     }
 
     /// The same with figures of one width.
@@ -154,7 +166,8 @@ pub struct Fonts {
     sans: sk::Typeface,
     display: sk::Typeface,
     mono: [sk::Typeface; 2],
-    made: RefCell<HashMap<(Face, u32, u32), sk::Font>>,
+    system: Option<sk::Typeface>,
+    made: RefCell<HashMap<(Face, u32, u32, bool), sk::Font>>,
 }
 
 impl std::fmt::Debug for Fonts {
@@ -187,6 +200,7 @@ impl Fonts {
             sans: read(DM_SANS, "DM Sans")?,
             display: read(CORMORANT, "Cormorant Garamond")?,
             mono: [read(DM_MONO_400, "DM Mono 400")?, read(DM_MONO_500, "DM Mono 500")?],
+            system: manager.match_family_style("Segoe UI", sk::FontStyle::normal()),
             manager,
             made: RefCell::new(HashMap::new()),
         })
@@ -195,7 +209,7 @@ impl Fonts {
     /// The font for a style: the face with its axes set, at the style's size, drawn the way
     /// the browser draws.
     pub fn font(&self, style: &Style) -> sk::Font {
-        let key = (style.face, style.weight.to_bits(), style.size.to_bits());
+        let key = (style.face, style.weight.to_bits(), style.size.to_bits(), style.italic);
         if let Some(font) = self.made.borrow().get(&key) {
             return font.clone();
         }
@@ -206,6 +220,7 @@ impl Fonts {
             ),
             Face::Display => varied(&self.display, &[(*b"wght", style.weight.clamp(300.0, 700.0))]),
             Face::Mono => self.mono[usize::from(style.weight >= 500.0)].clone(),
+            Face::System => self.system.clone().unwrap_or_else(|| self.sans.clone()),
         };
         let mut font = sk::Font::from_typeface(face, style.size);
         font.set_edging(sk::font::Edging::SubpixelAntiAlias);
@@ -213,6 +228,10 @@ impl Fonts {
         font.set_hinting(sk::FontHinting::Normal);
         font.set_linear_metrics(true);
         font.set_baseline_snap(true);
+        if style.italic {
+            // Skia's synthetic italic, which is the browser's: a quarter of the height.
+            font.set_skew_x(-0.25);
+        }
         self.made.borrow_mut().insert(key, font.clone());
         font
     }
@@ -257,6 +276,29 @@ impl Fonts {
 }
 
 impl Fonts {
+    /// One line of text that is cut with an ellipsis where it passes `width`
+    /// (`overflow: hidden; text-overflow: ellipsis; white-space: nowrap`): the most of the text
+    /// that fits with the mark after it.
+    pub fn elide(&self, text: &str, style: &Style, width: f32) -> Shaped {
+        let whole = self.shape(text, style);
+        if whole.width <= width + 1.0 / 128.0 {
+            return whole;
+        }
+        let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        let (mut low, mut high) = (0, ends.len());
+        // The most letters that fit with the mark after them.
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            let cut = format!("{}\u{2026}", text[..ends[middle]].trim_end());
+            if self.shape(&cut, style).width <= width + 1.0 / 128.0 {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        self.shape(&format!("{}\u{2026}", text[..ends[low]].trim_end()), style)
+    }
+
     /// Breaks text into lines no wider than `width`, as a block of text in the browser:
     /// at spaces, a word wider than the line left whole on a line of its own, and at every
     /// line break in the text. Each line is shaped by itself, its spaces at the end left out.

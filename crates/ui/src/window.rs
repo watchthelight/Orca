@@ -146,6 +146,9 @@ pub struct Frame<'a> {
     pub maximized: bool,
     /// Shift is held: a press extends the selection.
     pub shift: bool,
+    scrolls: Option<&'a Scrolls>,
+    /// Offsets a picture drawn off screen puts regions at (`hold_scroll`).
+    held_scrolls: Vec<(Key, f32)>,
     commands: &'a mut Vec<Command>,
 }
 
@@ -179,8 +182,33 @@ impl<'a> Frame<'a> {
             active: true,
             maximized: false,
             shift: false,
+            scrolls: None,
+            held_scrolls: Vec::new(),
             commands,
         }
+    }
+
+    /// Where the scrolling region of this name stands and where it is going, as the last frame
+    /// left them: a list that builds only the rows it shows asks this. A picture drawn off
+    /// screen has regions at their tops.
+    pub fn scroll_of(&self, region: Key) -> (f32, f32) {
+        if let Some((_, at)) = self.held_scrolls.iter().find(|(key, _)| *key == region) {
+            return (*at, *at);
+        }
+        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.offset(region), scrolls.target(region)))
+    }
+
+    /// For a picture drawn off screen: the region of this key stands scrolled by `offset`. The
+    /// screen reads it with `scroll_of`, and whoever lays the picture out puts the region there
+    /// with `held_scrolls`.
+    pub fn hold_scroll(&mut self, region: Key, offset: f32) {
+        self.held_scrolls.retain(|(key, _)| *key != region);
+        self.held_scrolls.push((region, offset));
+    }
+
+    /// The offsets put with `hold_scroll`.
+    pub fn held_scrolls(&self) -> &[(Key, f32)] {
+        &self.held_scrolls
     }
 
     pub fn command(&mut self, command: Command) {
@@ -194,6 +222,8 @@ pub enum Event {
     /// A control was pressed and let go over it, or activated from the keyboard or a screen
     /// reader.
     Activate(Key),
+    /// A double click on a control marked with [`Node::double`].
+    Double(Key),
     /// A key that no control took, or one for the control that takes typing, with the text it
     /// types, if any.
     Key { key: Pressed, text: Option<String>, mods: Mods },
@@ -207,8 +237,11 @@ pub enum Event {
     /// browser's range control reads it. A slider is not activated by the pointer.
     Slide { key: Key, at: f32, last: bool },
     /// A handle ([`Node::carry`]) was pressed, moved while held, or let go: where the pointer is
-    /// in the window and where the handle is, in the window's pixels.
-    Carry { key: Key, at: sk::Point, rect: sk::Rect, phase: Carrying },
+    /// in the window and where the handle is, in the window's pixels, and how far the region
+    /// the part lies in ([`Node::carry_in`]) is scrolled, 0 for a handle that names none. The
+    /// window scrolls that region itself while the pointer rests near its edge, and says so
+    /// with a `Moved` of the same pointer and a new `scroll`.
+    Carry { key: Key, at: sk::Point, rect: sk::Rect, scroll: f32, phase: Carrying },
     /// An input method's word for the control with the focus.
     Compose(Compose),
     /// Something outside the window asked for a new frame (the program's state changed).
@@ -322,6 +355,15 @@ struct Screen {
     height: u32,
 }
 
+/// A handle held that carries a part along a scrolling region.
+#[derive(Clone, Copy, Debug)]
+struct Carried {
+    key: Key,
+    region: Key,
+    /// When the list was last carried along, while the pointer rests in an edge zone.
+    last: Option<Instant>,
+}
+
 /// The window while it is open.
 struct Open {
     window: Window,
@@ -336,6 +378,12 @@ struct Runner<A: App> {
     fonts: Fonts,
     tweens: Tweens,
     scrolls: Scrolls,
+    /// A handle that carries a part along a scrolling region is held (`Node::carry_in`).
+    carrying: Option<Carried>,
+    /// The popup window a tooltip shows in, while one shows (`tipwin`).
+    popup: crate::tipwin::Popup,
+    /// When the tooltip's wait or its time on show ends. It is handled without a frame.
+    tip_at: Option<Instant>,
     proxy: EventLoopProxy<UserEvent>,
     open: Option<Open>,
     failed: Option<RunError>,
@@ -347,6 +395,10 @@ struct Runner<A: App> {
     focus_visible: bool,
     active: bool,
     last_press: Option<(Instant, sk::Point)>,
+    /// The last click on a control that takes double clicks: when, where, and which.
+    last_click: Option<(Instant, sk::Point, Key)>,
+    /// What the pointer has done on the titles it passed over (`tooltip`).
+    tip: crate::tooltip::Tip,
     dirty: bool,
     commands: Vec<Command>,
     /// When each of the last frames was presented, for the record of a measurement.
@@ -449,6 +501,9 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         fonts: Fonts::new().map_err(RunError::Fonts)?,
         tweens: Tweens::default(),
         scrolls: Scrolls::default(),
+        carrying: None,
+        popup: crate::tipwin::Popup::default(),
+        tip_at: None,
         proxy,
         open: None,
         failed: None,
@@ -460,6 +515,8 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         focus_visible: false,
         active: true,
         last_press: None,
+        last_click: None,
+        tip: crate::tooltip::Tip::default(),
         dirty: true,
         commands: Vec::new(),
         presented: Vec::new(),
@@ -657,6 +714,8 @@ impl<A: App> Runner<A> {
             active: self.active,
             maximized,
             shift: self.mods.shift,
+            scrolls: Some(&self.scrolls),
+            held_scrolls: Vec::new(),
             commands: &mut self.commands,
         };
         call(&mut self.app, &mut frame)
@@ -753,6 +812,7 @@ impl<A: App> Runner<A> {
         self.tweens.frame(now);
         self.scrolls.reduced = self.tweens.reduced;
         self.scrolls.begin(now);
+        self.carry_along(now);
         let node = self.with_frame(|app, frame| app.view(frame));
         let viewed = began.map(|_| frame_log::now());
         self.run_commands();
@@ -776,6 +836,18 @@ impl<A: App> Runner<A> {
             }
         };
         let laid = began.map(|_| frame_log::now());
+        // What lies under a still pointer changes when a list scrolls under it: the control
+        // there is found again, as a browser does after a scroll, and one more frame shows it.
+        let mut rehovered = false;
+        if self.scrolls.changed()
+            && let Some(point) = self.pointer
+        {
+            let under = if self.edge(point).is_some() { None } else { tree.hit(point).key };
+            if under != self.hovered {
+                self.hovered = under;
+                rehovered = true;
+            }
+        }
         let samples = self.options.samples;
         let Some(open) = &mut self.open else { return };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
@@ -845,7 +917,7 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
-        let more = self.tweens.moving() || self.scrolls.moving();
+        let more = self.tweens.moving() || self.scrolls.moving() || rehovered;
         match &self.vsync {
             Some(vsync) => {
                 let chain = &open.screen.swap_chain;
@@ -943,12 +1015,37 @@ impl<A: App> Runner<A> {
         self.warm = Some(step + 1);
     }
 
+    /// Brings the tooltip's popup in line with what `tip` says: up when it shows, gone when it
+    /// does not, and the next time it has to be looked at is kept for the event loop.
+    fn sync_tip(&mut self) {
+        self.tip_at = self.tip.wake();
+        match self.tip.showing() {
+            Some((text, anchor)) if !self.popup.shown() => {
+                let Some(open) = &self.open else { return };
+                let scale = open.window.scale_factor() as f32;
+                let origin = open.window.inner_position().unwrap_or_default();
+                let pointer = (
+                    origin.x + (anchor.x * scale).round() as i32,
+                    origin.y + (anchor.y * scale).round() as i32,
+                );
+                self.popup.show(&self.fonts, text, pointer, scale);
+            }
+            None if self.popup.shown() => self.popup.hide(),
+            _ => {}
+        }
+    }
+
     fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
         let scale = self.scale();
         let point = sk::Point::new(position.x as f32 / scale, position.y as f32 / scale);
         self.pointer = Some(point);
         let hit = self.hit(point);
         let edge = self.edge(point);
+        // The tooltip follows what is under the pointer. It is a window of its own, so no
+        // frame of this one is asked for, neither when it comes nor when it goes.
+        let title = self.tree.as_ref().and_then(|tree| tree.title_at(point));
+        self.tip.moved(Instant::now(), point, title.as_deref(), self.pressed.is_some());
+        self.sync_tip();
         if let Some(open) = &self.open {
             open.window.set_cursor(match edge {
                 Some(ResizeDirection::East | ResizeDirection::West) => CursorIcon::EwResize,
@@ -965,7 +1062,14 @@ impl<A: App> Runner<A> {
         if let Some(key) = self.pressed
             && let Some(control) = self.control(key).filter(|c| c.carry)
         {
-            self.send(Event::Carry { key, at: point, rect: control.rect, phase: Carrying::Moved });
+            let scroll = self.carry_scroll(&control);
+            self.send(Event::Carry {
+                key,
+                at: point,
+                rect: control.rect,
+                scroll,
+                phase: Carrying::Moved,
+            });
         } else if let Some(key) = self.pressed
             && let Some(control) = self.control(key).filter(|c| c.editable || c.slider)
         {
@@ -982,6 +1086,58 @@ impl<A: App> Runner<A> {
             self.dirty = true;
             self.request();
         }
+    }
+
+    /// How far the region a handle's part lies in is scrolled now.
+    fn carry_scroll(&self, control: &Control) -> f32 {
+        control.carry_in.map_or(0.0, |region| self.scrolls.offset(region))
+    }
+
+    /// While a handle is held, a list that its part lies in moves along when the pointer rests
+    /// near the list's top or bottom edge, at the speed `scroll::edge_speed` gives, by the time
+    /// since the last frame of it (at most 50 ms). The screen is told with a `Moved` that
+    /// carries the new offset, and frames follow for as long as the list can go on.
+    fn carry_along(&mut self, now: Instant) {
+        let Some(mut carried) = self.carrying else { return };
+        let (Some(point), Some(tree)) = (self.pointer, self.tree.as_ref()) else { return };
+        let Some(region) = tree.regions().into_iter().find(|region| region.key == carried.region)
+        else {
+            return;
+        };
+        let speed = scroll::edge_speed(region.rect.top, region.rect.bottom, point.y);
+        let here = self.scrolls.offset(region.key);
+        let room = if speed < 0.0 { here > 0.0 } else { speed > 0.0 && here < region.max };
+        if !room {
+            carried.last = None;
+            self.carrying = Some(carried);
+            return;
+        }
+        self.scrolls.keep_moving();
+        let step = carried.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f64().min(scroll::EDGE_STEP)
+        });
+        carried.last = Some(now);
+        self.carrying = Some(carried);
+        let to = here + speed * step as f32;
+        if to == here {
+            return;
+        }
+        self.scrolls.to(region.key, to, How::Precise, region.max, now);
+        let Some(control) = self.control(carried.key) else { return };
+        let scroll = self.scrolls.offset(region.key);
+        self.with_frame(|app, frame| {
+            app.event(
+                Event::Carry {
+                    key: carried.key,
+                    at: point,
+                    rect: control.rect,
+                    scroll,
+                    phase: Carrying::Moved,
+                },
+                frame,
+            );
+        });
+        self.run_commands();
     }
 
     fn control(&self, key: Key) -> Option<Control> {
@@ -1030,6 +1186,8 @@ impl<A: App> Runner<A> {
                 }
                 let hit = self.hit(point);
                 self.focus_visible = false;
+                self.tip.pressed();
+                self.sync_tip();
                 if let Some(key) = hit.key {
                     self.pressed = Some(key);
                     self.focused = Some(key);
@@ -1038,12 +1196,19 @@ impl<A: App> Runner<A> {
                         self.send(Event::Slide { key, at: travel(&control, point), last: false });
                     } else if let Some(control) = self.control(key).filter(|c| c.carry) {
                         self.focused = None;
+                        self.carrying =
+                            control.carry_in.map(|region| Carried { key, region, last: None });
+                        let scroll = self.carry_scroll(&control);
                         self.send(Event::Carry {
                             key,
                             at: point,
                             rect: control.rect,
+                            scroll,
                             phase: Carrying::Taken,
                         });
+                        // The list is carried along from the first frame on, if the pointer
+                        // rests in an edge zone.
+                        self.request();
                     } else if let Some(control) = self.control(key).filter(|c| c.editable) {
                         // A field shows its focus however it was given (`:focus-visible`).
                         self.focus_visible = true;
@@ -1094,12 +1259,34 @@ impl<A: App> Runner<A> {
                 } else if let Some(key) = pressed
                     && let Some(control) = self.control(key).filter(|c| c.carry)
                 {
+                    let scroll = self.carry_scroll(&control);
+                    self.carrying = None;
                     self.send(Event::Carry {
                         key,
                         at: point,
                         rect: control.rect,
+                        scroll,
                         phase: Carrying::Dropped,
                     });
+                } else if let Some(key) = pressed
+                    && over == Some(key)
+                    && self.control(key).is_some_and(|c| c.double)
+                {
+                    // A press and release does nothing; the second of two quick ones is told.
+                    let now = Instant::now();
+                    let twice = self.last_click.is_some_and(|(at, place, was)| {
+                        was == key
+                            && now.duration_since(at) < Duration::from_millis(500)
+                            && (place.x - point.x).abs() < 4.0
+                            && (place.y - point.y).abs() < 4.0
+                    });
+                    if twice {
+                        self.last_click = None;
+                        self.send(Event::Double(key));
+                    } else {
+                        self.last_click = Some((now, point, key));
+                        self.request();
+                    }
                 } else if let Some(key) = pressed
                     && over == Some(key)
                 {
@@ -1124,6 +1311,33 @@ impl<A: App> Runner<A> {
             .focused
             .and_then(|f| controls.iter().find(|c| c.key == f))
             .is_some_and(|c| c.slider);
+        // The arrows walk the focus along the rows of a list, as the page's rows do, and the
+        // browser brings the row into view. At the first and the last they scroll.
+        if let Pressed::Named(named @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) = &key
+            && !mods.alt
+            && let Some(at) = self.focused.and_then(|f| controls.iter().position(|c| c.key == f))
+            && controls[at].walks
+        {
+            let down = *named == NamedKey::ArrowDown;
+            let walkers: Vec<&Control> = controls.iter().filter(|c| c.walks).collect();
+            let here = walkers.iter().position(|c| c.key == controls[at].key);
+            let to = here.and_then(|here| {
+                if down {
+                    walkers.get(here + 1)
+                } else {
+                    here.checked_sub(1).and_then(|i| walkers.get(i))
+                }
+            });
+            if let Some(to) = to {
+                let target = to.key;
+                self.focused = Some(target);
+                self.focus_visible = true;
+                self.reveal(target);
+                self.dirty = true;
+                self.request();
+                return;
+            }
+        }
         if !editing
             && !sliding
             && !mods.ctrl
@@ -1145,6 +1359,7 @@ impl<A: App> Runner<A> {
                 };
                 self.focused = Some(controls[next].key);
                 self.focus_visible = true;
+                self.reveal(controls[next].key);
                 self.dirty = true;
                 self.request();
             }
@@ -1157,6 +1372,24 @@ impl<A: App> Runner<A> {
                 }
             }
             _ => self.send(Event::Key { key, text, mods }),
+        }
+    }
+
+    /// Scrolls the region a control lies in as far as a browser does to show a control that
+    /// took the focus (`scroll::reveal_delta`), at once.
+    fn reveal(&mut self, key: Key) {
+        let Some(tree) = &self.tree else { return };
+        let Some(control) = tree.controls().into_iter().find(|c| c.key == key) else { return };
+        let Some(region) = control.region else { return };
+        let Some(region) = tree.regions().into_iter().find(|r| r.key == region) else { return };
+        let delta = scroll::reveal_delta(
+            control.rect.top,
+            control.rect.bottom,
+            region.rect.top,
+            region.rect.bottom,
+        );
+        if delta != 0.0 {
+            self.scrolls.by(region.key, delta, How::Precise, region.max, Instant::now());
         }
     }
 
@@ -1223,6 +1456,8 @@ impl<A: App> Runner<A> {
     /// that can move that way scrolls, and one that cannot passes it to the one around it.
     fn wheel(&mut self, delta: winit::event::MouseScrollDelta) {
         let Some(point) = self.pointer else { return };
+        self.tip.wheel();
+        self.sync_tip();
         let scale = self.scale();
         let (notches, pixels) = match delta {
             winit::event::MouseScrollDelta::LineDelta(_, y) => (y, None),
@@ -1287,6 +1522,9 @@ fn access_tree(controls: &[Control], focus: Option<Key>, scale: f32) -> accesski
         node.set_label(label.as_str());
         node.add_action(accesskit::Action::Click);
         node.add_action(accesskit::Action::Focus);
+        if control.busy {
+            node.set_busy();
+        }
         let r = control.rect;
         let s = f64::from(scale);
         node.set_bounds(Rect::new(
@@ -1397,6 +1635,10 @@ fn log_error(message: &str) {
 impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
         if let winit::event::StartCause::ResumeTimeReached { requested_resume, .. } = cause {
+            if self.tip_at.is_some_and(|at| at <= requested_resume) {
+                self.tip.tick(Instant::now());
+                self.sync_tip();
+            }
             if self.wake_at.is_some_and(|at| at <= requested_resume) {
                 self.wake_at = None;
                 if let Some(log) = &mut self.frame_log {
@@ -1422,10 +1664,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 return;
             }
         }
-        let at = match (self.wake_at, self.stats_due) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let at = [self.wake_at, self.stats_due, self.tip_at].into_iter().flatten().min();
         event_loop.set_control_flow(match at {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
@@ -1541,6 +1780,8 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
             WindowEvent::CursorMoved { position, .. } => self.pointer_moved(position),
             WindowEvent::CursorLeft { .. } => {
                 self.pointer = None;
+                self.tip.left();
+                self.sync_tip();
                 if self.hovered.take().is_some() {
                     self.dirty = true;
                     self.request();

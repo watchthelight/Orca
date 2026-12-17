@@ -88,6 +88,7 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
                 ..Style::default()
             })
             .name("reaction")
+            .title(if on { label } else { words::REACTIONS_OFF })
             .key(id)
             .disabled(!on)
             .access(accesskit::Role::Button, label)
@@ -110,6 +111,7 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
         ..Style::default()
     })
     .name("reactions")
+    .title(if on { "" } else { words::REACTIONS_OFF })
     .children(row)
 }
 
@@ -181,11 +183,14 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                 min_size: Size { width: zero(), height: auto() },
                 ..Style::default()
             })
-            .child(Node::text(
-                ui.fonts.shape(&item.track.title, &title_style),
-                title_style.line,
-                theme.fg,
-            ))
+            .child(
+                Node::text(
+                    ui.fonts.shape(&item.track.title, &title_style),
+                    title_style.line,
+                    theme.fg,
+                )
+                .title(item.track.title.clone()),
+            )
             .child(
                 Node::new(Style {
                     display: Display::Flex,
@@ -194,11 +199,10 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                     min_size: Size { width: zero(), height: length(32.0) },
                     ..Style::default()
                 })
-                .child(Node::text(
-                    ui.fonts.shape(&artists, &by_style),
-                    by_style.line,
-                    theme.fg_soft,
-                )),
+                .child(
+                    Node::text(ui.fonts.shape(&artists, &by_style), by_style.line, theme.fg_soft)
+                        .title(artists.clone()),
+                ),
             );
             names.push(who);
             names.push(reactions(ui, view));

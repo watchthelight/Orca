@@ -120,6 +120,25 @@ fn plus_minus(value: f64, spread: f64) -> String {
     )
 }
 
+const STALE: &str = "Last measured too long ago to trust.";
+
+/// What a name in the list of measurements says when it is pointed at (`words.tips`).
+fn tip_of(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "Transport" => "How the two computers are connected.",
+        "Latency" => "Round trip time of a message to the other side.",
+        "Jitter" => "How much the round trip time varies.",
+        "Offset" => {
+            "Difference between this computer's clock and the host's, measured over the connection."
+        }
+        "Drift" => "Your player's reported position minus the Pod's position.",
+        "Player latency" => {
+            "The time your player takes from the play command to playing, as measured."
+        }
+        _ => return None,
+    })
+}
+
 fn path_name(kind: &str) -> &'static str {
     match kind {
         "direct" => "Direct",
@@ -239,6 +258,7 @@ fn follow_switch(ui: &mut Ui, on: bool) -> Node {
         ..Style::default()
     })
     .name("follow")
+    .title("Off: Orca stops steering your player until this is turned on again.")
     .key(keys::FOLLOW)
     .access(accesskit::Role::Switch, "Follow the Pod")
     .look(Look { outline: ui.focus_ring(state), ..Look::default() })
@@ -330,8 +350,16 @@ fn facts(ui: &Ui, view: &PodView, t: &Telemetry) -> Node {
     ));
     let mut cells = Vec::new();
     for (label, shown, faded) in &rows {
-        cells.push(cell(ui, label, name, theme.fg_soft, false, false));
-        cells.push(cell(ui, shown, &value, theme.fg, true, *faded));
+        let mut name_cell = cell(ui, label, name, theme.fg_soft, false, false);
+        if let Some(tip) = tip_of(label) {
+            name_cell = name_cell.title(tip);
+        }
+        cells.push(name_cell);
+        let mut value_cell = cell(ui, shown, &value, theme.fg, true, *faded);
+        if *faded {
+            value_cell = value_cell.title(STALE);
+        }
+        cells.push(value_cell);
     }
     Node::new(Style {
         display: Display::Grid,
@@ -399,7 +427,8 @@ pub fn sync(
                     &ms(tuning.threshold_ms),
                     tuning.threshold_ms,
                     l.threshold_ms,
-                ),
+                )
+                .title("A drift above this is corrected with a seek."),
                 setting(
                     ui,
                     keys::INTERVAL,
@@ -408,7 +437,8 @@ pub fn sync(
                     &seconds(tuning.cooldown_ms),
                     tuning.cooldown_ms,
                     l.cooldown_ms,
-                ),
+                )
+                .title("The least time between two corrections."),
                 setting(
                     ui,
                     keys::OFFSET,
@@ -417,7 +447,8 @@ pub fn sync(
                     &signed_ms(tuning.offset_ms),
                     tuning.offset_ms,
                     l.offset_ms,
-                ),
+                )
+                .title("Shifts your player against the Pod. Positive plays later. For when the two sides sound apart although the drift is small."),
                 Node::paragraph(TRADE_OFF, text::META, theme.fg_soft, Align::Start),
             ],
         ));
