@@ -678,6 +678,7 @@ impl Shell {
                 update: self.update.clone(),
                 auto_checks: self.store.flag(store::UPDATE_CHECKS, true),
                 shortcut: self.shortcut,
+                shortcut_notice: self.more.shortcut_notice.clone(),
                 progress: self.more.progress.clone(),
             },
             help: HelpPane {
@@ -1455,6 +1456,7 @@ impl Shell {
         } else if pressed == key("settings.shortcut")
             && let Some(on) = self.shortcut
         {
+            self.more.shortcut_notice = None;
             self.set_shortcut(!on);
             self.felt_at("updates", "Saved");
         }

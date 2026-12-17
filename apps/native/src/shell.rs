@@ -1462,14 +1462,15 @@ impl Shell {
             Msg::Place(result) => self.located(result),
             Msg::Felt(at, said) => self.felt_at(at, &said),
             Msg::More(reply) => self.more_reply(reply),
-            Msg::ShortcutRead(result) => {
-                if let Ok(now) = result {
-                    self.shortcut = now;
-                }
-            }
+            Msg::ShortcutRead(result) => match result {
+                Ok(now) => self.shortcut = now,
+                Err(_) => self.more.shortcut_notice = Some("Couldn't read this setting.".into()),
+            },
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,
-                Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),
+                Err(reason) => {
+                    self.more.shortcut_notice = Some(format!("Not saved ({reason}). Try again."));
+                }
             },
             Msg::Installed(result) => {
                 if let Err(error) = result {

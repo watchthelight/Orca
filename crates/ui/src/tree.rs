@@ -220,6 +220,8 @@ pub struct Item {
     pub carry: bool,
     /// A handle that the keyboard reaches all the same (`tabindex="0"`): Tab stops on it.
     pub tab: bool,
+    /// Reached by a command and not by Tab (`tabindex="-1"`).
+    pub untab: bool,
     /// The scrolling region the carried part lies in, by the key of its name: while the handle
     /// is held the window scrolls it when the pointer rests near its top or bottom edge.
     pub carry_in: Option<Key>,
@@ -291,6 +293,8 @@ pub struct Control {
     pub carry: bool,
     /// Tab stops on the handle ([`Node::tabbable`]).
     pub tab: bool,
+    /// Tab passes the control by ([`Node::command_focus`]).
+    pub untab: bool,
     /// The region the carried part lies in ([`Node::carry_in`]).
     pub carry_in: Option<Key>,
     /// A press and release does nothing, a double click is told ([`Node::double`]).
@@ -416,6 +420,13 @@ impl Node {
     /// Makes a handle one the Tab key stops on as well.
     pub fn tabbable(mut self) -> Self {
         self.item.tab = true;
+        self
+    }
+
+    /// Makes the control one a command can give the focus (`Command::Focus`) and Tab passes by:
+    /// `tabindex="-1"`.
+    pub fn command_focus(mut self) -> Self {
+        self.item.untab = true;
         self
     }
 
@@ -1035,6 +1046,7 @@ impl Tree {
                 slider: item.slider,
                 carry: item.carry,
                 tab: item.tab,
+                untab: item.untab,
                 carry_in: item.carry_in,
                 double: item.double,
                 walks: item.walks,
@@ -1091,6 +1103,7 @@ impl Tree {
                 slider: false,
                 carry: false,
                 tab: false,
+                untab: false,
                 carry_in: None,
                 double: false,
                 walks: false,

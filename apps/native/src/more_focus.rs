@@ -20,9 +20,6 @@ use crate::shell::Shell;
 /// `setTimeout`, 320 ms; at once with less motion).
 const BACK_MS: u64 = 320;
 
-/// The scrolling regions of the screens Settings leaves, by the names of their boxes.
-const REGIONS: [&str; 3] = ["settings-pane", "friends", "queue-rows"];
-
 /// What Settings keeps of the focus and the scroll.
 #[derive(Clone, Debug, Default)]
 pub struct Focusing {
@@ -48,7 +45,7 @@ pub struct Focusing {
 type Scrolls = Vec<(Key, f32)>;
 
 /// What is due back, and when.
-pub type Restore = (Instant, Key, Scrolls);
+pub type Restore = (Instant, Key, Scrolls, bool);
 
 fn idx(pane: Pane) -> usize {
     Pane::ALL.iter().position(|each| *each == pane).unwrap_or(0)
@@ -62,19 +59,16 @@ impl Shell {
     /// Each frame: where the regions stand, the focus and the scroll that are due back, and the
     /// shortcut read again when the window has come back to the focus.
     pub fn more_frame(&mut self, frame: &mut Frame) {
-        let seen = REGIONS.iter().map(|name| (key(name), frame.scroll_of(key(name)).1)).collect();
-        self.more.moves.seen = seen;
-        if let Some((due, to, scrolls)) = &self.more.moves.restore
+        self.more.moves.seen = frame.scrolled_regions();
+        if let Some((due, to, scrolls, pointer)) = &self.more.moves.restore
             && Instant::now() >= *due
         {
             for (region, offset) in scrolls {
                 frame.command(Command::ScrollTo(*region, *offset));
             }
-            frame.command(if self.row.pointer {
-                Command::FocusQuiet(*to)
-            } else {
-                Command::Focus(*to)
-            });
+            // As the browser decides it when focus() is called: by what the last press was, which
+            // is the one that closed Settings.
+            frame.command(if *pointer { Command::FocusQuiet(*to) } else { Command::Focus(*to) });
             self.more.moves.restore = None;
         }
         let active = frame.active;
@@ -87,7 +81,7 @@ impl Shell {
 
     /// The moment the next frame has to be asked for, while the focus waits to be given back.
     pub fn focus_due(&self) -> Option<Instant> {
-        self.more.moves.restore.as_ref().map(|(due, _, _)| *due)
+        self.more.moves.restore.as_ref().map(|(due, ..)| *due)
     }
 
     fn settings_shown(&self) -> bool {
@@ -120,7 +114,7 @@ impl Shell {
         if let Some((to, scrolls)) = self.more.moves.opener.take() {
             let wait = if self.gaps.reduced { 0 } else { BACK_MS };
             self.more.moves.restore =
-                Some((Instant::now() + Duration::from_millis(wait), to, scrolls));
+                Some((Instant::now() + Duration::from_millis(wait), to, scrolls, self.row.pointer));
         }
     }
 
@@ -178,11 +172,8 @@ impl Shell {
             self.more.moves.inner_from = self.pane_scroll();
             self.out.push(Command::ScrollTo(pane_region(), 0.0));
         }
-        self.out.push(if self.row.pointer {
-            Command::FocusQuiet(page_keys::HEADING)
-        } else {
-            Command::Focus(page_keys::HEADING)
-        });
+        // `.settings__heading:focus { outline: none }`: the heading is never drawn focused.
+        self.out.push(Command::FocusQuiet(page_keys::HEADING));
     }
 
     /// Back from the page: the scroll returns (a long text only) and so does the focus.

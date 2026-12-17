@@ -44,6 +44,25 @@ fn region(scroll: f32) -> Tree {
 }
 
 #[test]
+fn a_control_reached_by_command_only_is_marked_for_tab_to_pass() {
+    let plain = Node::new(Style::default()).name("plain").key(key("tab.plain"));
+    let quiet = Node::new(Style::default()).name("quiet").key(key("tab.quiet")).command_focus();
+    let root = Node::new(Style {
+        size: Size { width: length(100.0), height: length(100.0) },
+        ..Style::default()
+    })
+    .child(plain)
+    .child(quiet);
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tree = Tree::new(root).expect("the tree is built");
+    tree.layout(&fonts, 100.0, 100.0).expect("the tree is laid out");
+    let controls = tree.controls();
+    let by = |name: &str| controls.iter().find(|c| c.name == name).expect("a control");
+    assert!(!by("plain").untab);
+    assert!(by("quiet").untab);
+}
+
+#[test]
 fn a_region_at_its_top_cuts_what_is_below() {
     let tree = region(0.0);
     // The control is at 150 down: outside the region, so the pointer does not find it.

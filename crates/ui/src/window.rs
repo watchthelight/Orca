@@ -195,6 +195,17 @@ impl<'a> Frame<'a> {
         }
     }
 
+    /// Every region scrolled away from its top and where it is going, as the last frame left them.
+    pub fn scrolled_regions(&self) -> Vec<(Key, f32)> {
+        let mut out = self.scrolls.map(Scrolls::scrolled).unwrap_or_default();
+        for (key, at) in &self.held_scrolls {
+            if *at > 0.0 && !out.iter().any(|(k, _)| k == key) {
+                out.push((*key, *at));
+            }
+        }
+        out
+    }
+
     /// Where the scrolling region of this name stands and where it is going, as the last frame
     /// left them: a list that builds only the rows it shows asks this. A picture drawn off
     /// screen has regions at their tops.
@@ -1473,8 +1484,12 @@ impl<A: App> Runner<A> {
         }
         match &key {
             Pressed::Named(NamedKey::Tab) if !controls.is_empty() && !mods.ctrl && !mods.alt => {
-                let at =
-                    self.focused.and_then(|focused| controls.iter().position(|c| c.key == focused));
+                // A control that takes the focus by command only is passed by; when the focus is
+                // on one, Tab goes on from where it stands in the order.
+                let mut controls: Vec<Control> = controls.clone();
+                let here = self.focused;
+                controls.retain(|c| !c.untab || Some(c.key) == here);
+                let at = here.and_then(|focused| controls.iter().position(|c| c.key == focused));
                 let next = match (at, mods.shift) {
                     (None, false) => 0,
                     (None, true) => controls.len() - 1,

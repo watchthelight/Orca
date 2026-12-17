@@ -100,10 +100,35 @@ async fn closing_settings_gives_the_focus_back_after_the_screen_has_come() {
     shell.focus_opened();
     shell.gaps.reduced = false;
     shell.focus_closed();
-    let (due, to, scrolls) = shell.more.moves.restore.clone().expect("a restore is due");
+    let (due, to, scrolls, _pointer) = shell.more.moves.restore.clone().expect("a restore is due");
     assert_eq!(to, key("home.gear"));
     // The settings pane's own scroll is not given back; the screen's is.
     assert_eq!(scrolls, vec![(key("friends"), 33.0)]);
     assert!(due > std::time::Instant::now());
     assert!(shell.focus_due().is_some());
+}
+
+#[tokio::test]
+async fn the_heading_is_focused_quietly_and_the_pointer_of_the_close_is_kept() {
+    let mut shell = shell();
+    open(&mut shell);
+    shell.row.pointer = false;
+    shell.focus_inner_opened(key("settings.privacy-policy"), false);
+    assert!(shell.out.contains(&Command::FocusQuiet(page_keys::HEADING)));
+    shell.more.moves.last_pressed = Some(key("home.gear"));
+    shell.focus_opened();
+    shell.row.pointer = true;
+    shell.focus_closed();
+    let (_, _, _, pointer) = shell.more.moves.restore.clone().expect("a restore is due");
+    assert!(pointer);
+}
+
+#[tokio::test]
+async fn a_shortcut_that_cannot_be_read_or_changed_says_so_under_its_box() {
+    use crate::inbox::Msg;
+    let mut shell = shell();
+    shell.handle(Msg::ShortcutRead(Err("denied".into())));
+    assert_eq!(shell.more.shortcut_notice.as_deref(), Some("Couldn't read this setting."));
+    shell.handle(Msg::Shortcut(Err("denied".into())));
+    assert_eq!(shell.more.shortcut_notice.as_deref(), Some("Not saved (denied). Try again."));
 }
