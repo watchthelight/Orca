@@ -31,6 +31,11 @@ Protocol-breaking changes are called out under their own heading.
 
 - Who has a track: the marks of friends who have it now show inside opened playlists and lists.
   2.5.6 left them grey.
+- Discord status: Orca now tries each of Discord's local connections until one answers, and its
+  log says whether it is connected or why not. When Discord stopped answering, 2.5.6 gave up
+  without a word.
+- An installer takeover, when the older Orca's own uninstaller is missing or fails, removes the
+  old program file and uninstaller it left behind (never any data).
 
 ## 2.5.6 - 2026-12-16
 
