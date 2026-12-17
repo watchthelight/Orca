@@ -32,6 +32,8 @@ pub struct Tool<'w> {
     pub off: bool,
     /// The ink at rest where it is not the soft one (`color: var(--fg)`).
     pub strong: bool,
+    /// The tooltip, where it is not the control's name (`title=`).
+    pub title: Option<String>,
 }
 
 impl<'w> Tool<'w> {
@@ -46,6 +48,7 @@ impl<'w> Tool<'w> {
             pressed: false,
             off: false,
             strong: false,
+            title: None,
         }
     }
 
@@ -69,6 +72,12 @@ impl<'w> Tool<'w> {
         self.strong = true;
         self
     }
+
+    /// The tooltip, where it is not the name.
+    pub fn titled(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
 }
 
 /// An `.icon-button` as a box.
@@ -87,6 +96,7 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
         ..Style::default()
     })
     .name(t.name)
+    .title(t.title.clone().unwrap_or_else(|| t.label.to_owned()))
     .key(t.key)
     .access(accesskit::Role::Button, t.label)
     .look(Look {

@@ -12,10 +12,11 @@ use crate::field::Field;
 use crate::marks::Player;
 use crate::screens::friends::{self, Friend, Friends, Hosting, Person};
 use crate::screens::intro;
+use crate::screens::settings::picture::{DiscordChoice, PictureView, Service};
 use crate::screens::settings::{self, Pane, Profile, Settings, Source};
 use crate::screens::settings_panes::{
-    Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, PrivacyPane,
-    Runtime, SignIn, SkyPane, Update, UpdatesPane, Usage,
+    Beyond, Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, Preview,
+    PrivacyPane, Runtime, SignIn, SkyPane, Update, UpdatesPane, Usage,
 };
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -35,7 +36,13 @@ pub fn build<'a>(
             let mut name = Field::new("Bash");
             name.caret_off();
             let mut code = Field::new("");
-            settings::settings(&mut ui, &lab_settings(), &mut name, &mut code)
+            settings::settings_with(
+                &mut ui,
+                &lab_settings(),
+                &mut name,
+                &mut code,
+                &mut lab_beyond(),
+            )
         }
         // The tabs after Profile, as the laboratory opens them with a press on the tab.
         "settings-1" | "settings-2" | "settings-3" | "settings-4" | "settings-5" | "settings-6" => {
@@ -46,7 +53,7 @@ pub fn build<'a>(
             name.caret_off();
             let mut code = Field::new("");
             code.caret_off();
-            settings::settings(&mut ui, &view, &mut name, &mut code)
+            settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut lab_beyond())
         }
         // Help and about as the native program fills it: its renderer row in place of
         // WebView2's, with the card this picture was drawn on. No 2.5.6 picture to match.
@@ -60,13 +67,13 @@ pub fn build<'a>(
             name.caret_off();
             let mut code = Field::new("");
             code.caret_off();
-            settings::settings(&mut ui, &view, &mut name, &mut code)
+            settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut lab_beyond())
         }
         "friends" => friends::friends(&mut ui, &lab_friends(), &mut Field::new("")),
-        "intro" => intro::intro(&mut ui, &intro::Intro::first()),
+        "intro" => intro::intro(&mut ui, &intro::Intro::without_picture()),
         "intro-2" | "intro-3" | "intro-4" | "intro-5" => {
             let at = (state.as_bytes()[state.len() - 1] - b'0') as usize - 1;
-            intro::intro(&mut ui, &intro::Intro { at, ..intro::Intro::first() })
+            intro::intro(&mut ui, &intro::Intro { at, ..intro::Intro::without_picture() })
         }
         _ => return None,
     };
@@ -77,8 +84,8 @@ pub fn build<'a>(
 /// The people of the laboratory's Friends screen (lab/Lab.svelte, `friendsDesk`): Kai, who
 /// hosts a Pod and has listened with this side, a friend with a name too long for the line,
 /// one request each way.
-fn lab_friends() -> Friends {
-    let person = |name: &str, hue: f64| Person { name: name.into(), hue };
+pub(super) fn lab_friends() -> Friends {
+    let person = |name: &str, hue: f64| Person { name: name.into(), hue, ..Person::default() };
     Friends {
         on: true,
         code: None,
@@ -98,13 +105,14 @@ fn lab_friends() -> Friends {
             },
         ],
         outgoing: vec![person("Sam", 300.0)],
+        ..Friends::default()
     }
 }
 
 /// Settings as the laboratory opens it (lab/Lab.svelte): Profile, for a listener called Bash
 /// whose disc is of hue 30, signed in to Spotify through its app, in a build without Discord's
 /// client id.
-fn lab_settings() -> Settings {
+pub(super) fn lab_settings() -> Settings {
     Settings {
         pane: Pane::Profile,
         profile: Profile {
@@ -117,15 +125,22 @@ fn lab_settings() -> Settings {
             in_pod: false,
         },
         player: lab_players(),
-        sky: SkyPane { follow_sun: false, cover_light: true },
+        sky: SkyPane { cover_light: true, ..SkyPane::default() },
         friends: lab_friends_pane(),
         privacy: PrivacyPane {
             usage: Some(Usage { enabled: false }),
             discord_on: false,
             discord_available: Some(false),
             discord_shown: false,
+            preview: Preview::Off,
+            see_open: false,
         },
-        updates: UpdatesPane { update: Update::Idle, auto_checks: true, shortcut: None },
+        updates: UpdatesPane {
+            update: Update::Idle,
+            auto_checks: true,
+            shortcut: None,
+            progress: None,
+        },
         help: HelpPane {
             info: Some(Info {
                 version: "2.5.6".into(),
@@ -135,8 +150,35 @@ fn lab_settings() -> Settings {
                 protocol_minor: 0,
             }),
             in_pod: false,
+            license_notice: None,
         },
     }
+}
+
+/// The picture choices of the laboratory: signed in to Spotify through its app, TIDAL not signed
+/// in, the color in use, and a build without Discord's client id.
+pub(super) fn lab_picture() -> PictureView {
+    PictureView {
+        ready: true,
+        image: None,
+        from: None,
+        services: vec![
+            Service { name: "Spotify".into(), available: true, signed_in: true },
+            Service { name: "TIDAL".into(), available: true, signed_in: false },
+        ],
+        discord: Some(DiscordChoice { available: false, signed_in: false }),
+        ..PictureView::default()
+    }
+}
+
+/// The picture page's content in the laboratory: the listener and the choices of Settings.
+pub(super) fn lab_pictured() -> intro::Pictured {
+    intro::Pictured { profile: lab_settings().profile, view: lab_picture() }
+}
+
+/// What Settings holds beyond its tabs in the laboratory: only the picture choices.
+pub(super) fn lab_beyond() -> Beyond {
+    Beyond { picture: lab_picture(), ..Beyond::default() }
 }
 
 /// Music player in the laboratory: Spotify and TIDAL connected and Spotify chosen, the other

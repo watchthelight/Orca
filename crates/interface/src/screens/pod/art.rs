@@ -160,9 +160,50 @@ pub fn paint_backdrop(
     prepared: &Prepared,
     ground: sk::Color4f,
 ) {
+    paint_crossing(canvas, rect, prepared, None, 1.0, ground);
+}
+
+/// The backdrop while one cover gives way to the next (pod/Backdrop.svelte): the picture behind
+/// stays whole and the one in front fades in over it by `front_alpha`; the shade lies over both.
+pub fn paint_crossing(
+    canvas: &sk::Canvas,
+    rect: sk::Rect,
+    front: &Prepared,
+    behind: Option<&Prepared>,
+    front_alpha: f32,
+    ground: sk::Color4f,
+) {
     canvas.save();
     canvas.clip_rect(rect, None, false);
     canvas.draw_rect(rect, &sk::Paint::new(ground, None));
+    if let Some(behind) = behind {
+        paint_picture(canvas, rect, behind);
+    }
+    if front_alpha >= 1.0 {
+        paint_picture(canvas, rect, front);
+    } else if front_alpha > 0.0 {
+        canvas.save_layer_alpha_f(None, front_alpha);
+        paint_picture(canvas, rect, front);
+        canvas.restore();
+    }
+    let colours = [sk::Color4f::new(0.0, 0.0, 0.0, 0.06), sk::Color4f::new(0.0, 0.0, 0.0, 0.22)];
+    let gradient = sk::gradient::Gradient::new(
+        sk::gradient::Colors::new(&colours, None, sk::TileMode::Clamp, None),
+        sk::gradient::Interpolation::default(),
+    );
+    let mut shade = sk::Paint::default();
+    shade.set_shader(sk::gradient::shaders::linear_gradient(
+        ((rect.left, rect.top), (rect.left, rect.bottom)),
+        &gradient,
+        None,
+    ));
+    canvas.draw_rect(rect, &shade);
+    canvas.restore();
+}
+
+/// One picture of the backdrop: the blurred copy 124 percent of the window, 12 percent out on
+/// every side, fitted to cover its box and blurred again in proportion to the window.
+fn paint_picture(canvas: &sk::Canvas, rect: sk::Rect, prepared: &Prepared) {
     // The picture is 124 percent of the window, 12 percent out on every side, drawn to cover
     // its box. Its blur grows with the window: 1.6vmax between 16 and 40 pixels.
     let (w, h) = (rect.width(), rect.height());
@@ -186,19 +227,6 @@ pub fn paint_backdrop(
         &sk::Paint::default(),
     );
     canvas.restore();
-    let colours = [sk::Color4f::new(0.0, 0.0, 0.0, 0.06), sk::Color4f::new(0.0, 0.0, 0.0, 0.22)];
-    let gradient = sk::gradient::Gradient::new(
-        sk::gradient::Colors::new(&colours, None, sk::TileMode::Clamp, None),
-        sk::gradient::Interpolation::default(),
-    );
-    let mut shade = sk::Paint::default();
-    shade.set_shader(sk::gradient::shaders::linear_gradient(
-        ((rect.left, rect.top), (rect.left, rect.bottom)),
-        &gradient,
-        None,
-    ));
-    canvas.draw_rect(rect, &shade);
-    canvas.restore();
 }
 
 /// The backdrop as a box over the whole window, under the screen.
@@ -207,4 +235,20 @@ pub fn backdrop(prepared: Prepared, ground: sk::Color4f) -> Node {
         .name("backdrop")
         .inert()
         .with(Box::new(move |canvas, rect| paint_backdrop(canvas, rect, &prepared, ground)))
+}
+
+/// The backdrop as a box over the whole window while one cover gives way to the next:
+/// `behind` is the cover before, whole, and `front` fades in over it by `t`.
+pub fn backdrop_crossing(
+    front: Prepared,
+    behind: Option<Prepared>,
+    t: f32,
+    ground: sk::Color4f,
+) -> Node {
+    Node::new(Style { position: Position::Absolute, inset: Rect::length(0.0), ..Style::default() })
+        .name("backdrop")
+        .inert()
+        .with(Box::new(move |canvas, rect| {
+            paint_crossing(canvas, rect, &front, behind.as_ref(), t, ground)
+        }))
 }

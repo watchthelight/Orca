@@ -12,17 +12,20 @@ use crate::controls::Ui;
 use crate::field::Field;
 use crate::pod::PodView;
 use crate::screens::pod::add::{self, Add, Tab};
+use crate::screens::pod::found::Part;
 use crate::screens::pod::panel::room;
 use crate::screens::pod::standing::Telemetry;
 use crate::screens::pod::sync::{self, Presets};
-use crate::screens::pod::{BAR, Panel, chat};
+use crate::screens::pod::{BAR, Panel, chat, phone};
 
 /// The panel a state opens, if it opens one.
 pub fn wanted(state: &str) -> Option<Panel> {
     match state {
         "add" | "add-results" => Some(Panel::Add),
+        state if super::library::wanted(state) => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
-        "playing&panel=chat" => Some(Panel::Chat),
+        "playing&panel=chat" | "chat-kept" => Some(Panel::Chat),
+        "phone" | "phone-on" | "phone-starting" | "phone-failed" => Some(Panel::Control),
         _ => None,
     }
 }
@@ -30,23 +33,50 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "add-results" | "sync" | "playing&panel=chat" => ("playing", "telemetry-host"),
+        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "phone"
+        | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
+        state if super::library::wanted(state) => ("playing", "telemetry-host"),
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
 }
 
-/// The panel, built. `results` fills the list of the add panel (`add-results`, a state 2.5.6's
-/// laboratory does not have).
+/// The line the Pod refused in `chat-kept`, and the one the reference types
+/// (scripts/ab/extra/screens.mjs).
+pub const KEPT: &str = "see you at the next one";
+
+/// The address the phone panel's code is made from in the laboratory: a made-up one on a home
+/// network, with a token of 32 hex digits. `scripts/ab/extra/phone.mjs` gives 2.5.6's page the
+/// same, so the two codes are the same picture.
+pub const PHONE_URL: &str = "http://192.168.1.20:41234/#a1b2c3d4e5f60718293a4b5c6d7e8f90"; // scan:allow a made-up address
+
+/// The face of the phone panel in a state.
+fn phone_face(state: &str) -> phone::Face {
+    match state {
+        "phone-on" => phone::Face::Open { url: PHONE_URL.into() },
+        "phone-starting" => phone::Face::Choose { busy: true, error: None },
+        "phone-failed" => phone::Face::Choose {
+            busy: false,
+            error: Some(phone::failed("The network is not there.")),
+        },
+        _ => phone::Face::Choose { busy: false, error: None },
+    }
+}
+
+/// The panel, built. `state` is the laboratory's: `add-results` fills the list of the add panel
+/// (a state 2.5.6's laboratory does not have), `chat-kept` puts a line the Pod refused in the
+/// field, and the phone states pick the phone panel's face.
 pub fn panel(
     ui: &mut Ui,
     view: &PodView,
     telemetry: Option<&Telemetry>,
     which: Panel,
-    results: bool,
+    state: &str,
 ) -> Node {
+    let results = state == "add-results";
     let (width, _) = room(ui, BAR);
     match which {
+        Panel::Add if super::library::wanted(state) => super::library::panel(ui, view, state),
         Panel::Add => {
             ui.frame.focused = Some(add::keys::FIELD);
             ui.frame.focus_visible = true;
@@ -59,11 +89,20 @@ pub fn panel(
                     search: &mut search,
                     note: &mut note,
                     library: false,
+                    notes: view.reactions,
                     room: width,
-                    rows: if results { sample_rows() } else { Vec::new() },
-                    stale: false,
-                    status: None,
+                    opened: None,
+                    said: None,
+                    body: std::rc::Rc::new(if results {
+                        vec![Part::Tracks { rows: sample_rows().into(), dim: false }]
+                    } else {
+                        Vec::new()
+                    }),
+                    leaving: None,
+                    arriving: 1.0,
                     hint: None,
+                    chip: None,
+                    results: 0,
                 },
             )
         }
@@ -71,26 +110,26 @@ pub fn panel(
             let presets = Presets::from_json(&read("presets")).ok();
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
+        Panel::Control => phone::phone(ui, &[(phone_face(state), 1.0)], width),
         _ => {
-            ui.frame.focused = Some(chat::keys::FIELD);
-            ui.frame.focus_visible = true;
-            let mut typed = Field::new("");
+            let kept = state == "chat-kept";
+            // The reference presses Send with a script and lets go of the focus afterwards.
+            if !kept {
+                ui.frame.focused = Some(chat::keys::FIELD);
+                ui.frame.focus_visible = true;
+            }
+            let mut typed = Field::new(if kept { KEPT } else { "" });
             typed.caret_on();
-            chat::chat(ui, view, &mut typed, width)
+            let said = chat::Said { sending: false, failed: kept };
+            chat::chat_said(ui, view, &mut typed, width, said)
         }
     }
 }
 
 /// Four results as a search for "blue" might leave them: one already added.
 fn sample_rows() -> Vec<add::Row> {
-    let row = |title: &str, by: &str, time: &str, done| add::Row {
-        title: title.into(),
-        by: by.into(),
-        time: time.into(),
-        cover: None,
-        done,
-        off: false,
-    };
+    let row =
+        |title: &str, by: &str, time: &str, done| add::Row::plain(title, by, time, None, done);
     vec![
         row("Blue Hour", "The Marlowes", "3:42", add::Done::Added),
         row("Blue in Green", "Miles Davis", "5:37", add::Done::Nothing),

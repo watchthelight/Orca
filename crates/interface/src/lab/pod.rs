@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 
+use orca_ui::anim::{key, sub};
 use orca_ui::sk;
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
@@ -13,9 +14,12 @@ use orca_ui::window::Frame;
 
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
+use crate::field::Field;
+use crate::lab::queue::{Scroll, end_of};
 use crate::pod::{ChatLine, Item, PodView};
 use crate::screens::pod::art::{backdrop, prepare};
-use crate::screens::pod::queue::Motion;
+use crate::screens::pod::panel::room;
+use crate::screens::pod::queue::{Attaching, Motion, REGION, keys};
 use crate::screens::pod::standing::Telemetry;
 use crate::screens::pod::{BAR, Cover, Pod, luminous, people, pod};
 use crate::sky::{painted, sky_at};
@@ -32,6 +36,9 @@ const ELAPSED_MS: u64 = 3000;
 fn files(state: &str) -> Option<(&'static str, &'static str)> {
     if let Some(found) = super::panels::files(state) {
         return Some(found);
+    }
+    if super::queue::wish(state).is_some() {
+        return Some(("playing", "telemetry-host"));
     }
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
@@ -55,6 +62,12 @@ pub(super) fn read(name: &str) -> String {
 fn prepared(mut view: PodView) -> PodView {
     view.reactions = true;
     view.chat_on = true;
+    // The Pod can be handed to a guest (lab/pod.svelte.ts): the host may offer, a guest may take.
+    if view.can_offer.is_none() {
+        view.can_offer =
+            Some(if view.is_host() && !view.guests.is_empty() { "yes" } else { "no" }.into());
+    }
+    view.can_host = view.can_host || !view.is_host();
     if view.chat.is_empty() {
         let line = |n, who, text: &str| ChatLine { n, who, text: text.into(), at: 0 };
         view.chat = vec![
@@ -176,7 +189,7 @@ fn draw_svg(canvas: &sk::Canvas, rect: sk::Rect, svg: &str) {
 /// The laboratory's test cover of a title: six are drawn, one for each track of the simulated
 /// catalog, and one title has none. Any other title would get two flat shapes in a hue of its
 /// own, which no state of this file needs.
-fn cover_of(title: &str) -> Option<Cover> {
+pub(super) fn cover_of(title: &str) -> Option<Cover> {
     let svg: &'static str = match title {
         "A distant horizon" => include_str!("../../../../apps/desktop/src/lab/art/horizon.svg"),
         "Blue hour" => include_str!("../../../../apps/desktop/src/lab/art/blue-hour.svg"),
@@ -184,7 +197,9 @@ fn cover_of(title: &str) -> Option<Cover> {
         "Night drive" => include_str!("../../../../apps/desktop/src/lab/art/night-drive.svg"),
         "Low tide" => include_str!("../../../../apps/desktop/src/lab/art/low-tide.svg"),
         "Paper lanterns" => include_str!("../../../../apps/desktop/src/lab/art/paper-lanterns.svg"),
-        _ => return None,
+        // The one title with no cover in the laboratory; any other gets two flat shapes.
+        "Harbour lights" => return None,
+        other => return Some(super::queue::cover_of(other)),
     };
     Some(Cover::new(move |canvas, rect| draw_svg(canvas, rect, svg)))
 }
@@ -196,8 +211,19 @@ pub fn build<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
-    let (view_file, telemetry_file) = files(state)?;
-    let view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    let (view_file, telemetry_file, mine) = match files(state) {
+        Some((view, telemetry)) => (view, telemetry, None),
+        None => {
+            let made = super::podrow::resolve(state)?;
+            (made.view, made.telemetry, Some(made))
+        }
+    };
+    let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    let staged = mine.as_ref().map(|made| made.apply(&mut view));
+    let wish = super::queue::wish(state);
+    if let Some(wish) = &wish {
+        view = super::queue::shape(view, wish);
+    }
     let mut telemetry = Telemetry::from_json(&read(telemetry_file)).ok();
     // A link that is down measures nothing, so what was measured before is old.
     if view.stage == "away" || view.guests.iter().any(|guest| guest.presence == "reconnecting") {
@@ -209,8 +235,39 @@ pub fn build<'a>(
     let artwork = current.as_ref().and_then(prepare);
     let theme = if artwork.is_some() { luminous(&Theme::of(&sky)) } else { Theme::of(&sky) };
     let mut ui = Ui { fonts, theme, frame };
+    if let Some(focus) = staged.as_ref().and_then(|staged| staged.focus) {
+        ui.frame.focused = Some(focus);
+        ui.frame.focus_visible = true;
+    }
 
     let art = |item: &Item| cover_of(&item.track.title);
+    // The queue's states: the list stands scrolled, one row is pointed at, a row is in the hand.
+    let held = wish.as_ref().and_then(|wish| {
+        let (from, down) = wish.carried?;
+        super::queue::held(&view, from, down)
+    });
+    let link = RefCell::new(Field::new(""));
+    let waiting: std::collections::HashSet<String> = wish
+        .as_ref()
+        .and_then(|wish| view.queue.upcoming.get(wish.waiting?))
+        .map(|item| item.id.clone())
+        .into_iter()
+        .collect();
+    let attaching = wish.as_ref().and_then(|wish| {
+        let item = view.queue.upcoming.get(wish.form?)?;
+        Some(Attaching { item: &item.id, field: &link, notice: None, room: room(&ui, BAR).0 })
+    });
+    if let Some(wish) = &wish {
+        let rows = view.queue.upcoming.len();
+        let offset = match wish.scroll {
+            Scroll::Top => 0.0,
+            Scroll::By(by) => by,
+            Scroll::End => end_of(rows, room(&ui, BAR).1),
+        };
+        ui.frame.hold_scroll(key(REGION), offset);
+        // A row that is pointed at: its place is the pointer's, as the page is made to draw it.
+        ui.frame.hovered = wish.pointed.map(|at| sub(keys::ROW, at as u64));
+    }
     let p = Pod {
         view: &view,
         telemetry: telemetry.as_ref(),
@@ -221,12 +278,20 @@ pub fn build<'a>(
         chat_seen: 0,
         scrub_ms: None,
         level: None,
-        motion: &Motion { reflow: &RefCell::new(Reflow::default()), held: None },
+        motion: &Motion {
+            reflow: &RefCell::new(Reflow::default()),
+            held: held.as_ref(),
+            attaching,
+            waiting: &waiting,
+            clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
+        },
+        row: staged.map(|staged| staged.row).unwrap_or_default(),
+        can_open_player: true,
+        stage_art: None,
     };
-    let results = state == "add-results";
     let panel = p
         .panel_open
-        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, results));
+        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, state));
     let screen = pod(&mut ui, &p, panel, BAR);
     let mut actions = Vec::new();
     if view.is_host() {

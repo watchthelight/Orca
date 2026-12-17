@@ -30,10 +30,18 @@ pub fn room(ui: &Ui, bar: f32) -> (f32, f32) {
 /// into the margin, the title follows it.
 pub fn head(ui: &mut Ui, back: Key, label: &str, title: &str, after: Vec<Node>) -> Node {
     let theme = ui.theme;
-    let mut row = vec![
-        tool(ui, Tool::new(back, "back", Icon::ArrowLeft, label)),
-        Node::text(ui.fonts.shape(title, &text::HEADING), text::HEADING.line, theme.fg),
-    ];
+    let words = Node::text(ui.fonts.shape(title, &text::HEADING), text::HEADING.line, theme.fg);
+    head_with(ui, back, label, words, after)
+}
+
+/// The same with a title that is cut with an ellipsis where it is too long (`.add__title`).
+pub fn head_cut(ui: &mut Ui, back: Key, label: &str, title: &str, after: Vec<Node>) -> Node {
+    let words = Node::ellipsis(title, ui.fonts, text::HEADING, ui.theme.fg);
+    head_with(ui, back, label, words, after)
+}
+
+fn head_with(ui: &mut Ui, back: Key, label: &str, title: Node, after: Vec<Node>) -> Node {
+    let mut row = vec![tool(ui, Tool::new(back, "back", Icon::ArrowLeft, label)), title];
     row.extend(after);
     Node::new(Style {
         display: Display::Flex,

@@ -153,3 +153,22 @@ pub mod curve {
         ease::AMBIENT.at(f64::from(t)) as f32
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{curve, duration};
+
+    /// The window's glide between the full size and the compact player's takes `--t-move` on
+    /// `--ease` (src-tauri/src/compact.rs, GLIDE and `standard`): the window's own copy of the
+    /// curve and the interface's agree, and the times are the same.
+    #[test]
+    fn the_windows_glide_runs_on_the_standard_curve_for_the_move_time() {
+        assert_eq!(u128::from(duration::MOVE), orca_ui::glide::GLIDE.as_millis());
+        for step in 0..=100 {
+            let t = f64::from(step) / 100.0;
+            let own = orca_ui::glide::standard(t);
+            let here = f64::from(curve::standard(t as f32));
+            assert!((own - here).abs() < 2e-3, "at {t}: {own} against {here}");
+        }
+    }
+}

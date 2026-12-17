@@ -11,3 +11,5 @@
 *.jpg binary
 *.webp binary
 *.pdf binary
+# LevelDB files of the carry-over fixtures: bytes, never converted.
+apps/native/tests/fixtures/local-storage/** binary

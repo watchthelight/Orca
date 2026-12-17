@@ -17,10 +17,15 @@ pub mod add;
 pub mod art;
 pub mod chat;
 pub mod controls;
+pub mod found;
+pub mod library;
+pub mod lines;
 pub mod panel;
 pub mod parts;
 pub mod people;
+pub mod phone;
 pub mod queue;
+pub mod recap;
 pub mod stage;
 pub mod standing;
 pub mod sync;
@@ -59,6 +64,13 @@ pub struct Pod<'a> {
     pub level: Option<f32>,
     /// How the queue's rows move about the list, and the row in the hand.
     pub motion: &'a queue::Motion<'a>,
+    /// What the people row holds that the view does not: the guest's menu and the questions.
+    pub row: people::Row<'a>,
+    /// The player the Pod uses can be opened from the stage's trouble line.
+    pub can_open_player: bool,
+    /// The cover the stage shows while one track's cover gives way to the next's, in place of
+    /// the current item's own (`Some(None)`: no cover at all). The queue's rows keep their own.
+    pub stage_art: Option<Option<Cover>>,
 }
 
 impl Pod<'_> {
@@ -104,11 +116,15 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
     let beside = p.beside();
     let room = (main_h - 118.0).max(160.0);
     let first = if beside { (0.46 * main_w).min(room) } else { (0.70 * main_w).min(room) };
-    let frame_h = main_h - space::S5 - stage::names_height(first);
+    let frame_h =
+        main_h - space::S5 - stage::names_height_with(ui, p.view, p.can_open_player, first);
     let side = first.min(frame_h);
 
-    let current = p.view.queue.current.as_ref().and_then(|item| (p.art)(item));
-    let stage = stage::stage(ui, p.view, current, side, first);
+    let current = match &p.stage_art {
+        Some(chosen) => chosen.clone(),
+        None => p.view.queue.current.as_ref().and_then(|item| (p.art)(item)),
+    };
+    let stage = stage::stage(ui, p.view, current, side, first, p.can_open_player);
 
     let mut columns = vec![stage];
     if beside {
@@ -187,7 +203,7 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
     .name("main")
     .child(split);
 
-    let people = people::people(ui, p.view);
+    let people = people::people(ui, p.view, &p.row);
     let controls = controls::controls(ui, p);
     let column = Node::new(Style {
         display: Display::Grid,

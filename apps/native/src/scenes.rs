@@ -7,27 +7,28 @@
 use std::time::{Duration, Instant};
 
 use orca_app::players::{Player, Presence};
-use orca_interface::chrome::{keys as bar, title_bar, window};
+use orca_interface::chrome::{keys as bar, title_bar_with, window};
 use orca_interface::controls::Ui;
 use orca_interface::field::Field;
 use orca_interface::marks::Player as Mark;
 use orca_interface::pod::{Item, PodView};
 use orca_interface::screens::compact::{self as compact_screen};
 use orca_interface::screens::friends::{self, clean_code};
-use orca_interface::screens::home::{self, Act, Home, home as home_screen};
+use orca_interface::screens::home::{self, Act, Home};
 use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
 use orca_interface::screens::pod::add::{self, Add, Tab};
-use orca_interface::screens::pod::art::backdrop;
+use orca_interface::screens::pod::art::backdrop_crossing;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
+use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::queue_off;
+use orca_interface::screens::pod::standing::{jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
@@ -64,6 +65,9 @@ const UPDATE: Key = key("app.update");
 
 /// How often the position of a playing track is drawn anew.
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// How long the page waits for its window to arrive at the other size before it draws anyway
+/// (lib/compact.svelte.ts, `PATIENCE_MS`).
+const SWITCH_PATIENCE: Duration = Duration::from_millis(800);
 /// How often the live sky is worked out again.
 const SKY_EVERY: Duration = Duration::from_secs(60);
 
@@ -104,9 +108,9 @@ impl Shell {
     }
 
     /// Where the sun stands, and the side it is on while the sky follows it.
-    fn sun(&self) -> (f64, Option<f64>) {
-        if let Some(minutes) = self.store.sky_held() {
-            return (orca_interface::dial::even_day().elevation_at(minutes), None);
+    fn sun(&mut self) -> (f64, Option<f64>) {
+        if let Some(minutes) = self.sky_minutes() {
+            return (self.sky_day().elevation_at(minutes), None);
         }
         if self.store.flag(store::SKY_LIVE, false)
             && let Some((lat, lon)) = self.store.sky_place()
@@ -157,18 +161,28 @@ impl Shell {
                 self.last_dialog = Some((Overlay::Crash, None));
                 (Overlay::Crash, None)
             }
+            Some(Overlay::Logs) => {
+                self.last_dialog = Some((Overlay::Logs, None));
+                (Overlay::Logs, None)
+            }
             None if t > 0.0 => self.last_dialog.clone()?,
             None => return None,
         };
         let mut node = match (shown, words) {
             (Overlay::Question(_), Some(words)) => question(ui, &words),
+            (Overlay::Logs, _) => self.logs_node(ui),
             _ => {
                 let note = self.crash.as_ref()?;
                 let when = date_text(note.when_ms);
-                report::crash(
-                    ui,
-                    &Crash { when, with_log: self.crash_with_log, sending: self.crash_sending },
-                )
+                let crash = Crash {
+                    when,
+                    with_log: self.crash_with_log,
+                    sending: self.crash_sending,
+                    failure: self.gaps.typed.failure.clone(),
+                    sent: self.gaps.typed.sent.clone(),
+                };
+                let typed = &mut self.gaps.typed;
+                report::crash_with(ui, &crash, &mut typed.note, &mut typed.reply)
             }
         };
         node = Effect::grow(t).apply(node);
@@ -193,20 +207,40 @@ impl Shell {
                     busy: self.closing || self.abandoned,
                     waiting: waiting && (joining || self.connecting()),
                     friends_on: self.friends_on,
+                    connecting: joining || self.connecting(),
+                    hosted: name::Hosted {
+                        notice: self.gaps.list_notice.clone(),
+                        pods: self.gaps.listed.clone(),
+                    },
                 };
-                name::join(ui, &mut self.join_field, &join)
+                name::join_with(ui, &mut self.join_field, &join, Some(&mut self.gaps.join))
             }
             ids::FRIENDS => friends::friends(ui, &self.friends, &mut self.friends_field),
             ids::STANDBY => {
-                let view = self.view.clone().or_else(|| self.ended.clone())?;
-                standby::standby(ui, Some(&view), true, None)
+                // A screen whose Pod is gone is drawn from the Pod as it last stood, as it
+                // fades out.
+                let view = self
+                    .view
+                    .clone()
+                    .or_else(|| self.ended.clone())
+                    .or_else(|| self.row.gone.clone())?;
+                // The card of a Pod that ended: of the one this side ended, or of the one the
+                // host ended, as it last stood open (pod/Recap.svelte, screens/Pod.svelte).
+                let stood = if view.stage == "over" && self.ended.is_none() {
+                    self.row.last_open.clone()
+                } else {
+                    self.ended.clone()
+                };
+                let card = stood.and_then(|stood| recap_of(&stood));
+                let card = card.map(|card| recap_card(ui, &card));
+                standby::standby(ui, Some(&view), true, card)
             }
             ids::INVITE => {
-                let view = self.view.clone()?;
+                let view = self.view.clone().or_else(|| self.row.gone.clone())?;
                 invite::invite(ui, &view, self.said_now())
             }
             ids::POD => {
-                let view = self.view.clone()?;
+                let view = self.view.clone().or_else(|| self.row.gone.clone())?;
                 self.pod_node(ui, &view, player)
             }
             _ => self.home_node(ui),
@@ -216,8 +250,13 @@ impl Shell {
     /// The intro: the page that leaves slides back and fades on the exit curve while each
     /// part of the one that arrives lands on the spring, the first part first (`pages.ts`).
     fn intro_node(&mut self, ui: &mut Ui) -> Node {
+        self.intro_sync();
         let now = Instant::now();
-        let at = self.intro.at;
+        // A document read in place is a page of its own, numbered past the intro's.
+        let at = match self.intro.reading {
+            Some(which) => 1000 + which as usize,
+            None => self.intro.at,
+        };
         let go = self.intro_move.get_or_insert(crate::shell::IntroMove {
             from: at,
             to: at,
@@ -234,9 +273,21 @@ impl Shell {
             return node;
         }
         let way = if at > from { 1.0 } else { -1.0 };
+        let opened = |code: usize, intro: &mut intro::Intro| {
+            if code >= 1000 {
+                intro.reading = Some(if code == 1000 {
+                    intro::Reading::Terms
+                } else {
+                    intro::Reading::Privacy
+                });
+            } else {
+                intro.reading = None;
+                intro.at = code;
+            }
+        };
         let leaving = transition::presence_at(1.0, false, ways::PAGE_OUT, ways::PAGE_OUT, ms);
-        let mut before = self.intro;
-        before.at = from;
+        let mut before = self.intro.clone();
+        opened(from, &mut before);
         let mut old = intro_screen(ui, &before);
         let old = router::find_mut(&mut old, "step").map(std::mem::take);
         router::cross_intro(&mut node, old, way, ms as f32, leaving);
@@ -266,7 +317,13 @@ impl Shell {
             menu,
             failure: self.create_notice.clone().or_else(|| self.notice.clone()),
         };
-        let mut node = home_screen(ui, &model);
+        // A Pod is being made here: the rest is inert, and once WAIT has gone by the buttons
+        // say Connecting and Cancel (Home.svelte, `creating` and `waiting`).
+        let creating = self.starting == Some(Starting::Create) && !self.abandoned;
+        let waiting =
+            creating && self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT);
+        let wait = home::Wait { creating, waiting };
+        let mut node = home::home_with(ui, &model, wait, Some(&mut self.gaps.home));
         if let Some(menu) = router::find_mut(&mut node, "player-menu") {
             router::modify(menu, |n| Effect::grow(t).apply(n));
             menu.item.inert = !self.menu_open;
@@ -321,16 +378,16 @@ impl Shell {
         // The artwork of what plays is the environment while a Pod shows it.
         let player = self.pod_player();
         let in_pod = self.in_pod_screen() && !self.pod_settings;
-        let artwork = if in_pod {
-            self.view
+        let artwork = self.environment_art(frame.tweens, player, in_pod);
+        // A cover that could light the window, and one that does (the dial offers the switch).
+        let could = in_pod
+            && self
+                .view
                 .as_ref()
                 .and_then(|view| view.queue.current.as_ref())
                 .and_then(|item| key_of(item, player))
-                .filter(|_| self.store.flag(store::COVER_LIGHT, true))
                 .and_then(|key| self.covers.backdrop(&key))
-        } else {
-            None
-        };
+                .is_some();
         let base = Theme::of(&sky);
         let theme = if artwork.is_some() {
             luminous(&base)
@@ -339,6 +396,8 @@ impl Shell {
         } else {
             base
         };
+        // What the window wears, for the phone of Web Control (only while it runs).
+        self.tell_phone(&sky, ground.ground, &theme, artwork.is_some());
         let mut ui = Ui { fonts, theme, frame };
 
         let mut actions: Vec<Node> = Vec::new();
@@ -354,16 +413,31 @@ impl Shell {
             actions.push(icon_button(&mut ui, UPDATE, "update", Icon::Update, &label));
         }
 
+        if self.switching.is_some() {
+            // Between the two sizes nothing but the environment shows: a full layout in a small
+            // window, or the small one in a full window, would be on screen for as long as the
+            // window takes.
+            let seen = painted(&sky, bearing).ground;
+            let mut root = window(ground, Node::default(), None);
+            if let Some((behind, front, t)) = artwork {
+                let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
+                root.children.insert(1, backdrop_crossing(front, behind, t, under));
+                root.item.look.lcd = true;
+            }
+            return root;
+        }
         let overlay;
         if self.compact_on && self.view.is_some() {
             // The compact player is the whole window, with no title bar.
             let view = self.view.clone().unwrap_or_default();
+            let cover = self.stage_art(ui.frame.tweens, &view, player).flatten();
             let mut root = compact_screen::compact(
                 &mut ui,
                 &ground,
                 &view,
                 &self.telemetry_json,
                 self.compact_on_top,
+                compact_screen::Art::Live { cover, environment: artwork },
             );
             root.item.look.lcd = true;
             if let Some(node) = self.overlay_node(&mut ui) {
@@ -413,6 +487,11 @@ impl Shell {
                 ids::HOME
             }
         };
+        if id != ids::POD {
+            // The Pod's screen is on its way out or gone: the next one's seats come in afresh.
+            self.row.seen.clear();
+            self.row.offer_mode = 0;
+        }
         let screen = self.screen_node(&mut ui, id, player).unwrap_or_default();
         // The screens cross: the one that is there arrives and the ones before it leave.
         let shown = self.screens.show(
@@ -433,17 +512,19 @@ impl Shell {
             }
         }
         overlay = self.overlay_node(&mut ui);
-        let title = title_bar(&mut ui, elevation, actions);
+        let hovered = ui.frame.hovered == Some(bar::SUNDIAL);
+        let dial = self.dial_view(hovered, artwork.is_some(), could);
+        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref());
         let mut root = window(ground, screen, Some(title));
         router::cross_screens(&mut root, now, leaving);
         if id == ids::SETTINGS {
             self.cross_pages(&mut ui, &mut root);
         }
-        if let Some(prepared) = artwork {
+        if let Some((behind, front, t)) = artwork {
             let seen = painted(&sky, bearing).ground;
             let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
             // The artwork lies over the sky and under the screen and the title bar.
-            root.children.insert(1, backdrop(prepared, under));
+            root.children.insert(1, backdrop_crossing(front, behind, t, under));
             root.item.look.lcd = true;
         }
         if let Some(node) = overlay {
@@ -512,36 +593,43 @@ impl Shell {
         }
     }
 
-    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+    /// Who the picture choices are for: the listener as the Profile pane of Settings has them.
+    pub fn picture_profile(&mut self) -> Profile {
+        self.sync_picture();
         let discord = self.core.discord_account();
-        let source = match self.core.avatar_get().and_then(|saved| saved.source) {
-            Some(orca_app::avatar::Source::Spotify) => Source::Service("Spotify".into()),
-            Some(orca_app::avatar::Source::Tidal) => Source::Service("TIDAL".into()),
-            Some(orca_app::avatar::Source::Discord) => Source::Service("Discord".into()),
+        let source = match self.more.beyond.picture.from.clone() {
+            Some(name) => Source::Service(name),
             None => Source::Color,
         };
-        let hue = f64::from(self.store.hue());
         let signed_in = self
             .accounts
             .iter()
             .filter(|account| account.signed_in)
             .map(|account| display_name(account.player).to_owned())
             .collect();
+        Profile {
+            saved: self.name.clone(),
+            hue: f64::from(self.store.hue()),
+            source,
+            signed_in,
+            missing: Vec::new(),
+            discord_available: discord.available,
+            in_pod: self.view.is_some(),
+        }
+    }
+
+    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        let profile = self.picture_profile();
         let view = Settings {
             pane: self.settings_pane,
-            profile: Profile {
-                saved: self.name.clone(),
-                hue,
-                source,
-                signed_in,
-                missing: Vec::new(),
-                discord_available: discord.available,
-                in_pod: self.view.is_some(),
-            },
+            profile,
             player: self.player_pane(),
             sky: SkyPane {
                 follow_sun: self.store.flag(store::SKY_LIVE, false),
                 cover_light: self.store.flag(store::COVER_LIGHT, true),
+                locating: self.more.locating,
+                problem: self.more.problem.clone(),
+                said: self.more.said.clone(),
             },
             friends: FriendsPane {
                 list: self.friends.clone(),
@@ -553,15 +641,29 @@ impl Shell {
                 discord_on: self.store.flag(store::DISCORD, false),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+                preview: self.more.preview,
+                see_open: self.more.see_open,
             },
             updates: UpdatesPane {
                 update: self.update.clone(),
                 auto_checks: self.store.flag(store::UPDATE_CHECKS, true),
                 shortcut: self.shortcut,
+                progress: self.more.progress.clone(),
             },
-            help: HelpPane { info: self.info.clone(), in_pod: self.view.is_some() },
+            help: HelpPane {
+                info: self.info.clone(),
+                in_pod: self.view.is_some(),
+                license_notice: self.more.license_notice.clone(),
+            },
         };
-        settings::settings(ui, &view, &mut self.settings_name, &mut self.code_field)
+        self.place_focus(ui.frame.focused);
+        settings::settings_with(
+            ui,
+            &view,
+            &mut self.settings_name,
+            &mut self.code_field,
+            &mut self.more.beyond,
+        )
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
@@ -601,12 +703,17 @@ impl Shell {
         );
         let which = self.panel.or(if panel_t > 0.0 { self.last_panel } else { None });
         let room = panel_room::room(ui, BAR).0;
-        let rows = if which == Some(Panel::Add) {
-            self.want_result_covers();
-            self.add_rows(view, Instant::now())
+        let now = Instant::now();
+        let (body, opened, leaving, arriving) = if which == Some(Panel::Add) {
+            self.want_library_covers();
+            self.body_begin(now, ui.frame.tweens.reduced);
+            let (parts, opened) = self.add_body(view, now);
+            let (body, leaving, arriving) = self.body_end(parts);
+            (body, opened, leaving, arriving)
         } else {
-            Vec::new()
+            (std::rc::Rc::new(Vec::new()), None, None, 1.0)
         };
+        let (chip, results) = (self.chip_ms(now), self.results_id());
         let panel = match which {
             Some(Panel::Add) => Some(add::add(
                 ui,
@@ -614,24 +721,50 @@ impl Shell {
                     tab: self.add_tab,
                     search: &mut self.add_search,
                     note: &mut self.add_note,
-                    library: false,
+                    library: self.finds.player().is_some(),
+                    notes: view.reactions,
                     room,
-                    rows,
-                    stale: self.finds.stale(),
-                    status: self.finds.status(),
+                    opened,
+                    said: self.stock.said.clone(),
+                    body,
+                    leaving,
+                    arriving,
                     hint: self.finds.hint(),
+                    chip,
+                    results,
                 },
             )),
             Some(Panel::Sync) => {
                 Some(sync_panel::sync(ui, view, telemetry.as_ref(), self.presets.as_ref()))
             }
-            Some(Panel::Chat) => Some(chat::chat(ui, view, &mut self.chat_field, room)),
+            Some(Panel::Chat) => {
+                Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
+            }
+            Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             _ => None,
         };
+        let notice = self.said_now().map(str::to_owned);
+        let friend = self.friend_ctx();
+        let row = self.people_row(ui, view, notice.as_deref(), &friend);
+        let stage_art = self.stage_art(ui.frame.tweens, view, player);
+        let can_open_player = player.is_some();
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
-        let motion = lane::Motion { reflow: &self.queue_reflow, held: held.as_ref() };
+        let attaching = self.attaching.as_ref().map(|attach| lane::Attaching {
+            item: &attach.item,
+            field: &attach.field,
+            notice: attach.notice.as_deref(),
+            room,
+        });
+        let waiting = crate::reorder::waiting(&self.moves, Instant::now());
+        let motion = lane::Motion {
+            reflow: &self.queue_reflow,
+            held: held.as_ref(),
+            attaching,
+            waiting: &waiting,
+            clearing: self.clearing,
+        };
         let shown = Pod {
             view,
             telemetry: telemetry.as_ref(),
@@ -643,6 +776,9 @@ impl Shell {
             scrub_ms: self.scrub.map(|held| held.ms),
             level: self.level.map(|held| held.level),
             motion: &motion,
+            row,
+            can_open_player,
+            stage_art,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -689,6 +825,9 @@ impl Shell {
             {
                 soonest(*since + crate::finds::SLOW);
             }
+            if let Some(at) = self.library_wake(now) {
+                soonest(at);
+            }
         }
         let held = [
             self.scrub.map(|held| held.until),
@@ -708,6 +847,30 @@ impl Shell {
         if self.store.flag(store::SKY_LIVE, false) {
             soonest(now + SKY_EVERY);
         }
+        if let Some(late) = crate::reorder::next_late(&self.moves, now) {
+            soonest(late);
+        }
+        if let Some(at) = self.art.due(now) {
+            soonest(at);
+        }
+        if let Some(at) = self.friend_notice_until().filter(|at| *at > now) {
+            soonest(at);
+        }
+        if let Some(since) = self.switching
+            && since + SWITCH_PATIENCE > now
+        {
+            soonest(since + SWITCH_PATIENCE);
+        }
+        if let Some(until) = self.gaps.copied_until {
+            soonest(until);
+        }
+        if self.gaps.intro_saved.is_some() {
+            soonest(now + Duration::from_millis(8));
+        }
+        if self.gaps.dial.running() {
+            // The panel is opening or the sun is under way: the next frame is asked for.
+            soonest(now + Duration::from_millis(8));
+        }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
         }
@@ -719,6 +882,9 @@ impl Shell {
     /// What happens on the timers: the players looked for, the day's look for a new version.
     fn tick(&mut self) {
         let now = Instant::now();
+        if self.switching.is_some_and(|since| now >= since + SWITCH_PATIENCE) {
+            self.switching = None;
+        }
         if now >= self.next_discord
             && self.settings_pane == Pane::Privacy
             && (self.screen == Screen::Settings || self.pod_settings)
@@ -747,6 +913,8 @@ impl Shell {
         }
         self.follow_add(now);
         self.settle_moves(now);
+        self.dial_tick(now);
+        self.gaps_tick(now);
         if now >= self.next_update {
             self.look_for_update();
             self.next_update = now + crate::shell::DAY;
@@ -768,6 +936,10 @@ impl Shell {
         let Some(overlay) = self.overlay() else { return false };
         let yes = pressed == asks::CONFIRM || pressed == report::keys::PRIMARY;
         let no = pressed == asks::CANCEL || pressed == report::keys::SECONDARY;
+        if overlay == Overlay::Logs && pressed == report::keys::DETAILS {
+            self.more.logs.open = !self.more.logs.open;
+            return true;
+        }
         if !(yes || no) {
             return pressed == report::keys::LOG && overlay == Overlay::Crash && {
                 self.crash_with_log = !self.crash_with_log;
@@ -800,22 +972,19 @@ impl Shell {
                 }
             }
             Overlay::Question(Ask::Close) => self.closing_answered(yes),
-            Overlay::Question(Ask::Clear) => {
-                self.clearing = false;
-                if yes {
-                    self.send(serde_json::json!({"do": "clear"}));
-                }
-            }
             Overlay::Question(Ask::EndPodForUpdate) => {
                 self.end_pod_for_update = false;
                 if yes {
                     self.install_update(true);
                 }
             }
+            Overlay::Question(Ask::ForgetFriends) => self.forget_answered(yes),
+            Overlay::Logs => self.logs_answered(yes),
             Overlay::Question(Ask::Remove) => {
                 if let Some((id, _)) = self.removing.take()
                     && yes
                 {
+                    self.more.beyond.friend = None;
                     self.friend_call(move |core| {
                         Box::pin(async move { core.friends_remove(id).await })
                     });
@@ -823,18 +992,23 @@ impl Shell {
             }
             Overlay::Crash => {
                 let Some(note) = self.crash.clone() else { return true };
-                if yes {
+                if self.gaps.typed.sent.is_some() {
+                    // The report went, and Close is all that is left.
+                    self.crash_closed();
+                } else if yes {
                     self.crash_sending = true;
+                    self.gaps.typed.failure = None;
                     let with_log = self.crash_with_log;
+                    let (said, reply) =
+                        (self.gaps.typed.note.text.clone(), self.gaps.typed.reply.text.clone());
                     let (core, inbox) = (self.core.clone(), self.inbox.clone());
                     self.core.spawn(async move {
-                        let result =
-                            core.crash_send(note.id, String::new(), String::new(), with_log).await;
-                        inbox.post(crate::inbox::Msg::Sent(result.map(|_| ())));
+                        let result = core.crash_send(note.id, said, reply, with_log).await;
+                        inbox.post(crate::inbox::Msg::Sent(result));
                     });
                 } else {
                     self.core.crash_forget(&note.id);
-                    self.crash = None;
+                    self.crash_closed();
                 }
             }
         }
@@ -842,7 +1016,7 @@ impl Shell {
     }
 
     /// A friends call that changes something, then the list read again.
-    fn friend_call<F>(&self, call: F)
+    fn friend_call<F>(&mut self, call: F)
     where
         F: FnOnce(
                 orca_app::App,
@@ -851,6 +1025,8 @@ impl Shell {
             > + Send
             + 'static,
     {
+        self.friends.busy = true;
+        self.friends.notice = None;
         let (core, inbox) = (self.core.clone(), self.inbox.clone());
         self.core.spawn(async move {
             let result = call(core).await;
@@ -861,6 +1037,17 @@ impl Shell {
     /// A control was pressed or activated from the keyboard.
     fn activate(&mut self, pressed: Key) {
         if self.answer(pressed) {
+            return;
+        }
+        // The sun dial: its button opens and shuts the panel, and any other press shuts it.
+        let reduced = self.gaps.reduced;
+        if pressed == bar::SUNDIAL {
+            self.dial_toggle(reduced);
+            return;
+        }
+        if self.gaps.dial.open && !self.dial_keys(pressed, reduced) {
+            self.dial_show(false, reduced);
+        } else if self.gaps.dial.open {
             return;
         }
         // The window's own controls.
@@ -916,10 +1103,43 @@ impl Shell {
         }
     }
 
-    fn home_keys(&mut self, pressed: Key) {
+    /// The player menu's arrows, Home and End move the focus along its rows (PlayerSelect.svelte).
+    fn home_arrow(&mut self, key: &Pressed, focused: Option<Key>) -> bool {
+        if !self.menu_open {
+            return false;
+        }
+        let len = Player::ALL.len();
+        let at = (0..len).find(|i| Some(sub(home::keys::MENU, *i as u64)) == focused);
+        let to = match key {
+            Pressed::Named(NamedKey::ArrowDown) => at.map_or(0, |at| (at + 1) % len),
+            Pressed::Named(NamedKey::ArrowUp) => at.map_or(len - 1, |at| (at + len - 1) % len),
+            Pressed::Named(NamedKey::Home) => 0,
+            Pressed::Named(NamedKey::End) => len - 1,
+            _ => return false,
+        };
+        self.out.push(Command::Focus(sub(home::keys::MENU, to as u64)));
+        true
+    }
+
+    pub(crate) fn home_keys(&mut self, pressed: Key) {
         let busy = self.closing || self.abandoned;
+        // A press anywhere else dismisses the menu, as the popover is light-dismissed.
+        let item = (0..Player::ALL.len()).any(|i| pressed == sub(home::keys::MENU, i as u64));
+        if self.menu_open && pressed != home::keys::PLAYER && !item {
+            self.menu_open = false;
+        }
         if pressed == home::keys::PLAYER {
             self.menu_open = !self.menu_open;
+            if self.menu_open {
+                // It opens with the focus on the chosen player, drawn when a key opened it.
+                let at = Player::ALL.iter().position(|p| *p == self.selected()).unwrap_or(0);
+                let row = sub(home::keys::MENU, at as u64);
+                self.out.push(if self.row.pointer {
+                    Command::FocusQuiet(row)
+                } else {
+                    Command::Focus(row)
+                });
+            }
         } else if pressed == home::keys::ACT {
             let selected = self.selected();
             let restart = self.act() == Some(Act::Restart);
@@ -945,7 +1165,14 @@ impl Shell {
         } else if pressed == home::keys::CREATE && !busy {
             self.want_create();
         } else if pressed == home::keys::JOIN && !busy {
-            self.want_join();
+            let creating = self.starting == Some(Starting::Create);
+            let waiting = self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT);
+            if creating && waiting {
+                // The button reads Cancel while the Pod is awaited (`oncancel`).
+                self.cancel_start();
+            } else if !creating {
+                self.want_join();
+            }
         } else if pressed == home::keys::SETTINGS {
             self.open_settings("home");
         } else if pressed == home::keys::FRIENDS {
@@ -973,7 +1200,15 @@ impl Shell {
         } else if pressed == name::keys::GO {
             self.try_join();
         } else if pressed == name::keys::REFRESH {
-            self.friends_on = Some(self.core.friends_state().on);
+            self.load_listed();
+        } else {
+            let ids = self.gaps.listed_ids.clone();
+            for (at, host) in ids.into_iter().enumerate() {
+                if pressed == sub(name::keys::ASK, at as u64) {
+                    self.ask_host(host);
+                    return;
+                }
+            }
         }
     }
 
@@ -995,6 +1230,27 @@ impl Shell {
             self.intro.at = self.intro.at.saturating_sub(1);
         } else if pressed == intro::keys::SKIP {
             self.intro_done();
+        } else if pressed == intro::keys::LOCATE {
+            self.intro_locate();
+        } else if pressed == intro::keys::FRIENDS_YES || pressed == intro::keys::FRIENDS_NO {
+            self.intro_friends(pressed == intro::keys::FRIENDS_YES);
+        } else if pressed == intro::keys::USAGE {
+            if let Some(on) = self.usage {
+                self.intro_usage(!on);
+            }
+        } else if pressed == intro::keys::DISCORD {
+            if self.discord.as_ref().is_some_and(|state| state.available) {
+                let on = !self.store.flag(store::DISCORD, false);
+                self.intro_discord(on);
+            }
+        } else if pressed == intro::keys::TERMS {
+            self.gaps.intro_reading = Some(intro::Reading::Terms);
+        } else if pressed == intro::keys::PRIVACY {
+            self.gaps.intro_reading = Some(intro::Reading::Privacy);
+        } else if pressed == intro::keys::READ_BACK {
+            self.gaps.intro_reading = None;
+        } else if self.picture_key(pressed) {
+            // The picture page's choices are the ones of Settings (more_picture.rs).
         } else if pressed == intro::keys::ARTIST {
             let core = self.core.clone();
             self.core.spawn(async move {
@@ -1015,8 +1271,12 @@ impl Shell {
         } else if pressed == settings::keys::SAVE {
             self.save_name();
         } else {
+            if self.more_keys(pressed) {
+                return;
+            }
             for (index, pane) in Pane::ALL.iter().enumerate() {
                 if pressed == sub(settings::keys::TAB, index as u64) {
+                    self.more_tab(*pane);
                     self.settings_pane = *pane;
                     if *pane == Pane::Friends {
                         self.load_friends();
@@ -1084,6 +1344,8 @@ impl Shell {
         if pressed == panes::keys::SKY_LIVE {
             let on = !self.store.flag(store::SKY_LIVE, false);
             self.set_sun(on);
+        } else if pressed == panes::keys::SKY_LOCATE {
+            self.locate();
         } else if pressed == panes::keys::COVER_LIGHT {
             let on = !self.store.flag(store::COVER_LIGHT, true);
             self.store.set_flag(store::COVER_LIGHT, on);
@@ -1128,6 +1390,8 @@ impl Shell {
         if pressed == panes::keys::COPY_EMAIL {
             self.out.push(Command::Copy(panes::words::SUPPORT_EMAIL.to_owned()));
             self.say("Copied");
+        } else if pressed == panes::keys::SEND_LOGS {
+            self.open_logs();
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
@@ -1163,9 +1427,10 @@ impl Shell {
         } else if pressed == friends::keys::COPY_CODE {
             if let Some(code) = self.friends.code.clone() {
                 self.out.push(Command::Copy(code));
+                self.code_copied();
             }
         } else if pressed == friends::keys::ADD {
-            self.ask_friend();
+            self.friend_ask();
         } else {
             self.friends_row(pressed);
         }
@@ -1202,9 +1467,13 @@ impl Shell {
         }
         for (at, id) in self.outgoing_ids.clone().into_iter().enumerate() {
             if pressed == sub(friends::keys::CANCEL, at as u64) {
-                self.friend_call(move |core| {
-                    Box::pin(async move { core.friends_remove(id).await })
-                });
+                let name = self
+                    .friends
+                    .outgoing
+                    .get(at)
+                    .map(|person| person.name.clone())
+                    .unwrap_or_default();
+                self.cancel_request(id, name);
                 return;
             }
         }
@@ -1254,6 +1523,10 @@ impl Shell {
 
     fn pod_keys(&mut self, pressed: Key) {
         let Some(view) = self.view.clone() else { return };
+        // A press anywhere else closes the guest's menu, as a popover is light-dismissed.
+        if self.row.open && !self.row_owns(pressed, &view) {
+            self.row.close();
+        }
         if pressed == GEAR {
             if self.pod_settings {
                 self.close_settings();
@@ -1292,8 +1565,7 @@ impl Shell {
             self.invite_keys(pressed, &view);
             return;
         }
-        if pressed == people::LEAVE {
-            self.leave(Screen::Home, false);
+        if self.people_keys(pressed, &view) {
             return;
         }
         if self.panel_keys(pressed, &view) {
@@ -1316,14 +1588,30 @@ impl Shell {
             self.panel = toggle(self.panel, Panel::Chat);
             return true;
         }
+        if pressed == controls::PHONE {
+            self.panel = toggle(self.panel, Panel::Control);
+            if self.panel == Some(Panel::Control) {
+                self.phone_opened();
+            }
+            return true;
+        }
         if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
             self.open_add();
+            return true;
+        }
+        if pressed == chat::keys::SEND && self.panel == Some(Panel::Chat) {
+            self.send_chat();
             return true;
         }
         if pressed == add::keys::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
+            // The way back of an add panel with a list open in place closes the list first.
+            if pressed == add::keys::BACK && self.back_from_open() {
+                return true;
+            }
             self.panel = None;
             return true;
         }
@@ -1331,11 +1619,13 @@ impl Shell {
             Some(Panel::Add) => {
                 if pressed == add::keys::SEARCH {
                     self.add_tab = Tab::Search;
+                    self.out.push(Command::Focus(add::keys::FIELD));
                     return true;
                 }
                 return self.row_keys(pressed, view);
             }
             Some(Panel::Sync) => return self.sync_keys(pressed, view),
+            Some(Panel::Control) => return self.phone_keys(pressed),
             _ => {}
         }
         false
@@ -1453,6 +1743,7 @@ impl Shell {
         key: Key,
         at: orca_ui::sk::Point,
         rect: orca_ui::sk::Rect,
+        scroll: f32,
         phase: Carrying,
     ) {
         let rows = self.shown_upcoming();
@@ -1466,8 +1757,10 @@ impl Shell {
             else {
                 return;
             };
+            // Where the first row to come would stand with the list at its top: the list may be
+            // scrolled when the row is taken, and is moved along while it is carried.
             self.carry = Some(crate::reorder::Carried {
-                base: rect.top - from as f32 * lane::ROW,
+                base: rect.top - from as f32 * lane::ROW + scroll,
                 grip: at.y - rect.top,
                 held: Held { id: rows[from].id.clone(), to: from, dy: 0.0 },
             });
@@ -1478,8 +1771,9 @@ impl Shell {
             self.carry = None;
             return;
         };
-        carried.held.to = lane::gap_at(at.y - carried.base, rows.len());
-        carried.held.dy = at.y - carried.grip - (carried.base + from as f32 * lane::ROW);
+        let top = lane::first_top(carried.base, scroll);
+        carried.held.to = lane::gap_at(at.y - top, rows.len());
+        carried.held.dy = at.y - carried.grip - (top + from as f32 * lane::ROW);
         if phase != Carrying::Dropped {
             return;
         }
@@ -1489,7 +1783,14 @@ impl Shell {
         if index == from {
             return;
         }
-        let place = crate::reorder::Place::at(&rows, &id, index);
+        self.ask_move(&rows, &id, index);
+    }
+
+    /// Asks the Pod to put a row at a place among the others, and shows it there until the Pod
+    /// has answered (`pod/Queue.svelte`, `moveTo`).
+    fn ask_move(&mut self, rows: &[Item], id: &str, index: usize) {
+        let id = id.to_owned();
+        let place = crate::reorder::Place::at(rows, &id, index);
         self.moves_asked += 1;
         let asked = self.moves_asked;
         self.moves.push(crate::reorder::Move {
@@ -1497,12 +1798,44 @@ impl Shell {
             item: id.clone(),
             place: place.clone(),
             answered: None,
+            asked: Instant::now(),
+            remove: false,
         });
         let command = serde_json::json!({"do": "move", "item": id, "place": place.json()});
         let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
             self.moves.retain(|each| each.key != asked);
             return;
         };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.pod_command(command).await;
+                if let Err(refusal) = &result {
+                    let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+                    inbox.post(crate::inbox::Msg::Refused(crate::words::refusal(&said)));
+                }
+                inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
+            })
+        });
+    }
+
+    /// Asks the Pod to remove a row. The row stays where it is until the Pod has said so, and
+    /// steps back if that takes longer than a moment (`pod/Queue.svelte`, `intend`).
+    fn ask_remove(&mut self, id: &str) {
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(
+            serde_json::json!({"do": "remove", "item": id}),
+        ) else {
+            return;
+        };
+        self.moves_asked += 1;
+        let asked = self.moves_asked;
+        self.moves.push(crate::reorder::Move {
+            key: asked,
+            item: id.to_owned(),
+            place: crate::reorder::Place::End,
+            answered: None,
+            asked: Instant::now(),
+            remove: true,
+        });
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
@@ -1657,7 +1990,135 @@ impl Shell {
         }
     }
 
+    /// The buttons of a queue row and the form for a link (`pod/Queue.svelte`). Whether the press
+    /// was one of theirs.
+    fn queue_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+        if pressed == queue::LINK_GO {
+            self.attach_link(view);
+            return true;
+        }
+        if pressed == queue::LINK_CANCEL {
+            self.attaching = None;
+            return true;
+        }
+        let rows = self.shown_upcoming();
+        for (at, item) in rows.iter().enumerate() {
+            if pressed == sub(queue::TOP, at as u64) {
+                self.ask_move(&rows, &item.id, 0);
+                return true;
+            }
+            if pressed == sub(queue::REMOVE, at as u64) {
+                self.ask_remove(&item.id);
+                return true;
+            }
+            if pressed == sub(queue::WORD, at as u64) {
+                self.row_word(item, view);
+                return true;
+            }
+        }
+        if pressed == sub(queue::WORD, u64::MAX)
+            && let Some(item) = &view.queue.current
+        {
+            self.row_word(item, view);
+            return true;
+        }
+        false
+    }
+
+    /// The word button of a row: use the other recording, or open the form for a link.
+    fn row_word(&mut self, item: &Item, view: &PodView) {
+        match lane::word_of(view, item) {
+            Some(lane::Word::UseIt) => {
+                self.send(serde_json::json!({"do": "accept_alternative", "item": item.id}));
+            }
+            Some(lane::Word::PasteLink) => {
+                self.attaching = Some(crate::reorder::Attach::new(&item.id));
+                self.out.push(Command::Focus(queue::LINK));
+            }
+            None => {}
+        }
+    }
+
+    /// Reads the link that was typed and gives the track to the row (`pod/Queue.svelte`,
+    /// `attach`): a link of another service is refused here, the Pod's refusal and the
+    /// catalog's failure are said under the field, and the form closes when the Pod agrees.
+    fn attach_link(&mut self, view: &PodView) {
+        let Some(attach) = &mut self.attaching else { return };
+        let text = attach.field.borrow().text.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        attach.notice = None;
+        let item = attach.item.clone();
+        let provider = view.player.provider.clone();
+        let service = orca_interface::screens::pod::words::service(&provider).to_owned();
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = match core.track_link(&text).await {
+                    Err(failure) => Err(crate::finds::find_failure(&failure, Some(&service))),
+                    Ok(linked) => {
+                        let theirs = serde_json::to_value(linked.link.provider).ok();
+                        if theirs.as_ref().and_then(|value| value.as_str()) != Some(&provider) {
+                            Err(crate::words::refusal(
+                                &serde_json::json!({"kind": "wrong_service"}),
+                            ))
+                        } else {
+                            let command = serde_json::json!({
+                                "do": "attach",
+                                "item": item,
+                                "link": serde_json::to_value(&linked.link).unwrap_or_default(),
+                            });
+                            match serde_json::from_value::<orca_engine::Command>(command) {
+                                Err(_) => Err("The request wasn't valid.".to_owned()),
+                                Ok(command) => core.pod_command(command).await.map_err(|refusal| {
+                                    let said = serde_json::to_value(&refusal).unwrap_or_default();
+                                    crate::words::refusal(&said)
+                                }),
+                            }
+                        }
+                    }
+                };
+                inbox.post(crate::inbox::Msg::Attached { item, result });
+            })
+        });
+    }
+
+    /// Delete removes the focused row and Alt with an arrow moves it one place
+    /// (`pod/Queue.svelte`, `keyed`). Whether the key was a row's.
+    fn row_key(
+        &mut self,
+        named: NamedKey,
+        mods: orca_ui::window::Mods,
+        focused: Option<Key>,
+    ) -> bool {
+        let Some(focused) = focused else { return false };
+        let Some(view) = self.view.clone() else { return false };
+        if !self.in_pod_screen() || self.panel.is_some() || queue_off(&view).is_some() {
+            return false;
+        }
+        let rows = self.shown_upcoming();
+        let Some(at) = (0..rows.len()).find(|at| sub(queue::ROW, *at as u64) == focused) else {
+            return false;
+        };
+        match named {
+            NamedKey::Delete => self.ask_remove(&rows[at].id),
+            NamedKey::ArrowUp | NamedKey::ArrowDown if mods.alt => {
+                let to = if named == NamedKey::ArrowUp { at.checked_sub(1) } else { Some(at + 1) };
+                if let Some(to) = to.filter(|to| *to < rows.len()) {
+                    // The focus follows the row to its new place.
+                    self.out.push(Command::Focus(sub(queue::ROW, to as u64)));
+                    self.ask_move(&rows, &rows[at].id, to);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn player_keys(&mut self, pressed: Key, view: &PodView) {
+        if self.queue_keys(pressed, view) {
+            return;
+        }
         let going = matches!(view.playback.timeline.state.as_str(), "playing" | "preparing");
         if pressed == controls::PREVIOUS {
             self.send(serde_json::json!({"do": "previous"}));
@@ -1670,10 +2131,24 @@ impl Shell {
         } else if pressed == controls::QUEUE {
             self.queue_shown = !self.queue_shown;
             self.store.set_flag(store::QUEUE_HIDDEN, !self.queue_shown);
+        } else if pressed == stage::OPEN_PLAYER {
+            if let Some(player) = self.pod_player() {
+                self.open_player(player, false);
+            }
+        } else if pressed == stage::FOLLOW {
+            self.send(serde_json::json!({"do": "follow", "on": true}));
+        } else if pressed == stage::RESYNC {
+            self.send(serde_json::json!({"do": "resync"}));
         } else if pressed == controls::COMPACT {
             self.compact(true);
         } else if pressed == queue::CLEAR {
-            self.clearing = true;
+            // One button for both words: it asks, and when asked it takes the question back.
+            self.clearing = !self.clearing;
+        } else if pressed == queue::CLEAR_GO {
+            self.clearing = false;
+            if queue_off(view).is_none() {
+                self.send(serde_json::json!({"do": "clear"}));
+            }
         } else if pressed == queue::SHUFFLE {
             self.send(serde_json::json!({"do": "shuffle"}));
         } else if pressed == queue::REPEAT {
@@ -1684,9 +2159,12 @@ impl Shell {
             };
             self.send(serde_json::json!({"do": "repeat", "mode": next}));
         } else {
-            for (at, item) in view.queue.upcoming.iter().enumerate() {
-                if pressed == sub(queue::ROW, at as u64) {
-                    self.send(serde_json::json!({"do": "jump", "item": item.id}));
+            // A row plays now (`jump`): not the one that plays, and not while playback is locked.
+            if jump_off(view).is_none() {
+                for (at, item) in self.shown_upcoming().iter().enumerate() {
+                    if pressed == sub(queue::ROW, at as u64) {
+                        self.send(serde_json::json!({"do": "jump", "item": item.id}));
+                    }
                 }
             }
             let reactions = ["love", "fire", "laugh", "wow"];
@@ -1724,8 +2202,18 @@ impl Shell {
 
     /// Gives a typing event to the field that is on show, and says what came of it.
     fn typing(&mut self, event: &Event, frame: &mut Frame) -> bool {
-        if self.overlay().is_some() {
-            return false;
+        if self.overlay() == Some(Overlay::Logs) {
+            return self.type_logs(event, frame);
+        }
+        match self.overlay() {
+            Some(Overlay::Crash) if self.gaps.typed.sent.is_none() => {
+                let typed = &mut self.gaps.typed;
+                let a = typed.note.event(report::keys::NOTE, event, frame, false);
+                let b = typed.reply.event(report::keys::REPLY, event, frame, false);
+                return a.taken || b.taken;
+            }
+            Some(_) => return false,
+            None => {}
         }
         if self.in_pod_screen() {
             if self.pod_settings {
@@ -1756,7 +2244,7 @@ impl Shell {
             Screen::Friends => {
                 let out = self.friends_field.event(friends::keys::FIELD, event, frame, false);
                 if out.submit {
-                    self.ask_friend();
+                    self.friend_ask();
                 }
                 out.taken
             }
@@ -1766,6 +2254,17 @@ impl Shell {
 
     /// The fields of the panel beside the stage.
     fn type_panel(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        if self.panel.is_none()
+            && let Some(attach) = &self.attaching
+        {
+            let out = attach.field.borrow_mut().event(queue::LINK, event, frame, false);
+            if out.submit
+                && let Some(view) = self.view.clone()
+            {
+                self.attach_link(&view);
+            }
+            return out.taken;
+        }
         match self.panel {
             Some(Panel::Add) => {
                 let a = self.add_search.event(add::keys::FIELD, event, frame, false);
@@ -1775,17 +2274,36 @@ impl Shell {
             Some(Panel::Chat) => {
                 let out = self.chat_field.event(chat::keys::FIELD, event, frame, false);
                 if out.submit {
-                    let said = self.chat_field.text.trim().to_owned();
-                    if !said.is_empty() && self.view.as_ref().is_some_and(|view| view.chat_on) {
-                        self.send(serde_json::json!({"do": "chat", "text": said}));
-                        self.chat_field = Field::new("");
-                    }
+                    self.send_chat();
                 }
                 out.taken
             }
             Some(Panel::Sync) => self.slide(event, frame),
             _ => false,
         }
+    }
+
+    /// The chat field was submitted or Send was pressed (pod/Chat.svelte, `send`): the line
+    /// goes, and stays in the field until the Pod has taken it.
+    fn send_chat(&mut self) {
+        let on = self.view.as_ref().is_some_and(|view| view.chat_on);
+        let Some(said) = self.gaps.chat.begin(&self.chat_field.text, on) else { return };
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(
+            serde_json::json!({"do": "chat", "text": said}),
+        ) else {
+            self.gaps.chat.done(false, &self.chat_field.text);
+            return;
+        };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.pod_command(command).await;
+                if let Err(refusal) = &result {
+                    let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+                    inbox.post(crate::inbox::Msg::Refused(crate::words::refusal(&said)));
+                }
+                inbox.post(crate::inbox::Msg::ChatDone { ok: result.is_ok() });
+            })
+        });
     }
 
     fn type_settings(&mut self, event: &Event, frame: &mut Frame) -> bool {
@@ -1795,6 +2313,14 @@ impl Shell {
                 self.ask_friend();
             }
             return out.taken;
+        }
+        if self.settings_pane == Pane::Sky && self.store.flag(store::SKY_LIVE, false) {
+            let lat = self.more.beyond.sky.lat.event(panes::keys::SKY_LAT, event, frame, false);
+            let lon = self.more.beyond.sky.lon.event(panes::keys::SKY_LON, event, frame, false);
+            if lat.submit || lon.submit {
+                self.place_enter();
+            }
+            return lat.taken || lon.taken;
         }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
@@ -1826,7 +2352,12 @@ mod ids {
 }
 
 impl App for Shell {
+    fn dismissable(&self) -> bool {
+        self.row.open || self.menu_open || self.gaps.dial.open
+    }
+
     fn view(&mut self, frame: &mut Frame) -> Node {
+        self.gaps.reduced = frame.tweens.reduced;
         self.tick();
         let node = self.build(frame);
         self.wake(frame);
@@ -1839,6 +2370,7 @@ impl App for Shell {
     }
 
     fn event(&mut self, event: Event, frame: &mut Frame) {
+        self.gaps.reduced = frame.tweens.reduced;
         match &event {
             Event::Woken => {
                 self.drain();
@@ -1848,16 +2380,64 @@ impl App for Shell {
                 self.seen = *seen;
                 self.looker.show(*seen);
             }
+            Event::CopyFailed => self.code_not_copied(),
             Event::CloseRequested => self.close_requested(),
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
                     self.activate(asks::CANCEL);
+                } else if let Some(Overlay::Logs) = self.overlay() {
+                    self.logs_escape();
+                } else if self.panel == Some(Panel::Add) && self.stock.menu.take().is_some() {
+                    // An open menu of playlists closes first, as a popover does.
+                } else if self.panel == Some(Panel::Add)
+                    && self.add_tab == Tab::Search
+                    && self.stock.open.is_none()
+                    && frame.focused == Some(add::keys::FIELD)
+                {
+                    // Escape in the search field closes the panel.
+                    self.panel = None;
+                } else if self.row.open || self.menu_open {
+                    self.row.close();
+                    self.menu_open = false;
                 }
             }
-            Event::Activate(pressed) => self.activate(*pressed),
+            Event::PointerDown(pressed) => {
+                if self.panel == Some(Panel::Add) {
+                    self.dismiss_menu(*pressed);
+                }
+            }
+            Event::Key { key, .. } if self.menu_arrow_now(key, frame.focused) => {}
+            Event::Key { key, .. } if self.home_arrow(key, frame.focused) => {}
+            Event::Away => {
+                self.row.close();
+                self.menu_open = false;
+                // The sun dial's panel is a popover too: a press on bare ground shuts it.
+                if self.gaps.dial.open {
+                    self.dial_show(false, frame.tweens.reduced);
+                }
+            }
+            Event::Compacted => self.switching = None,
+            Event::Activate(pressed) => {
+                // A press of the pointer, or a key on a control the keyboard had reached.
+                self.row.pointer = !frame.focus_visible;
+                self.activate(*pressed)
+            }
+            // A click on a row does nothing; a double click plays it, as Enter does.
+            Event::Double(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
-            Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),
+            Event::Carry { key, at, rect, scroll, phase } => {
+                let reduced = frame.tweens.reduced;
+                if !self.dial_carried(*key, *at, *rect, *phase, reduced) {
+                    self.carried(*key, *at, *rect, *scroll, *phase);
+                }
+            }
+            Event::Key { key: Pressed::Named(named), mods, .. }
+                if self.row_key(*named, *mods, frame.focused) => {}
             _ => {
+                if self.dial_key(&event, frame.tweens.reduced) {
+                    self.flush(frame);
+                    return;
+                }
                 if self.typing(&event, frame) {
                     self.flush(frame);
                     return;
@@ -1909,6 +2489,15 @@ impl App for Shell {
                 self.panel = Some(beside);
                 screens.push(self.pod_node(&mut ui, &view, None));
             }
+            // The phone's panel, with the choices and with a code (the path of its squares is
+            // drawn by nothing else).
+            let phone = std::mem::take(&mut self.phone);
+            self.panel = Some(Panel::Control);
+            self.phone.known = true;
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone.opened = Some("http://warm.invalid/#warm".into());
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone = phone;
             (self.panel, self.chat_seen) = (panel, seen);
             // A row in the hand: its shadow and the blur behind it are drawn by nothing
             // else, and drawing them the first time cost the first frame of a drag 7 to 12 ms
@@ -1924,6 +2513,47 @@ impl App for Shell {
                 self.carry = carry;
             }
         }
+        self.row.seen.clear();
+        self.row.offer_mode = 0;
+        // The sun dial's panel, which the browser rehearses in a second dial nobody sees
+        // (`Sundial.svelte`, "The rehearsal"): both grounds, open half way and wide, with and
+        // without a cover, a pointer on it and the sun moved, the sun at four hours.
+        let day = (*self.sky_day()).clone();
+        let ground = ui.theme;
+        for elevation in [elevation, -30.0] {
+            ui.theme = Theme::of(&sky_at(elevation));
+            for (p, minutes, covered, hovered, moved) in [
+                (0.5, 360.0, false, false, false),
+                (1.0, 720.0, false, true, true),
+                (1.0, 1080.0, false, false, false),
+                (1.0, 0.0, false, false, true),
+                (1.0, 480.0, true, true, false),
+            ] {
+                screens.push(orca_interface::sundial::panel(
+                    &mut ui,
+                    &orca_interface::sundial::DialView {
+                        p,
+                        open: true,
+                        day: day.clone(),
+                        minutes,
+                        covered,
+                        light: if covered {
+                            orca_interface::sundial::words::COVERED.into()
+                        } else {
+                            orca_interface::sundial::words::REST.into()
+                        },
+                        hovered,
+                        toggle: Some(if covered {
+                            orca_interface::sundial::words::SHOW
+                        } else {
+                            orca_interface::sundial::words::HIDE
+                        }),
+                        back: moved.then_some(orca_interface::sundial::words::BACK_TO_SUNRISE),
+                    },
+                ));
+            }
+        }
+        ui.theme = ground;
         if let Ok(view) = PodView::from_json(WARM_WAITING) {
             screens.push(invite::invite(&mut ui, &view, None));
             screens.push(standby::standby(&mut ui, Some(&view), true, None));

@@ -14,6 +14,7 @@ use crate::controls::{Ui, mix};
 use crate::marks::{Player, paint_mark};
 use crate::strings;
 use crate::theme::{BAR_HEIGHT, radius, space, text};
+use crate::transition::{self, Crossing, swap};
 
 /// What the home screen shows.
 #[derive(Clone, Debug)]
@@ -29,6 +30,24 @@ pub struct Home {
     pub menu: Option<Vec<(Player, &'static str)>>,
     /// Why the last Pod could not begin, under the buttons.
     pub failure: Option<String>,
+}
+
+/// A Pod being made, as the page's Home shows it (`creating` and `waiting` of Home.svelte).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wait {
+    /// A Pod is being created and is not there yet: the player's row and the footer are inert.
+    pub creating: bool,
+    /// It has taken longer than a moment (WAIT_MS): the buttons say Connecting and Cancel and
+    /// the rest steps back.
+    pub waiting: bool,
+}
+
+/// The labels of the two large buttons, which cross where they stand when they change
+/// (`Swap.svelte`).
+#[derive(Debug, Default)]
+pub struct Labels {
+    pub create: Crossing<String>,
+    pub join: Crossing<String>,
 }
 
 /// What the player's row offers beside its name.
@@ -289,8 +308,20 @@ struct Kind {
     border: sk::Color4f,
 }
 
-/// One of the two large buttons: a glyph at the left edge and the words in the middle.
-fn action(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, words: &str, kind: Kind) -> Node {
+/// One of the two large buttons: a glyph at the left edge and the words in the middle. The
+/// glyph is `glyph` as clear (it goes while a Pod is awaited), and the words cross when they
+/// change if `labels` is given.
+#[allow(clippy::too_many_arguments)]
+fn action(
+    ui: &mut Ui,
+    name: &'static str,
+    key: Key,
+    icon: Icon,
+    words: &str,
+    kind: Kind,
+    glyph: f32,
+    labels: Option<(&mut Crossing<String>, Key)>,
+) -> Node {
     let state = ui.state(key);
     let glyph = Node::new(Style {
         position: Position::Absolute,
@@ -306,7 +337,15 @@ fn action(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, words: &str, ki
         display: Display::Grid,
         ..Style::default()
     })
-    .child(Node::icon(icon, 20.0, kind.ink));
+    .child(Node::icon(icon, 20.0, kind.ink))
+    .look(Look { opacity: glyph, ..Look::default() });
+    let fonts = ui.fonts;
+    let ink = kind.ink;
+    let label = |words: &str| Node::text(fonts.shape(words, &text::ACTION), text::ACTION.line, ink);
+    let label = match labels {
+        Some((crossing, base)) => swap(ui.frame.tweens, crossing, base, words, label, true),
+        None => label(words),
+    };
     Node::new(Style {
         justify_content: JustifyContent::CENTER,
         size: Size { width: auto(), height: length(54.0) },
@@ -330,10 +369,7 @@ fn action(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, words: &str, ki
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .children([
-        glyph,
-        Node::text(ui.fonts.shape(words, &text::ACTION), text::ACTION.line, kind.ink),
-    ])
+    .children([glyph, label])
 }
 
 /// A quiet button of the footer: an icon of 18 and a word, soft until pointed at.
@@ -375,13 +411,35 @@ fn quiet(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, words: &str) -> 
 
 /// The home screen as a tree of boxes.
 pub fn home(ui: &mut Ui, home: &Home) -> Node {
+    home_with(ui, home, Wait::default(), None)
+}
+
+/// The home screen while a Pod may be being made. `labels` keeps the words of the two buttons
+/// from one frame to the next, so that they cross when they change.
+pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Labels>) -> Node {
     let theme = ui.theme;
+    // `.home__rest` and `.home__glyph` ease their opacity over a state change.
+    let ms = crate::motion::duration::STATE as f32;
+    let step = crate::motion::curve::standard;
+    let aside = f32::from(u8::from(wait.waiting));
+    let aside = ui.frame.tweens.to(transition::keys::SOFT ^ 0x484f_4d45, aside, ms, step);
+    let glyph = 1.0 - aside;
+    let rest = 1.0 - 0.55 * aside;
+    let (create_labels, join_labels) = match labels {
+        Some(labels) => (
+            Some((&mut labels.create, transition::keys::LABEL ^ 0x43)),
+            Some((&mut labels.join, transition::keys::LABEL ^ 0x4a)),
+        ),
+        None => (None, None),
+    };
+    let create_words = if wait.waiting { strings::pod::CONNECTING } else { strings::home::CREATE };
+    let join_words = if wait.waiting { strings::pod::CANCEL } else { strings::home::JOIN };
     let create = action(
         ui,
         "create",
         keys::CREATE,
         Icon::Plus,
-        strings::home::CREATE,
+        create_words,
         Kind {
             rest: theme.solid,
             hover: theme.solid_hover,
@@ -389,13 +447,15 @@ pub fn home(ui: &mut Ui, home: &Home) -> Node {
             ink: theme.on_solid,
             border: CLEAR,
         },
+        glyph,
+        create_labels,
     );
     let join = action(
         ui,
         "join",
         keys::JOIN,
         Icon::ArrowRight,
-        strings::home::JOIN,
+        join_words,
         Kind {
             rest: theme.lift,
             hover: theme.lift_hover,
@@ -403,6 +463,8 @@ pub fn home(ui: &mut Ui, home: &Home) -> Node {
             ink: theme.fg,
             border: theme.rule,
         },
+        glyph,
+        join_labels,
     );
     let actions = Node::new(Style {
         display: Display::Grid,
@@ -411,7 +473,9 @@ pub fn home(ui: &mut Ui, home: &Home) -> Node {
     })
     .name("actions")
     .children([create, join]);
-    let player = player_row(ui, home);
+    let mut player = player_row(ui, home);
+    player.item.look.opacity = rest;
+    player.item.inert = wait.creating;
     let stack = Node::new(Style {
         position: Position::Relative,
         size: Size { width: length(320.0), height: auto() },
@@ -455,6 +519,8 @@ pub fn home(ui: &mut Ui, home: &Home) -> Node {
     })
     .name("foot")
     .children([settings, friends]);
+    foot.item.look.opacity = rest;
+    foot.item.inert = wait.creating;
     if let Some(version) = &home.version {
         foot = foot.child(Node::text(
             ui.fonts.shape(version, &text::META.tabular()),

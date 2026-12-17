@@ -44,6 +44,8 @@ pub struct Button<'w> {
     pub wide: bool,
     /// The padding left and right where a rule gives another than the kind's.
     pub pad: Option<f32>,
+    /// The quiet kind in the full ink at rest, where a rule says `color: var(--fg)`.
+    pub strong: bool,
 }
 
 impl<'w> Button<'w> {
@@ -64,6 +66,7 @@ impl<'w> Button<'w> {
             radius,
             wide: false,
             pad: None,
+            strong: false,
         }
     }
 
@@ -104,7 +107,7 @@ pub fn button(ui: &mut Ui, b: Button) -> Node {
             CLEAR,
             theme.wash,
             theme.wash_strong,
-            if hovered { theme.fg } else { theme.fg_soft },
+            if hovered || b.strong { theme.fg } else { theme.fg_soft },
             CLEAR,
         ),
     };
@@ -160,6 +163,7 @@ pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label:
         ..Style::default()
     })
     .name(name)
+    .title(label)
     .key(key)
     .access(accesskit::Role::Button, label)
     .look(Look {
@@ -242,6 +246,43 @@ pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> N
 /// fringes in some places (the invitation's seats, the rows of the friends list that stand in
 /// a corner of their own) and plain gray in others (Settings, a request's row, a seat that is
 /// away); `lcd` says which. Why it differs between rows is not known.
+/// A person's disc with their picture in it when they keep one (`Avatar.svelte`, `picture`):
+/// the picture fills the disc, cropped about its middle (`object-fit: cover`). Without one it
+/// is the letter's disc, smoothed as the friends list has it.
+pub fn avatar_picture(
+    ui: &Ui,
+    name: &str,
+    hue: f64,
+    size: f32,
+    picture: Option<&sk::Image>,
+) -> Node {
+    let Some(image) = picture.cloned() else {
+        return avatar_with(ui, Some(name), hue, size, false, false);
+    };
+    Node::drawing(
+        size,
+        size,
+        Box::new(move |canvas, rect| {
+            let (w, h) = (image.width() as f32, image.height() as f32);
+            let side = w.min(h);
+            let from = sk::Rect::from_xywh((w - side) / 2.0, (h - side) / 2.0, side, side);
+            canvas.save();
+            canvas.clip_rrect(sk::RRect::new_oval(rect), sk::ClipOp::Intersect, true);
+            let mut paint = sk::Paint::default();
+            paint.set_anti_alias(true);
+            canvas.draw_image_rect_with_sampling_options(
+                &image,
+                Some((&from, sk::canvas::SrcRectConstraint::Strict)),
+                rect,
+                sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::Linear),
+                &paint,
+            );
+            canvas.restore();
+        }),
+    )
+    .name("avatar")
+}
+
 pub fn avatar_with(
     ui: &Ui,
     name: Option<&str>,
@@ -249,6 +290,28 @@ pub fn avatar_with(
     size: f32,
     away: bool,
     lcd: bool,
+) -> Node {
+    avatar_filtered(ui, name, hue, size, away, lcd, false)
+}
+
+/// `filter: grayscale(1)` of a colour: every channel becomes the luma of the three, as the
+/// filter's matrix says (0.2126, 0.7152, 0.0722).
+fn grayscale(c: [u8; 3]) -> [u8; 3] {
+    let luma = 0.2126 * f32::from(c[0]) + 0.7152 * f32::from(c[1]) + 0.0722 * f32::from(c[2]);
+    let v = luma.round().clamp(0.0, 255.0) as u8;
+    [v, v, v]
+}
+
+/// The same with the disc and its letter drawn in gray (`grey`), as a person whose service
+/// lacks a track is shown beside the row of a search result.
+pub fn avatar_filtered(
+    ui: &Ui,
+    name: Option<&str>,
+    hue: f64,
+    size: f32,
+    away: bool,
+    lcd: bool,
+    grey: bool,
 ) -> Node {
     let theme = ui.theme;
     let base = Style {
@@ -296,7 +359,10 @@ pub fn avatar_with(
     };
     let ground = crate::sky::oklch(0.73, 0.045, hue);
     let ink = crate::sky::oklch(0.3, 0.03, hue);
-    let rgb = |c: [u8; 3]| orca_ui::tree::rgba(c[0], c[1], c[2], 1.0);
+    let rgb = |c: [u8; 3]| {
+        let c = if grey { grayscale(c) } else { c };
+        orca_ui::tree::rgba(c[0], c[1], c[2], 1.0)
+    };
     let style = TextStyle::new(orca_ui::text::Face::Sans, 600.0, size * 0.4, size * 0.4);
     let shaped = ui.fonts.shape(&crate::pod::initial(name), &style);
     let (disc, ink) = (rgb(ground), rgb(ink));

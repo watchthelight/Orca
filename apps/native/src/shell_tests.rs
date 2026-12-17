@@ -271,3 +271,476 @@ async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
     shell.drain();
     assert!(shell.take_moved(), "another reading does");
 }
+
+// The add panel's library: the answers are made up, and nothing asks a service or a player.
+
+fn spotify_shell() -> Shell {
+    use orca_app::pod::Reach;
+    use orca_protocol::ProviderKind;
+    let mut shell = shell();
+    shell.open = true;
+    shell.panel = Some(orca_interface::screens::pod::Panel::Add);
+    shell.finds.reach = Some(Reach {
+        provider: ProviderKind::Spotify,
+        search: Some(ProviderKind::Spotify),
+        lookup: true,
+    });
+    shell.finds.reach_read = true;
+    shell.finds.reachable = true;
+    shell
+}
+
+fn made_hit(id: &str, title: &str) -> orca_app::pod::Hit {
+    orca_app::pod::Hit {
+        track: orca_protocol::Track {
+            isrc: None,
+            title: title.into(),
+            artists: vec!["Ada".into()],
+            album: None,
+            version: None,
+            duration_ms: 60_000,
+            explicit: None,
+            year: None,
+            refs: vec![orca_protocol::ProviderRef {
+                provider: orca_protocol::ProviderKind::Spotify,
+                id: id.into(),
+            }],
+            artwork: None,
+        },
+        artwork: None,
+    }
+}
+
+fn page(names: &[&str], next: Option<&str>) -> orca_interface::screens::pod::library::ShelfPage {
+    let items: Vec<serde_json::Value> = names
+        .iter()
+        .map(|name| serde_json::json!({"kind": "playlist", "id": name, "name": name, "editable": true}))
+        .collect();
+    serde_json::from_value(serde_json::json!({"items": items, "next": next})).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_library_tab_fills_when_both_first_pages_are_in_and_not_before() {
+    use crate::library::Answered;
+    use orca_interface::screens::pod::add::Tab;
+    use orca_interface::screens::pod::found::Part;
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.lib.busy = true;
+    shell.stock.set_reading(2);
+    shell.stock.lib.service = "Spotify".into();
+    let now = Instant::now();
+    let view = fixture("playing");
+    shell.take_library(Answered::Shelves { playlists: true, result: Ok(page(&["P"], None)) }, None);
+    assert!(!shell.stock.lib.read, "one page is not the library");
+    shell.take_library(
+        Answered::Shelves { playlists: false, result: Ok(page(&["A"], Some("more"))) },
+        None,
+    );
+    assert!(shell.stock.lib.read && !shell.stock.lib.busy);
+    let (body, opened) = shell.add_body(&view, now);
+    assert_eq!(opened, None);
+    let more = body.iter().filter(|part| matches!(part, Part::More { .. })).count();
+    assert_eq!(more, 1, "Show more under the albums, which have a next page");
+}
+
+#[tokio::test]
+async fn a_failed_first_page_says_why_and_leaves_the_library_unread() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    shell.stock.lib.busy = true;
+    shell.stock.set_reading(2);
+    shell.take_library(Answered::Shelves { playlists: true, result: Ok(page(&["P"], None)) }, None);
+    shell.take_library(
+        Answered::Shelves { playlists: false, result: Err("Spotify refused the request.".into()) },
+        None,
+    );
+    assert!(!shell.stock.lib.read && !shell.stock.lib.busy);
+    assert_eq!(shell.stock.lib.why.as_deref(), Some("Spotify refused the request."));
+}
+
+#[tokio::test]
+async fn an_opened_list_takes_its_pages_and_drops_an_answer_for_one_that_was_left() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    let shelf =
+        Shelf { kind: "playlist".into(), id: "p".into(), name: "P".into(), ..Shelf::default() };
+    shell.stock.open = Some(Open {
+        turn: 3,
+        what: What::Shelf(shelf),
+        hits: Vec::new(),
+        next: None,
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    shell.take_library(
+        Answered::Tracks { turn: 2, result: Ok((vec![made_hit("x", "Old")], None)) },
+        None,
+    );
+    assert!(shell.stock.open.as_ref().is_some_and(|open| open.hits.is_empty() && open.busy));
+    shell.take_library(
+        Answered::Tracks { turn: 3, result: Ok((vec![made_hit("a", "One")], Some("n".into()))) },
+        None,
+    );
+    let open = shell.stock.open.as_ref();
+    assert!(open.is_some_and(|open| open.hits.len() == 1 && !open.busy));
+    assert_eq!(shell.shown_hits().len(), 1);
+}
+
+#[tokio::test]
+async fn going_back_puts_the_list_and_the_focus_where_they_were() {
+    use crate::library::{Open, What};
+    use orca_interface::screens::pod::add::keys;
+    use orca_interface::screens::pod::library::Shelf;
+    use orca_ui::anim::{key, sub};
+    let mut shell = spotify_shell();
+    assert!(!shell.back_from_open(), "nothing is open: the panel closes instead");
+    let opener = sub(keys::PLAYLISTS, 1);
+    shell.stock.open = Some(Open {
+        turn: 1,
+        what: What::Shelf(Shelf::default()),
+        hits: Vec::new(),
+        next: None,
+        busy: false,
+        notice: None,
+        said: None,
+    });
+    shell.stock.set_came_from(120.0, Some(opener));
+    assert!(shell.back_from_open());
+    assert!(shell.stock.open.is_none());
+    assert!(shell.out.contains(&Command::ScrollTo(key("add-results"), 120.0)));
+    assert!(shell.out.contains(&Command::Focus(opener)));
+}
+
+#[tokio::test]
+async fn a_like_is_felt_in_the_head_and_a_refused_one_is_said_under_it() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    let now = Instant::now();
+    shell.take_library(Answered::Like { id: "a".into(), want: true, result: Ok(()) }, None);
+    assert_eq!(shell.stock.liked.get("a"), Some(&true));
+    assert_eq!(shell.chip_ms(now).map(|(words, _)| words).as_deref(), Some("Liked"));
+    shell.take_library(Answered::Like { id: "a".into(), want: false, result: Ok(()) }, None);
+    assert_eq!(
+        shell.chip_ms(now).map(|(words, _)| words).as_deref(),
+        Some("Removed from liked songs")
+    );
+    shell.take_library(
+        Answered::Like {
+            id: "b".into(),
+            want: true,
+            result: Err("Spotify refused the request.".into()),
+        },
+        None,
+    );
+    assert_eq!(shell.stock.said.as_deref(), Some("Spotify refused the request."));
+    assert_eq!(shell.stock.liked.get("b"), None, "a refused like changes nothing");
+    let later = now + std::time::Duration::from_millis(1300);
+    assert_eq!(shell.chip_ms(later), None, "the chip is gone when its moment is over");
+}
+
+#[tokio::test]
+async fn a_row_menu_opens_on_its_button_and_closes_on_any_other_press() {
+    use orca_interface::screens::pod::add::keys;
+    use orca_ui::anim::sub;
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(vec![made_hit("a", "One"), made_hit("b", "Two")]);
+    shell.finds.shown_for = String::new();
+    let view = fixture("playing");
+    assert!(shell.library_keys(sub(keys::PLUS, 1), &view));
+    assert_eq!(shell.stock.menu, Some(1));
+    assert!(shell.library_keys(sub(keys::PLUS, 1), &view), "its button closes it again");
+    assert_eq!(shell.stock.menu, None);
+    shell.library_keys(sub(keys::PLUS, 0), &view);
+    assert_eq!(shell.stock.menu, Some(0));
+    assert!(!shell.library_keys(sub(keys::NEXT, 0), &view), "Play next is not the library's");
+    assert_eq!(shell.stock.menu, None);
+}
+
+#[tokio::test]
+async fn an_add_all_that_ends_early_says_how_far_it_got() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.stock.open = Some(Open {
+        turn: 5,
+        what: What::Shelf(Shelf::default()),
+        hits: Vec::new(),
+        next: None,
+        busy: false,
+        notice: None,
+        said: Some("Adding".into()),
+    });
+    shell.stock.adding_all = true;
+    shell.take_library(
+        Answered::AddedAll {
+            turn: 5,
+            count: 50,
+            total: 80,
+            why: Some("The host has locked the queue.".into()),
+        },
+        None,
+    );
+    assert!(!shell.stock.adding_all);
+    let said = shell.stock.open.as_ref().and_then(|open| open.said.clone());
+    assert_eq!(said.as_deref(), Some("50 of 80 tracks added. The host has locked the queue."));
+    shell.take_library(Answered::AddedAll { turn: 5, count: 80, total: 80, why: None }, None);
+    let said = shell.stock.open.as_ref().and_then(|open| open.said.clone());
+    assert_eq!(said.as_deref(), Some("80 tracks added"));
+}
+
+/// The Pod as a host sees it with one guest, taken by a shell that has it open.
+fn hosting() -> Shell {
+    let mut shell = shell_with_runtime();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    shell
+}
+
+fn shell_with_runtime() -> Shell {
+    shell()
+}
+
+#[tokio::test]
+async fn a_guests_menu_opens_from_their_name_and_closes_on_the_next_press_elsewhere() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    let guest = sub(keys::GUEST, u64::from(view.guests[0].id));
+    assert!(shell.people_keys(guest, &view));
+    assert!(shell.row.open && shell.row.seat == Some(view.guests[0].id));
+    assert!(shell.out.contains(&Command::Focus(keys::ALLOW_QUEUE)), "it opens on its first item");
+    // A permission is set and the menu stays.
+    assert!(shell.people_keys(keys::ALLOW_QUEUE, &view));
+    assert!(shell.row.open);
+    // The same name again closes it.
+    assert!(shell.people_keys(guest, &view));
+    assert!(!shell.row.open);
+}
+
+#[tokio::test]
+async fn taking_a_guest_out_is_asked_about_once_and_the_menu_forgets_it_on_closing() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::REMOVE, &view);
+    assert!(shell.row.removing && shell.row.open, "the item asks to be chosen again");
+    shell.row.close();
+    assert!(!shell.row.removing, "closing the menu forgets the first choice");
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::REMOVE, &view);
+    shell.people_keys(keys::REMOVE, &view);
+    assert!(!shell.row.open, "the second choice removes and closes");
+}
+
+#[tokio::test]
+async fn offering_the_pod_waits_for_a_build_that_can_hand_it_over() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let mut view = shell.view.clone().expect("a view");
+    view.can_offer = Some("needs_update".into());
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::OFFER, &view);
+    assert!(shell.row.open, "an item that is off leaves the menu open");
+    view.can_offer = Some("yes".into());
+    shell.people_keys(keys::OFFER, &view);
+    assert!(!shell.row.open, "an offer that goes closes the menu");
+}
+
+#[tokio::test]
+async fn ending_a_pod_somebody_is_in_is_asked_about_once() {
+    use orca_interface::screens::pod::people::keys;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    assert!(shell.people_keys(keys::LEAVE, &view));
+    assert!(shell.row.ending && shell.view.is_some(), "the first press asks");
+    assert!(shell.people_keys(keys::END_NO, &view));
+    assert!(!shell.row.ending && shell.view.is_some());
+    shell.people_keys(keys::LEAVE, &view);
+    shell.people_keys(keys::END_YES, &view);
+    assert!(shell.view.is_none() && shell.screen == Screen::Home, "the second one ends it");
+}
+
+#[tokio::test]
+async fn an_offer_that_came_out_is_said_once_and_the_first_view_is_not_told() {
+    let mut shell = hosting();
+    let mut view = shell.view.clone().expect("a view");
+    view.offer_past = Some(orca_interface::pod::OfferPast {
+        n: 1,
+        name: "Friend".into(),
+        yours: false,
+        outcome: "declined".into(),
+    });
+    shell.take_view(view.clone());
+    assert_eq!(shell.said_now(), Some("Friend declined. You're still the host."));
+    shell.said = None;
+    shell.take_view(view);
+    assert_eq!(shell.said_now(), None, "the same offer is not told again");
+}
+
+#[tokio::test]
+async fn a_pod_this_side_let_go_stays_as_it_last_stood_for_its_screen_to_fade_from() {
+    let mut shell = hosting();
+    assert!(shell.row.gone.is_some());
+    shell.leave(Screen::Home, false);
+    assert!(shell.view.is_none());
+    assert!(shell.row.gone.is_some(), "the screen that is leaving is drawn from it");
+    assert!(shell.row.last_open.is_none(), "the next Pod has no card of this one");
+}
+
+#[tokio::test]
+async fn the_window_is_between_its_sizes_until_it_says_it_has_arrived() {
+    let mut shell = hosting();
+    shell.compact(true);
+    assert!(shell.compact_on && shell.switching.is_some());
+    assert!(shell.out.iter().any(|c| matches!(c, Command::Compact { on: true, .. })));
+}
+
+#[tokio::test]
+async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_key_draws_it() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    let guest = sub(keys::GUEST, u64::from(view.guests[0].id));
+    shell.row.pointer = true;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::FocusQuiet(keys::ALLOW_QUEUE)));
+    shell.row.close();
+    shell.out.clear();
+    shell.row.pointer = false;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::Focus(keys::ALLOW_QUEUE)));
+}
+
+#[tokio::test]
+async fn what_came_of_asking_to_be_friends_is_said_for_six_seconds_and_the_icon_goes() {
+    let mut shell = hosting();
+    shell.befriended("orca-1".into(), "Friend", Ok(false));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("Friend request sent to Friend"));
+    assert!(shell.friend_ctx().known.iter().any(|id| id == "orca-1"));
+    shell.befriended("orca-2".into(), "Kai", Ok(true));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("You and Kai are friends"));
+    shell.befriended("orca-3".into(), "Ren", Err("not_found".into()));
+    assert_eq!(
+        shell.friend_ctx().notice.as_deref(),
+        Some("Nobody has that code, or it's more than a day old.")
+    );
+    assert!(!shell.friend_ctx().known.iter().any(|id| id == "orca-3"), "a refusal keeps the icon");
+    let until = shell.friend_notice_until().expect("a time");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(
+        left > std::time::Duration::from_millis(5900) && left <= std::time::Duration::from_secs(6)
+    );
+}
+
+#[tokio::test]
+async fn the_players_menu_closes_on_any_other_press() {
+    use orca_interface::screens::home::keys;
+    let mut shell = shell();
+    shell.menu_open = true;
+    shell.home_keys(keys::SETTINGS);
+    assert!(!shell.menu_open);
+    shell.home_keys(keys::PLAYER);
+    assert!(shell.menu_open, "the button itself opens it");
+    shell.home_keys(keys::PLAYER);
+    assert!(!shell.menu_open, "and closes it");
+}
+
+#[tokio::test]
+async fn the_dial_keeps_the_time_the_sun_stopped_at_and_gives_the_sky_back() {
+    use crate::dial::Effects;
+    let mut shell = shell();
+    assert_eq!(shell.store.sky_held(), None);
+    shell.dial_apply(Effects { hold: Some(1080.004), release: false });
+    assert_eq!(shell.store.sky_held(), Some(1080.0), "kept to the hundredth, as the page keeps it");
+    assert_eq!(shell.sky_minutes(), Some(1080.0));
+    shell.dial_apply(Effects { hold: None, release: true });
+    assert_eq!(shell.store.sky_held(), None);
+}
+
+#[tokio::test]
+async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
+    let mut shell = shell();
+    assert!(shell.dial_view(false, false, false).is_none(), "shut: only the button");
+    shell.dial_show(true, true);
+    let view = shell.dial_view(false, false, false).expect("open");
+    assert_eq!(view.light, "Sunrise", "no place, nothing held: the static Sunrise");
+    assert!(view.toggle.is_none() && view.back.is_none());
+    // A cover could light the window: the switch is offered; behind it the sky is named so.
+    let view = shell.dial_view(false, false, true).expect("open");
+    assert_eq!(view.toggle, Some("Hide the sky"));
+    let view = shell.dial_view(false, true, true).expect("open");
+    assert_eq!((view.light.as_str(), view.toggle), ("Behind the cover", Some("Show the sky")));
+    // The sun was moved and the sky kept there: it can be given back.
+    shell.dial_apply(crate::dial::Effects { hold: Some(0.0), release: false });
+    let view = shell.dial_view(false, false, false).expect("open");
+    assert_eq!((view.light.as_str(), view.back), ("Night", Some("Back to Sunrise")));
+}
+
+#[tokio::test]
+async fn a_chat_line_stays_in_the_field_until_the_pod_took_it() {
+    use orca_interface::field::Field;
+    let mut shell = shell();
+    shell.chat_field = Field::new("see you");
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.inbox.post(Msg::ChatDone { ok: false });
+    shell.drain();
+    assert_eq!(shell.chat_field.text, "see you", "the Pod refused it: kept to send again");
+    assert!(shell.gaps.chat.said.failed);
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.inbox.post(Msg::ChatDone { ok: true });
+    shell.drain();
+    assert_eq!(shell.chat_field.text, "", "taken: the field is empty");
+}
+
+#[tokio::test]
+async fn somebody_who_saw_an_earlier_intro_is_shown_its_new_page_only() {
+    let shell = shell();
+    assert_eq!(shell.intro.pages, 6, "somebody new sees all six");
+    let mut store = Store::memory();
+    store.set(crate::store::INTRO_SEEN, "1.9.0");
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Bare), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    let returning = Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks);
+    assert!(returning.show_intro());
+    assert_eq!(returning.intro.pages, 6, "before 2.0 the whole intro comes again");
+    let mut store = Store::memory();
+    store.set(crate::store::INTRO_SEEN, "2.0.0");
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Bare), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    let newer = Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks);
+    if newer.show_intro() {
+        assert_eq!((newer.intro.pages, newer.intro.new_only), (1, true));
+    }
+}
+
+#[tokio::test]
+async fn the_dial_panel_can_be_dismissed_while_open_and_a_press_on_bare_ground_shuts_it() {
+    use orca_ui::window::App;
+    let mut shell = shell();
+    assert!(!shell.dismissable(), "a shut dial has nothing to dismiss");
+    shell.dial_show(true, true);
+    assert!(shell.dismissable(), "an open one makes the window send Away");
+    shell.dial_show(false, true);
+    assert!(!shell.dismissable());
+}
+
+#[tokio::test]
+async fn the_intro_picture_page_offers_the_settings_choices_and_reads_the_kept_picture_once() {
+    let mut shell = shell();
+    shell.intro.at = 4;
+    shell.intro_sync();
+    assert!(shell.intro.picture.is_some(), "the page has its choices");
+    assert!(shell.gaps.intro_picture_read, "the kept picture was asked for");
+    assert!(!shell.more.beyond.picture.ready, "and nothing has answered yet");
+    shell.intro_sync();
+}

@@ -11,6 +11,8 @@ use orca_ui::tree::{Align, Corners, Look, Node, Shadow, rgba, solid};
 
 use crate::controls::Ui;
 use crate::field::Field;
+use crate::longtext::LongText;
+use crate::textarea::TextArea;
 use crate::theme::{radius, space, text};
 use crate::widgets::{Button, Kind, button, checkbox};
 
@@ -32,6 +34,23 @@ pub mod words {
     pub const CRASH_DETAILS: &str = "The report";
     pub const DONT_SEND: &str = "Don't send";
     pub const SEND_REPORT: &str = "Send report";
+    pub const SENDING: &str = "Sending";
+    pub const CLOSE: &str = "Close";
+    pub const SUPPORT_EMAIL: &str = "orca@watchthelight.org";
+
+    /// `sent(reference)`.
+    pub fn sent(reference: &str) -> String {
+        if reference.is_empty() {
+            "Sent. Thank you.".into()
+        } else {
+            format!("Sent. Thank you. If you write to us about it, mention {reference}.")
+        }
+    }
+
+    /// `sendFailed(reason)`.
+    pub fn send_failed(reason: &str) -> String {
+        format!("Not sent: {reason}. Try again, or write to {SUPPORT_EMAIL}.")
+    }
     pub const LOGS_TITLE: &str = "Send logs";
     pub const LOGS_WHAT: &str = "What happened?";
     pub const LOGS_WHAT_HINT: &str = "What you did, what you expected, and what Orca did instead.";
@@ -55,6 +74,10 @@ pub struct Crash {
     pub when: String,
     pub with_log: bool,
     pub sending: bool,
+    /// Why the last try did not go, in words, under the report.
+    pub failure: Option<String>,
+    /// The report went: the reference the service gave (empty if none), in place of the form.
+    pub sent: Option<String>,
 }
 
 /// What the logs dialog shows.
@@ -62,6 +85,21 @@ pub struct Crash {
 pub struct Logs {
     pub note: String,
     pub sending: bool,
+    /// The program's side of the dialog, which `logs_with` draws: what was sent, what will be.
+    pub more: LogsMore,
+}
+
+/// What the logs dialog shows beyond the note: the log as it will be sent, and how a send went.
+#[derive(Clone, Debug, Default)]
+pub struct LogsMore {
+    /// "What will be sent" is open.
+    pub open: bool,
+    /// Orca's version and the Windows build, then the end of the log, once they are read.
+    pub preview: Option<(String, String, String)>,
+    /// Why the last send did not go.
+    pub failure: Option<String>,
+    /// The log went: the service's reference for it (empty when it gave none).
+    pub sent: Option<String>,
 }
 
 /// The backdrop of a modal dialog and the dialog in the middle of it, in the top layer.
@@ -168,6 +206,19 @@ const GRIP: &[(i8, i8, u32)] = &[
     (-3, -2, 0xbcc3cd),
 ];
 
+/// The corner grip of a text area, drawn over it.
+fn grip(node: Node) -> Node {
+    node.with(Box::new(|canvas, rect| {
+        let right = rect.right.round();
+        let bottom = rect.bottom.round();
+        for &(dx, dy, colour) in GRIP {
+            let paint = sk::Paint::new(orca_ui::tree::hex(colour), None);
+            let (x, y) = (right + f32::from(dx), bottom + f32::from(dy));
+            canvas.draw_rect(sk::Rect::new(x, y, x + 1.0, y + 1.0), &paint);
+        }
+    }))
+}
+
 /// A `textarea.field` of `rows` lines, focused (the dialog's first control takes the focus
 /// when it opens, and a text area shows the focus mark for the keyboard and the pointer).
 fn textarea(ui: &Ui, key: Key, rows: u32, label: &str, placeholder: &str, value: &str) -> Node {
@@ -213,8 +264,8 @@ fn textarea(ui: &Ui, key: Key, rows: u32, label: &str, placeholder: &str, value:
     node
 }
 
-/// `<details>` closed: the disclosure triangle and the summary.
-fn details(ui: &Ui, summary: &str) -> Node {
+/// `<details>`: the disclosure triangle and the summary; the triangle points down when open.
+fn details(ui: &Ui, summary: &str, open: bool) -> Node {
     let style = text::META;
     let soft = ui.theme.fg_soft;
     let marker = Node::drawing(
@@ -224,9 +275,15 @@ fn details(ui: &Ui, summary: &str) -> Node {
             let mut paint = sk::Paint::new(soft, None);
             paint.set_anti_alias(true);
             let mut path = sk::PathBuilder::new();
-            path.move_to((rect.left, rect.top + 4.2));
-            path.line_to((rect.left, rect.top + 11.8));
-            path.line_to((rect.left + 6.6, rect.top + 8.0));
+            if open {
+                path.move_to((rect.left, rect.top + 5.4));
+                path.line_to((rect.left + 7.6, rect.top + 5.4));
+                path.line_to((rect.left + 3.8, rect.top + 12.0));
+            } else {
+                path.move_to((rect.left, rect.top + 4.2));
+                path.line_to((rect.left, rect.top + 11.8));
+                path.line_to((rect.left + 6.6, rect.top + 8.0));
+            }
             path.close();
             canvas.draw_path(&path.detach(), &paint);
         }),
@@ -258,6 +315,19 @@ fn actions(ui: &mut Ui, secondary: Button, primary: Button) -> Node {
     .children([a, b])
 }
 
+/// `.report__actions` with one button.
+fn actions_one(ui: &mut Ui, only: Button) -> Node {
+    let one = button(ui, only);
+    Node::new(Style {
+        display: Display::Flex,
+        justify_content: JustifyContent::FLEX_END,
+        margin: Rect { top: length(space::S4), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("actions")
+    .child(one)
+}
+
 fn email(ui: &mut Ui) -> Node {
     let mut field = Field::new("");
     field.node(ui, keys::REPLY, "reply", words::REPLY_TO, "")
@@ -265,12 +335,31 @@ fn email(ui: &mut Ui) -> Node {
 
 /// The dialog of ui/CrashReport.svelte, asking, over a screen. Returns the top layer's box.
 pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
+    let (mut note, mut reply) = (Field::area(""), Field::new(""));
+    // Nothing is typed, so the first control has the focus as it opens, as it does there.
+    ui.frame.focused = Some(keys::NOTE);
+    crash_with(ui, crash, &mut note, &mut reply)
+}
+
+/// The inner width of the report's text area: the panel less its padding, then the field's
+/// border and padding.
+const AREA_ROOM: f32 = 520.0 - 2.0 * space::S6 - 2.0 - 2.0 * space::S3;
+
+/// The same with the two fields the person writes in: what happened, and where to answer.
+pub fn crash_with(ui: &mut Ui, crash: &Crash, note: &mut Field, reply: &mut Field) -> Node {
     let theme = ui.theme;
     let heading = title(ui, words::CRASH_TITLE, 0.0);
+    if let Some(reference) = &crash.sent {
+        let said = Node::paragraph(words::sent(reference), text::BODY, theme.fg_soft, Align::Start)
+            .access(accesskit::Role::Status, "");
+        let close = actions_one(ui, Button::new(keys::PRIMARY, "close", Kind::Solid, words::CLOSE));
+        return modal(panel(ui, "report", vec![heading, said, close]));
+    }
     let line =
         Node::paragraph(words::crash_line(&crash.when), text::BODY, theme.fg_soft, Align::Start);
-    let note = textarea(ui, keys::NOTE, 3, words::CRASH_NOTE, "", "");
-    let reply = email(ui);
+    let area = grip(note.node_area(ui, keys::NOTE, words::CRASH_NOTE, "", 3, AREA_ROOM));
+    let reply = reply.node(ui, keys::REPLY, "reply", words::REPLY_TO, "");
+    let note = area;
     let check = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -287,7 +376,7 @@ pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
         text::BODY.line,
         theme.fg,
     ));
-    let rows = vec![
+    let mut rows = vec![
         heading,
         line,
         label(ui, words::CRASH_NOTE),
@@ -295,15 +384,21 @@ pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
         label(ui, words::REPLY_TO),
         reply,
         check,
-        details(ui, words::CRASH_DETAILS),
-        actions(
-            ui,
-            Button::new(keys::SECONDARY, "dont-send", Kind::Line, words::DONT_SEND)
-                .disabled(crash.sending),
-            Button::new(keys::PRIMARY, "send", Kind::Solid, words::SEND_REPORT)
-                .disabled(crash.sending),
-        ),
+        details(ui, words::CRASH_DETAILS, false),
     ];
+    if let Some(failure) = &crash.failure {
+        rows.push(
+            Node::paragraph(failure.clone(), text::META, theme.fg_soft, Align::Start)
+                .access(accesskit::Role::Status, ""),
+        );
+    }
+    let go = if crash.sending { words::SENDING } else { words::SEND_REPORT };
+    rows.push(actions(
+        ui,
+        Button::new(keys::SECONDARY, "dont-send", Kind::Line, words::DONT_SEND)
+            .disabled(crash.sending),
+        Button::new(keys::PRIMARY, "send", Kind::Solid, go).disabled(crash.sending),
+    ));
     modal(panel(ui, "report", rows))
 }
 
@@ -312,7 +407,7 @@ pub fn logs(ui: &mut Ui, logs: &Logs) -> Node {
     let heading = title(ui, words::LOGS_TITLE, space::S2);
     let note = textarea(ui, keys::NOTE, 4, words::LOGS_WHAT, words::LOGS_WHAT_HINT, &logs.note);
     let reply = email(ui);
-    let mut summary = details(ui, words::LOGS_INCLUDED);
+    let mut summary = details(ui, words::LOGS_INCLUDED, false);
     summary.style.margin.top = length(space::S2);
     let rows = vec![
         heading,
@@ -329,5 +424,170 @@ pub fn logs(ui: &mut Ui, logs: &Logs) -> Node {
                 .disabled(logs.sending || logs.note.trim().is_empty()),
         ),
     ];
+    modal(panel(ui, "report", rows))
+}
+
+/// More of the words of strings/help.ts the logs dialog has once it works.
+pub mod logs_words {
+    pub const SENDING: &str = "Sending";
+    pub const CLOSE: &str = "Close";
+    pub const EMPTY: &str = "The log is empty.";
+    pub const SUPPORT: &str = "orca@watchthelight.org";
+
+    pub fn sent(reference: &str) -> String {
+        if reference.is_empty() {
+            "Sent. Thank you.".to_string()
+        } else {
+            format!("Sent. Thank you. If you write to us about it, mention {reference}.")
+        }
+    }
+
+    pub fn send_failed(reason: &str) -> String {
+        format!("Not sent: {reason}. Try again, or write to {SUPPORT}.")
+    }
+
+    pub fn facts(version: &str, build: &str) -> String {
+        let build = if build.is_empty() { "unknown" } else { build };
+        format!(
+            "Orca {version}, Windows build {build}, and the end of the log below. Links, codes, email addresses, network addresses and account names were taken out when it was written."
+        )
+    }
+}
+
+/// The room the log has in the panel: its width less the 15 of the bar it scrolls with.
+const LOG_WIDTH: f32 = 520.0 - 2.0 * space::S6 - 2.0 - 15.0;
+
+/// The box for the note (`textarea.field`, 4 rows): the same look and grip as the static one,
+/// with a text area's own lines in it.
+fn note_box(
+    ui: &mut Ui,
+    note: &mut TextArea,
+    label_text: &str,
+    placeholder: &str,
+    rows: usize,
+) -> Node {
+    let theme = ui.theme;
+    let focused = ui.frame.focused == Some(keys::NOTE);
+    // 520 less the panel's padding and border, less the box's own border and padding.
+    let width = 520.0 - 2.0 * space::S6 - 2.0 - 2.0 - 2.0 * space::S3;
+    let content = note.content(ui, keys::NOTE, rows, width, placeholder);
+    Node::new(Style {
+        display: Display::Block,
+        size: Size { width: percent(1.0), height: length(rows as f32 * 20.0 + 16.0 + 2.0) },
+        padding: Rect {
+            left: length(space::S3),
+            right: length(space::S3),
+            top: length(space::S2),
+            bottom: length(space::S2),
+        },
+        border: Rect::length(1.0),
+        ..Style::default()
+    })
+    .name("note")
+    .key(keys::NOTE)
+    .editable(note.text.clone())
+    .access(accesskit::Role::MultilineTextInput, label_text)
+    .look(Look {
+        ground: Some(solid(theme.lift)),
+        border: Some((1.0, theme.rule)),
+        corners: Corners::orca(radius::CONTROL),
+        outline: focused.then_some((2.0, -1.0, theme.fg)),
+        ..Look::default()
+    })
+    .with(Box::new(|canvas, rect| {
+        let right = rect.right.round();
+        let bottom = rect.bottom.round();
+        for &(dx, dy, colour) in GRIP {
+            let paint = sk::Paint::new(orca_ui::tree::hex(colour), None);
+            let (x, y) = (right + f32::from(dx), bottom + f32::from(dy));
+            canvas.draw_rect(sk::Rect::new(x, y, x + 1.0, y + 1.0), &paint);
+        }
+    }))
+    .child(content)
+}
+
+/// The dialog of ui/SendLogs.svelte as it works: the note and the address typed into their
+/// fields, the log as it will be sent open to read, and the word that it went.
+pub fn logs_with(
+    ui: &mut Ui,
+    logs: &Logs,
+    note: &mut TextArea,
+    reply: &mut Field,
+    log: &mut LongText,
+) -> Node {
+    let theme = ui.theme;
+    if let Some(reference) = &logs.more.sent {
+        let heading = title(ui, words::LOGS_TITLE, space::S2);
+        let line =
+            Node::paragraph(logs_words::sent(reference), text::BODY, theme.fg_soft, Align::Start);
+        let close = button(ui, Button::new(keys::PRIMARY, "close", Kind::Solid, logs_words::CLOSE));
+        let actions = Node::new(Style {
+            display: Display::Flex,
+            justify_content: JustifyContent::FLEX_END,
+            gap: Size { width: length(space::S2), height: zero() },
+            margin: Rect { top: length(space::S4), ..Rect::zero() },
+            ..Style::default()
+        })
+        .name("actions")
+        .child(close);
+        return modal(panel(ui, "report", vec![heading, line, actions]));
+    }
+    let heading = title(ui, words::LOGS_TITLE, space::S2);
+    let box_ = note_box(ui, note, words::LOGS_WHAT, words::LOGS_WHAT_HINT, 4);
+    let address = reply.node(ui, keys::REPLY, "reply", words::REPLY_TO, "");
+    let mut inside = Vec::new();
+    if logs.more.open
+        && let Some((version, build, text_log)) = &logs.more.preview
+    {
+        let _ = text_log;
+        inside.push(Node::paragraph(
+            logs_words::facts(version, build),
+            text::META,
+            theme.fg_soft,
+            Align::Start,
+        ));
+        let long = log.node(LOG_WIDTH, theme.fg_soft);
+        let mut scroller = Node::new(Style {
+            display: Display::Block,
+            max_size: Size { width: auto(), height: length(180.0) },
+            margin: Rect { top: length(space::S2), bottom: length(12.0), ..Rect::zero() },
+            ..Style::default()
+        })
+        .name("report-log")
+        .scrolls(0.0)
+        .classic_scrollbar()
+        .child(long);
+        scroller.style.size.width = percent(1.0);
+        inside.push(scroller);
+    }
+    let mut summary = details(ui, words::LOGS_INCLUDED, logs.more.open);
+    summary.style.margin.top = length(space::S2);
+    let mut block = vec![summary];
+    block.extend(inside);
+    let block = Node::new(Style { display: Display::Block, ..Style::default() })
+        .name("details-box")
+        .children(block);
+    let mut rows = vec![
+        heading,
+        label(ui, words::LOGS_WHAT),
+        box_,
+        label(ui, words::REPLY_TO),
+        address,
+        block,
+    ];
+    if let Some(said) = &logs.more.failure {
+        rows.push(Node::paragraph(said.clone(), text::META, theme.fg_soft, Align::Start));
+    }
+    rows.push(actions(
+        ui,
+        Button::new(keys::SECONDARY, "cancel", Kind::Line, words::CANCEL).disabled(logs.sending),
+        Button::new(
+            keys::PRIMARY,
+            "send",
+            Kind::Solid,
+            if logs.sending { logs_words::SENDING } else { words::SEND },
+        )
+        .disabled(logs.sending || note.text.trim().is_empty()),
+    ));
     modal(panel(ui, "report", rows))
 }

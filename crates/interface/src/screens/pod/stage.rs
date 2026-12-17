@@ -2,8 +2,11 @@
 //! The track that plays (pod/Stage.svelte): its cover, sharp and large, its title and who made
 //! it, and the four reactions under them. Where a track has no cover there is a quiet tile.
 //!
-//! Not drawn yet: the line about what is wrong on this side, the dedication card, the heart
-//! of Spotify and TIDAL, and a title that takes two lines. The stage's names keep their room
+//! Under the names stands the one thing that is wrong on this side, when something is, with the
+//! button that mends it: open the player, follow the Pod, resync.
+//!
+//! Not drawn yet: the dedication card, the heart of Spotify and TIDAL, and a title that takes
+//! two lines. The stage's names keep their room
 //! as the page keeps it, so the cover is the size it is with them.
 
 use orca_ui::anim::{Key, key, sub};
@@ -13,15 +16,145 @@ use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Corners, Look, Node, solid};
 
 use super::art::{Cover, framed};
-use super::words;
+use super::{lines, words};
 use crate::controls::Ui;
 use crate::pod::PodView;
-use crate::theme::{radius, space};
-use crate::widgets::CLEAR;
+use crate::theme::{radius, space, text};
+use crate::widgets::{Button, CLEAR, Kind, button};
 
 pub mod keys {
     use super::{Key, key};
     pub const REACTION: Key = key("pod.reaction");
+    /// The button under the trouble line: it opens the player, follows the Pod or resyncs.
+    pub const OPEN_PLAYER: Key = key("pod.stage.open-player");
+    pub const FOLLOW: Key = key("pod.stage.follow");
+    pub const RESYNC: Key = key("pod.stage.resync");
+}
+
+/// What the button under the trouble line does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    OpenPlayer,
+    Follow,
+    Resync,
+}
+
+/// The one thing that is wrong with playback on this side, or none (lib/standing.ts, troubleOf).
+pub fn trouble_of(view: &PodView) -> Option<String> {
+    let service = words::service(&view.player.provider);
+    if view.player.state == "absent" && view.stage != "connecting" {
+        return Some(lines::player_absent(service));
+    }
+    view.queue.current.as_ref()?;
+    let failure = view.playback.failure.as_deref();
+    if view.player.follow == "independent" || failure == Some("independent") {
+        return Some(lines::load_failure("independent").into());
+    }
+    match failure {
+        Some("unavailable") => Some(words::unavailable_on(service)),
+        Some(other) => Some(lines::load_failure(other).into()),
+        None if view.player.preview => Some(lines::preview(service)),
+        None => None,
+    }
+}
+
+/// The button that stands by the trouble line, if one does (pod/Stage.svelte).
+pub fn fix_of(view: &PodView, can_open: bool) -> Option<Fix> {
+    trouble_of(view)?;
+    let absent = view.player.state == "absent" && view.stage != "connecting";
+    if view.queue.current.is_none() {
+        return (absent && can_open).then_some(Fix::OpenPlayer);
+    }
+    if absent {
+        return can_open.then_some(Fix::OpenPlayer);
+    }
+    if view.player.follow == "independent" {
+        return Some(Fix::Follow);
+    }
+    match view.playback.failure.as_deref() {
+        Some(failure) if failure != "unavailable" => Some(Fix::Resync),
+        _ => None,
+    }
+}
+
+fn fix_words(view: &PodView, fix: Fix) -> String {
+    match fix {
+        Fix::OpenPlayer => lines::open_player(words::service(&view.player.provider)),
+        Fix::Follow => lines::FOLLOW.into(),
+        Fix::Resync => lines::RESYNC.into(),
+    }
+}
+
+/// The fix's button (`.stage__fix`): 28 high, the meta type at 600.
+fn fix_button(ui: &mut Ui, view: &PodView, fix: Fix) -> Node {
+    let key = match fix {
+        Fix::OpenPlayer => keys::OPEN_PLAYER,
+        Fix::Follow => keys::FOLLOW,
+        Fix::Resync => keys::RESYNC,
+    };
+    let label = fix_words(view, fix);
+    let mut b = Button::new(key, "fix", Kind::Line, &label);
+    b.height = 28.0;
+    b.pad = Some(space::S3);
+    b.style = text::META.weight(600.0);
+    button(ui, b)
+}
+
+/// How high the trouble line is in a stage `width` wide: the text, and the button on the row
+/// beside it when both fit, else under it (`.stage__trouble`, a wrapping row).
+fn trouble_height(ui: &Ui, view: &PodView, fix: Option<Fix>, text_of: &str, width: f32) -> f32 {
+    let wide = ui.fonts.shape(text_of, &text::BODY).width;
+    let lines =
+        if wide > width { ui.fonts.wrap(text_of, &text::BODY, width).len().max(1) } else { 1 };
+    let words_h = lines as f32 * text::BODY.line;
+    let Some(fix) = fix else { return words_h };
+    let button_w = ui.fonts.shape(&fix_words(view, fix), &text::META.weight(600.0)).width
+        + 2.0 * space::S3
+        + 2.0;
+    if lines == 1 && wide + space::S3 + button_w <= width {
+        words_h.max(28.0)
+    } else {
+        words_h + space::S1 + 28.0
+    }
+}
+
+/// The trouble line: its words and the button that mends it (`.stage__trouble`).
+fn trouble_line(ui: &mut Ui, view: &PodView, fix: Option<Fix>, said: &str, width: f32) -> Node {
+    let theme = ui.theme;
+    let wide = ui.fonts.shape(said, &text::BODY).width;
+    let mut parts = Vec::new();
+    if wide > width {
+        parts.push(Node::paragraph(said, text::BODY, theme.fg, orca_ui::tree::Align::Start));
+    } else {
+        parts.push(Node::text(ui.fonts.shape(said, &text::BODY), text::BODY.line, theme.fg));
+    }
+    if let Some(fix) = fix {
+        parts.push(fix_button(ui, view, fix));
+    }
+    Node::new(Style {
+        display: Display::Flex,
+        flex_wrap: FlexWrap::Wrap,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S3), height: length(space::S1) },
+        margin: Rect { top: length(space::S1), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("trouble")
+    .access(accesskit::Role::Status, said)
+    .children(parts)
+}
+
+/// What the names take under the cover with the trouble line under them (a grid gap of 4 and
+/// the line's own margin of 4 above it).
+pub fn names_height_with(ui: &Ui, view: &PodView, can_open: bool, width: f32) -> f32 {
+    let base = names_height(width);
+    match trouble_of(view) {
+        Some(said) => {
+            let fix = fix_of(view, can_open);
+            (base + space::S1 + space::S1 + trouble_height(ui, view, fix, &said, width)).max(98.0)
+        }
+        None => base,
+    }
 }
 
 /// The four reactions, in the order the interface shows them (lib/pod.ts, REACTIONS).
@@ -88,6 +221,7 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
                 ..Style::default()
             })
             .name("reaction")
+            .title(if on { label } else { words::REACTIONS_OFF })
             .key(id)
             .disabled(!on)
             .access(accesskit::Role::Button, label)
@@ -110,11 +244,19 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
         ..Style::default()
     })
     .name("reactions")
+    .title(if on { "" } else { words::REACTIONS_OFF })
     .children(row)
 }
 
 /// The stage: `side` is the cover's side, `width` the stage's own width.
-pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width: f32) -> Node {
+pub fn stage(
+    ui: &mut Ui,
+    view: &PodView,
+    cover: Option<Cover>,
+    side: f32,
+    width: f32,
+    can_open: bool,
+) -> Node {
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
     let (title_style, by_style) = title_style(width);
@@ -172,6 +314,10 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                 size: Size { width: auto(), height: length(32.0 + space::S1) },
                 ..Style::default()
             }));
+            if let Some(said) = trouble_of(view) {
+                let fix = fix_of(view, can_open);
+                names.push(trouble_line(ui, view, fix, &said, width));
+            }
         }
         Some(item) => {
             let artists = item.track.artists.join(", ");
@@ -181,11 +327,14 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                 min_size: Size { width: zero(), height: auto() },
                 ..Style::default()
             })
-            .child(Node::text(
-                ui.fonts.shape(&item.track.title, &title_style),
-                title_style.line,
-                theme.fg,
-            ))
+            .child(
+                Node::text(
+                    ui.fonts.shape(&item.track.title, &title_style),
+                    title_style.line,
+                    theme.fg,
+                )
+                .title(item.track.title.clone()),
+            )
             .child(
                 Node::new(Style {
                     display: Display::Flex,
@@ -194,16 +343,19 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                     min_size: Size { width: zero(), height: length(32.0) },
                     ..Style::default()
                 })
-                .child(Node::text(
-                    ui.fonts.shape(&artists, &by_style),
-                    by_style.line,
-                    theme.fg_soft,
-                )),
+                .child(
+                    Node::ellipsis(artists.clone(), ui.fonts, by_style, theme.fg_soft)
+                        .title(artists.clone()),
+                ),
             );
             names.push(who);
             names.push(reactions(ui, view));
             // The dedication's place: its element is there with or without a card.
             names.push(Node::new(Style::default()).name("dedication"));
+            if let Some(said) = trouble_of(view) {
+                let fix = fix_of(view, can_open);
+                names.push(trouble_line(ui, view, fix, &said, width));
+            }
         }
     }
     let names = Node::new(Style {

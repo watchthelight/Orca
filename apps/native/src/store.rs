@@ -8,8 +8,9 @@
 //! `sky.lat`, `sky.lon`, `sky.held`, `cover.light` and `discord.presence`. A value that cannot
 //! be read takes its default, as an empty localStorage did.
 //!
-//! The values of an install that ran the WebView program are not carried over: they sit in the
-//! WebView's own database under the data folder, which this program does not read.
+//! The values of an install that ran the WebView program sit in the WebView's own database under
+//! the data folder. `carry.rs` reads that once at the first start and fills the keys this file
+//! does not have yet.
 
 use std::path::{Path, PathBuf};
 
@@ -73,6 +74,30 @@ impl Store {
     pub fn set(&mut self, key: &str, value: impl Into<String>) {
         self.values.insert(key.to_owned(), Value::String(value.into()));
         self.save();
+    }
+
+    /// Takes a value away and writes the file (`removeItem`).
+    pub fn remove(&mut self, key: &str) {
+        if self.values.remove(key).is_some() {
+            self.save();
+        }
+    }
+
+    /// Puts these values in where the file has none, with one write, and says which were put
+    /// in. A key the file has is left as it is: the carry-over from 2.5.6's page
+    /// (`carry.rs`) never replaces what this program wrote.
+    pub fn fill(&mut self, pairs: Vec<(&'static str, String)>) -> Vec<&'static str> {
+        let mut put = Vec::new();
+        for (key, value) in pairs {
+            if !self.values.contains_key(key) {
+                self.values.insert(key.to_owned(), Value::String(value));
+                put.push(key);
+            }
+        }
+        if !put.is_empty() {
+            self.save();
+        }
+        put
     }
 
     fn save(&self) {
@@ -143,6 +168,17 @@ impl Store {
         let minutes = self.get(SKY_HELD)?.trim().parse::<f64>().ok()?;
         (minutes.is_finite() && (0.0..1440.0).contains(&minutes)).then_some(minutes)
     }
+}
+
+/// Whether `name` is the name of a player (`player_id`).
+pub fn player_known(name: &str) -> bool {
+    orca_app::players::Player::ALL.iter().any(|p| player_id(*p) == name)
+}
+
+/// Whether `text` is a version of three numbers, as `older` reads them (a version is never
+/// older than 0.0.0, and what is not a version always is).
+pub fn is_version(text: &str) -> bool {
+    !older(text, "0.0.0")
 }
 
 /// The name the shell and the file give a player.

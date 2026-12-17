@@ -74,6 +74,15 @@ impl Ui<'_, '_> {
         State { hover, press, scale, focus }
     }
 
+    /// Whether a box is pointed at or holds the focus in one of its parts (`:hover` and
+    /// `:focus-within`): the pointer or the focus is on `key` or on any of the controls `inside`
+    /// it, which a pointer on them takes from the box itself.
+    pub fn near(&self, key: Key, inside: &[Key]) -> bool {
+        let frame = &*self.frame;
+        let on = |at: Option<Key>| at.is_some_and(|at| at == key || inside.contains(&at));
+        on(frame.hovered) || on(frame.pressed) || on(frame.focused)
+    }
+
     /// The focus mark of a control, if the keyboard put the focus there.
     pub fn focus_ring(&self, state: State) -> Option<(f32, f32, sk::Color4f)> {
         state.focus.then_some((2.0, 2.0, self.theme.fg))

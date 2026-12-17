@@ -200,6 +200,20 @@ pub struct PictureView {
     pub id: Seat,
 }
 
+/// How the last offer of the Pod came out, for as long as this side is in the Pod.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OfferPast {
+    /// Counts the offers this side saw end, so a new one is told from the last.
+    pub n: u64,
+    /// The name of the guest the Pod was offered to.
+    pub name: String,
+    /// Whether that guest is this side.
+    pub yours: bool,
+    /// "declined", "no_answer", "withdrawn", "left", "failed" or "moved".
+    pub outcome: String,
+}
+
 /// The Pod as the engine last described it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -220,9 +234,14 @@ pub struct PodView {
     pub chat: Vec<ChatLine>,
     pub adverts: Vec<Seat>,
     pub can_ask: bool,
+    /// What this side's own open question about tracks came to so far (`who_has`).
+    pub who_has: Option<WhoHas>,
+    /// The pictures of the people who chose one, as WebP files in base64.
+    pub pictures: Vec<PersonPicture>,
     pub can_offer: Option<String>,
     pub can_host: bool,
     pub offer: Option<Seat>,
+    pub offer_past: Option<OfferPast>,
     pub invitation: Option<Invitation>,
     pub asking: Option<Asking>,
     pub match_number: Option<u16>,
@@ -232,6 +251,39 @@ pub struct PodView {
     pub queue: Queue,
     pub playback: Playback,
     pub player: PlayerView,
+}
+
+/// One person's picture (`pictures`): whose, and the WebP file in standard base64.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PersonPicture {
+    pub of: Seat,
+    pub webp_base64: String,
+}
+
+impl PersonPicture {
+    /// The file's bytes, or none when the text is not base64.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        data_encoding::BASE64.decode(self.webp_base64.as_bytes()).ok()
+    }
+}
+
+/// The answers to this side's question of who in the Pod can play some tracks.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WhoHas {
+    /// The tracks of the question, each by the first id it carries.
+    pub tracks: Vec<Option<ProviderRef>>,
+    pub answers: Vec<HasView>,
+}
+
+/// One person's answer: a state for each track of the question, in its order.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HasView {
+    pub who: Seat,
+    /// "pending", "matched", "alternative" or "unavailable".
+    pub found: Vec<String>,
 }
 
 /// The most guests a Pod takes.

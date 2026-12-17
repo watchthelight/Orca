@@ -8,6 +8,8 @@ coverage/
 playwright-report/
 test-results/
 *.log
+# The LevelDB write-ahead logs of the carry-over fixtures (apps/native/tests/fixtures).
+!apps/native/tests/fixtures/local-storage/**/*.log
 .env
 .env.*
 *.pem

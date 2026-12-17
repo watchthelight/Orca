@@ -263,65 +263,161 @@ console of its own; its lines reach a parent that redirects its output, as the c
 
 Not wired because the interface crate has no control for it (nothing was invented):
 
-- Pod panels. The add panel lists the results of a search with Play next and Add on each row
-  (`finds.rs`, `adding.rs`), and that is all of it: albums and artists the library finds, the
-  Your library tab (shelves, Liked Songs, opening one in place, Add all), the heart and Add to
-  playlist on a row (`library_playlists`, `library_albums`, `library_tracks`, `library_artist`,
-  `library_liked`, `library_like`, `library_add`), the marks of who in the Pod has a track
-  (`pod_command` `ask`) and the confirmation in the panel's head are not built, and the Your
-  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`). The
-  chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
-  is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
-  again as the page keeps it.
-- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
-  row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
-  and Resync buttons and the offer of the Pod.
-- The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
-  built, so the host who ends a Pod sees the reason and Home only.
-- Settings panes, what has no control in the interface crate: Profile's picture choices (service,
-  Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
-  Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
+- Pod panels. The add panel is wired as pod/AddTracks.svelte has it: search with albums and
+  artists, the Your library tab (shelves, Liked Songs, a list opened in place and Back, Add all),
+  the heart and Add to playlist on a row, the marks of who in the Pod has a track (`ask`) and the
+  chip in the head (`apps/native/src/library.rs`, `whohas.rs`; the parts are
+  `crates/interface/src/screens/pod/found.rs` and `library.rs`). Not matched: the body's crossing
+  when the tab or the open list changes and each row's arrival, the menu of playlists does not
+  flip above its button near the window's lower edge and closes only on a press on a control or
+  Escape, and the marks carry no pictures of people
+  (the interface crate draws none anywhere). The phone's panel is wired (see below).
+- Settings panes, what has no control in the interface crate: Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
   kept asks `sky_locate` itself, and a refusal switches it off again, which the page does not
   do); the Friend settings button and a friend's own page (`friends_set`'s choices,
   `friends_forget`, `friends_stats`, `friends_picture`); Privacy policy, Terms and What the next
   report holds; Show licenses (`license_notices`); Send logs (the dialog has no field to type
   into, so `logs_preview` and `logs_send` are not called); the install's progress line
-  (`Event::UpdateProgress`: the pane has no place for it). Sign-in to Discord (`discord_*`) and
-  the services' picture sources are not reachable.
+  (`Event::UpdateProgress`: the pane has no place for it).
 - Values with no source in orca-app, shown as the interface shows them when it has none: the
   WebView2 version row reads "Version unknown" because this program has no WebView2
   (`app_info.webview` is empty), and the pane still carries the row's name. While `player_status`
   has not answered, the Music player list is empty and not guessed. Usage, Discord, the shortcut
   and the month are read when Settings opens; the month is left out when friends are off or the
   service does not answer.
-- The sun dial's popover. The button is drawn; the sky follows `sky.live`, `sky.lat`, `sky.lon`
-  and `sky.held` as `profile.json` keeps them, and nothing sets them.
-- The intro's own choices (picture, sky, friends, privacy and usage) and its list of only the new
-  pages: the Rust intro is five pages of words, and the new-pages case shows all of them.
-- Join's list of Pods that hosts listed (`listed_pods`) and Friends' notices.
-- The Home screen has no "creating" state and no Cancel beside Create: a press while a Pod is
-  being made is ignored, and the line under the buttons is the player's or the failure's.
-- The crash report has no field for the note or the reply address, so it is sent with none. The
-  logs dialog is not built as a window of its own here (see Settings above).
+- The sun dial's panel is wired (`dial.rs`, `gaps.rs`, `localtime.rs`): the button opens it, the
+  sun is taken, thrown, sent to a place on the ring and stepped by the keys, and Back to
+  Sunrise, Follow the sun and the sky's switch work. What it keeps is `sky.held` (a time kept
+  when the sun stops, cleared when the sky is given back) and `cover.light`; `sky.live`,
+  `sky.lat` and `sky.lon` are not the dial's, they are Settings' and the intro's. Not done: the
+  panel shuts on Escape and on any other control's press, but a
+  press on bare ground outside it does not shut it (a press on no control sends no event; it
+  waits for `Event::Away`), and the focus mark on the sun (a handle is not reached by the
+  keyboard, the arrows work while the panel is open). The unseen rehearsal dial is ported as the
+  first-frame warm-up of the panel (`Shell::warm`: both grounds, half and fully open, covered,
+  hovered, moved).
+- The intro's choices are wired: Use my location (asked on the press, answered through
+  `sky_locate`), Use friends and Not now (`friends_set`), the usage count and the Discord
+  status, and somebody who saw an earlier intro is shown its new page, the sky, alone. The
+  picture page stands before the privacy page as in `Intro.svelte` (six pages in all): it holds
+  the picture choices of Settings' Profile pane (`picture_choices` with `centered`, state and
+  presses of `more_picture.rs`, the small WebP made by `picture.rs` with the `image-webp`
+  encoder), and the kept picture is read when the page comes up. The browser's laboratory gives
+  its intro no picture snippet, so the laboratory states `intro` and `intro-2` to `intro-5` are of
+  five pages, and `intro-picture` shows the sixth, which has no reference. The terms and the privacy policy are read in place
+  (`screens/doc.rs`, the reader of `lib/doc.ts`), the friends choice says when it could not be
+  saved, the usage and Discord choices are read back and say so when they did not stay, and a
+  saved choice shows its moment of "Saved". A choice that cannot be read at the start (the page's
+  `usageNotRead`, `friendsUnread`) cannot fail here: the state is read in the program.
+- Join lists the Pods that hosts listed (`listed_pods`, Ask to join) and Friends says what a
+  change came to (the request sent, You're friends, a request taken back too late, a failure,
+  the list that could not be read again with its Refresh). A friend's or a listed host's
+  picture is asked for (`friends_picture`), decoded off the window's thread (`pictures.rs`, the
+  `image-webp` crate, since the Skia build reads no WebP) and drawn in the disc; it appears at
+  once where the page fades it in. The window's copy now says when it failed
+  (`Event::CopyFailed`) and the button says the code could not be copied; the code is not
+  selected for a hand copy.
+- Home carries a Pod being made: the buttons say Connecting and Cancel once WAIT has gone by
+  and Cancel gives the Pod up. Join's button crosses its words as Home's do.
+- The crash report takes the note and the reply address (a text area of the interface crate,
+  `Field::area`) and sends them with the report, says why a send failed and shows the
+  reference once it went. The logs dialog is not built as a window of its own here (see
+  Settings above).
+- The chat's Send button is enabled as the page enables it, and a line the Pod refused stays in
+  the field, with the page's line under it, to send again.
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
-  Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
-  does not say whether it does). The queue list is not a scrolling region in the interface
-  crate, so a long queue is still cut off.
-- Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
-  view to draw it from) does not fade out, it goes at once. Not built: the queue's reflow when
-  rows move (`Reflow`), the cover cross-fade, the confirm chip and the compact player's glide.
-  What crosses live is in the next section.
+  Friends, the panels' lists, the queue's rows). The Settings pane keeps its offset when the tab
+  changes (the page does not say whether it does). The queue list ends where the list does: a
+  queue of 500 rows scrolls to its last row. A click on a row does nothing and a double click
+  or Enter plays it, as the page's (`Node::double`, `Event::Double`); the up and down arrows
+  walk the focus along the rows as the page's do, and Tab and the arrows bring the focused
+  control into view as a browser does for a focus from the keyboard: not at all when it is in
+  view, to the nearer edge when it is partly in view, to the middle when it is out of view
+  (`scroll::reveal_delta`, Blink's `ScrollAlignment::CenterIfNeeded`, from memory of its
+  source and not read on a date). The focused row and two on each side are always built.
+  The dim of a row that waits for the host (`row--waiting`, after 180 ms), the dedication under
+  a title (`row__note`, italic as the browser slants a face with no italic) and the question
+  before the queue is cleared (in the footer, not a dialog) are drawn as the page draws them.
+- Motion: a screen whose Pod this side let go fades from the Pod as it last stood. Not built:
+  the cover cross-fade. What crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
-- The compact player's glide between sizes (240 ms in `compact.rs`): the window changes size at
-  once. Its saved place is kept for the run only.
-- `web_control_theme` and `log_page`: nothing tells the phone's page what the window wears, and
-  nothing logs what a page caught, because there is no page.
-- The cover of the compact player is the interface crate's drawn horizon, not the cover.
+- The compact player's saved place is kept for the run only.
+- `log_page`: nothing logs what a page caught, because there is no page.
 - The dates in the crash report are UTC (the page used the locale).
 - `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
   docs/evidence/network must be taken again for this program.
+
+## The people row, the end of a Pod and four motions
+
+- The guest's menu (`people.rs`, `podrow.rs`). The host opens it from a guest's name; Escape, a
+  press anywhere else (`Event::Away`, sent only while the menu is open: `App::dismissable`) and
+  the same name again close it, the arrows walk its items round the ends, and it opens with the
+  focus on its first item. Guests may change the queue and Guests can control playback send
+  `pod_command` `permissions` with the other one kept and leave the menu open. Transfer host to
+  <name> sends `offer_host` and closes; it is off (soft, with its reason under it) unless the
+  view says `can_offer` is "yes", and says why for "needs_update" and "unsupported". With an offer
+  standing the item reads Take back the offer. Remove <name> from Pod asks once ("Yes, remove
+  <name>") and then sends `remove_guest`.
+- The offer from both sides, at the end of the row. The guest it is offered to reads "<host>
+  offered to transfer host to you" with Accept (off while accepting and for a build that cannot
+  host) and Decline (`answer_offer`); the host reads "Asked <name> to host" with Take back; the
+  others read whom it is between. How an offer came out (`offer_past`) is said once under the
+  Pod, and the number of the first view is the one already past.
+- Add friend: the people icon beside a name and the guest menu's item, for a person with an Orca
+  id who is not this side and not yet a friend or asked. The friends and this side's id are read
+  when the Pod opens (`friends_state`, `friends_list`); the press sends `friends_ask` with the id,
+  the icon goes once the service has answered, and "You and X are friends", "Friend request sent
+  to X" or the failure is said for 6 s ahead of the offer's lines.
+- A seat that arrives, the empty seat that comes back and the offer's words and buttons fade in
+  where they stand over the enter time on the enter curve (`@starting-style`).
+- The focus a menu opens with is drawn only when a key opened it: after a pointer press
+  `:focus-visible` shows no ring (`Command::FocusQuiet`). Home's player menu is dismissed by
+  Escape, a press away or any other control, and its arrows, Home and End walk its rows, as the
+  popover of PlayerSelect.svelte does.
+- End Pod with others in the Pod asks first ("End the Pod for <name> too?", or for everyone when
+  there are two or the name is over 16 characters) with End Pod and Cancel.
+- The line the Pod last said stands at the row's end, and who the Pod waits for while an
+  advertisement plays.
+- The stage's trouble line (`stage.rs`, `lib/standing.ts` `troubleOf`) with Open <player>
+  (`open_player`), Follow the Pod (`follow`) or Resync (`resync`); the cover shrinks by what the
+  line takes, as in the page.
+- The card at the end of a Pod (`recap.rs`, `lib/recap.ts`): on the standby screen of a Pod this
+  side ended with a track played, and of one the host ended, from the Pod as it last stood open.
+- A screen whose Pod is gone fades out as it did in the page: it is drawn from the Pod as it last
+  stood (`PodRow::gone`) while the screens cross.
+- The cover cross-fade (`artfade.rs`, `Artwork.svelte`, `Backdrop.svelte`): the new cover comes in
+  over 400 ms on the ambient curve over the old one, which stays whole until then; a cover not
+  there after 600 ms lets the old one fade out on the exit curve; a track known to have no cover
+  takes the picture at once. The stage, the picture behind the window and the compact player's
+  cover use it.
+- The compact player's glide (`crates/ui/src/glide.rs`): the window goes from one size to the
+  other over 240 ms on the standard curve, one step with each frame on the display's beat
+  (`SetWindowPos`, one call for place and size), unless Windows' animation effects are off. Only
+  the environment shows meanwhile, as in the page (`switching`), and `Event::Compacted` ends it
+  (or 800 ms of patience). The compact player's cover and environment are the track's.
+
+## The phone's panel (Web Control)
+
+`phone.rs` (apps/native) and `screens/pod/phone.rs` (interface crate) are
+pod/WebControl.svelte. The phone button opens the panel and asks the shell library whether Web
+Control runs (`webcontrol_opened`); until it answers the panel shows neither face. The two
+choices (Same Wi-Fi, Any network) start it (`webcontrol_start` with `local` or `relay`), a
+start in progress disables both and says "Starting", a refusal is said under them, and once it
+runs the panel shows the address as a QR code with the address under it and a Stop button
+(`webcontrol_stop`). The two faces cross in the time of a state change. The code is made by
+`crates/interface/src/qr.rs`, a port of the `qrcode-generator` package the page uses, and
+`crates/interface/tests/qr.rs` holds that package's output for four texts, which the port
+gives module for module. While Web Control runs, `Shell::tell_phone` hands the shell library
+what the window wears (`web_control_theme`: the mode, the six sky colours, the ground and the
+foreground, rule and solid colours) whenever it changed, as lib/remotetheme.ts did every 400 ms
+with the page's computed styles. The port and relay rules are unchanged: the panel calls
+only the shell library's own functions and opens nothing of its own.
+
+Not matched: the address under the code cannot be selected with the pointer (the page lets it
+be), and the colours are written as `#rrggbb` or `rgba()` where the page read the browser's
+own text for them.
 
 ## Scrolling, dragging and moving, as they run
 
@@ -338,6 +434,52 @@ Not done in this program, for its own reasons:
   scroll the region that holds the focused control or else the one under the pointer; a focused
   slider keeps its keys. Regions are known by the key of their name, and the window keeps their
   offsets between frames, so a screen built again keeps its scroll.
+- The queue's rows (`screens/pod/queue.rs`). The rows are a region named `queue-rows` with the
+  thin bar. Every row is 56 pixels, so only the rows within four rows of the view (the place
+  the list stands and the place it is going to, and the rows still on their way from a place
+  in view) are built, and a spacer of the right height stands for each stretch left out: the
+  bar and the offsets are the whole list's, and a frame costs what the view holds and not what
+  the queue holds. A row held by its grip (`Node::carry_in`) is carried along by the window:
+  while the pointer is within 36 pixels of the list's top or bottom edge or beyond it, the list
+  moves at up to 720 pixels a second (`scroll::edge_speed`, the page's `EDGE` and `EDGE_SPEED`),
+  by the time since the last frame, at most 50 ms, with frames only while it can still move, and
+  the window tells the shell with a `Carry` whose `scroll` is the offset; the gap and the place
+  of the held row are read from where the rows stand in the layout, so they do not depend on
+  where they are drawn. A row's own buttons show while it is pointed at or holds the focus
+  (`:hover`, `:focus-within`, 150 ms): the other recording (Use it, `accept_alternative`), a
+  link to paste (Paste link, for a track the service does not have unless the player is the
+  simulated one, with its field, Use link and Cancel; `track_link` and then `attach`, a link of
+  another service refused in words under the field), move to top (not on the first row, a
+  `move` to `next` shown at once like a drag) and remove (`remove`, which stays in the list until
+  the Pod has answered, as the page's does). Delete removes the focused row and Alt with an
+  arrow moves it. A row that left fades out where it was drawn (150 ms, the exit curve) and the
+  rows after it close the gap on the spring, as `lib/reflow.ts` has it.
+- Tooltips (`crates/ui/src/tooltip.rs`, `Node::title`). A box with a `title` shows its text 500
+  ms after the pointer came to rest on it, 10 pixels right of and 15 below the pointer, for 10
+  seconds; moving on the same title does not start the wait again and a showing tooltip stays
+  where it came up; another title or none, a press, the wheel, a held button and leaving the
+  window take it away. The numbers are from Chromium's `tooltip_controller.cc`,
+  `tooltip_state_manager.cc`, `tooltip_aura.cc` and `tooltip_view_aura.cc`, read on 2026-12-17.
+  Those files draw the tooltip as a window of Chromium's own (`TooltipAura`); the native Win32
+  tooltip the coordinator named (`TooltipWin`) is gone from main. Here it is the same: a popup
+  of its own (`crates/ui/src/tipwin.rs`) that is never active (`WS_EX_NOACTIVATE`), not in the
+  taskbar (`WS_EX_TOOLWINDOW`) and click-through, kept inside the work area of the display the
+  pointer is on, and made and destroyed with the tooltip, so while none shows there is no
+  window and no frame of the main window is asked for. Its colours follow the system's apps
+  setting (`AppsUseLightTheme`: white and gray 900 at 0xDE alpha, or 0x292A2D and gray 200),
+  not the page's `color-scheme`, which Chromium does not use for its own windows; the 2.5.6
+  program sets no theme on its WebView2. The popup has not been opened by a session on this
+  computer (no window may be), so its look on screen waits for the VM.
+- A row with an unanswered change tells a screen reader it is busy (`Node::busy`, AccessKit's
+  busy flag), as the page's `aria-busy` does.
+  Titles are given where the Rust screens have the control: every `Tool` and `icon_button` (its
+  name), the queue, the transport and mute, the stage's title, artists and reactions, the
+  measurements and settings of the sync panel. Not given yet, from the grep of `title=` in the
+  Svelte sources: the people row (hints, guest menu, add friend, invite, simulated, offers,
+  end question), Faces (Pod is full), the compact player's lines and buttons, the add panel
+  (`off`, the note hint, track rows' like, playlist and has marks), Like, Settings (no
+  sign-in why, forget, update ends the Pod), Friends' remove, Invite's ask-first tip, the
+  intro's artist link, PictureChoice, PlayerSelect, Slider's `off`, Recap.
 - Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
   each give the place of the knob as a share of its travel (the knob's middle under the
   pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page
@@ -443,11 +585,14 @@ in an off-screen picture of the laboratory state `add-results` only.
    not leave the old program file next to it.
 2. A Pod's panels are partly there: chat, sync and the add panel's search and rows work, and the
    sliders are dragged. Tracks can be added by search or by a pasted link; the library tab, the
-   hearts and the marks of who has a track are not built, and there is no phone panel. None of
+   hearts and the marks of who has a track are not built. None of
    the add panel's calls was run against a real catalog: the simulated player has none.
-3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
-   choice, sky). A first start after the switch asks again. A step in the update that reads the
-   WebView's `Local Storage` folder and writes `profile.json` would close this.
+3. What the page kept in localStorage is carried over once, at the first start, by `carry.rs`
+   (apps/native): it reads the LevelDB folder `EBWebView\Default\Local Storage\leveldb` under
+   the data folder, for the origin `https://tauri.localhost`, with the reader in `leveldb.rs`
+   (no dependency), and fills the keys `profile.json` does not have. Its tests run over fixture
+   folders made up to the documented file formats (`apps/native/tests/fixtures`), not over files
+   a real WebView wrote: the first run on a computer with 2.5.6's data is the test of that.
 4. Settings has all seven panes. What is left (see the list above) is the licenses, the logs
    dialog, the policies and the friend settings. A Settings pane taller than the window, and the
    sync panel below its first screen, cannot be scrolled (point 5).

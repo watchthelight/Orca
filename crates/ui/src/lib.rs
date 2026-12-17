@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod clip;
 pub mod frame_log;
+pub mod glide;
 pub mod gpu;
 pub mod icon;
 pub mod layer;
@@ -13,6 +14,8 @@ pub mod scroll;
 pub mod scrollbar;
 pub mod shape;
 pub mod text;
+pub mod tipwin;
+pub mod tooltip;
 pub mod tree;
 mod vsync;
 pub mod window;

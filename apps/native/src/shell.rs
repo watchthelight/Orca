@@ -91,9 +91,10 @@ pub enum Ask {
     Link,
     Leave,
     Close,
-    Clear,
     Remove,
     EndPodForUpdate,
+    /// "Forget your Orca id?" in the friend settings (more_pages.rs).
+    ForgetFriends,
 }
 
 /// What stands over the screen and takes the pointer first.
@@ -101,6 +102,8 @@ pub enum Ask {
 pub enum Overlay {
     Question(Ask),
     Crash,
+    /// "Send logs", opened from Settings (more_logs.rs).
+    Logs,
 }
 
 /// How long a value the person set is shown before the player's own is trusted again
@@ -146,6 +149,8 @@ pub struct Shell {
     pub dev: Dev,
     pub covers: Covers,
     pub tray: Option<Tray>,
+    /// The phone's panel (phone.rs).
+    pub phone: crate::phone::Phone,
     /// Window requests made while the state moved.
     pub out: Vec<Command>,
     /// What the startup marks print (see `main`).
@@ -216,6 +221,10 @@ pub struct Shell {
     pub had_guests: usize,
     pub was_asked: bool,
     pub ended: Option<PodView>,
+    /// The people row's menu and questions, and the Pod as it last stood (podrow.rs).
+    pub row: crate::podrow::PodRow,
+    /// How the cover gives way to the next one (artfade.rs).
+    pub art: crate::artfade::Fades,
     pub said: Option<(String, Instant)>,
     pub queue_shown: bool,
     /// The queue row in the hand, if one is.
@@ -223,9 +232,14 @@ pub struct Shell {
     /// Moves of queue rows asked for and not yet answered by the Pod's list.
     pub moves: Vec<crate::reorder::Move>,
     pub moves_asked: u64,
+    /// The link being pasted for a queue row, if one is.
+    pub attaching: Option<crate::reorder::Attach>,
     /// How the queue's rows travel when the list changes.
     pub queue_reflow: std::cell::RefCell<orca_interface::transition::Reflow>,
     pub compact_on: bool,
+    /// The window is on its way between the full size and the compact player's, since this
+    /// moment: only the environment shows meanwhile (lib/compact.svelte.ts, `switching`).
+    pub switching: Option<Instant>,
     pub compact_on_top: bool,
     pub last_discord: Option<(bool, Option<(u8, u8)>)>,
 
@@ -256,6 +270,8 @@ pub struct Shell {
     pub info: Option<Info>,
     pub presets: Option<Presets>,
     pub code_field: Field,
+    /// What Settings holds beyond its tabs (more.rs).
+    pub more: crate::more::More,
     pub end_pod_for_update: bool,
     pub next_discord: Instant,
 
@@ -265,8 +281,11 @@ pub struct Shell {
     pub add_search: Field,
     pub add_note: Field,
     pub finds: crate::finds::Finds,
+    pub stock: crate::library::Stock,
     pub chat_field: Field,
     pub chat_seen: u64,
+    /// The smaller parts of the page (`gaps.rs`).
+    pub gaps: crate::gaps::Gaps,
 
     // Timers and visibility.
     pub looker: crate::looker::Looker,
@@ -303,12 +322,13 @@ impl Shell {
             dev,
             covers: Covers::default(),
             tray: None,
+            phone: crate::phone::Phone::default(),
             out: Vec::new(),
             marks,
             screen: Screen::Home,
             after: After::Create,
             intro_owed,
-            intro: Intro::first(),
+            intro: if intro_owed == Owed::New { Intro::new_pages() } else { Intro::first() },
             pod_settings: false,
             settings_pane: Pane::Profile,
             settings_from: Screen::Home,
@@ -350,9 +370,12 @@ impl Shell {
             had_guests: 0,
             was_asked: false,
             ended: None,
+            row: crate::podrow::PodRow::default(),
+            art: crate::artfade::Fades::default(),
             said: None,
             queue_shown,
             compact_on: false,
+            switching: None,
             compact_on_top,
             last_discord: None,
             name_field: Field::new(name.clone()),
@@ -375,6 +398,7 @@ impl Shell {
             info: None,
             presets: None,
             code_field: Field::new(""),
+            more: crate::more::More::default(),
             end_pod_for_update: false,
             next_discord: Instant::now(),
             panel: None,
@@ -382,8 +406,10 @@ impl Shell {
             add_search: Field::new(""),
             add_note: Field::new(""),
             finds: crate::finds::Finds::default(),
+            stock: crate::library::Stock::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
+            gaps: crate::gaps::Gaps::default(),
             scrub: None,
             level: None,
             draft: None,
@@ -393,6 +419,7 @@ impl Shell {
             carry: None,
             moves: Vec::new(),
             moves_asked: 0,
+            attaching: None,
             queue_reflow: std::cell::RefCell::default(),
             next_update: now,
             seen: true,
@@ -471,14 +498,17 @@ impl Shell {
         if self.close_asked && !self.told && self.in_live_pod() {
             return Some(Overlay::Question(Ask::Close));
         }
-        if self.clearing {
-            return Some(Overlay::Question(Ask::Clear));
-        }
         if self.removing.is_some() {
             return Some(Overlay::Question(Ask::Remove));
         }
         if self.end_pod_for_update {
             return Some(Overlay::Question(Ask::EndPodForUpdate));
+        }
+        if self.more.forget_asked {
+            return Some(Overlay::Question(Ask::ForgetFriends));
+        }
+        if self.more.logs.open {
+            return Some(Overlay::Logs);
         }
         None
     }
@@ -492,8 +522,8 @@ impl Shell {
             Ask::Link => words::link_question(host, other.as_deref()),
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
-            Ask::Clear => words::clear_question(),
             Ask::EndPodForUpdate => words::update_question(host),
+            Ask::ForgetFriends => crate::more_pages::forget_question(),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
                 Words {
@@ -610,6 +640,8 @@ impl Shell {
             _ => Pane::Profile,
         };
         self.settings_name = Field::new(self.name.clone());
+        self.more.reset(&self.store);
+        self.read_picture();
         if entry == "pod" || (entry == "update" && self.view.is_some()) {
             self.pod_settings = true;
         } else {
@@ -697,6 +729,7 @@ impl Shell {
     pub fn install_update(&mut self, end_pod: bool) {
         let Update::Found { version, installable: true } = self.update.clone() else { return };
         self.update = Update::Installing { version };
+        self.more.progress = None;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.update_install(end_pod.then_some(true)).await;
@@ -708,7 +741,9 @@ impl Shell {
     /// The choice to send usage counts.
     pub fn set_usage(&mut self, on: bool) {
         self.core.usage_set(on);
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
     }
 
     /// The choice to show Orca in the Discord status.
@@ -728,18 +763,6 @@ impl Shell {
         });
     }
 
-    /// The sky follows the sun, which needs a place: if none is kept, this computer's is asked.
-    pub fn set_sun(&mut self, on: bool) {
-        self.store.set_flag(store::SKY_LIVE, on);
-        if on && self.store.sky_place().is_none() {
-            self.spawn(|core, inbox| {
-                Box::pin(async move {
-                    inbox.post(Msg::Place(core.sky_locate().await));
-                })
-            });
-        }
-    }
-
     /// Reads the named sets of sync values and their ranges.
     pub fn read_presets(&mut self) {
         self.presets = serde_json::to_string(&self.core.sync_presets())
@@ -755,6 +778,8 @@ impl Shell {
         self.add_note = Field::new("");
         self.chat_field = Field::new("");
         self.chat_seen = 0;
+        self.attaching = None;
+        self.gaps.chat.reset();
     }
 
     /// How each service's sign-in stands.
@@ -776,7 +801,9 @@ impl Shell {
             protocol: info.protocol,
             protocol_minor: u32::from(info.protocol_minor),
         });
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
         self.discord = Some(self.core.discord_state());
         self.shortcut = self.core.desktop_shortcut(None).ok().flatten();
         self.read_presets();
@@ -832,7 +859,7 @@ impl Shell {
 
     pub fn open_join(&mut self) {
         self.screen = Screen::Join;
-        self.friends_on = Some(self.core.friends_state().on);
+        self.load_listed();
         self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
     }
 
@@ -844,6 +871,7 @@ impl Shell {
 
     /// Reads the friends and the requests, when friends are on.
     pub fn load_friends(&mut self) {
+        self.friends_begin_load();
         self.friends_on = Some(self.core.friends_state().on);
         if self.friends_on != Some(true) {
             self.friends = Friends { on: false, ..Friends::default() };
@@ -903,6 +931,7 @@ impl Shell {
         self.connecting_since = Some(Instant::now());
         self.view = None;
         self.telemetry = None;
+        self.row.reset();
         self.reset_panels();
         self.open = true;
         self.turn += 1;
@@ -992,6 +1021,7 @@ impl Shell {
         self.open = false;
         self.view = None;
         self.telemetry = None;
+        self.row.reset();
         self.reset_panels();
         self.quit_asked = false;
         self.close_asked = false;
@@ -1087,6 +1117,7 @@ impl Shell {
             self.core.compact_player_used();
         }
         self.compact_on = on;
+        self.switching = Some(Instant::now());
         self.out.push(Command::Compact {
             on,
             on_top: on && self.compact_on_top,
@@ -1139,9 +1170,13 @@ impl Shell {
                 self.statuses.is_some()
                     || self.notice.as_deref() != Some(words::players_unreadable(error).as_str())
             }
-            Msg::Event(Event::Tray(_) | Event::UpdateProgress(_) | Event::StartupProgress(_)) => {
-                false
+            Msg::Event(Event::UpdateProgress(told)) => {
+                (self.screen == Screen::Settings || self.pod_settings)
+                    && self.settings_pane == Pane::Updates
+                    && matches!(self.update, Update::Installing { .. })
+                    && self.more.progress_shows(told)
             }
+            Msg::Event(Event::Tray(_) | Event::StartupProgress(_)) => false,
             Msg::Event(Event::PodTelemetry(telemetry)) => {
                 !self.open
                     || serde_json::to_value(&**telemetry).ok().as_ref()
@@ -1231,8 +1266,24 @@ impl Shell {
                 self.look();
             }
             Msg::Version(version) => self.version = Some(version),
-            Msg::Refused(text) => self.say(text),
-            Msg::Crash(note) => self.crash = note.map(|note| *note),
+            Msg::Befriended { id, name, result } => self.befriended(id, &name, result),
+            Msg::Refused(text) => {
+                // An accepted offer that the Pod refused leaves the buttons as they were.
+                self.row.accepting = false;
+                self.say(text);
+            }
+            Msg::ChatDone { ok } => {
+                if let Some(left) = self.gaps.chat.done(ok, &self.chat_field.text) {
+                    self.chat_field = Field::new(left);
+                }
+            }
+            Msg::Crash(note) => {
+                self.crash = note.map(|note| *note);
+                if self.crash.is_some() {
+                    // The first control takes the focus as the dialog opens.
+                    self.out.push(Command::Focus(orca_interface::screens::report::keys::NOTE));
+                }
+            }
             Msg::Link(link) => {
                 if let Some(link) = link {
                     self.opened = Some(link);
@@ -1243,22 +1294,38 @@ impl Shell {
                 Ok(code) => self.friends.code = Some(code),
                 Err(error) => log::info!(target: "orca::shell", "friend code: {error}"),
             },
-            Msg::FriendsChanged(result) => {
-                if let Err(error) = result {
-                    log::info!(target: "orca::shell", "friends: {}", words::friends_failed(&error));
-                }
-                self.load_friends();
-            }
+            Msg::FriendsChanged(result) => self.friends_changed(result, None),
+            Msg::Listed(list) => self.take_listed(list),
+            Msg::IntroPlace(place) => self.intro_placed(place),
+            Msg::IntroFriends(done) => self.intro_friends_done(done),
+            Msg::Asked(result) => self.friend_asked(result),
+            Msg::Note(note) => self.friends_note(note),
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
-            Msg::Reach { reach, reachable } => {
+            Msg::Picture { id, pixels } => self.picture_came(id, pixels),
+            Msg::Reach { reach, reachable, why } => {
                 if self.panel == Some(Panel::Add) {
                     self.finds.reach = reach;
                     self.finds.reach_read = true;
                     self.finds.reachable = reachable;
+                    self.stock.lib.why = why;
+                    if reachable {
+                        self.read_library();
+                    }
+                }
+            }
+            Msg::Library(answered) => {
+                if self.panel == Some(Panel::Add) {
+                    let view = self.view.take();
+                    self.take_library(answered, view.as_ref());
+                    self.view = view;
                 }
             }
             Msg::Found { turn, query, link, result } => {
+                let mine = turn == self.finds.turn;
                 self.finds.answer(turn, query, result, link);
+                if mine && let Some(hits) = self.finds.hits.clone() {
+                    self.read_liked(&hits);
+                }
             }
             Msg::Added { keys, ok, note_used } => {
                 for key in keys {
@@ -1296,21 +1363,8 @@ impl Shell {
                     }
                 }
             }
-            Msg::Place(result) => match result {
-                Ok([lat, lon]) => {
-                    self.store.set(store::SKY_LAT, format!("{lat:.4}"));
-                    self.store.set(store::SKY_LON, format!("{lon:.4}"));
-                    self.say("Location set.");
-                }
-                Err(reason) => {
-                    self.store.set_flag(store::SKY_LIVE, false);
-                    self.say(if reason == "off" {
-                        "Windows location is off, or off for desktop apps. Turn it on in Windows Settings."
-                    } else {
-                        "Couldn't read your location."
-                    });
-                }
-            },
+            Msg::Place(result) => self.located(result),
+            Msg::More(reply) => self.more_reply(reply),
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,
                 Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),
@@ -1346,6 +1400,7 @@ impl Shell {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
             }
+            Msg::Phone(answer) => self.phone.answer(answer),
             Msg::Moved { key, ok } => {
                 if ok {
                     for each in self.moves.iter_mut().filter(|each| each.key == key) {
@@ -1355,13 +1410,17 @@ impl Shell {
                     self.moves.retain(|each| each.key != key);
                 }
             }
-            Msg::Sent(result) => {
-                self.crash_sending = false;
-                match result {
-                    Ok(()) => self.crash = None,
-                    Err(error) => log::info!(target: "orca::shell", "report not sent: {error}"),
+            Msg::Attached { item, result } => {
+                if let Some(attach) = &mut self.attaching
+                    && attach.item == item
+                {
+                    match result {
+                        Ok(()) => self.attaching = None,
+                        Err(notice) => attach.notice = Some(notice),
+                    }
                 }
             }
+            Msg::Sent(result) => self.crash_sent(result),
         }
     }
 
@@ -1399,7 +1458,8 @@ impl Shell {
             Event::CloseAsked => self.close_asked = true,
             Event::InvitationOpened => self.collect(),
             Event::Tray(lines) => self.tray_lines = Some(lines),
-            Event::UpdateProgress(_) | Event::StartupProgress(_) => {}
+            Event::UpdateProgress(told) => self.more.told(&told),
+            Event::StartupProgress(_) => {}
         }
     }
 
@@ -1408,7 +1468,9 @@ impl Shell {
         if !self.open {
             return;
         }
+        self.take_pictures(&view);
         let first = self.view.is_none();
+        self.row_takes(&view);
         self.view_at = Instant::now();
         if view.stage == "open" || view.stage == "away" {
             self.reached = true;
@@ -1453,10 +1515,14 @@ impl Shell {
     }
 
     fn take_friends(&mut self, page: Result<Value, String>) {
+        self.friends_read(&page);
         let Ok(page) = page else { return };
         let person = |value: &Value| Person {
             name: value["name"].as_str().unwrap_or("").to_owned(),
             hue: value["hue"].as_f64().unwrap_or(0.0),
+            id: value["id"].as_str().unwrap_or("").to_owned(),
+            has_picture: value["has_picture"].as_bool().unwrap_or(false),
+            picture: None,
         };
         let id = |value: &Value| value["id"].as_str().unwrap_or("").to_owned();
         let list = |key: &str| page[key].as_array().cloned().unwrap_or_default();
@@ -1479,6 +1545,10 @@ impl Shell {
         self.friends = Friends {
             on: true,
             code: self.friends.code.clone(),
+            notice: self.friends.notice.clone(),
+            stale: self.friends.stale,
+            busy: self.friends.busy,
+            copied: self.friends.copied,
             incoming: list("incoming").iter().map(person).collect(),
             outgoing: list("outgoing").iter().map(person).collect(),
             friends: friends
@@ -1504,6 +1574,7 @@ impl Shell {
                 })
                 .collect(),
         };
+        self.pictures_wanted();
     }
 
     /// Puts what the tray was told on the menu. On the window's thread.

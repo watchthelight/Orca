@@ -138,6 +138,13 @@ impl Opening {
         (self.at.clamp(0.0, 1.0) as f32, busy)
     }
 
+    /// At its end at once, as with less motion asked for: open or closed, with no speed.
+    pub fn jump(&mut self, open: bool) -> f32 {
+        self.at = if open { 1.0 } else { 0.0 };
+        self.pace = 0.0;
+        self.at as f32
+    }
+
     /// How far open the panel is `ms` after it was told to open or close from its other end,
     /// stepped at 60 frames a second as the browser runs it, the first frame one 60th.
     pub fn after(open: bool, ms: f64) -> f32 {
@@ -368,6 +375,10 @@ pub mod keys {
     use orca_ui::anim::{Key, key};
     pub const TOGGLE: Key = key("dial.toggle");
     pub const BACK: Key = key("dial.back");
+    /// The sun, a handle to take it by (`onpointerdown` of the sun), and the face, whose ring
+    /// a press sends the sun to (`pressRing`).
+    pub const SUN: Key = key("dial.sun");
+    pub const RING: Key = key("dial.ring");
 }
 
 fn text_node(ui: &Ui, words: &str, style: &orca_ui::text::Style, colour: sk::Color4f) -> Node {
@@ -431,7 +442,7 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
     .children(read_rows(ui, view));
     // The face grows with the plate, as if printed on it, and comes up once the plate is large
     // enough to read it on.
-    let face = Node::new(absolute(fill(), side))
+    let mut face = Node::new(absolute(fill(), side))
         .name("dial-face")
         .look(Look {
             opacity: clamp01((p - 0.3) * 2.0),
@@ -441,6 +452,10 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
             ..Look::default()
         })
         .children([ring, marks, read]);
+    // Behind a cover the sun is not to be taken and the ring takes no press.
+    if !view.covered {
+        face = face.key(keys::RING).carry();
+    }
     // The sun: one for the button's and the ring's, put where script puts it.
     let (x, y, k) = sun_place(view.minutes, p);
     let elevation = view.day.elevation_at(view.minutes);
@@ -451,22 +466,46 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
         let cover = ((p - 0.5) * 2.0).clamp(0.0, 0.9);
         sk::Color4f::new(theme.panel.r, theme.panel.g, theme.panel.b, theme.panel.a * cover)
     };
-    let sun =
-        Node::new(absolute(fill(), side)).name("dial-sun").with(Box::new(move |canvas, rect| {
-            let middle = sk::Point::new(rect.left + x, rect.top + y);
-            let around = sk::Rect::from_xywh(middle.x - 22.0, middle.y - 22.0, 44.0, 44.0);
-            orca_ui::layer::coverage(canvas, around, |canvas| {
-                paint_sun(canvas, middle, k, elevation, ink, Some(halo));
-            });
-        }));
-    Node::new(Style {
+    // The sun's own box, 44 pixels as drawn at its size: the handle a press takes it by.
+    let reach = 44.0 * k;
+    let mut sun = Node::new(Style {
+        position: Position::Absolute,
+        inset: Rect {
+            left: length(x - reach / 2.0),
+            top: length(y - reach / 2.0),
+            right: auto(),
+            bottom: auto(),
+        },
+        size: Size { width: length(reach), height: length(reach) },
+        ..Style::default()
+    })
+    .name("dial-sun")
+    .with(Box::new(move |canvas, rect| {
+        let middle = rect.center();
+        let around = sk::Rect::from_xywh(middle.x - 22.0, middle.y - 22.0, 44.0, 44.0);
+        orca_ui::layer::coverage(canvas, around, |canvas| {
+            paint_sun(canvas, middle, k, elevation, ink, Some(halo));
+        });
+    }));
+    if !view.covered {
+        sun = sun.key(keys::SUN).carry();
+    }
+    let mut panel = Node::new(Style {
         position: Position::Absolute,
         inset: Rect { top: length(0.0), right: length(0.0), left: auto(), bottom: auto() },
         size: side,
         ..Style::default()
     })
     .name("dial-panel")
-    .children([plate, face, sun])
+    .children([plate, face, sun]);
+    // The panel takes nothing while it is shut or on its way shut (`inert={!open}`).
+    panel.item.inert = !view.open;
+    // Open, the panel is in the top layer, so a press on its plate is not a press on bare
+    // ground ([`orca_ui::window::Event::Away`] closes it, as a press away shuts a popover).
+    if view.open {
+        panel = panel.top();
+    }
+    panel
 }
 
 /// The button, at the corner of the panel: closed, the small square with the sun in it; open,

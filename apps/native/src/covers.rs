@@ -30,6 +30,11 @@ pub fn key_of(item: &Item, player: Option<Player>) -> Option<String> {
     }
 }
 
+/// An image drawn filling a square.
+pub fn fill_cover(image: sk::Image) -> Cover {
+    Cover::new(move |canvas, rect| fill(canvas, rect, &image))
+}
+
 /// Every cover the window has, and what has been asked for.
 #[derive(Debug, Default)]
 pub struct Covers {
@@ -66,7 +71,10 @@ impl Covers {
             self.prepared.clear();
             self.asked.clear();
         }
-        let image = bytes.and_then(|bytes| sk::Image::from_encoded(sk::Data::new_copy(&bytes)));
+        // The picture carries its mipmaps, which the page's draw of a shrunken `<img>` uses.
+        let image = bytes
+            .and_then(|bytes| sk::Image::from_encoded(sk::Data::new_copy(&bytes)))
+            .map(|image| image.with_default_mipmaps().unwrap_or(image));
         self.images.insert(key, image);
     }
 
@@ -74,6 +82,11 @@ impl Covers {
     pub fn cover(&self, key: &str) -> Option<Cover> {
         let image = self.images.get(key)?.clone()?;
         Some(Cover::new(move |canvas, rect| fill(canvas, rect, &image)))
+    }
+
+    /// The cover came and is no picture, or could not be had: it will not come.
+    pub fn missing(&self, key: &str) -> bool {
+        matches!(self.images.get(key), Some(None))
     }
 
     /// The backdrop made from a cover, kept for as long as the cover is.
@@ -84,6 +97,14 @@ impl Covers {
         }
         self.prepared.get(key)?.clone()
     }
+}
+
+/// How the page samples a picture it draws smaller than it is: Blink's default image quality
+/// is medium, which cc turns into bilinear filtering over the nearest level of the picture's
+/// mipmaps (`PaintFlags::FilterQualityToSkSamplingOptions`, cc/paint/paint_flags.cc, read
+/// 2026-12-17). A picture drawn larger is filtered over the same level, which is the picture.
+pub fn sampling() -> sk::SamplingOptions {
+    sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::Nearest)
 }
 
 /// Draws `image` over `rect`, cropped to the square about its middle.
@@ -97,7 +118,7 @@ fn fill(canvas: &sk::Canvas, rect: sk::Rect, image: &sk::Image) {
         image,
         Some((&from, sk::canvas::SrcRectConstraint::Strict)),
         rect,
-        sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::Linear),
+        sampling(),
         &paint,
     );
 }
@@ -129,6 +150,15 @@ mod tests {
             key_of(&without, Some(orca_app::players::Player::Spotify)).as_deref(),
             Some("player:B")
         );
+    }
+
+    #[test]
+    fn a_shrunken_cover_is_sampled_as_the_page_samples_it() {
+        let want = orca_ui::sk::SamplingOptions::new(
+            orca_ui::sk::FilterMode::Linear,
+            orca_ui::sk::MipmapMode::Nearest,
+        );
+        assert_eq!(super::sampling(), want);
     }
 
     #[test]

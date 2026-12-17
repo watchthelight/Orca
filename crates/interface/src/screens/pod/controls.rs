@@ -183,7 +183,14 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
 
     // Middle: previous, play or pause, next.
     let step = |ui: &mut Ui, key: Key, name, icon, label: &str| {
-        tool(ui, Tool::new(key, name, icon, label).size(40.0, 22.0).strong().off(off.is_some()))
+        tool(
+            ui,
+            Tool::new(key, name, icon, label)
+                .size(40.0, 22.0)
+                .strong()
+                .off(off.is_some())
+                .titled(off.unwrap_or(label)),
+        )
     };
     let previous = step(ui, keys::PREVIOUS, "previous", Icon::Previous, words::PREVIOUS);
     let next = step(ui, keys::NEXT, "next", Icon::Next, words::NEXT);
@@ -202,6 +209,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         ..Style::default()
     })
     .name("play")
+    .title(off.unwrap_or(if going { words::PAUSE } else { words::PLAY }))
     .key(keys::PLAY)
     .access(accesskit::Role::Button, if going { words::PAUSE } else { words::PLAY })
     .look(Look {
@@ -229,7 +237,8 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         ui,
         Tool::new(keys::MUTE, "mute", if muted { Icon::Muted } else { Icon::Volume }, words::MUTE)
             .size(32.0, 18.0)
-            .pressed(muted),
+            .pressed(muted)
+            .titled(if muted { words::UNMUTE_HINT } else { words::MUTE_HINT }),
     );
     let level = slider(
         ui,
