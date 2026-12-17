@@ -152,7 +152,8 @@ for (const state of states) {
     // The stub answers the page's calls to the program where they travel: Tauri 2 sends each
     // as a request to ipc.localhost/<command>, which the debugging connection can hold and
     // answer itself. Laying it over the page's own `invoke` did not take, as Tauri keeps that
-    // object fixed. `{ reject: "text" }` from the stub answers with an error.
+    // object fixed. `{ reject: "text" }` from the stub answers with an error, `{ hold: true }`
+    // never answers.
     const stubFn = extra?.stub ? (0, eval)(`(${extra.stub})`) : null;
     const answerCall = (params) => {
       const url = new URL(params.request.url);
@@ -171,6 +172,9 @@ for (const state of states) {
         answer = undefined;
       }
       if (answer === undefined) return send("Fetch.continueRequest", { requestId: params.requestId });
+      // `{ hold: true }`: the call is never answered, so the page stays as it is while one is
+      // on its way (a start that has not come back yet).
+      if (answer !== null && typeof answer === "object" && answer.hold === true && Object.keys(answer).length === 1) return null;
       const failed = answer !== null && typeof answer === "object" && "reject" in answer && Object.keys(answer).length === 1;
       const origin = params.request.headers?.Origin ?? params.request.headers?.origin ?? "*";
       return send("Fetch.fulfillRequest", {
