@@ -836,6 +836,10 @@ impl Shell {
                 soonest(at);
             }
         }
+        // A cover that did not come is asked for again when its time is up.
+        if let Some(at) = self.covers.next_retry() {
+            soonest(at.max(now));
+        }
         let held = [
             self.scrub.map(|held| held.until),
             self.level.map(|held| held.until),
