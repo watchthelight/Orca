@@ -1496,6 +1496,11 @@ impl Shell {
             self.say("Copied");
         } else if pressed == panes::keys::SEND_LOGS {
             self.open_logs();
+        } else if pressed == panes::keys::SPONSOR {
+            let core = self.core.clone();
+            self.core.spawn(async move {
+                let _ = core.open_page("sponsor");
+            });
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();

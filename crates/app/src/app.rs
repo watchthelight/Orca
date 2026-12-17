@@ -163,8 +163,11 @@ const MAX_NOTICES_BYTES: u64 = 4 * 1024 * 1024;
 /// The few addresses outside Orca the page may open, by name: the artist of the picture in the
 /// intro, and a new email to Orca's support. Anything else is refused, so a page can never open
 /// an address of its own choosing.
-const PAGES: &[(&str, &str)] =
-    &[("artist", "https://sobakazmiy.bsky.social"), ("support", "mailto:orca@watchthelight.org")];
+const PAGES: &[(&str, &str)] = &[
+    ("artist", "https://sobakazmiy.bsky.social"),
+    ("support", "mailto:orca@watchthelight.org"),
+    ("sponsor", "https://github.com/sponsors/watchthelight"),
+];
 
 impl App {
     /// Builds the shell's state. No window is made, nothing is started: see
@@ -1145,5 +1148,16 @@ fn picture_failure(error: orca_catalog::PictureError) -> String {
         PictureError::NoPicture => "no_picture".to_owned(),
         PictureError::PlayerClosed => "player_closed".to_owned(),
         PictureError::Network(why) => format!("network: {why}"),
+    }
+}
+
+#[cfg(test)]
+mod pages {
+    use super::PAGES;
+
+    #[test]
+    fn sponsor_opens_watchthelights_sponsors_page() {
+        let found = PAGES.iter().find(|(name, _)| *name == "sponsor").map(|(_, address)| *address);
+        assert_eq!(found, Some("https://github.com/sponsors/watchthelight"));
     }
 }
