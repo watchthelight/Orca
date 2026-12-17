@@ -28,7 +28,7 @@ use orca_ui::tree::{Align, Corners, Look, Node, Shadow, solid};
 use super::art::{Cover, framed};
 use super::panel::scrolling;
 use super::parts::{Tool, tool};
-use super::standing::{others, queue_off};
+use super::standing::{jump_off, others, queue_off};
 use super::words;
 use crate::controls::{Ui, mix};
 use crate::field::{Field, Shape};
@@ -80,6 +80,11 @@ pub struct Motion<'a> {
     pub reflow: &'a RefCell<Reflow>,
     pub held: Option<&'a Held>,
     pub attaching: Option<Attaching<'a>>,
+    /// The rows with a change the host has not answered for longer than a moment: they step
+    /// back (`row--waiting`).
+    pub waiting: &'a std::collections::HashSet<String>,
+    /// The question before the queue is cleared is on (`clearing`).
+    pub clearing: bool,
 }
 
 /// Where a carried row lands among the others when it is let go over gap `to`
@@ -159,6 +164,8 @@ pub mod keys {
     pub const LINK_GO: Key = key("queue.link-go");
     /// The button that closes the form for a link.
     pub const LINK_CANCEL: Key = key("queue.link-cancel");
+    /// The button that clears the queue, once asked.
+    pub const CLEAR_GO: Key = key("queue.clear-go");
     /// A row that left, fading, by the row's name.
     pub const LEAVE: Key = key("queue.leave");
 }
@@ -254,6 +261,10 @@ struct Shown<'a> {
     allowed: bool,
     drawn: Option<Drawn>,
     carried: bool,
+    /// A change of this row waits for the host.
+    waiting: bool,
+    /// The width of the list the row is in, less the bar when it has one.
+    width: f32,
 }
 
 /// The word button of a row (`.button--quiet.row__word`): 28 high, the small type at 600, in
@@ -269,7 +280,7 @@ fn word_button(ui: &mut Ui, key: Key, name: &'static str, words: &str) -> Node {
 /// One row: the cover, the words, what can be done with it, the time, who added it, and the
 /// mark or the handle.
 fn row(ui: &mut Ui, shown: Shown) -> Node {
-    let Shown { view, item, spot, cover, allowed, drawn, carried } = shown;
+    let Shown { view, item, spot, cover, allowed, drawn, carried, waiting, width } = shown;
     let theme = ui.theme;
     let current = spot == Spot::Current;
     let left = spot == Spot::Left;
@@ -295,6 +306,12 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
     } else {
         tweens.to(sub(id, 6), f32::from(u8::from(near)), duration::STATE as f32, curve::standard)
     };
+    let dim = if left {
+        0.0
+    } else {
+        tweens.to(sub(id, 7), f32::from(u8::from(waiting)), duration::STATE as f32, curve::standard)
+    };
+    let stepped_back = 1.0 - 0.5 * dim;
     let ground = if current { theme.wash_strong } else { mix(CLEAR, theme.wash, wash) };
     let by_ink = if current { theme.fg } else { theme.fg_soft };
     let title_ink = if troubled(view, item) { theme.fg_soft } else { theme.fg };
@@ -315,15 +332,47 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
     }
     let title_style = text::STRONG.weight(500.0);
     let by = second(view, item);
+    // The room the words have: the row less what stands beside them (the buttons' room is
+    // there all along), and each line is cut with an ellipsis where it passes it.
+    let adder = crate::screens::pod::seat(view, item.added_by);
+    let (to_top, remove) = tools_of(allowed, spot);
+    let word = word_of(view, item);
+    let word_w = word.map_or(0.0, |word| {
+        let said = if word == Word::UseIt { words::USE_IT } else { words::PASTE_LINK };
+        let style = text::META.weight(600.0);
+        ui.fonts.shape(said, &style).width + 2.0 * space::S2 + 2.0
+    });
+    let actions_w = word_w + 32.0 * (usize::from(to_top) + usize::from(remove)) as f32;
+    let beside = actions_w + 40.0 + 24.0 + if adder.is_some() { 18.0 } else { 0.0 };
+    let parts_n = 4 + usize::from(adder.is_some());
+    let room =
+        (width - 2.0 * space::S2 - (parts_n - 1) as f32 * space::S2 - beside - 40.0 - space::S3)
+            .max(0.0);
+    let mut lines = vec![
+        Node::text(
+            ui.fonts.elide(&item.track.title, &title_style, room),
+            title_style.line,
+            title_ink,
+        ),
+        Node::text(ui.fonts.elide(&by, &text::META, room), text::META.line, by_ink),
+    ];
+    if let Some(note) = &item.note {
+        let style = text::META.italic();
+        lines.push(
+            Node::text(
+                ui.fonts.elide(&words::note_in_queue(note), &style, room),
+                style.line,
+                theme.fg_soft,
+            )
+            .title(note.clone()),
+        );
+    }
     let words_box = Node::new(Style {
         display: Display::Grid,
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
-    .children([
-        Node::text(ui.fonts.shape(&item.track.title, &title_style), title_style.line, title_ink),
-        Node::text(ui.fonts.shape(&by, &text::META), text::META.line, by_ink),
-    ]);
+    .children(lines);
     let main = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -336,7 +385,13 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         ..Style::default()
     })
     .name("row-main")
+    .look(Look { opacity: stepped_back, ..Look::default() })
     .children([picture, words_box]);
+    // The button of a row that is not the one that plays says why it cannot be played now.
+    let main = match jump_off(view).filter(|_| !current) {
+        Some(why) => main.title(why),
+        None => main,
+    };
 
     // What can be done with a row shows on pointing or on the focus: the room is there all
     // along (`.row__actions`).
@@ -348,7 +403,6 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         }
         None => {}
     }
-    let (to_top, remove) = tools_of(allowed, spot);
     if to_top {
         let label = words::move_to_top_of(&item.track.title);
         buttons.push(tool(ui, Tool::new(top_key, "row-top", Icon::Top, &label).size(32.0, 18.0)));
@@ -377,10 +431,11 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         flex_shrink: 0.0,
         ..Style::default()
     })
+    .look(Look { opacity: stepped_back, ..Look::default() })
     .child(Node::text(ui.fonts.shape(&clock, &time_style), time_style.line, time_ink));
 
     let mut parts = vec![main, actions, time];
-    if let Some(adder) = crate::screens::pod::seat(view, item.added_by) {
+    if let Some(adder) = &adder {
         parts.push(
             Node::new(Style {
                 display: Display::Grid,
@@ -389,6 +444,8 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
                 ..Style::default()
             })
             .name("adder")
+            .look(Look { opacity: stepped_back, ..Look::default() })
+            .title(words::added_by(&adder.name))
             .child(avatar(ui, Some(&adder.name), adder.avatar.hue, 18.0, false)),
         );
     }
@@ -400,8 +457,13 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         flex_shrink: 0.0,
         ..Style::default()
     };
+    let handle_look = Look { opacity: stepped_back, ..Look::default() };
     parts.push(if current {
-        Node::new(handle).name("mark").child(Node::icon(Icon::Bars, 18.0, theme.fg))
+        Node::new(handle).name("mark").look(handle_look).child(Node::icon(
+            Icon::Bars,
+            18.0,
+            theme.fg,
+        ))
     } else if allowed && !left {
         // The grip is drawn 24 by 32 and takes a press on 40 by 56: the whole height of its
         // row and the gaps on both sides of it, which belong to nothing else.
@@ -419,16 +481,18 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         };
         Node::new(handle)
             .name("grip")
+            .look(handle_look)
             .child(Node::icon(Icon::Grip, 18.0, mix(theme.fg_soft, theme.fg, pointed)))
             .child(
                 Node::new(reach)
                     .name("grip-reach")
                     .key(grip_key)
                     .carry_in(REGION)
+                    .title(REORDER)
                     .access(accesskit::Role::Button, REORDER),
             )
     } else {
-        Node::new(handle).name("mark")
+        Node::new(handle).name("mark").look(handle_look)
     });
 
     let mut look = Look {
@@ -463,7 +527,11 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
     if left {
         return node.inert();
     }
-    let node = node.key(id).access(accesskit::Role::ListItem, item.track.title.clone());
+    let mut node =
+        node.key(id).double().walks().access(accesskit::Role::ListItem, item.track.title.clone());
+    if waiting {
+        node = node.title(words::WAITING_FOR_HOST);
+    }
     // Above the rows after it, still cut at the edge of the list.
     if carried { node.raised() } else { node }
 }
@@ -604,9 +672,22 @@ fn rows(
     let (offset, target) = ui.frame.scroll_of(key(REGION));
     let lo = offset.min(target) - BUFFER * ROW;
     let hi = offset.max(target) + ui.frame.size.1 + BUFFER * ROW;
+    // The row that has the keyboard's focus and its neighbours are built, so the arrows and Tab
+    // have somewhere to go whatever the view shows.
+    let row_key = |at: usize| match at.checked_sub(first) {
+        Some(index) => sub(keys::ROW, index as u64),
+        None => sub(keys::ROW, u64::MAX),
+    };
+    let focused = ui.frame.focused.and_then(|key| (0..all.len()).find(|at| row_key(*at) == key));
+    // The list's width, less the bar when what is in it is taller than it is.
+    let (column, tall) = super::panel::room(ui, super::BAR);
+    let content = all.len() as f32 * ROW + if form_at.is_some() { FORM } else { 0.0 } + space::S2;
+    let width = column - if content > tall - 80.0 { orca_ui::scrollbar::WIDTH } else { 0.0 };
     let mut flow = motion.reflow.borrow_mut();
     let built = near(&tops, lo, hi, &|at| flow.drawn_top(places[at].0), &|at| {
-        form_at == Some(at) || carried.is_some_and(|(id, _)| id == places[at].0)
+        form_at == Some(at)
+            || carried.is_some_and(|(id, _)| id == places[at].0)
+            || focused.is_some_and(|focus| at.abs_diff(focus) <= 2)
     });
     let drawn =
         flow.play_beside(ui.frame.tweens, keys::SHIFT, &places, &|at| built[at], &beside, carried);
@@ -651,6 +732,8 @@ fn rows(
                 allowed,
                 drawn: drawn.get(at).copied(),
                 carried: is_held,
+                waiting: motion.waiting.contains(&item.id),
+                width,
             },
         ));
         if form_at == Some(at)
@@ -684,6 +767,8 @@ fn rows(
                 allowed,
                 drawn: Some(Drawn { id: 0, dy: 0.0, opacity: faded }),
                 carried: false,
+                waiting: false,
+                width,
             },
         );
         copy.style.position = Position::Absolute;
@@ -720,7 +805,9 @@ pub fn queue(
 
     let add = tool(
         ui,
-        Tool::new(keys::ADD, "queue-add", Icon::Plus, words::ADD_TRACKS_LABEL).off(!allowed),
+        Tool::new(keys::ADD, "queue-add", Icon::Plus, words::ADD_TRACKS_LABEL)
+            .off(!allowed)
+            .titled(reason.unwrap_or(words::ADD_TRACKS_LABEL)),
     );
     let head = Node::new(Style {
         display: Display::Flex,
@@ -761,7 +848,10 @@ pub fn queue(
         rows(ui, view, thumb, motion, allowed)
     };
 
-    let sum = if upcoming.is_empty() {
+    // The question stands where the sum does, while it is on (`clearing`).
+    let sum = if motion.clearing && allowed {
+        words::CLEAR_QUESTION.to_owned()
+    } else if upcoming.is_empty() {
         String::new()
     } else {
         words::summary(upcoming.len(), words::minutes(view.queue.upcoming_ms))
@@ -771,11 +861,24 @@ pub fn queue(
         vec![Node::text(ui.fonts.shape(&sum, &sum_style), sum_style.line, theme.fg_soft)];
     if allowed {
         let mut tools = Vec::new();
-        if !upcoming.is_empty() {
-            let mut clear =
-                Button::new(keys::CLEAR, "clear-queue", Kind::Quiet, words::CLEAR_QUEUE);
-            clear.style = text::META;
-            tools.push(button(ui, clear));
+        if motion.clearing {
+            let mut go = Button::new(keys::CLEAR_GO, "clear-go", Kind::Quiet, words::CLEAR_QUEUE);
+            go.style = text::META;
+            tools.push(button(ui, go));
+        }
+        if !upcoming.is_empty() || motion.clearing {
+            // One button in one place for both words: it is as wide as the wider, and what
+            // stands under the pointer after "Clear queue" was pressed is "Cancel".
+            let said = if motion.clearing { words::CANCEL } else { words::CLEAR_QUEUE };
+            let mut swap = Button::new(keys::CLEAR, "clear-queue", Kind::Quiet, said);
+            swap.style = text::META;
+            let wider = [words::CLEAR_QUEUE, words::CANCEL]
+                .iter()
+                .map(|word| ui.fonts.shape(word, &text::META).width)
+                .fold(0.0_f32, f32::max);
+            let mut swap = button(ui, swap);
+            swap.style.size.width = length(wider + 2.0 * space::S2 + 2.0);
+            tools.push(swap);
         }
         tools.push(tool(
             ui,

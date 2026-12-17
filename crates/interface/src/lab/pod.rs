@@ -230,6 +230,12 @@ pub fn build<'a>(
         super::queue::held(&view, from, down)
     });
     let link = RefCell::new(Field::new(""));
+    let waiting: std::collections::HashSet<String> = wish
+        .as_ref()
+        .and_then(|wish| view.queue.upcoming.get(wish.waiting?))
+        .map(|item| item.id.clone())
+        .into_iter()
+        .collect();
     let attaching = wish.as_ref().and_then(|wish| {
         let item = view.queue.upcoming.get(wish.form?)?;
         Some(Attaching { item: &item.id, field: &link, notice: None, room: room(&ui, BAR).0 })
@@ -259,6 +265,8 @@ pub fn build<'a>(
             reflow: &RefCell::new(Reflow::default()),
             held: held.as_ref(),
             attaching,
+            waiting: &waiting,
+            clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
         },
     };
     let results = state == "add-results";

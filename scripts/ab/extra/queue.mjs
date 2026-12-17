@@ -4,15 +4,16 @@
 // form for a link, and a row in the hand. `queue=N` makes the laboratory's made-up queue.
 //
 // The picture is taken with the pointer in a corner and the focus taken away, so a row that is
-// pointed at is made to look so by a style rule (the wash of `.row:hover` and the actions of
+// pointed at is made to look so by inline styles (the wash of `.row:hover` and the actions of
 // `.row:hover .row__actions`), and a row in the hand by the events the grip listens for, with
 // `setPointerCapture` laid over (the page has no pointer of that id to capture).
 
 const list = `document.querySelector(".queue__rows")`;
 
-/** The style that has the nth child of the list look pointed at. */
+/** The nth child of the list made to look pointed at: inline styles, which the page's
+ *  content security policy lets stand where a style element would be refused. */
 const pointed = (child) =>
-  `document.head.insertAdjacentHTML("beforeend", "<style>.queue__rows > .row:nth-child(${child}) { background: var(--wash); } .queue__rows > .row:nth-child(${child}) .row__actions { opacity: 1; }</style>")`;
+  `(() => { const row = document.querySelector(".queue__rows").children[${child - 1}]; row.style.background = "var(--wash)"; row.querySelector(".row__actions").style.opacity = "1"; })()`;
 
 /** The service of the player is a real one's, so a missing track can be pasted a link for. */
 const service = `(() => { const v = window.__lab.view; window.__lab.view = { ...v, player: { ...v.player, provider: "spotify" } }; })()`;
@@ -38,6 +39,16 @@ const carried = `(() => {
   grip.dispatchEvent(event("pointermove", row.top + 28 + 90));
 })()`;
 
+/** The second track to come has a dedication. */
+const noted = `(() => {
+  const v = window.__lab.view;
+  const upcoming = v.queue.upcoming.map((item, at) => (at === 1 ? { ...item, note: "for the drive home" } : item));
+  window.__lab.view = { ...v, queue: { ...v.queue, upcoming } };
+})()`;
+
+/** The remove button of the second track to come is pressed, and the Pod does not answer. */
+const removing = `document.querySelectorAll(".queue__rows > .row")[2].querySelector('button[aria-label^="Remove"]').click()`;
+
 export const EXTRA = {
   "queue-long": { lab: "playing&queue=60", steps: [] },
   "queue-scrolled": { lab: "playing&queue=60", steps: [`${list}.scrollTop = 700`] },
@@ -49,4 +60,7 @@ export const EXTRA = {
   "queue-paste": { lab: "playing", steps: [service, pointed(5)] },
   "queue-form": { lab: "playing", steps: [service, `document.querySelector(".row__word").click()`] },
   "queue-carried": { lab: "playing", steps: [carried] },
+  "queue-waiting": { lab: "playing&lag=600000", steps: [removing] },
+  "queue-note": { lab: "playing", steps: [noted] },
+  "queue-clearing": { lab: "playing", steps: [`document.querySelector(".queue__swap").click()`] },
 };

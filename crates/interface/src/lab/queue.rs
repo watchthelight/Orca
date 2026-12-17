@@ -38,6 +38,12 @@ pub struct Wish {
     pub form: Option<usize>,
     /// A row in the hand: its place among those to come, and how far it is carried down.
     pub carried: Option<(usize, f32)>,
+    /// A change of this row waits for the host.
+    pub waiting: Option<usize>,
+    /// This row carries a dedication.
+    pub note: Option<usize>,
+    /// The question before the queue is cleared is on.
+    pub clearing: bool,
 }
 
 impl Wish {
@@ -50,6 +56,9 @@ impl Wish {
             service: false,
             form: None,
             carried: None,
+            waiting: None,
+            note: None,
+            clearing: false,
         }
     }
 }
@@ -68,6 +77,9 @@ pub fn wish(state: &str) -> Option<Wish> {
         "queue-paste" => Wish { service: true, pointed: Some(3), ..Wish::none() },
         "queue-form" => Wish { service: true, form: Some(3), ..Wish::none() },
         "queue-carried" => Wish { carried: Some((1, 90.0)), ..Wish::none() },
+        "queue-waiting" => Wish { waiting: Some(1), ..Wish::none() },
+        "queue-note" => Wish { note: Some(1), ..Wish::none() },
+        "queue-clearing" => Wish { clearing: true, ..Wish::none() },
         _ => return None,
     })
 }
@@ -129,6 +141,11 @@ pub fn shape(mut view: PodView, wish: &Wish) -> PodView {
     }
     if wish.service {
         view.player.provider = "spotify".into();
+    }
+    if let Some(at) = wish.note
+        && let Some(item) = view.queue.upcoming.get_mut(at)
+    {
+        item.note = Some("for the drive home".into());
     }
     if let Some(at) = wish.offered
         && let Some(item) = view.queue.upcoming.get_mut(at)

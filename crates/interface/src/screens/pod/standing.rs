@@ -131,6 +131,20 @@ pub fn steer_off(view: &PodView) -> Option<&'static str> {
     None
 }
 
+/// Why a row cannot be played now from here, or none when it can (lib/standing.ts, `jumpOff`).
+pub fn jump_off(view: &PodView) -> Option<&'static str> {
+    if view.stage == "away" {
+        return Some(words::RECONNECTING);
+    }
+    if view.stage != "open" {
+        return Some(words::CONNECTING);
+    }
+    if !may_play(view) {
+        return Some(words::PLAYBACK_LOCKED);
+    }
+    None
+}
+
 /// Why the queue cannot be changed from here right now, or none when it can.
 pub fn queue_off(view: &PodView) -> Option<&'static str> {
     if view.stage == "away" {

@@ -34,6 +34,21 @@ pub const COMPACT_PLAYER: &str = "Compact player";
 pub const HIDE_QUEUE: &str = "Hide queue";
 pub const SHOW_QUEUE: &str = "Show queue";
 pub const ADD_TRACKS_LABEL: &str = "Add tracks";
+pub const WAITING_FOR_HOST: &str = "Waiting for host";
+pub const CLEAR_QUESTION: &str = "Clear queue?";
+
+/// A dedication from whoever added a track, as the row says it (`words.note.inQueue`).
+pub fn note_in_queue(note: &str) -> String {
+    format!("Note: {note}")
+}
+
+/// A row's adder, for the tooltip of the small picture (`words.addedBy`).
+pub fn added_by(name: &str) -> String {
+    format!("Added by {name}")
+}
+
+pub const MUTE_HINT: &str = "Mute on this computer only. The Pod keeps playing for everyone.";
+pub const UNMUTE_HINT: &str = "Unmute. You hear the Pod where it is now.";
 pub const MOVE_TO_TOP: &str = "Move to top";
 pub const REMOVE: &str = "Remove";
 pub const USE_IT: &str = "Use it";

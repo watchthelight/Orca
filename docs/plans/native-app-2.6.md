@@ -305,13 +305,16 @@ Not wired because the interface crate has no control for it (nothing was invente
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
   Friends, the panels' lists, the queue's rows). The Settings pane keeps its offset when the tab
   changes (the page does not say whether it does). The queue list ends where the list does: a
-  queue of 500 rows scrolls to its last row. Not done for the queue: the arrow keys walk the
-  rows' focus in the page (a scroll of 40 pixels here), Tab does not scroll the focused row
-  into view, and a row that is not built (it is far from the view) is not reached by Tab until
-  the list has been scrolled to it. The queue's dimming of a row that waits for the host
-  (`row--waiting`), the dedication under a title (`row__note`) and the question before the
-  queue is cleared are not drawn. A click on a row jumps to it here (an activation is an
-  activation); the page jumps on Enter and on a double click only.
+  queue of 500 rows scrolls to its last row. A click on a row does nothing and a double click
+  or Enter plays it, as the page's (`Node::double`, `Event::Double`); the up and down arrows
+  walk the focus along the rows as the page's do, and Tab and the arrows bring the focused
+  control into view as a browser does for a focus from the keyboard: not at all when it is in
+  view, to the nearer edge when it is partly in view, to the middle when it is out of view
+  (`scroll::reveal_delta`, Blink's `ScrollAlignment::CenterIfNeeded`, from memory of its
+  source and not read on a date). The focused row and two on each side are always built.
+  The dim of a row that waits for the host (`row--waiting`, after 180 ms), the dedication under
+  a title (`row__note`, italic as the browser slants a face with no italic) and the question
+  before the queue is cleared (in the footer, not a dialog) are drawn as the page draws them.
 - Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
   view to draw it from) does not fade out, it goes at once. Not built: the cover cross-fade,
   the confirm chip and the compact player's glide. What crosses live is in the next section.
@@ -362,6 +365,25 @@ Not done in this program, for its own reasons:
   the Pod has answered, as the page's does). Delete removes the focused row and Alt with an
   arrow moves it. A row that left fades out where it was drawn (150 ms, the exit curve) and the
   rows after it close the gap on the spring, as `lib/reflow.ts` has it.
+- Tooltips (`crates/ui/src/tooltip.rs`, `Node::title`). A box with a `title` shows its text 500
+  ms after the pointer came to rest on it, 10 pixels right of and 15 below the pointer, for 10
+  seconds; moving on the same title does not start the wait again and a showing tooltip stays
+  where it came up; another title or none, a press, the wheel, a held button and leaving the
+  window take it away. The numbers are from Chromium's `tooltip_controller.cc`,
+  `tooltip_state_manager.cc`, `tooltip_aura.cc` and `tooltip_view_aura.cc`, read on 2026-12-17.
+  Those files draw the tooltip as a window of Chromium's own (`TooltipAura`); the native Win32
+  tooltip the coordinator named (`TooltipWin`) is gone from main. Here it is drawn in the
+  window, so it is cut at the window's edge where Chromium's reaches over the display's, and it
+  is always of the light theme (white ground, gray 900 text at 0xDE alpha), whatever Windows
+  is set to. Nothing is asked of the window while nothing is pointed at: one timer.
+  Titles are given where the Rust screens have the control: every `Tool` and `icon_button` (its
+  name), the queue, the transport and mute, the stage's title, artists and reactions, the
+  measurements and settings of the sync panel. Not given yet, from the grep of `title=` in the
+  Svelte sources: the people row (hints, guest menu, add friend, invite, simulated, offers,
+  end question), Faces (Pod is full), the compact player's lines and buttons, the add panel
+  (`off`, the note hint, track rows' like, playlist and has marks), Like, Settings (no
+  sign-in why, forget, update ends the Pod), Friends' remove, Invite's ask-first tip, the
+  intro's artist link, PictureChoice, PlayerSelect, Slider's `off`, Recap.
 - Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
   each give the place of the knob as a share of its travel (the knob's middle under the
   pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page

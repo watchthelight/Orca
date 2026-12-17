@@ -163,6 +163,7 @@ pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label:
         ..Style::default()
     })
     .name(name)
+    .title(label)
     .key(key)
     .access(accesskit::Role::Button, label)
     .look(Look {

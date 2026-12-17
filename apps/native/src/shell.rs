@@ -91,7 +91,6 @@ pub enum Ask {
     Link,
     Leave,
     Close,
-    Clear,
     Remove,
     EndPodForUpdate,
 }
@@ -474,9 +473,6 @@ impl Shell {
         if self.close_asked && !self.told && self.in_live_pod() {
             return Some(Overlay::Question(Ask::Close));
         }
-        if self.clearing {
-            return Some(Overlay::Question(Ask::Clear));
-        }
         if self.removing.is_some() {
             return Some(Overlay::Question(Ask::Remove));
         }
@@ -495,7 +491,6 @@ impl Shell {
             Ask::Link => words::link_question(host, other.as_deref()),
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
-            Ask::Clear => words::clear_question(),
             Ask::EndPodForUpdate => words::update_question(host),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());

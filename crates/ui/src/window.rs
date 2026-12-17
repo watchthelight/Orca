@@ -222,6 +222,8 @@ pub enum Event {
     /// A control was pressed and let go over it, or activated from the keyboard or a screen
     /// reader.
     Activate(Key),
+    /// A double click on a control marked with [`Node::double`].
+    Double(Key),
     /// A key that no control took, or one for the control that takes typing, with the text it
     /// types, if any.
     Key { key: Pressed, text: Option<String>, mods: Mods },
@@ -378,6 +380,8 @@ struct Runner<A: App> {
     scrolls: Scrolls,
     /// A handle that carries a part along a scrolling region is held (`Node::carry_in`).
     carrying: Option<Carried>,
+    /// Whether the last frame had a tooltip drawn.
+    tip_drawn: bool,
     proxy: EventLoopProxy<UserEvent>,
     open: Option<Open>,
     failed: Option<RunError>,
@@ -389,6 +393,10 @@ struct Runner<A: App> {
     focus_visible: bool,
     active: bool,
     last_press: Option<(Instant, sk::Point)>,
+    /// The last click on a control that takes double clicks: when, where, and which.
+    last_click: Option<(Instant, sk::Point, Key)>,
+    /// What the pointer has done on the titles it passed over (`tooltip`).
+    tip: crate::tooltip::Tip,
     dirty: bool,
     commands: Vec<Command>,
     /// When each of the last frames was presented, for the record of a measurement.
@@ -492,6 +500,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         tweens: Tweens::default(),
         scrolls: Scrolls::default(),
         carrying: None,
+        tip_drawn: false,
         proxy,
         open: None,
         failed: None,
@@ -503,6 +512,8 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         focus_visible: false,
         active: true,
         last_press: None,
+        last_click: None,
+        tip: crate::tooltip::Tip::default(),
         dirty: true,
         commands: Vec::new(),
         presented: Vec::new(),
@@ -799,6 +810,7 @@ impl<A: App> Runner<A> {
         self.scrolls.reduced = self.tweens.reduced;
         self.scrolls.begin(now);
         self.carry_along(now);
+        self.tip.tick(now);
         let node = self.with_frame(|app, frame| app.view(frame));
         let viewed = began.map(|_| frame_log::now());
         self.run_commands();
@@ -834,6 +846,7 @@ impl<A: App> Runner<A> {
                 rehovered = true;
             }
         }
+        let mut tip_now = false;
         let samples = self.options.samples;
         let Some(open) = &mut self.open else { return };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
@@ -859,6 +872,11 @@ impl<A: App> Runner<A> {
             canvas.scale((scale, scale));
             if let Err(error) = tree.paint(canvas) {
                 log_error(&format!("paint: {error}"));
+            }
+            // The tooltip is over everything, in the window's own pixels.
+            if let Some((text, anchor)) = self.tip.showing() {
+                crate::tooltip::paint(canvas, &self.fonts, text, anchor, (width, height));
+                tip_now = true;
             }
             canvas.restore();
         }
@@ -903,6 +921,10 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
+        self.tip_drawn = tip_now;
+        if let Some(at) = self.tip.wake() {
+            self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
+        }
         let more = self.tweens.moving() || self.scrolls.moving() || rehovered;
         match &self.vsync {
             Some(vsync) => {
@@ -1007,6 +1029,20 @@ impl<A: App> Runner<A> {
         self.pointer = Some(point);
         let hit = self.hit(point);
         let edge = self.edge(point);
+        // The tooltip follows what is under the pointer; a frame is asked for only when its
+        // wait ends.
+        let title = self.tree.as_ref().and_then(|tree| tree.title_at(point));
+        let was = self.tip.wake();
+        self.tip.moved(Instant::now(), point, title.as_deref(), self.pressed.is_some());
+        if self.tip.wake() != was
+            && let Some(at) = self.tip.wake()
+        {
+            self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
+        }
+        if self.tip.showing().is_some() != self.tip_drawn {
+            self.dirty = true;
+            self.request();
+        }
         if let Some(open) = &self.open {
             open.window.set_cursor(match edge {
                 Some(ResizeDirection::East | ResizeDirection::West) => CursorIcon::EwResize,
@@ -1147,6 +1183,11 @@ impl<A: App> Runner<A> {
                 }
                 let hit = self.hit(point);
                 self.focus_visible = false;
+                self.tip.pressed();
+                if self.tip_drawn {
+                    self.dirty = true;
+                    self.request();
+                }
                 if let Some(key) = hit.key {
                     self.pressed = Some(key);
                     self.focused = Some(key);
@@ -1229,6 +1270,25 @@ impl<A: App> Runner<A> {
                     });
                 } else if let Some(key) = pressed
                     && over == Some(key)
+                    && self.control(key).is_some_and(|c| c.double)
+                {
+                    // A press and release does nothing; the second of two quick ones is told.
+                    let now = Instant::now();
+                    let twice = self.last_click.is_some_and(|(at, place, was)| {
+                        was == key
+                            && now.duration_since(at) < Duration::from_millis(500)
+                            && (place.x - point.x).abs() < 4.0
+                            && (place.y - point.y).abs() < 4.0
+                    });
+                    if twice {
+                        self.last_click = None;
+                        self.send(Event::Double(key));
+                    } else {
+                        self.last_click = Some((now, point, key));
+                        self.request();
+                    }
+                } else if let Some(key) = pressed
+                    && over == Some(key)
                 {
                     self.send(Event::Activate(key));
                 } else {
@@ -1251,6 +1311,33 @@ impl<A: App> Runner<A> {
             .focused
             .and_then(|f| controls.iter().find(|c| c.key == f))
             .is_some_and(|c| c.slider);
+        // The arrows walk the focus along the rows of a list, as the page's rows do, and the
+        // browser brings the row into view. At the first and the last they scroll.
+        if let Pressed::Named(named @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) = &key
+            && !mods.alt
+            && let Some(at) = self.focused.and_then(|f| controls.iter().position(|c| c.key == f))
+            && controls[at].walks
+        {
+            let down = *named == NamedKey::ArrowDown;
+            let walkers: Vec<&Control> = controls.iter().filter(|c| c.walks).collect();
+            let here = walkers.iter().position(|c| c.key == controls[at].key);
+            let to = here.and_then(|here| {
+                if down {
+                    walkers.get(here + 1)
+                } else {
+                    here.checked_sub(1).and_then(|i| walkers.get(i))
+                }
+            });
+            if let Some(to) = to {
+                let target = to.key;
+                self.focused = Some(target);
+                self.focus_visible = true;
+                self.reveal(target);
+                self.dirty = true;
+                self.request();
+                return;
+            }
+        }
         if !editing
             && !sliding
             && !mods.ctrl
@@ -1272,6 +1359,7 @@ impl<A: App> Runner<A> {
                 };
                 self.focused = Some(controls[next].key);
                 self.focus_visible = true;
+                self.reveal(controls[next].key);
                 self.dirty = true;
                 self.request();
             }
@@ -1284,6 +1372,24 @@ impl<A: App> Runner<A> {
                 }
             }
             _ => self.send(Event::Key { key, text, mods }),
+        }
+    }
+
+    /// Scrolls the region a control lies in as far as a browser does to show a control that
+    /// took the focus (`scroll::reveal_delta`), at once.
+    fn reveal(&mut self, key: Key) {
+        let Some(tree) = &self.tree else { return };
+        let Some(control) = tree.controls().into_iter().find(|c| c.key == key) else { return };
+        let Some(region) = control.region else { return };
+        let Some(region) = tree.regions().into_iter().find(|r| r.key == region) else { return };
+        let delta = scroll::reveal_delta(
+            control.rect.top,
+            control.rect.bottom,
+            region.rect.top,
+            region.rect.bottom,
+        );
+        if delta != 0.0 {
+            self.scrolls.by(region.key, delta, How::Precise, region.max, Instant::now());
         }
     }
 
@@ -1350,6 +1456,7 @@ impl<A: App> Runner<A> {
     /// that can move that way scrolls, and one that cannot passes it to the one around it.
     fn wheel(&mut self, delta: winit::event::MouseScrollDelta) {
         let Some(point) = self.pointer else { return };
+        self.tip.wheel();
         let scale = self.scale();
         let (notches, pixels) = match delta {
             winit::event::MouseScrollDelta::LineDelta(_, y) => (y, None),
@@ -1668,6 +1775,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
             WindowEvent::CursorMoved { position, .. } => self.pointer_moved(position),
             WindowEvent::CursorLeft { .. } => {
                 self.pointer = None;
+                self.tip.left();
+                if self.tip_drawn {
+                    self.dirty = true;
+                    self.request();
+                }
                 if self.hovered.take().is_some() {
                     self.dirty = true;
                     self.request();

@@ -27,7 +27,7 @@ use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::queue_off;
+use orca_interface::screens::pod::standing::{jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
@@ -637,7 +637,14 @@ impl Shell {
             notice: attach.notice.as_deref(),
             room,
         });
-        let motion = lane::Motion { reflow: &self.queue_reflow, held: held.as_ref(), attaching };
+        let waiting = crate::reorder::waiting(&self.moves, Instant::now());
+        let motion = lane::Motion {
+            reflow: &self.queue_reflow,
+            held: held.as_ref(),
+            attaching,
+            waiting: &waiting,
+            clearing: self.clearing,
+        };
         let shown = Pod {
             view,
             telemetry: telemetry.as_ref(),
@@ -713,6 +720,9 @@ impl Shell {
         }
         if self.store.flag(store::SKY_LIVE, false) {
             soonest(now + SKY_EVERY);
+        }
+        if let Some(late) = crate::reorder::next_late(&self.moves, now) {
+            soonest(late);
         }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
@@ -806,12 +816,6 @@ impl Shell {
                 }
             }
             Overlay::Question(Ask::Close) => self.closing_answered(yes),
-            Overlay::Question(Ask::Clear) => {
-                self.clearing = false;
-                if yes {
-                    self.send(serde_json::json!({"do": "clear"}));
-                }
-            }
             Overlay::Question(Ask::EndPodForUpdate) => {
                 self.end_pod_for_update = false;
                 if yes {
@@ -1514,12 +1518,44 @@ impl Shell {
             item: id.clone(),
             place: place.clone(),
             answered: None,
+            asked: Instant::now(),
+            remove: false,
         });
         let command = serde_json::json!({"do": "move", "item": id, "place": place.json()});
         let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
             self.moves.retain(|each| each.key != asked);
             return;
         };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.pod_command(command).await;
+                if let Err(refusal) = &result {
+                    let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+                    inbox.post(crate::inbox::Msg::Refused(crate::words::refusal(&said)));
+                }
+                inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
+            })
+        });
+    }
+
+    /// Asks the Pod to remove a row. The row stays where it is until the Pod has said so, and
+    /// steps back if that takes longer than a moment (`pod/Queue.svelte`, `intend`).
+    fn ask_remove(&mut self, id: &str) {
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(
+            serde_json::json!({"do": "remove", "item": id}),
+        ) else {
+            return;
+        };
+        self.moves_asked += 1;
+        let asked = self.moves_asked;
+        self.moves.push(crate::reorder::Move {
+            key: asked,
+            item: id.to_owned(),
+            place: crate::reorder::Place::End,
+            answered: None,
+            asked: Instant::now(),
+            remove: true,
+        });
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
@@ -1692,7 +1728,7 @@ impl Shell {
                 return true;
             }
             if pressed == sub(queue::REMOVE, at as u64) {
-                self.send(serde_json::json!({"do": "remove", "item": item.id}));
+                self.ask_remove(&item.id);
                 return true;
             }
             if pressed == sub(queue::WORD, at as u64) {
@@ -1785,9 +1821,7 @@ impl Shell {
             return false;
         };
         match named {
-            NamedKey::Delete => {
-                self.send(serde_json::json!({"do": "remove", "item": rows[at].id}));
-            }
+            NamedKey::Delete => self.ask_remove(&rows[at].id),
             NamedKey::ArrowUp | NamedKey::ArrowDown if mods.alt => {
                 let to = if named == NamedKey::ArrowUp { at.checked_sub(1) } else { Some(at + 1) };
                 if let Some(to) = to.filter(|to| *to < rows.len()) {
@@ -1820,7 +1854,13 @@ impl Shell {
         } else if pressed == controls::COMPACT {
             self.compact(true);
         } else if pressed == queue::CLEAR {
-            self.clearing = true;
+            // One button for both words: it asks, and when asked it takes the question back.
+            self.clearing = !self.clearing;
+        } else if pressed == queue::CLEAR_GO {
+            self.clearing = false;
+            if queue_off(view).is_none() {
+                self.send(serde_json::json!({"do": "clear"}));
+            }
         } else if pressed == queue::SHUFFLE {
             self.send(serde_json::json!({"do": "shuffle"}));
         } else if pressed == queue::REPEAT {
@@ -1831,9 +1871,12 @@ impl Shell {
             };
             self.send(serde_json::json!({"do": "repeat", "mode": next}));
         } else {
-            for (at, item) in view.queue.upcoming.iter().enumerate() {
-                if pressed == sub(queue::ROW, at as u64) {
-                    self.send(serde_json::json!({"do": "jump", "item": item.id}));
+            // A row plays now (`jump`): not the one that plays, and not while playback is locked.
+            if jump_off(view).is_none() {
+                for (at, item) in self.shown_upcoming().iter().enumerate() {
+                    if pressed == sub(queue::ROW, at as u64) {
+                        self.send(serde_json::json!({"do": "jump", "item": item.id}));
+                    }
                 }
             }
             let reactions = ["love", "fire", "laugh", "wow"];
@@ -2013,6 +2056,8 @@ impl App for Shell {
                 }
             }
             Event::Activate(pressed) => self.activate(*pressed),
+            // A click on a row does nothing; a double click plays it, as Enter does.
+            Event::Double(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
             Event::Carry { key, at, rect, scroll, phase } => {
                 self.carried(*key, *at, *rect, *scroll, *phase);

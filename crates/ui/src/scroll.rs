@@ -70,6 +70,23 @@ pub fn edge_speed(top: f32, bottom: f32, y: f32) -> f32 {
     way * EDGE_SPEED * (into / EDGE).min(1.0)
 }
 
+/// How far a region scrolls to show a control that has the focus, as a browser does for a
+/// focus that came from the keyboard (`ScrollAlignment::CenterIfNeeded`): not at all when the
+/// control is in view, to the nearer edge when it is partly in view, and to the middle when it
+/// is out of view. `top` and `bottom` are the control's, `view_top` and `view_bottom` the
+/// region's, in the same pixels; the answer is the change of offset, positive going down.
+pub fn reveal_delta(top: f32, bottom: f32, view_top: f32, view_bottom: f32) -> f32 {
+    if top >= view_top && bottom <= view_bottom {
+        0.0
+    } else if bottom <= view_top || top >= view_bottom {
+        (top + bottom) / 2.0 - (view_top + view_bottom) / 2.0
+    } else if top < view_top {
+        top - view_top
+    } else {
+        bottom - view_bottom
+    }
+}
+
 /// How a scroll was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
@@ -454,6 +471,17 @@ mod tests {
         assert_eq!(edge_speed(100.0, 500.0, 100.0), -EDGE_SPEED);
         assert_eq!(edge_speed(100.0, 500.0, 20.0), -EDGE_SPEED);
         assert_eq!(edge_speed(100.0, 500.0, 900.0), EDGE_SPEED);
+    }
+
+    #[test]
+    fn focus_scrolls_a_control_into_view_as_a_browser_does() {
+        // In view: nothing. Partly above: its top to the edge. Partly below: its bottom to the
+        // edge. Out of view: its middle to the middle.
+        assert_eq!(reveal_delta(110.0, 166.0, 100.0, 500.0), 0.0);
+        assert_eq!(reveal_delta(80.0, 136.0, 100.0, 500.0), -20.0);
+        assert_eq!(reveal_delta(470.0, 526.0, 100.0, 500.0), 26.0);
+        assert_eq!(reveal_delta(900.0, 956.0, 100.0, 500.0), 628.0);
+        assert_eq!(reveal_delta(-300.0, -244.0, 100.0, 500.0), -572.0);
     }
 
     #[test]
