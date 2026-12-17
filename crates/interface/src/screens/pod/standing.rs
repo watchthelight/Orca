@@ -145,6 +145,21 @@ pub fn jump_off(view: &PodView) -> Option<&'static str> {
     None
 }
 
+/// The words for a refusal that was "not allowed": a lock is named only when the view confirms
+/// it, as the refusal alone says the host did not allow something, not what is locked
+/// (lib/standing.ts, `refusalWords`). None when the view names no lock: the plain words stand.
+pub fn lock_words(view: &PodView) -> Option<&'static str> {
+    if view.stage != "open" {
+        return None;
+    }
+    match (!may_queue(view), !may_play(view)) {
+        (true, true) => Some(words::BOTH_LOCKED),
+        (true, false) => Some(words::QUEUE_LOCKED),
+        (false, true) => Some(words::PLAYBACK_LOCKED),
+        (false, false) => None,
+    }
+}
+
 /// Why the queue cannot be changed from here right now, or none when it can.
 pub fn queue_off(view: &PodView) -> Option<&'static str> {
     if view.stage == "away" {

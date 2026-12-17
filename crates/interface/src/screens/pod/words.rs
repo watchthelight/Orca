@@ -20,6 +20,7 @@ pub const SHUFFLE: &str = "Shuffle";
 pub const CONNECTING: &str = "Connecting\u{2026}";
 pub const QUEUE_LOCKED: &str = "The host has locked the queue.";
 pub const PLAYBACK_LOCKED: &str = "The host has locked playback.";
+pub const BOTH_LOCKED: &str = "The host has locked the queue and playback.";
 pub const NO_VOLUME: &str = "Can't read the player's volume.";
 pub const POSITION: &str = "Position";
 pub const VOLUME: &str = "Volume";

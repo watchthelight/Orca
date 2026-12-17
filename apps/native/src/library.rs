@@ -598,9 +598,8 @@ impl Shell {
                     let ok = refused.is_none();
                     if let Some(refusal) = refused {
                         let said = serde_json::to_value(&refusal).unwrap_or_default();
-                        let text = crate::words::refusal(&said);
-                        inbox.post(Msg::Refused(text.clone()));
-                        why = Some(text);
+                        why = Some(crate::words::refusal(&said));
+                        inbox.post(Msg::Declined(said));
                     }
                     inbox.post(Msg::Added { keys, ok, note_used: ok && used });
                     if !ok {

@@ -33,6 +33,9 @@ pub enum Msg {
     Version(String),
     /// A request to the Pod was refused, in words.
     Refused(String),
+    /// A Pod command was refused, as the engine serialized the refusal: said in the words of the
+    /// view as it stands when it is read (a lock is named only when the view confirms it).
+    Declined(serde_json::Value),
     /// Somebody in the Pod was asked to be friends: whether the two are friends now, or why not.
     Befriended { id: String, name: String, result: Result<bool, String> },
     /// A crash note the last run left, if any.
