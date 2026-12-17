@@ -165,6 +165,7 @@ pub fn standby(ui: &mut Ui, view: Option<&PodView>, can_cancel: bool, recap: Opt
     })
     .name("standby")
     .access(accesskit::Role::Status, "")
+    .live(orca_ui::tree::Live::Polite)
     .children(rows);
     middle(column)
 }

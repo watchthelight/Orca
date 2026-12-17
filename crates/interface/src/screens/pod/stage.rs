@@ -218,6 +218,7 @@ fn trouble_line(ui: &mut Ui, view: &PodView, fix: Option<Fix>, said: &str, width
     })
     .name("trouble")
     .access(accesskit::Role::Status, said)
+    .live(orca_ui::tree::Live::Polite)
     .children(parts)
 }
 

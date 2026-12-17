@@ -413,7 +413,7 @@ fn cap(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, on: b
     let theme = ui.theme;
     let state = ui.state(key);
     let ink = if on || ui.frame.hovered == Some(key) { theme.fg } else { theme.fg_soft };
-    Node::new(Style {
+    let node = Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,
         justify_items: AlignItems::CENTER,
@@ -436,7 +436,9 @@ fn cap(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, on: b
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .child(Node::icon(icon, 16.0, ink))
+    .child(Node::icon(icon, 16.0, ink));
+    // Always on top is a switch (`aria-pressed`); the other two are plain buttons.
+    if key == keys::PIN { node.toggled(on) } else { node }
 }
 
 /// What the compact player draws its cover and its environment from.
@@ -731,6 +733,7 @@ fn player(
     .name("line")
     .title(says)
     .access(accesskit::Role::Status, says)
+    .live(orca_ui::tree::Live::Polite)
     .children(if notice.is_some() { vec![says_node] } else { vec![dot, says_node] });
     names.push(line);
     let names = Node::new(Style {

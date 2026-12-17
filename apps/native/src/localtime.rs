@@ -6,9 +6,13 @@
 
 use orca_interface::dial::{Day, day_of, even_day};
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::Globalization::{
+    DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, GetUserDefaultLocaleName, TIME_NOSECONDS,
+};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Time::{
-    FileTimeToSystemTime, SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime,
+    FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+    TzSpecificLocalTimeToSystemTime,
 };
 
 /// Ticks of 100 nanoseconds in a minute, and in a millisecond.
@@ -86,9 +90,110 @@ pub fn day_for(place: Option<(f64, f64)>) -> Day {
     }
 }
 
+/// An instant on this computer's clock: year, month, day, hour and minute.
+fn local_parts(unix_ms: u64) -> Option<SYSTEMTIME> {
+    let ticks = (unix_ms as i64 + EPOCH_MS) as u64 * TICKS_MS;
+    let universal = time_of(ticks)?;
+    let mut shown = SYSTEMTIME::default();
+    // SAFETY: both pointers are to values that live through the call; no zone given is the
+    // computer's own.
+    unsafe { SystemTimeToTzSpecificLocalTime(None, &universal, &mut shown) }.ok()?;
+    Some(shown)
+}
+
+/// The language and region the listener's Windows is set to (`en-US`), as `Intl` reads them.
+fn locale_name() -> String {
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer is the length Windows asks for locale names to have.
+    let length = unsafe { GetUserDefaultLocaleName(&mut name) };
+    String::from_utf16_lossy(&name[..(length.max(1) as usize - 1)])
+}
+
+/// `Dec 13, 2026` or with the time `Dec 13, 2026, 6:02 PM`, as an English (United States)
+/// page writes a medium date and a short time.
+pub fn en_us(year: u16, month: u16, day: u16, hour: u16, minute: u16, time: bool) -> String {
+    const MONTHS: [&str; 12] =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let date = format!("{} {day}, {year}", MONTHS[usize::from(month.clamp(1, 12)) - 1]);
+    if !time {
+        return date;
+    }
+    let (twelve, half) = match hour {
+        0 => (12, "AM"),
+        1..=11 => (hour, "AM"),
+        12 => (12, "PM"),
+        _ => (hour - 12, "PM"),
+    };
+    format!("{date}, {twelve}:{minute:02} {half}")
+}
+
+/// An instant written in this computer's time zone and the listener's language
+/// (`toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })`, and with no time
+/// `toLocaleDateString`). English (United States) is written the way a page writes it; any other
+/// language by Windows' own short date and time, which stand for the page's medium date.
+/// `None` when Windows gives no answer.
+pub fn text(unix_ms: u64, time: bool) -> Option<String> {
+    let at = local_parts(unix_ms)?;
+    let name = locale_name();
+    if name.is_empty() || name == "en-US" {
+        return Some(en_us(at.wYear, at.wMonth, at.wDay, at.wHour, at.wMinute, time));
+    }
+    let mut wide: Vec<u16> = name.encode_utf16().collect();
+    wide.push(0);
+    let locale = windows::core::PCWSTR(wide.as_ptr());
+    let mut day = [0u16; 80];
+    // SAFETY: the locale name is zero ended and lives through the call; the buffer is the
+    // length given.
+    let written = unsafe {
+        GetDateFormatEx(
+            locale,
+            DATE_SHORTDATE,
+            Some(&at),
+            windows::core::PCWSTR::null(),
+            Some(&mut day),
+            windows::core::PCWSTR::null(),
+        )
+    };
+    if written <= 1 {
+        return None;
+    }
+    let mut out = String::from_utf16_lossy(&day[..written as usize - 1]);
+    if time {
+        let mut clock = [0u16; 40];
+        // SAFETY: as above.
+        let written = unsafe {
+            GetTimeFormatEx(
+                locale,
+                TIME_NOSECONDS,
+                Some(&at),
+                windows::core::PCWSTR::null(),
+                Some(&mut clock),
+            )
+        };
+        if written > 1 {
+            out.push_str(", ");
+            out.push_str(&String::from_utf16_lossy(&clock[..written as usize - 1]));
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{day_for, minutes_now, today};
+    use super::{day_for, en_us, minutes_now, text, today};
+
+    #[test]
+    fn an_english_us_date_is_written_as_a_page_writes_it() {
+        assert_eq!(en_us(2026, 12, 13, 18, 2, true), "Dec 13, 2026, 6:02 PM");
+        assert_eq!(en_us(2026, 12, 13, 0, 5, true), "Dec 13, 2026, 12:05 AM");
+        assert_eq!(en_us(2026, 12, 13, 12, 0, false), "Dec 13, 2026");
+    }
+
+    #[test]
+    fn this_computers_clock_gives_a_date_and_a_time() {
+        let said = text(1_797_184_937_812, true).expect("an answer");
+        assert!(said.contains("2026") || said.contains("26"), "{said}");
+    }
 
     #[test]
     fn the_clock_reads_a_time_of_day_and_a_date() {

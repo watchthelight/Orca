@@ -337,6 +337,13 @@ fn small(ui: &Ui, words: &str) -> Node {
     Node::paragraph(words, text::META, ui.theme.fg_soft, Align::Center)
 }
 
+/// A small line a screen reader is told of as it comes (`role="status"`, or `role="alert"`).
+fn said(ui: &Ui, words: &str, alert: bool) -> Node {
+    small(ui, words)
+        .access(if alert { accesskit::Role::Alert } else { accesskit::Role::Status }, words)
+        .live(if alert { orca_ui::tree::Live::Assertive } else { orca_ui::tree::Live::Polite })
+}
+
 /// A small line with nothing in it yet (a status the page keeps a place for): no height, but
 /// the page's gap still stands round it.
 fn status(ui: &Ui, words: &str) -> Node {
@@ -344,7 +351,7 @@ fn status(ui: &Ui, words: &str) -> Node {
         Node::new(Style { size: Size { width: auto(), height: length(0.0) }, ..Style::default() })
             .name("status")
     } else {
-        small(ui, words)
+        said(ui, words, false)
     }
 }
 
@@ -413,7 +420,8 @@ fn friends(ui: &mut Ui, intro: &Intro) -> Node {
                 .disabled(intro.friends_busy),
         );
         node.style.size.width = length(width);
-        node
+        // The two choices are a radio group (`role="radio"`, `aria-checked`).
+        node.access(accesskit::Role::RadioButton, label).toggled(chosen)
     };
     let yes_button = choice(ui, keys::FRIENDS_YES, "friends-yes", yes, true);
     let no_button = choice(ui, keys::FRIENDS_NO, "friends-no", no, false);
@@ -510,6 +518,7 @@ fn switch(ui: &Ui, key: Key, label: &str, on: bool, disabled: bool, saved: Optio
     .key(key)
     .disabled(disabled)
     .access(accesskit::Role::CheckBox, label)
+    .toggled(on)
     .children([
         checkbox(on, disabled),
         Node::text(ui.fonts.shape(label, &text::BODY), text::BODY.line, ui.theme.fg),
@@ -673,13 +682,13 @@ fn privacy(ui: &Ui, intro: &Intro) -> Node {
         ),
     ];
     if let Some(note) = &intro.usage_note {
-        parts.insert(2, small(ui, note));
+        parts.insert(2, said(ui, note, true));
     }
     if blocked {
         parts.push(small(ui, words::DISCORD_UNAVAILABLE));
     }
     if let Some(note) = &intro.discord_note {
-        parts.push(small(ui, note));
+        parts.push(said(ui, note, true));
     }
     parts.push(linked(
         ui,

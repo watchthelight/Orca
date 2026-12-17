@@ -148,6 +148,7 @@ pub fn chat_said(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32, said
                 ..Style::default()
             })
             .name("chat-lines")
+            .live(orca_ui::tree::Live::Polite)
             .children(list),
         )
     };
@@ -178,7 +179,8 @@ pub fn chat_said(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32, said
         // `.chat__failed`: the meta line under the foot.
         let mut line = Node::paragraph(FAILED, text::META, theme.fg_soft, Align::Start)
             .name("chat-failed")
-            .access(accesskit::Role::Status, FAILED);
+            .access(accesskit::Role::Status, FAILED)
+            .live(orca_ui::tree::Live::Polite);
         line.style.margin = Rect { top: length(space::S1), ..Rect::zero() };
         parts.push(line);
     }

@@ -117,6 +117,9 @@ pub const INTRO_SAVED_MS: f32 = (orca_interface::motion::duration::ENTER
     + orca_interface::motion::duration::HOLD
     + orca_interface::motion::duration::EXIT) as f32;
 
+/// How long the invitation keeps its face after Let in if the player does not come.
+pub const ADMIT_HELD: Duration = Duration::from_millis(2500);
+
 /// How long "Copied" stays on the button (Friends.svelte, 2400 ms).
 const COPIED_FOR: Duration = Duration::from_millis(2400);
 
@@ -140,6 +143,16 @@ impl Default for Typed {
 /// Everything of the smaller parts.
 #[derive(Debug, Default)]
 pub struct Gaps {
+    /// The keyboard's focus is drawn, as of the last event: a focus given back after a
+    /// pointer press is given quietly.
+    pub ring: bool,
+    /// What each friend's online and hosting line read at the last reading of the list, and
+    /// when the rows marked for a change stop being marked.
+    pub friend_lines: std::collections::HashMap<String, String>,
+    pub changed_until: Option<Instant>,
+    /// The Pod as it stood when Let in was pressed, and when: the invitation keeps that face,
+    /// inert, until the player comes, the Pod refuses or 2500 ms have gone (`Invite.svelte`).
+    pub admitted: Option<(orca_interface::pod::PodView, Instant)>,
     pub typed: Typed,
     /// The sun dial's hand and the panel's opening.
     pub dial: Dial,
@@ -505,6 +518,15 @@ impl Shell {
 
     /// What goes by itself: "Copied" going from the button.
     pub fn gaps_tick(&mut self, now: Instant) {
+        if self.gaps.changed_until.is_some_and(|until| now >= until) {
+            self.gaps.changed_until = None;
+            for friend in &mut self.friends.friends {
+                friend.changed = false;
+            }
+        }
+        if self.gaps.admitted.as_ref().is_some_and(|(_, since)| now >= *since + ADMIT_HELD) {
+            self.gaps.admitted = None;
+        }
         if self.gaps.copied_until.is_some_and(|until| now >= until) {
             self.gaps.copied_until = None;
             self.friends.copied = Copied::Idle;
@@ -752,6 +774,8 @@ impl Shell {
         let press = match key {
             Pressed::Named(NamedKey::Escape) => {
                 self.dial_show(false, reduced);
+                // The focus goes back to the button that opened the panel (`Sundial.svelte`).
+                self.out.push(Command::Focus(orca_interface::chrome::keys::SUNDIAL));
                 return true;
             }
             Pressed::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Press::Forward,

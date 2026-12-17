@@ -4,13 +4,14 @@
 //! time spent together.
 
 use orca_ui::anim::{Key, key, sub};
+use orca_ui::sk;
 use orca_ui::text::{Face, Style as TextStyle};
 use orca_ui::tree::taffy::prelude::*;
-use orca_ui::tree::{Align, Node};
+use orca_ui::tree::{Align, Corners, Look, Node, solid};
 
 use crate::controls::Ui;
 use crate::field::Field;
-use crate::theme::{BAR_HEIGHT, space, text};
+use crate::theme::{BAR_HEIGHT, radius, space, text};
 use crate::widgets::{Button, Kind, avatar_picture, button, head};
 
 pub mod keys {
@@ -141,6 +142,9 @@ pub struct Friend {
     pub hosting: Option<Hosting>,
     /// Time listened together in milliseconds, and the number of Pods; `None` for never.
     pub together: Option<(u64, u32)>,
+    /// Their line is not what it was at the last reading of the list: the row is marked for a
+    /// moment (`friends__person--changed`).
+    pub changed: bool,
 }
 
 /// What the copy of the friend code came to.
@@ -201,6 +205,38 @@ pub(super) fn row(children: Vec<Node>) -> Node {
 }
 
 /// A person's line (`.friends__person`): the disc, then what is said, then the buttons.
+/// A row of the list marked as one whose line changed (`.friends__person--changed`): a tint
+/// behind it, 4 pixels wider on every side, that comes and goes in the time of a change of
+/// state. Nothing moves and nothing is drawn anew.
+pub(super) fn marked(ui: &mut Ui, id: &str, changed: bool, mut row: Node) -> Node {
+    let at = id
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let shown = ui.frame.tweens.to(
+        sub(key("friends.changed"), at),
+        f32::from(u8::from(changed)),
+        crate::motion::duration::STATE as f32,
+        crate::motion::curve::standard,
+    );
+    if shown > 0.0 {
+        let tint = ui.theme.wash_strong;
+        let mut under = Node::new(Style {
+            position: Position::Absolute,
+            inset: Rect::length(-space::S1),
+            ..Style::default()
+        })
+        .name("changed")
+        .look(Look {
+            ground: Some(solid(sk::Color4f::new(tint.r, tint.g, tint.b, tint.a * shown))),
+            corners: Corners::orca(radius::ROW + space::S1),
+            ..Look::default()
+        });
+        under.item.look.opacity = 1.0;
+        row.children.insert(0, under);
+    }
+    row
+}
+
 pub(super) fn person_row(children: Vec<Node>) -> Node {
     Node::new(Style {
         display: Display::Flex,
@@ -292,7 +328,8 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend, busy: bool) -> Node {
         ui,
         Button::new(sub(keys::REMOVE, at), "remove", Kind::Quiet, words::REMOVE).disabled(busy),
     ));
-    person_row(cells)
+    let row = person_row(cells);
+    marked(ui, &friend.person.id, friend.changed, row)
 }
 
 /// A friend or a listed host: their picture when they keep one, else their disc
@@ -372,6 +409,13 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
             } else {
                 code_row.push(Node::text(shaped, style.line, theme.fg));
             }
+            // The code is a live region (`aria-live="polite"`): a new one is read out.
+            if let Some(last) = code_row.last_mut() {
+                let node = std::mem::take(last);
+                *last = node
+                    .access(accesskit::Role::Status, code.clone())
+                    .live(orca_ui::tree::Live::Polite);
+            }
             let said =
                 if view.copied == Copied::Copied { words::CODE_COPIED } else { words::COPY_CODE };
             let mut copy = button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, said));
@@ -395,12 +439,11 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         ];
         // `.friends__notice` is kept out of sight until the copy fails.
         if view.copied == Copied::Failed {
-            code_group.push(Node::paragraph(
-                words::CODE_NOT_COPIED,
-                text::BODY,
-                theme.fg,
-                Align::Start,
-            ));
+            code_group.push(
+                Node::paragraph(words::CODE_NOT_COPIED, text::BODY, theme.fg, Align::Start)
+                    .access(accesskit::Role::Status, words::CODE_NOT_COPIED)
+                    .live(orca_ui::tree::Live::Polite),
+            );
         }
         body.push(group(code_group));
         let mut field = typed.node(ui, keys::FIELD, "field", words::ADD_FIELD, words::ADD_FIELD);
@@ -416,7 +459,11 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         );
         body.push(group(vec![label(ui, words::ADD_TITLE), row(vec![field, add])]));
         if let Some(notice) = &view.notice {
-            body.push(Node::paragraph(notice.clone(), text::BODY, theme.fg, Align::Start));
+            body.push(
+                Node::paragraph(notice.clone(), text::BODY, theme.fg, Align::Start)
+                    .access(accesskit::Role::Status, notice.clone())
+                    .live(orca_ui::tree::Live::Polite),
+            );
         }
         if view.stale {
             let refresh = button(
@@ -432,6 +479,8 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                     ..Style::default()
                 })
                 .name("stale")
+                .access(accesskit::Role::Status, words::LIST_STALE)
+                .live(orca_ui::tree::Live::Polite)
                 .children([
                     Node::text(
                         ui.fonts.shape(words::LIST_STALE, &text::BODY),

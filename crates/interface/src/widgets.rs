@@ -180,6 +180,19 @@ pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label:
     .child(Node::icon(icon, 20.0, ink))
 }
 
+/// The hidden line that says a Pod is connecting (`<p class="sr" role="status">`): no size, and
+/// words only while it waits.
+pub fn connecting_line(waiting: bool, said: &str) -> Node {
+    Node::new(Style {
+        position: Position::Absolute,
+        size: Size { width: length(0.0), height: length(0.0) },
+        ..Style::default()
+    })
+    .name("connecting")
+    .access(accesskit::Role::Status, if waiting { said } else { "" })
+    .live(orca_ui::tree::Live::Polite)
+}
+
 /// A `.note`: small soft words that break into lines.
 pub fn note(ui: &Ui, words: &str) -> Node {
     Node::paragraph(words, text::META, ui.theme.fg_soft, Align::Start)

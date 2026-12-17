@@ -350,8 +350,10 @@ pub fn crash_with(ui: &mut Ui, crash: &Crash, note: &mut Field, reply: &mut Fiel
     let theme = ui.theme;
     let heading = title(ui, words::CRASH_TITLE, 0.0);
     if let Some(reference) = &crash.sent {
-        let said = Node::paragraph(words::sent(reference), text::BODY, theme.fg_soft, Align::Start)
-            .access(accesskit::Role::Status, "");
+        let sent = words::sent(reference);
+        let said = Node::paragraph(sent.clone(), text::BODY, theme.fg_soft, Align::Start)
+            .access(accesskit::Role::Status, sent)
+            .live(orca_ui::tree::Live::Polite);
         let close = actions_one(ui, Button::new(keys::PRIMARY, "close", Kind::Solid, words::CLOSE));
         return modal(panel(ui, "report", vec![heading, said, close]));
     }
@@ -370,6 +372,7 @@ pub fn crash_with(ui: &mut Ui, crash: &Crash, note: &mut Field, reply: &mut Fiel
     .name("with-log")
     .key(keys::LOG)
     .access(accesskit::Role::CheckBox, words::CRASH_WITH_LOG)
+    .toggled(crash.with_log)
     .child(checkbox(crash.with_log, false))
     .child(Node::text(
         ui.fonts.shape(words::CRASH_WITH_LOG, &text::BODY),
@@ -389,7 +392,8 @@ pub fn crash_with(ui: &mut Ui, crash: &Crash, note: &mut Field, reply: &mut Fiel
     if let Some(failure) = &crash.failure {
         rows.push(
             Node::paragraph(failure.clone(), text::META, theme.fg_soft, Align::Start)
-                .access(accesskit::Role::Status, ""),
+                .access(accesskit::Role::Status, failure.clone())
+                .live(orca_ui::tree::Live::Polite),
         );
     }
     let go = if crash.sending { words::SENDING } else { words::SEND_REPORT };

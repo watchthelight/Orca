@@ -158,12 +158,11 @@ pub fn join_with(
     let input = field.node(ui, keys::FIELD, "field", words::JOIN_FIELD, words::JOIN_FIELD);
     let mut rows = vec![head, input];
     if let Some(notice) = &join.notice {
-        rows.push(Node::paragraph(
-            notice.clone(),
-            text::META,
-            theme.fg,
-            orca_ui::tree::Align::Start,
-        ));
+        rows.push(
+            Node::paragraph(notice.clone(), text::META, theme.fg, orca_ui::tree::Align::Start)
+                .access(accesskit::Role::Status, notice.clone())
+                .live(orca_ui::tree::Live::Polite),
+        );
     }
     let label = if join.waiting { words::CONNECTING } else { words::JOIN };
     let mut go = button(
@@ -184,6 +183,7 @@ pub fn join_with(
         go.children.push(crossed);
     }
     rows.push(go);
+    rows.push(crate::widgets::connecting_line(join.waiting, words::CONNECTING));
     let form = column(rows);
     // Hosted Pods: a label, then one line that takes its room whatever it says.
     let label_style = text::META.weight(600.0);
@@ -211,8 +211,16 @@ pub fn join_with(
         None => None,
         Some(false) => Some(note(ui, words::HOSTED_OFF)),
         Some(true) => match (&join.hosted.notice, &join.hosted.pods) {
-            (Some(why), _) => Some(note(ui, why)),
-            (None, Some(pods)) if pods.is_empty() => Some(note(ui, words::HOSTED_NONE)),
+            (Some(why), _) => Some(
+                note(ui, why)
+                    .access(accesskit::Role::Status, why.clone())
+                    .live(orca_ui::tree::Live::Polite),
+            ),
+            (None, Some(pods)) if pods.is_empty() => Some(
+                note(ui, words::HOSTED_NONE)
+                    .access(accesskit::Role::Status, words::HOSTED_NONE)
+                    .live(orca_ui::tree::Live::Polite),
+            ),
             (None, Some(pods)) => {
                 // `.hosted__said`: the line, then the rows, which hang under the one line the
                 // body keeps for what is said.

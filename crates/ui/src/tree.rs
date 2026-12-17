@@ -239,6 +239,9 @@ pub struct Item {
     pub title: Option<String>,
     /// A screen reader is told the control is busy (`aria-busy`).
     pub busy: bool,
+    /// The box is a modal dialog (`dialog.showModal()`): while it is there, the keyboard and a
+    /// screen reader reach what is in it and nothing else.
+    pub modal: bool,
     /// The rest of what a screen reader is told.
     pub speech: Speech,
 }
@@ -307,6 +310,8 @@ pub struct Control {
     pub walks: bool,
     /// The control is busy (`aria-busy`: its change waits for an answer).
     pub busy: bool,
+    /// The control lies in a modal dialog ([`Node::modal`]).
+    pub modal: bool,
     /// The rest of what a screen reader is told.
     pub speech: Speech,
     /// The key of the innermost scrolling region the control lies in.
@@ -421,6 +426,12 @@ impl Node {
 
     /// Makes the control a handle a part is carried by: it is told where the pointer is while a
     /// press on it is held (`Event::Carry`). The keyboard does not reach it.
+    /// Makes the box a modal dialog: while it is up the keyboard reaches nothing outside it.
+    pub fn modal(mut self) -> Self {
+        self.item.modal = true;
+        self
+    }
+
     /// Makes a handle one the Tab key stops on as well.
     pub fn tabbable(mut self) -> Self {
         self.item.tab = true;
@@ -1029,7 +1040,11 @@ impl Tree {
     /// keyboard's focus are given.
     pub fn controls(&self) -> Vec<Control> {
         let mut out = Vec::new();
-        self.controls_in(None, self.root, sk::Point::default(), None, &mut out);
+        self.controls_in(None, self.root, sk::Point::default(), None, false, &mut out);
+        // A modal dialog that is up leaves the screen beneath it out of reach.
+        if out.iter().any(|control| control.modal) {
+            out.retain(|control| control.modal);
+        }
         out
     }
 
@@ -1039,6 +1054,7 @@ impl Tree {
         node: NodeId,
         origin: sk::Point,
         region: Option<Key>,
+        modal: bool,
         out: &mut Vec<Control>,
     ) {
         let Ok(layout) = self.taffy.layout(node) else { return };
@@ -1047,6 +1063,7 @@ impl Tree {
         if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
             return;
         }
+        let modal = modal || item.is_some_and(|item| item.modal);
         if let Some(item) = item
             && let Some(key) = item.key
         {
@@ -1066,6 +1083,7 @@ impl Tree {
                 double: item.double,
                 walks: item.walks,
                 busy: item.busy,
+                modal,
                 speech: item.speech.clone(),
                 region,
             });
@@ -1076,7 +1094,7 @@ impl Tree {
             _ => region,
         };
         for child in self.taffy.children(node).unwrap_or_default() {
-            self.controls_in(Some(node), child, self.below(node, at), region, out);
+            self.controls_in(Some(node), child, self.below(node, at), region, modal, out);
         }
     }
 
@@ -1123,6 +1141,7 @@ impl Tree {
                 double: false,
                 walks: false,
                 busy: item.busy,
+                modal: false,
                 speech: item.speech.clone(),
                 region: None,
             });
