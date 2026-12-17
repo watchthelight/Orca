@@ -26,6 +26,10 @@ pub struct Followed {
     pub name: Option<String>,
     /// The address of the picture that was asked for last, so that it is taken once.
     pub asked: Option<String>,
+    /// The pictures of the members fronting together, fetched, by address (more_cofront.rs).
+    pub sources: crate::more_cofront::Sources,
+    /// How many merged pictures have been set going, for the tests: one per change of front.
+    pub composed: u32,
 }
 
 impl More {
@@ -133,6 +137,11 @@ impl Shell {
             return;
         }
         let front = state.snapshot.as_ref().and_then(|snapshot| snapshot.first_fronter());
+        let together: Vec<liminal::Member> = state
+            .snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.fronting.iter().map(|each| each.member.clone()).collect())
+            .unwrap_or_default();
         let wanted = front
             .map(|each| each.member.name.trim().chars().take(store::MAX_NAME).collect::<String>())
             .filter(|name| store::name_fits(name));
@@ -142,6 +151,12 @@ impl Shell {
             if self.in_live_pod() {
                 self.send(serde_json::json!({"do": "rename", "name": self.pod_name()}));
             }
+        }
+        if together.len() > 1 {
+            // Two or more are fronting: one picture of them all, in the site's order. The name
+            // stays the first one's.
+            self.take_cofront(together);
+            return;
         }
         match front.and_then(|each| each.member.picture.clone()) {
             Some(address) => self.take_liminal_picture(address),
@@ -215,6 +230,10 @@ impl Shell {
                     // Turned off while the picture was on its way.
                     self.more.followed.asked = None;
                     self.restore_own_picture();
+                    return;
+                }
+                if self.more.followed.asked.as_deref() != Some(address) {
+                    // The front moved on while this one was on its way.
                     return;
                 }
                 let view = &mut self.more.beyond.picture;
