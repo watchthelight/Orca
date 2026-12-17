@@ -12,6 +12,8 @@ param(
     [string]$Scale = '1',
     [string]$Sky = '30',
     [string]$States = '',
+    # The window's inner size, WxH: 360x160 for the compact player.
+    [string]$Size = '1100x740',
     # Minutes after midnight on the even day: holds the dial there and draws the night sky
     # (reference.mjs --night). The sky then comes from a fixed clock, and -Sky is not used.
     [string]$Night = '',
@@ -56,7 +58,7 @@ try {
     if (Test-Path $fixturesFrom) {
         Copy-Item -ToSession $session -Path "$fixturesFrom\*" -Destination "$inside\repo\apps\desktop\fixtures" -Recurse -Force
     }
-    $arguments = "repo\scripts\ab\reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
+    $arguments = "repo\scripts\ab\reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale --size $Size"
     # Quoted: a state such as playing&ad=1 carries an ampersand, which cmd.exe would take as
     # the end of the command.
     if ($States -ne '') { $arguments += " --states `"$States`"" }
