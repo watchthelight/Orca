@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use orca_app::players::{Player, Presence};
-use orca_interface::chrome::{keys as bar, title_bar, window};
+use orca_interface::chrome::{keys as bar, title_bar_with, window};
 use orca_interface::controls::Ui;
 use orca_interface::field::Field;
 use orca_interface::marks::Player as Mark;
@@ -104,9 +104,9 @@ impl Shell {
     }
 
     /// Where the sun stands, and the side it is on while the sky follows it.
-    fn sun(&self) -> (f64, Option<f64>) {
-        if let Some(minutes) = self.store.sky_held() {
-            return (orca_interface::dial::even_day().elevation_at(minutes), None);
+    fn sun(&mut self) -> (f64, Option<f64>) {
+        if let Some(minutes) = self.sky_minutes() {
+            return (self.sky_day().elevation_at(minutes), None);
         }
         if self.store.flag(store::SKY_LIVE, false)
             && let Some((lat, lon)) = self.store.sky_place()
@@ -338,16 +338,18 @@ impl Shell {
         // The artwork of what plays is the environment while a Pod shows it.
         let player = self.pod_player();
         let in_pod = self.in_pod_screen() && !self.pod_settings;
-        let artwork = if in_pod {
+        let cover = if in_pod {
             self.view
                 .as_ref()
                 .and_then(|view| view.queue.current.as_ref())
                 .and_then(|item| key_of(item, player))
-                .filter(|_| self.store.flag(store::COVER_LIGHT, true))
                 .and_then(|key| self.covers.backdrop(&key))
         } else {
             None
         };
+        // A cover that could light the window, and one that does (the dial offers the switch).
+        let could = cover.is_some();
+        let artwork = cover.filter(|_| self.store.flag(store::COVER_LIGHT, true));
         let base = Theme::of(&sky);
         let theme = if artwork.is_some() {
             luminous(&base)
@@ -450,7 +452,9 @@ impl Shell {
             }
         }
         overlay = self.overlay_node(&mut ui);
-        let title = title_bar(&mut ui, elevation, actions);
+        let hovered = ui.frame.hovered == Some(bar::SUNDIAL);
+        let dial = self.dial_view(hovered, artwork.is_some(), could);
+        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref());
         let mut root = window(ground, screen, Some(title));
         router::cross_screens(&mut root, now, leaving);
         if id == ids::SETTINGS {
@@ -730,6 +734,10 @@ impl Shell {
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
         }
+        if self.gaps.dial.running() {
+            // The panel is opening or the sun is under way: the next frame is asked for.
+            soonest(now + Duration::from_millis(8));
+        }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
         }
@@ -769,6 +777,7 @@ impl Shell {
         }
         self.follow_add(now);
         self.settle_moves(now);
+        self.dial_tick(now);
         self.gaps_tick(now);
         if now >= self.next_update {
             self.look_for_update();
@@ -891,6 +900,17 @@ impl Shell {
     /// A control was pressed or activated from the keyboard.
     fn activate(&mut self, pressed: Key) {
         if self.answer(pressed) {
+            return;
+        }
+        // The sun dial: its button opens and shuts the panel, and any other press shuts it.
+        let reduced = self.gaps.reduced;
+        if pressed == bar::SUNDIAL {
+            self.dial_toggle(reduced);
+            return;
+        }
+        if self.gaps.dial.open && !self.dial_keys(pressed, reduced) {
+            self.dial_show(false, reduced);
+        } else if self.gaps.dial.open {
             return;
         }
         // The window's own controls.
@@ -1920,6 +1940,7 @@ mod ids {
 
 impl App for Shell {
     fn view(&mut self, frame: &mut Frame) -> Node {
+        self.gaps.reduced = frame.tweens.reduced;
         self.tick();
         let node = self.build(frame);
         self.wake(frame);
@@ -1932,6 +1953,7 @@ impl App for Shell {
     }
 
     fn event(&mut self, event: Event, frame: &mut Frame) {
+        self.gaps.reduced = frame.tweens.reduced;
         match &event {
             Event::Woken => {
                 self.drain();
@@ -1949,8 +1971,17 @@ impl App for Shell {
             }
             Event::Activate(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
-            Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),
+            Event::Carry { key, at, rect, phase } => {
+                let reduced = frame.tweens.reduced;
+                if !self.dial_carried(*key, *at, *rect, *phase, reduced) {
+                    self.carried(*key, *at, *rect, *phase);
+                }
+            }
             _ => {
+                if self.dial_key(&event, frame.tweens.reduced) {
+                    self.flush(frame);
+                    return;
+                }
                 if self.typing(&event, frame) {
                     self.flush(frame);
                     return;

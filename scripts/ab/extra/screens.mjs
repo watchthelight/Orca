@@ -72,6 +72,10 @@ export const EXTRA = {
     steps: [next, next, next, next, press('input[type="checkbox"]')],
     stub: `(command) => command === "usage_set" ? null : command === "usage_state" ? { enabled: false } : undefined`,
   },
+  // The dial's panel with the sun moved and kept: take this with `--night 0` on both sides
+  // (reference.mjs holds the sun at midnight, and the panel says so and offers Back to Sunrise;
+  // native: `still dial-moved out.png --night 0`).
+  "dial-moved": { lab: "home", steps: [press('button[aria-label="Sky"]')] },
   // A Pod being made: the laboratory's `starting` state, after the page has said it waits.
   "home-creating": { lab: "starting", steps: [] },
   "join-busy": { lab: "join-busy", steps: [] },

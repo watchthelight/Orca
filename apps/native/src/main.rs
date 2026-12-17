@@ -12,12 +12,14 @@
 mod adding;
 mod covers;
 mod dev;
+mod dial;
 mod finds;
 mod gaps;
 mod host;
 mod icon;
 mod inbox;
 mod invite_link;
+mod localtime;
 mod looker;
 mod marks;
 mod question;

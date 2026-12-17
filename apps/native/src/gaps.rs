@@ -3,7 +3,10 @@
 //! chat's send, the sun dial, the intro's choices, the report's fields. Kept apart so that the
 //! shell's fields stay what they were.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+use orca_ui::anim::Key;
 
 use orca_interface::field::Field;
 use orca_interface::screens::friends::{Copied, clean_code, words as fw};
@@ -11,7 +14,15 @@ use orca_interface::screens::name::ListedPod;
 use orca_interface::screens::pod::chat::{MAX, Said, after_sent};
 use serde_json::Value;
 
+use orca_interface::dial::{Day, phase_of};
+use orca_interface::sundial::{DialView, keys as dial_keys, words as dial_words};
+use orca_ui::sk::{Point, Rect};
+use orca_ui::window::{Carrying, Command, Event};
+use winit::keyboard::{Key as Pressed, NamedKey};
+
+use crate::dial::{Dial, Effects, Press, Rest, corner_from_sun};
 use crate::inbox::Msg;
+use crate::localtime;
 use crate::shell::Shell;
 use crate::words;
 
@@ -122,6 +133,14 @@ impl Default for Typed {
 #[derive(Debug, Default)]
 pub struct Gaps {
     pub typed: Typed,
+    /// The sun dial's hand and the panel's opening.
+    pub dial: Dial,
+    /// Today's path of the sun at the place that is set.
+    pub today: Option<Today>,
+    /// A cover is the light behind the window, as of the last frame.
+    pub covered: bool,
+    /// Windows asks for less motion, as of the last frame.
+    pub reduced: bool,
     /// The intro asked Windows for the place and has no answer yet.
     pub locating: bool,
     /// Why the place could not be read, under the intro's button.
@@ -397,6 +416,208 @@ impl Shell {
             self.gaps.copied_until = None;
             self.friends.copied = Copied::Idle;
         }
+    }
+}
+
+/// Today's path of the sun for a place, worked out once for a place and a date
+/// (lib/livesky.ts, `today`).
+#[derive(Debug)]
+pub struct Today {
+    key: (Option<(u64, u64)>, (u16, u16, u16)),
+    day: Rc<Day>,
+}
+
+impl Shell {
+    /// The day the dial turns through: today at the place that is set, or the even day.
+    pub fn sky_day(&mut self) -> Rc<Day> {
+        let place = self.store.sky_place();
+        let key = (place.map(|(lat, lon)| (lat.to_bits(), lon.to_bits())), localtime::today());
+        match &self.gaps.today {
+            Some(today) if today.key == key => Rc::clone(&today.day),
+            _ => {
+                let day = Rc::new(localtime::day_for(place));
+                self.gaps.today = Some(Today { key, day: Rc::clone(&day) });
+                day
+            }
+        }
+    }
+
+    /// What the sky is at when nothing moves the sun.
+    fn dial_rest(&mut self) -> Rest {
+        let day = self.sky_day();
+        Rest {
+            held: self.store.sky_held(),
+            follows: self.store.flag(crate::store::SKY_LIVE, false) && day.real(),
+            now: localtime::minutes_now(),
+            still: day.still,
+        }
+    }
+
+    /// The time the sky is shown at: the sun under the hand, or the time kept.
+    pub fn sky_minutes(&self) -> Option<f64> {
+        self.gaps.dial.hand.or(self.store.sky_held())
+    }
+
+    /// The panel of the dial, as far as it is open, or none while it is shut.
+    pub fn dial_view(&mut self, hovered: bool, covered: bool, artwork: bool) -> Option<DialView> {
+        if covered && !self.gaps.covered {
+            // A cover that comes while the sun is under way puts it down where it is: the sky
+            // is no longer what shows.
+            let effects = self.gaps.dial.covered();
+            self.dial_apply(effects);
+        }
+        self.gaps.covered = covered;
+        let rest = self.dial_rest();
+        self.gaps.dial.sync(rest);
+        let dial = &self.gaps.dial;
+        if !dial.open && dial.p <= 0.0 {
+            return None;
+        }
+        let (p, open, minutes) = (dial.p, dial.open, dial.minutes);
+        let (apart, moving) = (dial.apart(rest.held.is_some()), dial.moving());
+        let sunrise = rest.held.is_none() && dial.hand.is_none() && !rest.follows;
+        let day = (*self.sky_day()).clone();
+        let light = if covered {
+            dial_words::COVERED
+        } else if sunrise && !moving {
+            dial_words::REST
+        } else {
+            dial_words::phase(phase_of(&day, minutes))
+        };
+        let toggle = (artwork || covered).then_some(if covered {
+            dial_words::SHOW
+        } else {
+            dial_words::HIDE
+        });
+        let back = (apart && !covered).then_some(if rest.follows {
+            dial_words::FOLLOW
+        } else {
+            dial_words::BACK_TO_SUNRISE
+        });
+        Some(DialView {
+            p,
+            open,
+            day,
+            minutes,
+            covered,
+            light: light.into(),
+            hovered,
+            toggle,
+            back,
+        })
+    }
+
+    /// Keeps what the dial asked to keep: the time the sun stopped at, or the sky given back.
+    pub fn dial_apply(&mut self, effects: Effects) {
+        if let Some(minutes) = effects.hold {
+            let kept = (minutes * 100.0).round() / 100.0;
+            self.store.set(crate::store::SKY_HELD, format!("{kept}"));
+        } else if effects.release {
+            self.store.set(crate::store::SKY_HELD, "");
+        }
+    }
+
+    /// The button was pressed: the panel opens or shuts (`show`).
+    pub fn dial_toggle(&mut self, reduced: bool) {
+        let wanted = !self.gaps.dial.open;
+        self.dial_show(wanted, reduced);
+    }
+
+    pub fn dial_show(&mut self, wanted: bool, reduced: bool) {
+        if self.gaps.dial.open == wanted {
+            return;
+        }
+        self.gaps.dial.show(wanted, reduced);
+        if wanted {
+            // The panel takes the keyboard once it can: the arrow keys turn the sun at once.
+            self.out.push(Command::Blur);
+        }
+    }
+
+    /// A press of one of the panel's own controls. Whether it was one.
+    pub fn dial_keys(&mut self, pressed: Key, reduced: bool) -> bool {
+        if pressed == dial_keys::TOGGLE {
+            let on = self.store.flag(crate::store::COVER_LIGHT, true);
+            self.store.set_flag(crate::store::COVER_LIGHT, !on);
+            return true;
+        }
+        if pressed == dial_keys::BACK {
+            let rest = self.dial_rest();
+            let effects = self.gaps.dial.give_back(rest, reduced);
+            self.dial_apply(effects);
+            return true;
+        }
+        false
+    }
+
+    /// The sun or the face was pressed, moved over or let go. Whether it was the dial's.
+    pub fn dial_carried(
+        &mut self,
+        key: Key,
+        at: Point,
+        rect: Rect,
+        phase: Carrying,
+        reduced: bool,
+    ) -> bool {
+        let covered = self.gaps.covered;
+        let pointer = (at.x, at.y);
+        if key == dial_keys::SUN {
+            match phase {
+                Carrying::Taken => {
+                    let dial = &self.gaps.dial;
+                    let corner =
+                        corner_from_sun((rect.center().x, rect.center().y), dial.minutes, dial.p);
+                    self.gaps.dial.take(corner, pointer, covered);
+                }
+                Carrying::Moved => self.gaps.dial.drag(pointer, reduced),
+                Carrying::Dropped => {
+                    let effects = self.gaps.dial.let_go(reduced);
+                    self.dial_apply(effects);
+                }
+            }
+            true
+        } else if key == dial_keys::RING {
+            if phase == Carrying::Taken
+                && let Some(effects) =
+                    self.gaps.dial.press_ring((rect.right, rect.top), pointer, covered, reduced)
+            {
+                self.dial_apply(effects);
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A key while the panel is open (`key`, and Escape).
+    pub fn dial_key(&mut self, event: &Event, reduced: bool) -> bool {
+        if !self.gaps.dial.open {
+            return false;
+        }
+        let Event::Key { key, .. } = event else { return false };
+        let press = match key {
+            Pressed::Named(NamedKey::Escape) => {
+                self.dial_show(false, reduced);
+                return true;
+            }
+            Pressed::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Press::Forward,
+            Pressed::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => Press::Back,
+            Pressed::Named(NamedKey::PageUp) => Press::HourForward,
+            Pressed::Named(NamedKey::PageDown) => Press::HourBack,
+            Pressed::Named(NamedKey::Home) => Press::Noon,
+            Pressed::Named(NamedKey::End) => Press::Midnight,
+            _ => return false,
+        };
+        let covered = self.gaps.covered;
+        let effects = self.gaps.dial.key(press, covered, reduced);
+        self.dial_apply(effects);
+        true
+    }
+
+    /// What the dial does by itself, once a frame: the opening, and the sun that is under way.
+    pub fn dial_tick(&mut self, now: Instant) {
+        let effects = self.gaps.dial.frame(now);
+        self.dial_apply(effects);
     }
 }
 

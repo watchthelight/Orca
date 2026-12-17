@@ -269,10 +269,7 @@ Not wired because the interface crate has no control for it (nothing was invente
   playlist on a row (`library_playlists`, `library_albums`, `library_tracks`, `library_artist`,
   `library_liked`, `library_like`, `library_add`), the marks of who in the Pod has a track
   (`pod_command` `ask`) and the confirmation in the panel's head are not built, and the Your
-  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`). The
-  chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
-  is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
-  again as the page keeps it.
+  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`).
 - The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
   row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
   and Resync buttons and the offer of the Pod.
@@ -294,15 +291,34 @@ Not wired because the interface crate has no control for it (nothing was invente
   has not answered, the Music player list is empty and not guessed. Usage, Discord, the shortcut
   and the month are read when Settings opens; the month is left out when friends are off or the
   service does not answer.
-- The sun dial's popover. The button is drawn; the sky follows `sky.live`, `sky.lat`, `sky.lon`
-  and `sky.held` as `profile.json` keeps them, and nothing sets them.
-- The intro's own choices (picture, sky, friends, privacy and usage) and its list of only the new
-  pages: the Rust intro is five pages of words, and the new-pages case shows all of them.
-- Join's list of Pods that hosts listed (`listed_pods`) and Friends' notices.
-- The Home screen has no "creating" state and no Cancel beside Create: a press while a Pod is
-  being made is ignored, and the line under the buttons is the player's or the failure's.
-- The crash report has no field for the note or the reply address, so it is sent with none. The
-  logs dialog is not built as a window of its own here (see Settings above).
+- The sun dial's panel is wired (`dial.rs`, `gaps.rs`, `localtime.rs`): the button opens it, the
+  sun is taken, thrown, sent to a place on the ring and stepped by the keys, and Back to
+  Sunrise, Follow the sun and the sky's switch work. What it keeps is `sky.held` (a time kept
+  when the sun stops, cleared when the sky is given back) and `cover.light`; `sky.live`,
+  `sky.lat` and `sky.lon` are not the dial's, they are Settings' and the intro's. Not done: the
+  panel shuts on Escape and on any other control's press, but a
+  press on bare ground outside it does not shut it (a press on no control sends no event), the
+  focus mark on the sun (a handle is not reached by the keyboard, the arrows work while the
+  panel is open), and the unseen rehearsal dial, which warms the WebView's graphics.
+- The intro's choices are wired: Use my location (asked on the press, answered through
+  `sky_locate`), Use friends and Not now (`friends_set`), the usage count and the Discord
+  status, and somebody who saw an earlier intro is shown its new page, the sky, alone. Not
+  built: the picture page (a build that cannot offer a picture skips it, as the page does), the
+  terms and the privacy policy read in place, the lines for a choice that could not be read or
+  saved, and the moment of "Saved" beside a choice.
+- Join lists the Pods that hosts listed (`listed_pods`, Ask to join) and Friends says what a
+  change came to (the request sent, You're friends, a request taken back too late, a failure,
+  the list that could not be read again with its Refresh). Not built: a friend's picture in
+  place of the letter, and the copy of the code failing (the window's copy gives no answer, so
+  only "Copied" is shown).
+- Home carries a Pod being made: the buttons say Connecting and Cancel once WAIT has gone by
+  and Cancel gives the Pod up. Join's button still changes its label without the crossing.
+- The crash report takes the note and the reply address (a text area of the interface crate,
+  `Field::area`) and sends them with the report, says why a send failed and shows the
+  reference once it went. The logs dialog is not built as a window of its own here (see
+  Settings above).
+- The chat's Send button is enabled as the page enables it, and a line the Pod refused stays in
+  the field, with the page's line under it, to send again.
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
   Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
   does not say whether it does). The queue list is not a scrolling region in the interface

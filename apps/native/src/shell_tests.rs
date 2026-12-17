@@ -271,3 +271,73 @@ async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
     shell.drain();
     assert!(shell.take_moved(), "another reading does");
 }
+
+#[tokio::test]
+async fn the_dial_keeps_the_time_the_sun_stopped_at_and_gives_the_sky_back() {
+    use crate::dial::Effects;
+    let mut shell = shell();
+    assert_eq!(shell.store.sky_held(), None);
+    shell.dial_apply(Effects { hold: Some(1080.004), release: false });
+    assert_eq!(shell.store.sky_held(), Some(1080.0), "kept to the hundredth, as the page keeps it");
+    assert_eq!(shell.sky_minutes(), Some(1080.0));
+    shell.dial_apply(Effects { hold: None, release: true });
+    assert_eq!(shell.store.sky_held(), None);
+}
+
+#[tokio::test]
+async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
+    let mut shell = shell();
+    assert!(shell.dial_view(false, false, false).is_none(), "shut: only the button");
+    shell.dial_show(true, true);
+    let view = shell.dial_view(false, false, false).expect("open");
+    assert_eq!(view.light, "Sunrise", "no place, nothing held: the static Sunrise");
+    assert!(view.toggle.is_none() && view.back.is_none());
+    // A cover could light the window: the switch is offered; behind it the sky is named so.
+    let view = shell.dial_view(false, false, true).expect("open");
+    assert_eq!(view.toggle, Some("Hide the sky"));
+    let view = shell.dial_view(false, true, true).expect("open");
+    assert_eq!((view.light.as_str(), view.toggle), ("Behind the cover", Some("Show the sky")));
+    // The sun was moved and the sky kept there: it can be given back.
+    shell.dial_apply(crate::dial::Effects { hold: Some(0.0), release: false });
+    let view = shell.dial_view(false, false, false).expect("open");
+    assert_eq!((view.light.as_str(), view.back), ("Night", Some("Back to Sunrise")));
+}
+
+#[tokio::test]
+async fn a_chat_line_stays_in_the_field_until_the_pod_took_it() {
+    use orca_interface::field::Field;
+    let mut shell = shell();
+    shell.chat_field = Field::new("see you");
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.inbox.post(Msg::ChatDone { ok: false });
+    shell.drain();
+    assert_eq!(shell.chat_field.text, "see you", "the Pod refused it: kept to send again");
+    assert!(shell.gaps.chat.said.failed);
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.inbox.post(Msg::ChatDone { ok: true });
+    shell.drain();
+    assert_eq!(shell.chat_field.text, "", "taken: the field is empty");
+}
+
+#[tokio::test]
+async fn somebody_who_saw_an_earlier_intro_is_shown_its_new_page_only() {
+    let shell = shell();
+    assert_eq!(shell.intro.pages, 5, "somebody new sees all five");
+    let mut store = Store::memory();
+    store.set(crate::store::INTRO_SEEN, "1.9.0");
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Bare), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    let returning = Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks);
+    assert!(returning.show_intro());
+    assert_eq!(returning.intro.pages, 5, "before 2.0 the whole intro comes again");
+    let mut store = Store::memory();
+    store.set(crate::store::INTRO_SEEN, "2.0.0");
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Bare), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    let newer = Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks);
+    if newer.show_intro() {
+        assert_eq!((newer.intro.pages, newer.intro.new_only), (1, true));
+    }
+}

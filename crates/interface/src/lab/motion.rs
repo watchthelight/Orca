@@ -90,6 +90,8 @@ pub(super) fn build<'a>(
     let (base, dialed) = match state {
         "dial" => ("home", true),
         "dial-playing" => ("playing", true),
+        // The sun was moved to midnight and the sky kept there: run with `--night 0`.
+        "dial-moved" => ("home", true),
         other => (other, false),
     };
     let enter = options.enter.as_ref();
@@ -116,7 +118,7 @@ pub(super) fn build<'a>(
     let mut root = super::build_state(frame, fonts, base, elevation)?;
     let Some(enter) = enter else {
         if dialed {
-            put_dial(&mut root, frame, fonts, elevation, 1.0, true);
+            put_dial(&mut root, frame, fonts, elevation, 1.0, true, state == "dial-moved");
         }
         return Some(root);
     };
@@ -124,7 +126,7 @@ pub(super) fn build<'a>(
         "dial" | "dial-close" => {
             let opening = enter.what == "dial";
             let p = Opening::after(opening, at);
-            put_dial(&mut root, frame, fonts, elevation, p, opening);
+            put_dial(&mut root, frame, fonts, elevation, p, opening, state == "dial-moved");
         }
         "screen" => {
             let arriving = presence_at(0.0, true, ways::SCREEN_IN, ways::SCREEN_OUT, at);
@@ -255,6 +257,7 @@ fn put_dial<'a>(
     elevation: f64,
     p: f32,
     open: bool,
+    moved: bool,
 ) {
     let covered = root.children.iter().any(|child| child.item.name == "backdrop");
     let base = Theme::of(&sky_at(elevation));
@@ -265,6 +268,13 @@ fn put_dial<'a>(
     let mut view = DialView::at_rest(even_day());
     view.p = p;
     view.open = open;
+    if moved {
+        // The sun stands at midnight, kept: the light is named for the hour, and the sun can
+        // be given back.
+        view.minutes = 0.0;
+        view.light = view.named().into();
+        view.back = Some(crate::sundial::words::BACK_TO_SUNRISE);
+    }
     if covered {
         view.covered = true;
         view.light = crate::sundial::words::COVERED.into();
