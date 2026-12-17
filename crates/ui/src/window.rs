@@ -980,7 +980,8 @@ impl<A: App> Runner<A> {
         // What a screen reader sees follows the frame.
         let controls = tree.controls();
         let focus = self.focused;
-        open.access.update_if_active(|| access_tree(&controls, focus, scale));
+        // The notes (boxes with words and no key) are looked for only while a reader runs.
+        open.access.update_if_active(|| access_tree(&controls, &tree.notes(), focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
         let more =
@@ -1581,20 +1582,53 @@ impl<A: App> Runner<A> {
 }
 
 /// The tree a screen reader is given: the window, and in it every control with its name.
-fn access_tree(controls: &[Control], focus: Option<Key>, scale: f32) -> accesskit::TreeUpdate {
+fn access_tree(
+    controls: &[Control],
+    notes: &[Control],
+    focus: Option<Key>,
+    scale: f32,
+) -> accesskit::TreeUpdate {
     use accesskit::{Node as AccessNode, NodeId, Rect, Role, TreeInfo, TreeUpdate};
     const ROOT: NodeId = NodeId(0);
     let mut root = AccessNode::new(Role::Window);
     root.set_label("Orca");
     let mut nodes = Vec::new();
-    for control in controls {
-        let Some((role, label)) = &control.access else { continue };
+    for (at, control) in controls.iter().chain(notes).enumerate() {
+        // A note is told of and not reached: it takes no click and no focus.
+        let reached = at < controls.len();
+        let Some((role, label)) = &control.access else {
+            // A live region may have no name of its own; it is spoken through its words.
+            continue;
+        };
         let mut node = AccessNode::new(*role);
         node.set_label(label.as_str());
-        node.add_action(accesskit::Action::Click);
-        node.add_action(accesskit::Action::Focus);
+        if reached {
+            node.add_action(accesskit::Action::Click);
+            node.add_action(accesskit::Action::Focus);
+        }
         if control.busy {
             node.set_busy();
+        }
+        if control.disabled {
+            node.set_disabled();
+        }
+        let speech = &control.speech;
+        if let Some(text) = &speech.description {
+            node.set_description(text.as_str());
+        }
+        match speech.live {
+            Some(crate::tree::Live::Polite) => node.set_live(accesskit::Live::Polite),
+            Some(crate::tree::Live::Assertive) => node.set_live(accesskit::Live::Assertive),
+            None => {}
+        }
+        if let Some(on) = speech.toggled {
+            node.set_toggled(if on { accesskit::Toggled::True } else { accesskit::Toggled::False });
+        }
+        if let Some(text) = speech.value_text.as_ref().or(control.value.as_ref()) {
+            node.set_value(text.as_str());
+        }
+        if let Some(open) = speech.expanded {
+            node.set_expanded(open);
         }
         let r = control.rect;
         let s = f64::from(scale);
