@@ -86,10 +86,15 @@ async function scene(name, state, act) {
       await value(send, `document.head.insertAdjacentHTML("beforeend", ${JSON.stringify(`<style>${process.env.PACE_CSS}</style>`)})`);
     }
     await wait(300);
+    // The scene's bounds on the machine's own clock as well (process.hrtime reads
+    // QueryPerformanceCounter on Windows), so a record taken outside the page, such as
+    // PresentMon's, can be cut to the same stretch.
+    const hrStart = process.hrtime.bigint();
     const start = await value(send, "performance.now()");
     await act(send);
     await wait(900);
     const end = await value(send, "performance.now()");
+    const hrEnd = process.hrtime.bigint();
     const frames = await value(send, `window.__frames.filter((t) => t >= ${start} && t <= ${end})`);
     socket.close();
     const timed = frames.slice(1).map((t, i) => ({ gap: t - frames[i], at: Math.round(frames[i] - start) }));
@@ -109,6 +114,8 @@ async function scene(name, state, act) {
         // A frame that took more than one and a half refreshes is a frame the screen repeated.
         dropped: gaps.filter((g) => g > frame * 1.5).length,
         long,
+        hrStartNs: String(hrStart),
+        hrEndNs: String(hrEnd),
       }),
     );
   } finally {

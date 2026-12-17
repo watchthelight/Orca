@@ -44,6 +44,14 @@ impl std::fmt::Debug for Card {
     }
 }
 
+/// The name of the card the program draws with, once one is chosen ([`Card::new`]).
+static CHOSEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The name of the card the program draws with, if it has chosen one.
+pub fn chosen() -> Option<&'static str> {
+    CHOSEN.get().map(String::as_str)
+}
+
 impl Card {
     /// The first adapter that is not a software one and can do Direct3D 12.
     pub fn new() -> Result<Self, NoCard> {
@@ -90,6 +98,7 @@ impl Card {
         // SAFETY: the adapter, device and queue belong together and are kept with the context.
         let context = unsafe { sk::gpu::direct_contexts::make_d3d(&backend, None) }
             .ok_or_else(|| NoCard("Skia could not make a context".into()))?;
+        let _ = CHOSEN.set(name.clone());
         Ok(Self { factory, adapter, device, queue, context, name })
     }
 

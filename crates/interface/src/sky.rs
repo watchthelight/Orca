@@ -190,6 +190,12 @@ fn from_oklab(lab: [f64; 3]) -> Rgb {
     ]
 }
 
+/// A colour given as CSS `oklch(l c h)`, in sRGB (in gamut for the soft colours it is used for).
+pub fn oklch(l: f64, c: f64, h: f64) -> Rgb {
+    let h = h.to_radians();
+    from_oklab([l, c * h.cos(), c * h.sin()])
+}
+
 /// Two colours mixed in Oklab, as the sky itself is mixed: `part` of the way from the first.
 pub fn mix_colour(from: Rgb, to: Rgb, part: f64) -> Rgb {
     let (x, y) = (to_oklab(from), to_oklab(to));
