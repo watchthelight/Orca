@@ -635,6 +635,7 @@ fn menu(ui: &mut Ui, items: Key, names: &[String], above: bool) -> Node {
         corners: Corners::orca(radius::PANEL),
         shadow: Some(Shadow { x: 0.0, y: 14.0, blur: 36.0, colour: theme.shadow }),
         backdrop: theme.panel_blur(),
+        snap: true,
         ..Look::default()
     })
     .children(rows)

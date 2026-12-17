@@ -72,6 +72,9 @@ pub struct Look {
     /// The box and all in it moved by this much, in pixels, on paper only: its layout and
     /// what a pointer finds stay where they were (`translate`).
     pub shift: (f32, f32),
+    /// The box and all in it are drawn from a whole pixel: the browser puts a positioned layer
+    /// (a popover, a chip) on the pixel grid and keeps fractions only inside it.
+    pub snap: bool,
     /// The box and all in it blurred by this many pixels (`filter: blur(Npx)`): drawn in a
     /// layer of its own, the blur reaching past the box's edge as the browser's does.
     pub blur: f32,
@@ -101,6 +104,7 @@ impl Default for Look {
             scale: 1.0,
             pivot: (0.5, 0.5),
             shift: (0.0, 0.0),
+            snap: false,
             blur: 0.0,
             backdrop: 0.0,
             layer: false,
@@ -1080,6 +1084,9 @@ impl Tree {
         let look = &item.look;
         let layered = look.opacity < 1.0;
         let saved = canvas.save();
+        if look.snap {
+            canvas.translate((rect.left.round() - rect.left, rect.top.round() - rect.top));
+        }
         // The scale is the box's own transform: the layer that blurs and fades it is laid
         // under it, so the blur is of the scaled picture, as `filter` is on a `transform`.
         if look.shift != (0.0, 0.0) {
