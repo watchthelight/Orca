@@ -25,19 +25,27 @@ pub enum Player {
     YoutubeMusic,
     Qobuz,
     AppleMusic,
+    #[serde(rename = "soundcloud")]
+    SoundCloud,
 }
 
 impl Player {
-    pub const ALL: [Self; 5] =
-        [Self::Spotify, Self::Tidal, Self::YoutubeMusic, Self::Qobuz, Self::AppleMusic];
+    pub const ALL: [Self; 6] = [
+        Self::Spotify,
+        Self::Tidal,
+        Self::YoutubeMusic,
+        Self::Qobuz,
+        Self::AppleMusic,
+        Self::SoundCloud,
+    ];
 
-    /// File name of the player's program. YouTube Music and Apple Music have none of their own:
+    /// File name of the player's program. YouTube Music, Apple Music and SoundCloud have none of their own:
     /// each runs in a browser window, and is known by its page.
     const fn program(self) -> Option<&'static str> {
         match self {
             Self::Spotify => Some("Spotify.exe"),
             Self::Tidal => Some("TIDAL.exe"),
-            Self::YoutubeMusic | Self::AppleMusic => None,
+            Self::YoutubeMusic | Self::AppleMusic | Self::SoundCloud => None,
             Self::Qobuz => Some("Qobuz.exe"),
         }
     }
@@ -45,7 +53,7 @@ impl Player {
     /// Whether the player is watched through its page alone, so that it is within reach only
     /// when the page answers. Windows lists no media session for the Qobuz app.
     const fn known_by_page(self) -> bool {
-        matches!(self, Self::YoutubeMusic | Self::Qobuz | Self::AppleMusic)
+        matches!(self, Self::YoutubeMusic | Self::Qobuz | Self::AppleMusic | Self::SoundCloud)
     }
 
     /// Whether `id` is the name this player's media session is listed under. The first form of
@@ -65,6 +73,8 @@ impl Player {
             // a name that does not fit only means no cover is read through the session, and the
             // page's own cover address is used.
             Self::AppleMusic => id.starts_with("MSEdge.music.apple.com_"),
+            // And SoundCloud's, by its address. Not read on a machine yet either.
+            Self::SoundCloud => id.starts_with("MSEdge.soundcloud.com_"),
             // The Qobuz app lists no session (Qobuz 8.3.0, read on 2026-12-15).
             Self::Qobuz => false,
         }
@@ -78,6 +88,7 @@ impl Player {
             Self::YoutubeMusic => ProviderKind::YoutubeMusic,
             Self::Qobuz => ProviderKind::Qobuz,
             Self::AppleMusic => ProviderKind::AppleMusic,
+            Self::SoundCloud => ProviderKind::SoundCloud,
         }
     }
 }
@@ -181,4 +192,18 @@ pub async fn open(player: Player) -> Result<(), String> {
 /// Close the player and start it again with its debugging port. This stops what it plays.
 pub async fn restart(player: Player) -> Result<(), String> {
     orca_players::restart(player.kind()).await.map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn every_player_has_the_name_the_interface_reads() {
+        let names = ["spotify", "tidal", "youtube_music", "qobuz", "apple_music", "soundcloud"];
+        for (player, name) in Player::ALL.into_iter().zip(names) {
+            assert_eq!(serde_json::to_value(player).expect("serializes"), name);
+            assert_eq!(serde_json::to_value(player.kind()).expect("serializes"), name);
+        }
+    }
 }
