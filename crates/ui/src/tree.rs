@@ -237,6 +237,9 @@ pub struct Hit {
     pub key: Option<Key>,
     /// Whether the place moves the window.
     pub drag: bool,
+    /// The place is inside a box of the top layer, though not on a control of it: a press there
+    /// is a press inside the popover, not outside it.
+    pub over_top: bool,
 }
 
 /// A screen's boxes.
@@ -582,9 +585,30 @@ impl Tree {
             if self.hit_in(parent, node, origin, point, &mut hit, true) {
                 return hit;
             }
+            if self.covers(parent, node, origin, point) {
+                hit.over_top = true;
+            }
         }
         self.hit_in(None, self.root, sk::Point::default(), point, &mut hit, false);
         hit
+    }
+
+    /// Whether a box that takes the pointer is over a point, control or not.
+    fn covers(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        point: sk::Point,
+    ) -> bool {
+        let Ok(layout) = self.taffy.layout(node) else { return false };
+        let at = origin + place(&self.taffy, parent, layout);
+        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+        let shown = self
+            .taffy
+            .get_node_context(node)
+            .is_some_and(|item| !item.inert && item.look.opacity > 0.0);
+        shown && inside(rect, point)
     }
 
     /// The boxes of the top layer, with their parents and the origin they are placed from.
