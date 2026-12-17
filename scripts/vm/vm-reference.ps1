@@ -19,6 +19,8 @@ param(
     # into the machine once and given to the program, so that it does not fetch them. This
     # computer's own copy is %LOCALAPPDATA%\org.watchthelight.orca\sky.
     [string]$SkyMaps = '',
+    # A folder of view files (scripts/ab/extra) other than this checkout's.
+    [string]$Extra = '',
     [string]$Root = 'C:\OrcaVM',
     [string]$Name = 'orca-test',
     [int]$TimeoutMin = 40
@@ -37,6 +39,13 @@ try {
     if (-not $have) { Copy-Item -ToSession $session -Path $node -Destination "$inside\node.exe" -Force }
     Copy-Item -ToSession $session -Path (Resolve-Path $Exe) -Destination "$inside\orca.exe" -Force
     Copy-Item -ToSession $session -Path (Join-Path $repo 'scripts\ab\reference.mjs') -Destination "$inside\reference.mjs" -Force
+    # The views each part of the program adds (scripts/ab/extra, or -Extra for a branch's own
+    # copy), laid next to reference.mjs where it looks for them; an old copy is cleared first.
+    $extraFrom = if ($Extra -ne '') { $Extra } else { Join-Path $repo 'scripts\ab\extra' }
+    Invoke-Command -Session $session -ScriptBlock { param($d) Remove-Item "$d\extra" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$d\extra" | Out-Null } -ArgumentList $inside
+    if (Test-Path $extraFrom) {
+        Get-ChildItem $extraFrom -Filter *.mjs | ForEach-Object { Copy-Item -ToSession $session -Path $_.FullName -Destination "$inside\extra\$($_.Name)" -Force }
+    }
     $arguments = "reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
     if ($States -ne '') { $arguments += " --states $States" }
     if ($Night -ne '') { $arguments += " --night $Night" }
