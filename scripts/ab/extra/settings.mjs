@@ -60,14 +60,25 @@ const usageStub = `(command) => command === "usage_state"
 const opens = (what) => press(`[data-opens="${what}"]`);
 
 // The log of crates/interface/src/lab/settings_more.rs (`LOG_SAMPLE`), as the dialog reads it.
-const logsStub = `(command) => command === "logs_preview"
-  ? { version: "2.5.6", windows_build: "26200", log: "12:00:01 INFO orca::shell started\\n12:00:02 INFO orca::players looked for the players\\n12:00:03 WARN orca::update the check did not answer\\n" }
-  : undefined`;
+const LOG = [
+  "12:00:01 INFO orca::shell started",
+  "12:00:02 INFO orca::players looked for the players",
+  "12:00:03 WARN orca::update the check did not answer",
+  "",
+].join("\n");
+const logsStub = `(command) => {
+  if (command === "logs_preview") return ${JSON.stringify({ version: "2.5.6", windows_build: "26200", log: LOG })};
+  return undefined;
+}`;
+// The note typed the way a person types it: the page's own \`input\` event on the box.
 const typeNote = `(() => {
   const el = document.querySelector("#logs-note");
+  if (!el) return "no box";
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "The queue skipped two songs.");
   el.dispatchEvent(new Event("input", { bubbles: true }));
+  return "typed";
 })()`;
+const openDetails = `(() => { const d = document.querySelector(".report__details"); if (d) d.open = true; })()`;
 
 // Accounts as the page reads them (lib/shell.ts parseAccounts): Spotify through its app, TIDAL
 // not signed in, and Discord's own state.
@@ -84,7 +95,7 @@ const accountsStub = (spotify, discord) => `(command) => {
 export const EXTRA = {
   "settings-picture-signed-out": { lab: "settings", stub: accountsStub(false, false), steps: [] },
   "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [] },
-  "logs-text": { lab: "logs", stub: logsStub, steps: [typeNote, press(".report__details summary")] },
+  "logs-text": { lab: "logs", stub: logsStub, steps: [openDetails, typeNote] },
   "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
   "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },
