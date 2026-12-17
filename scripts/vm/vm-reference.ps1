@@ -38,15 +38,25 @@ try {
     $have = Invoke-Command -Session $session -ScriptBlock { param($d) Test-Path "$d\node.exe" } -ArgumentList $inside
     if (-not $have) { Copy-Item -ToSession $session -Path $node -Destination "$inside\node.exe" -Force }
     Copy-Item -ToSession $session -Path (Resolve-Path $Exe) -Destination "$inside\orca.exe" -Force
-    Copy-Item -ToSession $session -Path (Join-Path $repo 'scripts\ab\reference.mjs') -Destination "$inside\reference.mjs" -Force
-    # The views each part of the program adds (scripts/ab/extra, or -Extra for a branch's own
-    # copy), laid next to reference.mjs where it looks for them; an old copy is cleared first.
+    # The script, the views each part of the program adds (scripts/ab/extra, or -Extra for a
+    # branch's own copy) and the made-up data they read (apps/desktop/fixtures) are laid out in
+    # the machine as in the repository, so a view finds its data by the same relative path. An
+    # old copy is cleared first.
     $extraFrom = if ($Extra -ne '') { $Extra } else { Join-Path $repo 'scripts\ab\extra' }
-    Invoke-Command -Session $session -ScriptBlock { param($d) Remove-Item "$d\extra" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$d\extra" | Out-Null } -ArgumentList $inside
+    $fixturesFrom = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $extraFrom))) 'apps\desktop\fixtures'
+    Invoke-Command -Session $session -ScriptBlock {
+        param($d)
+        Remove-Item "$d\repo" -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force "$d\repo\scripts\ab\extra", "$d\repo\apps\desktop\fixtures" | Out-Null
+    } -ArgumentList $inside
+    Copy-Item -ToSession $session -Path (Join-Path $repo 'scripts\ab\reference.mjs') -Destination "$inside\repo\scripts\ab\reference.mjs" -Force
     if (Test-Path $extraFrom) {
-        Get-ChildItem $extraFrom -Filter *.mjs | ForEach-Object { Copy-Item -ToSession $session -Path $_.FullName -Destination "$inside\extra\$($_.Name)" -Force }
+        Get-ChildItem $extraFrom -Filter *.mjs | ForEach-Object { Copy-Item -ToSession $session -Path $_.FullName -Destination "$inside\repo\scripts\ab\extra\$($_.Name)" -Force }
     }
-    $arguments = "reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
+    if (Test-Path $fixturesFrom) {
+        Copy-Item -ToSession $session -Path "$fixturesFrom\*" -Destination "$inside\repo\apps\desktop\fixtures" -Recurse -Force
+    }
+    $arguments = "repo\scripts\ab\reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
     if ($States -ne '') { $arguments += " --states $States" }
     if ($Night -ne '') { $arguments += " --night $Night" }
     if ($SkyMaps -ne '') {
