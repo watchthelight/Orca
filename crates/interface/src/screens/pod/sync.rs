@@ -175,7 +175,8 @@ fn preset(ui: &mut Ui, index: u64, name: &'static str, words: &str, on: bool) ->
     b.style = text::BODY;
     b.height = 32.0;
     b.pad = Some(space::S3);
-    button(ui, b)
+    // A radio of the group of presets: the one in use is checked.
+    button(ui, b).access(accesskit::Role::RadioButton, words).toggled(on)
 }
 
 /// One setting: its name and value over a slider.
@@ -261,6 +262,7 @@ fn follow_switch(ui: &mut Ui, on: bool) -> Node {
     .title("Off: Orca stops steering your player until this is turned on again.")
     .key(keys::FOLLOW)
     .access(accesskit::Role::Switch, "Follow the Pod")
+    .toggled(on)
     .look(Look { outline: ui.focus_ring(state), ..Look::default() })
     .children([line(ui, "Follow the Pod", &text::BODY, theme.fg), track])
 }

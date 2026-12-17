@@ -180,6 +180,11 @@ pub fn unread_label(count: usize) -> String {
     }
 }
 
+/// What the volume slider's value is in words (`volumeValue`).
+pub fn volume_value(percent: f64) -> String {
+    format!("{} percent", percent.round())
+}
+
 /// Where the Pod is in its current item `elapsed_ms` after the view arrived (lib/pod.ts,
 /// positionAfter).
 pub fn position_after(view: &PodView, elapsed_ms: u64) -> u64 {

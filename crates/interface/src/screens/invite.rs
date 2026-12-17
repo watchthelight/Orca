@@ -182,6 +182,7 @@ fn ask_first(ui: &mut Ui, on: bool) -> Node {
     .title(words::ASK_FIRST_TIP)
     .key(keys::ASK_FIRST)
     .access(accesskit::Role::Switch, words::ASK_FIRST)
+    .toggled(on)
     .look(Look { outline: ui.focus_ring(state), ..Look::default() })
     .children([
         track,
@@ -289,7 +290,11 @@ pub fn invite(ui: &mut Ui, view: &PodView, said: Option<&str>) -> Node {
             margin: Rect { top: length(if after_code { 0.0 } else { space::S3 }), ..Rect::zero() },
             ..Style::default()
         })
-        .child(Node::paragraph(words, text::META, theme.fg_soft, Align::Center))
+        .child(
+            Node::paragraph(words, text::META, theme.fg_soft, Align::Center)
+                .access(accesskit::Role::Status, words)
+                .live(orca_ui::tree::Live::Polite),
+        )
     };
     let mut block = Vec::new();
     if let Some(asking) = &view.asking {

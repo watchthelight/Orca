@@ -488,7 +488,13 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
         });
     }));
     if !view.covered {
-        sun = sun.key(keys::SUN).carry().tabbable();
+        // A slider of the day (`role="slider"`, `aria-valuetext`).
+        sun = sun
+            .key(keys::SUN)
+            .carry()
+            .tabbable()
+            .access(accesskit::Role::Slider, "Time of day")
+            .value_text(format!("{}, {}", clock(view.minutes), view.light));
         // `.sundial__sun:focus-visible`: the ring sits 4 pixels inside the round box.
         sun.item.look.corners = orca_ui::tree::Corners::Round(22.0 * k);
         let sun_state = ui.state(keys::SUN);
@@ -554,7 +560,8 @@ pub fn button(
         } else {
             crate::strings::chrome::DIAL
         })
-        .key(key);
+        .key(key)
+        .expanded(view.is_some_and(|v| v.open));
     node.item.look = Look {
         ground: Some(solid(mix(mix(clear, theme.wash, dial.hover), theme.wash_strong, dial.press))),
         corners: Corners::Orca([edge, shared, edge, r]),

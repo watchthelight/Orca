@@ -504,12 +504,11 @@ pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Label
             ..Style::default()
         })
         .name("under")
-        .child(Node::paragraph(
-            failure.clone(),
-            text::META,
-            theme.fg,
-            orca_ui::tree::Align::Center,
-        ))
+        .child(
+            Node::paragraph(failure.clone(), text::META, theme.fg, orca_ui::tree::Align::Center)
+                .access(accesskit::Role::Status, failure.clone())
+                .live(orca_ui::tree::Live::Polite),
+        )
     }));
     let settings = quiet(ui, "settings", keys::SETTINGS, Icon::Settings, strings::home::SETTINGS);
     let friends = quiet(ui, "friends", keys::FRIENDS, Icon::People, strings::FRIENDS);
@@ -546,5 +545,9 @@ pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Label
         ..Style::default()
     })
     .name("home")
-    .children([stack, foot])
+    .children([
+        stack,
+        foot,
+        crate::widgets::connecting_line(wait.waiting, crate::strings::pod::CONNECTING),
+    ])
 }

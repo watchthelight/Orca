@@ -816,6 +816,7 @@ pub fn chip(ui: &mut Ui, words: &str, ms: f32) -> Option<Node> {
     })
     .name("confirm")
     .access(accesskit::Role::Status, words)
+    .live(orca_ui::tree::Live::Polite)
     .look(Look {
         ground: Some(solid(theme.wash_strong)),
         corners: Corners::orca(radius::CONTROL),

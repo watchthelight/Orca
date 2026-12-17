@@ -28,6 +28,8 @@ pub struct Tool<'w> {
     pub icon_size: f32,
     /// `aria-pressed`: a switch that is on, drawn in the full ink.
     pub pressed: bool,
+    /// What a screen reader is told of the switch (`aria-pressed`), where it is not what is drawn.
+    pub toggle: Option<bool>,
     /// `aria-disabled`: at 45 percent, deaf to the pointer's ground.
     pub off: bool,
     /// The ink at rest where it is not the soft one (`color: var(--fg)`).
@@ -46,6 +48,7 @@ impl<'w> Tool<'w> {
             side: 32.0,
             icon_size: 20.0,
             pressed: false,
+            toggle: None,
             off: false,
             strong: false,
             title: None,
@@ -60,6 +63,13 @@ impl<'w> Tool<'w> {
 
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = pressed;
+        self.toggle = Some(pressed);
+        self
+    }
+
+    /// Says to a screen reader whether the switch is on, where that is not what is drawn.
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.toggle = Some(on);
         self
     }
 
@@ -87,7 +97,7 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
     let pointed = ui.frame.hovered == Some(t.key) && !t.off;
     let ink = if pointed || t.pressed || t.strong { theme.fg } else { theme.fg_soft };
     let (hover, press) = if t.off { (0.0, 0.0) } else { (state.hover, state.press) };
-    Node::new(Style {
+    let node = Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,
         justify_items: AlignItems::CENTER,
@@ -107,7 +117,11 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .child(Node::icon(t.icon, t.icon_size, ink))
+    .child(Node::icon(t.icon, t.icon_size, ink));
+    match t.toggle {
+        Some(on) => node.toggled(on),
+        None => node,
+    }
 }
 
 /// What a slider shows (ui/Slider.svelte).

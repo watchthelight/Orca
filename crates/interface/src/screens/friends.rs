@@ -409,6 +409,13 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
             } else {
                 code_row.push(Node::text(shaped, style.line, theme.fg));
             }
+            // The code is a live region (`aria-live="polite"`): a new one is read out.
+            if let Some(last) = code_row.last_mut() {
+                let node = std::mem::take(last);
+                *last = node
+                    .access(accesskit::Role::Status, code.clone())
+                    .live(orca_ui::tree::Live::Polite);
+            }
             let said =
                 if view.copied == Copied::Copied { words::CODE_COPIED } else { words::COPY_CODE };
             let mut copy = button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, said));
@@ -432,12 +439,11 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         ];
         // `.friends__notice` is kept out of sight until the copy fails.
         if view.copied == Copied::Failed {
-            code_group.push(Node::paragraph(
-                words::CODE_NOT_COPIED,
-                text::BODY,
-                theme.fg,
-                Align::Start,
-            ));
+            code_group.push(
+                Node::paragraph(words::CODE_NOT_COPIED, text::BODY, theme.fg, Align::Start)
+                    .access(accesskit::Role::Status, words::CODE_NOT_COPIED)
+                    .live(orca_ui::tree::Live::Polite),
+            );
         }
         body.push(group(code_group));
         let mut field = typed.node(ui, keys::FIELD, "field", words::ADD_FIELD, words::ADD_FIELD);
@@ -453,7 +459,11 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         );
         body.push(group(vec![label(ui, words::ADD_TITLE), row(vec![field, add])]));
         if let Some(notice) = &view.notice {
-            body.push(Node::paragraph(notice.clone(), text::BODY, theme.fg, Align::Start));
+            body.push(
+                Node::paragraph(notice.clone(), text::BODY, theme.fg, Align::Start)
+                    .access(accesskit::Role::Status, notice.clone())
+                    .live(orca_ui::tree::Live::Polite),
+            );
         }
         if view.stale {
             let refresh = button(
@@ -469,6 +479,8 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                     ..Style::default()
                 })
                 .name("stale")
+                .access(accesskit::Role::Status, words::LIST_STALE)
+                .live(orca_ui::tree::Live::Polite)
                 .children([
                     Node::text(
                         ui.fonts.shape(words::LIST_STALE, &text::BODY),

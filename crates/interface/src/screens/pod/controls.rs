@@ -80,6 +80,7 @@ fn strip(ui: &mut Ui, strip: &Strip, open: bool) -> Node {
         ..Style::default()
     })
     .name("strip")
+    .expanded(open)
     .title(if strip.stale { words::STRIP_STALE } else { words::STRIP_OPEN })
     .key(keys::SYNC)
     .access(accesskit::Role::Button, strip.text.clone())
@@ -166,6 +167,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
                 off: off.is_some(),
             },
         )
+        .value_text(words::clock(position))
         .title(off.unwrap_or_default()),
         clock(ui, length_ms, true),
     ]);
@@ -254,6 +256,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
             off: volume.is_none(),
         },
     )
+    .value_text(words::volume_value(volume.unwrap_or(0.0) * 100.0))
     .title(if volume.is_none() { words::NO_VOLUME } else { "" });
     let volume_box = Node::new(Style {
         display: Display::Flex,
@@ -270,7 +273,8 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     let mut chat = tool(
         ui,
         Tool::new(keys::CHAT, "chat", Icon::Chat, words::CHAT_OPEN)
-            .pressed(p.panel_open == Some(Panel::Chat) || unread > 0),
+            .pressed(p.panel_open == Some(Panel::Chat) || unread > 0)
+            .toggled(p.panel_open == Some(Panel::Chat)),
     );
     chat.style.position = Position::Relative;
     if unread > 0 {

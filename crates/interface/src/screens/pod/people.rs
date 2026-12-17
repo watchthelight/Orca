@@ -222,6 +222,7 @@ fn menu_button(
     .name(name)
     .key(key)
     .access(accesskit::Role::Button, label)
+    .expanded(open)
     .look(Look {
         ground: Some(solid(mix(mix(CLEAR, theme.wash, lit), theme.wash_strong, state.press))),
         corners: Corners::orca(radius::CONTROL),
@@ -279,7 +280,7 @@ fn item(
     })
     .children(label);
     let tip = why.unwrap_or_default().to_owned();
-    Node::new(Style {
+    let node = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         gap: Size { width: length(space::S2), height: zero() },
@@ -304,7 +305,8 @@ fn item(
         outline: (focused && ui.frame.focus_visible).then_some((2.0, -2.0, theme.fg)),
         ..Look::default()
     })
-    .children([mark, label])
+    .children([mark, label]);
+    if role == accesskit::Role::MenuItemCheckBox { node.toggled(checked) } else { node }
 }
 
 /// The width an item asks for: its padding, the check, the gap and the widest of its lines.
@@ -503,6 +505,7 @@ fn ending(ui: &mut Ui, view: &PodView, row: &Row, hosting: bool) -> Vec<Node> {
     let ask = |ui: &Ui, words: &str| {
         Node::text(ui.fonts.shape(words, &text::BODY), text::BODY.line, ui.theme.fg)
             .access(accesskit::Role::Status, words)
+            .live(orca_ui::tree::Live::Polite)
     };
     fn word<'w>(
         kind: Kind,
@@ -677,7 +680,8 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
     if let Some(said) = said(view, row) {
         end.push(
             Node::text(ui.fonts.shape(&said, &text::META), text::META.line, theme.fg)
-                .access(accesskit::Role::Status, said.clone()),
+                .access(accesskit::Role::Status, said.clone())
+                .live(orca_ui::tree::Live::Polite),
         );
     }
     if view.player.provider == "simulated" {

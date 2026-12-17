@@ -535,6 +535,7 @@ fn switch(ui: &mut Ui, key: Key, words: &str, on: bool, disabled: bool, apart: b
     .key(key)
     .disabled(disabled)
     .access(accesskit::Role::CheckBox, words)
+    .toggled(on)
     .child(checkbox(on, disabled))
     .child(Node::text(ui.fonts.shape(words, &text::STRONG), text::STRONG.line, theme.fg))
 }
