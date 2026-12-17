@@ -503,6 +503,9 @@ jobs:
           if ($running.Count -ne 1 -or $running[0].Id -ne $app.Id) { throw 'the second start left another copy running, or ended the first' }
           Stop-Process -Id $app.Id -Force
           Start-Sleep -Seconds 3
+          # A start registers the orca scheme for the account, and the installer leaves a scheme
+          # that leads to another copy alone. The installing step starts from a clean account.
+          [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Classes\orca', $false)
 
       - name: install for one account from a copy named Orca-Install.exe
         shell: pwsh

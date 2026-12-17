@@ -41,15 +41,16 @@ that program. Orca's data folder, `%LOCALAPPDATA%\org.watchthelight.orca`, stays
 An older Orca installed by an NSIS setup (2.5.5 and before) is replaced: the installer runs that
 one's own uninstaller silently, keeps the data, and the new program says once on Home that it
 replaced it. The workflow cannot try that. It is tried by hand in the test machine
-(`scripts/vm/vm-install-walk.ps1`) before a release. A later update replaces the program file in
+(`scripts/vm/vm-install-test.ps1`, which runs the replacement of a real older install end to end) before a release. A later update replaces the program file in
 the program folder.
 
 ## The portable program
 
 It is `Orca.exe` in a release, and it runs from wherever it is put. It uses the same data
 folder as an installed Orca, and only one of the two runs at a time: a second start hands its
-arguments to the copy that runs and ends. It registers nothing, so links do not open it unless an
-installed Orca registered the scheme, and then they open that one.
+arguments to the copy that runs and ends. When it starts it registers the `orca` link scheme for the
+account (`crates/app/src/scheme.rs`), so that links open the copy started last. The installer
+leaves a scheme that leads to another copy alone.
 
 An installed program is the same file as the portable one, byte for byte.
 
@@ -148,7 +149,7 @@ a result, and the probe above reads the built program. Neither shows that a play
 only a run with the player does, and a draft is tried with a real player before it is published.
 
 What it does not try: a Pod, a music player, Windows 10, and an install over an older version,
-which is tried by hand in the test machine with `scripts/vm/vm-install-walk.ps1` before a
+which is tried by hand in the test machine with `scripts/vm/vm-install-test.ps1` before a
 release. It finds the window by its title and does not read what is drawn in it. The picture
 of the screen is kept with the run. The network records of docs/evidence/network/README.md are
 taken by hand before a release.
