@@ -297,8 +297,8 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend, busy: bool) -> Node {
 
 /// A friend or a listed host: their picture when they keep one, else their disc
 /// (`FriendFace.svelte`).
-pub fn face(ui: &Ui, person: &Person, size: f32) -> Node {
-    avatar_picture(ui, &person.name, person.hue, size, person.picture.as_ref())
+pub fn face(ui: &mut Ui, person: &Person, size: f32) -> Node {
+    avatar_picture(ui, &person.id, &person.name, person.hue, size, person.picture.as_ref())
 }
 
 pub(super) fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
@@ -347,7 +347,31 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
             // `.friends__code`: mono, tabular, spaced 0.18em.
             let style =
                 TextStyle::new(Face::Mono, 500.0, 14.0, 20.0).tabular().spacing(14.0 * 0.18);
-            code_row.push(Node::text(ui.fonts.shape(code, &style), style.line, theme.fg));
+            let shaped = ui.fonts.shape(code, &style);
+            // A code the window could not copy stands selected, as the page leaves it, for a
+            // copy by hand: the browser's highlight under white letters.
+            if view.copied == Copied::Failed {
+                let (wide, line) = (shaped.width, style.line);
+                code_row.push(Node::drawing(
+                    wide,
+                    line,
+                    Box::new(move |canvas, rect| {
+                        let mut paint =
+                            orca_ui::sk::Paint::new(orca_ui::tree::rgba(0, 120, 215, 1.0), None);
+                        paint.set_anti_alias(false);
+                        canvas.draw_rect(rect, &paint);
+                        let baseline = shaped.baseline(rect.top, line);
+                        shaped.draw(
+                            canvas,
+                            rect.left,
+                            baseline,
+                            orca_ui::tree::rgba(255, 255, 255, 1.0),
+                        );
+                    }),
+                ));
+            } else {
+                code_row.push(Node::text(shaped, style.line, theme.fg));
+            }
             let said =
                 if view.copied == Copied::Copied { words::CODE_COPIED } else { words::COPY_CODE };
             let mut copy = button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, said));
@@ -500,6 +524,7 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         display: Display::Flex,
         flex_direction: FlexDirection::Column,
         flex_grow: 1.0,
+        flex_shrink: 0.0,
         max_size: Size { width: length(640.0), height: auto() },
         padding: Rect {
             left: length(space::S6),
@@ -512,16 +537,21 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
     })
     .name("friends-column")
     .children([head, body]);
+    // As tall as the window under the title bar: the page scrolls inside it.
+    let high = length(ui.frame.size.1 - BAR_HEIGHT);
     Node::new(Style {
         display: Display::Flex,
         justify_content: JustifyContent::CENTER,
-        size: Size { width: percent(1.0), height: percent(1.0) },
+        // The column is as tall as what is in it, and the page scrolls over it.
+        align_items: AlignItems::FLEX_START,
+        size: Size { width: percent(1.0), height: high },
         ..Style::default()
     })
     .name("friends")
     // The page scrolls inside the whole width, so the back arrow left of the title is not
     // cut off; its still state is the top.
     .scrolls(0.0)
+    .scrollbar(ui.theme.rule)
     .child(column)
 }
 

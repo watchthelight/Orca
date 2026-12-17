@@ -1051,6 +1051,10 @@ impl Shell {
             self.dial_toggle(reduced);
             return;
         }
+        // Enter on the sun, which Tab reaches, does nothing: the arrows turn it.
+        if pressed == orca_interface::sundial::keys::SUN {
+            return;
+        }
         if self.gaps.dial.open && !self.dial_keys(pressed, reduced) {
             self.dial_show(false, reduced);
         } else if self.gaps.dial.open {
@@ -2443,6 +2447,18 @@ impl App for Shell {
                 let reduced = frame.tweens.reduced;
                 if !self.dial_carried(*key, *at, *rect, *phase, reduced) {
                     self.carried(*key, *at, *rect, *scroll, *phase);
+                }
+            }
+            // A code the window could not copy stands selected: Ctrl+C copies it by hand.
+            Event::Key { key: Pressed::Character(letter), mods, .. }
+                if mods.ctrl
+                    && letter.eq_ignore_ascii_case("c")
+                    && self.friends.copied == orca_interface::screens::friends::Copied::Failed
+                    && self.friends.code.is_some() =>
+            {
+                if let Some(code) = self.friends.code.clone() {
+                    self.out.push(Command::Copy(code));
+                    self.code_copied();
                 }
             }
             Event::Key { key: Pressed::Named(named), mods, .. }

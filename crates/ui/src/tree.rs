@@ -218,6 +218,8 @@ pub struct Item {
     /// The control is a handle a part is carried by: a press on it is followed by
     /// Event::Carry until the button is let go, and it is not reached with the keyboard.
     pub carry: bool,
+    /// A handle that the keyboard reaches all the same (`tabindex="0"`): Tab stops on it.
+    pub tab: bool,
     /// The scrolling region the carried part lies in, by the key of its name: while the handle
     /// is held the window scrolls it when the pointer rests near its top or bottom edge.
     pub carry_in: Option<Key>,
@@ -259,6 +261,8 @@ pub struct Control {
     pub slider: bool,
     /// The control is a handle to carry a part by ([`Node::carry`]).
     pub carry: bool,
+    /// Tab stops on the handle ([`Node::tabbable`]).
+    pub tab: bool,
     /// The region the carried part lies in ([`Node::carry_in`]).
     pub carry_in: Option<Key>,
     /// A press and release does nothing, a double click is told ([`Node::double`]).
@@ -379,6 +383,12 @@ impl Node {
 
     /// Makes the control a handle a part is carried by: it is told where the pointer is while a
     /// press on it is held (`Event::Carry`). The keyboard does not reach it.
+    /// Makes a handle one the Tab key stops on as well.
+    pub fn tabbable(mut self) -> Self {
+        self.item.tab = true;
+        self
+    }
+
     pub fn carry(mut self) -> Self {
         self.item.carry = true;
         self
@@ -962,6 +972,7 @@ impl Tree {
                 disabled: item.disabled,
                 slider: item.slider,
                 carry: item.carry,
+                tab: item.tab,
                 carry_in: item.carry_in,
                 double: item.double,
                 walks: item.walks,

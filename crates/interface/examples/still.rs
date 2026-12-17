@@ -14,6 +14,11 @@
 //! are (the default is 2.5.6's own folder, `ORCA_DEV_SKY_DIR` first), `--when <unix seconds>`
 //! and `--place <lat>,<lon>` set another instant and place for the sky.
 //!
+//! `--live <unix seconds>` draws the live sky for that instant over `--place <lat>,<lon>` (the
+//! sun's height from the place and time, the gradient turned by the time of day in UTC), as the
+//! page draws it once Use my location was pressed under a fixed clock (scripts/ab/reference.mjs
+//! `clock` of an entry of EXTRA); `--when` is not needed with it.
+//!
 //! `--enter` draws the state as it stands `--at` milliseconds into a movement that arrives at
 //! it (see crates/interface/src/lab/motion.rs for the movements): `--enter screen --from home
 //! --at 75`, `--enter dial --at 100`.
@@ -41,9 +46,20 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let mut elevation: f64 = value("--sky").and_then(|v| v.parse().ok()).unwrap_or(30.0);
-    let held: Option<f64> = value("--night").and_then(|v| v.parse().ok());
+    let mut held: Option<f64> = value("--night").and_then(|v| v.parse().ok());
     if let Some(minutes) = held {
         elevation = orca_interface::dial::even_day().elevation_at(minutes);
+    }
+    let live: Option<f64> = value("--live").and_then(|v| v.parse().ok());
+    if let Some(unix) = live {
+        let (lat, lon) = value("--place")
+            .and_then(|v| {
+                let (lat, lon) = v.split_once(',')?;
+                Some((lat.parse().ok()?, lon.parse().ok()?))
+            })
+            .unwrap_or(nightsky::REFERENCE_PLACE);
+        elevation = orca_interface::sun::sun_position((unix * 1000.0) as i64, lat, lon).elevation;
+        held = Some((unix.rem_euclid(86_400.0)) / 60.0);
     }
     let scale: f32 = value("--scale").and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let (width, height) = value("--size")
@@ -64,6 +80,7 @@ fn main() -> ExitCode {
         let stars = orca_interface::sky::painted(&sky, None).stars;
         let unix = value("--when")
             .and_then(|v| v.parse().ok())
+            .or(live)
             .unwrap_or(nightsky::REFERENCE_DAY + minutes * 60.0);
         let place = value("--place")
             .and_then(|v| {

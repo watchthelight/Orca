@@ -1372,7 +1372,7 @@ impl<A: App> Runner<A> {
     fn keyboard(&mut self, key: Pressed, text: Option<String>) {
         let controls: Vec<Control> = self.tree.as_ref().map(Tree::controls).unwrap_or_default();
         let controls: Vec<Control> =
-            controls.into_iter().filter(|c| !c.disabled && !c.carry).collect();
+            controls.into_iter().filter(|c| !c.disabled && (!c.carry || c.tab)).collect();
         let mods = self.mods;
         let editing = self
             .focused
