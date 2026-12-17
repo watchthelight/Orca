@@ -343,6 +343,21 @@
       else if (offer === "you") pod.view = { ...view, offer: view.you, can_host: true };
       else if (/^[1-7]$/.test(offer)) pod.view = { ...view, offer: Number(offer) as ParticipantId };
     }
+    // `recap=1`: the end of the Pod, for the card on the standby screen (lib/recap.ts). The
+    // laboratory's End Pod leaves nothing to end, so the page is given `window.__end()`, which
+    // does to the view what the program's leave does: the Pod over, by the host's end. A press
+    // in the picture script calls it once the Pod has stood open, as the card is built from
+    // that last open view.
+    if (wishes.get("recap") !== null && pod !== null) {
+      (window as unknown as { __end?: () => void }).__end = () => {
+        const view = pod.view;
+        pod.view = {
+          ...view,
+          stage: "over",
+          over: view.role === "host" ? { kind: "ended", reason: "host_ended" } : { kind: "left" },
+        };
+      };
+    }
     // `orcaid=1`: everybody in the Pod has an Orca id, for the people row's Add friend (with
     // friends on, which a stub of the program's answers gives the page).
     if (wishes.get("orcaid") !== null && pod !== null) {
