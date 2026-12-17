@@ -273,9 +273,8 @@ Not wired because the interface crate has no control for it (nothing was invente
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.
-- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the queue
-  row's own buttons (remove, move to top, attach, accept the alternative), the stage's Follow
-  and Resync buttons and the offer of the Pod.
+- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the stage's
+  Follow and Resync buttons and the offer of the Pod.
 - The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
   built, so the host who ends a Pod sees the reason and Home only.
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
@@ -304,13 +303,18 @@ Not wired because the interface crate has no control for it (nothing was invente
 - The crash report has no field for the note or the reply address, so it is sent with none. The
   logs dialog is not built as a window of its own here (see Settings above).
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
-  Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
-  does not say whether it does). The queue list is not a scrolling region in the interface
-  crate, so a long queue is still cut off.
+  Friends, the panels' lists, the queue's rows). The Settings pane keeps its offset when the tab
+  changes (the page does not say whether it does). The queue list ends where the list does: a
+  queue of 500 rows scrolls to its last row. Not done for the queue: the arrow keys walk the
+  rows' focus in the page (a scroll of 40 pixels here), Tab does not scroll the focused row
+  into view, and a row that is not built (it is far from the view) is not reached by Tab until
+  the list has been scrolled to it. The queue's dimming of a row that waits for the host
+  (`row--waiting`), the dedication under a title (`row__note`) and the question before the
+  queue is cleared are not drawn. A click on a row jumps to it here (an activation is an
+  activation); the page jumps on Enter and on a double click only.
 - Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
-  view to draw it from) does not fade out, it goes at once. Not built: the queue's reflow when
-  rows move (`Reflow`), the cover cross-fade, the confirm chip and the compact player's glide.
-  What crosses live is in the next section.
+  view to draw it from) does not fade out, it goes at once. Not built: the cover cross-fade,
+  the confirm chip and the compact player's glide. What crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
@@ -338,6 +342,26 @@ Not done in this program, for its own reasons:
   scroll the region that holds the focused control or else the one under the pointer; a focused
   slider keeps its keys. Regions are known by the key of their name, and the window keeps their
   offsets between frames, so a screen built again keeps its scroll.
+- The queue's rows (`screens/pod/queue.rs`). The rows are a region named `queue-rows` with the
+  thin bar. Every row is 56 pixels, so only the rows within four rows of the view (the place
+  the list stands and the place it is going to, and the rows still on their way from a place
+  in view) are built, and a spacer of the right height stands for each stretch left out: the
+  bar and the offsets are the whole list's, and a frame costs what the view holds and not what
+  the queue holds. A row held by its grip (`Node::carry_in`) is carried along by the window:
+  while the pointer is within 36 pixels of the list's top or bottom edge or beyond it, the list
+  moves at up to 720 pixels a second (`scroll::edge_speed`, the page's `EDGE` and `EDGE_SPEED`),
+  by the time since the last frame, at most 50 ms, with frames only while it can still move, and
+  the window tells the shell with a `Carry` whose `scroll` is the offset; the gap and the place
+  of the held row are read from where the rows stand in the layout, so they do not depend on
+  where they are drawn. A row's own buttons show while it is pointed at or holds the focus
+  (`:hover`, `:focus-within`, 150 ms): the other recording (Use it, `accept_alternative`), a
+  link to paste (Paste link, for a track the service does not have unless the player is the
+  simulated one, with its field, Use link and Cancel; `track_link` and then `attach`, a link of
+  another service refused in words under the field), move to top (not on the first row, a
+  `move` to `next` shown at once like a drag) and remove (`remove`, which stays in the list until
+  the Pod has answered, as the page's does). Delete removes the focused row and Alt with an
+  arrow moves it. A row that left fades out where it was drawn (150 ms, the exit curve) and the
+  rows after it close the gap on the spring, as `lib/reflow.ts` has it.
 - Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
   each give the place of the knob as a share of its travel (the knob's middle under the
   pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page
