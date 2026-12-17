@@ -67,6 +67,8 @@ export const EXTRA = {
       ? { on: true, show_online: false, list_pod: false, share_stats: false, id: "lab", chosen: true }
       : undefined`,
   },
+  "intro-terms": { lab: "intro", steps: [next, next, next, next, pressText("terms of use")] },
+  "intro-privacy-read": { lab: "intro", steps: [next, next, next, next, pressText("privacy policy")] },
   "intro-usage-on": {
     lab: "intro",
     steps: [next, next, next, next, press('input[type="checkbox"]')],
@@ -78,7 +80,13 @@ export const EXTRA = {
   "dial-moved": { lab: "home", steps: [press('button[aria-label="Sky"]')] },
   // A Pod being made: the laboratory's `starting` state, after the page has said it waits.
   "home-creating": { lab: "starting", steps: [] },
-  "join-busy": { lab: "join-busy", steps: [] },
+  "join-busy": {
+    lab: "join-busy",
+    steps: [],
+    stub: `(command) => command === "friends_state"
+      ? { on: true, show_online: true, list_pod: false, share_stats: false, id: "lab", chosen: true }
+      : command === "listed_pods" ? [] : undefined`,
+  },
   "join-listed": { lab: "join", steps: [], stub: listedStub },
   // A request that went out (the laboratory's friends desk answers it with "sent"), then one
   // after which the list cannot be read again (`stale=1`), and one the service says made the

@@ -31,6 +31,9 @@ fn listed() -> Vec<ListedPod> {
         people,
         seats: 8,
         friend,
+        id: String::new(),
+        has_picture: false,
+        picture: None,
     };
     vec![
         pod("Maya", 200.0, "spotify", 2, true),
@@ -62,20 +65,24 @@ pub fn build<'a>(
         }
         "join-listed" | "join-busy" => {
             let busy = state == "join-busy";
-            let mut field = Field::new("");
+            // Connecting is shown on a code that was typed; friends are on with nothing listed.
+            let mut field = Field::new(if busy { "K7VX4P" } else { "" });
             field.caret_off();
             let join = Join {
-                friends_on: Some(!busy),
+                friends_on: Some(true),
                 waiting: busy,
                 connecting: busy,
-                hosted: Hosted { pods: (!busy).then(listed), ..Hosted::default() },
+                hosted: Hosted {
+                    pods: Some(if busy { Vec::new() } else { listed() }),
+                    ..Hosted::default()
+                },
                 ..Join::default()
             };
             name::join(&mut ui, &mut field, &join)
         }
         "friends-sent" | "friends-stale" | "friends-already" => {
-            let sam = friends::Person { name: "Sam".into(), hue: 300.0 };
-            let rin = friends::Person { name: "Rin".into(), hue: 60.0 };
+            let sam = friends::Person { name: "Sam".into(), hue: 300.0, ..Default::default() };
+            let rin = friends::Person { name: "Rin".into(), hue: 60.0, ..Default::default() };
             let mut view = super::settings::lab_friends();
             view.outgoing = vec![sam];
             match state {
@@ -99,8 +106,47 @@ pub fn build<'a>(
         "intro-new" => intro::intro(&mut ui, &Intro::new_pages()),
         "intro-sky-on" => intro::intro(&mut ui, &Intro { at: 2, sky_on: true, ..Intro::first() }),
         "intro-friends-yes" => {
-            intro::intro(&mut ui, &Intro { at: 3, friends: Some(true), ..Intro::first() })
+            intro::intro(
+                &mut ui,
+                &Intro {
+                    at: 3,
+                    friends: Some(true),
+                    // The reference is taken while "Saved" is held.
+                    saved: Some((intro::Saved::Friends, 500.0)),
+                    ..Intro::first()
+                },
+            )
         }
+        // A document read in place, the "Saved" moment held at its middle, and a choice that
+        // could not be kept.
+        "intro-terms" => intro::intro(
+            &mut ui,
+            &Intro { at: 4, reading: Some(intro::Reading::Terms), ..Intro::first() },
+        ),
+        "intro-privacy-read" => intro::intro(
+            &mut ui,
+            &Intro { at: 4, reading: Some(intro::Reading::Privacy), ..Intro::first() },
+        ),
+        "intro-saved" => intro::intro(
+            &mut ui,
+            &Intro {
+                at: 4,
+                usage: true,
+                saved: Some((intro::Saved::Usage, 500.0)),
+                ..Intro::first()
+            },
+        ),
+        "intro-friends-failed" => intro::intro(
+            &mut ui,
+            &Intro {
+                at: 3,
+                friends_note: Some(
+                    "Couldn't reach the report service. Check your connection and try again."
+                        .into(),
+                ),
+                ..Intro::first()
+            },
+        ),
         "intro-usage-on" => intro::intro(&mut ui, &Intro { at: 4, usage: true, ..Intro::first() }),
         _ => return None,
     };

@@ -10,8 +10,12 @@ use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Align, Look, Node, solid};
 
 use crate::controls::Ui;
-use crate::theme::{space, text};
-use crate::widgets::{Button, Kind, button, checkbox};
+use crate::screens::doc;
+use crate::theme::{radius, space, text};
+use crate::transition::Effect;
+use crate::widgets::{Button, Kind, button, checkbox, icon_button};
+use orca_ui::icon::Icon;
+use orca_ui::tree::Corners;
 
 pub mod keys {
     use super::{Key, key};
@@ -26,6 +30,8 @@ pub mod keys {
     pub const DISCORD: Key = key("intro.discord");
     pub const TERMS: Key = key("intro.terms");
     pub const PRIVACY: Key = key("intro.privacy");
+    /// The way back from a document read in place.
+    pub const READ_BACK: Key = key("intro.read-back");
 }
 
 /// The words of the intro (strings/intro.ts).
@@ -70,6 +76,41 @@ pub mod words {
     pub const AGREE_MIDDLE: &str = ". The ";
     pub const AGREE_PRIVACY: &str = "privacy policy";
     pub const AGREE_AFTER: &str = " says what happens to your data.";
+    pub const FRIENDS_UNREAD: &str =
+        "Couldn't read your friends choice. Choose again, or later in Settings.";
+    pub const SAVED: &str = "Saved";
+
+    pub fn not_saved(reason: &str) -> String {
+        format!("Not saved ({reason}). Try again.")
+    }
+
+    pub fn usage_not_read(detail: &str) -> String {
+        format!("Couldn't read this choice: {detail}")
+    }
+
+    pub fn usage_not_saved(detail: &str) -> String {
+        format!("Couldn't save this choice: {detail}")
+    }
+}
+
+/// The privacy policy and the terms, which came with Orca (docs/legal).
+const PRIVACY_TEXT: &str = include_str!("../../../../docs/legal/privacy.md");
+const TERMS_TEXT: &str = include_str!("../../../../docs/legal/terms.md");
+
+/// Which choice was saved last, for the moment of "Saved" beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    Friends,
+    Usage,
+    Discord,
+}
+
+/// The document read in place of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Reading {
+    Terms,
+    Privacy,
 }
 
 /// The picture of the first page, as the owner supplied it, decoded (apps/desktop/src/assets,
@@ -84,7 +125,7 @@ const TITLE: TextStyle = TextStyle::new(Face::Display, 600.0, 34.0, 40.0).spacin
 
 /// What the intro shows: which of its pages, and where it stands among them, with what the
 /// choices on the pages stand at.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Intro {
     /// The page on show, from 0: the welcome, how Orca works, the sky, friends, privacy.
     pub at: usize,
@@ -107,6 +148,19 @@ pub struct Intro {
     pub new_only: bool,
     /// Why the place could not be read, under the sky's button.
     pub sky_note: Option<&'static str>,
+    /// Why the friends choice could not be read or saved, under its buttons.
+    pub friends_note: Option<String>,
+    /// The friends choice is on its way: its buttons wait.
+    pub friends_busy: bool,
+    /// Why the usage choice could not be read or saved, under its box.
+    pub usage_note: Option<String>,
+    /// Why the Discord choice could not be saved, under its box.
+    pub discord_note: Option<String>,
+    /// The choice that was saved last and how long ago, in milliseconds: its moment of
+    /// "Saved" is on.
+    pub saved: Option<(Saved, f32)>,
+    /// A document is read in place of the page.
+    pub reading: Option<Reading>,
 }
 
 impl Intro {
@@ -313,7 +367,8 @@ fn friends(ui: &mut Ui, intro: &Intro) -> Node {
         let chosen = intro.friends == Some(on);
         let mut node = button(
             ui,
-            Button::new(key, name, if chosen { Kind::Solid } else { Kind::Line }, label),
+            Button::new(key, name, if chosen { Kind::Solid } else { Kind::Line }, label)
+                .disabled(intro.friends_busy),
         );
         node.style.size.width = length(width);
         node
@@ -335,11 +390,13 @@ fn friends(ui: &mut Ui, intro: &Intro) -> Node {
         min_size: Size { width: auto(), height: length(24.0) },
         ..Style::default()
     })
-    .name("felt");
-    let said = match intro.friends {
-        Some(true) => words::FRIENDS_ON,
-        Some(false) => words::FRIENDS_OFF,
-        None => "",
+    .name("felt")
+    .child(saved(intro, Saved::Friends).map_or_else(chip_room, |ms| chip(ui, ms)));
+    let said = match (&intro.friends_note, intro.friends) {
+        (Some(note), _) => note.as_str(),
+        (None, Some(true)) => words::FRIENDS_ON,
+        (None, Some(false)) => words::FRIENDS_OFF,
+        (None, None) => "",
     };
     step(vec![
         title(ui, words::FRIENDS_TITLE),
@@ -351,15 +408,50 @@ fn friends(ui: &mut Ui, intro: &Intro) -> Node {
     ])
 }
 
-/// `.intro__switch`: a check box and what it chooses, with the room the moment of "Saved"
-/// keeps at its end.
-fn switch(ui: &Ui, key: Key, label: &str, on: bool, disabled: bool) -> Node {
-    let confirm = Node::new(Style {
+/// The moment a success is felt (`Confirm.svelte`): a check and a word on a wash, `ms` into it.
+fn chip(ui: &Ui, ms: f32) -> Node {
+    let theme = ui.theme;
+    let style = text::META.weight(600.0);
+    let node = Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S1), height: zero() },
+        padding: Rect {
+            left: length(space::S2),
+            right: length(space::S2),
+            top: length(space::S1),
+            bottom: length(space::S1),
+        },
+        flex_shrink: 0.0,
+        ..Style::default()
+    })
+    .name("confirm")
+    .look(Look {
+        ground: Some(solid(theme.wash_strong)),
+        corners: Corners::orca(radius::CONTROL),
+        ..Look::default()
+    })
+    .children([
+        Node::icon(Icon::Check, 14.0, theme.fg),
+        Node::text(ui.fonts.shape(words::SAVED, &style), style.line, theme.fg),
+    ]);
+    Effect::chip(ms).apply(node)
+}
+
+/// The room the moment keeps where it is not on (`.confirm` with nothing in it).
+fn chip_room() -> Node {
+    Node::new(Style {
         size: Size { width: length(2.0 * space::S2), height: length(space::S2) },
         flex_shrink: 0.0,
         ..Style::default()
     })
-    .name("confirm");
+    .name("confirm")
+}
+
+/// `.intro__switch`: a check box and what it chooses, with the room the moment of "Saved"
+/// keeps at its end.
+fn switch(ui: &Ui, key: Key, label: &str, on: bool, disabled: bool, saved: Option<f32>) -> Node {
+    let confirm = saved.map_or_else(chip_room, |ms| chip(ui, ms));
     Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -380,11 +472,11 @@ fn switch(ui: &Ui, key: Key, label: &str, on: bool, disabled: bool) -> Node {
 
 /// A small line with links in it, centered, broken into lines as text is: `parts` are the
 /// pieces in order, each with whether it is a link.
-fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
+fn linked(ui: &Ui, parts: &[(&str, u8)], width: f32) -> Node {
     let style = text::META;
     let fonts = ui.fonts;
     // Words stick to what follows them up to the next space, across the pieces.
-    let mut words_: Vec<Vec<(String, bool)>> = vec![Vec::new()];
+    let mut words_: Vec<Vec<(String, u8)>> = vec![Vec::new()];
     for (piece, link) in parts {
         for ch in piece.chars() {
             let word = words_.last_mut().expect("one word at least");
@@ -397,9 +489,9 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
             }
         }
     }
-    let measure = |line: &[(String, bool)]| -> f32 {
+    let measure = |line: &[(String, u8)]| -> f32 {
         let mut total = 0.0;
-        let mut merged: Vec<(String, bool)> = Vec::new();
+        let mut merged: Vec<(String, u8)> = Vec::new();
         for (piece, link) in line {
             match merged.last_mut() {
                 Some((so_far, on)) if on == link => so_far.push_str(piece),
@@ -414,8 +506,8 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
         }
         total
     };
-    let mut lines: Vec<Vec<(String, bool)>> = Vec::new();
-    let mut now: Vec<(String, bool)> = Vec::new();
+    let mut lines: Vec<Vec<(String, u8)>> = Vec::new();
+    let mut now: Vec<(String, u8)> = Vec::new();
     for word in words_ {
         let mut candidate = now.clone();
         candidate.extend(word.iter().cloned());
@@ -428,11 +520,11 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
     }
     lines.push(now);
     // Each line as pieces of one kind, shaped, ready to draw.
-    type Piece = (Shaped, Vec<f32>, bool);
+    type Piece = (Shaped, Vec<f32>, u8);
     let shaped: Vec<Vec<Piece>> = lines
         .iter()
         .map(|line| {
-            let mut merged: Vec<(String, bool)> = Vec::new();
+            let mut merged: Vec<(String, u8)> = Vec::new();
             for (piece, link) in line {
                 match merged.last_mut() {
                     Some((so_far, on)) if on == link => so_far.push_str(piece),
@@ -446,12 +538,24 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
                 .into_iter()
                 .map(|(piece, link)| {
                     let one = fonts.shape(&piece, &style);
-                    let cuts = if link { one.intercepts([2.0, 3.0]) } else { Vec::new() };
+                    let cuts = if link != 0 { one.intercepts([2.0, 3.0]) } else { Vec::new() };
                     (one, cuts, link)
                 })
                 .collect()
         })
         .collect();
+    // Where each link stands on the node, for the presses that follow it.
+    let mut hits = Vec::new();
+    for (index, pieces) in shaped.iter().enumerate() {
+        let total: f32 = pieces.iter().map(|(one, _, _)| one.width).sum();
+        let mut x = (width - (total * 64.0).ceil() / 64.0) / 2.0;
+        for (one, _, link) in pieces {
+            if *link != 0 {
+                hits.push((*link, x, style.line * index as f32, one.width));
+            }
+            x += one.width;
+        }
+    }
     let (soft, strong, line) = (ui.theme.fg_soft, ui.theme.fg, style.line);
     let mut node = Node::drawing(
         width,
@@ -463,7 +567,7 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
                 let mut x = rect.left + (rect.width() - (total * 64.0).ceil() / 64.0) / 2.0;
                 for (one, cuts, link) in pieces {
                     let baseline = one.baseline(top, line);
-                    if *link {
+                    if *link != 0 {
                         draw_link(canvas, one, cuts, (x, baseline), strong);
                     } else {
                         one.draw(canvas, x, baseline, soft);
@@ -475,27 +579,69 @@ fn linked(ui: &Ui, parts: &[(&str, bool)], width: f32) -> Node {
     )
     .name("agree");
     node.style.size.width = percent(1.0);
+    for (link, x, y, wide) in hits {
+        let (key, name, label) = if link == 1 {
+            (keys::TERMS, "terms", words::AGREE_TERMS)
+        } else {
+            (keys::PRIVACY, "privacy", words::AGREE_PRIVACY)
+        };
+        let hit = Node::new(Style {
+            position: Position::Absolute,
+            inset: Rect { left: length(x), top: length(y), right: auto(), bottom: auto() },
+            size: Size { width: length(wide), height: length(line) },
+            ..Style::default()
+        })
+        .name(name)
+        .key(key)
+        .access(accesskit::Role::Link, label);
+        node = node.child(hit);
+    }
     node
+}
+
+/// How far into its moment a choice's "Saved" is, if it is the one saved last.
+fn saved(intro: &Intro, which: Saved) -> Option<f32> {
+    intro.saved.filter(|(at, _)| *at == which).map(|(_, ms)| ms)
 }
 
 fn privacy(ui: &Ui, intro: &Intro) -> Node {
     let blocked = intro.discord_available == Some(false);
     let mut parts = vec![
         title(ui, words::PRIVACY_TITLE),
-        switch(ui, keys::USAGE, words::USAGE_CHOICE, intro.usage, false),
-        switch(ui, keys::DISCORD, words::DISCORD_NAME, intro.discord_on, blocked),
+        switch(
+            ui,
+            keys::USAGE,
+            words::USAGE_CHOICE,
+            intro.usage,
+            false,
+            saved(intro, Saved::Usage),
+        ),
+        switch(
+            ui,
+            keys::DISCORD,
+            words::DISCORD_NAME,
+            intro.discord_on,
+            blocked,
+            saved(intro, Saved::Discord),
+        ),
     ];
+    if let Some(note) = &intro.usage_note {
+        parts.insert(2, small(ui, note));
+    }
     if blocked {
         parts.push(small(ui, words::DISCORD_UNAVAILABLE));
+    }
+    if let Some(note) = &intro.discord_note {
+        parts.push(small(ui, note));
     }
     parts.push(linked(
         ui,
         &[
-            (words::AGREE_BEFORE, false),
-            (words::AGREE_TERMS, true),
-            (words::AGREE_MIDDLE, false),
-            (words::AGREE_PRIVACY, true),
-            (words::AGREE_AFTER, false),
+            (words::AGREE_BEFORE, 0),
+            (words::AGREE_TERMS, 1),
+            (words::AGREE_MIDDLE, 0),
+            (words::AGREE_PRIVACY, 2),
+            (words::AGREE_AFTER, 0),
         ],
         460.0,
     ));
@@ -558,7 +704,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
     })
     .name("actions")
     .children(skip.into_iter().chain([next]));
-    let bar = Node::new(Style {
+    let mut bar = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         justify_content: JustifyContent::SPACE_BETWEEN,
@@ -567,14 +713,41 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
     })
     .name("bar")
     .children([dots(ui, intro), actions]);
+    if intro.reading.is_some() {
+        bar.item.look.opacity = 0.0;
+        bar.item.inert = true;
+    }
     // The dots are drawn when there is more than one page.
-    let stage = Node::new(Style {
+    // A document read in place of the page (`.intro__reading`): the way back, then the text,
+    // in a column no wider than 720 pixels. The bar steps aside meanwhile.
+    let reading = intro.reading.map(|which| {
+        let source = if which == Reading::Privacy { PRIVACY_TEXT } else { TERMS_TEXT };
+        let back = icon_button(ui, keys::READ_BACK, "read-back", Icon::ArrowLeft, words::BACK);
+        let article = doc::article(ui, &doc::parse(source));
+        Node::new(Style {
+            display: Display::Flex,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FLEX_START,
+            gap: Size { width: zero(), height: length(space::S4) },
+            size: Size { width: length(720.0), height: auto() },
+            max_size: Size { width: percent(1.0), height: auto() },
+            justify_self: Some(AlignItems::CENTER),
+            ..Style::default()
+        })
+        .name("step")
+        .children([back, article])
+    });
+    let reading_on = reading.is_some();
+    let mut stage = Node::new(Style {
         display: Display::Grid,
         min_size: Size { width: auto(), height: zero() },
         ..Style::default()
     })
     .name("stage")
-    .child(page);
+    .child(reading.unwrap_or(page));
+    if reading_on {
+        stage = stage.scrolls(0.0).scrollbar(ui.theme.rule);
+    }
     Node::new(Style {
         size: Size { width: percent(1.0), height: percent(1.0) },
         display: Display::Grid,

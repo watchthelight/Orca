@@ -204,7 +204,7 @@ impl Shell {
                         pods: self.gaps.listed.clone(),
                     },
                 };
-                name::join(ui, &mut self.join_field, &join)
+                name::join_with(ui, &mut self.join_field, &join, Some(&mut self.gaps.join))
             }
             ids::FRIENDS => friends::friends(ui, &self.friends, &mut self.friends_field),
             ids::STANDBY => {
@@ -228,7 +228,11 @@ impl Shell {
     fn intro_node(&mut self, ui: &mut Ui) -> Node {
         self.intro_sync();
         let now = Instant::now();
-        let at = self.intro.at;
+        // A document read in place is a page of its own, numbered past the intro's.
+        let at = match self.intro.reading {
+            Some(which) => 1000 + which as usize,
+            None => self.intro.at,
+        };
         let go = self.intro_move.get_or_insert(crate::shell::IntroMove {
             from: at,
             to: at,
@@ -245,9 +249,21 @@ impl Shell {
             return node;
         }
         let way = if at > from { 1.0 } else { -1.0 };
+        let opened = |code: usize, intro: &mut intro::Intro| {
+            if code >= 1000 {
+                intro.reading = Some(if code == 1000 {
+                    intro::Reading::Terms
+                } else {
+                    intro::Reading::Privacy
+                });
+            } else {
+                intro.reading = None;
+                intro.at = code;
+            }
+        };
         let leaving = transition::presence_at(1.0, false, ways::PAGE_OUT, ways::PAGE_OUT, ms);
-        let mut before = self.intro;
-        before.at = from;
+        let mut before = self.intro.clone();
+        opened(from, &mut before);
         let mut old = intro_screen(ui, &before);
         let old = router::find_mut(&mut old, "step").map(std::mem::take);
         router::cross_intro(&mut node, old, way, ms as f32, leaving);
@@ -734,6 +750,9 @@ impl Shell {
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
         }
+        if self.gaps.intro_saved.is_some() {
+            soonest(now + Duration::from_millis(8));
+        }
         if self.gaps.dial.running() {
             // The panel is opening or the sun is under way: the next frame is asked for.
             soonest(now + Duration::from_millis(8));
@@ -1066,13 +1085,19 @@ impl Shell {
             self.intro_friends(pressed == intro::keys::FRIENDS_YES);
         } else if pressed == intro::keys::USAGE {
             if let Some(on) = self.usage {
-                self.set_usage(!on);
+                self.intro_usage(!on);
             }
         } else if pressed == intro::keys::DISCORD {
             if self.discord.as_ref().is_some_and(|state| state.available) {
                 let on = !self.store.flag(store::DISCORD, false);
-                self.set_discord(on);
+                self.intro_discord(on);
             }
+        } else if pressed == intro::keys::TERMS {
+            self.gaps.intro_reading = Some(intro::Reading::Terms);
+        } else if pressed == intro::keys::PRIVACY {
+            self.gaps.intro_reading = Some(intro::Reading::Privacy);
+        } else if pressed == intro::keys::READ_BACK {
+            self.gaps.intro_reading = None;
         } else if pressed == intro::keys::ARTIST {
             let core = self.core.clone();
             self.core.spawn(async move {
@@ -1963,6 +1988,7 @@ impl App for Shell {
                 self.seen = *seen;
                 self.looker.show(*seen);
             }
+            Event::CopyFailed => self.code_not_copied(),
             Event::CloseRequested => self.close_requested(),
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
@@ -2048,6 +2074,45 @@ impl App for Shell {
                 self.carry = carry;
             }
         }
+        // The sun dial's panel, which the browser rehearses in a second dial nobody sees
+        // (`Sundial.svelte`, "The rehearsal"): both grounds, open half way and wide, with and
+        // without a cover, a pointer on it and the sun moved, the sun at four hours.
+        let day = (*self.sky_day()).clone();
+        let ground = ui.theme;
+        for elevation in [elevation, -30.0] {
+            ui.theme = Theme::of(&sky_at(elevation));
+            for (p, minutes, covered, hovered, moved) in [
+                (0.5, 360.0, false, false, false),
+                (1.0, 720.0, false, true, true),
+                (1.0, 1080.0, false, false, false),
+                (1.0, 0.0, false, false, true),
+                (1.0, 480.0, true, true, false),
+            ] {
+                screens.push(orca_interface::sundial::panel(
+                    &mut ui,
+                    &orca_interface::sundial::DialView {
+                        p,
+                        open: true,
+                        day: day.clone(),
+                        minutes,
+                        covered,
+                        light: if covered {
+                            orca_interface::sundial::words::COVERED.into()
+                        } else {
+                            orca_interface::sundial::words::REST.into()
+                        },
+                        hovered,
+                        toggle: Some(if covered {
+                            orca_interface::sundial::words::SHOW
+                        } else {
+                            orca_interface::sundial::words::HIDE
+                        }),
+                        back: moved.then_some(orca_interface::sundial::words::BACK_TO_SUNRISE),
+                    },
+                ));
+            }
+        }
+        ui.theme = ground;
         if let Ok(view) = PodView::from_json(WARM_WAITING) {
             screens.push(invite::invite(&mut ui, &view, None));
             screens.push(standby::standby(&mut ui, Some(&view), true, None));

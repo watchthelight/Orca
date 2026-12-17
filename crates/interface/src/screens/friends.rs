@@ -11,7 +11,7 @@ use orca_ui::tree::{Align, Node};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::theme::{BAR_HEIGHT, space, text};
-use crate::widgets::{Button, Kind, avatar_with, button, head};
+use crate::widgets::{Button, Kind, avatar_picture, button, head};
 
 pub mod keys {
     use super::{Key, key};
@@ -113,10 +113,16 @@ pub mod words {
 }
 
 /// A person on a request or in a list: a name and the hue of their disc.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Person {
     pub name: String,
     pub hue: f64,
+    /// The report service's id for them, which their picture is asked for by.
+    pub id: String,
+    /// Whether they keep a picture there.
+    pub has_picture: bool,
+    /// The picture, when it has come (`FriendFace.svelte`).
+    pub picture: Option<orca_ui::sk::Image>,
 }
 
 /// A Pod a friend hosts.
@@ -278,10 +284,7 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend, busy: bool) -> Node {
     .name("friend-text")
     .children(lines);
     text.style.flex_basis = auto();
-    let mut cells = vec![
-        avatar_with(ui, Some(&friend.person.name), friend.person.hue, 36.0, false, false),
-        text,
-    ];
+    let mut cells = vec![face(ui, &friend.person, 36.0), text];
     if friend.hosting.as_ref().is_some_and(|h| h.people < h.seats) {
         cells.push(button(ui, Button::new(sub(keys::JOIN, at), "join", Kind::Solid, words::JOIN)));
     }
@@ -292,11 +295,14 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend, busy: bool) -> Node {
     person_row(cells)
 }
 
+/// A friend or a listed host: their picture when they keep one, else their disc
+/// (`FriendFace.svelte`).
+pub fn face(ui: &Ui, person: &Person, size: f32) -> Node {
+    avatar_picture(ui, &person.name, person.hue, size, person.picture.as_ref())
+}
+
 pub(super) fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
-    let mut cells = vec![
-        avatar_with(ui, Some(&person.name), person.hue, 36.0, false, false),
-        name_of(ui, &person.name),
-    ];
+    let mut cells = vec![face(ui, person, 36.0), name_of(ui, &person.name)];
     cells.extend(buttons);
     person_row(cells)
 }

@@ -103,14 +103,22 @@ pub fn listed_pods(value: &Value) -> Vec<ListedPod> {
                     people: one["people"].as_u64().unwrap_or(0) as u32,
                     seats: one["seats"].as_u64().unwrap_or(0) as u32,
                     friend: one["friend"].as_bool().unwrap_or(false),
+                    id: one["host"]["id"].as_str().unwrap_or("").to_owned(),
+                    has_picture: one["host"]["has_picture"].as_bool().unwrap_or(false),
+                    picture: None,
                 })
                 .collect()
         })
         .unwrap_or_default()
 }
 
+/// How long the moment of "Saved" lasts: enter, hold and exit (`Confirm.svelte`).
+pub const INTRO_SAVED_MS: f32 = (orca_interface::motion::duration::ENTER
+    + orca_interface::motion::duration::HOLD
+    + orca_interface::motion::duration::EXIT) as f32;
+
 /// How long "Copied" stays on the button (Friends.svelte, 2400 ms).
-pub const COPIED_FOR: Duration = Duration::from_millis(2400);
+const COPIED_FOR: Duration = Duration::from_millis(2400);
 
 /// What is written in the crash report and how the last send went (ui/CrashReport.svelte).
 #[derive(Debug)]
@@ -150,6 +158,8 @@ pub struct Gaps {
     pub chat: Chat,
     /// The words of Home's two large buttons, which cross when they change.
     pub home: orca_interface::screens::home::Labels,
+    /// The words of Join's large button, which cross when they change.
+    pub join: orca_interface::transition::Crossing<String>,
     /// The Pods hosts listed, once read (Join.svelte, `listed`), and why they could not be.
     pub listed: Option<Vec<ListedPod>>,
     pub list_notice: Option<String>,
@@ -157,6 +167,16 @@ pub struct Gaps {
     pub listed_ids: Vec<String>,
     /// The list of friends is being read again after a change went through.
     pub reading_after: bool,
+    /// The intro's own notes and moments: the document read in place, the choice saved last
+    /// and when, and why a choice could not be read or saved.
+    pub intro_reading: Option<orca_interface::screens::intro::Reading>,
+    pub intro_saved: Option<(orca_interface::screens::intro::Saved, Instant)>,
+    pub intro_friends_note: Option<String>,
+    pub intro_usage_note: Option<String>,
+    /// The pictures of friends and listed hosts by id, and the ids asked for.
+    pub pictures: std::collections::HashMap<String, Option<orca_ui::sk::Image>>,
+    pub pictures_asked: std::collections::HashSet<String>,
+    pub intro_discord_note: Option<String>,
     /// When "Copied" goes from the Copy button.
     pub copied_until: Option<Instant>,
 }
@@ -174,6 +194,49 @@ impl Shell {
         self.intro.discord_available = self.discord.as_ref().map(|state| state.available);
         self.intro.discord_on = self.store.flag(crate::store::DISCORD, false);
         self.intro.sky_note = self.gaps.sky_note;
+        self.intro.friends_note = self.gaps.intro_friends_note.clone();
+        self.intro.friends_busy = self.gaps.friends_busy;
+        self.intro.usage_note = self.gaps.intro_usage_note.clone();
+        self.intro.discord_note = self.gaps.intro_discord_note.clone();
+        self.intro.reading = self.gaps.intro_reading;
+        // The moment of "Saved" runs its enter, hold and exit and then is gone.
+        self.intro.saved = self.gaps.intro_saved.and_then(|(which, since)| {
+            let ms = since.elapsed().as_secs_f32() * 1000.0;
+            (ms < INTRO_SAVED_MS).then_some((which, ms))
+        });
+        if self.intro.saved.is_none() {
+            self.gaps.intro_saved = None;
+        }
+    }
+
+    /// A choice on the intro was saved: its "Saved" begins again.
+    pub fn intro_felt(&mut self, which: orca_interface::screens::intro::Saved) {
+        self.gaps.intro_saved = Some((which, Instant::now()));
+    }
+
+    /// The usage choice, kept at once and read back: a value that did not stay is said so
+    /// (Intro.svelte, `chooseUsage`).
+    pub fn intro_usage(&mut self, on: bool) {
+        self.gaps.intro_usage_note = None;
+        self.set_usage(on);
+        if self.usage == Some(on) {
+            self.intro_felt(orca_interface::screens::intro::Saved::Usage);
+        } else {
+            self.gaps.intro_usage_note =
+                Some(orca_interface::screens::intro::words::usage_not_saved("it did not stay"));
+        }
+    }
+
+    /// The Discord choice, kept at once and read back.
+    pub fn intro_discord(&mut self, on: bool) {
+        self.gaps.intro_discord_note = None;
+        self.set_discord(on);
+        if self.store.flag(crate::store::DISCORD, false) == on {
+            self.intro_felt(orca_interface::screens::intro::Saved::Discord);
+        } else {
+            self.gaps.intro_discord_note =
+                Some(orca_interface::screens::intro::words::not_saved("it did not stay"));
+        }
     }
 
     /// Use my location: Windows is asked, on this press and not before.
@@ -221,6 +284,7 @@ impl Shell {
             return;
         }
         self.gaps.friends_busy = true;
+        self.gaps.intro_friends_note = None;
         let state = self.core.friends_state();
         let (name, hue) = (self.name.clone(), self.store.hue());
         self.spawn(move |core, inbox| {
@@ -237,8 +301,14 @@ impl Shell {
     pub fn intro_friends_done(&mut self, done: Result<(), String>) {
         self.gaps.friends_busy = false;
         match done {
-            Ok(()) => self.friends_on = Some(self.core.friends_state().on),
-            Err(reason) => log::info!(target: "orca::shell", "friends choice: {reason}"),
+            Ok(()) => {
+                self.friends_on = Some(self.core.friends_state().on);
+                self.intro_felt(orca_interface::screens::intro::Saved::Friends);
+            }
+            Err(reason) => {
+                log::info!(target: "orca::shell", "friends choice: {reason}");
+                self.gaps.intro_friends_note = Some(crate::words::friends_failed(&reason));
+            }
         }
     }
 
@@ -292,6 +362,7 @@ impl Shell {
                     .map(Iterator::collect)
                     .unwrap_or_default();
                 self.gaps.listed = Some(listed_pods(&value));
+                self.pictures_wanted();
             }
             Err(why) => self.gaps.list_notice = Some(words::friends_failed(&why)),
         }
@@ -410,11 +481,79 @@ impl Shell {
         self.gaps.copied_until = Some(Instant::now() + COPIED_FOR);
     }
 
+    /// The window could not put the text on the clipboard: the line says so, and the code
+    /// stays on show to be copied by hand.
+    pub fn code_not_copied(&mut self) {
+        if self.friends.copied == Copied::Copied {
+            self.friends.copied = Copied::Failed;
+            self.gaps.copied_until = None;
+        }
+    }
+
     /// What goes by itself: "Copied" going from the button.
     pub fn gaps_tick(&mut self, now: Instant) {
         if self.gaps.copied_until.is_some_and(|until| now >= until) {
             self.gaps.copied_until = None;
             self.friends.copied = Copied::Idle;
+        }
+    }
+}
+
+impl Shell {
+    /// Asks for every picture the lists show that has not been asked for. The bytes are read
+    /// and decoded off the window's thread.
+    pub fn pictures_wanted(&mut self) {
+        let mut ids: Vec<String> = Vec::new();
+        let mut want = |id: &str, has: bool| {
+            if has && !id.is_empty() {
+                ids.push(id.to_owned());
+            }
+        };
+        for person in self.friends.incoming.iter().chain(self.friends.outgoing.iter()) {
+            want(&person.id, person.has_picture);
+        }
+        for friend in &self.friends.friends {
+            want(&friend.person.id, friend.person.has_picture);
+        }
+        for pod in self.gaps.listed.iter().flatten() {
+            want(&pod.id, pod.has_picture);
+        }
+        for id in ids {
+            if !self.gaps.pictures_asked.insert(id.clone()) {
+                continue;
+            }
+            self.spawn(move |core, inbox| {
+                Box::pin(async move {
+                    let pixels = match core.friends_picture(id.clone()).await {
+                        Ok(bytes) if !bytes.is_empty() => crate::pictures::decode(&bytes),
+                        _ => None,
+                    };
+                    inbox.post(Msg::Picture { id, pixels });
+                })
+            });
+        }
+        self.pictures_put();
+    }
+
+    /// A picture came (or none could be made of what came).
+    pub fn picture_came(&mut self, id: String, pixels: Option<(i32, i32, Vec<u8>)>) {
+        let image = pixels.and_then(|(w, h, data)| crate::pictures::image(w, h, &data));
+        self.gaps.pictures.insert(id, image);
+        self.pictures_put();
+    }
+
+    /// Puts the pictures that are here on the people the lists show.
+    fn pictures_put(&mut self) {
+        let pictures = &self.gaps.pictures;
+        let find = |id: &str| pictures.get(id).cloned().flatten();
+        for person in self.friends.incoming.iter_mut().chain(self.friends.outgoing.iter_mut()) {
+            person.picture = find(&person.id);
+        }
+        for friend in &mut self.friends.friends {
+            friend.person.picture = find(&friend.person.id);
+        }
+        for pod in self.gaps.listed.iter_mut().flatten() {
+            pod.picture = find(&pod.id);
         }
     }
 }

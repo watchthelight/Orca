@@ -78,7 +78,7 @@ pub fn build<'a>(
 /// hosts a Pod and has listened with this side, a friend with a name too long for the line,
 /// one request each way.
 pub(super) fn lab_friends() -> Friends {
-    let person = |name: &str, hue: f64| Person { name: name.into(), hue };
+    let person = |name: &str, hue: f64| Person { name: name.into(), hue, ..Person::default() };
     Friends {
         on: true,
         code: None,

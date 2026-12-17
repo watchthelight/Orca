@@ -12,7 +12,7 @@ use crate::field::Field;
 use crate::screens::friends::words as friend_words;
 use crate::strings::pod as words;
 use crate::theme::{space, text};
-use crate::widgets::{Button, Kind, avatar_with, button, column, head, middle, note};
+use crate::widgets::{Button, Kind, avatar_picture, button, column, head, middle, note};
 
 pub mod keys {
     use super::{Key, key};
@@ -83,6 +83,10 @@ pub struct ListedPod {
     pub seats: u32,
     /// The host is a friend.
     pub friend: bool,
+    /// The host's id at the report service, and their picture when it has come.
+    pub id: String,
+    pub has_picture: bool,
+    pub picture: Option<orca_ui::sk::Image>,
 }
 
 /// `.hosted__pod`: the host's face, what is said of the Pod, and the button that asks.
@@ -117,11 +121,25 @@ fn hosted_pod(ui: &mut Ui, at: u64, pod: &ListedPod, off: bool) -> Node {
         ..Style::default()
     })
     .name("hosted-pod")
-    .children([avatar_with(ui, Some(&pod.name), pod.hue, 32.0, false, false), texts, ask])
+    .children([
+        avatar_picture(ui, &pod.name, pod.hue, 32.0, pod.picture.as_ref()),
+        texts,
+        ask,
+    ])
 }
 
 /// The join screen.
 pub fn join(ui: &mut Ui, field: &mut Field, join: &Join) -> Node {
+    join_with(ui, field, join, None)
+}
+
+/// The same with the large button's words crossing when they change (`Swap.svelte`).
+pub fn join_with(
+    ui: &mut Ui,
+    field: &mut Field,
+    join: &Join,
+    label_crossing: Option<&mut crate::transition::Crossing<String>>,
+) -> Node {
     let theme = ui.theme;
     // Cancel has its place in the head all the time and shows only while waiting.
     let shown = ui.frame.tweens.to(
@@ -148,12 +166,24 @@ pub fn join(ui: &mut Ui, field: &mut Field, join: &Join) -> Node {
         ));
     }
     let label = if join.waiting { words::CONNECTING } else { words::JOIN };
-    rows.push(button(
+    let mut go = button(
         ui,
         Button::new(keys::GO, "go", Kind::Solid, label)
             .action()
             .disabled(field.text.trim().is_empty() || join.busy),
-    ));
+    );
+    if let Some(crossing) = label_crossing {
+        let fonts = ui.fonts;
+        let ink = ui.theme.on_solid;
+        let made = |words: &str| {
+            Node::text(fonts.shape(words, &crate::theme::text::ACTION), text::ACTION.line, ink)
+        };
+        let crossed =
+            crate::transition::swap(ui.frame.tweens, crossing, keys::GO, label, made, true);
+        go.children.pop();
+        go.children.push(crossed);
+    }
+    rows.push(go);
     let form = column(rows);
     // Hosted Pods: a label, then one line that takes its room whatever it says.
     let label_style = text::META.weight(600.0);

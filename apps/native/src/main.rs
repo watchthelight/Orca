@@ -22,6 +22,7 @@ mod invite_link;
 mod localtime;
 mod looker;
 mod marks;
+mod pictures;
 mod question;
 mod reorder;
 mod router;

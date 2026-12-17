@@ -1266,6 +1266,7 @@ impl Shell {
             Msg::Asked(result) => self.friend_asked(result),
             Msg::Note(note) => self.friends_note(note),
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
+            Msg::Picture { id, pixels } => self.picture_came(id, pixels),
             Msg::Reach { reach, reachable } => {
                 if self.panel == Some(Panel::Add) {
                     self.finds.reach = reach;
@@ -1468,6 +1469,9 @@ impl Shell {
         let person = |value: &Value| Person {
             name: value["name"].as_str().unwrap_or("").to_owned(),
             hue: value["hue"].as_f64().unwrap_or(0.0),
+            id: value["id"].as_str().unwrap_or("").to_owned(),
+            has_picture: value["has_picture"].as_bool().unwrap_or(false),
+            picture: None,
         };
         let id = |value: &Value| value["id"].as_str().unwrap_or("").to_owned();
         let list = |key: &str| page[key].as_array().cloned().unwrap_or_default();
@@ -1519,6 +1523,7 @@ impl Shell {
                 })
                 .collect(),
         };
+        self.pictures_wanted();
     }
 
     /// Puts what the tray was told on the menu. On the window's thread.

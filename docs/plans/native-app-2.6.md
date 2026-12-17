@@ -297,22 +297,30 @@ Not wired because the interface crate has no control for it (nothing was invente
   when the sun stops, cleared when the sky is given back) and `cover.light`; `sky.live`,
   `sky.lat` and `sky.lon` are not the dial's, they are Settings' and the intro's. Not done: the
   panel shuts on Escape and on any other control's press, but a
-  press on bare ground outside it does not shut it (a press on no control sends no event), the
-  focus mark on the sun (a handle is not reached by the keyboard, the arrows work while the
-  panel is open), and the unseen rehearsal dial, which warms the WebView's graphics.
+  press on bare ground outside it does not shut it (a press on no control sends no event; it
+  waits for `Event::Away`), and the focus mark on the sun (a handle is not reached by the
+  keyboard, the arrows work while the panel is open). The unseen rehearsal dial is ported as the
+  first-frame warm-up of the panel (`Shell::warm`: both grounds, half and fully open, covered,
+  hovered, moved).
 - The intro's choices are wired: Use my location (asked on the press, answered through
   `sky_locate`), Use friends and Not now (`friends_set`), the usage count and the Discord
   status, and somebody who saw an earlier intro is shown its new page, the sky, alone. Not
-  built: the picture page (a build that cannot offer a picture skips it, as the page does), the
-  terms and the privacy policy read in place, the lines for a choice that could not be read or
-  saved, and the moment of "Saved" beside a choice.
+  built: the picture page (a build that cannot offer a picture skips it, as the page does; it
+  waits for the WebP encoder). The terms and the privacy policy are read in place
+  (`screens/doc.rs`, the reader of `lib/doc.ts`), the friends choice says when it could not be
+  saved, the usage and Discord choices are read back and say so when they did not stay, and a
+  saved choice shows its moment of "Saved". A choice that cannot be read at the start (the page's
+  `usageNotRead`, `friendsUnread`) cannot fail here: the state is read in the program.
 - Join lists the Pods that hosts listed (`listed_pods`, Ask to join) and Friends says what a
   change came to (the request sent, You're friends, a request taken back too late, a failure,
-  the list that could not be read again with its Refresh). Not built: a friend's picture in
-  place of the letter, and the copy of the code failing (the window's copy gives no answer, so
-  only "Copied" is shown).
+  the list that could not be read again with its Refresh). A friend's or a listed host's
+  picture is asked for (`friends_picture`), decoded off the window's thread (`pictures.rs`, the
+  `image-webp` crate, since the Skia build reads no WebP) and drawn in the disc; it appears at
+  once where the page fades it in. The window's copy now says when it failed
+  (`Event::CopyFailed`) and the button says the code could not be copied; the code is not
+  selected for a hand copy.
 - Home carries a Pod being made: the buttons say Connecting and Cancel once WAIT has gone by
-  and Cancel gives the Pod up. Join's button still changes its label without the crossing.
+  and Cancel gives the Pod up. Join's button crosses its words as Home's do.
 - The crash report takes the note and the reply address (a text area of the interface crate,
   `Field::area`) and sends them with the report, says why a send failed and shows the
   reference once it went. The logs dialog is not built as a window of its own here (see

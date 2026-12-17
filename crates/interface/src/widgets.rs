@@ -242,6 +242,43 @@ pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> N
 /// fringes in some places (the invitation's seats, the rows of the friends list that stand in
 /// a corner of their own) and plain gray in others (Settings, a request's row, a seat that is
 /// away); `lcd` says which. Why it differs between rows is not known.
+/// A person's disc with their picture in it when they keep one (`Avatar.svelte`, `picture`):
+/// the picture fills the disc, cropped about its middle (`object-fit: cover`). Without one it
+/// is the letter's disc, smoothed as the friends list has it.
+pub fn avatar_picture(
+    ui: &Ui,
+    name: &str,
+    hue: f64,
+    size: f32,
+    picture: Option<&sk::Image>,
+) -> Node {
+    let Some(image) = picture.cloned() else {
+        return avatar_with(ui, Some(name), hue, size, false, false);
+    };
+    Node::drawing(
+        size,
+        size,
+        Box::new(move |canvas, rect| {
+            let (w, h) = (image.width() as f32, image.height() as f32);
+            let side = w.min(h);
+            let from = sk::Rect::from_xywh((w - side) / 2.0, (h - side) / 2.0, side, side);
+            canvas.save();
+            canvas.clip_rrect(sk::RRect::new_oval(rect), sk::ClipOp::Intersect, true);
+            let mut paint = sk::Paint::default();
+            paint.set_anti_alias(true);
+            canvas.draw_image_rect_with_sampling_options(
+                &image,
+                Some((&from, sk::canvas::SrcRectConstraint::Strict)),
+                rect,
+                sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::Linear),
+                &paint,
+            );
+            canvas.restore();
+        }),
+    )
+    .name("avatar")
+}
+
 pub fn avatar_with(
     ui: &Ui,
     name: Option<&str>,

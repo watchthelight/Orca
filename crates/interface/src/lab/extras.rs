@@ -52,12 +52,11 @@ pub fn build<'a>(
                     Crash { when, with_log: true, sending: false, failure: None, sent: None };
                 if state == "crash-typed" {
                     // What the reference types (scripts/ab/extra/screens.mjs): a note of two
-                    // lines and an address. The note kept the focus when the dialog opened.
+                    // lines and an address; the page does not show a ring on either afterwards.
                     let mut note = Field::area(NOTE);
                     let mut reply = Field::new(REPLY);
                     note.caret_off();
                     reply.caret_off();
-                    ui.frame.focused = Some(report::keys::NOTE);
                     report::crash_with(&mut ui, &crash, &mut note, &mut reply)
                 } else {
                     report::crash(&mut ui, &crash)
