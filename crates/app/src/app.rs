@@ -1069,7 +1069,9 @@ impl App {
     }
 
     /// Starts the Liminal sync's worker. It reads nothing until a profile is connected.
-    fn start_liminal(&self) {
+    /// [`Self::start_services`] calls it; a run that wants only this worker (the live check of the
+    /// co-fronting picture) calls it alone. Once.
+    pub fn start_liminal(&self) {
         let folder = self.0.host.data_dir().map(|dir| dir.join("liminal"));
         match crate::liminal::Reader::new(folder.clone()) {
             Ok(reader) => self.0.liminal.start(
