@@ -20,6 +20,7 @@ pub mod controls;
 pub mod panel;
 pub mod parts;
 pub mod people;
+pub mod phone;
 pub mod queue;
 pub mod stage;
 pub mod standing;

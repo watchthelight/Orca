@@ -15,6 +15,7 @@ pub mod marks;
 pub mod motion;
 pub mod nightsky;
 pub mod pod;
+pub mod qr;
 pub mod screens;
 pub mod sky;
 pub mod strings;
