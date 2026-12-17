@@ -804,3 +804,25 @@ async fn a_second_press_on_a_reaction_waits_for_the_first_ones_answer() {
     shell.drain();
     assert!(shell.reacting.is_empty());
 }
+
+#[tokio::test]
+async fn the_replaced_line_is_said_on_home_once_and_a_press_puts_it_away() {
+    use orca_interface::screens::home::keys;
+    let mut shell = shell();
+    assert_eq!(shell.replaced, None, "nothing is said unless the installer left a note");
+    shell.say_replaced("0.1.0");
+    assert_eq!(shell.replaced.as_deref(), Some("Orca 0.1.0 was replaced. Your settings are kept."));
+    // A press on the line itself puts it away and does nothing else.
+    shell.home_keys(keys::SAID);
+    assert_eq!(shell.replaced, None);
+    assert!(!shell.menu_open);
+    // Any other press on Home has seen it as well.
+    shell.say_replaced("");
+    assert_eq!(
+        shell.replaced.as_deref(),
+        Some("An older Orca was replaced. Your settings are kept.")
+    );
+    shell.home_keys(keys::PLAYER);
+    assert_eq!(shell.replaced, None);
+    assert!(shell.menu_open, "the press still did what it was for");
+}

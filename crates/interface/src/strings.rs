@@ -9,6 +9,17 @@ pub mod home {
     pub const CREATE: &str = "Create a Pod";
     pub const JOIN: &str = "Join a Pod";
     pub const SETTINGS: &str = "Settings";
+
+    /// Said once on the first start after the installer replaced an older Orca. The version
+    /// is the older one's; an install that did not say its version is "An older Orca".
+    pub fn replaced(version: &str) -> String {
+        let version = version.trim();
+        if version.is_empty() {
+            "An older Orca was replaced. Your settings are kept.".into()
+        } else {
+            format!("Orca {version} was replaced. Your settings are kept.")
+        }
+    }
 }
 
 /// The way to the friends' page (strings/friends.ts, `open`).

@@ -195,6 +195,8 @@ pub struct Shell {
     pub turn: u64,
     pub open: bool,
     pub create_notice: Option<String>,
+    /// Said once under the buttons on Home: the older Orca the installer replaced.
+    pub replaced: Option<String>,
     pub join_notice: Option<String>,
     pub connecting_since: Option<Instant>,
     pub opened: Option<String>,
@@ -363,6 +365,7 @@ impl Shell {
             turn: 0,
             open: false,
             create_notice: None,
+            replaced: None,
             join_notice: None,
             connecting_since: None,
             opened: None,

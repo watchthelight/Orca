@@ -325,6 +325,7 @@ impl Shell {
             act: self.act(),
             menu,
             failure: self.create_notice.clone().or_else(|| self.notice.clone()),
+            said: self.replaced.clone(),
         };
         // A Pod is being made here: the rest is inert, and once WAIT has gone by the buttons
         // say Connecting and Cancel (Home.svelte, `creating` and `waiting`).
@@ -1209,7 +1210,17 @@ impl Shell {
         true
     }
 
+    /// The installer replaced an older Orca: Home says so once, under the buttons. Any press
+    /// on Home, the line itself included, puts it away; it is not kept for a later start.
+    pub fn say_replaced(&mut self, version: &str) {
+        self.replaced = Some(orca_interface::strings::home::replaced(version));
+    }
+
     pub(crate) fn home_keys(&mut self, pressed: Key) {
+        let seen = self.replaced.take().is_some();
+        if seen && pressed == home::keys::SAID {
+            return;
+        }
         let busy = self.closing || self.abandoned;
         // A press anywhere else dismisses the menu, as the popover is light-dismissed.
         let item = (0..Player::ALL.len()).any(|i| pressed == sub(home::keys::MENU, i as u64));

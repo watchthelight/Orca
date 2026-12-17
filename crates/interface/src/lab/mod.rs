@@ -104,7 +104,7 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
     let mut ui = Ui { fonts, theme, frame };
     let mut bar_actions = Vec::new();
     let screen = match state {
-        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" => {
+        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" | "home-replaced" => {
             let mut h = Home {
                 player: Player::Spotify,
                 presence: players::CONNECTED,
@@ -112,8 +112,10 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                 act: None,
                 menu: None,
                 failure: None,
+                said: None,
             };
             match state {
+                "home-replaced" => h.said = Some(crate::strings::home::replaced("0.1.0")),
                 "home-tidal" => h.player = Player::Tidal,
                 "home-closed" => {
                     h.presence = players::NOT_RUNNING;

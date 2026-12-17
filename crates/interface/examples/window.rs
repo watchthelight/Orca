@@ -59,6 +59,7 @@ fn main() -> ExitCode {
             act: None,
             menu: None,
             failure: None,
+            said: None,
         },
     };
     match run(Options { at, ..Options::default() }, lab, |_| {}) {

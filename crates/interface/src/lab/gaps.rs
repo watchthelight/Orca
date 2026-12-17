@@ -60,6 +60,7 @@ pub fn build<'a>(
                 act: None,
                 menu: None,
                 failure: None,
+                said: None,
             };
             home_with(&mut ui, &model, Wait { creating: true, waiting: true }, None)
         }
