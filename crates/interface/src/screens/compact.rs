@@ -4,8 +4,10 @@
 //! three playback controls and the other person. It stands on the artwork environment
 //! (pod/Backdrop.svelte): the cover blurred and darkened over the whole window.
 //!
-//! Built here: the player's own body, in the state the laboratory shows (`playing&compact=1`).
-//! The asking, the offer and the end of a Pod take the same box in the page and are not built.
+//! The side of the window holds one of four faces in the same box: the player, the question
+//! when somebody asks to join (the host's), the host's offer of the Pod (a guest's) and the
+//! words at the end of a Pod. `Which::of` picks one from the view, and the shell keeps the
+//! crossing of one into the next.
 
 use orca_ui::anim::{Key, key};
 use orca_ui::icon::Icon;
@@ -15,11 +17,14 @@ use orca_ui::tree::{Corners, Look, Node, hex, rgba, solid};
 
 use super::pod::Cover;
 use super::pod::art::{Prepared, backdrop_crossing};
+use super::pod::lines;
+use super::standby::over_reason;
 use crate::controls::{Ui, mix};
-use crate::pod::PodView;
+use crate::pod::{PodView, match_digits};
 use crate::sky::Painted;
 use crate::theme::{Theme, radius, space, text};
-use crate::widgets::{CLEAR, avatar};
+use crate::transition::Effect;
+use crate::widgets::{Button, CLEAR, Kind, avatar, button};
 
 /// The words of the compact player (strings/pod.ts).
 pub mod words {
@@ -35,6 +40,15 @@ pub mod words {
     pub const SYNCING: &str = "Syncing\u{2026}";
     pub const CONNECTED: &str = "Connected";
     pub const WAITING_FOR_FRIEND: &str = "Waiting for someone to join";
+    pub const SAME_NUMBER_AT_FRIEND: &str = "Your friend sees the same number.";
+    pub const ADMIT: &str = "Let in";
+    pub const DECLINE: &str = "Decline";
+    pub const HOME: &str = "Home";
+
+    /// Whoever asks to join, by name (`wantsToJoin`).
+    pub fn wants_to_join(name: &str) -> String {
+        format!("{name} wants to join")
+    }
 }
 
 pub mod keys {
@@ -45,6 +59,11 @@ pub mod keys {
     pub const PIN: Key = key("compact.pin");
     pub const FULL: Key = key("compact.full");
     pub const CLOSE: Key = key("compact.close");
+    pub const ADMIT: Key = key("compact.admit");
+    pub const DECLINE: Key = key("compact.decline");
+    pub const OFFER_ACCEPT: Key = key("compact.offer-accept");
+    pub const OFFER_DECLINE: Key = key("compact.offer-decline");
+    pub const HOME: Key = key("compact.home");
 }
 
 /// The colours of `[data-env="luminous"]` in styles/tokens.css: the artwork is the light and
@@ -431,64 +450,235 @@ pub enum Art {
     Live { cover: Option<Cover>, environment: Option<(Option<Prepared>, Prepared, f32)> },
 }
 
-/// The compact player in a window: the artwork environment behind, the cover, and the side.
-pub fn compact(
+/// What the side of the window shows: the player, a question to let somebody in, the host's
+/// offer of the Pod, or the Pod's end (`{#key}` in pod/Compact.svelte). One takes the other's
+/// place in the same box, the two crossing once. What a face says is kept in it, so that one
+/// that is leaving is drawn as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Which {
+    Player,
+    Asks { name: String, digits: String },
+    Offer { host: String },
+    Over(&'static str),
+}
+
+impl Which {
+    /// What the view puts on show: the end first, then somebody at the door (the host's),
+    /// then the offer made to this side, else the player.
+    pub fn of(view: &PodView) -> Which {
+        if let Some(reason) = over_reason(view) {
+            return Which::Over(reason);
+        }
+        if view.role == "host"
+            && let Some(asking) = &view.asking
+        {
+            return Which::Asks {
+                name: asking.name.clone(),
+                digits: match_digits(asking.match_number),
+            };
+        }
+        if view.role == "guest"
+            && view.offer == Some(view.you)
+            && let Some(host) = &view.host
+        {
+            return Which::Offer { host: host.name.clone() };
+        }
+        Which::Player
+    }
+
+    /// Which face it is, for the faces to cross by.
+    pub fn id(&self) -> u64 {
+        match self {
+            Which::Player => 0,
+            Which::Asks { .. } => 1,
+            Which::Offer { .. } => 2,
+            Which::Over(_) => 3,
+        }
+    }
+}
+
+/// What the side needs of the shell: the faces on show with how far each is there, 0 to 1,
+/// oldest first; a line that did not work, in words; and whether an accepted offer awaits its
+/// answer (`accepting`).
+#[derive(Clone, Debug)]
+pub struct Feel<'a> {
+    pub faces: &'a [(Which, f32)],
+    pub notice: Option<&'a str>,
+    pub accepting: bool,
+}
+
+/// `.compact__word`: a button of the compact player, 28 high with the small strong type.
+fn word(ui: &mut Ui, kind: Kind, key: Key, name: &'static str, label: &str, off: bool) -> Node {
+    let mut b = Button::new(key, name, kind, label).disabled(off);
+    b.height = 28.0;
+    b.pad = Some(space::S3);
+    b.style = text::META.weight(600.0);
+    button(ui, b)
+}
+
+/// `.compact__which`: what is said above and the row of buttons under it.
+fn cell(names: Node, foot: Node) -> Node {
+    Node::new(Style {
+        display: Display::Grid,
+        grid_template_rows: vec![minmax(zero(), fr(1.0)), auto()],
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
+        min_size: Size { width: length(0.0), height: length(0.0) },
+        ..Style::default()
+    })
+    .name("which")
+    .children([names, foot])
+}
+
+/// `.compact__foot--words`: the buttons from the start, 8 apart, in a row 32 high.
+fn words_foot(buttons: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::FLEX_START,
+        gap: Size { width: length(space::S2), height: zero() },
+        size: Size { width: auto(), height: length(32.0) },
+        ..Style::default()
+    })
+    .name("foot")
+    .children(buttons)
+}
+
+/// `.compact__names`: lines stacked from the top.
+fn names_of(lines: Vec<Node>) -> Node {
+    Node::new(Style {
+        display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
+        align_content: AlignContent::START,
+        min_size: Size { width: length(0.0), height: auto() },
+        ..Style::default()
+    })
+    .name("names")
+    .children(lines)
+}
+
+/// `.compact__asks`: the strong line that says who asks or what is offered, cut with an
+/// ellipsis, and the same words as its tooltip.
+fn asks_line(ui: &Ui, said: &str, tip: &str) -> Node {
+    Node::ellipsis(said, ui.fonts, text::STRONG, ui.theme.fg).title(tip)
+}
+
+/// `.compact__under`: the small soft line under it.
+fn under_line(ui: &Ui, said: &str) -> Node {
+    Node::paragraph(said, text::META, ui.theme.fg_soft, orca_ui::tree::Align::Start)
+}
+
+/// Somebody asks to come in: the name, the number both sides compare, and the answer.
+fn asks_face(ui: &mut Ui, name: &str, digits: &str, notice: Option<&str>) -> Node {
+    let said = words::wants_to_join(name);
+    // `.compact__digits`: code type, tabular figures, letters 0.24 em apart.
+    let style = text::CODE_SMALL.tabular().spacing(text::CODE_SMALL.size * 0.24);
+    let number = Node::text(ui.fonts.shape(digits, &style), style.line, ui.theme.fg);
+    let names = names_of(vec![
+        asks_line(ui, &said, &said).access(accesskit::Role::Group, &said),
+        number,
+        under_line(ui, notice.unwrap_or(words::SAME_NUMBER_AT_FRIEND)),
+    ]);
+    let foot = words_foot(vec![
+        word(ui, Kind::Solid, keys::ADMIT, "admit", words::ADMIT, false),
+        word(ui, Kind::Line, keys::DECLINE, "decline", words::DECLINE, false),
+    ]);
+    cell(names, foot)
+}
+
+/// The host offers this side the Pod (2.5.5): the question takes the player's place.
+fn offer_face(ui: &mut Ui, view: &PodView, host: &str, feel: &Feel) -> Node {
+    let tip = lines::offer_to_you(host);
+    let said = if feel.accepting { lines::OFFER_STARTING.to_owned() } else { tip.clone() };
+    let names = names_of(vec![
+        asks_line(ui, &said, &tip).access(accesskit::Role::Group, &tip),
+        under_line(ui, feel.notice.unwrap_or(lines::OFFER_ACCEPT_HINT)),
+    ]);
+    let tip_accept = if view.can_host { lines::OFFER_ACCEPT_HINT } else { lines::OFFER_CANT_HOST };
+    let accept = word(
+        ui,
+        Kind::Solid,
+        keys::OFFER_ACCEPT,
+        "accept",
+        lines::OFFER_ACCEPT,
+        feel.accepting || !view.can_host,
+    )
+    .title(tip_accept);
+    let decline = word(
+        ui,
+        Kind::Line,
+        keys::OFFER_DECLINE,
+        "decline-offer",
+        lines::OFFER_DECLINE,
+        feel.accepting,
+    );
+    cell(names, words_foot(vec![accept, decline]))
+}
+
+/// The Pod is over: why, and the way on.
+fn over_face(ui: &mut Ui, reason: &str) -> Node {
+    let why = Node::paragraph(reason, text::BODY, ui.theme.fg, orca_ui::tree::Align::Start)
+        .access(accesskit::Role::Status, reason);
+    let foot = Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::SPACE_BETWEEN,
+        size: Size { width: auto(), height: length(32.0) },
+        ..Style::default()
+    })
+    .name("foot")
+    .child(word(ui, Kind::Line, keys::HOME, "home", words::HOME, false));
+    cell(why, foot)
+}
+
+/// The faces on show in one cell: while two cross, neither pushes the other, and the one that
+/// is leaving cannot be pressed (`transition:body`, linear over the state time).
+fn crossing(ui: &mut Ui, view: &PodView, telemetry: &serde_json::Value, feel: &Feel) -> Node {
+    let last = feel.faces.len().saturating_sub(1);
+    let mut bodies = Vec::new();
+    for (at, (face, t)) in feel.faces.iter().enumerate() {
+        let notice = if at == last { feel.notice } else { None };
+        let body = match face {
+            Which::Player => player(ui, view, telemetry, notice),
+            Which::Asks { name, digits } => asks_face(ui, name, digits, notice),
+            Which::Offer { host } => offer_face(ui, view, host, feel),
+            Which::Over(reason) => over_face(ui, reason),
+        };
+        let mut body = Effect::fade(*t).apply(body);
+        if at != last {
+            body.item.inert = true;
+        }
+        body.style.grid_row = line(1);
+        body.style.grid_column = line(1);
+        bodies.push(body);
+    }
+    Node::new(Style {
+        display: Display::Grid,
+        grid_template_rows: vec![minmax(zero(), fr(1.0))],
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
+        min_size: Size { width: length(0.0), height: length(0.0) },
+        ..Style::default()
+    })
+    .name("faces")
+    .children(bodies)
+}
+
+/// The player's own body: what plays and how the Pod stands, the three controls and the other
+/// person (`.compact__which` with the player in it). `notice` takes the place of the line
+/// under the track, without its dot, for as long as it is worth reading.
+fn player(
     ui: &mut Ui,
-    painted: &Painted,
     view: &PodView,
     telemetry: &serde_json::Value,
-    on_top: bool,
-    art: Art,
+    notice: Option<&str>,
 ) -> Node {
     let theme = ui.theme;
     let fonts = ui.fonts;
-    let (width, height) = ui.frame.size;
     let item = view.queue.current.as_ref();
     let phase = view.playback.timeline.state.as_str();
     let going = phase == "playing" || phase == "preparing";
     let (says, settled) = standing(view, telemetry);
-
-    let ground = painted.ground;
-    let (backdrop, picture) = match art {
-        Art::Lab => (
-            Node::new(Style {
-                position: Position::Absolute,
-                inset: Rect::length(0.0),
-                ..Style::default()
-            })
-            .name("environment")
-            .with(Box::new(move |canvas, rect| environment(canvas, rect, ground))),
-            Some(Cover::new(paint_horizon)),
-        ),
-        Art::Live { cover, environment } => {
-            let under = rgba(ground[0], ground[1], ground[2], 1.0);
-            let node = match environment {
-                Some((behind, front, t)) => backdrop_crossing(front, behind, t, under),
-                None => Node::new(Style {
-                    position: Position::Absolute,
-                    inset: Rect::length(0.0),
-                    ..Style::default()
-                })
-                .with(Box::new(move |canvas, rect| {
-                    canvas.draw_rect(rect, &sk::Paint::new(under, None));
-                })),
-            };
-            (node.name("environment"), cover)
-        }
-    };
-
-    let mut art = Node::new(Style {
-        size: Size { width: length(height), height: length(height) },
-        ..Style::default()
-    })
-    .name("cover")
-    .look(Look { ground: Some(solid(theme.wash_strong)), ..Look::default() });
-    if let Some(picture) = picture {
-        art = art.with(Box::new(move |canvas, rect| {
-            orca_ui::layer::coverage(canvas, rect, |canvas| picture.draw(canvas, rect));
-        }));
-    }
-
+    let says = notice.unwrap_or(says);
+    let settled = settled && notice.is_none();
     let title = match item {
         Some(item) => Node::ellipsis(item.track.title.clone(), fonts, text::LABEL, theme.fg)
             .title(item.track.title.clone()),
@@ -533,7 +723,11 @@ pub fn compact(
     .name("line")
     .title(says)
     .access(accesskit::Role::Status, says)
-    .children([dot, Node::text(says_shaped, text::META.line, theme.fg_soft)]);
+    .children(if notice.is_some() {
+        vec![Node::text(says_shaped, text::META.line, theme.fg_soft)]
+    } else {
+        vec![dot, Node::text(says_shaped, text::META.line, theme.fg_soft)]
+    });
     names.push(line);
     let names = Node::new(Style {
         display: Display::Grid,
@@ -584,7 +778,7 @@ pub fn compact(
     .name("foot")
     .children(foot);
 
-    let which = Node::new(Style {
+    Node::new(Style {
         display: Display::Grid,
         grid_template_rows: vec![minmax(zero(), fr(1.0)), auto()],
         grid_template_columns: vec![minmax(zero(), fr(1.0))],
@@ -592,8 +786,75 @@ pub fn compact(
         ..Style::default()
     })
     .name("which")
-    .children([names, foot]);
+    .children([names, foot])
+}
 
+/// The compact player in a window: the artwork environment behind, the cover, and the side.
+pub fn compact(
+    ui: &mut Ui,
+    painted: &Painted,
+    view: &PodView,
+    telemetry: &serde_json::Value,
+    on_top: bool,
+    art: Art,
+    feel: &Feel,
+) -> Node {
+    let theme = ui.theme;
+    let (width, height) = ui.frame.size;
+
+    let ground = painted.ground;
+    let (backdrop, picture) = match art {
+        Art::Lab => (
+            Node::new(Style {
+                position: Position::Absolute,
+                inset: Rect::length(0.0),
+                ..Style::default()
+            })
+            .name("environment")
+            .with(Box::new(move |canvas, rect| environment(canvas, rect, ground))),
+            Some(Cover::new(paint_horizon)),
+        ),
+        Art::Live { cover, environment } => {
+            let under = rgba(ground[0], ground[1], ground[2], 1.0);
+            let node = match environment {
+                Some((behind, front, t)) => backdrop_crossing(front, behind, t, under),
+                None => Node::new(Style {
+                    position: Position::Absolute,
+                    inset: Rect::length(0.0),
+                    ..Style::default()
+                })
+                .with(Box::new(move |canvas, rect| {
+                    canvas.draw_rect(rect, &sk::Paint::new(under, None));
+                })),
+            };
+            (node.name("environment"), cover)
+        }
+    };
+
+    // `.compact__art`: a grid that centers what it holds, which is the picture of whoever asks
+    // to join while nothing plays.
+    let mut art = Node::new(Style {
+        display: Display::Grid,
+        align_items: AlignItems::CENTER,
+        justify_items: AlignItems::CENTER,
+        size: Size { width: length(height), height: length(height) },
+        ..Style::default()
+    })
+    .name("cover")
+    .look(Look { ground: Some(solid(theme.wash_strong)), ..Look::default() });
+    if let Some(picture) = picture {
+        art = art.with(Box::new(move |canvas, rect| {
+            orca_ui::layer::coverage(canvas, rect, |canvas| picture.draw(canvas, rect));
+        }));
+    }
+    if view.role == "host"
+        && view.queue.current.is_none()
+        && let Some(asking) = &view.asking
+    {
+        art = art.child(avatar(ui, Some(&asking.name), asking.avatar.hue, 56.0, true));
+    }
+
+    let which = crossing(ui, view, telemetry, feel);
     let caps = Node::new(Style {
         position: Position::Absolute,
         inset: Rect {
@@ -654,4 +915,46 @@ pub fn compact(
     })
     .name("app")
     .children([backdrop, section])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lab::fixture;
+
+    #[test]
+    fn the_side_shows_the_end_first_then_the_asking_then_the_offer() {
+        assert_eq!(Which::of(&fixture("playing")), Which::Player);
+        let asking = fixture("host-asking");
+        assert!(matches!(Which::of(&asking), Which::Asks { .. }));
+        let mut guest = fixture("playing-guest");
+        guest.offer = Some(guest.you);
+        assert!(matches!(Which::of(&guest), Which::Offer { .. }));
+        // The Pod's end takes the box whatever else is on the view.
+        let mut over = fixture("over-ended");
+        over.offer = Some(over.you);
+        assert!(matches!(Which::of(&over), Which::Over(_)));
+        // An offer to another seat is not this side's to answer.
+        let mut other = fixture("playing-guest");
+        other.offer = Some(other.you.wrapping_add(1));
+        assert_eq!(Which::of(&other), Which::Player);
+    }
+
+    #[test]
+    fn each_face_has_its_own_id_to_cross_by() {
+        let faces = [
+            Which::Player,
+            Which::Asks { name: String::new(), digits: String::new() },
+            Which::Offer { host: String::new() },
+            Which::Over(""),
+        ];
+        let ids: Vec<u64> = faces.iter().map(Which::id).collect();
+        assert_eq!(ids, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_words_are_those_of_the_page() {
+        assert_eq!(words::wants_to_join("Ana"), "Ana wants to join");
+        assert_eq!((words::ADMIT, words::DECLINE), ("Let in", "Decline"));
+    }
 }

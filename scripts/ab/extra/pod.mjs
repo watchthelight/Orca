@@ -58,6 +58,14 @@ export const EXTRA = {
   "playing&fail=timeout": { lab: "playing&fail=timeout" },
   "playing&absent=1": { lab: "playing&absent=1" },
   "pod-empty&absent=1": { lab: "pod-empty&absent=1" },
+  // The compact player's other faces, in a window of 360 by 160 (run reference.mjs with
+  // `--size 360x160`): somebody asks to join, the host offers this side the Pod, the Pod is
+  // over (by the host's end, and a failed connection with the longest kind of reason). The
+  // laboratory's `compact=1` wish takes any of its Pod states.
+  "asking&compact=1": { lab: "asking&compact=1" },
+  "playing-guest&offer=you&compact=1": { lab: "playing-guest&offer=you&compact=1" },
+  "over-ended&compact=1": { lab: "over-ended&compact=1" },
+  "over-unreachable&compact=1": { lab: "over-unreachable&compact=1" },
   // The card at the end of a Pod: after one reaction, and after none. 2.5.6's laboratory has
   // nothing behind End Pod, so its `recap=1` wish gives the page `__end()`, the view's end.
   recap: { lab: "playing&recap=1", steps: [love, over] },

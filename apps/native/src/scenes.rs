@@ -62,6 +62,8 @@ use orca_interface::screens::settings_panes::Update;
 /// The gear in the title bar, over a Pod, and the arrow of a new version.
 const GEAR: Key = key("app.settings");
 const UPDATE: Key = key("app.update");
+/// The key the compact player's faces cross under.
+const COMPACT_FACES: Key = key("compact.faces");
 
 /// How often the position of a playing track is drawn anew.
 const POSITION_EVERY: Duration = Duration::from_millis(250);
@@ -431,6 +433,26 @@ impl Shell {
             // The compact player is the whole window, with no title bar.
             let view = self.view.clone().unwrap_or_default();
             let cover = self.stage_art(ui.frame.tweens, &view, player).flatten();
+            // The side's faces cross over the state time (lib/enter.ts, `body`).
+            let which = compact_screen::Which::of(&view);
+            // An accepted offer that is no longer one is not waited for (the page's effect).
+            if !matches!(which, compact_screen::Which::Offer { .. }) {
+                self.row.accepting = false;
+            }
+            let faces = self.compact_faces.show(
+                ui.frame.tweens,
+                COMPACT_FACES,
+                which.id(),
+                which,
+                ways::BODY,
+                ways::BODY,
+            );
+            let notice = self.said_now().map(str::to_owned);
+            let feel = compact_screen::Feel {
+                faces: &faces,
+                notice: notice.as_deref(),
+                accepting: self.row.accepting,
+            };
             let mut root = compact_screen::compact(
                 &mut ui,
                 &ground,
@@ -438,6 +460,7 @@ impl Shell {
                 &self.telemetry_json,
                 self.compact_on_top,
                 compact_screen::Art::Live { cover, environment: artwork },
+                &feel,
             );
             root.item.look.lcd = true;
             if let Some(node) = self.overlay_node(&mut ui) {
@@ -2234,7 +2257,7 @@ impl Shell {
         }
     }
 
-    fn compact_keys(&mut self, pressed: Key) {
+    pub(crate) fn compact_keys(&mut self, pressed: Key) {
         let Some(view) = self.view.clone() else { return };
         let going = matches!(view.playback.timeline.state.as_str(), "playing" | "preparing");
         if pressed == compact_screen::keys::PREVIOUS {
@@ -2249,6 +2272,18 @@ impl Shell {
             self.compact(false);
         } else if pressed == compact_screen::keys::CLOSE {
             self.close_requested();
+        } else if pressed == compact_screen::keys::ADMIT {
+            self.send(serde_json::json!({"do": "answer", "admit": true}));
+        } else if pressed == compact_screen::keys::DECLINE {
+            self.send(serde_json::json!({"do": "answer", "admit": false}));
+        } else if pressed == compact_screen::keys::OFFER_ACCEPT {
+            self.row.accepting = true;
+            self.send(serde_json::json!({"do": "answer_offer", "accept": true}));
+        } else if pressed == compact_screen::keys::OFFER_DECLINE {
+            self.row.accepting = false;
+            self.send(serde_json::json!({"do": "answer_offer", "accept": false}));
+        } else if pressed == compact_screen::keys::HOME {
+            self.leave(crate::shell::Screen::Home, false);
         }
     }
 
@@ -2469,6 +2504,7 @@ impl App for Shell {
                 }
             }
             Event::Compacted => self.switching = None,
+            Event::CompactFailed { what, why } => self.compact_failed(*what, why),
             Event::Activate(pressed) => {
                 // A press of the pointer, or a key on a control the keyboard had reached.
                 self.row.pointer = !frame.focus_visible;

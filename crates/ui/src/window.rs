@@ -223,6 +223,15 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// Which change a [`Command::Compact`] asked for, for [`Event::CompactFailed`]: the compact
+/// player, the full window again, or only the layer of the compact player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompactAsk {
+    Open,
+    Full,
+    OnTop,
+}
+
 /// What reaches a screen besides building frames.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -261,6 +270,9 @@ pub enum Event {
     /// The window has come to the size a [`Command::Compact`] asked for, at once or after its
     /// glide: the compact player's layout, or the full one, can be drawn.
     Compacted,
+    /// A [`Command::Compact`] could not be done, and why in the system's words. `what` says
+    /// which change it was.
+    CompactFailed { what: CompactAsk, why: String },
     /// Something outside the window asked for a new frame (the program's state changed).
     Woken,
     /// The window's close button or Alt+F4.
@@ -464,6 +476,8 @@ struct Runner<A: App> {
     glide: Option<(Glide, GlideEnd)>,
     /// A change to or from the compact player is done: the app is told with the next frame.
     arrived: bool,
+    /// A change to the compact player that could not be done, to be told once.
+    compact_failed: Option<(CompactAsk, String)>,
 }
 
 /// The full window's size, place and state, kept while it is the compact player.
@@ -569,6 +583,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         last_compact: None,
         glide: None,
         arrived: false,
+        compact_failed: None,
     };
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.run_app(&mut runner).map_err(RunError::Loop)?;
@@ -804,7 +819,12 @@ impl<A: App> Runner<A> {
                 Command::Exit => self.closing = true,
                 Command::Compact { on, on_top, size, least } => {
                     // The window glides unless Windows' animation effects are off.
-                    self.glide = compact_window(
+                    let ask = match (on, self.full.is_some()) {
+                        (false, _) => CompactAsk::Full,
+                        (true, true) => CompactAsk::OnTop,
+                        (true, false) => CompactAsk::Open,
+                    };
+                    match compact_window(
                         &open.window,
                         on,
                         on_top,
@@ -813,12 +833,22 @@ impl<A: App> Runner<A> {
                         !animations_off(),
                         &mut self.full,
                         &mut self.last_compact,
-                    );
-                    self.arrived = self.glide.is_none();
+                    ) {
+                        Ok(glide) => {
+                            self.glide = glide;
+                            self.arrived = self.glide.is_none();
+                        }
+                        Err(why) => {
+                            self.glide = None;
+                            self.compact_failed = Some((ask, why));
+                        }
+                    }
                 }
             }
         }
-        if std::mem::take(&mut self.arrived) {
+        if let Some((what, why)) = self.compact_failed.take() {
+            self.send(Event::CompactFailed { what, why });
+        } else if std::mem::take(&mut self.arrived) {
             self.send(Event::Compacted);
         }
         // The program is told once, after the rest, that a copy did not reach the clipboard.
@@ -1698,7 +1728,7 @@ fn compact_window(
     glide: bool,
     full: &mut Option<FullWindow>,
     last: &mut Option<PhysicalPosition<i32>>,
-) -> Option<(Glide, GlideEnd)> {
+) -> Result<Option<(Glide, GlideEnd)>, String> {
     use winit::window::WindowLevel;
     let level = |top: bool| if top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal };
     match (on, *full) {
@@ -1707,9 +1737,10 @@ fn compact_window(
             if maximized {
                 window.set_maximized(false);
             }
-            let (Ok(at), size_before) = (window.outer_position(), window.inner_size()) else {
-                return None;
-            };
+            let at = window
+                .outer_position()
+                .map_err(|error| format!("the window's place is not known: {error}"))?;
+            let size_before = window.inner_size();
             let outer = window.outer_size();
             *full = Some(FullWindow { size: size_before, at, maximized });
             window.set_min_inner_size(None::<LogicalSize<f64>>);
@@ -1731,21 +1762,22 @@ fn compact_window(
             if glide {
                 let from = Box4 { x: at.x, y: at.y, w: outer.width, h: outer.height };
                 let there = Box4 { x: to.x, y: to.y, w: small.0 as u32, h: small.1 as u32 };
-                return Some((Glide::new(from, there, Instant::now()), end));
+                return Ok(Some((Glide::new(from, there, Instant::now()), end)));
             }
             finish_glide(window, end);
-            None
+            Ok(None)
         }
         (true, Some(_)) => {
             window.set_window_level(level(on_top));
-            None
+            Ok(None)
         }
         (false, Some(was)) => {
+            let stood = window
+                .outer_position()
+                .map_err(|error| format!("the window's place is not known: {error}"))?;
             *full = None;
-            let stood = window.outer_position().ok();
-            if let Some(stood) = stood {
-                *last = Some(stood);
-            }
+            *last = Some(stood);
+            let stood = Some(stood);
             window.set_window_level(WindowLevel::Normal);
             window.set_enabled_buttons(winit::window::WindowButtons::all());
             window.set_resizable(true);
@@ -1766,12 +1798,12 @@ fn compact_window(
                 let from = Box4 { x: stood.x, y: stood.y, w: outer.width, h: outer.height };
                 let there =
                     Box4 { x: was.at.x, y: was.at.y, w: was.size.width, h: was.size.height };
-                return Some((Glide::new(from, there, Instant::now()), end));
+                return Ok(Some((Glide::new(from, there, Instant::now()), end)));
             }
             finish_glide(window, end);
-            None
+            Ok(None)
         }
-        (false, None) => None,
+        (false, None) => Ok(None),
     }
 }
 

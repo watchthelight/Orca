@@ -23,6 +23,21 @@ pub fn start_failure(failure: &StartFailure, player: &str) -> String {
     }
 }
 
+/// When the window could not become the compact player (`noCompact`).
+pub fn no_compact(why: &str) -> String {
+    format!("Couldn't open the compact player ({why}).")
+}
+
+/// When it could not become the full window again (`noFullWindow`).
+pub fn no_full_window(why: &str) -> String {
+    format!("Couldn't restore the full window ({why}).")
+}
+
+/// When the layer of the compact player could not be changed (`noOnTop`).
+pub fn no_on_top(why: &str) -> String {
+    format!("Couldn't change Always on top ({why}).")
+}
+
 /// What the Pod refused, in words (`refusal`). Takes the refusal as the engine serializes it.
 pub fn refusal(refusal: &Value) -> String {
     let what = || refusal.get("what").and_then(Value::as_str).unwrap_or("").to_owned();
