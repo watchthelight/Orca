@@ -1342,7 +1342,9 @@ fn paint_backdrop(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
     canvas.save();
     canvas.clip_path(&outer.path(k), sk::ClipOp::Intersect, true);
     let blur = look.backdrop;
-    if let Some(filter) = sk::image_filters::blur((blur, blur), sk::TileMode::Clamp, None, None) {
+    if let Some(filter) =
+        sk::image_filters::blur((blur, blur), sk::TileMode::Mirror, None, Some(rect.into()))
+    {
         canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter));
         canvas.restore();
     }
