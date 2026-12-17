@@ -1910,6 +1910,19 @@ impl App for Shell {
                 screens.push(self.pod_node(&mut ui, &view, None));
             }
             (self.panel, self.chat_seen) = (panel, seen);
+            // A row in the hand: its shadow and the blur behind it are drawn by nothing
+            // else, and drawing them the first time cost the first frame of a drag 7 to 12 ms
+            // (2026-12-17, row drag in the test machine).
+            if let Some(first) = view.queue.upcoming.first() {
+                let carry = self.carry.take();
+                self.carry = Some(crate::reorder::Carried {
+                    base: 0.0,
+                    grip: 0.0,
+                    held: Held { id: first.id.clone(), to: 0, dy: lane::ROW / 2.0 },
+                });
+                screens.push(self.pod_node(&mut ui, &view, None));
+                self.carry = carry;
+            }
         }
         if let Ok(view) = PodView::from_json(WARM_WAITING) {
             screens.push(invite::invite(&mut ui, &view, None));
