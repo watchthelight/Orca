@@ -228,7 +228,9 @@ for (const state of states) {
       // holding the sun: the live sky is then computed for that instant and the place the
       // entry's stub gives (the intro's Use my location).
       const instant = extra?.clock ? Date.parse(extra.clock) : Date.UTC(2026, 11, 16, 12, 0, 0);
-      await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+      // The zone the clock is read in (`tz`, an IANA name): the page works out the time of day
+      // by the local clock (lib/dial.ts minutesNow), as a listener in that zone has it.
+      await send("Emulation.setTimezoneOverride", { timezoneId: extra?.tz ?? "UTC" });
       await send("Page.addScriptToEvaluateOnNewDocument", {
         source: `(() => { const Real = Date; const fixed = ${instant};
           class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } static now() { return fixed; } }
@@ -261,6 +263,16 @@ for (const state of states) {
     // Long enough for a screen's entrance and the loading window's leave to have ended.
     await sleep(night ? 8000 : 3500);
     if (extra?.stub) await send("Runtime.evaluate", { expression: stubScript(extra.stub) });
+    // The scripts added for new documents do not run in this program's page, so the clock of an
+    // entry is laid over `Date` here, once the page stands: what reads the time afterwards (the
+    // live sky, when a place is given) reads the entry's instant.
+    if (extra?.clock) {
+      await send("Runtime.evaluate", {
+        expression: `(() => { const Real = Date; const fixed = ${Date.parse(extra.clock)};
+          class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } static now() { return fixed; } }
+          window.Date = Fixed; })()`,
+      });
+    }
     for (const step of extra?.steps ?? []) {
       await send("Runtime.evaluate", { expression: step });
       await sleep(1500);

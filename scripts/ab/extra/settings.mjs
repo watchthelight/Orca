@@ -46,11 +46,8 @@ const openDetails = `(() => { const d = document.querySelector(".report__details
 
 // Accounts as the page reads them (lib/shell.ts parseAccounts): Spotify through its app, TIDAL
 // not signed in, and Discord's own state.
-// The Lab draws the person's color from localStorage, at random when none is kept; native's
-// laboratory uses hue 30. It is kept here, before the page's first load, so that no reload is
-// needed and the sky the Lab was started with stays.
+// (The Lab's color is kept at hue 30 by reference.mjs for every view.)
 const accountsStub = (spotify, discord) => `(() => {
-try { localStorage.setItem("orca.hue", "30"); } catch {}
 return (command) => {
   if (command === "accounts") return [
     { player: "spotify", through_player: true, available: true, signed_in: ${spotify}, waiting: false },
@@ -95,11 +92,15 @@ export const EXTRA = {
   "settings-sky-placed": {
     lab: "settings",
     clock: "2026-12-16T12:00:00Z",
+    tz: "America/New_York",
     steps: [
       tab(2),
       press(".settings__switch input", 0),
       type(".settings__coord input", 0, "40.7128"),
       type(".settings__coord input", 1, "-74.006"),
+      // The sky eases over 2 s (`--t-sky`): taken when it has arrived.
+      "0",
+      "0",
     ],
   },
 };
