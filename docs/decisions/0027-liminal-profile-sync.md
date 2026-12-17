@@ -299,6 +299,60 @@ own requests.
 Updated 2026-12-17 on branch `v3-liminal`; the co-fronting picture on branch `v3-cofront`
 (from `v3-liminal`), below.
 
+### Live check of the public path, 2026-12-17 (branch `v3-liminal-live`)
+
+Run against the real site, without the owner: the owner's Chrome was used through the browser
+tools (a new tab, read only, closed after; nothing was clicked, typed or accepted, and no cookie,
+token or header was read), and Orca's own reader was run for real by
+`cargo run -p orca-app --example liminal-live -- <profile> [folder]` (no window).
+
+Passed live (the public, signed-out path; a reading by Orca's own `Reader` compared with what
+the page showed, on 2026-12-17):
+- `sameoldshell` (Silly Goose Squad): the six member cards of the page (Blurry, Colt, Mihou,
+  Simon, Six, Sun Wu'Kong) are the six members Orca read, with the same nicknames (Colt 5, Mihou 1,
+  Simon 1, Six 1, Sun Wu'Kong 3, Blurry none), the same fronting (Mihou only) and a picture
+  address for every member but Blurry, who has none and shows an initial on the page too. The
+  page's own header says "Members (5)" over six cards; Orca counts the cards' rows, six.
+- `geministarlights` (A Stellar Constellation, shown as Gemini by the profile row): the four
+  members of the page (Alex, Arri, Kittychu, Sage), Sage's five nicknames, Kittychu's one,
+  Sage fronting, four picture addresses, on two hosts (`media.liminaldid.com`, `cdn.pluralkit.me`).
+- The system name, the nicknames, the picture addresses and who is fronting needed no change of
+  parse or row shape: the row shapes written from the site's script held against the real
+  answers. The seven pictures fetched (four of one profile, three of the other) were all
+  real WebP files, 17 to 63 KB, under the 2 MB limit.
+- The page makes the same calls as Orca (`profiles`, `public_profile_systems`,
+  `get_shared_members`, `get_public_fronting`), and repeats the front call about a minute later.
+
+Found and fixed, with tests from made-up fixtures:
+- The front page `liminaldid.com/` is now a plain landing page with no application script, so
+  Orca's first step (find the data service and key in the script) failed with "no script in the
+  front page" and no profile could be read. Orca now reads `/app` first, where the script is,
+  and `/` second. The first live run failed there and the second passed.
+- Liminal's pictures are WebP files (some with an alpha plane and a colour profile), and the
+  program's picture step drew them through Skia, whose build here has no WebP decoder: every
+  Liminal picture, single or in the co-fronting picture, would have been refused and shown as an
+  initial. `apps/native/src/picture.rs` now falls back to `image-webp`. Found by running the
+  program's own reading on the real pictures; both profiles' pictures read and compose now.
+
+Seen and not changed: the page asks `get_shared_members` with `?offset=0&limit=1000` in the
+address, which Orca does not send; the answers were the same lists. A system of more than the
+service's own row limit would be cut short, and Orca keeps at most 500 members anyway.
+
+Not tested, and not claimed:
+- The signed-in path. The owner is not a system himself and there is no signed-in system
+  account to try, so the window, the `TAP` script, `members_slim` and `front_log` rows were not
+  seen in a real answer. Those row shapes stay unconfirmed. (The owner's Chrome was itself
+  signed in to some account, and on `/public/geministarlights/` it showed a consent screen of
+  Liminal's for that account; it was not accepted, and Orca's public reading does not meet it.)
+- Neither profile has two or more fronting, so a real co-fronting state was not read. The merged
+  picture was looked at as an off-screen still at scale 2 (seat, Pod Chat, Friends) from the
+  first 2, 3 and 4 members' real pictures of `geministarlights`, and the first four of
+  `sameoldshell` (with Blurry's missing picture drawn as an initial), as a stand-in for a real
+  front. They were kept outside the repository. The seams, the order of the slices, the cuts and
+  the initial looked as the table above says; a still is not a live window.
+- A Pod with a Liminal name or picture on real peers, the network records, a change in the
+  wild: as before.
+
 Done:
 - research of the public interface, two public test profiles (docs/research/liminal-api.md);
 - `crates/app/src/liminal.rs`: profile address parsing, the four reads, fronting merge, the
