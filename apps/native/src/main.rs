@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adding;
+mod carry;
 mod covers;
 mod dev;
 mod finds;
@@ -17,6 +18,7 @@ mod host;
 mod icon;
 mod inbox;
 mod invite_link;
+mod leveldb;
 mod looker;
 mod marks;
 mod question;
@@ -134,7 +136,18 @@ fn main() -> ExitCode {
     }
 
     let dev = Dev::from_env();
-    let store = Store::open(host::data_folder().as_deref());
+    let mut store = Store::open(host::data_folder().as_deref());
+    // What 2.5.6's page kept comes into the profile once, before anything reads it (carry.rs).
+    {
+        let started = Instant::now();
+        let data = host::data_folder();
+        let webview = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(std::path::PathBuf::from);
+        let places = carry::folders(data.as_deref(), webview.as_deref());
+        let outcome = carry::run(&mut store, &places);
+        if !matches!(outcome, carry::Outcome::AlreadyDone | carry::Outcome::NoFolder) {
+            log::info!(target: "orca::shell", "carry-over {outcome:?} in {:?}", started.elapsed());
+        }
+    }
     let least = match dev.size {
         Some((w, h)) => (LEAST.0.min(w), LEAST.1.min(h)),
         None => LEAST,

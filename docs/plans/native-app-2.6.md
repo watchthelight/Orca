@@ -445,9 +445,12 @@ in an off-screen picture of the laboratory state `add-results` only.
    sliders are dragged. Tracks can be added by search or by a pasted link; the library tab, the
    hearts and the marks of who has a track are not built, and there is no phone panel. None of
    the add panel's calls was run against a real catalog: the simulated player has none.
-3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
-   choice, sky). A first start after the switch asks again. A step in the update that reads the
-   WebView's `Local Storage` folder and writes `profile.json` would close this.
+3. What the page kept in localStorage is carried over once, at the first start, by `carry.rs`
+   (apps/native): it reads the LevelDB folder `EBWebView\Default\Local Storage\leveldb` under
+   the data folder, for the origin `https://tauri.localhost`, with the reader in `leveldb.rs`
+   (no dependency), and fills the keys `profile.json` does not have. Its tests run over fixture
+   folders made up to the documented file formats (`apps/native/tests/fixtures`), not over files
+   a real WebView wrote: the first run on a computer with 2.5.6's data is the test of that.
 4. Settings has all seven panes. What is left (see the list above) is the licenses, the logs
    dialog, the policies and the friend settings. A Settings pane taller than the window, and the
    sync panel below its first screen, cannot be scrolled (point 5).
