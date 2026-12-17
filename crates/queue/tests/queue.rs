@@ -150,6 +150,53 @@ fn shuffle_always_gives_another_order_of_the_same_items() {
     assert_eq!(filled(1).shuffle(&mut |_| 0), Ok(Edit::Noop));
 }
 
+/// A queue whose items 1 to `count` are upcoming, each added by the person `by` names.
+fn added_by(by: &[ParticipantId]) -> Queue {
+    let mut queue = Queue::new();
+    for (at, who) in by.iter().enumerate() {
+        queue.add(vec![new(at as u128 + 1)], &Place::End, *who, 0).expect("room");
+    }
+    queue
+}
+
+#[test]
+fn balance_gives_turns_in_one_reordered_event_and_the_guest_ends_the_same() {
+    let mut host = added_by(&[HOST, HOST, HOST, GUEST, GUEST]);
+    let mut guest = host.clone();
+    let changes = host.balance().expect("balance").into_changes();
+    assert_eq!(upcoming(&host), [1, 4, 2, 5, 3]);
+    assert_eq!(changes.len(), 1);
+    assert!(matches!(changes[0].event, Event::Reordered { .. }));
+    guest.apply(&changes[0].event).expect("the guest applies it");
+    assert_eq!(guest.check(), host.check());
+    assert_eq!(upcoming(&guest), upcoming(&host));
+}
+
+#[test]
+fn balance_leaves_the_current_item_and_the_history_where_they_are() {
+    let mut queue = added_by(&[HOST, GUEST, HOST, HOST, GUEST]);
+    queue.apply(&to(Some(id(2)))).expect("the mark moves");
+    let (before, now) = (history(&queue), current(&queue));
+    queue.balance().expect("balance");
+    // Upcoming were 3 (host), 4 (host), 5 (guest).
+    assert_eq!(upcoming(&queue), [3, 5, 4]);
+    assert_eq!((history(&queue), current(&queue)), (before, now));
+}
+
+#[test]
+fn balance_of_a_balanced_or_single_person_queue_is_a_noop_that_costs_no_revision() {
+    for by in [vec![HOST, GUEST, HOST, GUEST], vec![HOST, HOST, HOST], vec![HOST], vec![]] {
+        let mut queue = added_by(&by);
+        let rev = queue.rev();
+        assert_eq!(queue.balance(), Ok(Edit::Noop));
+        assert_eq!(queue.rev(), rev);
+    }
+    // Once balanced, balancing again does nothing.
+    let mut queue = added_by(&[HOST, HOST, GUEST]);
+    queue.balance().expect("balance");
+    assert_eq!(queue.balance(), Ok(Edit::Noop));
+}
+
 #[test]
 fn a_full_line_drops_its_oldest_history_and_then_refuses() {
     let mut queue = Queue::new();
@@ -272,6 +319,7 @@ enum Step {
     Remove(u8),
     Clear(u8),
     Shuffle(u8),
+    Balance,
     Repeat(u8),
     Available(u8, bool),
     Advance,
@@ -305,6 +353,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (0..24u8).prop_map(Step::Remove),
         1 => (0..4u8).prop_map(Step::Clear),
         1 => (0..8u8).prop_map(Step::Shuffle),
+        1 => Just(Step::Balance),
         1 => (0..3u8).prop_map(Step::Repeat),
         1 => (0..24u8, any::<bool>()).prop_map(|(item, found)| Step::Available(item, found)),
         3 => Just(Step::Advance),
@@ -329,8 +378,11 @@ fn run(host: &mut Queue, step: &Step) -> Vec<Change> {
     let item = |number: u8| id(u128::from(number));
     let edit = match step {
         Step::Add(items, spot) => {
-            host.add(items.iter().map(|n| new(u128::from(*n))).collect(), &place(spot), GUEST, 1)
+            // Two people add, so that a balance has something to do.
+            let by = if items[0] % 2 == 0 { HOST } else { GUEST };
+            host.add(items.iter().map(|n| new(u128::from(*n))).collect(), &place(spot), by, 1)
         }
+        Step::Balance => host.balance(),
         Step::Move(n, spot) => host.move_item(item(*n), &place(spot)),
         Step::Remove(n) => host.remove(item(*n)),
         Step::Clear(behind) => host.clear(host.rev().saturating_sub(u64::from(*behind))),

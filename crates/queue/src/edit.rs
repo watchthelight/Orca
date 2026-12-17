@@ -147,6 +147,20 @@ impl Queue {
         self.commit(vec![Event::Reordered { order }])
     }
 
+    /// Put the upcoming items in the order that gives each person who added one equal turns
+    /// (`orca_balance::order`, docs/decisions/0026-queue-balance.md). The first upcoming item
+    /// stays first, each person's items keep their own order, and a queue that already stands
+    /// that way is left alone.
+    pub fn balance(&mut self) -> Result<Edit, RejectReason> {
+        let rows: Vec<(ItemId, ParticipantId)> =
+            self.upcoming().map(|item| (item.id, item.added_by)).collect();
+        let order = orca_balance::order(&rows);
+        if order.iter().eq(rows.iter().map(|(id, _)| id)) {
+            return Ok(Edit::Noop);
+        }
+        self.commit(vec![Event::Reordered { order }])
+    }
+
     /// Set the repeat mode.
     pub fn set_repeat(&mut self, mode: RepeatMode) -> Result<Edit, RejectReason> {
         if self.repeat == mode {

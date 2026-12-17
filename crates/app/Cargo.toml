@@ -10,6 +10,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+orca-balance.workspace = true
 orca-catalog.workspace = true
 orca-diag.workspace = true
 orca-engine.workspace = true
