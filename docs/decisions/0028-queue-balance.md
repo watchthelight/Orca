@@ -112,3 +112,19 @@ repeating the balance as tracks are added, and a "by" in the news.
   `crates/balance`, `crates/queue/tests/queue.rs`, `crates/session/tests/pod.rs`,
   `crates/engine/tests/pod.rs`, the interface and shell tests, and the phone page's tests. A run
   of two computers, one of them on 2.5.6, is what is left (PROJECT_STATE.md).
+
+## Status
+
+Done: the pure rule and its tests (`crates/balance`); `Queue::balance`; protocol minor 9 and the
+action `balance` with its fixture; the host's action, its lock and its no-op; the guest's
+refusal against a host before minor 9; the footer button with its reasons, the new icon, the
+screen reader lines, and the lab states `queue-balance`, `queue-balanced` and
+`queue-balance-old-host`; the phone page button; the changelog and PROJECT_STATE.
+
+Next: a run of two computers, one of them on 2.5.6, to see the older host's answer to the
+button and an older guest's view of a balance. The first number of this record was 0026 and
+was moved to 0028 on the coordinator's word.
+
+Open: whether the others' news should name who balanced (needs the seat on the `reordered`
+event, a later minor); whether the Svelte interface, which keeps shipping until the native one
+replaces it, should get the button (only its icon table has it, to hold the two tables equal).
