@@ -243,7 +243,8 @@ fn textarea(ui: &Ui, key: Key, rows: u32, label: &str, placeholder: &str, value:
         ground: Some(solid(theme.lift)),
         border: Some((1.0, theme.rule)),
         corners: Corners::orca(radius::CONTROL),
-        outline: Some((2.0, -1.0, theme.fg)),
+        // No ring: the reference is taken with the focus taken off the box (`blur()`), so the
+        // dialog is drawn at rest.
         ..Look::default()
     })
     .with(Box::new(|canvas, rect| {

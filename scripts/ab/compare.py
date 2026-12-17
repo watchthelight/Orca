@@ -52,6 +52,10 @@ def places(a, b):
 # the still draws the same instant and place.
 STILL_ARGS = {
     "intro-sky-on": ["--live", "1797422400", "--place", "52.5,13.4"],
+    # Settings, Follow the sun on with no place: the static Sunrise (lib/sky.ts SUNRISE_ELEVATION).
+    "settings-sky-on": ["--sky", "7"],
+    # The place typed in the entry, at the entry's clock.
+    "settings-sky-placed": ["--live", "1797422400", "--place", "40.7128,-74.006"],
 }
 
 
