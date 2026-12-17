@@ -13,6 +13,7 @@ use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::longtext::LongText;
+use crate::screens::settings::liminal::{LiminalView, Link, SignView};
 use crate::screens::settings::picture::DiscordChoice;
 use crate::screens::settings::{self, Pane};
 use crate::screens::settings_panes::{
@@ -70,6 +71,22 @@ fn logs_state(ui: &mut Ui, elevation: f64, sky: &crate::sky::Sky) -> Node {
     root
 }
 
+/// A Liminal profile that is connected and read, with somebody fronting.
+fn held_view(follow: bool) -> LiminalView {
+    LiminalView {
+        connected: Some("geministarlights".into()),
+        link: Link::Held,
+        system: "A Stellar Constellation".into(),
+        members: 4,
+        shares_front: true,
+        fronting: Some("Sage".into()),
+        follow,
+        typed_ok: true,
+        typed_any: true,
+        sign: SignView::Off,
+    }
+}
+
 /// The friend settings of the laboratory: friends on, shown online, kept time together.
 fn lab_choices() -> FriendChoices {
     FriendChoices { on: true, show_online: true, list_pod: false, share_stats: true, has_id: true }
@@ -112,6 +129,7 @@ pub fn build<'a>(
     let mut beyond = lab_beyond();
     beyond.sky.lat.caret_off();
     beyond.sky.lon.caret_off();
+    beyond.liminal_url.caret_off();
     if state == "logs-text" {
         return Some(logs_state(&mut ui, elevation, &sky));
     }
@@ -179,6 +197,58 @@ pub fn build<'a>(
             beyond.friend_settings =
                 FriendSettings { choices: Some(lab_choices()), ..FriendSettings::default() };
         }
+        // Liminal, nothing typed: the section as a listener who has no Liminal sees it.
+        "settings-liminal-empty" => {}
+        // An address typed that is not a profile's.
+        "settings-liminal-typed-wrong" => {
+            beyond.liminal_url = Field::new("https://example.org/x");
+            beyond.liminal.typed_any = true;
+        }
+        // An address typed that can be read, not yet connected.
+        "settings-liminal-typed" => {
+            beyond.liminal_url = Field::new("liminaldid.com/public/geministarlights");
+            beyond.liminal.typed_any = true;
+            beyond.liminal.typed_ok = true;
+        }
+        // Connected, and nothing read yet.
+        "settings-liminal-reading" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal.connected = Some("geministarlights".into());
+            beyond.liminal.link = Link::Reading;
+        }
+        // Connected to a system that shares who is fronting, the front not used for the Pod.
+        "settings-liminal-held" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal = held_view(false);
+        }
+        // The same, with the fronting member standing for the listener.
+        "settings-liminal-following" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal = held_view(true);
+        }
+        // A system that does not share who is fronting.
+        "settings-liminal-no-front" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal =
+                LiminalView { fronting: None, shares_front: false, ..held_view(false) };
+        }
+        // The address names no public profile.
+        "settings-liminal-not-public" => {
+            beyond.liminal_url = Field::new("nobody-here");
+            beyond.liminal.connected = Some("nobody-here".into());
+            beyond.liminal.link = Link::NotPublic;
+        }
+        // Sign-in: the window is not open, is open and waiting, or is signed in.
+        "settings-liminal-sign-closed" => {
+            beyond.liminal.sign = SignView::Closed;
+        }
+        "settings-liminal-sign-waiting" => {
+            beyond.liminal.sign = SignView::Waiting;
+        }
+        "settings-liminal-sign-on" => {
+            beyond.liminal_url = Field::new("geministarlights");
+            beyond.liminal = LiminalView { sign: SignView::On, members: 9, ..held_view(true) };
+        }
         "settings-friend-page" => {
             view.pane = Pane::Friends;
             beyond.friend = Some(FriendPage {
@@ -190,6 +260,7 @@ pub fn build<'a>(
         }
         _ => return None,
     }
+    beyond.liminal_url.caret_off();
     let screen = settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut beyond);
     let bar = title_bar(&mut ui, elevation, Vec::new());
     Some(window(painted(&sky, None), screen, Some(bar)))

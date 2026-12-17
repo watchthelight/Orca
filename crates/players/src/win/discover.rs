@@ -401,6 +401,21 @@ async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> 
         .map_err(|error| LaunchError::Failed(error.to_string()))
 }
 
+/// Opens Liminal's window (attach/liminal_window.rs): Edge in app mode, in a profile of Orca's
+/// own, with its debugging port. A window that is open already is left as it is.
+pub async fn open_liminal_window() -> Result<(), LaunchError> {
+    if attach::liminal_window::reachable().await {
+        return Ok(());
+    }
+    let path = attach::liminal_window::program()
+        .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
+    let arguments = attach::liminal_window::arguments()
+        .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
+    raw::start_program(&path, &arguments)
+        .map(|_| ())
+        .map_err(|error| LaunchError::Failed(error.to_string()))
+}
+
 /// Closes the player and starts it again with its debugging port. This ends what the player is
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {

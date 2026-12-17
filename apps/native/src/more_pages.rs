@@ -145,7 +145,7 @@ impl Shell {
 
     /// A control of a page of Settings was pressed. Whether it was one of theirs.
     pub fn more_keys(&mut self, pressed: Key) -> bool {
-        if self.picture_key(pressed) {
+        if self.picture_key(pressed) || self.liminal_key(pressed) {
             return true;
         }
         use panes::keys as k;

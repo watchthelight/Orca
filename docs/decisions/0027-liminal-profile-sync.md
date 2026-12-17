@@ -1,0 +1,247 @@
+<!-- <wtl> project: orca | file: docs/decisions/0027-liminal-profile-sync.md | author: watchthelight </wtl> -->
+# 0027: Liminal profile sync
+
+Status: accepted by the owner on 2026-12-17 (his answers are under "How sign-in works"), on
+branch `v3-liminal` for Orca 3.0.0. Phase 1 (public profiles) and phase 2 (Liminal's own
+window) are built. The owner's words of 2026-12-16, repeated 2026-12-17:
+
+> "Liminal sync: use github.com/kalil0321/reverse-api-engineer, driven by browser control, to
+> reverse liminaldid.com so profile pictures, nicknames and who's fronting sync into Orca,
+> connected in Settings. Fail quietly if Liminal changes."
+
+Liminal is a tracker for plural and dissociative systems. What its pages and data calls look
+like is in docs/research/liminal-api.md. Nothing there is published by Liminal as an interface.
+
+## The tool
+
+reverse-api-engineer was read (MIT license) and not run: every way to run it needs a language
+model credential or the owner's real browser session, and the owner's rule is that no credential
+is fetched or used for this. The interface was read by hand instead, from the two public test
+profiles, 8 requests. The tool stays a candidate for a later session where the owner provides a
+key on purpose. Orca itself contains none of it and needs none of it at run time: the program
+asks the site's data service the same four questions the public profile page asks.
+
+## What Orca reads
+
+From the profile the listener names, with no sign-in:
+
+- the system's name, and which members are public: each one's name, nicknames (Liminal's "aka"),
+  color and picture address;
+- whether the system shares who is fronting, and who: the member ids, in the site's order, those
+  fronting before those near the front.
+
+It does not read biographies, descriptions, pronouns, moods, notes, tags, custom fields, groups,
+a member's history, or anything of a member that is not public. A system that is not public, or
+a member that is not public, is not returned by the site and so is never seen.
+
+How often: four calls when a profile is connected and every six hours after; one call (who is
+fronting) every five minutes; after a failure a wait of ten minutes, doubled up to an hour. The
+pages of the site are fetched once to learn where its data service is and the publishable key
+the page sends (see below), and again only when the service refuses the key. A picture is
+fetched once, when the member who is fronting changes.
+
+The key is not a secret: the site sends it to every browser. It is still not written into
+Orca's source. Orca reads it from the site's front page and script when it first needs it, keeps
+it in the data folder (`liminal/service.json`) and looks for it again if the service refuses it.
+
+## What Orca stores
+
+In the data folder, in `liminal/`: the service address and key just described, and
+`snapshot.json`, the last good picture of the system (system name, public members with names,
+nicknames, colors and picture addresses, who is fronting). In Orca's settings: the profile's
+user name and whether the fronting member stands for the listener. The picture of the fronting
+member goes through the same step as every other picture of Orca (shrunk to a small WebP,
+`avatar.webp` with the note `{"source": "liminal"}`), so it is the one place a picture lives.
+Disconnecting removes `liminal/snapshot.json`, the user name and the setting, and the kept
+picture if it came from Liminal. Nothing is stored in the Windows Credential Manager, because
+there is no secret.
+
+Pictures are fetched only over https from `liminaldid.com` and its subdomains, `pluralkit.me`
+and `pluralspace.app` (where members imported from those services keep theirs), at most 2 MB,
+without redirects. Any other host is refused.
+
+## What goes to the Pod
+
+Only when the listener turns on "Use who is fronting as my name and picture", which is off until
+they do: the name of the member who is fronting first, and that member's picture, as the Pod's
+name and picture for this listener, as any saved name and picture are. The people in the Pod see
+them and see them change when the front changes (the name goes by the Pod's rename, the picture
+by the same path as a new picture). Nicknames, the other members, who else is near the front and
+the system's name stay on this computer. Friends see the same name Orca tells them for the
+listener. Turning the setting off puts the listener's own saved name and picture back at once.
+
+The member's name is used, not a nickname, because the name is what the other members of the
+system call that member in Liminal's own pages. Which of a member's nicknames to show is an open
+question for the owner (below).
+
+## Consent
+
+Reading a profile starts when the listener types its address and presses Connect, and ends when
+they press Disconnect. The text beside the field says what is read and what leaves the computer.
+Sharing a fronting member into a Pod needs the second, separate switch. A listener who is not a
+Liminal user sees a field and a disabled sign-in button with the reason beside it.
+
+The public profile is the profile owner's choice: the listener can only connect a profile that
+its owner made public, and Liminal itself returns nothing for one that is not. Connecting
+somebody else's public profile is possible, as it is for anyone with the link. Orca does not
+check that the profile is the listener's own and cannot. The fronting member's name and picture
+are then shown to the Pod as the listener's; that is the listener's act, and the text says so.
+
+## How sign-in works without Orca reading a password
+
+Decided by the owner on 2026-12-17, by his own answers in the main conversation:
+
+> Sign-in: "Own window". Orca opens its own Liminal window (an Edge app window, Orca's own kept
+> profile, a debugging port on the loopback address, like YouTube Music, decision 0020). He
+> signs in there once and stays signed in; Orca never sees the password, never reads cookies,
+> local storage or the token; the page runs its own calls and hands back only members and
+> front.
+>
+> Operator: "Ship, no ask": keep the small cached schedule and quiet failure.
+>
+> Pod display: "Name, first fronter": the fronting member's name and picture, the first one if
+> several.
+
+and, of his own Chrome: "Yes, read only": a new tab on liminaldid.com, to observe which requests
+the signed-in page makes.
+
+So Orca has two sources, and the public one needs no sign-in:
+
+1. The public profile, as above.
+2. Liminal's own window (`crates/players/src/attach/liminal_window.rs`), when the listener
+   presses "Sign in to Liminal" in Settings. Orca starts Edge (or else Chrome) in app mode on
+   `liminaldid.com/app`, with `--user-data-dir=%LOCALAPPDATA%\org.watchthelight.orca\liminal`
+   and `--remote-debugging-port=43127`. The listener signs in in that window, as in any browser,
+   and stays signed in, because the profile is kept. Orca is never given the password.
+
+What Orca does through the port is one small script and one read. Before the page's own scripts
+run, Orca hands the page a script (`TAP` in that file, readable in the repository) that wraps
+the page's `fetch` and keeps the answers to two of the page's own requests: the member list
+(`rpc/members_slim`) and who is fronting (`front_log`, the open rows). It reads no cookie, no
+local storage, no session and no token, never looks at a request's headers, and sends nothing
+anywhere. To ask again, five minutes later, it has the page repeat its own two requests, inside
+the page, with what the page itself sent; the repeat and its answer stay in the page. What Orca
+reads back is, for each member, the id, name, nicknames, picture address, color and whether the
+member is fronting, and for who is fronting the start times. The page is loaded once more when
+the script is first given to it, so that it is there before the page's own. A test checks that
+the script contains no word for storage, cookie, header or token and that Orca asks the port for
+nothing but `Runtime.evaluate`, `Page.reload` and
+`Page.addScriptToEvaluateOnNewDocument`.
+
+Where the script lives, decided 2026-12-17: it stays public, as a Rust constant in
+`crates/players/src/attach/liminal_window.rs`, and is not moved to the private Orca-attach
+repository. CLAUDE.md closes the attach layer's scripts because they drive other companies'
+players through names and functions Orca found in their pages, which is work Orca keeps to
+itself. This script is the opposite case: it drives nothing, it reads nothing private (the
+listener's own members, through the page's own two requests), and the only reason a listener
+can trust it is that anyone can read it, which is the privacy argument for keeping it open. It
+is also not obfuscated in the release build (`scripts/obfuscate.mjs` runs over the `.js`
+files that `crates/players/build.rs` lists, and this is not one of them), so the text a
+listener reads in the repository is the text that runs. `build.rs` expects nothing from
+Orca-attach for it: its list is of seventeen named files, none for Liminal, and a public clone
+builds with the window working. The port code that is shared with the closed layer (`cdp.rs`)
+is already public Rust.
+
+Once the listener is found signed in, Orca minimizes the window, through the browser's own
+window call on the same port (`Browser.setWindowBounds`, once); "Open the Liminal window" brings
+it back.
+
+While the window is signed in, Orca asks the site for nothing itself: the picture of the system
+is the window's. What it shows is every member that is not deleted, whatever it is shared as.
+It is kept in memory and never written to the disk. When the window is closed the picture of it
+is dropped and the public profile, if one is connected, shows again.
+
+"Sign out" in Settings stops Orca reading the window and lets go of what came from it. It clears
+nothing of the window or its profile: the listener is still signed in there until they sign out
+of Liminal in the window, which the text beside the button says.
+
+This is a new use of the debugging port, on the owner's word above. It is recorded in
+CLAUDE.md's Providers section.
+
+## Fail quietly
+
+Liminal can change its pages, calls, fields, key or address at any time. Orca reads every
+answer for the fields it knows and takes a missing or changed one as "not this shape":
+
+- the last good picture of the system stays and keeps being used;
+- one line goes to the log for each kind of fault, once per run (`orca::liminal`), without
+  addresses of the profile or any content;
+- nothing is shown to the listener, the Pod is not interrupted, and the section reads as it did.
+  After a failure Orca waits ten minutes, then twenty, up to an hour, so a broken site is not
+  hammered;
+- a profile that has not been read yet shows "Reading your profile." and goes on trying.
+
+The one thing said aloud is that an address names no public profile (a missing profile, or one
+set to private), because the listener typed it, can mend it, and a control must not fail
+silently. A name that is not even a possible name is said before Connect is enabled.
+
+## Terms and the robots file
+
+Liminal has no terms of service page. Its privacy policy says anyone with the link can see what
+is public. Its `robots.txt` disallows crawlers from everything except a list of site pages, and
+says why: public profiles are kept from being aggregated by a crawler. Orca is not a crawler: it
+reads one profile the listener named, on the listener's computer, with an honest `User-Agent`
+(`Orca/<version> (Liminal profile sync)`), a few times an hour. That is a reading of the file
+and not a permission. The owner's answer on 2026-12-17 was "Ship, no ask": the operator is not
+written to first, the schedule stays small and cached, and a failure stays quiet. Orca should
+stop at once if the operator ever asks, and the section can be taken out without touching
+anything else. Orca's own reading of the public profile does not log in, bypass any limit or hide what it is.
+
+## Network record
+
+This adds a destination to what Orca connects to: `liminaldid.com` (the front page and script,
+once), the project address of Liminal's data service (`*.supabase.co`) and the picture hosts
+above. docs/evidence/network has to be taken again before a release
+(`docs/evidence/network/README.md`), and Settings' privacy text should name Liminal. Neither is
+done in this branch.
+
+## Not tested
+
+A Pod with a Liminal name and picture on real peers; a real sign-in in Orca's own window (the
+owner has not yet signed in there, and no Edge window was opened by tests: the reading of the
+window is tested against a made-up debugging port); a Liminal change in the wild (the shape
+change is tested against made-up answers); the network records.
+
+What the owner's signed-in Chrome showed (a new tab of mine, read only, closed after; no cookie,
+token, header or real member data was copied): on opening `liminaldid.com/app` the page asks
+the data service for the person's own profile row (`profiles?select=*&id=eq.<user>`), the
+person's systems (`systems?created_by=eq.<user>`), the members (`rpc/members_slim`, a POST with
+paging, once or twice), who is fronting (`front_log?select=member_id,started_at&...&ended_at=is.null`),
+memories, notifications, glossary terms and a few `systems` columns, and writes one `PATCH` of
+the person's own profile row (the site does this itself on every load; Orca's window does the
+same as any browser would). The public calls do not appear: a signed-in page uses these. The
+request headers are not shown by that tool, so which calls need the bearer token was not seen;
+it is expected for all of these, and Orca never needs to know, because the page repeats its
+own requests.
+
+## Status
+
+Updated 2026-12-17 on branch `v3-liminal`.
+
+Done:
+- research of the public interface, two public test profiles (docs/research/liminal-api.md);
+- `crates/app/src/liminal.rs`: profile address parsing, the four reads, fronting merge, the
+  quiet failure rule, cache, a worker on a respectful timer; tests with fixtures;
+- avatar source `liminal`, with the listener's own picture put aside and given back;
+- Settings, Profile: a Liminal section (address field, Connect or Disconnect, status lines,
+  the switch for using the front as name and picture) and lab states `settings-liminal-*`;
+  the shell keeps the profile and the choice and applies the name and picture
+  (apps/native/src/more_liminal.rs);
+- the privacy policy (docs/legal/privacy.md, which Settings shows) names Liminal: what is read,
+  from where, what is kept, that the signed-in members are in memory only;
+- the window is minimized once the listener is found signed in, and brought back by "Open the
+  Liminal window";
+- sign-in through Liminal's own window: `crates/players/src/attach/liminal_window.rs` (start,
+  the script, the read, tests against a made-up port), the worker's window branch, Sign in and
+  Sign out in Settings, lab states `settings-liminal-sign-*`.
+
+Next:
+- the owner signs in once in the window (press "Sign in to Liminal" in Settings > Profile), and
+  a real read is compared with the made-up one: the shapes of `members_slim` and `front_log`
+  rows are those of the page's own script, and not yet seen in an answer;
+- take the network records again (docs/evidence/network);
+- A/B captures of Profile against 2.5.6 will differ by the new section, as intended.
+
+Open:
+- Chrome in place of Edge when Edge is not there: the window opens in whichever is found, and
+  has been tried in neither.

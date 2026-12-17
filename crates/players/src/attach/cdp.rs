@@ -281,6 +281,43 @@ impl Page {
         timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
     }
 
+    /// Has the page run `source` before its own scripts, at every load from now on (Liminal's
+    /// window, liminal_window.rs).
+    pub(super) async fn add_on_new_document(&mut self, source: &str) -> Result<(), AttachError> {
+        let asked = self.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": source }));
+        timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
+    }
+
+    /// Puts the browser window that shows the page `target` into a state: `minimized` or
+    /// `normal`. Nothing on the page changes.
+    pub(super) async fn window_state(
+        &mut self,
+        target: &str,
+        state: &str,
+    ) -> Result<(), AttachError> {
+        let work = async {
+            let found =
+                self.call("Browser.getWindowForTarget", json!({ "targetId": target })).await?;
+            let id = found
+                .get("windowId")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| protocol("the window has no id"))?;
+            self.call(
+                "Browser.setWindowBounds",
+                json!({ "windowId": id, "bounds": { "windowState": state } }),
+            )
+            .await
+            .map(|_| ())
+        };
+        timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+    }
+
+    /// Loads the page again.
+    pub(super) async fn reload(&mut self) -> Result<(), AttachError> {
+        let asked = self.call("Page.reload", json!({}));
+        timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
+    }
+
     /// One request of the protocol, and its `result`. A script that threw is an error.
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, AttachError> {
         self.asked += 1;

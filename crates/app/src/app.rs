@@ -22,6 +22,7 @@ use crate::accounts::{self, Accounts};
 use crate::discord::{self, Discord};
 use crate::event::Bus;
 use crate::friends::{self, Friends};
+use crate::liminal::Liminal;
 use crate::lyrics::{self, Lyrics};
 use crate::pod::{self, Pods};
 use crate::skymap::{self, SkyMaps};
@@ -120,6 +121,7 @@ struct Parts {
     friends: Friends,
     accounts: Accounts,
     discord: Discord,
+    liminal: Liminal,
     updates: Updates,
     webcontrol: WebControl,
     shortened: short_link::Shortened,
@@ -192,13 +194,14 @@ impl App {
         Self(Arc::new(Parts {
             host,
             runtime,
-            bus,
+            bus: bus.clone(),
             lyrics,
             config,
             pods: Pods::default(),
             friends: Friends::default(),
             accounts: Accounts::open(config.quiet_accounts),
             discord: Discord::default(),
+            liminal: Liminal::new(move || bus.emit(Event::Liminal)),
             updates: Updates::default(),
             webcontrol: WebControl::new(),
             shortened: short_link::Shortened::default(),
@@ -291,6 +294,7 @@ impl App {
         }
         self.spawn(friends::run(self.clone()));
         self.0.discord.start(&self.0.runtime);
+        self.start_liminal();
     }
 
     /// Starts the work that is not a window's: taking off the mute an earlier run left, the
@@ -974,6 +978,12 @@ impl App {
         avatar::get(self)
     }
 
+    /// `avatar_restore_own`: a Liminal member's picture was kept for the listener; their own
+    /// comes back, or none. Whether the kept picture changed.
+    pub fn avatar_restore_own(&self) -> Result<bool, String> {
+        avatar::restore_own(self)
+    }
+
     /// `avatar_clear`: removes the kept picture.
     pub fn avatar_clear(&self) -> Result<(), String> {
         avatar::clear(self)
@@ -1056,6 +1066,67 @@ impl App {
     /// `discord_set`: Orca in Discord's activity status (discord.rs): what the page wants shown.
     pub fn discord_set(&self, on: bool, pod: Option<(u8, u8)>) {
         self.0.discord.set(discord::Wanted { on, pod });
+    }
+
+    /// Starts the Liminal sync's worker. It reads nothing until a profile is connected.
+    fn start_liminal(&self) {
+        let folder = self.0.host.data_dir().map(|dir| dir.join("liminal"));
+        match crate::liminal::Reader::new(folder.clone()) {
+            Ok(reader) => self.0.liminal.start(
+                &self.0.runtime,
+                reader,
+                folder,
+                Arc::new(crate::liminal::OrcaWindow),
+            ),
+            Err(_) => log::warn!(target: "orca::liminal", "the Liminal sync could not start"),
+        }
+    }
+
+    /// `liminal_connect`: the public Liminal profile named by `username` is followed (or none,
+    /// with `None`). The address is read by [`crate::liminal::parse_profile_url`] first.
+    pub fn liminal_connect(&self, username: Option<&str>) {
+        self.0.liminal.connect(username);
+    }
+
+    /// `liminal_sign_in`: Liminal's own window is read from now on (it is opened by
+    /// [`Self::liminal_open_window`]). The listener signs in in the window, not in Orca.
+    pub fn liminal_sign_in(&self) {
+        self.0.liminal.sign_in();
+    }
+
+    /// `liminal_open_window`: opens Liminal's own window (Edge, a profile of Orca's, a port on
+    /// the loopback address). A copy run for tests and the laboratory (`quiet_accounts`) opens
+    /// no window.
+    pub async fn liminal_open_window(&self) -> Result<(), String> {
+        if self.0.config.quiet_accounts {
+            return Ok(());
+        }
+        // A window that is open, minimized since the listener signed in, is brought back.
+        if orca_players::attach::liminal_window::show().await.is_ok() {
+            return Ok(());
+        }
+        orca_players::open_liminal_window().await.map_err(|error| error.to_string())
+    }
+
+    /// `liminal_sign_out`: Orca stops reading the window. Nothing of the window is cleared.
+    pub fn liminal_sign_out(&self) {
+        self.0.liminal.sign_out();
+    }
+
+    /// `liminal_state`: what the Liminal sync knows now.
+    pub fn liminal_state(&self) -> crate::liminal::State {
+        self.0.liminal.state()
+    }
+
+    /// `liminal_hold`: a picture of a system as if it had been read, for tests and the
+    /// laboratory.
+    pub fn liminal_hold(&self, snapshot: crate::liminal::Snapshot) {
+        self.0.liminal.hold(snapshot);
+    }
+
+    /// `liminal_picture`: the bytes of a Liminal member's picture, the original.
+    pub async fn liminal_picture(&self, address: &str) -> Result<Vec<u8>, String> {
+        self.0.liminal.picture(address).await.map_err(|_| "liminal picture".to_owned())
     }
 
     /// `discord_state`: whether this copy can show Orca in Discord, and whether Discord has it

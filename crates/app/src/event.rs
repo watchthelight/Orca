@@ -53,6 +53,9 @@ pub enum Event {
     /// The tray menu's Pod lines changed. `None` puts the menu for no Pod back. This one is
     /// not a page event.
     Tray(Option<Lines>),
+    /// What the Liminal sync shows changed (liminal.rs). Not a page event: read
+    /// [`App::liminal_state`](crate::App::liminal_state).
+    Liminal,
 }
 
 impl Event {
@@ -69,7 +72,7 @@ impl Event {
             Self::UpdateProgress(_) => "update-progress",
             Self::StartupProgress(_) => "startup-progress",
             Self::Lyrics(_) => "lyrics",
-            Self::Tray(_) => return None,
+            Self::Tray(_) | Self::Liminal => return None,
         })
     }
 
@@ -86,7 +89,7 @@ impl Event {
             Self::LeaveAsked | Self::QuitAsked | Self::CloseAsked | Self::InvitationOpened => {
                 serde_json::to_string(&())
             }
-            Self::Tray(_) => return None,
+            Self::Tray(_) | Self::Liminal => return None,
         };
         text.ok()
     }

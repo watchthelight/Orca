@@ -41,14 +41,20 @@ pub enum Pic {
     Cleared(Result<(), String>),
     /// Discord was signed out of.
     DiscordOut(Result<(), String>),
+    /// The picture of the member who is fronting in Liminal was taken from `address`
+    /// (more_liminal.rs).
+    Liminal { address: String, result: Result<Kept, String> },
+    /// The listener's own picture was put back in place of a member's.
+    Restored(Option<Kept>),
 }
 
 /// The name a source goes by.
-fn source_name(source: Source) -> &'static str {
+pub(crate) fn source_name(source: Source) -> &'static str {
     match source {
         Source::Spotify => "Spotify",
         Source::Tidal => "TIDAL",
         Source::Discord => "Discord",
+        Source::Liminal => "Liminal",
     }
 }
 
@@ -56,6 +62,7 @@ fn source_key(name: &str) -> &'static str {
     match name {
         "Spotify" => "spotify",
         "TIDAL" => "tidal",
+        "Liminal" => "liminal",
         _ => "discord",
     }
 }
@@ -71,7 +78,7 @@ fn sign_in_why(failure: &SignInFailure) -> String {
 }
 
 /// Shrinks `original` and keeps it as the picture from `name`. CPU work: off the window's thread.
-fn keep(core: &orca_app::App, name: &str, original: Vec<u8>) -> Result<Kept, String> {
+pub(crate) fn keep(core: &orca_app::App, name: &str, original: Vec<u8>) -> Result<Kept, String> {
     let bytes = picture::shrink(&original)?;
     core.avatar_save(source_key(name), &bytes)?;
     let (width, height, rgba) = pictures::decode(&bytes).ok_or("the picture reads back wrong")?;
@@ -247,9 +254,21 @@ impl Shell {
         }
     }
 
+    /// The picture is the one in the Pod and with the friends service now, without a word of it
+    /// in Settings: a Liminal member's picture changes with the front.
+    pub(crate) fn picture_applied(&mut self, bytes: Option<&[u8]>) {
+        self.tell_friends();
+        if self.in_live_pod() {
+            let image = bytes.map(|bytes| bytes.to_vec());
+            self.send(serde_json::json!({"do": "set_picture", "image": image}));
+        }
+    }
+
     /// What a picture call came back with.
     pub fn picture_reply(&mut self, pic: Pic) {
         match pic {
+            Pic::Liminal { address, result } => self.liminal_picture_reply(&address, result),
+            Pic::Restored(kept) => self.liminal_restored(kept),
             Pic::Loaded(kept) => {
                 let view = &mut self.more.beyond.picture;
                 view.ready = true;

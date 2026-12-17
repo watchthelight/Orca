@@ -25,6 +25,7 @@ pub mod discord;
 mod event;
 pub mod friends;
 pub mod library;
+pub mod liminal;
 pub mod lyrics;
 pub mod players;
 pub mod pod;
