@@ -284,6 +284,8 @@ pub struct Shell {
     pub stock: crate::library::Stock,
     /// The heart on the stage.
     pub heart: crate::heart::HeartState,
+    /// The note and the crossing of names on the stage.
+    pub stagefx: crate::stagefx::StageFx,
     /// The reactions that were pressed and not yet answered, by place, and when.
     pub reacting: std::collections::HashMap<usize, Instant>,
     pub chat_field: Field,
@@ -412,6 +414,7 @@ impl Shell {
             finds: crate::finds::Finds::default(),
             stock: crate::library::Stock::default(),
             heart: crate::heart::HeartState::default(),
+            stagefx: crate::stagefx::StageFx::default(),
             reacting: std::collections::HashMap::new(),
             chat_field: Field::new(""),
             chat_seen: 0,

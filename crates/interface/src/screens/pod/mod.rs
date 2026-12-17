@@ -75,6 +75,10 @@ pub struct Pod<'a> {
     pub heart: Option<&'a stage::Heart>,
     /// The reactions whose answer is late (`aria-busy`, dimmed): shown as waiting.
     pub reacting: [bool; 4],
+    /// The note on the track that started, while it is shown.
+    pub dedication: Option<&'a stage::Dedication>,
+    /// The names of the stage that are giving way to the new ones.
+    pub crossing: Option<&'a stage::Crossing>,
 }
 
 impl Pod<'_> {
@@ -120,8 +124,9 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
     let beside = p.beside();
     let room = (main_h - 118.0).max(160.0);
     let first = if beside { (0.46 * main_w).min(room) } else { (0.70 * main_w).min(room) };
-    let frame_h =
-        main_h - space::S5 - stage::names_height_with(ui, p.view, p.can_open_player, first);
+    let frame_h = main_h
+        - space::S5
+        - stage::names_height_with(ui, p.view, p.can_open_player, first, p.dedication);
     let side = first.min(frame_h);
 
     let current = match &p.stage_art {
@@ -134,7 +139,13 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
         current,
         side,
         first,
-        stage::Beside { can_open: p.can_open_player, heart: p.heart, waiting: p.reacting },
+        stage::Beside {
+            can_open: p.can_open_player,
+            heart: p.heart,
+            waiting: p.reacting,
+            dedication: p.dedication,
+            crossing: p.crossing,
+        },
     );
 
     let mut columns = vec![stage];

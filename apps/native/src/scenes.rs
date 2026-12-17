@@ -760,6 +760,8 @@ impl Shell {
             self.reacting.get(&at).is_some_and(|since| since.elapsed() >= crate::shell::WAIT)
         });
         let heart = self.heart_view(Instant::now());
+        let (dedication, crossing) =
+            self.follow_stage(view, heart.as_ref(), Instant::now(), ui.frame.tweens.reduced);
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
@@ -793,6 +795,8 @@ impl Shell {
             stage_art,
             heart: heart.as_ref(),
             reacting,
+            dedication: dedication.as_ref(),
+            crossing: crossing.as_ref(),
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -844,6 +848,9 @@ impl Shell {
             }
         }
         if let Some(at) = self.heart_wake(now) {
+            soonest(at);
+        }
+        if let Some(at) = self.stage_wake(now) {
             soonest(at);
         }
         for since in self.reacting.values() {

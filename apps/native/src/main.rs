@@ -41,6 +41,7 @@ mod router;
 mod scenes;
 mod shell;
 mod single;
+mod stagefx;
 mod store;
 mod tray;
 mod whohas;

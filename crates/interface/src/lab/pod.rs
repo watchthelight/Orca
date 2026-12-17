@@ -43,7 +43,7 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
         "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" | "stage-version"
-        | "stage-waiting" => ("playing", "telemetry-host"),
+        | "stage-waiting" | "stage-dedication" | "stage-crossing" => ("playing", "telemetry-host"),
         "paused" => ("paused", "telemetry-host"),
         "away" => ("away", "telemetry-host"),
         "playing-guest" => ("playing-guest", "telemetry-guest"),
@@ -242,6 +242,41 @@ fn stage_wish(state: &str, view: &mut PodView) {
     }
 }
 
+/// The dedication and the crossing of the names (2.5.6: the reference changes the playing item
+/// through `window.__lab`, see scripts/ab/extra/stage.mjs). `stage-dedication`: a note from the
+/// Friend has just started and is sharp. `stage-crossing`: the track changed to another and the
+/// names stand half way between the two.
+fn stage_fx(
+    state: &str,
+    view: &mut PodView,
+) -> (Option<crate::screens::pod::stage::Dedication>, Option<crate::screens::pod::stage::Crossing>)
+{
+    use crate::screens::pod::stage::{Crossing, Dedication, Who};
+    match state {
+        "stage-dedication" => {
+            let current = view.queue.current.as_mut();
+            let note = "Play this one loud.";
+            if let Some(current) = current {
+                current.note = Some(note.into());
+            }
+            let from = view
+                .guests
+                .first()
+                .map_or("Note".to_owned(), |guest| format!("From {}", guest.name));
+            (Some(Dedication { from, note: note.into(), t: 1.0 }), None)
+        }
+        "stage-crossing" => {
+            let old = Who::of(view, None);
+            if let Some(current) = view.queue.current.as_mut() {
+                current.track.title = "Blue hour".into();
+                current.track.artists = vec!["Stillwater".into()];
+            }
+            (None, Some(Crossing { old, progress: 0.5 }))
+        }
+        _ => (None, None),
+    }
+}
+
 /// The stage's heart in its lab states (2.5.6: `lab=playing&like=<id>&likeon=spotify`, with the
 /// library's calls answered from `apps/desktop/fixtures/library.json`): the playing track is a
 /// track on Spotify, liked (`stage-liked`: t1 is among the liked songs) or not (t2), or the
@@ -281,6 +316,7 @@ pub fn build<'a>(
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     let heart = stage_heart(state, &mut view);
     stage_wish(state, &mut view);
+    let (dedication, crossing) = stage_fx(state, &mut view);
     let wish = super::queue::wish(state);
     if let Some(wish) = &wish {
         view = super::queue::shape(view, wish);
@@ -360,6 +396,8 @@ pub fn build<'a>(
         stage_art: None,
         heart: heart.as_ref(),
         reacting: [state == "stage-waiting", false, false, false],
+        dedication: dedication.as_ref(),
+        crossing: crossing.as_ref(),
     };
     let panel = p
         .panel_open
