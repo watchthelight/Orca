@@ -703,7 +703,7 @@ async fn a_chat_line_stays_in_the_field_until_the_pod_took_it() {
 #[tokio::test]
 async fn somebody_who_saw_an_earlier_intro_is_shown_its_new_page_only() {
     let shell = shell();
-    assert_eq!(shell.intro.pages, 5, "somebody new sees all five");
+    assert_eq!(shell.intro.pages, 6, "somebody new sees all six");
     let mut store = Store::memory();
     store.set(crate::store::INTRO_SEEN, "1.9.0");
     let config = Config { launched: Instant::now(), quiet_accounts: true };
@@ -711,7 +711,7 @@ async fn somebody_who_saw_an_earlier_intro_is_shown_its_new_page_only() {
     let marks = Arc::new(Marks::new(Instant::now()));
     let returning = Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks);
     assert!(returning.show_intro());
-    assert_eq!(returning.intro.pages, 5, "before 2.0 the whole intro comes again");
+    assert_eq!(returning.intro.pages, 6, "before 2.0 the whole intro comes again");
     let mut store = Store::memory();
     store.set(crate::store::INTRO_SEEN, "2.0.0");
     let config = Config { launched: Instant::now(), quiet_accounts: true };
@@ -721,4 +721,26 @@ async fn somebody_who_saw_an_earlier_intro_is_shown_its_new_page_only() {
     if newer.show_intro() {
         assert_eq!((newer.intro.pages, newer.intro.new_only), (1, true));
     }
+}
+
+#[tokio::test]
+async fn the_dial_panel_can_be_dismissed_while_open_and_a_press_on_bare_ground_shuts_it() {
+    use orca_ui::window::App;
+    let mut shell = shell();
+    assert!(!shell.dismissable(), "a shut dial has nothing to dismiss");
+    shell.dial_show(true, true);
+    assert!(shell.dismissable(), "an open one makes the window send Away");
+    shell.dial_show(false, true);
+    assert!(!shell.dismissable());
+}
+
+#[tokio::test]
+async fn the_intro_picture_page_offers_the_settings_choices_and_reads_the_kept_picture_once() {
+    let mut shell = shell();
+    shell.intro.at = 4;
+    shell.intro_sync();
+    assert!(shell.intro.picture.is_some(), "the page has its choices");
+    assert!(shell.gaps.intro_picture_read, "the kept picture was asked for");
+    assert!(!shell.more.beyond.picture.ready, "and nothing has answered yet");
+    shell.intro_sync();
 }

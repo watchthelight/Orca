@@ -139,14 +139,33 @@ fn picture_disc(image: sk::Image, size: f32) -> Node {
     .name("avatar")
 }
 
-fn small(ui: &Ui, said: &str, problem: bool) -> Node {
+fn small(ui: &Ui, said: &str, problem: bool, side: Align) -> Node {
     let colour = if problem { ui.theme.fg } else { ui.theme.fg_soft };
-    Node::paragraph(said, text::META, colour, Align::Start)
+    Node::paragraph(said, text::META, colour, side)
 }
 
 /// The section, as PictureChoice draws it in Settings.
 pub fn picture_group(ui: &mut Ui, profile: &Profile, view: &PictureView) -> Node {
     let theme = ui.theme;
+    let body = picture_choices(ui, profile, view, false);
+    let mut rows = vec![
+        heading(ui, super::words::PICTURE_TITLE),
+        Node::paragraph(super::words::PICTURE_LINE, text::BODY, theme.fg_soft, Align::Start),
+    ];
+    if profile.in_pod {
+        rows.push(Node::paragraph(words::PICTURE_NOW, text::META, theme.fg_soft, Align::Start));
+    }
+    rows.push(body);
+    group(rows)
+}
+
+/// The choices themselves (`PictureChoice`), alone: the kept picture and what it is, the stack
+/// of buttons and the quiet ways back, the small words. `centered` puts all of it on the middle
+/// line, as the intro's page does (`picture--centered`).
+pub fn picture_choices(ui: &mut Ui, profile: &Profile, view: &PictureView, centered: bool) -> Node {
+    let theme = ui.theme;
+    let side = if centered { Align::Center } else { Align::Start };
+    let small = |ui: &Ui, said: &str, problem: bool| small(ui, said, problem, side);
     let now = match (&view.image, &view.from) {
         (None, _) => super::words::USING_COLOR.to_string(),
         (Some(_), None) => super::words::USING_PICTURE.to_string(),
@@ -236,7 +255,7 @@ pub fn picture_group(ui: &mut Ui, profile: &Profile, view: &PictureView) -> Node
         parts.push(
             Node::new(Style {
                 display: Display::Grid,
-                justify_self: Some(AlignItems::START),
+                justify_self: Some(if centered { AlignItems::CENTER } else { AlignItems::START }),
                 gap: Size { width: zero(), height: length(space::S2) },
                 ..Style::default()
             })
@@ -265,6 +284,11 @@ pub fn picture_group(ui: &mut Ui, profile: &Profile, view: &PictureView) -> Node
             Node::new(Style {
                 display: Display::Flex,
                 flex_wrap: FlexWrap::Wrap,
+                justify_content: if centered {
+                    JustifyContent::CENTER
+                } else {
+                    JustifyContent::START
+                },
                 gap: Size { width: length(space::S2), height: length(space::S2) },
                 margin: Rect { top: length(-space::S1), ..Rect::zero() },
                 ..Style::default()
@@ -292,17 +316,12 @@ pub fn picture_group(ui: &mut Ui, profile: &Profile, view: &PictureView) -> Node
         parts.push(small(ui, said, false));
     }
     let mut body = grid(space::S3, parts).name("picture");
+    if centered {
+        body.style.justify_items = AlignItems::CENTER;
+    }
     if !view.ready {
         body.item.look.opacity = 0.0;
         body.item.inert = true;
     }
-    let mut rows = vec![
-        heading(ui, super::words::PICTURE_TITLE),
-        Node::paragraph(super::words::PICTURE_LINE, text::BODY, theme.fg_soft, Align::Start),
-    ];
-    if profile.in_pod {
-        rows.push(Node::paragraph(words::PICTURE_NOW, text::META, theme.fg_soft, Align::Start));
-    }
-    rows.push(body);
-    group(rows)
+    body
 }

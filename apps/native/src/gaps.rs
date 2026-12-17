@@ -173,6 +173,8 @@ pub struct Gaps {
     pub intro_saved: Option<(orca_interface::screens::intro::Saved, Instant)>,
     pub intro_friends_note: Option<String>,
     pub intro_usage_note: Option<String>,
+    /// The kept picture was read for the intro's picture page.
+    pub intro_picture_read: bool,
     /// The pictures of friends and listed hosts by id, and the ids asked for.
     pub pictures: std::collections::HashMap<String, Option<orca_ui::sk::Image>>,
     pub pictures_asked: std::collections::HashSet<String>,
@@ -188,6 +190,17 @@ impl Shell {
         self.intro.sky_on =
             self.store.flag(crate::store::SKY_LIVE, false) && self.store.sky_place().is_some();
         self.intro.locating = self.gaps.locating;
+        // The picture page offers the picture choices of Settings; what is kept is read once,
+        // as the page comes up.
+        if !self.intro.new_only {
+            let profile = self.picture_profile();
+            if self.intro.at == 4 && !self.gaps.intro_picture_read {
+                self.gaps.intro_picture_read = true;
+                self.read_picture();
+            }
+            let view = self.more.beyond.picture.clone();
+            self.intro.picture = Some(orca_interface::screens::intro::Pictured { profile, view });
+        }
         // A choice made before (in Settings) shows as made; one never made shows as none.
         self.intro.friends = friends.chosen.then_some(friends.on);
         self.intro.usage = self.usage.unwrap_or(false);

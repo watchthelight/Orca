@@ -500,6 +500,11 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
     .children([plate, face, sun]);
     // The panel takes nothing while it is shut or on its way shut (`inert={!open}`).
     panel.item.inert = !view.open;
+    // Open, the panel is in the top layer, so a press on its plate is not a press on bare
+    // ground ([`orca_ui::window::Event::Away`] closes it, as a press away shuts a popover).
+    if view.open {
+        panel = panel.top();
+    }
     panel
 }
 

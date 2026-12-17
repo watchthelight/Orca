@@ -104,7 +104,9 @@ pub fn build<'a>(
         // The intro's own choices as they stand once made, and the intro of somebody who saw an
         // earlier one: its new pages only.
         "intro-new" => intro::intro(&mut ui, &Intro::new_pages()),
-        "intro-sky-on" => intro::intro(&mut ui, &Intro { at: 2, sky_on: true, ..Intro::first() }),
+        "intro-sky-on" => {
+            intro::intro(&mut ui, &Intro { at: 2, sky_on: true, ..Intro::without_picture() })
+        }
         "intro-friends-yes" => {
             intro::intro(
                 &mut ui,
@@ -113,7 +115,7 @@ pub fn build<'a>(
                     friends: Some(true),
                     // The reference is taken while "Saved" is held.
                     saved: Some((intro::Saved::Friends, 500.0)),
-                    ..Intro::first()
+                    ..Intro::without_picture()
                 },
             )
         }
@@ -121,11 +123,11 @@ pub fn build<'a>(
         // could not be kept.
         "intro-terms" => intro::intro(
             &mut ui,
-            &Intro { at: 4, reading: Some(intro::Reading::Terms), ..Intro::first() },
+            &Intro { at: 4, reading: Some(intro::Reading::Terms), ..Intro::without_picture() },
         ),
         "intro-privacy-read" => intro::intro(
             &mut ui,
-            &Intro { at: 4, reading: Some(intro::Reading::Privacy), ..Intro::first() },
+            &Intro { at: 4, reading: Some(intro::Reading::Privacy), ..Intro::without_picture() },
         ),
         "intro-saved" => intro::intro(
             &mut ui,
@@ -133,7 +135,7 @@ pub fn build<'a>(
                 at: 4,
                 usage: true,
                 saved: Some((intro::Saved::Usage, 500.0)),
-                ..Intro::first()
+                ..Intro::without_picture()
             },
         ),
         "intro-friends-failed" => intro::intro(
@@ -144,10 +146,18 @@ pub fn build<'a>(
                     "Couldn't reach the report service. Check your connection and try again."
                         .into(),
                 ),
-                ..Intro::first()
+                ..Intro::without_picture()
             },
         ),
-        "intro-usage-on" => intro::intro(&mut ui, &Intro { at: 4, usage: true, ..Intro::first() }),
+        // The picture page, which the laboratory of 2.5.6 does not offer (its intro has no
+        // picture snippet): the choices as Settings' Profile has them.
+        "intro-picture" => intro::intro(
+            &mut ui,
+            &Intro { at: 4, picture: Some(super::settings::lab_pictured()), ..Intro::first() },
+        ),
+        "intro-usage-on" => {
+            intro::intro(&mut ui, &Intro { at: 4, usage: true, ..Intro::without_picture() })
+        }
         _ => return None,
     };
     let bar = title_bar(&mut ui, elevation, Vec::new());

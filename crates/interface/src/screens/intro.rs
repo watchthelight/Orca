@@ -11,6 +11,8 @@ use orca_ui::tree::{Align, Look, Node, solid};
 
 use crate::controls::Ui;
 use crate::screens::doc;
+use crate::screens::settings::Profile;
+use crate::screens::settings::picture::{PictureView, picture_choices};
 use crate::theme::{radius, space, text};
 use crate::transition::Effect;
 use crate::widgets::{Button, Kind, button, checkbox, icon_button};
@@ -60,6 +62,10 @@ pub mod words {
     pub const SKY_FAILED_OFF: &str = "Windows location is off, or off for desktop apps. Turn it on in Windows Settings and try again, or enter a place in Orca's Settings.";
     pub const SKY_FAILED: &str = "Couldn't read your location. You can enter a place in Settings.";
     pub const SKY_NOTE: &str = "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.";
+    pub const PICTURE_TITLE: &str = "Your picture";
+    pub const PICTURE_LINE: &str = "Use the profile picture of your music account in Orca. The people in your Pod see it next to your name.";
+    pub const PICTURE_LATER: &str =
+        "You can change it, or refresh your Discord picture, anytime in Settings > Profile.";
     pub const FRIENDS_TITLE: &str = "Friends";
     pub const FRIENDS_LINE: &str = "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is sent only if you keep your time together there (below).";
     pub const FRIENDS_YES: &str = "Use friends";
@@ -127,7 +133,8 @@ const TITLE: TextStyle = TextStyle::new(Face::Display, 600.0, 34.0, 40.0).spacin
 /// choices on the pages stand at.
 #[derive(Clone, Debug, Default)]
 pub struct Intro {
-    /// The page on show, from 0: the welcome, how Orca works, the sky, friends, privacy.
+    /// The page on show, from 0: the welcome, how Orca works, the sky, friends, the picture,
+    /// privacy.
     pub at: usize,
     /// How many pages there are.
     pub pages: usize,
@@ -161,12 +168,28 @@ pub struct Intro {
     pub saved: Option<(Saved, f32)>,
     /// A document is read in place of the page.
     pub reading: Option<Reading>,
+    /// What the picture page shows: who the listener is and the picture choices as Settings
+    /// has them. `None` leaves the page with its words only (a build with no accounts to ask).
+    pub picture: Option<Pictured>,
+}
+
+/// The picture page's content: the same choices as Settings' Profile (`PictureChoice`).
+#[derive(Clone, Debug)]
+pub struct Pictured {
+    pub profile: Profile,
+    pub view: PictureView,
 }
 
 impl Intro {
     /// The whole intro at its first page.
     pub fn first() -> Self {
-        Self { at: 0, pages: 5, discord_available: Some(false), ..Self::default() }
+        Self { at: 0, pages: 6, discord_available: Some(false), ..Self::default() }
+    }
+
+    /// The intro of a build with no picture page, as the browser's laboratory shows it (its
+    /// intro is given no picture snippet): five pages.
+    pub fn without_picture() -> Self {
+        Self { pages: 5, ..Self::first() }
     }
 
     /// The pages that came after the intro somebody saw before: the sky.
@@ -174,9 +197,16 @@ impl Intro {
         Self { pages: 1, new_only: true, ..Self::first() }
     }
 
-    /// Which of the five pages of the whole intro is on show.
+    /// Which of the six pages of the whole intro is on show. Without the picture page the
+    /// ones after the friends page are one further on.
     fn page(&self) -> usize {
-        if self.new_only { 2 + self.at } else { self.at }
+        if self.new_only {
+            2 + self.at
+        } else if self.picture.is_none() && self.at >= 4 {
+            self.at + 1
+        } else {
+            self.at
+        }
     }
 }
 
@@ -354,6 +384,17 @@ fn sky(ui: &mut Ui, intro: &Intro) -> Node {
         status(ui, if intro.sky_on { words::SKY_ON } else { intro.sky_note.unwrap_or_default() }),
         small(ui, words::SKY_NOTE),
     ])
+}
+
+/// The picture page (`step === "picture"`): the choices on the middle line, and a small word
+/// that they can be changed later.
+fn picture(ui: &mut Ui, intro: &Intro) -> Node {
+    let mut parts = vec![title(ui, words::PICTURE_TITLE), line(ui, words::PICTURE_LINE)];
+    if let Some(Pictured { profile, view }) = &intro.picture {
+        parts.push(centered(picture_choices(ui, profile, view, true)));
+    }
+    parts.push(small(ui, words::PICTURE_LATER));
+    step(parts)
 }
 
 fn friends(ui: &mut Ui, intro: &Intro) -> Node {
@@ -695,6 +736,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         1 => about(ui),
         2 => sky(ui, intro),
         3 => friends(ui, intro),
+        4 => picture(ui, intro),
         _ => privacy(ui, intro),
     };
     let actions = Node::new(Style {
@@ -767,15 +809,39 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use super::Intro;
+    use super::{Intro, PictureView, Profile};
 
     #[test]
-    fn the_whole_intro_has_five_pages_and_the_new_ones_are_the_sky_alone() {
+    fn the_whole_intro_has_six_pages_and_the_new_ones_are_the_sky_alone() {
         let all = Intro::first();
-        assert_eq!((all.pages, all.page()), (5, 0));
+        assert_eq!((all.pages, all.page()), (6, 0));
         assert_eq!(Intro { at: 3, ..all }.page(), 3);
         let new = Intro::new_pages();
         // The one page is the sky's, the third of the whole intro.
         assert_eq!((new.pages, new.page()), (1, 2));
+    }
+
+    #[test]
+    fn the_picture_page_stands_before_privacy_and_a_build_without_it_has_five_pages() {
+        let none = Intro::without_picture();
+        assert_eq!((none.pages, Intro { at: 4, ..none.clone() }.page()), (5, 5));
+        let with = Intro {
+            at: 4,
+            picture: Some(super::Pictured {
+                profile: Profile {
+                    saved: "Ada".into(),
+                    hue: 30.0,
+                    source: crate::screens::settings::Source::Color,
+                    signed_in: Vec::new(),
+                    missing: Vec::new(),
+                    discord_available: false,
+                    in_pod: false,
+                },
+                view: PictureView::default(),
+            }),
+            ..Intro::first()
+        };
+        assert_eq!(with.page(), 4);
+        assert_eq!(Intro { at: 5, ..with }.page(), 5);
     }
 }

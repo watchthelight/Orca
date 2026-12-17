@@ -272,16 +272,13 @@ Not wired because the interface crate has no control for it (nothing was invente
   flip above its button near the window's lower edge and closes only on a press on a control or
   Escape, and the marks carry no pictures of people
   (the interface crate draws none anywhere). The phone's panel is wired (see below).
-- Settings panes, what has no control in the interface crate: Profile's picture choices (service,
-  Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
-  Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
+- Settings panes, what has no control in the interface crate: Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
   kept asks `sky_locate` itself, and a refusal switches it off again, which the page does not
   do); the Friend settings button and a friend's own page (`friends_set`'s choices,
   `friends_forget`, `friends_stats`, `friends_picture`); Privacy policy, Terms and What the next
   report holds; Show licenses (`license_notices`); Send logs (the dialog has no field to type
   into, so `logs_preview` and `logs_send` are not called); the install's progress line
-  (`Event::UpdateProgress`: the pane has no place for it). Sign-in to Discord (`discord_*`) and
-  the services' picture sources are not reachable.
+  (`Event::UpdateProgress`: the pane has no place for it).
 - Values with no source in orca-app, shown as the interface shows them when it has none: the
   WebView2 version row reads "Version unknown" because this program has no WebView2
   (`app_info.webview` is empty), and the pane still carries the row's name. While `player_status`
@@ -301,9 +298,13 @@ Not wired because the interface crate has no control for it (nothing was invente
   hovered, moved).
 - The intro's choices are wired: Use my location (asked on the press, answered through
   `sky_locate`), Use friends and Not now (`friends_set`), the usage count and the Discord
-  status, and somebody who saw an earlier intro is shown its new page, the sky, alone. Not
-  built: the picture page (a build that cannot offer a picture skips it, as the page does; it
-  waits for the WebP encoder). The terms and the privacy policy are read in place
+  status, and somebody who saw an earlier intro is shown its new page, the sky, alone. The
+  picture page stands before the privacy page as in `Intro.svelte` (six pages in all): it holds
+  the picture choices of Settings' Profile pane (`picture_choices` with `centered`, state and
+  presses of `more_picture.rs`, the small WebP made by `picture.rs` with the `image-webp`
+  encoder), and the kept picture is read when the page comes up. The browser's laboratory gives
+  its intro no picture snippet, so the laboratory states `intro` and `intro-2` to `intro-5` are of
+  five pages, and `intro-picture` shows the sixth, which has no reference. The terms and the privacy policy are read in place
   (`screens/doc.rs`, the reader of `lib/doc.ts`), the friends choice says when it could not be
   saved, the usage and Discord choices are read back and say so when they did not stay, and a
   saved choice shows its moment of "Saved". A choice that cannot be read at the start (the page's

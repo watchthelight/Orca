@@ -593,31 +593,36 @@ impl Shell {
         }
     }
 
-    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+    /// Who the picture choices are for: the listener as the Profile pane of Settings has them.
+    pub fn picture_profile(&mut self) -> Profile {
         self.sync_picture();
         let discord = self.core.discord_account();
         let source = match self.more.beyond.picture.from.clone() {
             Some(name) => Source::Service(name),
             None => Source::Color,
         };
-        let hue = f64::from(self.store.hue());
         let signed_in = self
             .accounts
             .iter()
             .filter(|account| account.signed_in)
             .map(|account| display_name(account.player).to_owned())
             .collect();
+        Profile {
+            saved: self.name.clone(),
+            hue: f64::from(self.store.hue()),
+            source,
+            signed_in,
+            missing: Vec::new(),
+            discord_available: discord.available,
+            in_pod: self.view.is_some(),
+        }
+    }
+
+    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        let profile = self.picture_profile();
         let view = Settings {
             pane: self.settings_pane,
-            profile: Profile {
-                saved: self.name.clone(),
-                hue,
-                source,
-                signed_in,
-                missing: Vec::new(),
-                discord_available: discord.available,
-                in_pod: self.view.is_some(),
-            },
+            profile,
             player: self.player_pane(),
             sky: SkyPane {
                 follow_sun: self.store.flag(store::SKY_LIVE, false),
@@ -1244,6 +1249,8 @@ impl Shell {
             self.gaps.intro_reading = Some(intro::Reading::Privacy);
         } else if pressed == intro::keys::READ_BACK {
             self.gaps.intro_reading = None;
+        } else if self.picture_key(pressed) {
+            // The picture page's choices are the ones of Settings (more_picture.rs).
         } else if pressed == intro::keys::ARTIST {
             let core = self.core.clone();
             self.core.spawn(async move {
@@ -2346,7 +2353,7 @@ mod ids {
 
 impl App for Shell {
     fn dismissable(&self) -> bool {
-        self.row.open || self.menu_open
+        self.row.open || self.menu_open || self.gaps.dial.open
     }
 
     fn view(&mut self, frame: &mut Frame) -> Node {
@@ -2404,6 +2411,10 @@ impl App for Shell {
             Event::Away => {
                 self.row.close();
                 self.menu_open = false;
+                // The sun dial's panel is a popover too: a press on bare ground shuts it.
+                if self.gaps.dial.open {
+                    self.dial_show(false, frame.tweens.reduced);
+                }
             }
             Event::Compacted => self.switching = None,
             Event::Activate(pressed) => {
