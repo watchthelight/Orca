@@ -794,7 +794,10 @@ impl Shell {
     fn rows_of(&self, hits: &[Hit], first: usize, view: &PodView, now: Instant) -> Vec<Row> {
         let player = self.lib_player();
         let reachable = self.finds.reachable;
-        let off = queue_off(view).is_some() || (self.shows_search() && self.finds.stale());
+        let reason = queue_off(view).map(str::to_owned).or_else(|| {
+            (self.shows_search() && self.finds.stale()).then(|| "Searching\u{2026}".to_owned())
+        });
+        let off = reason.is_some();
         let editable: Option<Rc<[String]>> =
             self.editable().map(|list| list.iter().map(|shelf| shelf.name.clone()).collect());
         let marked = asks(view);
@@ -812,6 +815,7 @@ impl Shell {
                     self.finds.done(&name, now),
                 );
                 row.off = off;
+                row.why = reason.clone();
                 row.fade = self.row_fade(&name, now);
                 let id = id_on(hit, player);
                 view::extras(
@@ -841,6 +845,7 @@ impl Shell {
     pub fn add_body(&self, view: &PodView, now: Instant) -> (Vec<Part>, Option<String>) {
         let cover = |address: &str| self.covers.cover(address);
         let off = queue_off(view).is_some() || self.stock.adding_all;
+        let why = queue_off(view).map(str::to_owned);
         if let Some(open) = &self.stock.open {
             let rows = self.track_rows(&open.hits, view, now);
             return match &open.what {
@@ -853,6 +858,7 @@ impl Shell {
                         notice: open.notice.clone(),
                         said: open.said.clone(),
                         off,
+                        why,
                     }),
                     Some(shelf.name.clone()),
                 ),
@@ -866,6 +872,7 @@ impl Shell {
                             notice: open.notice.clone(),
                             said: open.said.clone(),
                             off,
+                            why,
                         },
                         &cover,
                     ),

@@ -3,6 +3,8 @@
 //! the end of a Pod, as strings/pod.ts has them.
 
 pub const GUEST_MENU: &str = "Guest options";
+/// The tooltip of the simulated player's name (`words.simulated`).
+pub const SIMULATED_TIP: &str = "Simulated player. No sound is played.";
 pub const ALL_GUESTS: &str = "All guests";
 pub const MAY_QUEUE: &str = "Guests can change the queue";
 pub const MAY_PLAY: &str = "Guests can control playback";

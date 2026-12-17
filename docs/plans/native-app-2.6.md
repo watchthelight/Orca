@@ -472,14 +472,12 @@ own text for them.
   computer (no window may be), so its look on screen waits for the VM.
 - A row with an unanswered change tells a screen reader it is busy (`Node::busy`, AccessKit's
   busy flag), as the page's `aria-busy` does.
-  Titles are given where the Rust screens have the control: every `Tool` and `icon_button` (its
-  name), the queue, the transport and mute, the stage's title, artists and reactions, the
-  measurements and settings of the sync panel. Not given yet, from the grep of `title=` in the
-  Svelte sources: the people row (hints, guest menu, add friend, invite, simulated, offers,
-  end question), Faces (Pod is full), the compact player's lines and buttons, the add panel
-  (`off`, the note hint, track rows' like, playlist and has marks), Like, Settings (no
-  sign-in why, forget, update ends the Pod), Friends' remove, Invite's ask-first tip, the
-  intro's artist link, PictureChoice, PlayerSelect, Slider's `off`, Recap.
+  Every `title=` of the Svelte sources has its native counterpart, with the page's text and the
+  dynamic ones (the people row's hints, the offers, the reasons a button is off, the sign-in
+  that is not in the build, the player's state). crates/interface/tests/titles.rs counts the
+  sites file by file and says where each is, so a new one fails the test until it is looked at.
+  Four are not tooltips that were forgotten but features the native interface does not draw:
+  the stage's heart (Like.svelte), and the compact player's asking, offer and end of a Pod.
 - Sliders (`Node::slider`, `Event::Slide`). The press, every move while held and the release
   each give the place of the knob as a share of its travel (the knob's middle under the
   pointer, as a range control reads it). The shell does what `Slider.svelte` hands the page

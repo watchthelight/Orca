@@ -314,6 +314,8 @@ pub struct Opened {
     pub said: Option<String>,
     /// Add all cannot be used now: the Pod will not take tracks, or one is under way.
     pub off: bool,
+    /// Why, as the tooltip of Add all.
+    pub why: Option<String>,
 }
 
 /// The body of an opened shelf.
@@ -330,8 +332,11 @@ pub fn shelf_body(o: Opened) -> Vec<Part> {
             None => kind.to_owned(),
         }
     };
-    let mut out =
-        vec![Part::Bar { left: BarLeft::Note(left), all: (o.rows.total > 0).then_some(o.off) }];
+    let mut out = vec![Part::Bar {
+        left: BarLeft::Note(left),
+        all: (o.rows.total > 0).then_some(o.off),
+        why: o.why,
+    }];
     if let Some(said) = o.said {
         out.push(Part::Line(said));
     }
@@ -358,6 +363,7 @@ pub struct OpenedArtist {
     pub notice: Option<String>,
     pub said: Option<String>,
     pub off: bool,
+    pub why: Option<String>,
 }
 
 /// The body of an opened artist.
@@ -373,7 +379,11 @@ pub fn artist_body(o: OpenedArtist, cover: &dyn Fn(&str) -> Option<Cover>) -> Ve
         return out;
     }
     if o.rows.total > 0 {
-        out.push(Part::Bar { left: BarLeft::Group(words::POPULAR.into()), all: Some(o.off) });
+        out.push(Part::Bar {
+            left: BarLeft::Group(words::POPULAR.into()),
+            all: Some(o.off),
+            why: o.why,
+        });
         if let Some(said) = o.said {
             out.push(Part::Line(said));
         }
@@ -493,7 +503,7 @@ mod tests {
         s.by = Some("The Marlowes".into());
         let empty = Opened { shelf: s.clone(), ..Opened::default() };
         let body = shelf_body(empty);
-        assert!(matches!(&body[0], Part::Bar { left: BarLeft::Note(left), all: None }
+        assert!(matches!(&body[0], Part::Bar { left: BarLeft::Note(left), all: None, .. }
             if left == "Album, By The Marlowes"));
         assert!(matches!(&body[1], Part::Line(said) if said == "Nothing here yet."));
         let liked = Opened { shelf: shelf("liked", "Liked Songs"), ..Opened::default() };
@@ -518,7 +528,7 @@ mod tests {
         };
         let body = artist_body(o, &none);
         assert!(
-            matches!(&body[0], Part::Bar { left: BarLeft::Group(g), all: Some(false) } if g == "Popular")
+            matches!(&body[0], Part::Bar { left: BarLeft::Group(g), all: Some(false), .. } if g == "Popular")
         );
         assert!(matches!(&body[1], Part::Tracks { .. }));
         assert!(matches!(&body[2], Part::Group(g) if g == "Albums"));

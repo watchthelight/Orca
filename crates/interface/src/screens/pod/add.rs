@@ -65,6 +65,7 @@ const YOURS: &str = "Your library";
 const SEARCH_FIELD: &str = "Search or paste a track link";
 const NOTE_LABEL: &str = "Note for everyone";
 const NOTE_PLACEHOLDER: &str = "Optional. Shown when the song starts.";
+const NOTE_HINT: &str = "Goes with the next song you add.";
 
 /// Which tab is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +101,8 @@ pub struct Row {
     pub done: Done,
     /// Why it cannot go into the queue right now.
     pub off: bool,
+    /// Why the row's buttons are off, as their tooltip (`off` of TrackRow.svelte).
+    pub why: Option<String>,
     /// The heart, and the room for one.
     pub heart: Heart,
     /// The way into a playlist, and the room for one.
@@ -120,6 +123,7 @@ impl Row {
             cover,
             done,
             off: false,
+            why: None,
             heart: Heart::None,
             plus: Plus::None,
             marks: None,
@@ -305,7 +309,7 @@ fn hit(ui: &mut Ui, index: usize, row: &Row, quiet: bool) -> Node {
         b.pad = Some(space::S3);
         b.radius = radius::CONTROL;
         b.disabled = row.off;
-        button(ui, b)
+        button(ui, b).title(row.why.clone().unwrap_or_default())
     };
     let mut buttons = Vec::new();
     let menu_items = sub(keys::ITEM, index as u64);
@@ -377,7 +381,7 @@ fn parts_nodes(ui: &mut Ui, parts: &[Part], quiet: bool) -> Vec<Node> {
         out.push(match part {
             Part::Line(words) => found::line(ui, words),
             Part::Group(words) => found::group(ui, words),
-            Part::Bar { left, all } => found::bar(ui, left, *all),
+            Part::Bar { left, all, why } => found::bar(ui, left, *all, why.as_deref()),
             Part::Tracks { rows, dim } => {
                 let space = |count: usize| {
                     Node::new(Style {
@@ -567,17 +571,20 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     .children(lines);
 
     let note_row = if a.notes {
-        let note_field = a.note.node_shaped(
-            ui,
-            keys::NOTE,
-            "add-note-field",
-            NOTE_LABEL,
-            NOTE_PLACEHOLDER,
-            Shape {
-                room: Some(a.room - space::S2 - space::S1 - 2.0 - 2.0 * space::S3),
-                ..Shape::default()
-            },
-        );
+        let note_field = a
+            .note
+            .node_shaped(
+                ui,
+                keys::NOTE,
+                "add-note-field",
+                NOTE_LABEL,
+                NOTE_PLACEHOLDER,
+                Shape {
+                    room: Some(a.room - space::S2 - space::S1 - 2.0 - 2.0 * space::S3),
+                    ..Shape::default()
+                },
+            )
+            .title(NOTE_HINT);
         Node::new(Style {
             display: Display::Grid,
             gap: Size { width: zero(), height: length(2.0) },

@@ -179,6 +179,7 @@ fn ask_first(ui: &mut Ui, on: bool) -> Node {
         ..Style::default()
     })
     .name("ask-first")
+    .title(words::ASK_FIRST_TIP)
     .key(keys::ASK_FIRST)
     .access(accesskit::Role::Switch, words::ASK_FIRST)
     .look(Look { outline: ui.focus_ring(state), ..Look::default() })

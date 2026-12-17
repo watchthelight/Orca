@@ -243,6 +243,7 @@ pub fn recap(ui: &mut Ui, recap: &Recap) -> Node {
         .map(|person| {
             let who = if person.name.is_empty() { lines::RECAP_SOMEONE } else { &person.name };
             track_line(ui, who, &lines::recap_count(person.titles.len()))
+                .title(person.titles.join(", "))
         })
         .collect();
     parts.push(

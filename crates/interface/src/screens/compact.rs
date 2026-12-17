@@ -34,6 +34,7 @@ pub mod words {
     pub const IN_SYNC: &str = "In sync";
     pub const SYNCING: &str = "Syncing\u{2026}";
     pub const CONNECTED: &str = "Connected";
+    pub const WAITING_FOR_FRIEND: &str = "Waiting for someone to join";
 }
 
 pub mod keys {
@@ -305,7 +306,16 @@ pub fn standing(view: &PodView, telemetry: &serde_json::Value) -> (&'static str,
 }
 
 /// The step buttons: `.icon-button.compact__step`, 28 by 28 with a 16 pixel icon.
-fn step(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, off: bool) -> Node {
+fn step(
+    ui: &mut Ui,
+    key: Key,
+    name: &'static str,
+    icon: Icon,
+    label: &str,
+    off: Option<&str>,
+) -> Node {
+    let tip = off.unwrap_or(label).to_owned();
+    let off = off.is_some();
     let theme = ui.theme;
     let state = ui.state(key);
     Node::new(Style {
@@ -317,6 +327,7 @@ fn step(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, off:
         ..Style::default()
     })
     .name(name)
+    .title(tip)
     .key(key)
     .access(accesskit::Role::Button, label)
     .look(Look {
@@ -344,8 +355,9 @@ fn disc(canvas: &sk::Canvas, rect: sk::Rect, colour: sk::Color4f) {
 }
 
 /// `.compact__play`: the one filled control, a disc.
-fn play(ui: &mut Ui, going: bool, off: bool) -> Node {
+fn play(ui: &mut Ui, going: bool, off_why: Option<&str>) -> Node {
     let theme = ui.theme;
+    let off = off_why.is_some();
     let state = ui.state(keys::PLAY);
     let ground = if off {
         theme.solid
@@ -362,6 +374,7 @@ fn play(ui: &mut Ui, going: bool, off: bool) -> Node {
         ..Style::default()
     })
     .name("play")
+    .title(off_why.unwrap_or(label))
     .key(keys::PLAY)
     .access(accesskit::Role::Button, label)
     .look(Look {
@@ -390,6 +403,7 @@ fn cap(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, on: b
         ..Style::default()
     })
     .name(name)
+    .title(label)
     .key(key)
     .access(accesskit::Role::Button, label)
     .look(Look {
@@ -476,13 +490,14 @@ pub fn compact(
     }
 
     let title = match item {
-        Some(item) => Node::ellipsis(item.track.title.clone(), fonts, text::LABEL, theme.fg),
+        Some(item) => Node::ellipsis(item.track.title.clone(), fonts, text::LABEL, theme.fg)
+            .title(item.track.title.clone()),
         None => Node::ellipsis(words::NOTHING_PLAYING, fonts, text::LABEL, theme.fg_soft),
     };
     let mut names = vec![title];
     if let Some(item) = item {
         let by = item.track.artists.join(", ");
-        names.push(Node::ellipsis(by, fonts, text::META, theme.fg_soft));
+        names.push(Node::ellipsis(by.clone(), fonts, text::META, theme.fg_soft).title(by));
     }
     // `.compact__line`: a flex row aligned on the text's baseline; the dot's baseline is its
     // bottom edge.
@@ -516,6 +531,7 @@ pub fn compact(
         ..Style::default()
     })
     .name("line")
+    .title(says)
     .access(accesskit::Role::Status, says)
     .children([dot, Node::text(says_shaped, text::META.line, theme.fg_soft)]);
     names.push(line);
@@ -529,7 +545,7 @@ pub fn compact(
     .name("names")
     .children(names);
 
-    let off = item.is_none();
+    let off = super::pod::standing::steer_off(view);
     let transport = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -547,7 +563,8 @@ pub fn compact(
     let mut foot = vec![transport];
     if let Some(other) = friend {
         let mut disc_node =
-            avatar(ui, Some(&other.name), other.avatar.hue, 24.0, other.presence != "here");
+            avatar(ui, Some(&other.name), other.avatar.hue, 24.0, other.presence != "here")
+                .title(other.name.clone());
         // The disc is smoothed by coverage like the play button's.
         disc_node.item.look.ground = None;
         let [r, g, b] = crate::sky::oklch(0.73, 0.045, other.avatar.hue);
@@ -555,7 +572,7 @@ pub fn compact(
         disc_node = disc_node.with(Box::new(move |canvas, rect| disc(canvas, rect, colour)));
         foot.push(disc_node);
     } else if view.role == "host" {
-        foot.push(avatar(ui, None, 0.0, 24.0, false));
+        foot.push(avatar(ui, None, 0.0, 24.0, false).title(words::WAITING_FOR_FRIEND));
     }
     let foot = Node::new(Style {
         display: Display::Flex,

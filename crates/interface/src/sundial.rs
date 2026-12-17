@@ -547,7 +547,14 @@ pub fn button(
     } else {
         rest_sun
     };
-    node = node.name("sundial").key(key);
+    node = node
+        .name("sundial")
+        .title(if view.is_some_and(|v| v.open) {
+            words::CLOSE
+        } else {
+            crate::strings::chrome::DIAL
+        })
+        .key(key);
     node.item.look = Look {
         ground: Some(solid(mix(mix(clear, theme.wash, dial.hover), theme.wash_strong, dial.press))),
         corners: Corners::Orca([edge, shared, edge, r]),

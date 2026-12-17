@@ -27,6 +27,20 @@ pub mod players {
     pub const NOT_RUNNING: &str = "Not running";
     pub const OPEN_SHORT: &str = "Open";
     pub const RESTART_SHORT: &str = "Restart";
+
+    /// The tooltip of "Not visible to Orca" (`noSession`, strings/players.ts).
+    pub fn no_session(name: &str) -> String {
+        format!(
+            "{name} is running, but Windows doesn't show it as a music player yet. Play something in {name} once, then try again."
+        )
+    }
+
+    /// The tooltip of Restart, under the restart button (`restartWhy`).
+    pub fn restart_why(name: &str) -> String {
+        format!(
+            "{name} wasn't started by Orca, so tracks load through a link. Restart {name} to load them directly. This stops what it's playing."
+        )
+    }
 }
 
 /// The window's own controls (strings/chrome.ts) and the sun dial's button (strings/sky.ts).
@@ -71,6 +85,7 @@ pub mod invite {
     pub const ADMIT: &str = "Let in";
     pub const DECLINE: &str = "Decline";
     pub const ASK_FIRST: &str = "Ask before letting anyone in";
+    pub const ASK_FIRST_TIP: &str = "On: you decide before a friend with the link comes in. Joining with the code always asks you.";
     pub const END_POD: &str = "End Pod";
     pub const QUEUE: &str = "Queue";
 }

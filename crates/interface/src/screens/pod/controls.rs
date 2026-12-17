@@ -80,6 +80,7 @@ fn strip(ui: &mut Ui, strip: &Strip, open: bool) -> Node {
         ..Style::default()
     })
     .name("strip")
+    .title(if strip.stale { words::STRIP_STALE } else { words::STRIP_OPEN })
     .key(keys::SYNC)
     .access(accesskit::Role::Button, strip.text.clone())
     .look(Look {
@@ -164,7 +165,8 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
                 quiet: false,
                 off: off.is_some(),
             },
-        ),
+        )
+        .title(off.unwrap_or_default()),
         clock(ui, length_ms, true),
     ]);
 
@@ -251,7 +253,8 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
             quiet: true,
             off: volume.is_none(),
         },
-    );
+    )
+    .title(if volume.is_none() { words::NO_VOLUME } else { "" });
     let volume_box = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
