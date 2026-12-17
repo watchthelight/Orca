@@ -17,6 +17,7 @@ mod host;
 mod icon;
 mod inbox;
 mod invite_link;
+mod library;
 mod looker;
 mod marks;
 mod question;
@@ -27,6 +28,7 @@ mod shell;
 mod single;
 mod store;
 mod tray;
+mod whohas;
 mod words;
 
 use std::process::ExitCode;

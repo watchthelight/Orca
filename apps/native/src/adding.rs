@@ -6,19 +6,29 @@
 
 use std::time::Instant;
 
+use orca_app::library::LibraryFailure;
 use orca_app::pod::Hit;
 use orca_interface::field::Field;
 use orca_interface::pod::PodView;
 use orca_interface::screens::pod::Panel;
-use orca_interface::screens::pod::add::{Row, Tab, keys};
+use orca_interface::screens::pod::add::{Tab, keys};
 use orca_interface::screens::pod::standing::queue_off;
-use orca_interface::screens::pod::words::clock;
 use orca_ui::anim::{Key, sub};
 use serde_json::json;
 
-use crate::finds::{BATCH, Plan, find_failure, key_of, library_failure};
+use crate::finds::{Answer, BATCH, Plan, find_failure, key_of, library_failure};
 use crate::inbox::Msg;
 use crate::shell::{Shell, display_name, player_named};
+
+/// A track as the add command carries it: with the cover shown here, so the others show it
+/// before their own catalog has answered.
+pub fn send_form(hit: &Hit) -> Option<serde_json::Value> {
+    let mut track = serde_json::to_value(&hit.track).ok()?;
+    if let Some(address) = hit.artwork.as_deref().filter(|a| sendable(a)) {
+        track["artwork"] = json!(address);
+    }
+    Some(track)
+}
 
 /// A cover address the protocol takes along with a track: https, at most 256 characters, and
 /// only characters the page's own check allows (`sendable`).
@@ -34,6 +44,7 @@ impl Shell {
     pub fn open_add(&mut self) {
         self.panel = Some(Panel::Add);
         self.finds = crate::finds::Finds::default();
+        self.stock = crate::library::Stock::default();
         self.add_search = Field::new("");
         self.add_note = Field::new("");
         self.add_tab = Tab::Search;
@@ -49,20 +60,29 @@ impl Shell {
                             orca_app::players::Player::Spotify | orca_app::players::Player::Tidal
                         )
                     });
-                let reachable = match player {
-                    Some(player) => {
-                        let state = core.library_state(player).await;
-                        state.signed_in && !state.sign_in_again
+                let (mut reachable, mut why) = (false, None);
+                if let Some(player) = player {
+                    let state = core.library_state(player).await;
+                    reachable = state.signed_in && !state.sign_in_again;
+                    if !reachable {
+                        let failure = if state.signed_in {
+                            LibraryFailure::SignInAgain
+                        } else if state.through_player {
+                            LibraryFailure::PlayerClosed
+                        } else {
+                            LibraryFailure::NotSignedIn
+                        };
+                        why = Some(library_failure(&failure, display_name(player)));
                     }
-                    None => false,
-                };
-                inbox.post(Msg::Reach { reach, reachable });
+                }
+                inbox.post(Msg::Reach { reach, reachable, why });
             })
         });
     }
 
     /// Looks at the field and sends the search once it has rested.
     pub fn follow_add(&mut self, now: Instant) {
+        self.follow_ask(now);
         if self.panel != Some(Panel::Add) {
             return;
         }
@@ -89,7 +109,7 @@ impl Shell {
             Plan::Link => self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     let result = match core.track_link(&query).await {
-                        Ok(linked) => Ok(linked.found.into_iter().collect()),
+                        Ok(linked) => Ok(Answer::tracks(linked.found.into_iter().collect())),
                         Err(failure) => Err(find_failure(&failure, service)),
                     };
                     inbox.post(Msg::Found { turn, query, link: true, result });
@@ -98,7 +118,17 @@ impl Shell {
             Plan::Library(player) => self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     let result = match core.library_find(player, query.clone()).await {
-                        Ok(found) => Ok(found.tracks),
+                        Ok(found) => Ok(Answer {
+                            hits: found.tracks,
+                            albums: serde_json::to_value(&found.albums)
+                                .ok()
+                                .and_then(|v| serde_json::from_value(v).ok())
+                                .unwrap_or_default(),
+                            artists: serde_json::to_value(&found.artists)
+                                .ok()
+                                .and_then(|v| serde_json::from_value(v).ok())
+                                .unwrap_or_default(),
+                        }),
                         Err(failure) => Err(library_failure(&failure, display_name(player))),
                     };
                     inbox.post(Msg::Found { turn, query, link: false, result });
@@ -107,7 +137,7 @@ impl Shell {
             Plan::Catalog => self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     let result = match core.track_search(&query).await {
-                        Ok(found) => Ok(found),
+                        Ok(found) => Ok(Answer::tracks(found)),
                         Err(failure) => Err(find_failure(&failure, service)),
                     };
                     inbox.post(Msg::Found { turn, query, link: false, result });
@@ -116,39 +146,13 @@ impl Shell {
         }
     }
 
-    /// The rows of the results on show, for the panel.
-    pub fn add_rows(&self, view: &PodView, now: Instant) -> Vec<Row> {
-        let Some(hits) = &self.finds.hits else { return Vec::new() };
-        let off = queue_off(view).is_some() || self.finds.stale();
-        hits.iter()
-            .map(|hit| {
-                let key = key_of(hit);
-                Row {
-                    title: hit.track.title.clone(),
-                    by: hit.track.artists.join(", "),
-                    time: clock(u64::from(hit.track.duration_ms)),
-                    cover: hit.artwork.as_deref().and_then(|address| self.covers.cover(address)),
-                    done: self.finds.done(&key, now),
-                    off,
-                }
-            })
-            .collect()
-    }
-
-    /// Asks for the covers of the results on show.
-    pub fn want_result_covers(&mut self) {
-        let Some(hits) = &self.finds.hits else { return };
-        let player = self.pod_player();
-        let addresses: Vec<String> =
-            hits.iter().take(48).filter_map(|hit| hit.artwork.clone()).collect();
-        for address in addresses {
-            self.covers.want(&self.core, &self.inbox, &address, player);
-        }
-    }
-
-    /// A press on a row's Play next or Add. Returns whether the key was one of theirs.
+    /// A press on a row's Play next or Add, or on what the library puts on it. Returns whether
+    /// the key was one of theirs.
     pub fn row_keys(&mut self, pressed: Key, view: &PodView) -> bool {
-        let count = self.finds.hits.as_ref().map_or(0, Vec::len);
+        if self.library_keys(pressed, view) {
+            return true;
+        }
+        let count = self.shown_hits().len();
         for index in 0..count {
             let next = pressed == sub(keys::NEXT, index as u64);
             if next || pressed == sub(keys::ADD, index as u64) {
@@ -164,10 +168,10 @@ impl Shell {
     /// search runs, and are not added then; a second press while the first has no answer is
     /// not a second add.
     fn add_one(&mut self, index: usize, place: serde_json::Value, view: &PodView) {
-        if self.finds.stale() || queue_off(view).is_some() {
+        if (self.shows_search() && self.finds.stale()) || queue_off(view).is_some() {
             return;
         }
-        let Some(hit) = self.finds.hits.as_ref().and_then(|hits| hits.get(index)).cloned() else {
+        let Some(hit) = self.shown_hits().get(index).cloned() else {
             return;
         };
         let key = key_of(&hit);
@@ -188,16 +192,7 @@ impl Shell {
             for key in &keys {
                 self.finds.sending.insert(key.clone(), now);
             }
-            let tracks: Vec<serde_json::Value> = chunk
-                .iter()
-                .filter_map(|hit| {
-                    let mut track = serde_json::to_value(&hit.track).ok()?;
-                    if let Some(address) = hit.artwork.as_deref().filter(|a| sendable(a)) {
-                        track["artwork"] = json!(address);
-                    }
-                    Some(track)
-                })
-                .collect();
+            let tracks: Vec<serde_json::Value> = chunk.iter().filter_map(send_form).collect();
             let said = if part == 0 { note.clone() } else { None };
             let used = said.is_some();
             let command = json!({"do": "add", "tracks": tracks, "place": place, "note": said});

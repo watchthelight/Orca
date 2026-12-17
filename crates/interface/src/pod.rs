@@ -220,6 +220,8 @@ pub struct PodView {
     pub chat: Vec<ChatLine>,
     pub adverts: Vec<Seat>,
     pub can_ask: bool,
+    /// What this side's own open question about tracks came to so far (`who_has`).
+    pub who_has: Option<WhoHas>,
     pub can_offer: Option<String>,
     pub can_host: bool,
     pub offer: Option<Seat>,
@@ -232,6 +234,24 @@ pub struct PodView {
     pub queue: Queue,
     pub playback: Playback,
     pub player: PlayerView,
+}
+
+/// The answers to this side's question of who in the Pod can play some tracks.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WhoHas {
+    /// The tracks of the question, each by the first id it carries.
+    pub tracks: Vec<Option<ProviderRef>>,
+    pub answers: Vec<HasView>,
+}
+
+/// One person's answer: a state for each track of the question, in its order.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HasView {
+    pub who: Seat,
+    /// "pending", "matched", "alternative" or "unavailable".
+    pub found: Vec<String>,
 }
 
 /// The most guests a Pod takes.

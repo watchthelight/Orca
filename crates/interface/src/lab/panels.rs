@@ -12,6 +12,7 @@ use crate::controls::Ui;
 use crate::field::Field;
 use crate::pod::PodView;
 use crate::screens::pod::add::{self, Add, Tab};
+use crate::screens::pod::found::Part;
 use crate::screens::pod::panel::room;
 use crate::screens::pod::standing::Telemetry;
 use crate::screens::pod::sync::{self, Presets};
@@ -21,6 +22,7 @@ use crate::screens::pod::{BAR, Panel, chat};
 pub fn wanted(state: &str) -> Option<Panel> {
     match state {
         "add" | "add-results" => Some(Panel::Add),
+        state if super::library::wanted(state) => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" => Some(Panel::Chat),
         _ => None,
@@ -31,6 +33,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
         "add" | "add-results" | "sync" | "playing&panel=chat" => ("playing", "telemetry-host"),
+        state if super::library::wanted(state) => ("playing", "telemetry-host"),
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
@@ -43,10 +46,12 @@ pub fn panel(
     view: &PodView,
     telemetry: Option<&Telemetry>,
     which: Panel,
-    results: bool,
+    state: &str,
 ) -> Node {
     let (width, _) = room(ui, BAR);
+    let results = state == "add-results";
     match which {
+        Panel::Add if super::library::wanted(state) => super::library::panel(ui, view, state),
         Panel::Add => {
             ui.frame.focused = Some(add::keys::FIELD);
             ui.frame.focus_visible = true;
@@ -59,11 +64,18 @@ pub fn panel(
                     search: &mut search,
                     note: &mut note,
                     library: false,
+                    notes: view.reactions,
                     room: width,
-                    rows: if results { sample_rows() } else { Vec::new() },
-                    stale: false,
-                    status: None,
+                    opened: None,
+                    said: None,
+                    body: if results {
+                        vec![Part::Tracks { rows: sample_rows(), dim: false }]
+                    } else {
+                        Vec::new()
+                    },
                     hint: None,
+                    chip: None,
+                    results: 0,
                 },
             )
         }
@@ -83,14 +95,8 @@ pub fn panel(
 
 /// Four results as a search for "blue" might leave them: one already added.
 fn sample_rows() -> Vec<add::Row> {
-    let row = |title: &str, by: &str, time: &str, done| add::Row {
-        title: title.into(),
-        by: by.into(),
-        time: time.into(),
-        cover: None,
-        done,
-        off: false,
-    };
+    let row =
+        |title: &str, by: &str, time: &str, done| add::Row::plain(title, by, time, None, done);
     vec![
         row("Blue Hour", "The Marlowes", "3:42", add::Done::Added),
         row("Blue in Green", "Miles Davis", "5:37", add::Done::Nothing),

@@ -265,6 +265,7 @@ pub struct Shell {
     pub add_search: Field,
     pub add_note: Field,
     pub finds: crate::finds::Finds,
+    pub stock: crate::library::Stock,
     pub chat_field: Field,
     pub chat_seen: u64,
 
@@ -382,6 +383,7 @@ impl Shell {
             add_search: Field::new(""),
             add_note: Field::new(""),
             finds: crate::finds::Finds::default(),
+            stock: crate::library::Stock::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
             scrub: None,
@@ -1250,15 +1252,30 @@ impl Shell {
                 self.load_friends();
             }
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
-            Msg::Reach { reach, reachable } => {
+            Msg::Reach { reach, reachable, why } => {
                 if self.panel == Some(Panel::Add) {
                     self.finds.reach = reach;
                     self.finds.reach_read = true;
                     self.finds.reachable = reachable;
+                    self.stock.lib.why = why;
+                    if reachable {
+                        self.read_library();
+                    }
+                }
+            }
+            Msg::Library(answered) => {
+                if self.panel == Some(Panel::Add) {
+                    let view = self.view.take();
+                    self.take_library(answered, view.as_ref());
+                    self.view = view;
                 }
             }
             Msg::Found { turn, query, link, result } => {
+                let mine = turn == self.finds.turn;
                 self.finds.answer(turn, query, result, link);
+                if mine && let Some(hits) = self.finds.hits.clone() {
+                    self.read_liked(&hits);
+                }
             }
             Msg::Added { keys, ok, note_used } => {
                 for key in keys {

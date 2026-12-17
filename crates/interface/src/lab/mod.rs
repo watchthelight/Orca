@@ -13,6 +13,7 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
+mod library;
 mod panels;
 mod pod;
 

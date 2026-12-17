@@ -271,3 +271,222 @@ async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
     shell.drain();
     assert!(shell.take_moved(), "another reading does");
 }
+
+// The add panel's library: the answers are made up, and nothing asks a service or a player.
+
+fn spotify_shell() -> Shell {
+    use orca_app::pod::Reach;
+    use orca_protocol::ProviderKind;
+    let mut shell = shell();
+    shell.open = true;
+    shell.panel = Some(orca_interface::screens::pod::Panel::Add);
+    shell.finds.reach = Some(Reach {
+        provider: ProviderKind::Spotify,
+        search: Some(ProviderKind::Spotify),
+        lookup: true,
+    });
+    shell.finds.reach_read = true;
+    shell.finds.reachable = true;
+    shell
+}
+
+fn made_hit(id: &str, title: &str) -> orca_app::pod::Hit {
+    orca_app::pod::Hit {
+        track: orca_protocol::Track {
+            isrc: None,
+            title: title.into(),
+            artists: vec!["Ada".into()],
+            album: None,
+            version: None,
+            duration_ms: 60_000,
+            explicit: None,
+            year: None,
+            refs: vec![orca_protocol::ProviderRef {
+                provider: orca_protocol::ProviderKind::Spotify,
+                id: id.into(),
+            }],
+            artwork: None,
+        },
+        artwork: None,
+    }
+}
+
+fn page(names: &[&str], next: Option<&str>) -> orca_interface::screens::pod::library::ShelfPage {
+    let items: Vec<serde_json::Value> = names
+        .iter()
+        .map(|name| serde_json::json!({"kind": "playlist", "id": name, "name": name, "editable": true}))
+        .collect();
+    serde_json::from_value(serde_json::json!({"items": items, "next": next})).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_library_tab_fills_when_both_first_pages_are_in_and_not_before() {
+    use crate::library::Answered;
+    use orca_interface::screens::pod::add::Tab;
+    use orca_interface::screens::pod::found::Part;
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.lib.busy = true;
+    shell.stock.set_reading(2);
+    shell.stock.lib.service = "Spotify".into();
+    let now = Instant::now();
+    let view = fixture("playing");
+    shell.take_library(Answered::Shelves { playlists: true, result: Ok(page(&["P"], None)) }, None);
+    assert!(!shell.stock.lib.read, "one page is not the library");
+    shell.take_library(
+        Answered::Shelves { playlists: false, result: Ok(page(&["A"], Some("more"))) },
+        None,
+    );
+    assert!(shell.stock.lib.read && !shell.stock.lib.busy);
+    let (body, opened) = shell.add_body(&view, now);
+    assert_eq!(opened, None);
+    let more = body.iter().filter(|part| matches!(part, Part::More { .. })).count();
+    assert_eq!(more, 1, "Show more under the albums, which have a next page");
+}
+
+#[tokio::test]
+async fn a_failed_first_page_says_why_and_leaves_the_library_unread() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    shell.stock.lib.busy = true;
+    shell.stock.set_reading(2);
+    shell.take_library(Answered::Shelves { playlists: true, result: Ok(page(&["P"], None)) }, None);
+    shell.take_library(
+        Answered::Shelves { playlists: false, result: Err("Spotify refused the request.".into()) },
+        None,
+    );
+    assert!(!shell.stock.lib.read && !shell.stock.lib.busy);
+    assert_eq!(shell.stock.lib.why.as_deref(), Some("Spotify refused the request."));
+}
+
+#[tokio::test]
+async fn an_opened_list_takes_its_pages_and_drops_an_answer_for_one_that_was_left() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    let shelf =
+        Shelf { kind: "playlist".into(), id: "p".into(), name: "P".into(), ..Shelf::default() };
+    shell.stock.open = Some(Open {
+        turn: 3,
+        what: What::Shelf(shelf),
+        hits: Vec::new(),
+        next: None,
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    shell.take_library(
+        Answered::Tracks { turn: 2, result: Ok((vec![made_hit("x", "Old")], None)) },
+        None,
+    );
+    assert!(shell.stock.open.as_ref().is_some_and(|open| open.hits.is_empty() && open.busy));
+    shell.take_library(
+        Answered::Tracks { turn: 3, result: Ok((vec![made_hit("a", "One")], Some("n".into()))) },
+        None,
+    );
+    let open = shell.stock.open.as_ref();
+    assert!(open.is_some_and(|open| open.hits.len() == 1 && !open.busy));
+    assert_eq!(shell.shown_hits().len(), 1);
+}
+
+#[tokio::test]
+async fn going_back_puts_the_list_and_the_focus_where_they_were() {
+    use crate::library::{Open, What};
+    use orca_interface::screens::pod::add::keys;
+    use orca_interface::screens::pod::library::Shelf;
+    use orca_ui::anim::{key, sub};
+    let mut shell = spotify_shell();
+    assert!(!shell.back_from_open(), "nothing is open: the panel closes instead");
+    let opener = sub(keys::PLAYLISTS, 1);
+    shell.stock.open = Some(Open {
+        turn: 1,
+        what: What::Shelf(Shelf::default()),
+        hits: Vec::new(),
+        next: None,
+        busy: false,
+        notice: None,
+        said: None,
+    });
+    shell.stock.set_came_from(120.0, Some(opener));
+    assert!(shell.back_from_open());
+    assert!(shell.stock.open.is_none());
+    assert!(shell.out.contains(&Command::ScrollTo(key("add-results"), 120.0)));
+    assert!(shell.out.contains(&Command::Focus(opener)));
+}
+
+#[tokio::test]
+async fn a_like_is_felt_in_the_head_and_a_refused_one_is_said_under_it() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    let now = Instant::now();
+    shell.take_library(Answered::Like { id: "a".into(), want: true, result: Ok(()) }, None);
+    assert_eq!(shell.stock.liked.get("a"), Some(&true));
+    assert_eq!(shell.chip_ms(now).map(|(words, _)| words).as_deref(), Some("Liked"));
+    shell.take_library(Answered::Like { id: "a".into(), want: false, result: Ok(()) }, None);
+    assert_eq!(
+        shell.chip_ms(now).map(|(words, _)| words).as_deref(),
+        Some("Removed from liked songs")
+    );
+    shell.take_library(
+        Answered::Like {
+            id: "b".into(),
+            want: true,
+            result: Err("Spotify refused the request.".into()),
+        },
+        None,
+    );
+    assert_eq!(shell.stock.said.as_deref(), Some("Spotify refused the request."));
+    assert_eq!(shell.stock.liked.get("b"), None, "a refused like changes nothing");
+    let later = now + std::time::Duration::from_millis(1300);
+    assert_eq!(shell.chip_ms(later), None, "the chip is gone when its moment is over");
+}
+
+#[tokio::test]
+async fn a_row_menu_opens_on_its_button_and_closes_on_any_other_press() {
+    use orca_interface::screens::pod::add::keys;
+    use orca_ui::anim::sub;
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(vec![made_hit("a", "One"), made_hit("b", "Two")]);
+    shell.finds.shown_for = String::new();
+    let view = fixture("playing");
+    assert!(shell.library_keys(sub(keys::PLUS, 1), &view));
+    assert_eq!(shell.stock.menu, Some(1));
+    assert!(shell.library_keys(sub(keys::PLUS, 1), &view), "its button closes it again");
+    assert_eq!(shell.stock.menu, None);
+    shell.library_keys(sub(keys::PLUS, 0), &view);
+    assert_eq!(shell.stock.menu, Some(0));
+    assert!(!shell.library_keys(sub(keys::NEXT, 0), &view), "Play next is not the library's");
+    assert_eq!(shell.stock.menu, None);
+}
+
+#[tokio::test]
+async fn an_add_all_that_ends_early_says_how_far_it_got() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.stock.open = Some(Open {
+        turn: 5,
+        what: What::Shelf(Shelf::default()),
+        hits: Vec::new(),
+        next: None,
+        busy: false,
+        notice: None,
+        said: Some("Adding".into()),
+    });
+    shell.stock.adding_all = true;
+    shell.take_library(
+        Answered::AddedAll {
+            turn: 5,
+            count: 50,
+            total: 80,
+            why: Some("The host has locked the queue.".into()),
+        },
+        None,
+    );
+    assert!(!shell.stock.adding_all);
+    let said = shell.stock.open.as_ref().and_then(|open| open.said.clone());
+    assert_eq!(said.as_deref(), Some("50 of 80 tracks added. The host has locked the queue."));
+    shell.take_library(Answered::AddedAll { turn: 5, count: 80, total: 80, why: None }, None);
+    let said = shell.stock.open.as_ref().and_then(|open| open.said.clone());
+    assert_eq!(said.as_deref(), Some("80 tracks added"));
+}
