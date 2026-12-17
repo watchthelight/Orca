@@ -285,8 +285,17 @@ pub fn build<'a>(
             waiting: &waiting,
             clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
         },
-        row: staged.map(|staged| staged.row).unwrap_or_default(),
-        can_open_player: true,
+        row: {
+            let mut row = staged.map(|staged| staged.row).unwrap_or_default();
+            // `chat-kept`: the Pod refused the line, and the people strip says so, as the
+            // reference does (Pod.svelte `say` of the refusal's words).
+            if state == "chat-kept" {
+                row.notice = Some("The host didn't accept the change.");
+            }
+            row
+        },
+        // 2.5.6's laboratory gives the screen no way to open a player.
+        can_open_player: false,
         stage_art: None,
     };
     let panel = p

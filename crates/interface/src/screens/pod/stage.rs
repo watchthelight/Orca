@@ -114,7 +114,7 @@ fn trouble_height(ui: &Ui, view: &PodView, fix: Option<Fix>, text_of: &str, widt
     if lines == 1 && wide + space::S3 + button_w <= width {
         words_h.max(28.0)
     } else {
-        words_h + space::S1 + 28.0
+        words_h + space::S3 + 28.0
     }
 }
 
@@ -135,7 +135,8 @@ fn trouble_line(ui: &mut Ui, view: &PodView, fix: Option<Fix>, said: &str, width
         display: Display::Flex,
         flex_wrap: FlexWrap::Wrap,
         align_items: AlignItems::CENTER,
-        gap: Size { width: length(space::S3), height: length(space::S1) },
+        // `row-gap: s1` is followed by `gap: s3` in the CSS, which sets the row gap too.
+        gap: Size { width: length(space::S3), height: length(space::S3) },
         margin: Rect { top: length(space::S1), ..Rect::zero() },
         ..Style::default()
     })

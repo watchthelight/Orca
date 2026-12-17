@@ -20,6 +20,8 @@ const remove = `[...document.querySelectorAll(".people__menu .people__item")].at
 const end = press(".people__word", 0);
 /** The Pod ends, by the host (the lab wish `recap=1` gives the page this). */
 const over = "window.__end()";
+/** Lets go of the focus the menu took, then the harness waits 1500 ms: the picture is of the menu at rest, not of a wash fading. */
+const blur = "document.activeElement?.blur()";
 /** The first of the four reactions: Love. */
 const love = press(".reactions__one", 0);
 
@@ -33,13 +35,13 @@ const friends = `(command) =>
 
 export const EXTRA = {
   // The guest's menu: what guests may do, the offer of the Pod, taking the guest out.
-  "guest-menu": { lab: "playing", steps: [guest] },
-  "guest-menu-remove": { lab: "playing", steps: [guest, remove] },
-  "guest-menu-offered": { lab: "playing&offer=1", steps: [guest] },
-  "guest-menu-update": { lab: "playing&offer=update", steps: [guest] },
+  "guest-menu": { lab: "playing", steps: [guest, blur] },
+  "guest-menu-remove": { lab: "playing", steps: [guest, remove, blur] },
+  "guest-menu-offered": { lab: "playing&offer=1", steps: [guest, blur] },
+  "guest-menu-update": { lab: "playing&offer=update", steps: [guest, blur] },
   // Add friend: the icon beside a name (a guest's view) and the item in the guest's menu (the
   // host's). The program is stubbed to say friends are on, with an id and nobody yet a friend.
-  "guest-menu-friend": { lab: "playing&orcaid=1", steps: [guest], stub: friends },
+  "guest-menu-friend": { lab: "playing&orcaid=1", steps: [guest, blur], stub: friends },
   "playing-guest&orcaid=1": { lab: "playing-guest&orcaid=1", stub: friends },
   // The offer of the Pod as the sides see it: the host waits, the guest is asked, the others
   // read whom it is between.
