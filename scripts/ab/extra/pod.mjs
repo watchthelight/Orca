@@ -1,0 +1,49 @@
+// <wtl> project: orca | file: scripts/ab/extra/pod.mjs | author: watchthelight </wtl>
+// Views of the Pod's people row, the stage's trouble line and the card at the end of a Pod,
+// for scripts/ab/reference.mjs (`--states extra`, or by name). The names are the ones the Rust
+// interface's laboratory gives the same views (crates/interface/src/lab/podrow.rs), so each
+// picture of 2.5.6 lies under the picture of the native interface.
+//
+// A view that 2.5.6's laboratory has a wish for is its lab string (`playing&offer=1`); one that
+// a person presses their way to is a lab state and the presses. The wishes `fail`, `absent` and
+// `independent` are the ones apps/desktop/src/lab/Lab.svelte gained with this file; `offer`,
+// `three`, `ad` were there. No stub: the Pod of the laboratory is the page's own, nothing asks
+// the program.
+
+const press = (selector, index = 0) =>
+  `document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.click()`;
+/** The first guest's name in the row: the button that opens the guest's menu. */
+const guest = press(".person--menu", 0);
+/** The last item of the guest's menu: Remove from Pod. */
+const remove = `[...document.querySelectorAll(".people__menu .people__item")].at(-1)?.click()`;
+/** The way out of the Pod at the end of the row (End Pod, and in its question the same word). */
+const end = press(".people__word", 0);
+/** The first of the four reactions: Love. */
+const love = press(".reactions__one", 0);
+
+export const EXTRA = {
+  // The guest's menu: what guests may do, the offer of the Pod, taking the guest out.
+  "guest-menu": { lab: "playing", steps: [guest] },
+  "guest-menu-remove": { lab: "playing", steps: [guest, remove] },
+  "guest-menu-offered": { lab: "playing&offer=1", steps: [guest] },
+  "guest-menu-update": { lab: "playing&offer=update", steps: [guest] },
+  // The offer of the Pod as the sides see it: the host waits, the guest is asked, the others
+  // read whom it is between.
+  "playing&offer=1": { lab: "playing&offer=1" },
+  "playing-guest&offer=you": { lab: "playing-guest&offer=you" },
+  "playing-guest&three=1&offer=2": { lab: "playing-guest&three=1&offer=2" },
+  // Somebody's advertisement holds the Pod.
+  "playing&ad=1": { lab: "playing&ad=1" },
+  // End Pod with others in it asks first, by name and for all of them.
+  "end-question": { lab: "playing", steps: [end] },
+  "end-question-three": { lab: "playing&three=1", steps: [end] },
+  // The one thing wrong on this side, under the stage's names, and its button.
+  "playing&independent=1": { lab: "playing&independent=1" },
+  "playing&fail=timeout": { lab: "playing&fail=timeout" },
+  "playing&absent=1": { lab: "playing&absent=1" },
+  "pod-empty&absent=1": { lab: "pod-empty&absent=1" },
+  // The card at the end of a Pod: after one reaction, and after none. The host asks first, so
+  // End Pod is pressed twice.
+  recap: { lab: "playing", steps: [love, end, end] },
+  "recap-plain": { lab: "playing", steps: [end, end] },
+};
