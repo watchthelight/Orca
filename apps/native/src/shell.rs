@@ -216,6 +216,10 @@ pub struct Shell {
     pub had_guests: usize,
     pub was_asked: bool,
     pub ended: Option<PodView>,
+    /// The people row's menu and questions, and the Pod as it last stood (podrow.rs).
+    pub row: crate::podrow::PodRow,
+    /// How the cover gives way to the next one (artfade.rs).
+    pub art: crate::artfade::Fades,
     pub said: Option<(String, Instant)>,
     pub queue_shown: bool,
     /// The queue row in the hand, if one is.
@@ -226,6 +230,9 @@ pub struct Shell {
     /// How the queue's rows travel when the list changes.
     pub queue_reflow: std::cell::RefCell<orca_interface::transition::Reflow>,
     pub compact_on: bool,
+    /// The window is on its way between the full size and the compact player's, since this
+    /// moment: only the environment shows meanwhile (lib/compact.svelte.ts, `switching`).
+    pub switching: Option<Instant>,
     pub compact_on_top: bool,
     pub last_discord: Option<(bool, Option<(u8, u8)>)>,
 
@@ -350,9 +357,12 @@ impl Shell {
             had_guests: 0,
             was_asked: false,
             ended: None,
+            row: crate::podrow::PodRow::default(),
+            art: crate::artfade::Fades::default(),
             said: None,
             queue_shown,
             compact_on: false,
+            switching: None,
             compact_on_top,
             last_discord: None,
             name_field: Field::new(name.clone()),
@@ -903,6 +913,7 @@ impl Shell {
         self.connecting_since = Some(Instant::now());
         self.view = None;
         self.telemetry = None;
+        self.row.reset();
         self.reset_panels();
         self.open = true;
         self.turn += 1;
@@ -992,6 +1003,7 @@ impl Shell {
         self.open = false;
         self.view = None;
         self.telemetry = None;
+        self.row.reset();
         self.reset_panels();
         self.quit_asked = false;
         self.close_asked = false;
@@ -1087,6 +1099,7 @@ impl Shell {
             self.core.compact_player_used();
         }
         self.compact_on = on;
+        self.switching = Some(Instant::now());
         self.out.push(Command::Compact {
             on,
             on_top: on && self.compact_on_top,
@@ -1231,7 +1244,11 @@ impl Shell {
                 self.look();
             }
             Msg::Version(version) => self.version = Some(version),
-            Msg::Refused(text) => self.say(text),
+            Msg::Refused(text) => {
+                // An accepted offer that the Pod refused leaves the buttons as they were.
+                self.row.accepting = false;
+                self.say(text);
+            }
             Msg::Crash(note) => self.crash = note.map(|note| *note),
             Msg::Link(link) => {
                 if let Some(link) = link {
@@ -1409,6 +1426,7 @@ impl Shell {
             return;
         }
         let first = self.view.is_none();
+        self.row_takes(&view);
         self.view_at = Instant::now();
         if view.stage == "open" || view.stage == "away" {
             self.reached = true;

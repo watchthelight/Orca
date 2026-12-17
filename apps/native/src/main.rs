@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adding;
+mod artfade;
 mod covers;
 mod dev;
 mod finds;
@@ -19,6 +20,7 @@ mod inbox;
 mod invite_link;
 mod looker;
 mod marks;
+mod podrow;
 mod question;
 mod reorder;
 mod router;

@@ -19,13 +19,14 @@ use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
 use orca_interface::screens::pod::add::{self, Add, Tab};
-use orca_interface::screens::pod::art::backdrop;
+use orca_interface::screens::pod::art::backdrop_crossing;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
+use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
 use orca_interface::screens::pod::standing::queue_off;
 use orca_interface::screens::pod::sync as sync_panel;
@@ -64,6 +65,9 @@ const UPDATE: Key = key("app.update");
 
 /// How often the position of a playing track is drawn anew.
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// How long the page waits for its window to arrive at the other size before it draws anyway
+/// (lib/compact.svelte.ts, `PATIENCE_MS`).
+const SWITCH_PATIENCE: Duration = Duration::from_millis(800);
 /// How often the live sky is worked out again.
 const SKY_EVERY: Duration = Duration::from_secs(60);
 
@@ -198,15 +202,30 @@ impl Shell {
             }
             ids::FRIENDS => friends::friends(ui, &self.friends, &mut self.friends_field),
             ids::STANDBY => {
-                let view = self.view.clone().or_else(|| self.ended.clone())?;
-                standby::standby(ui, Some(&view), true, None)
+                // A screen whose Pod is gone is drawn from the Pod as it last stood, as it
+                // fades out.
+                let view = self
+                    .view
+                    .clone()
+                    .or_else(|| self.ended.clone())
+                    .or_else(|| self.row.gone.clone())?;
+                // The card of a Pod that ended: of the one this side ended, or of the one the
+                // host ended, as it last stood open (pod/Recap.svelte, screens/Pod.svelte).
+                let stood = if view.stage == "over" && self.ended.is_none() {
+                    self.row.last_open.clone()
+                } else {
+                    self.ended.clone()
+                };
+                let card = stood.and_then(|stood| recap_of(&stood));
+                let card = card.map(|card| recap_card(ui, &card));
+                standby::standby(ui, Some(&view), true, card)
             }
             ids::INVITE => {
-                let view = self.view.clone()?;
+                let view = self.view.clone().or_else(|| self.row.gone.clone())?;
                 invite::invite(ui, &view, self.said_now())
             }
             ids::POD => {
-                let view = self.view.clone()?;
+                let view = self.view.clone().or_else(|| self.row.gone.clone())?;
                 self.pod_node(ui, &view, player)
             }
             _ => self.home_node(ui),
@@ -321,16 +340,7 @@ impl Shell {
         // The artwork of what plays is the environment while a Pod shows it.
         let player = self.pod_player();
         let in_pod = self.in_pod_screen() && !self.pod_settings;
-        let artwork = if in_pod {
-            self.view
-                .as_ref()
-                .and_then(|view| view.queue.current.as_ref())
-                .and_then(|item| key_of(item, player))
-                .filter(|_| self.store.flag(store::COVER_LIGHT, true))
-                .and_then(|key| self.covers.backdrop(&key))
-        } else {
-            None
-        };
+        let artwork = self.environment_art(frame.tweens, player, in_pod);
         let base = Theme::of(&sky);
         let theme = if artwork.is_some() {
             luminous(&base)
@@ -354,16 +364,31 @@ impl Shell {
             actions.push(icon_button(&mut ui, UPDATE, "update", Icon::Update, &label));
         }
 
+        if self.switching.is_some() {
+            // Between the two sizes nothing but the environment shows: a full layout in a small
+            // window, or the small one in a full window, would be on screen for as long as the
+            // window takes.
+            let seen = painted(&sky, bearing).ground;
+            let mut root = window(ground, Node::default(), None);
+            if let Some((behind, front, t)) = artwork {
+                let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
+                root.children.insert(1, backdrop_crossing(front, behind, t, under));
+                root.item.look.lcd = true;
+            }
+            return root;
+        }
         let overlay;
         if self.compact_on && self.view.is_some() {
             // The compact player is the whole window, with no title bar.
             let view = self.view.clone().unwrap_or_default();
+            let cover = self.stage_art(ui.frame.tweens, &view, player).flatten();
             let mut root = compact_screen::compact(
                 &mut ui,
                 &ground,
                 &view,
                 &self.telemetry_json,
                 self.compact_on_top,
+                compact_screen::Art::Live { cover, environment: artwork },
             );
             root.item.look.lcd = true;
             if let Some(node) = self.overlay_node(&mut ui) {
@@ -439,11 +464,11 @@ impl Shell {
         if id == ids::SETTINGS {
             self.cross_pages(&mut ui, &mut root);
         }
-        if let Some(prepared) = artwork {
+        if let Some((behind, front, t)) = artwork {
             let seen = painted(&sky, bearing).ground;
             let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
             // The artwork lies over the sky and under the screen and the title bar.
-            root.children.insert(1, backdrop(prepared, under));
+            root.children.insert(1, backdrop_crossing(front, behind, t, under));
             root.item.look.lcd = true;
         }
         if let Some(node) = overlay {
@@ -628,6 +653,10 @@ impl Shell {
             Some(Panel::Chat) => Some(chat::chat(ui, view, &mut self.chat_field, room)),
             _ => None,
         };
+        let notice = self.said_now().map(str::to_owned);
+        let row = self.people_row(ui, view, notice.as_deref());
+        let stage_art = self.stage_art(ui.frame.tweens, view, player);
+        let can_open_player = player.is_some();
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
@@ -643,6 +672,9 @@ impl Shell {
             scrub_ms: self.scrub.map(|held| held.ms),
             level: self.level.map(|held| held.level),
             motion: &motion,
+            row,
+            can_open_player,
+            stage_art,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -708,6 +740,14 @@ impl Shell {
         if self.store.flag(store::SKY_LIVE, false) {
             soonest(now + SKY_EVERY);
         }
+        if let Some(at) = self.art.due(now) {
+            soonest(at);
+        }
+        if let Some(since) = self.switching
+            && since + SWITCH_PATIENCE > now
+        {
+            soonest(since + SWITCH_PATIENCE);
+        }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
         }
@@ -719,6 +759,9 @@ impl Shell {
     /// What happens on the timers: the players looked for, the day's look for a new version.
     fn tick(&mut self) {
         let now = Instant::now();
+        if self.switching.is_some_and(|since| now >= since + SWITCH_PATIENCE) {
+            self.switching = None;
+        }
         if now >= self.next_discord
             && self.settings_pane == Pane::Privacy
             && (self.screen == Screen::Settings || self.pod_settings)
@@ -1254,6 +1297,10 @@ impl Shell {
 
     fn pod_keys(&mut self, pressed: Key) {
         let Some(view) = self.view.clone() else { return };
+        // A press anywhere else closes the guest's menu, as a popover is light-dismissed.
+        if self.row.open && !self.row_owns(pressed, &view) {
+            self.row.close();
+        }
         if pressed == GEAR {
             if self.pod_settings {
                 self.close_settings();
@@ -1292,8 +1339,7 @@ impl Shell {
             self.invite_keys(pressed, &view);
             return;
         }
-        if pressed == people::LEAVE {
-            self.leave(Screen::Home, false);
+        if self.people_keys(pressed, &view) {
             return;
         }
         if self.panel_keys(pressed, &view) {
@@ -1670,6 +1716,14 @@ impl Shell {
         } else if pressed == controls::QUEUE {
             self.queue_shown = !self.queue_shown;
             self.store.set_flag(store::QUEUE_HIDDEN, !self.queue_shown);
+        } else if pressed == stage::OPEN_PLAYER {
+            if let Some(player) = self.pod_player() {
+                self.open_player(player, false);
+            }
+        } else if pressed == stage::FOLLOW {
+            self.send(serde_json::json!({"do": "follow", "on": true}));
+        } else if pressed == stage::RESYNC {
+            self.send(serde_json::json!({"do": "resync"}));
         } else if pressed == controls::COMPACT {
             self.compact(true);
         } else if pressed == queue::CLEAR {
@@ -1826,6 +1880,10 @@ mod ids {
 }
 
 impl App for Shell {
+    fn dismissable(&self) -> bool {
+        self.row.open
+    }
+
     fn view(&mut self, frame: &mut Frame) -> Node {
         self.tick();
         let node = self.build(frame);
@@ -1852,8 +1910,13 @@ impl App for Shell {
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
                     self.activate(asks::CANCEL);
+                } else if self.row.open {
+                    self.row.close();
                 }
             }
+            Event::Key { key, .. } if self.menu_arrow(key, frame.focused) => {}
+            Event::Away => self.row.close(),
+            Event::Compacted => self.switching = None,
             Event::Activate(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
             Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),

@@ -200,6 +200,20 @@ pub struct PictureView {
     pub id: Seat,
 }
 
+/// How the last offer of the Pod came out, for as long as this side is in the Pod.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OfferPast {
+    /// Counts the offers this side saw end, so a new one is told from the last.
+    pub n: u64,
+    /// The name of the guest the Pod was offered to.
+    pub name: String,
+    /// Whether that guest is this side.
+    pub yours: bool,
+    /// "declined", "no_answer", "withdrawn", "left", "failed" or "moved".
+    pub outcome: String,
+}
+
 /// The Pod as the engine last described it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -223,6 +237,7 @@ pub struct PodView {
     pub can_offer: Option<String>,
     pub can_host: bool,
     pub offer: Option<Seat>,
+    pub offer_past: Option<OfferPast>,
     pub invitation: Option<Invitation>,
     pub asking: Option<Asking>,
     pub match_number: Option<u16>,
