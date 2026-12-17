@@ -139,6 +139,16 @@ pub enum Content {
         align: Align,
         lines: RefCell<Vec<Shaped>>,
     },
+    /// One line that is cut with an ellipsis when its box is narrower than it (`overflow: hidden;
+    /// text-overflow: ellipsis; white-space: nowrap`): the kept text and the ellipsis, or none
+    /// when it fits.
+    Ellipsis {
+        text: String,
+        style: TextStyle,
+        shaped: Shaped,
+        colour: sk::Color4f,
+        cut: RefCell<Option<(Shaped, Shaped)>>,
+    },
     /// Anything else.
     Draw(Drawing),
 }
@@ -148,6 +158,7 @@ impl std::fmt::Debug for Content {
         match self {
             Content::Nothing => write!(f, "Nothing"),
             Content::Text { shaped, .. } => write!(f, "Text({})", shaped.width),
+            Content::Ellipsis { text, .. } => write!(f, "Ellipsis({text:?})"),
             Content::Icon { icon, .. } => write!(f, "Icon({})", icon.name()),
             Content::Paragraph { text, .. } => write!(f, "Paragraph({text:?})"),
             Content::Draw(_) => write!(f, "Draw"),
@@ -378,6 +389,32 @@ impl Node {
         Self {
             style,
             item: Item { content: Content::Text { shaped, colour }, ..Item::default() },
+            children: Vec::new(),
+        }
+    }
+
+    /// A line of text that takes the width its place gives it and is cut with an ellipsis when
+    /// it is wider (`text-overflow: ellipsis`). Its box is as tall as its line and as wide as
+    /// the place lets it be, at most its text: in a row it shrinks, in a grid it stretches.
+    pub fn ellipsis(
+        text: impl Into<String>,
+        fonts: &Fonts,
+        style: TextStyle,
+        colour: sk::Color4f,
+    ) -> Self {
+        let text = text.into();
+        let shaped = fonts.shape(&text, &style);
+        Self {
+            style: Style {
+                size: Size { width: auto(), height: length(style.line) },
+                min_size: Size { width: zero(), height: auto() },
+                flex_shrink: 1.0,
+                ..Style::default()
+            },
+            item: Item {
+                content: Content::Ellipsis { text, style, shaped, colour, cut: RefCell::new(None) },
+                ..Item::default()
+            },
             children: Vec::new(),
         }
     }
@@ -899,6 +936,16 @@ impl Tree {
                 *colour,
             ),
             Content::Draw(draw) => draw(canvas, rect),
+            Content::Ellipsis { shaped, colour, cut, .. } => {
+                let baseline = shaped.baseline(rect.top, rect.height()).round();
+                match &*cut.borrow() {
+                    Some((head, tail)) => {
+                        head.draw(canvas, rect.left, baseline, *colour);
+                        tail.draw(canvas, rect.left + head.width, baseline, *colour);
+                    }
+                    None => shaped.draw(canvas, rect.left, baseline, *colour),
+                }
+            }
             Content::Paragraph { style, colour, align, lines, .. } => {
                 for (index, line) in lines.borrow().iter().enumerate() {
                     let top = rect.top + style.line * index as f32;
@@ -1019,6 +1066,20 @@ fn measure(
     available: Size<AvailableSpace>,
     item: Option<&mut Item>,
 ) -> Size<f32> {
+    if let Some(Item { content: Content::Ellipsis { text, style, shaped, cut, .. }, .. }) = item {
+        let natural = (shaped.width * 64.0).ceil() / 64.0;
+        // A width given for the box, or one it is offered, cuts the line; a question about how
+        // wide the line would like to be leaves what was cut as it was.
+        let offered = known.width.or(match available.width {
+            AvailableSpace::Definite(width) => Some(width),
+            _ => None,
+        });
+        if let Some(offered) = offered {
+            *cut.borrow_mut() = fonts.fit(text, style, offered);
+        }
+        let width = known.width.unwrap_or_else(|| offered.map_or(natural, |w| w.min(natural)));
+        return Size { width, height: known.height.unwrap_or(style.line) };
+    }
     let Some(Item { content: Content::Paragraph { text, style, lines, .. }, .. }) = item else {
         return Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) };
     };

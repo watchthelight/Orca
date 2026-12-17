@@ -194,9 +194,10 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                     min_size: Size { width: zero(), height: length(32.0) },
                     ..Style::default()
                 })
-                .child(Node::text(
-                    ui.fonts.shape(&artists, &by_style),
-                    by_style.line,
+                .child(Node::ellipsis(
+                    artists.clone(),
+                    ui.fonts,
+                    by_style,
                     theme.fg_soft,
                 )),
             );

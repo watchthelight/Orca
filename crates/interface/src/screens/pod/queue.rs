@@ -164,12 +164,13 @@ fn row(
     let by = second(view, item);
     let words_box = Node::new(Style {
         display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
     .children([
-        Node::text(ui.fonts.shape(&item.track.title, &title_style), title_style.line, title_ink),
-        Node::text(ui.fonts.shape(&by, &text::META), text::META.line, by_ink),
+        Node::ellipsis(item.track.title.clone(), ui.fonts, title_style, title_ink),
+        Node::ellipsis(by.clone(), ui.fonts, text::META, by_ink),
     ]);
     let main = Node::new(Style {
         display: Display::Flex,

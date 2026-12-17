@@ -46,3 +46,17 @@ fn puts_the_baseline_where_the_line_box_does() {
     // At 14 px in a line of 20: one pixel over, one under.
     assert_eq!(baseline(702.0, 20.0, 14.0, 4.0), 717.0);
 }
+
+#[test]
+fn a_cut_line_with_its_ellipsis_fits_the_room_and_a_whole_one_is_left() {
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let style = Style::new(Face::Sans, 400.0, 14.0, 20.0);
+    let text = "A very long name that cannot fit in the room it was given";
+    let whole = fonts.shape(text, &style).width;
+    assert!(fonts.fit(text, &style, whole + 1.0).is_none());
+    let room = 120.0;
+    let (head, tail) = fonts.fit(text, &style, room).expect("it is cut");
+    assert!(head.width + tail.width <= room);
+    assert!(head.width + tail.width > room - 14.0);
+    assert!(head.width < whole);
+}

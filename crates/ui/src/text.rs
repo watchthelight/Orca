@@ -261,6 +261,37 @@ impl Fonts {
     /// at spaces, a word wider than the line left whole on a line of its own, and at every
     /// line break in the text. Each line is shaped by itself, its spaces at the end left out.
     pub fn wrap(&self, text: &str, style: &Style, width: f32) -> Vec<Shaped> {
+        self.wrap_inner(text, style, width)
+    }
+
+    /// One line cut to fit `width` as `text-overflow: ellipsis` cuts it: the most characters
+    /// whose text and the ellipsis (U+2026, in the same font) fit together. Chromium sets the
+    /// kept text and the ellipsis as two runs, the ellipsis after the advance of the text.
+    /// None when the whole line fits.
+    pub fn fit(&self, text: &str, style: &Style, width: f32) -> Option<(Shaped, Shaped)> {
+        let whole = self.shape(text, style);
+        if whole.width <= width {
+            return None;
+        }
+        let tail = self.shape("\u{2026}", style);
+        let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        // The largest count of characters kept for which the text and the ellipsis fit.
+        let (mut low, mut high) = (0, ends.len());
+        let mut best = (self.shape("", style), 0);
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            let head = self.shape(&text[..ends[middle]], style);
+            if head.width + tail.width <= width {
+                best = (head, middle);
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        Some((best.0, tail))
+    }
+
+    fn wrap_inner(&self, text: &str, style: &Style, width: f32) -> Vec<Shaped> {
         let mut lines = Vec::new();
         for paragraph in text.split('\n') {
             let mut line = String::new();

@@ -82,8 +82,7 @@ pub fn chat(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32) -> Node {
                 32.0,
                 person.is_none(),
             );
-            let mut said =
-                vec![Node::text(ui.fonts.shape(&name, &text::STRONG), text::STRONG.line, theme.fg)];
+            let mut said = vec![Node::ellipsis(name.clone(), ui.fonts, text::STRONG, theme.fg)];
             for line in lines {
                 said.push(Node::paragraph(line, text::BODY, theme.fg, Align::Start));
             }

@@ -57,14 +57,17 @@ fn who(ui: &Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node
                 ..Style::default()
             })
             .name("person-text")
-            .child(Node::text(
-                ui.fonts.shape(&person.name, &text::STRONG),
-                text::STRONG.line,
-                theme.fg,
-            ))
-            .child(Node::text(
-                ui.fonts.shape(&line(view, person), &text::META),
-                text::META.line,
+            .child({
+                // `.person__name`: at most 180 pixels wide.
+                let mut name =
+                    Node::ellipsis(person.name.clone(), ui.fonts, text::STRONG, theme.fg);
+                name.style.max_size.width = length(180.0);
+                name
+            })
+            .child(Node::ellipsis(
+                line(view, person),
+                ui.fonts,
+                text::META,
                 theme.fg_soft,
             )),
         );
