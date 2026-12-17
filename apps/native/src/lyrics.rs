@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: apps/native/src/lyrics.rs | author: watchthelight </wtl>
-//! The lyrics panel in the window (docs/decisions/0026-synced-lyrics-from-lrclib.md): what the
+//! The lyrics panel in the window (docs/decisions/0029-synced-lyrics-from-lrclib.md): what the
 //! shell library knows of the track's lyrics, the Pod's position, and the memory a movement
 //! needs: which line was lit before this one and since when, and where the list was last put.
 //!

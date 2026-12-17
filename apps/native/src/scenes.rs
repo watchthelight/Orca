@@ -677,6 +677,7 @@ impl Shell {
             privacy: PrivacyPane {
                 usage: self.usage.map(|enabled| Usage { enabled }),
                 discord_on: self.store.flag(store::DISCORD, false),
+                lyrics: Some(self.core.lyrics_state().on),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
                 preview: self.more.preview,
@@ -722,6 +723,14 @@ impl Shell {
             && let Some(last) = view.chat.last()
         {
             self.chat_seen = last.n;
+        }
+        // No synced lyrics for the track: the panel shuts, and the lyrics button says why it
+        // cannot open (decision 0029).
+        let lyrics_state = self.core.lyrics_state();
+        let none = lyrics_state.on && lyrics_state.shown == orca_app::lyrics::Shown::NotFound;
+        if none && self.panel == Some(Panel::Lyrics) {
+            self.panel = None;
+            self.lyrics.closed();
         }
         // A panel comes in over the queue and goes out again, the queue under it fading the
         // other way (`transition:screen`, `queue`).
@@ -836,6 +845,7 @@ impl Shell {
             dedication: &dedication,
             crossing: crossing.as_ref(),
             lyrics: true,
+            lyrics_none: none,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -1457,6 +1467,14 @@ impl Shell {
                 self.set_usage(!on);
                 self.felt_at("privacy", "Saved");
             }
+        } else if pressed == panes::keys::LYRICS {
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            self.felt_at("privacy", "Saved");
         } else if pressed == panes::keys::DISCORD
             && self.discord.as_ref().is_some_and(|state| state.available)
         {
@@ -1709,6 +1727,10 @@ impl Shell {
             return true;
         }
         if pressed == controls::LYRICS {
+            // The button of a track with no lyrics is off: it says why in its tooltip.
+            if self.core.lyrics_state().shown == orca_app::lyrics::Shown::NotFound {
+                return true;
+            }
             self.panel = toggle(self.panel, Panel::Lyrics);
             self.lyrics.closed();
             return true;

@@ -378,7 +378,7 @@ and follows GitHub's redirect to one of its file hosts, `release-assets.githubus
 or `objects.githubusercontent.com`. The code refuses any other host
 (`crates/update/src/lib.rs`). No record of that request has been taken.
 
-- Synced lyrics (3.0, decision 0026). With the switch on, Orca asks `lrclib.net` over https,
+- Synced lyrics (3.0, decision 0029). With the switch on, Orca asks `lrclib.net` over https,
   from the shell's own process and not the pages' browser, when the Pod's track changes: one
   `GET /api/get`, then a `GET /api/search` when that found nothing usable. No record of it has
   been taken, and none was taken for the change that added it. Take the records again before

@@ -167,6 +167,11 @@ pub fn build<'a>(
             view.privacy.see_open = true;
             beyond.usage_preview = Some(LongText::new(USAGE_SAMPLE));
         }
+        // The row for synced lyrics (decision 0029), on and off.
+        "settings-privacy-lyrics" | "settings-privacy-lyrics-off" => {
+            view.pane = Pane::Privacy;
+            view.privacy.lyrics = Some(state == "settings-privacy-lyrics");
+        }
         "settings-friend-settings" => {
             view.pane = Pane::Friends;
             beyond.inner = Some(Inner::FriendSettings);

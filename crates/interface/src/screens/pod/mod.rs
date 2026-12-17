@@ -43,7 +43,7 @@ pub enum Panel {
     Sync,
     Control,
     Chat,
-    /// Synced lyrics (decision 0026).
+    /// Synced lyrics (decision 0029).
     Lyrics,
 }
 
@@ -86,6 +86,8 @@ pub struct Pod<'a> {
     /// The shell can show lyrics (3.0): the lyrics button is in the controls. Off, the Pod
     /// screen is the one 2.5.6 draws.
     pub lyrics: bool,
+    /// There are no synced lyrics for the track: the button is off and says so.
+    pub lyrics_none: bool,
 }
 
 impl Pod<'_> {

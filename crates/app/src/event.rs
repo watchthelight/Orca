@@ -48,7 +48,7 @@ pub enum Event {
     StartupProgress(Box<Snapshot>),
     /// `lyrics`: the lyrics panel has something else to show: the switch moved, the track
     /// changed, or the service answered. Only the native interface listens; the WebView page
-    /// has no lyrics (docs/decisions/0026).
+    /// has no lyrics (docs/decisions/0029).
     Lyrics(Box<crate::lyrics::Update>),
     /// The tray menu's Pod lines changed. `None` puts the menu for no Pod back. This one is
     /// not a page event.

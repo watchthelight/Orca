@@ -418,6 +418,7 @@ pub fn build<'a>(
         dedication: &dedication,
         crossing: crossing.as_ref(),
         lyrics: state.starts_with("lyrics-"),
+        lyrics_none: state == "lyrics-none",
     };
     let panel = p
         .panel_open

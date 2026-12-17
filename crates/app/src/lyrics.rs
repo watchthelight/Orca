@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/app/src/lyrics.rs | author: watchthelight </wtl>
-//! Synced lyrics from lrclib.net (docs/decisions/0026-synced-lyrics-from-lrclib.md).
+//! Synced lyrics from lrclib.net (docs/decisions/0029-synced-lyrics-from-lrclib.md).
 //!
 //! Off until the listener turns it on, and while it is off nothing is asked of anyone: the Pod's
 //! views are looked at for nothing. While it is on, each time the Pod's current track changes

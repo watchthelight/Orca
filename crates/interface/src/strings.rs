@@ -14,7 +14,7 @@ pub mod home {
 /// The way to the friends' page (strings/friends.ts, `open`).
 pub const FRIENDS: &str = "Friends";
 
-/// Synced lyrics, one of the Pod's panels (decision 0026). Nothing of it is in the WebView
+/// Synced lyrics, one of the Pod's panels (decision 0029). Nothing of it is in the WebView
 /// interface's strings: only the native interface shows lyrics.
 pub mod lyrics {
     /// The panel's title, and the name of the button that opens it.
@@ -33,7 +33,8 @@ pub mod lyrics {
     pub const IDLE: &str = "Lyrics follow the track that plays.";
     /// While the lookup runs, shown only when it takes longer than a moment.
     pub const LOADING: &str = "Looking for lyrics";
-    /// When the service has no synced lyrics for the track, or did not answer.
+    /// When the service has no synced lyrics for the track, or did not answer: the tooltip of
+    /// the lyrics button, which cannot open then.
     pub const NONE: &str = "No synced lyrics for this track.";
     /// The name of the scrolling list of lines, for a screen reader.
     pub const LIST: &str = "Lyrics of the track that plays";

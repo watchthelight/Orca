@@ -179,11 +179,9 @@ fn a_screen_reader_is_told_each_new_line_politely_and_nothing_else_is_live() {
 
 #[test]
 fn every_state_says_what_it_is_and_the_controls_have_names() {
-    for (state, said) in [
-        ("lyrics-none", strings::lyrics::NONE),
-        ("lyrics-loading", strings::lyrics::LOADING),
-        ("lyrics-off", strings::lyrics::OFF),
-    ] {
+    for (state, said) in
+        [("lyrics-loading", strings::lyrics::LOADING), ("lyrics-off", strings::lyrics::OFF)]
+    {
         let tree = tree_of(state);
         let names: Vec<String> = tree
             .controls()
@@ -252,4 +250,48 @@ fn the_words_say_pod_and_name_what_is_sent() {
             assert!(!text.to_lowercase().contains(banned), "{text}");
         }
     }
+}
+
+#[test]
+fn a_track_with_no_lyrics_shows_no_panel_and_a_button_that_says_why() {
+    let tree = tree_of("lyrics-none");
+    // No panel and no words of lyrics anywhere on the screen.
+    assert!(tree.find("lyrics-panel").is_none());
+    assert!(tree.find("lyrics-message").is_none());
+    let button = tree.find("lyrics").expect("the button");
+    let point = sk::Point::new(button.left + 16.0, button.top + 16.0);
+    assert_eq!(tree.title_at(point).as_deref(), Some(strings::lyrics::NONE));
+    let control = tree.controls().into_iter().find(|c| c.name == "lyrics").expect("button");
+    assert_eq!(control.speech.toggled, Some(false));
+    // And a panel that is built for it says nothing at all.
+    with_ui(|ui| {
+        let lyrics = panel(Show::NotFound, 0);
+        assert_eq!(lyrics.announcement(), None);
+        let node = orca_interface::screens::pod::lyrics::lyrics(ui, &lyrics);
+        assert!(!format!("{node:?}").contains(strings::lyrics::NONE));
+    });
+}
+
+#[test]
+fn settings_privacy_has_the_lyrics_switch_that_names_what_is_sent() {
+    for (state, on) in [("settings-privacy-lyrics", true), ("settings-privacy-lyrics-off", false)] {
+        let tree = tree_of(state);
+        let row = tree
+            .controls()
+            .into_iter()
+            .find(|c| c.access.as_ref().is_some_and(|(_, name)| name == "Show synced lyrics"))
+            .unwrap_or_else(|| panic!("{state}: no switch"));
+        assert_eq!(row.speech.toggled, Some(on), "{state}");
+    }
+    let said = orca_interface::screens::settings_panes::words::LYRICS_LINE;
+    for sent in ["title", "artist", "album", "length", "lrclib.net", "off"] {
+        assert!(said.contains(sent), "{sent}");
+    }
+    // The privacy pane of any other state has no such row.
+    let tree = tree_of("settings-usage-open");
+    assert!(
+        tree.controls()
+            .into_iter()
+            .all(|c| { c.access.as_ref().is_none_or(|(_, name)| name != "Show synced lyrics") })
+    );
 }

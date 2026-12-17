@@ -65,7 +65,7 @@ that time. What holds today:
   The WebView interface keeps shipping until every screen has been laid over
   2.5.6. 2.6.0 is not published without the owner's word.
 - Synced lyrics for 3.0.0, on the owner's word of 2026-12-16 and 2026-12-17, on branch
-  `v3-lyrics` off `native-ui-window` (docs/decisions/0026-synced-lyrics-from-lrclib.md, status
+  `v3-lyrics` off `native-ui-window` (docs/decisions/0029-synced-lyrics-from-lrclib.md, status
   proposed): `crates/lyrics` (LRC parsing, the line at a position, the LRCLIB query and its
   reading), the lookup in `crates/app/src/lyrics.rs` (off by default, nothing sent while off,
   `get` then `search`, memory cache, Retry-After honoured, `Event::Lyrics`), the panel in

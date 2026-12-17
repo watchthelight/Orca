@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/interface/src/screens/pod/lyrics.rs | author: watchthelight </wtl>
-//! The lyrics panel (docs/decisions/0026-synced-lyrics-from-lrclib.md): one of the panels beside
+//! The lyrics panel (docs/decisions/0029-synced-lyrics-from-lrclib.md): one of the panels beside
 //! the Pod's stage, in the queue's place like the chat. Its head is the chat's head, its list
 //! scrolls by itself so that the line being sung stays in the middle and is lit, and its foot is
 //! the switch that turns lyrics on and off (the sync panel's switch).
@@ -280,8 +280,7 @@ impl Lyrics<'_> {
                 (!line.is_empty()).then_some(line)
             }
             Show::Loading { waited: true } => Some(words::LOADING.to_owned()),
-            Show::NotFound => Some(words::NONE.to_owned()),
-            Show::Off | Show::Idle | Show::Loading { waited: false } => None,
+            Show::Off | Show::Idle | Show::NotFound | Show::Loading { waited: false } => None,
         }
     }
 }
@@ -430,8 +429,9 @@ pub fn lyrics(ui: &mut Ui, panel: &Lyrics<'_>) -> Node {
         Show::Off => message(ui, words::OFF),
         Show::Idle => message(ui, words::IDLE),
         Show::Loading { waited: true } => message(ui, words::LOADING),
-        Show::NotFound => message(ui, words::NONE),
-        Show::Loading { waited: false } => Node::new(Style {
+        // Nothing is shown for a track with no synced lyrics: the shell shuts the panel, and the
+        // lyrics button says why it cannot open.
+        Show::NotFound | Show::Loading { waited: false } => Node::new(Style {
             min_size: Size { width: zero(), height: zero() },
             ..Style::default()
         })

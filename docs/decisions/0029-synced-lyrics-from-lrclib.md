@@ -1,5 +1,5 @@
-<!-- <wtl> project: orca | file: docs/decisions/0026-synced-lyrics-from-lrclib.md | author: watchthelight </wtl> -->
-# 0026: synced lyrics from lrclib.net
+<!-- <wtl> project: orca | file: docs/decisions/0029-synced-lyrics-from-lrclib.md | author: watchthelight </wtl> -->
+# 0029: synced lyrics from lrclib.net
 
 - Status: proposed, for 3.0.0. Built on branch `v3-lyrics`; it asks the owner's word on the
   points under "For the owner".
@@ -80,9 +80,10 @@ the line then follows the Pod's position and not the sound.
 several times before one line, `[offset:+500]`, word marks cut out). It is bounded because
 whoever published it chose every byte: 256 KB of text, 2000 lines, 300 characters a line, no
 control character. Plain lyrics without time, an instrumental, no record and no answer all end
-the same way: nothing is shown. The panel then says in one quiet line that it has none, because
-a panel that stays empty without a word reads as broken (a control that fails silently is what
-`CLAUDE.md` rules out).
+the same way, on the owner's word ("none shown when not found"): no lyrics text is shown. The
+panel shuts if it is open, and the lyrics button in the controls is off, with "No synced lyrics
+for this track." as its tooltip, so that nothing fails silently (`CLAUDE.md`). The switch stays
+reachable in Settings, Privacy.
 
 **The panel.** One of the Pod's panels beside the stage, in the queue's place like the chat,
 with the chat's head. Its list scrolls by itself to keep the line being sung in the middle,
@@ -93,7 +94,7 @@ and that line is lit. Both use the tokens that exist: the list moves as rows mov
 microphone icon (`aria-pressed`, as the chat's, beside it) that opens the panel, and it is
 there only where the shell can show lyrics (`Pod.lyrics`), so the Pod screen of every other state
 is the one it was. The panel's switch is the toggle, so the words about what is sent stand next
-to it. The list is a scrolling region: the window moves it to the line being sung as the
+to it. Settings, Privacy has a row with the same switch and words that names what is sent. The list is a scrolling region: the window moves it to the line being sung as the
 movement above runs, and a scroll by hand holds until the next line. The line being sung is one
 polite live region for a screen reader, so each line is read as it comes and not the whole list.
 The switch and the button have tooltips. Escape closes the panel, Enter and Space press the
@@ -133,8 +134,6 @@ They read as the code expects. No test of the repository asks the service.
 
 ## What is not built or not measured
 
-- Settings has no row for lyrics: the panel's switch is the only toggle. A row under Privacy
-  with the same switch and words is a small addition if the owner wants one.
 - The WebView interface has no lyrics. A listener cannot turn them on there, so a 2.5
   program that is updated shows nothing new.
 - The window was never opened for this work (no window may be, on this computer): the panel,
@@ -150,8 +149,5 @@ They read as the code expects. No test of the repository asks the service.
 
 ## For the owner
 
-1. Does a track with no synced lyrics show the one quiet line ("No synced lyrics for this
-   track."), or an empty panel? The code shows the line.
-2. Is a first artist enough for the lookup? Tracks with several artists are asked by the first.
-3. Should Orca register at lrclib.net for its own application id? Not needed now.
-4. A lyrics row in Settings, Privacy, besides the panel's switch.
+1. Is a first artist enough for the lookup? Tracks with several artists are asked by the first.
+2. Should Orca register at lrclib.net for its own application id? Not needed now.

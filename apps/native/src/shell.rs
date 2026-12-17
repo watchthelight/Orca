@@ -208,7 +208,7 @@ pub struct Shell {
     // The Pod.
     pub view: Option<PodView>,
     pub view_at: Instant,
-    /// The lyrics panel: what the window remembers between frames (decision 0026).
+    /// The lyrics panel: what the window remembers between frames (decision 0029).
     pub lyrics: crate::lyrics::Follow,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,

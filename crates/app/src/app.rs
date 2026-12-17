@@ -1021,7 +1021,7 @@ impl App {
     }
 
     /// `lyrics_set`: turns the synced lyrics on or off (off unless the listener turned them on,
-    /// docs/decisions/0026). On, this copy asks lrclib.net for the current track's lyrics, and
+    /// docs/decisions/0029). On, this copy asks lrclib.net for the current track's lyrics, and
     /// for each track after it. Off, it asks for nothing and drops what it held.
     pub async fn lyrics_set(&self, on: bool) {
         let view = if on { self.pod_view().await } else { None };

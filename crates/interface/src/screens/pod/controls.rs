@@ -285,7 +285,13 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         tool(
             ui,
             Tool::new(keys::LYRICS, "lyrics", Icon::Lyrics, words::LYRICS_OPEN)
-                .pressed(p.panel_open == Some(Panel::Lyrics)),
+                .pressed(p.panel_open == Some(Panel::Lyrics))
+                .off(p.lyrics_none)
+                .titled(if p.lyrics_none {
+                    crate::strings::lyrics::NONE
+                } else {
+                    words::LYRICS_OPEN
+                }),
         )
     });
     let phone = tool(

@@ -26,6 +26,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
         state if super::library::wanted(state) => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" | "chat-kept" => Some(Panel::Chat),
+        "lyrics-none" => None,
         state if lyrics_state(state) => Some(Panel::Lyrics),
         "phone" | "phone-on" | "phone-starting" | "phone-failed" => Some(Panel::Control),
         _ => None,
@@ -44,7 +45,7 @@ pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// The laboratory's states of the lyrics panel (decision 0026): lines with one lit, the wait,
+/// The laboratory's states of the lyrics panel (decision 0029): lines with one lit, the wait,
 /// nothing found, and the switch off. 2.5.6 has none, so they are not laid over anything.
 pub fn lyrics_state(state: &str) -> bool {
     matches!(state, "lyrics-on" | "lyrics-loading" | "lyrics-none" | "lyrics-off")
