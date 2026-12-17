@@ -616,7 +616,9 @@ fn offer_face(ui: &mut Ui, view: &PodView, host: &str, feel: &Feel) -> Node {
 
 /// The Pod is over: why, and the way on.
 fn over_face(ui: &mut Ui, reason: &str) -> Node {
+    // `.compact__reason`: at most four lines, the last cut with an ellipsis.
     let why = Node::paragraph(reason, text::BODY, ui.theme.fg, orca_ui::tree::Align::Start)
+        .clamped(4)
         .access(accesskit::Role::Status, reason);
     let foot = Node::new(Style {
         display: Display::Flex,
@@ -712,6 +714,12 @@ fn player(
             });
         }),
     );
+    // `.compact__says`: up to two lines, beside the dot and shrinking with the row.
+    let mut says_node =
+        Node::paragraph(says, text::META, theme.fg_soft, orca_ui::tree::Align::Start).clamped(2);
+    says_node.style.size.width = auto();
+    says_node.style.min_size.width = length(0.0);
+    says_node.style.flex_shrink = 1.0;
     let mut dot = dot;
     dot.style.margin.top = length((baseline - 7.0).max(0.0));
     let line = Node::new(Style {
@@ -723,11 +731,7 @@ fn player(
     .name("line")
     .title(says)
     .access(accesskit::Role::Status, says)
-    .children(if notice.is_some() {
-        vec![Node::text(says_shaped, text::META.line, theme.fg_soft)]
-    } else {
-        vec![dot, Node::text(says_shaped, text::META.line, theme.fg_soft)]
-    });
+    .children(if notice.is_some() { vec![says_node] } else { vec![dot, says_node] });
     names.push(line);
     let names = Node::new(Style {
         display: Display::Grid,

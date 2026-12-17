@@ -333,7 +333,48 @@ impl Fonts {
         Some((best.0, tail))
     }
 
+    /// The lines of a block of text clamped to `max` of them (`-webkit-line-clamp`): the lines
+    /// as `wrap` breaks them, and when there are more than `max`, the last one shown cut so
+    /// that the ellipsis fits after it, as Chromium draws the last line of a clamped block. The
+    /// ellipsis is the second part, to be drawn after the advance of the last line.
+    pub fn clamp(
+        &self,
+        text: &str,
+        style: &Style,
+        width: f32,
+        max: usize,
+    ) -> (Vec<Shaped>, Option<Shaped>) {
+        let broken = self.break_lines(text, style, width);
+        let max = max.max(1);
+        if broken.len() <= max {
+            return (broken.iter().map(|line| self.shape(line, style)).collect(), None);
+        }
+        let mut shown: Vec<Shaped> =
+            broken[..max - 1].iter().map(|line| self.shape(line, style)).collect();
+        let last = &broken[max - 1];
+        let tail = self.shape("\u{2026}", style);
+        // The most characters of the line that leave room for the ellipsis after them.
+        let ends: Vec<usize> =
+            last.char_indices().map(|(at, _)| at).chain(Some(last.len())).collect();
+        let (mut low, mut high) = (0, ends.len() - 1);
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            if self.shape(&last[..ends[middle]], style).width + tail.width <= width + 1.0 / 128.0 {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        shown.push(self.shape(&last[..ends[low]], style));
+        (shown, Some(tail))
+    }
+
     fn wrap_inner(&self, text: &str, style: &Style, width: f32) -> Vec<Shaped> {
+        self.break_lines(text, style, width).iter().map(|line| self.shape(line, style)).collect()
+    }
+
+    /// The lines of `wrap`, as text.
+    fn break_lines(&self, text: &str, style: &Style, width: f32) -> Vec<String> {
         let mut lines = Vec::new();
         for paragraph in text.split('\n') {
             let mut line = String::new();
@@ -342,13 +383,13 @@ impl Fonts {
                 if !line.is_empty()
                     && self.shape(candidate.trim_end(), style).width > width + 1.0 / 128.0
                 {
-                    lines.push(self.shape(line.trim_end(), style));
+                    lines.push(line.trim_end().to_owned());
                     line = word.to_string();
                 } else {
                     line = candidate;
                 }
             }
-            lines.push(self.shape(line.trim_end(), style));
+            lines.push(line.trim_end().to_owned());
         }
         lines
     }
