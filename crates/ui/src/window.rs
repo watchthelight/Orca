@@ -203,6 +203,10 @@ pub enum Event {
     /// A press on a control that takes typing: where in it (from its top left), and the count
     /// of quick presses (two selects a word, three the whole line).
     Press { key: Key, at: sk::Point, clicks: u8 },
+    /// The pointer's button went down, over this control or over none: what a popover that
+    /// closes on a press elsewhere is told (`light dismiss`). It comes before the press' own
+    /// events.
+    PointerDown(Option<Key>),
     /// The pointer moved while it held that control.
     Drag { key: Key, at: sk::Point },
     /// A slider ([`Node::slider`]) was pressed, held and moved over, or let go (`last`): where
@@ -1035,6 +1039,7 @@ impl<A: App> Runner<A> {
                     return;
                 }
                 let hit = self.hit(point);
+                self.send(Event::PointerDown(hit.key));
                 self.focus_visible = false;
                 if let Some(key) = hit.key {
                     self.pressed = Some(key);

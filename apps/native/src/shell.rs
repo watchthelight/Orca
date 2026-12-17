@@ -1425,6 +1425,7 @@ impl Shell {
         if !self.open {
             return;
         }
+        self.take_pictures(&view);
         let first = self.view.is_none();
         self.view_at = Instant::now();
         if view.stage == "open" || view.stage == "away" {

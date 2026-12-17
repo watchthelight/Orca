@@ -222,6 +222,8 @@ pub struct PodView {
     pub can_ask: bool,
     /// What this side's own open question about tracks came to so far (`who_has`).
     pub who_has: Option<WhoHas>,
+    /// The pictures of the people who chose one, as WebP files in base64.
+    pub pictures: Vec<PersonPicture>,
     pub can_offer: Option<String>,
     pub can_host: bool,
     pub offer: Option<Seat>,
@@ -234,6 +236,21 @@ pub struct PodView {
     pub queue: Queue,
     pub playback: Playback,
     pub player: PlayerView,
+}
+
+/// One person's picture (`pictures`): whose, and the WebP file in standard base64.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PersonPicture {
+    pub of: Seat,
+    pub webp_base64: String,
+}
+
+impl PersonPicture {
+    /// The file's bytes, or none when the text is not base64.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        data_encoding::BASE64.decode(self.webp_base64.as_bytes()).ok()
+    }
 }
 
 /// The answers to this side's question of who in the Pod can play some tracks.

@@ -30,6 +30,11 @@ pub fn key_of(item: &Item, player: Option<Player>) -> Option<String> {
     }
 }
 
+/// An image drawn filling a square.
+pub fn fill_cover(image: sk::Image) -> Cover {
+    Cover::new(move |canvas, rect| fill(canvas, rect, &image))
+}
+
 /// Every cover the window has, and what has been asked for.
 #[derive(Debug, Default)]
 pub struct Covers {

@@ -201,6 +201,7 @@ fn marks_of(view: &PodView, title: &str, asked: bool) -> (Vec<Mark>, String) {
             hue: person.avatar.hue,
             has: if asked { has_of(title, person.id, view.you, seats, last) } else { Has::Unknown },
             you: person.id == view.you,
+            picture: None,
         })
         .collect();
     let said = says(&list);
@@ -330,7 +331,7 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             let visible = on_show(36.0, list_h(false, false));
             let t =
                 Tracks { view, liked: &liked, editable: Rc::clone(&editable), menu: None, visible };
-            library::shelf_body(Opened { shelf, rows: rows(&hits, &t), ..Opened::default() })
+            library::shelf_body(Opened { shelf, rows: rows(&hits, &t).into(), ..Opened::default() })
         }
         "add-artist" => {
             let page = &answers.artist["ar1"];
@@ -342,7 +343,7 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             let albums = named(answers.shelves(&page.albums));
             library::artist_body(
                 OpenedArtist {
-                    rows: rows(&hits, &t),
+                    rows: rows(&hits, &t).into(),
                     albums,
                     loaded: true,
                     ..OpenedArtist::default()
@@ -376,7 +377,7 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             library::results_body(
                 Results {
                     shown: true,
-                    rows: rows(&hits, &t),
+                    rows: rows(&hits, &t).into(),
                     albums: named(answers.shelves(&found.albums)),
                     artists: found
                         .artists
@@ -404,7 +405,9 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             room: width,
             opened,
             said,
-            body,
+            body: std::rc::Rc::new(body),
+            leaving: None,
+            arriving: 1.0,
             hint: None,
             chip,
             results: 0,

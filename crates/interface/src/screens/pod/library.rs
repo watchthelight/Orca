@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use serde::Deserialize;
 
-use super::add::{Row, keys};
+use super::add::{Row, Window, keys};
 use super::art::Cover;
 use super::found::{BarLeft, Heart, Part, Picture, Plus, ShelfRow};
 use crate::pod::Track;
@@ -144,6 +144,7 @@ pub fn shelf_rows(list: &[Shelf], cover: &dyn Fn(&str) -> Option<Cover>) -> Vec<
                 Picture::Square(shelf.artwork.as_deref().and_then(cover))
             },
             name: shelf.name.clone(),
+            fade: 1.0,
             by: shelf_line(shelf),
         })
         .collect()
@@ -155,6 +156,7 @@ pub fn artist_rows(list: &[ArtistRef], cover: &dyn Fn(&str) -> Option<Cover>) ->
         .map(|person| ShelfRow {
             picture: Picture::Round(person.artwork.as_deref().and_then(cover)),
             name: person.name.clone(),
+            fade: 1.0,
             by: Some(words::ARTIST.to_owned()),
         })
         .collect()
@@ -258,7 +260,7 @@ pub struct Results {
     pub status: Option<String>,
     /// Results are shown (a search was answered and had no failure to say).
     pub shown: bool,
-    pub rows: Vec<Row>,
+    pub rows: Window,
     pub albums: Vec<Shelf>,
     pub artists: Vec<ArtistRef>,
     /// They belong to an older text than the field's.
@@ -273,7 +275,7 @@ pub fn results_body(r: Results, cover: &dyn Fn(&str) -> Option<Cover>) -> Vec<Pa
     }
     if r.shown {
         let others = !r.albums.is_empty() || !r.artists.is_empty();
-        if !r.rows.is_empty() {
+        if r.rows.total > 0 {
             if others {
                 out.push(Part::Group(words::TRACKS.into()));
             }
@@ -303,7 +305,7 @@ pub fn results_body(r: Results, cover: &dyn Fn(&str) -> Option<Cover>) -> Vec<Pa
 #[derive(Debug, Default)]
 pub struct Opened {
     pub shelf: Shelf,
-    pub rows: Vec<Row>,
+    pub rows: Window,
     pub more: bool,
     pub busy: bool,
     /// Why it could not be read.
@@ -329,11 +331,11 @@ pub fn shelf_body(o: Opened) -> Vec<Part> {
         }
     };
     let mut out =
-        vec![Part::Bar { left: BarLeft::Note(left), all: (!o.rows.is_empty()).then_some(o.off) }];
+        vec![Part::Bar { left: BarLeft::Note(left), all: (o.rows.total > 0).then_some(o.off) }];
     if let Some(said) = o.said {
         out.push(Part::Line(said));
     }
-    if !o.rows.is_empty() {
+    if o.rows.total > 0 {
         out.push(Part::Tracks { rows: o.rows, dim: false });
     } else if !o.busy {
         out.push(Part::Line(words::EMPTY.into()));
@@ -349,7 +351,7 @@ pub fn shelf_body(o: Opened) -> Vec<Part> {
 /// What an opened artist stands on.
 #[derive(Debug, Default)]
 pub struct OpenedArtist {
-    pub rows: Vec<Row>,
+    pub rows: Window,
     pub albums: Vec<Shelf>,
     pub busy: bool,
     pub loaded: bool,
@@ -370,7 +372,7 @@ pub fn artist_body(o: OpenedArtist, cover: &dyn Fn(&str) -> Option<Cover>) -> Ve
     if !o.loaded {
         return out;
     }
-    if !o.rows.is_empty() {
+    if o.rows.total > 0 {
         out.push(Part::Bar { left: BarLeft::Group(words::POPULAR.into()), all: Some(o.off) });
         if let Some(said) = o.said {
             out.push(Part::Line(said));
@@ -465,11 +467,11 @@ mod tests {
     #[test]
     fn results_name_their_tracks_only_when_albums_or_artists_come_with_them() {
         let row = || Row::plain("a", "b", "1:00", None, super::super::add::Done::Nothing);
-        let only = Results { shown: true, rows: vec![row()], ..Results::default() };
+        let only = Results { shown: true, rows: vec![row()].into(), ..Results::default() };
         assert!(matches!(&results_body(only, &none)[..], [Part::Tracks { .. }]));
         let both = Results {
             shown: true,
-            rows: vec![row()],
+            rows: vec![row()].into(),
             albums: vec![shelf("album", "x")],
             artists: vec![ArtistRef { id: "1".into(), name: "n".into(), artwork: None }],
             ..Results::default()
@@ -509,7 +511,7 @@ mod tests {
     fn an_artist_shows_popular_tracks_then_albums() {
         let row = Row::plain("a", "b", "1:00", None, super::super::add::Done::Nothing);
         let o = OpenedArtist {
-            rows: vec![row],
+            rows: vec![row].into(),
             albums: vec![shelf("album", "x")],
             loaded: true,
             ..OpenedArtist::default()

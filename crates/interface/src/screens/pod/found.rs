@@ -32,11 +32,13 @@ pub enum Has {
 
 /// One person on a row: a disc that is whole when their service has the track, struck through
 /// when it does not, and faint while nothing is known.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Mark {
     pub name: String,
     pub hue: f64,
     pub has: Has,
+    /// The person's picture, when they chose one: it takes the place of the letter.
+    pub picture: Option<Cover>,
     /// This side's own seat: named "you" in words.
     pub you: bool,
 }
@@ -111,6 +113,8 @@ pub enum Picture {
 pub struct ShelfRow {
     pub picture: Picture,
     pub name: String,
+    /// How far the row has come in fading in (`rowIn`); 1 for a row that is there.
+    pub fade: f32,
     /// The second line, if there is one.
     pub by: Option<String>,
 }
@@ -126,7 +130,7 @@ pub enum Part {
     /// (`.add__bar`). `all` is whether Add all is drawn, and then whether it cannot be used now.
     Bar { left: BarLeft, all: Option<bool> },
     /// Tracks, one row each.
-    Tracks { rows: Vec<super::add::Row>, dim: bool },
+    Tracks { rows: super::add::Window, dim: bool },
     /// Playlists, albums or artists: a press on row `i` is `sub(base, i)`.
     Shelves { rows: Vec<ShelfRow>, base: Key, dim: bool },
     /// Show more, at this key, drawn disabled while it cannot be used.
@@ -153,6 +157,10 @@ pub mod seen {
         pub list: Option<(f32, f32)>,
         /// Where the list's content begins: less than the list's top when it is scrolled.
         pub content: Option<f32>,
+        /// Where the list of tracks begins (its first row, built or not).
+        pub tracks: Option<f32>,
+        /// The top of the way-into-a-playlist button of each row that has one: its row and top.
+        pub pluses: Vec<(u32, f32)>,
         /// Which list the picture was of: what the caller named it (`Add::results`).
         pub generation: u64,
         pub rows: Vec<(u32, f32, f32)>,
@@ -165,8 +173,14 @@ pub mod seen {
         }
     }
 
-    static LAST: Mutex<Geometry> =
-        Mutex::new(Geometry { list: None, content: None, generation: 0, rows: Vec::new() });
+    static LAST: Mutex<Geometry> = Mutex::new(Geometry {
+        list: None,
+        content: None,
+        tracks: None,
+        pluses: Vec::new(),
+        generation: 0,
+        rows: Vec::new(),
+    });
 
     fn held() -> std::sync::MutexGuard<'static, Geometry> {
         LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -176,7 +190,17 @@ pub mod seen {
         let mut at = held();
         at.generation = generation;
         at.list = Some((top, bottom));
+        at.tracks = None;
+        at.pluses.clear();
         at.rows.clear();
+    }
+
+    pub(super) fn plus(row: u32, top: f32) {
+        held().pluses.push((row, top));
+    }
+
+    pub(super) fn tracks(top: f32) {
+        held().tracks = Some(top);
     }
 
     pub(super) fn content(top: f32) {
@@ -349,13 +373,13 @@ pub fn shelves(ui: &mut Ui, base: Key, rows: &[ShelfRow], dim: bool) -> Node {
             }
         };
         let title_style = text::STRONG.weight(500.0);
-        let mut lines =
-            vec![Node::text(ui.fonts.shape(&row.name, &title_style), title_style.line, theme.fg)];
+        let mut lines = vec![Node::ellipsis(row.name.clone(), ui.fonts, title_style, theme.fg)];
         if let Some(by) = &row.by {
-            lines.push(Node::text(ui.fonts.shape(by, &text::META), text::META.line, theme.fg_soft));
+            lines.push(Node::ellipsis(by.clone(), ui.fonts, text::META, theme.fg_soft));
         }
         let words = Node::new(Style {
             display: Display::Grid,
+            grid_template_columns: vec![minmax(zero(), fr(1.0))],
             flex_grow: 1.0,
             flex_shrink: 1.0,
             flex_basis: percent(0.0),
@@ -380,6 +404,7 @@ pub fn shelves(ui: &mut Ui, base: Key, rows: &[ShelfRow], dim: bool) -> Node {
                 ground: Some(solid(mix(CLEAR, theme.wash, lit))),
                 corners: Corners::orca(radius::ROW),
                 outline: ui.focus_ring(state),
+                opacity: row.fade,
                 ..Look::default()
             })
             .children([picture, words]),
@@ -443,7 +468,15 @@ pub fn heart(ui: &mut Ui, key: Key, state: Heart, title: &str, near: f32) -> Nod
 
 /// The button that opens the menu of playlists, and the menu when it is open
 /// (`.hit__icon`, `.hit__menu`).
-pub fn plus(ui: &mut Ui, button_key: Key, items: Key, state: &Plus, title: &str) -> Option<Node> {
+pub fn plus(
+    ui: &mut Ui,
+    row: u32,
+    button_key: Key,
+    items: Key,
+    state: &Plus,
+    title: &str,
+    quiet: bool,
+) -> Option<Node> {
     let theme = ui.theme;
     let side = Style {
         size: Size { width: length(28.0), height: length(28.0) },
@@ -476,14 +509,47 @@ pub fn plus(ui: &mut Ui, button_key: Key, items: Key, state: &Plus, title: &str)
     })
     .child(Node::icon(Icon::Plus, 16.0, ink));
     let mut parts = vec![button];
-    if open {
-        parts.push(menu(ui, items, names));
+    // The menu grows into place as it opens and fades as it closes (`[popover]`); it is built
+    // while it is on its way out.
+    let shown = ui.frame.tweens.presence(
+        sub(button_key, 9),
+        open,
+        crate::transition::ways::MENU_IN,
+        crate::transition::ways::MENU_OUT,
+    );
+    if shown > 0.0 {
+        let height = menu_height(names.len());
+        // Under the button; above it where the menu would run out of the window below and
+        // fits above (`position-try-fallbacks: flip-block`).
+        let top = seen::last().pluses.iter().find(|(at, _)| *at == row).map(|(_, top)| *top);
+        let above = top.is_some_and(|top| {
+            top + 28.0 + space::S1 + height > ui.frame.size.1 && top - space::S1 - height >= 0.0
+        });
+        let mut shown_menu = Effect::grow(shown).apply(menu(ui, items, names, above));
+        shown_menu.item.inert = !open;
+        parts.push(shown_menu);
     }
-    Some(Node::new(Style { position: Position::Relative, ..side }).name("plus").children(parts))
+    Some(
+        Node::new(Style { position: Position::Relative, ..side })
+            .name("plus")
+            .with(Box::new(move |_canvas, rect| {
+                if !quiet {
+                    seen::plus(row, rect.top);
+                }
+            }))
+            .children(parts),
+    )
+}
+
+/// How tall the menu is: its border and padding, the heading, and a row for each playlist (or
+/// the line that says there are none), at most 280.
+fn menu_height(names: usize) -> f32 {
+    let body = if names == 0 { 32.0 } else { 36.0 * names as f32 };
+    (2.0 + 2.0 * space::S1 + 24.0 + body).min(280.0)
 }
 
 /// The menu: under the button with its right edge on the button's.
-fn menu(ui: &mut Ui, items: Key, names: &[String]) -> Node {
+fn menu(ui: &mut Ui, items: Key, names: &[String], above: bool) -> Node {
     let theme = ui.theme;
     let mut rows = vec![
         Node::new(Style {
@@ -530,22 +596,27 @@ fn menu(ui: &mut Ui, items: Key, names: &[String]) -> Node {
                 outline: ui.focus_ring(s),
                 ..Look::default()
             })
-            .child(Node::text(
-                ui.fonts.shape(name, &text::BODY),
-                text::BODY.line,
-                theme.fg,
-            )),
+            .child(Node::ellipsis(name.clone(), ui.fonts, text::BODY, theme.fg)),
         );
     }
     scrolling(
         ui,
         Node::new(Style {
             position: Position::Absolute,
-            inset: Rect {
-                top: length(28.0 + space::S1),
-                right: length(0.0),
-                left: auto(),
-                bottom: auto(),
+            inset: if above {
+                Rect {
+                    top: auto(),
+                    right: length(0.0),
+                    left: auto(),
+                    bottom: length(28.0 + space::S1),
+                }
+            } else {
+                Rect {
+                    top: length(28.0 + space::S1),
+                    right: length(0.0),
+                    left: auto(),
+                    bottom: auto(),
+                }
             },
             display: Display::Flex,
             flex_direction: FlexDirection::Column,
@@ -570,9 +641,45 @@ fn menu(ui: &mut Ui, items: Key, names: &[String]) -> Node {
     .children(rows)
 }
 
+/// A person's picture in a disc (`ui/Avatar.svelte`): the disc in their colour under it, the
+/// picture filling it, both in gray (`filter: grayscale(1)`) when `grey`.
+fn picture_disc(picture: Cover, hue: f64, size: f32, grey: bool) -> Node {
+    let ground = crate::sky::oklch(0.73, 0.045, hue);
+    let ground = orca_ui::tree::rgba(ground[0], ground[1], ground[2], 1.0);
+    Node::drawing(
+        size,
+        size,
+        Box::new(move |canvas, rect| {
+            let rect = snapped(rect);
+            let circle = sk::Path::circle(rect.center(), rect.width() / 2.0, None);
+            if grey {
+                #[rustfmt::skip]
+                let matrix = sk::ColorMatrix::new(
+                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
+                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
+                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 1.0, 0.0,
+                );
+                let mut paint = sk::Paint::default();
+                paint.set_color_filter(sk::color_filters::matrix(&matrix, None));
+                canvas.save_layer(&sk::canvas::SaveLayerRec::default().paint(&paint));
+            } else {
+                canvas.save();
+            }
+            let mut fill = sk::Paint::new(ground, None);
+            fill.set_anti_alias(true);
+            canvas.draw_path(&circle, &fill);
+            canvas.clip_path(&circle, sk::ClipOp::Intersect, true);
+            picture.draw(canvas, rect);
+            canvas.restore();
+        }),
+    )
+    .name("picture")
+}
+
 /// The marks of who in the Pod has the track (`.hit__has`): a disc for each person, the first
 /// of them this side. `said` is the same in words, for a screen reader.
-pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str) -> Node {
+pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str, record: bool) -> Node {
     let theme = ui.theme;
     let mut discs = Vec::new();
     for mark in list {
@@ -583,8 +690,10 @@ pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str) -> Node {
         };
         // A disc that fades is drawn in a layer of its own, and its letter in gray.
         let lcd = opacity >= 1.0;
-        let mut parts =
-            vec![avatar_filtered(ui, Some(&mark.name), mark.hue, 18.0, false, lcd, grey)];
+        let mut parts = vec![match &mark.picture {
+            Some(picture) => picture_disc(picture.clone(), mark.hue, 18.0, grey),
+            None => avatar_filtered(ui, Some(&mark.name), mark.hue, 18.0, false, lcd, grey),
+        }];
         if mark.has == Has::No {
             // Struck through, so the answer is a shape and not a colour alone: a line of 2
             // pixels from the top left of the disc's box to the bottom right, cut to the circle.
@@ -649,8 +758,17 @@ pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str) -> Node {
     })
     .name("hit-has")
     .access(accesskit::Role::Image, said)
-    .with(Box::new(move |_canvas, rect| seen::row(index, rect.top, rect.bottom)))
+    .with(Box::new(move |_canvas, rect| {
+        if record {
+            seen::row(index, rect.top, rect.bottom);
+        }
+    }))
     .children(discs)
+}
+
+/// What a list of tracks records of where it begins: a drawing that draws nothing.
+pub fn tracks_top() -> orca_ui::tree::Drawing {
+    Box::new(|_canvas, rect| seen::tracks(rect.top))
 }
 
 /// The first thing in the list: a box of no height that records where the content begins.
@@ -728,7 +846,7 @@ mod tests {
     use super::*;
 
     fn mark(name: &str, has: Has, you: bool) -> Mark {
-        Mark { name: name.into(), hue: 0.0, has, you }
+        Mark { name: name.into(), hue: 0.0, has, you, picture: None }
     }
 
     #[test]
@@ -761,6 +879,8 @@ mod tests {
         let at = seen::Geometry {
             list: Some((100.0, 300.0)),
             content: Some(40.0),
+            tracks: None,
+            pluses: Vec::new(),
             generation: 0,
             rows: vec![(0, 40.0, 60.0), (1, 90.0, 110.0), (2, 299.0, 319.0), (3, 300.0, 320.0)],
         };

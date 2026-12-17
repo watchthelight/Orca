@@ -116,7 +116,12 @@ pub fn seat_sign(person: &Participant) -> String {
 }
 
 /// The marks of one row, and the same in words.
-pub fn marks_of(key: Option<&str>, known: &Known, view: &PodView) -> (Vec<Mark>, String) {
+pub fn marks_of(
+    key: Option<&str>,
+    known: &Known,
+    view: &PodView,
+    pictures: &HashMap<u8, orca_interface::screens::pod::Cover>,
+) -> (Vec<Mark>, String) {
     let seats = key.and_then(|key| known.get(key));
     let list: Vec<Mark> = people(view)
         .into_iter()
@@ -125,6 +130,7 @@ pub fn marks_of(key: Option<&str>, known: &Known, view: &PodView) -> (Vec<Mark>,
             hue: person.avatar.hue,
             has: seats.and_then(|seats| seats.get(&person.id)).copied().unwrap_or(Has::Unknown),
             you: person.id == view.you,
+            picture: pictures.get(&person.id).cloned(),
         })
         .collect();
     let said = says(&list);

@@ -10,6 +10,8 @@
 //! artists, headings, lines, the bar with Add all, and Show more. The panel is drawn as it
 //! stands with nothing searched for, which is what the design laboratory shows.
 
+use std::rc::Rc;
+
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
 use orca_ui::tree::taffy::prelude::*;
@@ -17,7 +19,7 @@ use orca_ui::tree::{Corners, Look, Node, solid};
 
 use super::art::{Cover, framed};
 use super::found::{self, Heart, Mark, Part, Plus};
-use super::panel::{head, scrolling, shape};
+use super::panel::{head_cut, scrolling, shape};
 use crate::controls::{Ui, mix};
 use crate::field::{Field, Shape};
 use crate::motion::{curve, duration};
@@ -104,6 +106,8 @@ pub struct Row {
     pub plus: Plus,
     /// Who in the Pod has the track, and the same in words; none where nobody can be asked.
     pub marks: Option<(Vec<Mark>, String)>,
+    /// How far the row has come in fading in (`rowIn`: from 0.4 to 1); 1 for a row that is there.
+    pub fade: f32,
 }
 
 impl Row {
@@ -119,8 +123,37 @@ impl Row {
             heart: Heart::None,
             plus: Plus::None,
             marks: None,
+            fade: 1.0,
         }
     }
+}
+
+/// The rows of a list of tracks, of which only those near the part on show are built: the
+/// others stand as space of the same height, since every row is 56 pixels.
+#[derive(Clone, Debug, Default)]
+pub struct Window {
+    /// The rows built, the first being row number `first` of the list.
+    pub rows: Vec<Row>,
+    pub first: usize,
+    /// How many rows the list has in all.
+    pub total: usize,
+}
+
+impl From<Vec<Row>> for Window {
+    fn from(rows: Vec<Row>) -> Self {
+        let total = rows.len();
+        Self { rows, first: 0, total }
+    }
+}
+
+/// The body that gives way to another (`transition:body`).
+#[derive(Clone, Debug)]
+pub struct Leaving {
+    pub parts: Rc<Vec<Part>>,
+    /// How far from the top of the list it stands, in pixels: where it was seen.
+    pub shift: f32,
+    /// How visible it still is, 1 to 0.
+    pub opacity: f32,
 }
 
 /// What the panel stands on: the tab, the fields, and whether the library can be reached
@@ -142,7 +175,12 @@ pub struct Add<'a> {
     /// Why the last change of the library did not go through, above the body.
     pub said: Option<String>,
     /// What stands under the field, from the top.
-    pub body: Vec<Part>,
+    pub body: Rc<Vec<Part>>,
+    /// The body that was on show before this one, while the two cross (`transition:body`): it
+    /// stays where it was seen and fades out as this one fades in.
+    pub leaving: Option<Leaving>,
+    /// How far this body has come in fading in, 0 to 1; 1 when no body is arriving.
+    pub arriving: f32,
     /// Why a search cannot be made from here, above the results.
     pub hint: Option<String>,
     /// The words of the chip in the head and how long ago it began, in milliseconds.
@@ -186,7 +224,7 @@ fn tab(ui: &mut Ui, k: Key, name: &'static str, words: &str, on: bool, off: bool
 }
 
 /// One result as a row of the list: 56 pixels, the actions show on pointing.
-fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
+fn hit(ui: &mut Ui, index: usize, row: &Row, quiet: bool) -> Node {
     let theme = ui.theme;
     let id = sub(keys::ROW, index as u64);
     let (next_key, add_key) = (sub(keys::NEXT, index as u64), sub(keys::ADD, index as u64));
@@ -194,8 +232,9 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
     let hovered = ui.frame.hovered;
     let menu_open = matches!(row.plus, Plus::Menu { open: true, .. });
     let own = [id, next_key, add_key, plus_key, heart_key];
+    // `:hover` and `:focus-within`: the focus counts however it was given.
     let pointed = hovered.is_some_and(|h| own.contains(&h))
-        || ui.frame.focused.is_some_and(|f| own.contains(&f)) && ui.frame.focus_visible;
+        || ui.frame.focused.is_some_and(|f| own.contains(&f));
     // The actions stay while the menu is open; the row's ground is the pointer's and the focus's.
     let near = ui.frame.tweens.to(
         sub(id, 7),
@@ -226,6 +265,7 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
     let title_style = text::STRONG.weight(500.0);
     let words_box = Node::new(Style {
         display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
         flex_grow: 1.0,
         flex_shrink: 1.0,
         flex_basis: percent(0.0),
@@ -233,8 +273,8 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
         ..Style::default()
     })
     .children([
-        Node::text(ui.fonts.shape(&row.title, &title_style), title_style.line, theme.fg),
-        Node::text(ui.fonts.shape(&row.by, &text::META), text::META.line, theme.fg_soft),
+        Node::ellipsis(row.title.clone(), ui.fonts, title_style, theme.fg),
+        Node::ellipsis(row.by.clone(), ui.fonts, text::META, theme.fg_soft),
     ]);
     let mut parts = vec![picture, words_box];
     match row.done {
@@ -269,7 +309,9 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
     };
     let mut buttons = Vec::new();
     let menu_items = sub(keys::ITEM, index as u64);
-    if let Some(plus) = found::plus(ui, plus_key, menu_items, &row.plus, &row.title) {
+    if let Some(plus) =
+        found::plus(ui, index as u32, plus_key, menu_items, &row.plus, &row.title, quiet)
+    {
         buttons.push(plus);
     }
     buttons.push(small(ui, next_key, "play-next", Kind::Quiet, PLAY_NEXT));
@@ -289,7 +331,7 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
         parts.push(found::heart(ui, heart_key, row.heart, &row.title, near));
     }
     if let Some((list, said)) = &row.marks {
-        parts.push(found::marks(ui, index as u32, list, said));
+        parts.push(found::marks(ui, index as u32, list, said, !quiet));
     }
     let time_style = text::META.tabular();
     parts.push(
@@ -321,9 +363,59 @@ fn hit(ui: &mut Ui, index: usize, row: &Row) -> Node {
     .look(Look {
         ground: Some(solid(mix(CLEAR, theme.wash, ground))),
         corners: Corners::orca(radius::ROW),
+        opacity: row.fade,
         ..Look::default()
     })
     .children(parts)
+}
+
+/// The nodes of a body's parts. `quiet` is a body that is leaving: it does not record where its
+/// rows stand.
+fn parts_nodes(ui: &mut Ui, parts: &[Part], quiet: bool) -> Vec<Node> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.push(match part {
+            Part::Line(words) => found::line(ui, words),
+            Part::Group(words) => found::group(ui, words),
+            Part::Bar { left, all } => found::bar(ui, left, *all),
+            Part::Tracks { rows, dim } => {
+                let space = |count: usize| {
+                    Node::new(Style {
+                        size: Size { width: auto(), height: length(56.0 * count as f32) },
+                        flex_shrink: 0.0,
+                        ..Style::default()
+                    })
+                    .inert()
+                };
+                let mut built = Vec::with_capacity(rows.rows.len() + 2);
+                if rows.first > 0 {
+                    built.push(space(rows.first));
+                }
+                for (i, row) in rows.rows.iter().enumerate() {
+                    built.push(hit(ui, rows.first + i, row, quiet));
+                }
+                let after = rows.total.saturating_sub(rows.first + rows.rows.len());
+                if after > 0 {
+                    built.push(space(after));
+                }
+                let mut list = Node::new(Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    ..Style::default()
+                })
+                .name("add-list")
+                .children(built);
+                if !quiet {
+                    list = list.with(found::tracks_top());
+                }
+                list.item.look.opacity = if *dim { 0.55 } else { 1.0 };
+                list
+            }
+            Part::Shelves { rows, base, dim } => found::shelves(ui, *base, rows, *dim),
+            Part::More { key, off } => found::more(ui, *key, *off),
+        });
+    }
+    out
 }
 
 /// The panel.
@@ -332,8 +424,8 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     let after: Vec<Node> =
         a.chip.as_ref().and_then(|(words, ms)| found::chip(ui, words, *ms)).into_iter().collect();
     let head = match &a.opened {
-        None => head(ui, keys::BACK, CLOSE, TITLE, after),
-        Some(name) => head(ui, keys::BACK, BACK, name, after),
+        None => head_cut(ui, keys::BACK, CLOSE, TITLE, after),
+        Some(name) => head_cut(ui, keys::BACK, BACK, name, after),
     };
     let nothing = || Node::new(Style::default());
     let searching = a.opened.is_none() && a.tab == Tab::Search;
@@ -431,27 +523,33 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     if let Some(said) = &a.said {
         lines.push(found::line(ui, said));
     }
-    for part in &a.body {
-        lines.push(match part {
-            Part::Line(words) => found::line(ui, words),
-            Part::Group(words) => found::group(ui, words),
-            Part::Bar { left, all } => found::bar(ui, left, *all),
-            Part::Tracks { rows, dim } => {
-                let rows: Vec<Node> =
-                    rows.iter().enumerate().map(|(i, row)| hit(ui, i, row)).collect();
-                let mut list = Node::new(Style {
-                    display: Display::Flex,
-                    flex_direction: FlexDirection::Column,
-                    ..Style::default()
-                })
-                .name("add-list")
-                .children(rows);
-                list.item.look.opacity = if *dim { 0.55 } else { 1.0 };
-                list
-            }
-            Part::Shelves { rows, base, dim } => found::shelves(ui, *base, rows, *dim),
-            Part::More { key, off } => found::more(ui, *key, *off),
-        });
+    let mut body = parts_nodes(ui, &a.body, false);
+    if a.arriving < 1.0 {
+        // The body arrives as one: its rows do not fade a second time inside it.
+        body = vec![
+            Node::new(Style::default())
+                .look(Look { opacity: a.arriving, ..Look::default() })
+                .children(body),
+        ];
+    }
+    lines.extend(body);
+    if let Some(gone) = &a.leaving {
+        let mut crossing = Node::new(Style {
+            position: Position::Absolute,
+            inset: Rect {
+                top: length(gone.shift),
+                left: length(0.0),
+                right: length(0.0),
+                bottom: auto(),
+            },
+            ..Style::default()
+        })
+        .name("add-leaving")
+        .inert()
+        .look(Look { opacity: gone.opacity, ..Look::default() })
+        .children(parts_nodes(ui, &gone.parts, true));
+        crossing.item.inert = true;
+        lines.push(crossing);
     }
     let results = found::recorded(
         scrolling(

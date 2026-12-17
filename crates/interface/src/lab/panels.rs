@@ -68,11 +68,13 @@ pub fn panel(
                     room: width,
                     opened: None,
                     said: None,
-                    body: if results {
-                        vec![Part::Tracks { rows: sample_rows(), dim: false }]
+                    body: std::rc::Rc::new(if results {
+                        vec![Part::Tracks { rows: sample_rows().into(), dim: false }]
                     } else {
                         Vec::new()
-                    },
+                    }),
+                    leaving: None,
+                    arriving: 1.0,
                     hint: None,
                     chip: None,
                     results: 0,

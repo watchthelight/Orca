@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use orca_app::players::Player;
 use orca_app::pod::Hit;
 use orca_interface::pod::PodView;
-use orca_interface::screens::pod::add::{Row, Tab, keys};
-use orca_interface::screens::pod::found::Part;
+use orca_interface::screens::pod::add::{Leaving, Row, Tab, Window, keys};
+use orca_interface::screens::pod::found::{self, Part};
 use orca_interface::screens::pod::library::{
     self as view, ArtistRef, Extras, Library, Opened as OpenedShelf, OpenedArtist, Results, Shelf,
     ShelfPage, words,
@@ -109,6 +109,57 @@ pub struct Stock {
     /// puts the list and the keyboard's focus there again.
     came_from: Option<(f32, Option<Key>)>,
     pub questions: Questions,
+    /// How the body on show crosses with the one before (`transition:body`) and which rows
+    /// have come in (`rowIn`).
+    cross: Cross,
+    /// The rows of the list that were built last: the first and one past the last.
+    built: std::cell::Cell<(usize, usize)>,
+    /// The pictures of the people in the Pod, decoded once: the text they came as, and the
+    /// picture drawn filling a square.
+    pictures: HashMap<u8, (String, Option<orca_interface::screens::pod::Cover>)>,
+    /// The pictures that can be drawn, by seat, for the marks of every row.
+    drawn: HashMap<u8, orca_interface::screens::pod::Cover>,
+}
+
+/// How long a body or a row takes to come in (`DURATION.state`), and how long the panel may be
+/// undrawn before what is on show is taken as new.
+const FADE_MS: f32 = 150.0;
+const IDLE: Duration = Duration::from_millis(250);
+
+/// The body that crosses with another, and the rows that came in.
+#[derive(Default)]
+struct Cross {
+    key: u64,
+    seen: Option<Instant>,
+    started: Option<Instant>,
+    reduced: bool,
+    arriving: bool,
+    progress: f32,
+    parts: Option<Rc<Vec<Part>>>,
+    offset: Option<f32>,
+    old: Option<(Rc<Vec<Part>>, f32)>,
+    rows: std::cell::RefCell<HashMap<String, Instant>>,
+    fading: std::cell::Cell<bool>,
+}
+
+impl std::fmt::Debug for Cross {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cross").field("key", &self.key).finish()
+    }
+}
+
+/// How tall a row of tracks is, and how many rows are built each side of the part on show, and
+/// how many before the first picture says where the list stands.
+const ROW_HEIGHT: f32 = 56.0;
+const MARGIN_ROWS: usize = 6;
+const FIRST_ROWS: usize = 24;
+
+/// The rows that touch the part of the list on show, the first and one past the last: the list
+/// shows `top` to `bottom` and its first row begins at `tracks`, all in the window's pixels.
+fn rows_between(top: f32, bottom: f32, tracks: f32) -> (usize, usize) {
+    let first = ((top - tracks).max(0.0) / ROW_HEIGHT).floor() as usize;
+    let end = ((bottom - tracks).max(0.0) / ROW_HEIGHT).ceil() as usize;
+    (first, end)
 }
 
 /// The name of the scrolling region of the panel's list.
@@ -153,6 +204,82 @@ impl Shell {
             Some(open) => 1_000_000 + open.turn,
             None if self.add_tab == Tab::Search => 2_000_000 + self.finds.turn,
             None => 0,
+        }
+    }
+
+    /// Begins a frame of the add panel's body: finds whether the body changed since the last frame
+    /// (one crossing, 150 ms) and forgets what is over.
+    pub fn body_begin(&mut self, now: Instant, reduced: bool) {
+        let key = self.body_key();
+        let cross = &mut self.stock.cross;
+        let idle = cross.seen.is_none_or(|at| now.saturating_duration_since(at) > IDLE);
+        if idle || cross.key != key {
+            cross.rows.get_mut().clear();
+            cross.arriving = false;
+            cross.old = None;
+            if !idle && !reduced {
+                cross.old = cross.parts.take().map(|parts| (parts, cross.offset.unwrap_or(0.0)));
+                cross.arriving = cross.old.is_some();
+                cross.started = Some(now);
+            }
+            cross.key = key;
+        }
+        cross.seen = Some(now);
+        cross.reduced = reduced;
+        cross.fading.set(false);
+        let elapsed = cross
+            .started
+            .map_or(FADE_MS, |at| now.saturating_duration_since(at).as_millis() as f32);
+        if elapsed >= FADE_MS {
+            cross.old = None;
+            cross.arriving = false;
+        }
+        cross.progress = (elapsed / FADE_MS).min(1.0);
+    }
+
+    /// Ends the body: keeps what was built to be the one that leaves next, and gives what the
+    /// panel needs to draw the crossing.
+    pub fn body_end(&mut self, parts: Vec<Part>) -> (Rc<Vec<Part>>, Option<Leaving>, f32) {
+        let offset = found::seen::last().offset();
+        let cross = &mut self.stock.cross;
+        let parts = Rc::new(parts);
+        cross.parts = Some(parts.clone());
+        cross.offset = offset;
+        let arriving = if cross.arriving { cross.progress } else { 1.0 };
+        let new_offset = offset.unwrap_or(0.0);
+        let leaving = cross.old.as_ref().map(|(old, was)| Leaving {
+            parts: old.clone(),
+            shift: was - new_offset,
+            opacity: 1.0 - cross.progress,
+        });
+        (parts, leaving, arriving)
+    }
+
+    /// How far a row has come in fading in (`rowIn`: from 0.4 to 1, linear, 150 ms); rows of a
+    /// body that arrives as one do not fade a second time.
+    fn row_fade(&self, name: &str, now: Instant) -> f32 {
+        let cross = &self.stock.cross;
+        if cross.reduced {
+            return 1.0;
+        }
+        let mut rows = cross.rows.borrow_mut();
+        let begun = *rows.entry(name.to_owned()).or_insert(if cross.arriving {
+            now.checked_sub(Duration::from_millis(1000)).unwrap_or(now)
+        } else {
+            now
+        });
+        let part = (now.saturating_duration_since(begun).as_millis() as f32 / FADE_MS).min(1.0);
+        if part < 1.0 {
+            cross.fading.set(true);
+        }
+        0.4 + 0.6 * part
+    }
+
+    /// Names the body on show: the tab, or the one opened.
+    fn body_key(&self) -> u64 {
+        match &self.stock.open {
+            Some(open) => 1_000_000 + open.turn,
+            None => self.add_tab as u64 + 1,
         }
     }
 
@@ -390,6 +517,33 @@ impl Shell {
         });
     }
 
+    /// Takes in the pictures of the people in the Pod: one that is new or changed is decoded,
+    /// and none is decoded twice.
+    pub fn take_pictures(&mut self, view: &PodView) {
+        let stock = &mut self.stock;
+        stock.pictures.retain(|seat, _| view.pictures.iter().any(|p| p.of == *seat));
+        for picture in &view.pictures {
+            let same = stock
+                .pictures
+                .get(&picture.of)
+                .is_some_and(|(text, _)| *text == picture.webp_base64);
+            if !same {
+                let cover = picture
+                    .bytes()
+                    .and_then(|bytes| {
+                        orca_ui::sk::Image::from_encoded(orca_ui::sk::Data::new_copy(&bytes))
+                    })
+                    .map(crate::covers::fill_cover);
+                stock.pictures.insert(picture.of, (picture.webp_base64.clone(), cover));
+            }
+        }
+        stock.drawn = stock
+            .pictures
+            .iter()
+            .filter_map(|(seat, (_, cover))| Some((*seat, cover.clone()?)))
+            .collect();
+    }
+
     /// Feels a success in the panel's head.
     fn feel(&mut self, said: String) {
         self.stock.chip = Some((said, Instant::now()));
@@ -602,17 +756,54 @@ impl Shell {
         }
     }
 
-    /// The rows of the tracks on show.
-    pub fn track_rows(&self, hits: &[Hit], view: &PodView, now: Instant) -> Vec<Row> {
+    /// The rows of the list that stand in the part on show, from the last picture's account of
+    /// where the list and its rows were: the first and one past the last. The picture is a frame
+    /// old, so a margin of rows is built each side; a list that was not drawn yet, or is another
+    /// one, begins at its top.
+    fn seen_rows(&self) -> Option<(usize, usize)> {
+        let at = found::seen::last();
+        if at.generation != self.results_id() {
+            return None;
+        }
+        let ((top, bottom), tracks) = (at.list?, at.tracks?);
+        Some(rows_between(top, bottom, tracks))
+    }
+
+    /// The rows of the tracks near the part on show (every row is 56 pixels, so the rest
+    /// stand as space), with the first one's number and how many rows there are.
+    pub fn track_rows(&self, hits: &[Hit], view: &PodView, now: Instant) -> Window {
+        let total = hits.len();
+        let (first, end) = match self.seen_rows() {
+            Some((first, end)) => (first.saturating_sub(MARGIN_ROWS), end + MARGIN_ROWS),
+            None => (0, FIRST_ROWS),
+        };
+        let end = end.min(total);
+        let first = first.min(end);
+        self.stock.built.set((first, end));
+        Window { rows: self.rows_of(&hits[first..end], first, view, now), first, total }
+    }
+
+    /// Whether the part on show reaches rows that were not built: another frame is due.
+    fn rows_missing(&self) -> bool {
+        let Some((first, end)) = self.seen_rows() else { return false };
+        let (built_first, built_end) = self.stock.built.get();
+        let total = self.shown_hits().len();
+        let end = end.min(total);
+        first < end && (first < built_first || end > built_end)
+    }
+
+    fn rows_of(&self, hits: &[Hit], first: usize, view: &PodView, now: Instant) -> Vec<Row> {
         let player = self.lib_player();
         let reachable = self.finds.reachable;
         let off = queue_off(view).is_some() || (self.shows_search() && self.finds.stale());
         let editable: Option<Rc<[String]>> =
             self.editable().map(|list| list.iter().map(|shelf| shelf.name.clone()).collect());
         let marked = asks(view);
+        let pictures = &self.stock.drawn;
         hits.iter()
             .enumerate()
-            .map(|(index, hit)| {
+            .map(|(at, hit)| {
+                let index = first + at;
                 let name = key_of(hit);
                 let mut row = Row::plain(
                     &hit.track.title,
@@ -622,6 +813,7 @@ impl Shell {
                     self.finds.done(&name, now),
                 );
                 row.off = off;
+                row.fade = self.row_fade(&name, now);
                 let id = id_on(hit, player);
                 view::extras(
                     &mut row,
@@ -638,6 +830,7 @@ impl Shell {
                         ref_key(hit).as_deref(),
                         &self.stock.questions.known,
                         view,
+                        pictures,
                     ));
                 }
                 row
@@ -693,7 +886,9 @@ impl Shell {
                 albums: self.stock.lib.albums.clone(),
                 more_albums: self.stock.albums_next.is_some(),
             };
-            return (view::library_body(&lib, &cover), None);
+            let mut parts = view::library_body(&lib, &cover);
+            self.fade_shelves(&mut parts, now);
+            return (parts, None);
         }
         let hits = self.finds.hits.as_deref().unwrap_or(&[]);
         let results = Results {
@@ -704,7 +899,20 @@ impl Shell {
             artists: self.finds.artists.clone(),
             stale: self.finds.stale(),
         };
-        (view::results_body(results, &cover), None)
+        let mut parts = view::results_body(results, &cover);
+        self.fade_shelves(&mut parts, now);
+        (parts, None)
+    }
+
+    /// Gives the shelves and artists of a body their arrival (`rowIn`).
+    fn fade_shelves(&self, parts: &mut [Part], now: Instant) {
+        for part in parts {
+            if let Part::Shelves { rows, .. } = part {
+                for row in rows {
+                    row.fade = self.row_fade(&format!("shelf:{}", row.name), now);
+                }
+            }
+        }
     }
 
     /// Asks for the covers of what is on show: the tracks and the shelves.
@@ -729,18 +937,24 @@ impl Shell {
         }
     }
 
+    /// A press anywhere else than on the open menu or its button closes the menu, as a popover
+    /// does (`light dismiss`): `pressed` is the control pressed, or none for the empty ground.
+    pub fn dismiss_menu(&mut self, pressed: Option<Key>) {
+        let Some(row) = self.stock.menu else { return };
+        let inside = pressed.is_some_and(|pressed| {
+            pressed == orca_ui::anim::sub(keys::PLUS, row as u64)
+                || (0..self.editable().map_or(0, |list| list.len()))
+                    .any(|name| pressed == orca_interface::screens::pod::add::item_key(row, name))
+        });
+        if !inside {
+            self.stock.menu = None;
+        }
+    }
+
     /// A press in the add panel that is the library's: a tab, a shelf, Add all, Show more, a
     /// heart or the way into a playlist. Whether the key was one of theirs.
     pub fn library_keys(&mut self, pressed: Key, view: &PodView) -> bool {
-        // A press anywhere else than the open menu closes it, as a popover does.
-        let in_menu = self.stock.menu.is_some_and(|row| {
-            pressed == orca_ui::anim::sub(keys::PLUS, row as u64)
-                || (0..64)
-                    .any(|name| pressed == orca_interface::screens::pod::add::item_key(row, name))
-        });
-        if self.stock.menu.is_some() && !in_menu {
-            self.stock.menu = None;
-        }
+        self.dismiss_menu(Some(pressed));
         if pressed == keys::LIBRARY {
             self.add_tab = Tab::Library;
             self.read_library();
@@ -896,6 +1110,16 @@ impl Shell {
         if let Some(due) = self.stock.questions.due() {
             soonest(due.max(now));
         }
+        // A body crossing, or rows coming in: draw as it moves.
+        if self.panel == Some(orca_interface::screens::pod::Panel::Add)
+            && (self.stock.cross.old.is_some() || self.stock.cross.fading.get())
+        {
+            soonest(now + Duration::from_millis(8));
+        }
+        // The part on show reaches rows that stand as space: draw again with them built.
+        if self.panel == Some(orca_interface::screens::pod::Panel::Add) && self.rows_missing() {
+            soonest(now);
+        }
         // A picture of the list on show is not in yet: look again when it is.
         let geometry = orca_interface::screens::pod::found::seen::last();
         if self.panel == Some(orca_interface::screens::pod::Panel::Add)
@@ -949,6 +1173,18 @@ mod tests {
         assert_eq!(id_on(&found, Some(Player::Spotify)).as_deref(), Some("abc"));
         assert_eq!(id_on(&found, Some(Player::Tidal)), None);
         assert_eq!(id_on(&found, None), None);
+    }
+
+    #[test]
+    fn the_rows_on_show_are_those_between_the_lists_edges_whole_rows_of_56() {
+        // A list begun at its top: 300 pixels show rows 0 to 5 (the sixth is cut).
+        assert_eq!(rows_between(100.0, 400.0, 100.0), (0, 6));
+        // Scrolled 120 pixels: the first row on show is the third (its top is 8 pixels in).
+        assert_eq!(rows_between(100.0, 400.0, -20.0), (2, 8));
+        // Scrolled far: row 1000 begins at the top.
+        assert_eq!(rows_between(100.0, 400.0, 100.0 - 56_000.0), (1000, 1006));
+        // The list begins below the top of the part on show: from its first row.
+        assert_eq!(rows_between(100.0, 400.0, 150.0), (0, 5));
     }
 
     #[test]

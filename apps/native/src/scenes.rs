@@ -602,11 +602,14 @@ impl Shell {
         let which = self.panel.or(if panel_t > 0.0 { self.last_panel } else { None });
         let room = panel_room::room(ui, BAR).0;
         let now = Instant::now();
-        let (body, opened) = if which == Some(Panel::Add) {
+        let (body, opened, leaving, arriving) = if which == Some(Panel::Add) {
             self.want_library_covers();
-            self.add_body(view, now)
+            self.body_begin(now, ui.frame.tweens.reduced);
+            let (parts, opened) = self.add_body(view, now);
+            let (body, leaving, arriving) = self.body_end(parts);
+            (body, opened, leaving, arriving)
         } else {
-            (Vec::new(), None)
+            (std::rc::Rc::new(Vec::new()), None, None, 1.0)
         };
         let (chip, results) = (self.chip_ms(now), self.results_id());
         let panel = match which {
@@ -622,6 +625,8 @@ impl Shell {
                     opened,
                     said: self.stock.said.clone(),
                     body,
+                    leaving,
+                    arriving,
                     hint: self.finds.hint(),
                     chip,
                     results,
@@ -1874,6 +1879,11 @@ impl App for Shell {
                 {
                     // Escape in the search field closes the panel.
                     self.panel = None;
+                }
+            }
+            Event::PointerDown(pressed) => {
+                if self.panel == Some(Panel::Add) {
+                    self.dismiss_menu(*pressed);
                 }
             }
             Event::Activate(pressed) => self.activate(*pressed),
