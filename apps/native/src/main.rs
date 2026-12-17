@@ -84,6 +84,12 @@ impl StartupDriver for Driver {
 }
 
 fn main() -> ExitCode {
+    // The installer's roles come first, as in the WebView program's main: the running download
+    // installs or updates Orca, an installed copy started with `--uninstall` removes it. A
+    // normal start of an installed copy only reads its own entry and returns.
+    if let Some(code) = orca_install::run() {
+        return code;
+    }
     let launched = Instant::now();
     // An argument that is not valid Unicode is no link, and `std::env::args` would end the
     // program over one.

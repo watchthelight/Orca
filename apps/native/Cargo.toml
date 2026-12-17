@@ -20,6 +20,7 @@ orca-protocol.workspace = true
 orca-app.workspace = true
 orca-diag.workspace = true
 orca-engine.workspace = true
+orca-install.workspace = true
 orca-ui.workspace = true
 accesskit.workspace = true
 image-webp.workspace = true

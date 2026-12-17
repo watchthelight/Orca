@@ -4263,6 +4263,7 @@ dependencies = [
  "orca-app",
  "orca-diag",
  "orca-engine",
+ "orca-install",
  "orca-interface",
  "orca-protocol",
  "orca-ui",

@@ -21,12 +21,67 @@ const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca";
 const LINK: &str = "Orca.lnk";
 const OTHER_LINK: &str = "Orca (current user).lnk";
 const SCHEME: &str = r"Software\Classes\orca";
+const ALREADY: &str = "Orca is already installed or its shortcut is in use. Check Installed apps before installing again.";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 struct Install<'a> {
+    local: PathBuf,
+    menu: PathBuf,
     program: PathBuf,
     shortcut: PathBuf,
     user: &'a Key,
+}
+
+/// Runs the uninstaller of an older install, silently: its path and the folder it sits in.
+type Legacy<'f> = &'f dyn Fn(&Path, &Path) -> io::Result<()>;
+
+/// What the Installed apps entry named Orca says about who put it there.
+enum Entry {
+    /// There is none.
+    Absent,
+    /// This program's own, for the version it says.
+    Ours(Option<String>),
+    /// An older Orca installed by an NSIS setup: its uninstaller, its folder and its version.
+    Nsis { uninstaller: PathBuf, dir: PathBuf, version: Option<String> },
+    /// Something else: left alone.
+    Other,
+}
+
+/// A version of up to three numbers, as `0.1.0` or `2.5.6`; what follows them is ignored.
+fn version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.trim().split('.').map(|part| {
+        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse::<u64>().ok()
+    });
+    let major = parts.next()??;
+    Some((major, parts.next().flatten().unwrap_or(0), parts.next().flatten().unwrap_or(0)))
+}
+
+/// Whether `found` is a later version than this program. What is not a version is not later.
+fn newer(found: Option<&str>) -> bool {
+    match (found.and_then(version), version(env!("CARGO_PKG_VERSION"))) {
+        (Some(found), Some(own)) => found > own,
+        _ => false,
+    }
+}
+
+fn newer_message(found: Option<&str>) -> String {
+    format!(
+        "A newer version of Orca ({}) is installed. This installer is version {} and leaves it alone.",
+        found.unwrap_or("unknown"),
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// The uninstaller an NSIS entry names: `"C:\...\uninstall.exe"`, quoted or not.
+fn nsis_uninstaller(command: &str) -> Option<PathBuf> {
+    let command = command.trim();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => command,
+    };
+    let path = PathBuf::from(path);
+    path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("uninstall.exe")).then_some(path)
 }
 
 impl<'a> Install<'a> {
@@ -39,6 +94,8 @@ impl<'a> Install<'a> {
             .map(|value| value == 1)
             .unwrap_or_else(|_| menu.join(LINK).exists());
         Self {
+            local: local.to_path_buf(),
+            menu: menu.to_path_buf(),
             program: local.join(r"Programs\Orca\Orca.exe"),
             shortcut: menu.join(if alternate { OTHER_LINK } else { LINK }),
             user,
@@ -67,13 +124,148 @@ impl<'a> Install<'a> {
         Ok(())
     }
 
-    fn install(&self, source: &Path, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
+    /// Who the Installed apps entry belongs to.
+    fn entry(&self) -> Entry {
+        let Ok(key) = self.user.open(ENTRY) else { return Entry::Absent };
+        let version = key.get_string("DisplayVersion").ok();
+        let Ok(command) = key.get_string("UninstallString") else { return Entry::Other };
+        if command == uninstall_command(&self.program) {
+            return Entry::Ours(version);
+        }
+        match nsis_uninstaller(&command) {
+            Some(uninstaller) => match uninstaller.parent() {
+                Some(dir) => Entry::Nsis { dir: dir.to_path_buf(), uninstaller, version },
+                None => Entry::Other,
+            },
+            None => Entry::Other,
+        }
+    }
+
+    /// Installs, or replaces an older Orca. This program's own install is updated in place; an
+    /// older NSIS install is uninstalled silently (its data folder is never touched) or, if that
+    /// does not work, taken over; a newer version and any other install are left alone.
+    fn install(
+        &self,
+        source: &Path,
+        legacy: Legacy<'_>,
+        launch: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<()> {
+        match self.entry() {
+            Entry::Absent => self.place(source, launch),
+            Entry::Ours(found) => {
+                if newer(found.as_deref()) {
+                    return Err(newer_message(found.as_deref()).into());
+                }
+                self.update(source, found, launch)
+            }
+            Entry::Nsis { uninstaller, dir, version } => {
+                if newer(version.as_deref()) {
+                    return Err(newer_message(version.as_deref()).into());
+                }
+                self.clear_older(&uninstaller, &dir, legacy);
+                // The Start menu name may be free now: it is chosen again.
+                Install::new(&self.local, &self.menu, self.user).place(source, launch)
+            }
+            Entry::Other => Err(ALREADY.into()),
+        }
+    }
+
+    /// Takes an older NSIS install out of the way: its uninstaller runs silently, then what it
+    /// leaves is removed: a Start menu link still pointing into its folder, and its entry.
+    fn clear_older(&self, uninstaller: &Path, dir: &Path, legacy: Legacy<'_>) {
+        if uninstaller.is_file()
+            && let Err(error) = legacy(uninstaller, dir)
+        {
+            eprintln!("orca install: the older uninstaller did not finish: {error}");
+        }
+        for name in [LINK, OTHER_LINK] {
+            let link = self.menu.join(name);
+            if link.is_file()
+                && native::link_target(&link).is_ok_and(|target| target.starts_with(dir))
+            {
+                let _ = fs::remove_file(&link);
+            }
+        }
+        if matches!(self.entry(), Entry::Nsis { dir: found, .. } if found == dir) {
+            let _ = self.user.remove_tree(ENTRY);
+        }
+    }
+
+    /// This program's own install, of an older or the same version: the program file is
+    /// replaced where it stands, the entry is written again, a missing link is made. The old
+    /// program is moved aside (a running one allows that) and removed at the end.
+    fn update(
+        &self,
+        source: &Path,
+        was: Option<String>,
+        launch: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<()> {
+        let dir = self.program.parent().ok_or("Missing installation folder")?;
+        fs::create_dir_all(dir)?;
+        let aside = dir.join(format!("Orca.exe.old-{}", std::process::id()));
+        let had = self.program.try_exists()?;
+        if had {
+            native::rename(&self.program, &aside)?;
+        }
+        let back = || {
+            if had {
+                let _ = native::rename(&aside, &self.program);
+            }
+        };
+        let copied = match native::rename(source, &self.program) {
+            Ok(()) => false,
+            Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+                if let Err(error) = native::copy(source, &self.program) {
+                    back();
+                    return Err(error.into());
+                }
+                true
+            }
+            Err(e) => {
+                back();
+                return Err(e.into());
+            }
+        };
+        let mut linked = false;
+        let result = (|| -> Result<()> {
+            if !self.shortcut.try_exists()? {
+                make_link(&self.shortcut, &self.program)?;
+                linked = true;
+            }
+            self.register(dir)?;
+            launch(&self.program)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            if linked {
+                let _ = fs::remove_file(&self.shortcut);
+            }
+            if copied {
+                let _ = fs::remove_file(&self.program);
+            } else {
+                let _ = native::rename(&self.program, source);
+            }
+            back();
+            if let (Some(version), Ok(key)) = (was, self.user.options().write().open(ENTRY)) {
+                let _ = key.set_string("DisplayVersion", version);
+            }
+            return Err(error);
+        }
+        let _ = fs::remove_file(&aside);
+        if copied && let Err(error) = self_replace::self_delete() {
+            return Err(format!("Orca is updated. Could not remove the download: {error}").into());
+        }
+        Ok(())
+    }
+
+    /// A first install: nothing of Orca's may be in the way.
+    fn place(&self, source: &Path, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
         let dir = self.program.parent().ok_or("Missing installation folder")?;
         if self.user.open(ENTRY).is_ok()
             || self.shortcut.try_exists()?
             || self.program.try_exists()?
         {
-            return Err("Orca is already installed or its shortcut is in use. Check Installed apps before installing again.".into());
+            return Err(ALREADY.into());
         }
         fs::create_dir_all(dir)?;
         let copied = match native::rename(source, &self.program) {
@@ -248,7 +440,7 @@ fn dispatch() -> Result<bool> {
     if uninstall {
         install.uninstall(&source, &native::desktop()?)?;
     } else {
-        install.install(&source, |path| {
+        install.install(&source, &native::run_uninstaller, |path| {
             let mut command = Command::new(path);
             command.args(args);
             if let Some(dir) = path.parent() {
