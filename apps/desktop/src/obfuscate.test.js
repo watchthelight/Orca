@@ -63,7 +63,7 @@ describe("the obfuscated player scripts", () => {
 
   it("hold for every script that is embedded, as the placeholders stand in for them here", async () => {
     const names = readdirSync(scripts).filter((name) => name.endsWith(".js"));
-    expect(names).toHaveLength(17);
+    expect(names).toHaveLength(20);
     for (const name of names) {
       const source = readFileSync(join(scripts, name), "utf8");
       const out = obfuscated(name, source);

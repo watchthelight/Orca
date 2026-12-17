@@ -33,6 +33,7 @@ pub struct Theme {
     pub youtube_music: sk::Color4f,
     pub qobuz: sk::Color4f,
     pub apple_music: sk::Color4f,
+    pub soundcloud: sk::Color4f,
     pub close: sk::Color4f,
     pub close_press: sk::Color4f,
 }
@@ -83,6 +84,7 @@ impl Theme {
                     youtube_music: hex(0x4a2624),
                     qobuz: hex(0x2c2f4a),
                     apple_music: hex(0x4a2440),
+                    soundcloud: hex(0x4a2f1b),
                     close,
                     close_press,
                 }
@@ -111,6 +113,7 @@ impl Theme {
                     youtube_music: hex(0x4a1f22),
                     qobuz: hex(0x2f2547),
                     apple_music: hex(0x47203a),
+                    soundcloud: hex(0x472a1d),
                     close,
                     close_press,
                 }
@@ -140,6 +143,7 @@ impl Theme {
                     youtube_music: pale,
                     qobuz: pale,
                     apple_music: pale,
+                    soundcloud: pale,
                     close,
                     close_press,
                 }
