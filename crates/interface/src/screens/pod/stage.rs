@@ -5,9 +5,9 @@
 //! Under the names stands the one thing that is wrong on this side, when something is, with the
 //! button that mends it: open the player, follow the Pod, resync.
 //!
-//! Not drawn yet: a title that takes
-//! two lines. The stage's names keep their room
-//! as the page keeps it, so the cover is the size it is with them.
+//! The title takes two lines, or one while something is wrong, the last cut with an ellipsis.
+//! The stage's names keep their room as the page keeps it, so the cover is the size it is
+//! with them.
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
@@ -230,7 +230,9 @@ pub fn names_height_with(
     width: f32,
     card: Option<&Dedication>,
 ) -> f32 {
-    let base = names_height(width) + card.map_or(0.0, |card| card_height(ui, card, width));
+    let (title, _) = title_style(width);
+    let more = (title_line_count(ui, view, width) as f32 - 1.0) * title.line;
+    let base = names_height(width) + more + card.map_or(0.0, |card| card_height(ui, card, width));
     match trouble_of(view) {
         Some(said) => {
             let fix = fix_of(view, can_open);
@@ -276,6 +278,15 @@ pub fn title_style(width: f32) -> (TextStyle, TextStyle) {
         TextStyle::new(Face::Display, 600.0, title, snap(title * 1.12)).spacing(-0.01 * title),
         TextStyle::new(Face::Sans, 400.0, subtitle, snap(subtitle * 1.4)),
     )
+}
+
+/// How many lines the title takes: as many as its words make in the stage's width, at most two,
+/// or one while something is wrong on this side (`.stage__title`, `-webkit-line-clamp`).
+pub fn title_line_count(ui: &Ui, view: &PodView, width: f32) -> usize {
+    let most = if trouble_of(view).is_some() { 1 } else { 2 };
+    let Some(item) = &view.queue.current else { return 1 };
+    let (style, _) = title_style(width);
+    ui.fonts.wrap(&item.track.title, &style, width).len().clamp(1, most)
 }
 
 /// What the names take under the cover: the title, the byline of 32, the reactions of 32 and

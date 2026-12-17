@@ -58,6 +58,10 @@ export const EXTRA = {
   "playing&fail=timeout": { lab: "playing&fail=timeout" },
   "playing&absent=1": { lab: "playing&absent=1" },
   "pod-empty&absent=1": { lab: "pod-empty&absent=1" },
+  // A title of many words: two lines on the stage with an ellipsis at the end of the second,
+  // one while something is wrong (`-webkit-line-clamp`). The wish is lab-only (Lab.svelte).
+  "playing&longtitle=1": { lab: "playing&longtitle=1" },
+  "playing&longtitle=1&fail=timeout": { lab: "playing&longtitle=1&fail=timeout" },
   // The compact player's other faces, in a window of 360 by 160 (run reference.mjs with
   // `--size 360x160`): somebody asks to join, the host offers this side the Pod, the Pod is
   // over (by the host's end, and a failed connection with the longest kind of reason). The
