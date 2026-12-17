@@ -82,13 +82,15 @@ function stubScript(stub) {
       internals.__orcaStubbed = true;
       return internals;
     };
-    if (window.__TAURI_INTERNALS__) { wrap(window.__TAURI_INTERNALS__); return; }
-    let held;
-    Object.defineProperty(window, "__TAURI_INTERNALS__", {
-      configurable: true,
-      get: () => held,
-      set: (value) => { held = wrap(value); },
-    });
+    // Tauri sets its bridge up in a script of its own that may run after this one, and may
+    // replace it, so the stub is laid on whenever the bridge is there and not yet stubbed: at
+    // once, on every turn for the first seconds, and again when the steps run.
+    const lay = () => { if (window.__TAURI_INTERNALS__) wrap(window.__TAURI_INTERNALS__); };
+    lay();
+    const until = Date.now() + 5000;
+    const again = () => { lay(); if (Date.now() < until) setTimeout(again, 4); };
+    again();
+    document.addEventListener("DOMContentLoaded", lay);
   })()`;
 }
 
@@ -191,6 +193,7 @@ for (const state of states) {
     await send("Runtime.evaluate", { expression: "window.dispatchEvent(new Event('focus'))" });
     // Long enough for a screen's entrance and the loading window's leave to have ended.
     await sleep(night ? 8000 : 3500);
+    if (extra?.stub) await send("Runtime.evaluate", { expression: stubScript(extra.stub) });
     for (const step of extra?.steps ?? []) {
       await send("Runtime.evaluate", { expression: step });
       await sleep(1500);
