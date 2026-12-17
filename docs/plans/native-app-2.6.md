@@ -275,10 +275,6 @@ Not wired because the interface crate has no control for it (nothing was invente
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.
-- The guest's menu in the people row (permissions, offer the Pod, remove a guest), the stage's
-  Follow and Resync buttons and the offer of the Pod.
-- The card at the end of a Pod (`lib/recap.ts`): the standby screen takes a card and none is
-  built, so the host who ends a Pod sees the reason and Home only.
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
   Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
   Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
@@ -317,20 +313,66 @@ Not wired because the interface crate has no control for it (nothing was invente
   The dim of a row that waits for the host (`row--waiting`, after 180 ms), the dedication under
   a title (`row__note`, italic as the browser slants a face with no italic) and the question
   before the queue is cleared (in the footer, not a dialog) are drawn as the page draws them.
-- Motion: a screen whose Pod is gone (the Pod to Home, which leaves the Pod's screen with no
-  view to draw it from) does not fade out, it goes at once. Not built: the cover cross-fade,
-  the confirm chip and the compact player's glide. What crosses live is in the next section.
+- Motion: a screen whose Pod this side let go fades from the Pod as it last stood. Not built:
+  the cover cross-fade. What crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
-- The compact player's glide between sizes (240 ms in `compact.rs`): the window changes size at
-  once. Its saved place is kept for the run only.
+- The compact player's saved place is kept for the run only.
 - `web_control_theme` and `log_page`: nothing tells the phone's page what the window wears, and
   nothing logs what a page caught, because there is no page.
-- The cover of the compact player is the interface crate's drawn horizon, not the cover.
 - The dates in the crash report are UTC (the page used the locale).
 - `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
   docs/evidence/network must be taken again for this program.
+
+## The people row, the end of a Pod and four motions
+
+- The guest's menu (`people.rs`, `podrow.rs`). The host opens it from a guest's name; Escape, a
+  press anywhere else (`Event::Away`, sent only while the menu is open: `App::dismissable`) and
+  the same name again close it, the arrows walk its items round the ends, and it opens with the
+  focus on its first item. Guests may change the queue and Guests can control playback send
+  `pod_command` `permissions` with the other one kept and leave the menu open. Transfer host to
+  <name> sends `offer_host` and closes; it is off (soft, with its reason under it) unless the
+  view says `can_offer` is "yes", and says why for "needs_update" and "unsupported". With an offer
+  standing the item reads Take back the offer. Remove <name> from Pod asks once ("Yes, remove
+  <name>") and then sends `remove_guest`.
+- The offer from both sides, at the end of the row. The guest it is offered to reads "<host>
+  offered to transfer host to you" with Accept (off while accepting and for a build that cannot
+  host) and Decline (`answer_offer`); the host reads "Asked <name> to host" with Take back; the
+  others read whom it is between. How an offer came out (`offer_past`) is said once under the
+  Pod, and the number of the first view is the one already past.
+- Add friend: the people icon beside a name and the guest menu's item, for a person with an Orca
+  id who is not this side and not yet a friend or asked. The friends and this side's id are read
+  when the Pod opens (`friends_state`, `friends_list`); the press sends `friends_ask` with the id,
+  the icon goes once the service has answered, and "You and X are friends", "Friend request sent
+  to X" or the failure is said for 6 s ahead of the offer's lines.
+- A seat that arrives, the empty seat that comes back and the offer's words and buttons fade in
+  where they stand over the enter time on the enter curve (`@starting-style`).
+- The focus a menu opens with is drawn only when a key opened it: after a pointer press
+  `:focus-visible` shows no ring (`Command::FocusQuiet`). Home's player menu is dismissed by
+  Escape, a press away or any other control, and its arrows, Home and End walk its rows, as the
+  popover of PlayerSelect.svelte does.
+- End Pod with others in the Pod asks first ("End the Pod for <name> too?", or for everyone when
+  there are two or the name is over 16 characters) with End Pod and Cancel.
+- The line the Pod last said stands at the row's end, and who the Pod waits for while an
+  advertisement plays.
+- The stage's trouble line (`stage.rs`, `lib/standing.ts` `troubleOf`) with Open <player>
+  (`open_player`), Follow the Pod (`follow`) or Resync (`resync`); the cover shrinks by what the
+  line takes, as in the page.
+- The card at the end of a Pod (`recap.rs`, `lib/recap.ts`): on the standby screen of a Pod this
+  side ended with a track played, and of one the host ended, from the Pod as it last stood open.
+- A screen whose Pod is gone fades out as it did in the page: it is drawn from the Pod as it last
+  stood (`PodRow::gone`) while the screens cross.
+- The cover cross-fade (`artfade.rs`, `Artwork.svelte`, `Backdrop.svelte`): the new cover comes in
+  over 400 ms on the ambient curve over the old one, which stays whole until then; a cover not
+  there after 600 ms lets the old one fade out on the exit curve; a track known to have no cover
+  takes the picture at once. The stage, the picture behind the window and the compact player's
+  cover use it.
+- The compact player's glide (`crates/ui/src/glide.rs`): the window goes from one size to the
+  other over 240 ms on the standard curve, one step with each frame on the display's beat
+  (`SetWindowPos`, one call for place and size), unless Windows' animation effects are off. Only
+  the environment shows meanwhile, as in the page (`switching`), and `Event::Compacted` ends it
+  (or 800 ms of patience). The compact player's cover and environment are the track's.
 
 ## Scrolling, dragging and moving, as they run
 

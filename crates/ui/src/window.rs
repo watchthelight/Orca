@@ -29,6 +29,7 @@ use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, Windo
 
 use crate::anim::{Key, Tweens};
 use crate::frame_log::{self, FrameLog, Timing};
+use crate::glide::{Box4, Glide};
 use crate::gpu::{Card, NoCard};
 use crate::scroll::{self, How, Scrolls};
 use crate::text::{Fonts, surface_props};
@@ -83,6 +84,9 @@ pub enum Command {
     Close,
     /// Puts the keyboard's focus on a control.
     Focus(Key),
+    /// Puts the focus on a control without drawing it, as a script's `focus()` after a pointer
+    /// press does under `:focus-visible`: the ring comes when a key is pressed.
+    FocusQuiet(Key),
     /// Takes the keyboard's focus off every control.
     Blur,
     /// Puts a scrolling region (by its name's key) at this offset at once, kept inside what it
@@ -251,6 +255,12 @@ pub enum Event {
     Carry { key: Key, at: sk::Point, rect: sk::Rect, scroll: f32, phase: Carrying },
     /// An input method's word for the control with the focus.
     Compose(Compose),
+    /// A press landed on nothing that takes it, outside the boxes of the top layer, while the
+    /// app said it can be dismissed ([`App::dismissable`]): the light dismiss of a popover.
+    Away,
+    /// The window has come to the size a [`Command::Compact`] asked for, at once or after its
+    /// glide: the compact player's layout, or the full one, can be drawn.
+    Compacted,
     /// Something outside the window asked for a new frame (the program's state changed).
     Woken,
     /// The window's close button or Alt+F4.
@@ -282,6 +292,12 @@ pub trait App {
 
     /// The first frame was presented, which is the moment the window is shown.
     fn presented(&mut self) {}
+
+    /// Whether a press on nothing is an event for the app ([`Event::Away`]): a popover is open.
+    /// Asked at each such press, never while nothing is pressed, so nothing is drawn for it.
+    fn dismissable(&self) -> bool {
+        false
+    }
 
     /// Whether what a [`Event::Woken`] brought changes what is shown. When it does not, the
     /// window is not drawn anew: nothing shown moved, so nothing is made and nothing presented.
@@ -440,6 +456,10 @@ struct Runner<A: App> {
     beat_at: Option<Instant>,
     /// Where the compact player was last put, if it was.
     last_compact: Option<PhysicalPosition<i32>>,
+    /// The window on its way between the full size and the compact player's.
+    glide: Option<(Glide, GlideEnd)>,
+    /// A change to or from the compact player is done: the app is told with the next frame.
+    arrived: bool,
 }
 
 /// The full window's size, place and state, kept while it is the compact player.
@@ -543,6 +563,8 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         beat_pending: false,
         beat_at: None,
         last_compact: None,
+        glide: None,
+        arrived: false,
     };
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.run_app(&mut runner).map_err(RunError::Loop)?;
@@ -747,6 +769,10 @@ impl<A: App> Runner<A> {
                     self.focused = Some(key);
                     self.focus_visible = true;
                 }
+                Command::FocusQuiet(key) => {
+                    self.focused = Some(key);
+                    self.focus_visible = false;
+                }
                 Command::Blur => self.focused = None,
                 Command::ScrollTo(key, offset) => {
                     self.scrolls.to(key, offset, scroll::How::Precise, f32::MAX, Instant::now());
@@ -772,18 +798,40 @@ impl<A: App> Runner<A> {
                 Command::Show => bring_forward(&open.window),
                 Command::Exit => self.closing = true,
                 Command::Compact { on, on_top, size, least } => {
-                    compact_window(
+                    // The window glides unless Windows' animation effects are off.
+                    self.glide = compact_window(
                         &open.window,
                         on,
                         on_top,
                         size,
                         least,
+                        !animations_off(),
                         &mut self.full,
                         &mut self.last_compact,
                     );
+                    self.arrived = self.glide.is_none();
                 }
             }
         }
+        if std::mem::take(&mut self.arrived) {
+            self.send(Event::Compacted);
+        }
+    }
+
+    /// Takes one step of the window's glide, on the frame being drawn: the window is put where
+    /// the curve says it is at this moment, and where it arrives the change is finished and the
+    /// app told.
+    fn step_glide(&mut self) {
+        let Some((glide, end)) = self.glide else { return };
+        let Some(open) = &self.open else { return };
+        let (to, done) = glide.at(Instant::now());
+        place_box(&open.window, to);
+        if !done {
+            return;
+        }
+        finish_glide(&open.window, end);
+        self.glide = None;
+        self.send(Event::Compacted);
     }
 
     /// Asks for a frame. With the beat running it is drawn at the display's next refresh, as
@@ -806,6 +854,7 @@ impl<A: App> Runner<A> {
     /// Builds the frame, lays it out and draws it.
     fn draw(&mut self) {
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
+        self.step_glide();
         // The buffers follow the window's real size before anything is drawn: a window that
         // was just moved to a display of another scale would otherwise show one frame
         // stretched.
@@ -927,7 +976,8 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
-        let more = self.tweens.moving() || self.scrolls.moving() || rehovered;
+        let more =
+            self.tweens.moving() || self.scrolls.moving() || rehovered || self.glide.is_some();
         match &self.vsync {
             Some(vsync) => {
                 let chain = &open.screen.swap_chain;
@@ -1258,6 +1308,9 @@ impl<A: App> Runner<A> {
                         }
                     }
                 }
+                if hit.key.is_none() && !hit.over_top && self.app.dismissable() {
+                    self.send(Event::Away);
+                }
             }
             ElementState::Released => {
                 let pressed = self.pressed.take();
@@ -1559,17 +1612,30 @@ fn bring_forward(window: &Window) {
     window.focus_window();
 }
 
-/// Puts a window into the compact player or back. The glide between the two sizes that the
-/// WebView program made is not made here: the window changes at once.
+/// What is left to do when the window has glided to the other size.
+#[derive(Clone, Copy, Debug)]
+enum GlideEnd {
+    /// The compact player: its exact size and place, and its level.
+    Shrink { size: (f32, f32), at: PhysicalPosition<i32>, on_top: bool },
+    /// The full window: its place and size, its least size and whether it was maximized.
+    Grow { was: FullWindow, least: (f32, f32) },
+}
+
+/// Puts a window into the compact player or back. With `glide` the window goes from one size
+/// to the other over a moment (compact.rs of 2.5.6, [`crate::glide`]): what is returned is the
+/// glide, which the runner steps with each frame it draws, and what is left to do when it
+/// ends. Without, the window changes at once and nothing is returned.
+#[allow(clippy::too_many_arguments)]
 fn compact_window(
     window: &Window,
     on: bool,
     on_top: bool,
     size: (f32, f32),
     least: (f32, f32),
+    glide: bool,
     full: &mut Option<FullWindow>,
     last: &mut Option<PhysicalPosition<i32>>,
-) {
+) -> Option<(Glide, GlideEnd)> {
     use winit::window::WindowLevel;
     let level = |top: bool| if top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal };
     match (on, *full) {
@@ -1579,7 +1645,7 @@ fn compact_window(
                 window.set_maximized(false);
             }
             let (Ok(at), size_before) = (window.outer_position(), window.inner_size()) else {
-                return;
+                return None;
             };
             let outer = window.outer_size();
             *full = Some(FullWindow { size: size_before, at, maximized });
@@ -1588,8 +1654,6 @@ fn compact_window(
                 winit::window::WindowButtons::all() & !winit::window::WindowButtons::MAXIMIZE,
             );
             window.set_resizable(false);
-            let _ =
-                window.request_inner_size(LogicalSize::new(f64::from(size.0), f64::from(size.1)));
             let scale = window.scale_factor();
             let small = (
                 (f64::from(size.0) * scale).round() as i32,
@@ -1600,18 +1664,70 @@ fn compact_window(
                 at.x + outer.width as i32 - small.0,
                 at.y + outer.height as i32 - small.1,
             ));
-            window.set_outer_position(to);
-            window.set_window_level(level(on_top));
+            let end = GlideEnd::Shrink { size, at: to, on_top };
+            if glide {
+                let from = Box4 { x: at.x, y: at.y, w: outer.width, h: outer.height };
+                let there = Box4 { x: to.x, y: to.y, w: small.0 as u32, h: small.1 as u32 };
+                return Some((Glide::new(from, there, Instant::now()), end));
+            }
+            finish_glide(window, end);
+            None
         }
-        (true, Some(_)) => window.set_window_level(level(on_top)),
+        (true, Some(_)) => {
+            window.set_window_level(level(on_top));
+            None
+        }
         (false, Some(was)) => {
             *full = None;
-            if let Ok(stood) = window.outer_position() {
+            let stood = window.outer_position().ok();
+            if let Some(stood) = stood {
                 *last = Some(stood);
             }
             window.set_window_level(WindowLevel::Normal);
             window.set_enabled_buttons(winit::window::WindowButtons::all());
             window.set_resizable(true);
+            let end = GlideEnd::Grow { was, least };
+            // A window on its way back to another display goes there at once: its pixels differ.
+            let same_scale = window
+                .available_monitors()
+                .find(|monitor| {
+                    let (at, size) = (monitor.position(), monitor.size());
+                    was.at.x >= at.x
+                        && was.at.y >= at.y
+                        && was.at.x < at.x + size.width as i32
+                        && was.at.y < at.y + size.height as i32
+                })
+                .is_some_and(|monitor| monitor.scale_factor() == window.scale_factor());
+            if let (true, true, Some(stood)) = (glide, same_scale, stood) {
+                let outer = window.outer_size();
+                let from = Box4 { x: stood.x, y: stood.y, w: outer.width, h: outer.height };
+                let there =
+                    Box4 { x: was.at.x, y: was.at.y, w: was.size.width, h: was.size.height };
+                return Some((Glide::new(from, there, Instant::now()), end));
+            }
+            finish_glide(window, end);
+            None
+        }
+        (false, None) => None,
+    }
+}
+
+/// What a change to the compact player or back ends with, once the window stands at the size
+/// it is going to: the exact place and size, the layer and the least size.
+fn finish_glide(window: &Window, end: GlideEnd) {
+    use winit::window::WindowLevel;
+    match end {
+        GlideEnd::Shrink { size, at, on_top } => {
+            let _ =
+                window.request_inner_size(LogicalSize::new(f64::from(size.0), f64::from(size.1)));
+            window.set_outer_position(at);
+            window.set_window_level(if on_top {
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            });
+        }
+        GlideEnd::Grow { was, least } => {
             window.set_outer_position(was.at);
             let _ = window.request_inner_size(was.size);
             window
@@ -1620,8 +1736,28 @@ fn compact_window(
                 window.set_maximized(true);
             }
         }
-        (false, None) => {}
     }
+}
+
+/// Puts the window's outer box at a place and size in one call, so that one step of the glide
+/// is one resize and one frame.
+fn place_box(window: &Window, to: Box4) {
+    use windows_gpu::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos,
+    };
+    let Some(hwnd) = hwnd(window) else { return };
+    // SAFETY: a plain call on the live window's own handle, with a box of plain numbers.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            to.x,
+            to.y,
+            i32::try_from(to.w).unwrap_or(i32::MAX),
+            i32::try_from(to.h).unwrap_or(i32::MAX),
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        )
+    };
 }
 
 /// The width of a slider's knob: the travel of its middle is the control's width less this.
@@ -1704,7 +1840,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         }
         match event {
             UserEvent::Beat => {
-                if self.beat_pending || self.tweens.moving() || self.scrolls.moving() {
+                if self.beat_pending
+                    || self.tweens.moving()
+                    || self.scrolls.moving()
+                    || self.glide.is_some()
+                {
                     self.beat_pending = false;
                     self.beat_at = Some(Instant::now());
                     if let Some(open) = &self.open {

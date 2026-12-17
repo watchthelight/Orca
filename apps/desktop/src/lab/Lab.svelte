@@ -20,7 +20,7 @@
   import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
   import { PANES, type Pane } from "../lib/settings";
-  import { friend, SEATS, type Item, type ParticipantId } from "../lib/pod";
+  import { friend, SEATS, type Item, type LoadFailure, type ParticipantId } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
   import Backdrop from "../pod/Backdrop.svelte";
@@ -343,8 +343,35 @@
       else if (offer === "you") pod.view = { ...view, offer: view.you, can_host: true };
       else if (/^[1-7]$/.test(offer)) pod.view = { ...view, offer: Number(offer) as ParticipantId };
     }
+    // `orcaid=1`: everybody in the Pod has an Orca id, for the people row's Add friend (with
+    // friends on, which a stub of the program's answers gives the page).
+    if (wishes.get("orcaid") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = {
+        ...view,
+        host: view.host === null ? null : { ...view.host, orca_id: `orca-seat-${view.host.id}` },
+        guests: view.guests.map((guest) => ({ ...guest, orca_id: `orca-seat-${guest.id}` })),
+      };
+    }
+    // What is wrong with playback on this side, for the line under the stage's names:
+    // `fail=<kind>` (unavailable, player, timeout, mismatch, other) is a track the player did
+    // not load, `absent=1` a player that is not running, `independent=1` a side that does not
+    // follow the Pod.
+    const fail = wishes.get("fail");
+    if (fail !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, playback: { ...view.playback, failure: fail as LoadFailure } };
+    }
+    if (wishes.get("absent") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, player: { ...view.player, state: "absent" } };
+    }
+    if (wishes.get("independent") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, player: { ...view.player, follow: "independent" } };
+    }
     if (wishes.get("long") !== null && pod !== null) {
-      const long = (stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
+      const long =(stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
       const view = pod.view;
       pod.view = {
         ...view,

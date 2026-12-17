@@ -62,6 +62,12 @@ pub(super) fn read(name: &str) -> String {
 fn prepared(mut view: PodView) -> PodView {
     view.reactions = true;
     view.chat_on = true;
+    // The Pod can be handed to a guest (lab/pod.svelte.ts): the host may offer, a guest may take.
+    if view.can_offer.is_none() {
+        view.can_offer =
+            Some(if view.is_host() && !view.guests.is_empty() { "yes" } else { "no" }.into());
+    }
+    view.can_host = view.can_host || !view.is_host();
     if view.chat.is_empty() {
         let line = |n, who, text: &str| ChatLine { n, who, text: text.into(), at: 0 };
         view.chat = vec![
@@ -205,8 +211,15 @@ pub fn build<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
-    let (view_file, telemetry_file) = files(state)?;
+    let (view_file, telemetry_file, mine) = match files(state) {
+        Some((view, telemetry)) => (view, telemetry, None),
+        None => {
+            let made = super::podrow::resolve(state)?;
+            (made.view, made.telemetry, Some(made))
+        }
+    };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    let staged = mine.as_ref().map(|made| made.apply(&mut view));
     let wish = super::queue::wish(state);
     if let Some(wish) = &wish {
         view = super::queue::shape(view, wish);
@@ -222,6 +235,10 @@ pub fn build<'a>(
     let artwork = current.as_ref().and_then(prepare);
     let theme = if artwork.is_some() { luminous(&Theme::of(&sky)) } else { Theme::of(&sky) };
     let mut ui = Ui { fonts, theme, frame };
+    if let Some(focus) = staged.as_ref().and_then(|staged| staged.focus) {
+        ui.frame.focused = Some(focus);
+        ui.frame.focus_visible = true;
+    }
 
     let art = |item: &Item| cover_of(&item.track.title);
     // The queue's states: the list stands scrolled, one row is pointed at, a row is in the hand.
@@ -268,6 +285,9 @@ pub fn build<'a>(
             waiting: &waiting,
             clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
         },
+        row: staged.map(|staged| staged.row).unwrap_or_default(),
+        can_open_player: true,
+        stage_art: None,
     };
     let panel = p
         .panel_open

@@ -84,6 +84,11 @@ impl Covers {
         Some(Cover::new(move |canvas, rect| fill(canvas, rect, &image)))
     }
 
+    /// The cover came and is no picture, or could not be had: it will not come.
+    pub fn missing(&self, key: &str) -> bool {
+        matches!(self.images.get(key), Some(None))
+    }
+
     /// The backdrop made from a cover, kept for as long as the cover is.
     pub fn backdrop(&mut self, key: &str) -> Option<Prepared> {
         if !self.prepared.contains_key(key) {

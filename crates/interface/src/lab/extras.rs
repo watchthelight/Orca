@@ -9,7 +9,7 @@ use orca_ui::window::Frame;
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::marks::Player;
-use crate::screens::compact::{compact, luminous};
+use crate::screens::compact::{Art, compact, luminous};
 use crate::screens::home::{Home, home};
 use crate::screens::lab_pages::{support_page, type_page};
 use crate::screens::report::{self, Crash, Logs};
@@ -62,7 +62,8 @@ pub fn build<'a>(
             // The environment is an opaque ground, so the browser draws this text with the
             // color fringes of ClearType: the whole window is one such layer.
             let mut ui = Ui { fonts, theme: luminous(&theme), frame: ui.frame };
-            let mut root = compact(&mut ui, &painted(&sky, None), &view, &telemetry, false);
+            let mut root =
+                compact(&mut ui, &painted(&sky, None), &view, &telemetry, false, Art::Lab);
             root.item.look.lcd = true;
             return Some(root);
         }

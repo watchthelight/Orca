@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod clip;
 pub mod frame_log;
+pub mod glide;
 pub mod gpu;
 pub mod icon;
 pub mod layer;

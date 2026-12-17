@@ -13,6 +13,8 @@ use orca_ui::sk;
 use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Corners, Look, Node, hex, rgba, solid};
 
+use super::pod::Cover;
+use super::pod::art::{Prepared, backdrop_crossing};
 use crate::controls::{Ui, mix};
 use crate::pod::PodView;
 use crate::sky::Painted;
@@ -404,6 +406,17 @@ fn cap(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, on: b
     .child(Node::icon(icon, 16.0, ink))
 }
 
+/// What the compact player draws its cover and its environment from.
+#[derive(Clone, Debug)]
+pub enum Art {
+    /// The laboratory's test cover, the horizon, drawn in both places.
+    Lab,
+    /// The cover of the track that plays, and the picture behind the window while it gives way
+    /// to the next (behind, in front, how far the front has come). Either may be missing: a
+    /// track with no cover leaves the tile bare and the sky as the environment.
+    Live { cover: Option<Cover>, environment: Option<(Option<Prepared>, Prepared, f32)> },
+}
+
 /// The compact player in a window: the artwork environment behind, the cover, and the side.
 pub fn compact(
     ui: &mut Ui,
@@ -411,6 +424,7 @@ pub fn compact(
     view: &PodView,
     telemetry: &serde_json::Value,
     on_top: bool,
+    art: Art,
 ) -> Node {
     let theme = ui.theme;
     let fonts = ui.fonts;
@@ -421,23 +435,45 @@ pub fn compact(
     let (says, settled) = standing(view, telemetry);
 
     let ground = painted.ground;
-    let backdrop = Node::new(Style {
-        position: Position::Absolute,
-        inset: Rect::length(0.0),
-        ..Style::default()
-    })
-    .name("environment")
-    .with(Box::new(move |canvas, rect| environment(canvas, rect, ground)));
+    let (backdrop, picture) = match art {
+        Art::Lab => (
+            Node::new(Style {
+                position: Position::Absolute,
+                inset: Rect::length(0.0),
+                ..Style::default()
+            })
+            .name("environment")
+            .with(Box::new(move |canvas, rect| environment(canvas, rect, ground))),
+            Some(Cover::new(paint_horizon)),
+        ),
+        Art::Live { cover, environment } => {
+            let under = rgba(ground[0], ground[1], ground[2], 1.0);
+            let node = match environment {
+                Some((behind, front, t)) => backdrop_crossing(front, behind, t, under),
+                None => Node::new(Style {
+                    position: Position::Absolute,
+                    inset: Rect::length(0.0),
+                    ..Style::default()
+                })
+                .with(Box::new(move |canvas, rect| {
+                    canvas.draw_rect(rect, &sk::Paint::new(under, None));
+                })),
+            };
+            (node.name("environment"), cover)
+        }
+    };
 
-    let art = Node::new(Style {
+    let mut art = Node::new(Style {
         size: Size { width: length(height), height: length(height) },
         ..Style::default()
     })
     .name("cover")
-    .look(Look { ground: Some(solid(theme.wash_strong)), ..Look::default() })
-    .with(Box::new(|canvas, rect| {
-        orca_ui::layer::coverage(canvas, rect, |canvas| paint_horizon(canvas, rect));
-    }));
+    .look(Look { ground: Some(solid(theme.wash_strong)), ..Look::default() });
+    if let Some(picture) = picture {
+        art = art.with(Box::new(move |canvas, rect| {
+            orca_ui::layer::coverage(canvas, rect, |canvas| picture.draw(canvas, rect));
+        }));
+    }
 
     let title = match item {
         Some(item) => Node::ellipsis(item.track.title.clone(), fonts, text::LABEL, theme.fg),

@@ -16,6 +16,7 @@ use orca_ui::window::Frame;
 mod library;
 mod panels;
 mod pod;
+mod podrow;
 pub mod queue;
 
 use crate::chrome::{title_bar, window};
@@ -67,6 +68,9 @@ fn build_state<'a>(
     elevation: f64,
 ) -> Option<Node> {
     if let Some(root) = pod::build(frame, fonts, state, elevation) {
+        return Some(root);
+    }
+    if let Some(root) = podrow::build(frame, fonts, state, elevation) {
         return Some(root);
     }
     if let Some(root) = first(frame, fonts, state, elevation) {

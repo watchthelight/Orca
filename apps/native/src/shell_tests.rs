@@ -490,3 +490,165 @@ async fn an_add_all_that_ends_early_says_how_far_it_got() {
     let said = shell.stock.open.as_ref().and_then(|open| open.said.clone());
     assert_eq!(said.as_deref(), Some("80 tracks added"));
 }
+
+/// The Pod as a host sees it with one guest, taken by a shell that has it open.
+fn hosting() -> Shell {
+    let mut shell = shell_with_runtime();
+    shell.open = true;
+    shell.take_view(fixture("playing"));
+    shell
+}
+
+fn shell_with_runtime() -> Shell {
+    shell()
+}
+
+#[tokio::test]
+async fn a_guests_menu_opens_from_their_name_and_closes_on_the_next_press_elsewhere() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    let guest = sub(keys::GUEST, u64::from(view.guests[0].id));
+    assert!(shell.people_keys(guest, &view));
+    assert!(shell.row.open && shell.row.seat == Some(view.guests[0].id));
+    assert!(shell.out.contains(&Command::Focus(keys::ALLOW_QUEUE)), "it opens on its first item");
+    // A permission is set and the menu stays.
+    assert!(shell.people_keys(keys::ALLOW_QUEUE, &view));
+    assert!(shell.row.open);
+    // The same name again closes it.
+    assert!(shell.people_keys(guest, &view));
+    assert!(!shell.row.open);
+}
+
+#[tokio::test]
+async fn taking_a_guest_out_is_asked_about_once_and_the_menu_forgets_it_on_closing() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::REMOVE, &view);
+    assert!(shell.row.removing && shell.row.open, "the item asks to be chosen again");
+    shell.row.close();
+    assert!(!shell.row.removing, "closing the menu forgets the first choice");
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::REMOVE, &view);
+    shell.people_keys(keys::REMOVE, &view);
+    assert!(!shell.row.open, "the second choice removes and closes");
+}
+
+#[tokio::test]
+async fn offering_the_pod_waits_for_a_build_that_can_hand_it_over() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let mut view = shell.view.clone().expect("a view");
+    view.can_offer = Some("needs_update".into());
+    shell.people_keys(sub(keys::GUEST, u64::from(view.guests[0].id)), &view);
+    shell.people_keys(keys::OFFER, &view);
+    assert!(shell.row.open, "an item that is off leaves the menu open");
+    view.can_offer = Some("yes".into());
+    shell.people_keys(keys::OFFER, &view);
+    assert!(!shell.row.open, "an offer that goes closes the menu");
+}
+
+#[tokio::test]
+async fn ending_a_pod_somebody_is_in_is_asked_about_once() {
+    use orca_interface::screens::pod::people::keys;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    assert!(shell.people_keys(keys::LEAVE, &view));
+    assert!(shell.row.ending && shell.view.is_some(), "the first press asks");
+    assert!(shell.people_keys(keys::END_NO, &view));
+    assert!(!shell.row.ending && shell.view.is_some());
+    shell.people_keys(keys::LEAVE, &view);
+    shell.people_keys(keys::END_YES, &view);
+    assert!(shell.view.is_none() && shell.screen == Screen::Home, "the second one ends it");
+}
+
+#[tokio::test]
+async fn an_offer_that_came_out_is_said_once_and_the_first_view_is_not_told() {
+    let mut shell = hosting();
+    let mut view = shell.view.clone().expect("a view");
+    view.offer_past = Some(orca_interface::pod::OfferPast {
+        n: 1,
+        name: "Friend".into(),
+        yours: false,
+        outcome: "declined".into(),
+    });
+    shell.take_view(view.clone());
+    assert_eq!(shell.said_now(), Some("Friend declined. You're still the host."));
+    shell.said = None;
+    shell.take_view(view);
+    assert_eq!(shell.said_now(), None, "the same offer is not told again");
+}
+
+#[tokio::test]
+async fn a_pod_this_side_let_go_stays_as_it_last_stood_for_its_screen_to_fade_from() {
+    let mut shell = hosting();
+    assert!(shell.row.gone.is_some());
+    shell.leave(Screen::Home, false);
+    assert!(shell.view.is_none());
+    assert!(shell.row.gone.is_some(), "the screen that is leaving is drawn from it");
+    assert!(shell.row.last_open.is_none(), "the next Pod has no card of this one");
+}
+
+#[tokio::test]
+async fn the_window_is_between_its_sizes_until_it_says_it_has_arrived() {
+    let mut shell = hosting();
+    shell.compact(true);
+    assert!(shell.compact_on && shell.switching.is_some());
+    assert!(shell.out.iter().any(|c| matches!(c, Command::Compact { on: true, .. })));
+}
+
+#[tokio::test]
+async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_key_draws_it() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    let guest = sub(keys::GUEST, u64::from(view.guests[0].id));
+    shell.row.pointer = true;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::FocusQuiet(keys::ALLOW_QUEUE)));
+    shell.row.close();
+    shell.out.clear();
+    shell.row.pointer = false;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::Focus(keys::ALLOW_QUEUE)));
+}
+
+#[tokio::test]
+async fn what_came_of_asking_to_be_friends_is_said_for_six_seconds_and_the_icon_goes() {
+    let mut shell = hosting();
+    shell.befriended("orca-1".into(), "Friend", Ok(false));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("Friend request sent to Friend"));
+    assert!(shell.friend_ctx().known.iter().any(|id| id == "orca-1"));
+    shell.befriended("orca-2".into(), "Kai", Ok(true));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("You and Kai are friends"));
+    shell.befriended("orca-3".into(), "Ren", Err("not_found".into()));
+    assert_eq!(
+        shell.friend_ctx().notice.as_deref(),
+        Some("Nobody has that code, or it's more than a day old.")
+    );
+    assert!(!shell.friend_ctx().known.iter().any(|id| id == "orca-3"), "a refusal keeps the icon");
+    let until = shell.friend_notice_until().expect("a time");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(
+        left > std::time::Duration::from_millis(5900) && left <= std::time::Duration::from_secs(6)
+    );
+}
+
+#[tokio::test]
+async fn the_players_menu_closes_on_any_other_press() {
+    use orca_interface::screens::home::keys;
+    let mut shell = shell();
+    shell.menu_open = true;
+    shell.home_keys(keys::SETTINGS);
+    assert!(!shell.menu_open);
+    shell.home_keys(keys::PLAYER);
+    assert!(shell.menu_open, "the button itself opens it");
+    shell.home_keys(keys::PLAYER);
+    assert!(!shell.menu_open, "and closes it");
+}
