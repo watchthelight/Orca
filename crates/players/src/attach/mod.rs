@@ -324,9 +324,11 @@ const QOBUZ_MODULES: &str = include_str!(concat!(env!("OUT_DIR"), "/qobuz-module
 const MOST_PRESSES: usize = 8;
 const PRESS_SETTLE: Duration = Duration::from_millis(350);
 
-/// The point a script asks the browser to press: `{"ok": false, "press": [x, y]}`. A point
-/// that is not a finite place inside a page of a plausible size is no request.
-fn press_point(answer: &Value) -> Option<(f64, f64)> {
+/// The point a script asks the browser to press: `{"ok": false, "press": [x, y]}`, or with
+/// `"how": "move"` only to put the pointer there (a control that opens when the pointer is over
+/// it). The last is whether it is only a move. A point that is not a finite place inside a page
+/// of a plausible size is no request.
+fn press_point(answer: &Value) -> Option<(f64, f64, bool)> {
     if answer.get("ok").and_then(Value::as_bool) != Some(false) {
         return None;
     }
@@ -334,7 +336,8 @@ fn press_point(answer: &Value) -> Option<(f64, f64)> {
     let [x, y] = point.as_slice() else { return None };
     let (x, y) = (x.as_f64()?, y.as_f64()?);
     let inside = |at: f64| at.is_finite() && (0.0..=8000.0).contains(&at);
-    (inside(x) && inside(y)).then_some((x, y))
+    let only_move = answer.get("how").and_then(Value::as_str) == Some("move");
+    (inside(x) && inside(y)).then_some((x, y, only_move))
 }
 
 const NOT_HANDED: &str = "were not handed over";
@@ -366,8 +369,12 @@ async fn ask(
     // sign-in box. Its script says where the button is and is asked again once it was pressed.
     if provider == ProviderKind::SoundCloud {
         for _ in 0..MOST_PRESSES {
-            let Some((x, y)) = press_point(&answer) else { break };
-            page.press_at(x, y).await?;
+            let Some((x, y, only_move)) = press_point(&answer) else { break };
+            if only_move {
+                page.move_to(x, y).await?;
+            } else {
+                page.press_at(x, y).await?;
+            }
             tokio::time::sleep(PRESS_SETTLE).await;
             answer = page.evaluate(expression, patience).await?;
         }
@@ -649,7 +656,14 @@ mod tests {
     #[test]
     fn a_press_is_asked_for_only_by_a_refusal_with_a_place_in_the_page() {
         use serde_json::json;
-        assert_eq!(press_point(&json!({"ok": false, "press": [72, 934]})), Some((72.0, 934.0)));
+        assert_eq!(
+            press_point(&json!({"ok": false, "press": [72, 934]})),
+            Some((72.0, 934.0, false))
+        );
+        assert_eq!(
+            press_point(&json!({"ok": false, "how": "move", "press": [5, 6]})),
+            Some((5.0, 6.0, true))
+        );
         assert_eq!(press_point(&json!({"ok": true, "press": [72, 934]})), None);
         assert_eq!(press_point(&json!({"ok": false, "press": [-5, 10]})), None);
         assert_eq!(press_point(&json!({"ok": false, "press": [1, 2, 3]})), None);

@@ -301,6 +301,16 @@ impl Page {
         timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
     }
 
+    /// Moves the pointer to a point of the page without pressing, as a hand does over a control
+    /// that opens when the pointer is on it. `x` and `y` are in the page's own pixels.
+    pub(super) async fn move_to(&mut self, x: f64, y: f64) -> Result<(), AttachError> {
+        let asked = self.call(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0 }),
+        );
+        timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
+    }
+
     /// Has the page run `source` before its own scripts, at every load from now on (Liminal's
     /// window, liminal_window.rs).
     pub(super) async fn add_on_new_document(&mut self, source: &str) -> Result<(), AttachError> {
