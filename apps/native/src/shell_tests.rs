@@ -744,3 +744,20 @@ async fn the_intro_picture_page_offers_the_settings_choices_and_reads_the_kept_p
     assert!(!shell.more.beyond.picture.ready, "and nothing has answered yet");
     shell.intro_sync();
 }
+
+#[tokio::test]
+async fn a_refused_command_is_said_in_the_people_strip_with_the_lock_named() {
+    let mut shell = shell();
+    shell.open = true;
+    let mut view = fixture("playing-guest");
+    view.permissions.queue = false;
+    shell.take_view(view);
+    let said = serde_json::json!({"kind": "rejected", "reason": "not_allowed"});
+    shell.inbox.post(Msg::Declined(said));
+    shell.drain();
+    assert_eq!(shell.said_now(), Some("The host has locked the queue."));
+    // Nothing locked in the view: the refusal's plain words stand.
+    shell.view.as_mut().expect("a view").permissions.queue = true;
+    let other = serde_json::json!({"kind": "rejected", "reason": "stale"});
+    assert_eq!(shell.refusal_words(&other), "The queue changed before this arrived.");
+}

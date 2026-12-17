@@ -543,6 +543,19 @@ impl Shell {
         self.said = Some((text.into(), Instant::now() + NOTICE));
     }
 
+    /// What a refusal of a Pod command says, with the lock named when the view confirms it.
+    pub fn refusal_words(&self, said: &Value) -> String {
+        let not_allowed = said.get("kind").and_then(Value::as_str) == Some("rejected")
+            && said.get("reason").and_then(Value::as_str) == Some("not_allowed");
+        if not_allowed
+            && let Some(locked) =
+                self.view.as_ref().and_then(orca_interface::screens::pod::standing::lock_words)
+        {
+            return locked.to_owned();
+        }
+        words::refusal(said)
+    }
+
     /// The line that stays, until its time is out.
     pub fn said_now(&self) -> Option<&str> {
         self.said
@@ -1110,7 +1123,7 @@ impl Shell {
             Box::pin(async move {
                 if let Err(refusal) = core.pod_command(command).await {
                     let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                    inbox.post(Msg::Refused(words::refusal(&said)));
+                    inbox.post(Msg::Declined(said));
                 }
             })
         });
@@ -1275,6 +1288,11 @@ impl Shell {
             }
             Msg::Version(version) => self.version = Some(version),
             Msg::Befriended { id, name, result } => self.befriended(id, &name, result),
+            Msg::Declined(said) => {
+                self.row.accepting = false;
+                let text = self.refusal_words(&said);
+                self.say(text);
+            }
             Msg::Refused(text) => {
                 // An accepted offer that the Pod refused leaves the buttons as they were.
                 self.row.accepting = false;
@@ -1453,7 +1471,8 @@ impl Shell {
             }
             Event::PodRefused(refusal) => {
                 let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                self.say(words::refusal(&said));
+                let text = self.refusal_words(&said);
+                self.say(text);
                 self.out.push(Command::Show);
             }
             Event::LeaveAsked => {

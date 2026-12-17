@@ -13,7 +13,7 @@ use orca_ui::window::Frame;
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::pod::{Avatar, Participant, PodView, Reacted};
-use crate::screens::pod::people::{GuestMenu, Row, keys};
+use crate::screens::pod::people::{GuestMenu, Row};
 use crate::screens::pod::recap;
 use crate::screens::standby;
 use crate::sky::{painted, sky_at};
@@ -168,8 +168,8 @@ impl Resolved {
                 mine: self.wish("orcaid").map(|_| "orca-me"),
                 ..Row::default()
             },
-            // The menu opens with the focus on its first item, which is drawn.
-            focus: menu.map(|_| keys::ALLOW_QUEUE),
+            // 2.5.6's picture is taken after the focus was let go: no ring, no wash on an item.
+            focus: None,
         }
     }
 }
@@ -241,6 +241,6 @@ mod tests {
         let staged = made.apply(&mut view);
         let menu = staged.row.menu.expect("a menu");
         assert_eq!((menu.seat, menu.removing, menu.open), (1, true, true));
-        assert_eq!(staged.focus, Some(keys::ALLOW_QUEUE));
+        assert_eq!(staged.focus, None);
     }
 }
