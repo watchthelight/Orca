@@ -1685,10 +1685,10 @@ fn access_tree(
         if control.busy {
             node.set_busy();
         }
-        if control.disabled {
+        let speech = &control.speech;
+        if control.disabled || speech.off {
             node.set_disabled();
         }
-        let speech = &control.speech;
         if let Some(text) = &speech.description {
             node.set_description(text.as_str());
         }
