@@ -459,6 +459,11 @@ fn notice(ui: &Ui, words: &str) -> Node {
     Node::paragraph(words, text::META, ui.theme.fg_soft, Align::Start)
 }
 
+/// A `notice` the page makes a status line of (`role="status"`): said as it changes.
+fn status(ui: &Ui, words: &str) -> Node {
+    notice(ui, words).access(accesskit::Role::Status, words).live(orca_ui::tree::Live::Polite)
+}
+
 /// `.settings__group`: its rows 8 apart.
 fn group(rows: Vec<Node>) -> Node {
     Node::new(Style {
@@ -808,6 +813,8 @@ fn place(ui: &mut Ui, pane: &SkyPane, fields: &mut SkyFields) -> Node {
         Node::new(Style::default())
     } else {
         Node::paragraph(said, text::META, colour, Align::Start)
+            .access(accesskit::Role::Status, said)
+            .live(orca_ui::tree::Live::Polite)
     };
     said_line.style.min_size.height = length(text::META.line);
     group(vec![locate, row, notice(ui, words::SKY_PLACE_LINE), said_line.name("settings-said")])
@@ -1223,7 +1230,7 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
     if blocked {
         parts.push(notice(ui, words::DISCORD_UNAVAILABLE));
     } else if pane.discord_on && pane.discord_available.is_some() {
-        parts.push(notice(
+        parts.push(status(
             ui,
             if pane.discord_shown { words::DISCORD_SHOWN } else { words::DISCORD_WAITING },
         ));
@@ -1328,7 +1335,7 @@ fn progress_block(ui: &mut Ui, progress: Option<&Progress>) -> Node {
     })
     .name("settings-progress")
     .access(accesskit::Role::ProgressIndicator, words::UPDATE_PROGRESS)
-    .children([bar, notice(ui, &Progress::said(progress))])
+    .children([bar, status(ui, &Progress::said(progress))])
 }
 
 /// Updates.
@@ -1336,7 +1343,7 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
     let mut parts = Vec::new();
     match &pane.update {
         Update::Found { version, installable } => {
-            parts.push(notice(ui, &words::update_found(version)));
+            parts.push(status(ui, &words::update_found(version)));
             parts.push(alone(button(
                 ui,
                 Button::new(keys::CHECK, "install", Kind::Line, &words::install_update(version))
@@ -1348,7 +1355,7 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
             ));
         }
         Update::Installing { version } => {
-            parts.push(notice(ui, &words::update_found(version)));
+            parts.push(status(ui, &words::update_found(version)));
             parts.push(alone(button(
                 ui,
                 Button::new(keys::CHECK, "install", Kind::Line, &words::installing_update(version))
@@ -1370,7 +1377,7 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
                 .disabled(checking),
             )));
             if *other == Update::Newest {
-                parts.push(notice(ui, words::UP_TO_DATE));
+                parts.push(status(ui, words::UP_TO_DATE));
             }
         }
     }
@@ -1381,7 +1388,11 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
     }
     if let Some(why) = &pane.shortcut_notice {
         // `.settings__problem`: the notice in the strong color.
-        parts.push(Node::paragraph(why.as_str(), text::META, ui.theme.fg, Align::Start));
+        parts.push(
+            Node::paragraph(why.as_str(), text::META, ui.theme.fg, Align::Start)
+                .access(accesskit::Role::Status, why.as_str())
+                .live(orca_ui::tree::Live::Polite),
+        );
     }
     grid_of(vec![quiet(parts)])
 }
@@ -1482,7 +1493,7 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
         Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES),
     )));
     if let Some(said) = &pane.license_notice {
-        about.push(notice(ui, said));
+        about.push(status(ui, said));
     }
     let mut copyright = Node::paragraph(words::COPYRIGHT, text::META, theme.fg_soft, Align::Start);
     copyright.style.margin.top = length(space::S2);

@@ -61,7 +61,8 @@ fn heart_nodes(ui: &mut Ui, heart: &Heart, title: &str, live: bool) -> Vec<Node>
     // takes no hover, no press and no focus; it keeps its tooltip.
     let off = heart.blocked.is_some() || heart.busy;
     let state_key = if off || !live { sub(keys::HEART, 1) } else { keys::HEART };
-    let mut button = icon_button(ui, state_key, "heart", icon, &label).title(tip);
+    let mut button =
+        icon_button(ui, state_key, "heart", icon, &label).title(tip).toggled(heart.liked);
     if off || !live {
         button.item.key = None;
     }
@@ -466,6 +467,7 @@ fn reactions(ui: &mut Ui, view: &PodView, waiting: [bool; 4]) -> Node {
             .disabled(!on)
             .busy(waiting[at])
             .access(accesskit::Role::Button, label)
+            .toggled(own)
             .look(Look {
                 ground: Some(solid(ground)),
                 border: Some((1.0, border)),

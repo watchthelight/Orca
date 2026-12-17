@@ -146,6 +146,9 @@ pub struct Gaps {
     /// The keyboard's focus is drawn, as of the last event: a focus given back after a
     /// pointer press is given quietly.
     pub ring: bool,
+    /// Where the keyboard's focus stood at the last build: the dial shuts when it moves out of
+    /// the dial (`onfocusout` of Sundial.svelte).
+    pub focus_was: Option<Key>,
     /// What each friend's online and hosting line read at the last reading of the list, and
     /// when the rows marked for a change stop being marked.
     pub friend_lines: std::collections::HashMap<String, String>,
@@ -633,7 +636,32 @@ impl Shell {
     }
 
     /// The panel of the dial, as far as it is open, or none while it is shut.
-    pub fn dial_view(&mut self, hovered: bool, covered: bool, artwork: bool) -> Option<DialView> {
+    pub fn dial_view(
+        &mut self,
+        hovered: bool,
+        covered: bool,
+        artwork: bool,
+        focused: Option<Key>,
+    ) -> Option<DialView> {
+        // Focus that moves out of the dial (Tab past its last control, or a press elsewhere)
+        // shuts the panel, as the page's `focusout` does.
+        let moved = focused != self.gaps.focus_was;
+        self.gaps.focus_was = focused;
+        if moved
+            && self.gaps.dial.open
+            && let Some(now) = focused
+            && ![
+                orca_interface::chrome::keys::SUNDIAL,
+                dial_keys::TOGGLE,
+                dial_keys::BACK,
+                dial_keys::SUN,
+                dial_keys::RING,
+            ]
+            .contains(&now)
+        {
+            let reduced = self.gaps.reduced;
+            self.dial_show(false, reduced);
+        }
         if covered && !self.gaps.covered {
             // A cover that comes while the sun is under way puts it down where it is: the sky
             // is no longer what shows.
