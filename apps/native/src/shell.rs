@@ -1296,6 +1296,8 @@ impl Shell {
             Msg::Refused(text) => {
                 // An accepted offer that the Pod refused leaves the buttons as they were.
                 self.row.accepting = false;
+                // A refused Let in is the Pod's again.
+                self.gaps.admitted = None;
                 self.say(text);
             }
             Msg::ChatDone { ok } => {

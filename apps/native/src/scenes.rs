@@ -187,6 +187,8 @@ impl Shell {
         };
         node = Effect::grow(t).apply(node);
         node.item.inert = now.is_none();
+        // `dialog.showModal()`: the screen beneath is out of the keyboard's reach.
+        node.item.modal = now.is_some();
         Some(node)
     }
 
@@ -236,8 +238,13 @@ impl Shell {
                 standby::standby(ui, Some(&view), true, card)
             }
             ids::INVITE => {
-                let view = self.view.clone().or_else(|| self.row.gone.clone())?;
-                invite::invite(ui, &view, self.said_now())
+                // After Let in the face is the Pod as it stood, inert, until the player is in.
+                let held = self.gaps.admitted.as_ref().map(|(view, _)| view.clone());
+                let view =
+                    held.clone().or_else(|| self.view.clone()).or_else(|| self.row.gone.clone())?;
+                let mut node = invite::invite(ui, &view, self.said_now());
+                node.item.inert = held.is_some();
+                node
             }
             ids::POD => {
                 let view = self.view.clone().or_else(|| self.row.gone.clone())?;
@@ -870,6 +877,9 @@ impl Shell {
         }
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
+        }
+        if let Some((_, since)) = &self.gaps.admitted {
+            soonest(*since + crate::gaps::ADMIT_HELD);
         }
         if self.gaps.intro_saved.is_some()
             || self.more.felt.as_ref().is_some_and(|(_, _, since)| {
@@ -1597,6 +1607,18 @@ impl Shell {
         self.player_keys(pressed, &view);
     }
 
+    /// Closes the panel beside the stage and gives the focus back to the control that opens it
+    /// (`closePanel` of Pod.svelte): the panel's own buttons leave with it. Quietly after a
+    /// pointer press, with its ring after a key.
+    fn close_panel(&mut self, opener: Key) {
+        self.panel = None;
+        self.out.push(if self.gaps.ring {
+            Command::Focus(opener)
+        } else {
+            Command::FocusQuiet(opener)
+        });
+    }
+
     /// What stands beside the stage: opening and closing, and each panel's controls. Whether
     /// the press was one of theirs.
     fn panel_keys(&mut self, pressed: Key, view: &PodView) -> bool {
@@ -1609,6 +1631,10 @@ impl Shell {
         }
         if pressed == controls::CHAT {
             self.panel = toggle(self.panel, Panel::Chat);
+            // The field takes the focus once the panel is there (`Chat.svelte`, `on`).
+            if self.panel == Some(Panel::Chat) && view.chat_on {
+                self.out.push(Command::Focus(chat::keys::FIELD));
+            }
             return true;
         }
         if pressed == controls::PHONE {
@@ -1635,7 +1661,13 @@ impl Shell {
             if pressed == add::keys::BACK && self.back_from_open() {
                 return true;
             }
-            self.panel = None;
+            let opener = match self.panel {
+                Some(Panel::Sync) => controls::SYNC,
+                Some(Panel::Chat) => controls::CHAT,
+                Some(Panel::Control) => controls::PHONE,
+                _ => queue::ADD,
+            };
+            self.close_panel(opener);
             return true;
         }
         match self.panel {
@@ -1932,6 +1964,39 @@ impl Shell {
         }
     }
 
+    /// The keys of a range control on the seek and volume sliders (`Slider.svelte`): arrows by
+    /// the step, Page Up and Page Down by a tenth of the range, Home and End to its ends. The
+    /// seek is asked at once, the volume sent at once.
+    fn slider_key(&mut self, event: &Event, frame: &Frame) -> bool {
+        let Event::Key { key: Pressed::Named(named), mods, .. } = event else { return false };
+        if mods.ctrl || mods.alt || mods.shift {
+            return false;
+        }
+        let Some(focused) = frame.focused else { return false };
+        let Some(view) = self.view.clone() else { return false };
+        let (value, least, most, step) = if focused == controls::POSITION {
+            let at = self.scrub.map_or_else(
+                || {
+                    orca_interface::screens::pod::words::position_after(
+                        &view,
+                        self.view_at.elapsed().as_millis() as u64,
+                    )
+                },
+                |held| held.ms,
+            );
+            (at as f64, 0.0, view.playback.duration_ms.max(1) as f64, 1000.0)
+        } else if focused == controls::VOLUME {
+            // Without a reported volume the slider is off and takes no key.
+            let Some(reported) = view.player.volume else { return false };
+            (self.level.map_or(reported, |held| f64::from(held.level)), 0.0, 1.0, 0.01)
+        } else {
+            return false;
+        };
+        let Some(next) = ranged(*named, value, least, most, step) else { return false };
+        self.slide_to(focused, ((next - least) / (most - least)) as f32, true);
+        true
+    }
+
     /// The arrow keys on a focused slider of the sync panel move it by its step.
     fn slide(&mut self, event: &Event, frame: &Frame) -> bool {
         let Event::Key { key: Pressed::Named(named), .. } = event else { return false };
@@ -1943,11 +2008,6 @@ impl Shell {
             [sync_panel::keys::THRESHOLD, sync_panel::keys::INTERVAL, sync_panel::keys::OFFSET];
         let Some(which) = sliders.iter().position(|slider| *slider == focused) else {
             return false;
-        };
-        let direction = match named {
-            NamedKey::ArrowLeft | NamedKey::ArrowDown => -1.0,
-            NamedKey::ArrowRight | NamedKey::ArrowUp => 1.0,
-            _ => return false,
         };
         let Some(presets) = self.presets else { return false };
         let Some(tuning) =
@@ -1961,7 +2021,9 @@ impl Shell {
             1 => ("cooldown_ms", tuning.cooldown_ms, limits.cooldown_ms),
             _ => ("offset_ms", tuning.offset_ms, limits.offset_ms),
         };
-        let next = (now + direction * limit.step).clamp(limit.least, limit.most);
+        let Some(next) = ranged(*named, now, limit.least, limit.most, limit.step) else {
+            return false;
+        };
         let mut value = serde_json::json!({
             "clock_interval_ms": tuning.clock_interval_ms,
             "clock_window": tuning.clock_window,
@@ -1986,6 +2048,7 @@ impl Shell {
         } else if pressed == invite::keys::QUEUE {
             self.face = Face::Player;
         } else if pressed == invite::keys::ADMIT {
+            self.gaps.admitted = Some((view.clone(), Instant::now()));
             self.send(serde_json::json!({"do": "answer", "admit": true}));
         } else if pressed == invite::keys::DECLINE {
             self.send(serde_json::json!({"do": "answer", "admit": false}));
@@ -2394,6 +2457,7 @@ impl App for Shell {
 
     fn event(&mut self, event: Event, frame: &mut Frame) {
         self.gaps.reduced = frame.tweens.reduced;
+        self.gaps.ring = frame.focus_visible;
         match &event {
             Event::Woken => {
                 self.drain();
@@ -2418,7 +2482,13 @@ impl App for Shell {
                     && frame.focused == Some(add::keys::FIELD)
                 {
                     // Escape in the search field closes the panel.
-                    self.panel = None;
+                    self.close_panel(queue::ADD);
+                } else if self.panel == Some(Panel::Chat)
+                    && frame.focused == Some(chat::keys::FIELD)
+                    && self.chat_field.text.is_empty()
+                {
+                    // Escape in an empty chat field closes the panel (`Chat.svelte`).
+                    self.close_panel(controls::CHAT);
                 } else if self.row.open || self.menu_open {
                     self.row.close();
                     self.menu_open = false;
@@ -2470,6 +2540,10 @@ impl App for Shell {
                 if self.row_key(*named, *mods, frame.focused) => {}
             _ => {
                 if self.dial_key(&event, frame.tweens.reduced) {
+                    self.flush(frame);
+                    return;
+                }
+                if self.slider_key(&event, frame) {
                     self.flush(frame);
                     return;
                 }
@@ -2682,5 +2756,39 @@ mod tests {
         assert_eq!(day_text(1_797_184_937_812), "Dec 13, 2026");
         assert_eq!(iso_text(1_797_184_937_812), "2026-12-13T18:02:17.812Z");
         assert_eq!(iso_text(951_782_400_000), "2000-02-29T00:00:00.000Z");
+    }
+}
+
+/// Where a range control's value goes on a key, as the browser's does (`Slider.svelte`): the
+/// arrows by `step`, Page Up and Page Down by a tenth of the range (at least a step), Home and
+/// End to the ends, all kept inside the range. `None` for any other key.
+fn ranged(key: NamedKey, value: f64, least: f64, most: f64, step: f64) -> Option<f64> {
+    let page = step.max((most - least) / 10.0);
+    let to = match key {
+        NamedKey::ArrowRight | NamedKey::ArrowUp => value + step,
+        NamedKey::ArrowLeft | NamedKey::ArrowDown => value - step,
+        NamedKey::PageUp => value + page,
+        NamedKey::PageDown => value - page,
+        NamedKey::Home => least,
+        NamedKey::End => most,
+        _ => return None,
+    };
+    Some(to.clamp(least, most))
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::ranged;
+    use winit::keyboard::NamedKey;
+
+    #[test]
+    fn keys_move_a_range_as_the_browser_does() {
+        assert_eq!(ranged(NamedKey::ArrowRight, 5000.0, 0.0, 100_000.0, 1000.0), Some(6000.0));
+        assert_eq!(ranged(NamedKey::PageDown, 5000.0, 0.0, 100_000.0, 1000.0), Some(0.0));
+        assert_eq!(ranged(NamedKey::PageUp, 5000.0, 0.0, 100_000.0, 1000.0), Some(15_000.0));
+        assert_eq!(ranged(NamedKey::End, 5.0, 0.0, 1.0, 0.01), Some(1.0));
+        assert_eq!(ranged(NamedKey::Home, 0.5, 0.0, 1.0, 0.01), Some(0.0));
+        assert_eq!(ranged(NamedKey::ArrowUp, 1.0, 0.0, 1.0, 0.01), Some(1.0));
+        assert_eq!(ranged(NamedKey::Enter, 1.0, 0.0, 1.0, 0.01), None);
     }
 }
