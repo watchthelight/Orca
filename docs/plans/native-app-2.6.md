@@ -429,6 +429,31 @@ and Ctrl+A selects all (`selectable.rs`).
 Not matched: the colours are written as `#rrggbb` or `rgba()` where the page read the
 browser's own text for them.
 
+## Installing over an older Orca, and the taskbar identity
+
+`orca_install::run()` is the first call of this program's `main`, as it is of the WebView
+program's: the running `Orca-Install.exe` installs, an installed copy given `--uninstall`
+removes itself, and any other start only reads its own entry. The installer replaces an older
+Orca of the same account (`crates/install`): its own install (`Programs\Orca\Orca.exe`) is
+updated in place, with the old program moved aside and put back if the launch fails; an older
+NSIS install (the 0.1.0 setup, whose entry names an `uninstall.exe`) is uninstalled silently
+(`/S _?=<folder>`, no flag that deletes the data folder) and, where that does not work or its
+uninstaller is gone, taken over: its entry is replaced and a Start menu link that still points
+into its folder is removed. A version newer than the installer's is never touched, an entry of
+any other kind still stops the install, and no step reaches the data folder
+(`%LOCALAPPDATA%\org.watchthelight.orca`). The tests run these cases against a sandbox key and
+folder, with a stand-in for the old uninstaller; the real NSIS uninstaller was not run.
+
+The taskbar identity: neither program sets an explicit AppUserModelID. Tauri 2.13, tao and wry
+have no call to it (searched in the crates this tree builds with), `crates/install` writes the
+Start menu link with only a target and a working folder, and the native program and its window
+library have none. Windows then groups a window by the path of its program, and a pin made
+from a running window or from the Start menu link names that path. So pins and grouping carry
+over to this program as long as it is installed at `Programs\Orca\Orca.exe`. Adding an explicit
+ID to this program alone would split a window from its pin: if one is ever added, the Start
+menu link has to carry the same `System.AppUserModel.ID`, and pins made before would still
+break.
+
 ## Scrolling, dragging and moving, as they run
 
 - Wheel and keys (`crates/ui/src/scroll.rs`, `window.rs`). A wheel notch is 120 of Windows'
