@@ -4,9 +4,6 @@
 //! they send. Words that name a state stay words, as on the page, and anything missing takes
 //! its default, so an older or newer engine still reads.
 
-use std::collections::HashMap;
-
-use orca_ui::sk;
 use serde::Deserialize;
 
 /// A seat: 0 is the host's, 1 to 7 the guests'.
@@ -245,10 +242,6 @@ pub struct PodView {
     pub who_has: Option<WhoHas>,
     /// The pictures of the people who chose one, as WebP files in base64.
     pub pictures: Vec<PersonPicture>,
-    /// The same pictures decoded, by seat: set by the program that draws, never read from the
-    /// engine's JSON (the interface has no WebP decoder of its own).
-    #[serde(skip)]
-    pub faces: Faces,
     pub can_offer: Option<String>,
     pub can_host: bool,
     pub offer: Option<Seat>,
@@ -262,27 +255,6 @@ pub struct PodView {
     pub queue: Queue,
     pub playback: Playback,
     pub player: PlayerView,
-}
-
-/// The pictures of the people in a Pod, as images, by seat.
-#[derive(Clone, Debug, Default)]
-pub struct Faces(pub HashMap<Seat, sk::Image>);
-
-impl Faces {
-    /// The picture of the person in `seat`, when they have one.
-    pub fn of(&self, seat: Seat) -> Option<&sk::Image> {
-        self.0.get(&seat)
-    }
-}
-
-impl PartialEq for Faces {
-    /// The same pictures: the same seats holding the very same images.
-    fn eq(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len()
-            && self.0.iter().all(|(seat, image)| {
-                other.0.get(seat).is_some_and(|o| o.unique_id() == image.unique_id())
-            })
-    }
 }
 
 /// One person's picture (`pictures`): whose, and the WebP file in standard base64.

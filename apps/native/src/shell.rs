@@ -1583,11 +1583,11 @@ impl Shell {
     }
 
     /// The Pod as the shell last reported it.
-    pub fn take_view(&mut self, mut view: PodView) {
+    pub fn take_view(&mut self, view: PodView) {
         if !self.open {
             return;
         }
-        self.take_pictures(&mut view);
+        self.take_pictures(&view);
         let first = self.view.is_none();
         self.row_takes(&view);
         self.view_at = Instant::now();

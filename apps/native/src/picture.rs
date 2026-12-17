@@ -82,28 +82,6 @@ fn encode(rgba: &[u8], quality: u8) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The middle square of `original` as 96 by 96 pixels of RGBA, for a picture that is made up
-/// of several (`more_cofront.rs`).
-pub fn pixels(original: &[u8]) -> Result<Vec<u8>, String> {
-    square(original)
-}
-
-/// One WebP of the 96 by 96 pixels in `rgba` (straight alpha), the first of the qualities that
-/// is under 32 KiB: for a picture that is made here and not read from a file, such as the merged
-/// picture of members who front together (`orca_interface::cofront`).
-pub fn keep_pixels(rgba: &[u8]) -> Result<Vec<u8>, String> {
-    if rgba.len() != (SIZE * SIZE * 4) as usize {
-        return Err("the picture is not the size the program keeps".to_owned());
-    }
-    for quality in QUALITIES {
-        let bytes = encode(rgba, quality)?;
-        if bytes.len() <= MAX_BYTES {
-            return Ok(bytes);
-        }
-    }
-    Err("the picture stays too large".to_owned())
-}
-
 /// Shrinks any picture Skia can read into the WebP Orca keeps: the first of the qualities that
 /// is under 32 KiB. CPU work: call it off the window's thread.
 pub fn shrink(original: &[u8]) -> Result<Vec<u8>, String> {

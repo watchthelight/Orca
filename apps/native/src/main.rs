@@ -29,7 +29,6 @@ mod looker;
 mod lyrics;
 mod marks;
 mod more;
-mod more_cofront;
 mod more_focus;
 mod more_liminal;
 mod more_logs;

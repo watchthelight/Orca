@@ -116,18 +116,9 @@ pub struct Stock {
     built: std::cell::Cell<(usize, usize)>,
     /// The pictures of the people in the Pod, decoded once: the text they came as, and the
     /// picture drawn filling a square.
-    pictures: HashMap<u8, Held>,
+    pictures: HashMap<u8, (String, Option<orca_interface::screens::pod::Cover>)>,
     /// The pictures that can be drawn, by seat, for the marks of every row.
     drawn: HashMap<u8, orca_interface::screens::pod::Cover>,
-}
-
-/// One person's picture of the Pod, decoded: the text it came as, the cover for the marks and
-/// the image for the avatars.
-#[derive(Debug)]
-struct Held {
-    text: String,
-    cover: Option<orca_interface::screens::pod::Cover>,
-    image: Option<orca_ui::sk::Image>,
 }
 
 /// How long a body or a row takes to come in (`DURATION.state`), and how long the panel may be
@@ -528,41 +519,29 @@ impl Shell {
 
     /// Takes in the pictures of the people in the Pod: one that is new or changed is decoded,
     /// and none is decoded twice.
-    pub fn take_pictures(&mut self, view: &mut PodView) {
+    pub fn take_pictures(&mut self, view: &PodView) {
         let stock = &mut self.stock;
         stock.pictures.retain(|seat, _| view.pictures.iter().any(|p| p.of == *seat));
         for picture in &view.pictures {
             let same = stock
                 .pictures
                 .get(&picture.of)
-                .is_some_and(|held| held.text == picture.webp_base64);
+                .is_some_and(|(text, _)| *text == picture.webp_base64);
             if !same {
-                // The pictures are WebP, which the Skia build cannot read: they are decoded
-                // here (pictures.rs), and an image of the pixels is what is drawn.
-                let image = picture
+                let cover = picture
                     .bytes()
-                    .and_then(|bytes| crate::pictures::decode(&bytes))
-                    .and_then(|(w, h, rgba)| crate::pictures::image(w, h, &rgba));
-                let cover = image.clone().map(crate::covers::fill_cover);
-                stock
-                    .pictures
-                    .insert(picture.of, Held { text: picture.webp_base64.clone(), cover, image });
+                    .and_then(|bytes| {
+                        orca_ui::sk::Image::from_encoded(orca_ui::sk::Data::new_copy(&bytes))
+                    })
+                    .map(crate::covers::fill_cover);
+                stock.pictures.insert(picture.of, (picture.webp_base64.clone(), cover));
             }
         }
         stock.drawn = stock
             .pictures
             .iter()
-            .filter_map(|(seat, held)| Some((*seat, held.cover.clone()?)))
+            .filter_map(|(seat, (_, cover))| Some((*seat, cover.clone()?)))
             .collect();
-        // The seats, the people row and the chat draw the same pictures as images, which
-        // cross-fade when one is replaced.
-        view.faces = orca_interface::pod::Faces(
-            stock
-                .pictures
-                .iter()
-                .filter_map(|(seat, held)| Some((*seat, held.image.clone()?)))
-                .collect(),
-        );
     }
 
     /// Feels a success in the panel's head.
