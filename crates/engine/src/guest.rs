@@ -487,6 +487,7 @@ impl Guest {
             ),
             queue: queue.as_ref(),
             unanswered: session.drawn_intents(),
+            reordered: session.reordered(),
             timeline,
             position_ms: self.position(now),
             readiness: session.readiness().unwrap_or_default(),

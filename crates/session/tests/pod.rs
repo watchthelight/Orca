@@ -322,6 +322,10 @@ fn a_guest_balances_the_queue_and_both_hold_the_order_the_host_worked_out() {
     assert_eq!(upcoming(&world), [B, D, C, E]);
     assert_eq!(world.host.session().queue().rev(), rev + 1);
     assert!(same_queue(&world));
+    // Both sides know who pressed it: the event says so.
+    let by = Some((rev + 1, ParticipantId::GUEST));
+    assert_eq!(world.host.session().reordered(), by);
+    assert_eq!(world.guest.session().reordered(), by);
 
     // Balanced already: the host says it did nothing, and the revision stays.
     world.answers.clear();
@@ -340,6 +344,8 @@ fn the_hosts_own_balance_reaches_the_guest_as_the_reordered_event() {
     world.run(500);
     assert_eq!(upcoming(&world), [B, D, C, E]);
     assert!(same_queue(&world));
+    // The host's own press is the host's seat.
+    assert_eq!(world.guest.session().reordered().map(|(_, who)| who), Some(ParticipantId::HOST));
 }
 
 #[test]

@@ -85,13 +85,17 @@ so the queue's reflow carries each row to its new place on the same move curve a
 reorder, and a viewer who asks for reduced motion sees the rows in their new places with no
 travel (the global switch of the tweens, `Tweens::reduced`). There is no new motion. Said to a
 screen reader through the queue's polite live region: "Queue balanced" to the side that asked,
-"The queue was balanced" to the others, and the rows that changed places light up for the
-others for the same 1.4 seconds as rows somebody else moved. The host's list does not say who
-asked, so the others' words do not name a person: a list that is exactly the balanced order of
-the list before is read as a balance, and anything else that arrives in the same step is told as
-the swap, the move or the reorder it is. Naming the person would need the host to put the
-seat on the `reordered` event, which is a change to the event for every side and is left for a
-later minor if the owner wants it.
+"<name> balanced the queue" to the others, and the rows that changed places light up for the
+others for the same 1.4 seconds as rows somebody else moved. Who pressed it is not a new field:
+every event the host sends already carries `by`, the seat that caused it (`EventEnvelope::by`),
+and `reordered` is no exception. Minor 9 changes nothing on the wire for this, so every older
+minor already receives it and ignores it. What is new is that the sessions keep it (the guest's
+replica and the host's own, `reordered()`), and the view says it as `queue.reordered_by` for the
+revision that the reorder made. A list that is exactly the balanced order of the list before is
+read as a balance, and the seat names the person; when the seat is not known (a copy fetched
+whole since, or a name that is empty) the words are "The queue was balanced". When the seat is
+this side's own, the words are "Queue balanced", even if the mark of the press has run out.
+Anything else that arrives in the same step is told as the swap, the move or the reorder it is.
 
 **Where the button is.** In the queue's footer next to Shuffle and Repeat, in the same size
 (32 by 18 pixel icon) and ink. A new icon, `balance`, is drawn in the icon set's own line
@@ -101,8 +105,8 @@ same outlines. The control is a button in the tab order like its neighbours. Whe
 locked the whole row of tools is replaced by the lock's reason, as it was for Shuffle. The phone
 page has a Balance button, because it has a Shuffle button, with the same reasons and the lock.
 
-**Not decided here.** Balancing by something other than who added the track (artist, length),
-repeating the balance as tracks are added, and a "by" in the news.
+**Not decided here.** Balancing by something other than who added the track (artist, length)
+and repeating the balance as tracks are added.
 
 ## Consequences
 
@@ -125,6 +129,5 @@ Next: a run of two computers, one of them on 2.5.6, to see the older host's answ
 button and an older guest's view of a balance. The first number of this record was 0026 and
 was moved to 0028 on the coordinator's word.
 
-Open: whether the others' news should name who balanced (needs the seat on the `reordered`
-event, a later minor); whether the Svelte interface, which keeps shipping until the native one
+Open: whether the Svelte interface, which keeps shipping until the native one
 replaces it, should get the button (only its icon table has it, to hold the two tables equal).

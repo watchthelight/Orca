@@ -351,6 +351,7 @@ impl Host {
             queue: Some(session.queue()),
             // The host's queue is the Pod's queue: nothing waits for an answer.
             unanswered: 0,
+            reordered: session.reordered(),
             timeline: session.timeline(),
             position_ms: session.position(now),
             readiness: session.readiness(),

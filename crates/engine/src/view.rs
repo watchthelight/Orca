@@ -237,6 +237,9 @@ pub struct QueueView {
     /// How many changes this side asked for are drawn into this queue without the host's
     /// answer. At zero the queue is the host's own. A host has none.
     pub unanswered: u32,
+    /// Who caused the reorder (a shuffle, a balance) that made this revision, when it is the
+    /// last change and this side heard it as an event.
+    pub reordered_by: Option<ParticipantId>,
 }
 
 /// What the Pod plays.

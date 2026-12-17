@@ -940,6 +940,9 @@ async fn the_queue_is_balanced_by_the_host_and_both_sides_show_the_same_turns() 
         view.state.queue.upcoming.iter().map(|item| item.id).collect()
     };
     assert_eq!(ids(&hosts), ids(&guests));
+    // Both sides heard who pressed it, from the host's event.
+    assert_eq!(hosts.state.queue.reordered_by, Some(g));
+    assert_eq!(guests.state.queue.reordered_by, Some(g));
     assert_eq!(hosts.state.queue.upcoming[0].id, first);
 
     // Balanced already: nothing is refused and nothing moves.

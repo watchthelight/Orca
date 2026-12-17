@@ -88,6 +88,11 @@ pub const CLEARED: &str = "Queue cleared";
 pub const BALANCED: &str = "Queue balanced";
 pub const BALANCED_BY_OTHER: &str = "The queue was balanced";
 
+/// The queue was balanced by this person, said to the others.
+pub fn balanced_by(name: &str) -> String {
+    format!("{name} balanced the queue")
+}
+
 pub fn moved(title: &str, place: usize) -> String {
     format!("{title} moved to position {place}")
 }

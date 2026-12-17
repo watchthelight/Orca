@@ -173,7 +173,8 @@ pub fn lines_of(
     if balanced {
         // The rows that changed places light up when somebody else balanced; this side's own
         // balance needs no more than the words.
-        if own_balance() {
+        let by = view.queue.reordered_by;
+        if own_balance() || by == Some(view.you) {
             return (vec![words::BALANCED.to_owned()], Vec::new());
         }
         let moved = rows
@@ -182,7 +183,12 @@ pub fn lines_of(
             .filter(|(at, row)| before_rows.get(*at).is_none_or(|was| was.id != row.id))
             .map(|(_, row)| row.id.clone())
             .collect();
-        return (vec![words::BALANCED_BY_OTHER.to_owned()], moved);
+        // The host's event says who caused it; a copy fetched whole since does not.
+        let line = match by.and_then(|who| super::seat(view, who)) {
+            Some(who) if !who.name.is_empty() => words::balanced_by(&who.name),
+            _ => words::BALANCED_BY_OTHER.to_owned(),
+        };
+        return (vec![line], moved);
     }
     let mut lines = Vec::new();
     let mut touched: Vec<String> = Vec::new();
@@ -264,6 +270,50 @@ mod tests {
         assert!(!is_balance_of(&after, &after));
         assert!(!is_balance_of(&before, &rows(&[("a", 0), ("c", 1), ("d", 1), ("b", 0)])));
         assert!(!is_balance_of(&before[..1], &before[..1]));
+    }
+
+    #[test]
+    fn the_others_hear_who_balanced_when_the_host_said_so() {
+        let before_rows = rows(&[("a", 0), ("b", 0), ("c", 1)]);
+        let after_rows = rows(&[("a", 0), ("c", 1), ("b", 0)]);
+        let sam = crate::pod::Participant { id: 1, name: "Sam".into(), ..Default::default() };
+        let view = |you: u8| PodView {
+            you,
+            guests: vec![sam.clone()],
+            queue: crate::pod::Queue {
+                upcoming: after_rows.clone(),
+                reordered_by: Some(1),
+                ..crate::pod::Queue::default()
+            },
+            ..PodView::default()
+        };
+        let before = Held {
+            upcoming: ids(&["a", "b", "c"]),
+            known: ids(&["a", "b", "c"]).into_iter().collect(),
+        };
+        let own = HashSet::new();
+        let (said, _) = lines_of(
+            &view(0),
+            &before,
+            &before_rows,
+            &own,
+            &mut || false,
+            &mut || false,
+            &mut || false,
+        );
+        assert_eq!(said, ["Sam balanced the queue"]);
+        // Sam is this side: its own words, even when the mark of the press ran out.
+        let (said, lit) = lines_of(
+            &view(1),
+            &before,
+            &before_rows,
+            &own,
+            &mut || false,
+            &mut || false,
+            &mut || false,
+        );
+        assert_eq!(said, ["Queue balanced"]);
+        assert!(lit.is_empty());
     }
 
     #[test]

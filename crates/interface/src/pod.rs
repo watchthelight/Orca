@@ -117,6 +117,8 @@ pub struct Queue {
     pub upcoming: Vec<Item>,
     pub upcoming_ms: u64,
     pub unanswered: u32,
+    /// Who caused the reorder that made this revision, when this side heard it.
+    pub reordered_by: Option<Seat>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
