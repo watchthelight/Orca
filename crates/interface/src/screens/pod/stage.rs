@@ -57,9 +57,16 @@ fn heart_nodes(ui: &mut Ui, heart: &Heart, title: &str, live: bool) -> Vec<Node>
     let tip =
         heart.blocked.clone().or_else(|| heart.notice.clone()).unwrap_or_else(|| label.clone());
     let icon = if heart.liked { Icon::HeartOn } else { Icon::Heart };
-    let mut button = icon_button(ui, keys::HEART, "heart", icon, &label).title(tip);
-    if !live {
+    // A button that cannot be used (`disabled`: no way to the service, or a change on its way)
+    // takes no hover, no press and no focus; it keeps its tooltip.
+    let off = heart.blocked.is_some() || heart.busy;
+    let state_key = if off || !live { sub(keys::HEART, 1) } else { keys::HEART };
+    let mut button = icon_button(ui, state_key, "heart", icon, &label).title(tip);
+    if off || !live {
         button.item.key = None;
+    }
+    if off {
+        button = button.disabled(true);
     }
     // `Confirm`: always in the line, with its padding, and see-through until a success.
     let style = text::META.weight(600.0);
@@ -228,12 +235,13 @@ pub fn names_height_with(
     view: &PodView,
     can_open: bool,
     width: f32,
-    card: Option<&Dedication>,
+    cards: &[Dedication],
 ) -> f32 {
     let (title, _) = title_style(width);
+    let more = (title_line_count(ui, view, width) - 1) as f32 * title.line;
     let base = names_height(width)
-        + (title_lines(ui, view, width) as f32 - 1.0) * title.line
-        + card.map_or(0.0, |card| card_height(ui, card, width));
+        + more
+        + cards.iter().map(|card| card_height(ui, card, width)).sum::<f32>();
     match trouble_of(view) {
         Some(said) => {
             let fix = fix_of(view, can_open);
@@ -243,27 +251,149 @@ pub fn names_height_with(
     }
 }
 
-/// The title and, after it, the version in the softer ink (`.stage__title`, `.stage__version`):
-/// one line, the version a space after the title. The tooltip is the title's.
-fn title_line(ui: &Ui, title: &str, version: Option<&str>, style: &TextStyle) -> Node {
-    let theme = ui.theme;
-    let mut parts = vec![Node::text(ui.fonts.shape(title, style), style.line, theme.fg)];
+/// One run of a title line: its words and whether it is the version (the softer ink).
+type Run = (String, bool);
+
+/// The lines of the title with the version after it, broken at spaces as the browser breaks
+/// `.stage__title` (a block of text, `-webkit-line-clamp: clamp`): a line that was cut off
+/// shows its own words with the ellipsis after them. The version is the softer run.
+pub fn title_lines(
+    fonts: &orca_ui::text::Fonts,
+    title: &str,
+    version: Option<&str>,
+    style: &TextStyle,
+    width: f32,
+    clamp: usize,
+) -> Vec<Vec<Run>> {
+    let mut words: Vec<Run> =
+        title.split_inclusive(' ').map(|word| (word.to_owned(), false)).collect();
     if let Some(version) = version {
-        parts.push(Node::new(Style {
-            size: Size { width: length(ui.fonts.shape(" ", style).width), height: auto() },
-            flex_shrink: 0.0,
-            ..Style::default()
-        }));
-        parts.push(Node::text(ui.fonts.shape(version, style), style.line, theme.fg_soft));
+        if let Some(last) = words.last_mut()
+            && !last.0.ends_with(' ')
+        {
+            last.0.push(' ');
+        }
+        words.extend(version.split_inclusive(' ').map(|word| (word.to_owned(), true)));
     }
+    let wide = |runs: &[Run]| {
+        let text: String = runs.iter().map(|(word, _)| word.as_str()).collect();
+        fonts.shape(text.trim_end(), style).width
+    };
+    let mut lines: Vec<Vec<Run>> = Vec::new();
+    let mut line: Vec<Run> = Vec::new();
+    for word in words {
+        let mut candidate = line.clone();
+        candidate.push(word.clone());
+        if !line.is_empty() && wide(&candidate) > width + 1.0 / 128.0 {
+            lines.push(std::mem::take(&mut line));
+        }
+        line.push(word);
+    }
+    lines.push(line);
+    if lines.len() > clamp.max(1) {
+        lines.truncate(clamp.max(1));
+        let last = lines.last_mut().expect("a line");
+        *last = cut_runs(fonts, last, style, width);
+    }
+    // Neighbouring words of one ink are one run.
+    lines
+        .into_iter()
+        .map(|line| {
+            let mut merged: Vec<Run> = Vec::new();
+            for (word, soft) in line {
+                match merged.last_mut() {
+                    Some((text, was)) if *was == soft => text.push_str(&word),
+                    _ => merged.push((word, soft)),
+                }
+            }
+            if let Some((text, _)) = merged.last_mut() {
+                *text = text.trim_end().to_owned();
+            }
+            merged
+        })
+        .collect()
+}
+
+/// A line cut where the ellipsis after its words still fits in `width`.
+fn cut_runs(fonts: &orca_ui::text::Fonts, line: &[Run], style: &TextStyle, width: f32) -> Vec<Run> {
+    let chars: Vec<(char, bool)> =
+        line.iter().flat_map(|(word, soft)| word.chars().map(|c| (c, *soft))).collect();
+    let text = |n: usize| -> String { chars[..n].iter().map(|(c, _)| *c).collect() };
+    let fits = |n: usize| {
+        let cut = format!("{}\u{2026}", text(n).trim_end());
+        fonts.shape(&cut, style).width <= width + 1.0 / 128.0
+    };
+    let (mut low, mut high) = (0, chars.len());
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    let mut kept: Vec<Run> = Vec::new();
+    for (c, soft) in &chars[..low] {
+        match kept.last_mut() {
+            Some((text, was)) if was == soft => text.push(*c),
+            _ => kept.push((c.to_string(), *soft)),
+        }
+    }
+    let soft = chars[..low].last().is_some_and(|(_, soft)| *soft);
+    match kept.last_mut() {
+        Some((text, was)) if *was == soft => {
+            *text = text.trim_end().to_owned();
+            text.push('\u{2026}');
+        }
+        _ => kept.push(("\u{2026}".to_owned(), soft)),
+    }
+    kept
+}
+
+/// The title and, after it, the version in the softer ink (`.stage__title`, `.stage__version`),
+/// in as many lines as it takes up to `clamp`. The tooltip is the title's.
+fn title_block(
+    ui: &Ui,
+    title: &str,
+    version: Option<&str>,
+    style: &TextStyle,
+    width: f32,
+    clamp: usize,
+) -> Node {
+    let theme = ui.theme;
+    let lines =
+        title_lines(ui.fonts, title, version, style, width, clamp).into_iter().map(|runs| {
+            Node::new(Style {
+                display: Display::Flex,
+                min_size: Size { width: zero(), height: auto() },
+                ..Style::default()
+            })
+            .children(runs.into_iter().map(|(text, soft)| {
+                Node::text(
+                    ui.fonts.shape(&text, style),
+                    style.line,
+                    if soft { theme.fg_soft } else { theme.fg },
+                )
+            }))
+        });
     Node::new(Style {
-        display: Display::Flex,
+        display: Display::Grid,
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
     .name("title")
     .title(title.to_owned())
-    .children(parts)
+    .children(lines)
+}
+
+/// How many lines the title takes in a stage `width` wide: its words and the version, up to two
+/// (one while the trouble line stands under it).
+pub fn title_line_count(ui: &Ui, view: &PodView, width: f32) -> usize {
+    let Some(item) = view.queue.current.as_ref() else { return 1 };
+    let (style, _) = title_style(width);
+    let clamp = if trouble_of(view).is_some() { 1 } else { 2 };
+    title_lines(ui.fonts, &item.track.title, item.track.version.as_deref(), &style, width, clamp)
+        .len()
 }
 
 /// The four reactions, in the order the interface shows them (lib/pod.ts, REACTIONS).
@@ -279,15 +409,6 @@ pub fn title_style(width: f32) -> (TextStyle, TextStyle) {
         TextStyle::new(Face::Display, 600.0, title, snap(title * 1.12)).spacing(-0.01 * title),
         TextStyle::new(Face::Sans, 400.0, subtitle, snap(subtitle * 1.4)),
     )
-}
-
-/// How many lines the title takes: as many as its words make in the stage's width, at most two,
-/// or one while something is wrong on this side (`.stage__title`, `-webkit-line-clamp`).
-fn title_lines(ui: &Ui, view: &PodView, width: f32) -> usize {
-    let most = if trouble_of(view).is_some() { 1 } else { 2 };
-    let Some(item) = &view.queue.current else { return 1 };
-    let (style, _) = title_style(width);
-    ui.fonts.wrap(&item.track.title, &style, width).len().clamp(1, most)
 }
 
 /// What the names take under the cover: the title, the byline of 32, the reactions of 32 and
@@ -465,6 +586,7 @@ fn who_node(
     title_style: &TextStyle,
     by_style: &TextStyle,
     live: bool,
+    room: (f32, usize),
 ) -> Node {
     let theme = ui.theme;
     let grid = Style {
@@ -492,16 +614,18 @@ fn who_node(
             if let Some(heart) = heart {
                 line.extend(heart_nodes(ui, heart, title, live));
             }
-            Node::new(grid).child(title_line(ui, title, version.as_deref(), title_style)).child(
-                Node::new(Style {
-                    display: Display::Flex,
-                    align_items: AlignItems::CENTER,
-                    gap: Size { width: length(space::S2), height: zero() },
-                    min_size: Size { width: zero(), height: length(32.0) },
-                    ..Style::default()
-                })
-                .children(line),
-            )
+            Node::new(grid)
+                .child(title_block(ui, title, version.as_deref(), title_style, room.0, room.1))
+                .child(
+                    Node::new(Style {
+                        display: Display::Flex,
+                        align_items: AlignItems::CENTER,
+                        gap: Size { width: length(space::S2), height: zero() },
+                        min_size: Size { width: zero(), height: length(32.0) },
+                        ..Style::default()
+                    })
+                    .children(line),
+                )
         }
     }
 }
@@ -516,7 +640,9 @@ pub struct Beside<'a> {
     /// The reactions whose answer is late.
     pub waiting: [bool; 4],
     /// The note on the track that started, while it is shown.
-    pub dedication: Option<&'a Dedication>,
+    /// The cards of the note that is leaving and of the one that has come: while one goes
+    /// and the next arrives both are in the page, the old above the new.
+    pub dedication: &'a [Dedication],
     /// The names that are giving way to the new ones.
     pub crossing: Option<&'a Crossing>,
 }
@@ -568,12 +694,13 @@ pub fn stage(
     let mut names = Vec::new();
     // The words that change as one where they stand: the new ones are there at once and the old
     // ones fade over them, out of the way of the layout (`transition:body`).
+    let room = (width, if trouble_of(view).is_some() { 1 } else { 2 });
     let now = Who::of(view, heart);
-    let mut live = who_node(ui, &now, &title_style, &by_style, true);
+    let mut live = who_node(ui, &now, &title_style, &by_style, true, room);
     let mut crossing_nodes = Vec::new();
     if let Some(crossing) = crossing {
         live = Effect::fade(crossing.progress).apply(live);
-        let old = who_node(ui, &crossing.old, &title_style, &by_style, false);
+        let old = who_node(ui, &crossing.old, &title_style, &by_style, false, room);
         let mut old = Effect::fade(1.0 - crossing.progress).apply(old);
         old.style.position = Position::Absolute;
         old.style.inset =
@@ -600,7 +727,7 @@ pub fn stage(
         names.push(reactions(ui, view, waiting));
         // The dedication's place: its element is there with or without a card.
         let mut place = Node::new(Style::default()).name("dedication");
-        if let Some(card) = dedication {
+        for card in dedication {
             place = place.child(card_node(ui, card));
         }
         names.push(place);

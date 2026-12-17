@@ -820,7 +820,7 @@ impl Shell {
             stage_art,
             heart: heart.as_ref(),
             reacting,
-            dedication: dedication.as_ref(),
+            dedication: &dedication,
             crossing: crossing.as_ref(),
         };
         let mut node = pod(ui, &shown, panel, BAR);
