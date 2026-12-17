@@ -218,6 +218,11 @@ struct Tracks<'a> {
     menu: Option<usize>,
     /// How many rows, from the first, are on show: the others were not asked about.
     visible: usize,
+    /// The only tracks the page asks about, by id. 2.5.6 asks about the rows of the search's
+    /// results (and a search remembered while a list is open), never about those of an opened
+    /// playlist, album or Liked Songs: the list is filled in place, which its question does not
+    /// watch (AddTracks.svelte, the effect above `onShow`). None: all.
+    asks: Option<Vec<String>>,
 }
 
 fn rows(hits: &[Hit], t: &Tracks) -> Vec<Row> {
@@ -244,7 +249,8 @@ fn rows(hits: &[Hit], t: &Tracks) -> Vec<Row> {
                     menu_open: t.menu == Some(index),
                 },
             );
-            row.marks = Some(marks_of(t.view, title, index < t.visible));
+            let asked = index < t.visible && t.asks.as_ref().is_none_or(|only| only.contains(&id));
+            row.marks = Some(marks_of(t.view, title, asked));
             row
         })
         .collect()
@@ -329,8 +335,14 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             let hits = answers.hits(ids);
             // The bar over the rows: 28 pixels of button and 8 under it.
             let visible = on_show(36.0, list_h(false, false));
-            let t =
-                Tracks { view, liked: &liked, editable: Rc::clone(&editable), menu: None, visible };
+            let t = Tracks {
+                view,
+                liked: &liked,
+                editable: Rc::clone(&editable),
+                menu: None,
+                visible,
+                asks: Some(Vec::new()),
+            };
             library::shelf_body(Opened { shelf, rows: rows(&hits, &t).into(), ..Opened::default() })
         }
         "add-artist" => {
@@ -338,8 +350,15 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             opened = Some(page.artist.name.clone());
             let hits = answers.hits(&page.top);
             let visible = on_show(28.0, list_h(false, false));
-            let t =
-                Tracks { view, liked: &liked, editable: Rc::clone(&editable), menu: None, visible };
+            let asks = Some(found.tracks.clone());
+            let t = Tracks {
+                view,
+                liked: &liked,
+                editable: Rc::clone(&editable),
+                menu: None,
+                visible,
+                asks,
+            };
             let albums = named(answers.shelves(&page.albums));
             library::artist_body(
                 OpenedArtist {
@@ -373,7 +392,14 @@ pub fn panel(ui: &mut Ui, view: &PodView, state: &str) -> Node {
             // The group heading over the tracks: 16 line, 16 above and 4 under.
             let top = 16.0 + 16.0 + 4.0 + if said.is_some() { 32.0 } else { 0.0 };
             let visible = on_show(top, list_h(true, true));
-            let t = Tracks { view, liked: &liked, editable: Rc::clone(&editable), menu, visible };
+            let t = Tracks {
+                view,
+                liked: &liked,
+                editable: Rc::clone(&editable),
+                menu,
+                visible,
+                asks: None,
+            };
             library::results_body(
                 Results {
                     shown: true,
