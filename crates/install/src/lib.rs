@@ -22,6 +22,8 @@ const LINK: &str = "Orca.lnk";
 const OTHER_LINK: &str = "Orca (current user).lnk";
 /// The version of an older install this one replaced, kept until the program says so once.
 const REPLACED: &str = "ReplacedVersion";
+/// The program's data folder, under the local data folder. The installer never touches it.
+const DATA_FOLDER: &str = "org.watchthelight.orca";
 const SCHEME: &str = r"Software\Classes\orca";
 const ALREADY: &str = "Orca is already installed or its shortcut is in use. Check Installed apps before installing again.";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -73,6 +75,13 @@ fn newer_message(found: Option<&str>) -> String {
         found.unwrap_or("unknown"),
         env!("CARGO_PKG_VERSION")
     )
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
 }
 
 /// The uninstaller an NSIS entry names: `"C:\...\uninstall.exe"`, quoted or not.
@@ -200,6 +209,34 @@ impl<'a> Install<'a> {
         if matches!(self.entry(), Entry::Nsis { dir: found, .. } if found == dir) {
             let _ = self.user.remove_tree(ENTRY);
         }
+        self.remove_leftovers(dir);
+    }
+
+    /// What a failed or missing uninstaller leaves in the old install's folder: its program and
+    /// uninstaller files, by name, and the folder itself if that leaves it empty. Never this
+    /// program's own folder, never a data folder, nothing else in the folder. A failure is
+    /// logged and ignored.
+    fn remove_leftovers(&self, dir: &Path) {
+        let own = self.program.parent();
+        let data = self.local.join(DATA_FOLDER);
+        let named_data = dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case(DATA_FOLDER));
+        if own.is_some_and(|own| same_dir(own, dir)) || same_dir(&data, dir) || named_data {
+            return;
+        }
+        let Ok(files) = fs::read_dir(dir) else { return };
+        for file in files.flatten() {
+            let name = file.file_name().to_string_lossy().to_ascii_lowercase();
+            let old =
+                name == "orca.exe" || (name.starts_with("uninstall") && name.ends_with(".exe"));
+            if old
+                && file.file_type().is_ok_and(|kind| kind.is_file())
+                && let Err(error) = fs::remove_file(file.path())
+            {
+                eprintln!("orca install: could not remove {}: {error}", file.path().display());
+            }
+        }
+        // Fails, and is left, when anything else is in the folder.
+        let _ = fs::remove_dir(dir);
     }
 
     /// This program's own install, of an older or the same version: the program file is
