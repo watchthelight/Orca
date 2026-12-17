@@ -196,6 +196,7 @@ pub fn player_id(player: orca_app::players::Player) -> &'static str {
         Player::YoutubeMusic => "youtube_music",
         Player::Qobuz => "qobuz",
         Player::AppleMusic => "apple_music",
+        Player::SoundCloud => "soundcloud",
     }
 }
 

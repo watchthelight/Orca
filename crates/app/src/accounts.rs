@@ -162,7 +162,11 @@ impl Accounts {
 
     fn source(&self, player: Player) -> Option<&AuthCodeSource> {
         match player {
-            Player::Spotify | Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic => None,
+            Player::Spotify
+            | Player::YoutubeMusic
+            | Player::Qobuz
+            | Player::AppleMusic
+            | Player::SoundCloud => None,
             Player::Tidal => self.tidal.as_ref(),
         }
     }
@@ -181,7 +185,11 @@ impl Accounts {
                 // in Orca.
                 let through_player = matches!(
                     player,
-                    Player::Spotify | Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic
+                    Player::Spotify
+                        | Player::YoutubeMusic
+                        | Player::Qobuz
+                        | Player::AppleMusic
+                        | Player::SoundCloud
                 );
                 Account {
                     player,
@@ -257,14 +265,21 @@ impl Accounts {
             let address = profile.picture.ok_or(PictureError::NoPicture)?;
             return fetch_picture(&address).await;
         }
-        if matches!(player, Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic) {
+        if matches!(
+            player,
+            Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic | Player::SoundCloud
+        ) {
             return Err(PictureError::NoPicture);
         }
         let source = self.source(player).filter(|s| s.is_signed_in());
         let tokens: Arc<dyn TokenSource> =
             Arc::new(source.ok_or(PictureError::NotSignedIn)?.clone());
         let address = match player {
-            Player::Spotify | Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic => {
+            Player::Spotify
+            | Player::YoutubeMusic
+            | Player::Qobuz
+            | Player::AppleMusic
+            | Player::SoundCloud => {
                 return Err(PictureError::PlayerClosed);
             }
             Player::Tidal => tidal_picture_url(tokens).await?,
@@ -281,7 +296,11 @@ impl Accounts {
     pub(crate) fn library_of(&self, player: Player) -> Option<Arc<dyn Library>> {
         let tokens: Arc<dyn TokenSource> = Arc::new(self.signed_in_source(player)?.clone());
         let library: Arc<dyn Library> = match player {
-            Player::Spotify | Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic => {
+            Player::Spotify
+            | Player::YoutubeMusic
+            | Player::Qobuz
+            | Player::AppleMusic
+            | Player::SoundCloud => {
                 return None;
             }
             Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
@@ -300,7 +319,11 @@ impl Accounts {
         }
         let tokens: Arc<dyn TokenSource> = Arc::new(source.clone());
         let catalog: Arc<dyn Catalog> = match player {
-            Player::Spotify | Player::YoutubeMusic | Player::Qobuz | Player::AppleMusic => {
+            Player::Spotify
+            | Player::YoutubeMusic
+            | Player::Qobuz
+            | Player::AppleMusic
+            | Player::SoundCloud => {
                 return None;
             }
             Player::Tidal => Arc::new(TidalCatalog::new(tokens).ok()?),
@@ -381,8 +404,8 @@ mod tests {
     async fn a_quiet_start_offers_no_sign_in_and_no_catalog() {
         let accounts = Accounts::open(true);
         let list = accounts.list();
-        assert_eq!(list.len(), 5);
-        // Spotify, YouTube Music, Qobuz and Apple Music go through their own windows and have no
+        assert_eq!(list.len(), 6);
+        // Spotify, YouTube Music, Qobuz, Apple Music and SoundCloud go through their own windows and have no
         // sign-in in Orca; TIDAL's is off in a quiet start.
         let tidal = list.iter().find(|a| a.player == Player::Tidal).expect("tidal");
         assert!(!tidal.available && !tidal.signed_in && !tidal.through_player);
@@ -401,6 +424,10 @@ mod tests {
         assert!(apple.through_player && apple.available && !apple.signed_in);
         assert_eq!(accounts.sign_in(Player::AppleMusic).await, Err(SignInFailure::Unavailable));
         assert_eq!(accounts.picture(Player::AppleMusic).await, Err(PictureError::NoPicture));
+        let cloud = list.iter().find(|a| a.player == Player::SoundCloud).expect("soundcloud");
+        assert!(cloud.through_player && cloud.available && !cloud.signed_in);
+        assert_eq!(accounts.sign_in(Player::SoundCloud).await, Err(SignInFailure::Unavailable));
+        assert_eq!(accounts.picture(Player::SoundCloud).await, Err(PictureError::NoPicture));
         assert!(accounts.catalog(ProviderKind::Tidal).is_none());
         assert_eq!(accounts.sign_out(Player::Tidal).await, Ok(()));
         assert_eq!(accounts.picture(Player::Tidal).await, Err(PictureError::NotSignedIn));

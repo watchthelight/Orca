@@ -165,6 +165,7 @@
   --youtube-music: #4a2624;
   --qobuz: #2c2f4a;
   --apple-music: #4a2440;
+  --soundcloud: #4a2f1b;
   --close: #c42b1c;
   --close-press: #b3271a;
 
@@ -291,6 +292,7 @@
   --youtube-music: #f7f2e9;
   --qobuz: #f7f2e9;
   --apple-music: #f7f2e9;
+  --soundcloud: #f7f2e9;
 }
 
 /* Blue sky: under the blue of the day the warm brown of Sunrise turns to a deep blue, and a
@@ -317,6 +319,7 @@
   --youtube-music: #4a1f22;
   --qobuz: #2f2547;
   --apple-music: #47203a;
+  --soundcloud: #472a1d;
 }
 
 /* Night sky: when the live sky is dark and no artwork covers it, the foreground turns pale so it
@@ -345,4 +348,5 @@
   --youtube-music: #ece7df;
   --qobuz: #ece7df;
   --apple-music: #ece7df;
+  --soundcloud: #ece7df;
 }

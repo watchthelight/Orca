@@ -97,7 +97,7 @@ pub(crate) enum Control {
     /// Reads the player's own volume.
     Level,
     /// The player's own mute. Only a player that is a web page is muted through its page
-    /// (YouTube Music, Apple Music): its sound plays
+    /// (YouTube Music, Apple Music, SoundCloud): its sound plays
     /// from the browser, whose mixer entry other pages share.
     Mute(bool),
 }
@@ -164,6 +164,17 @@ fn target(provider: ProviderKind) -> Option<Target> {
             catalog: include_str!(concat!(env!("OUT_DIR"), "/apple-music-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/apple-music-control.js")),
         }),
+        // SoundCloud is a web page too, opened the same way, in a profile of its own that keeps
+        // the listener's sign-in.
+        ProviderKind::SoundCloud => Some(Target {
+            port: 43126,
+            agent: "Chrome/",
+            page: SOUNDCLOUD,
+            page_end: "",
+            script: include_str!(concat!(env!("OUT_DIR"), "/soundcloud.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/soundcloud-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/soundcloud-control.js")),
+        }),
         _ => None,
     }
 }
@@ -177,6 +188,8 @@ pub fn port(provider: ProviderKind) -> Option<u16> {
 pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 /// Where Apple Music's web player lives, and the address its window opens at.
 pub const APPLE_MUSIC: &str = "https://music.apple.com/";
+/// Where SoundCloud's web player lives, and the address its window opens at.
+pub const SOUNDCLOUD: &str = "https://soundcloud.com/";
 
 /// The address of a player that is a web page in a browser window of Orca's, and the name of
 /// the folder its browser profile is kept in. `None` for a player that is a program.
@@ -184,6 +197,7 @@ pub fn web_page(provider: ProviderKind) -> Option<(&'static str, &'static str)> 
     match provider {
         ProviderKind::YoutubeMusic => Some((YOUTUBE_MUSIC, "youtube-music")),
         ProviderKind::AppleMusic => Some((APPLE_MUSIC, "apple-music")),
+        ProviderKind::SoundCloud => Some((SOUNDCLOUD, "soundcloud")),
         _ => None,
     }
 }
@@ -245,7 +259,7 @@ pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
         ProviderKind::Qobuz => {
             vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Qobuz").join("Qobuz.exe")]
         }
-        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic => {
+        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud => {
             let under = |root: &str, parts: &[&str]| {
                 std::env::var_os(root).map(|root| {
                     parts.iter().fold(PathBuf::from(root), |path, part| path.join(part))
@@ -565,12 +579,13 @@ fn script_body(script: &str) -> &str {
 mod tests {
     use super::*;
 
-    const PLAYERS: [ProviderKind; 5] = [
+    const PLAYERS: [ProviderKind; 6] = [
         ProviderKind::Spotify,
         ProviderKind::Tidal,
         ProviderKind::YoutubeMusic,
         ProviderKind::Qobuz,
         ProviderKind::AppleMusic,
+        ProviderKind::SoundCloud,
     ];
 
     #[test]
@@ -650,6 +665,24 @@ mod tests {
         let other = arguments(ProviderKind::YoutubeMusic).expect("arguments");
         assert!(!other.iter().any(|a| a.ends_with("apple-music")));
         // Nothing that would start the browser without its stored cookies.
+        assert!(
+            !all.iter()
+                .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))
+        );
+    }
+
+    #[test]
+    fn soundcloud_opens_as_an_app_in_a_profile_that_is_kept() {
+        let Some(all) = arguments(ProviderKind::SoundCloud) else { return };
+        assert!(all.contains(&"--remote-debugging-port=43126".to_owned()));
+        assert!(all.contains(&format!("--app={SOUNDCLOUD}")));
+        let profile =
+            all.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).expect("a profile");
+        assert!(profile.ends_with("soundcloud"));
+        for other in [ProviderKind::YoutubeMusic, ProviderKind::AppleMusic] {
+            let other = arguments(other).expect("arguments");
+            assert!(!other.iter().any(|a| a.ends_with("soundcloud")));
+        }
         assert!(
             !all.iter()
                 .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))

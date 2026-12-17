@@ -146,6 +146,7 @@ pub async fn discover() -> Vec<Presence> {
     }
     out.push(web_presence(ProviderKind::YoutubeMusic).await);
     out.push(web_presence(ProviderKind::AppleMusic).await);
+    out.push(web_presence(ProviderKind::SoundCloud).await);
     out.push(qobuz_presence(programs.as_deref().unwrap_or_default()).await);
     out
 }
@@ -176,7 +177,7 @@ async fn qobuz_presence(programs: &[String]) -> Presence {
     Presence { provider, state, session_id: None, detail: None }
 }
 
-/// How far a player that is a web page is within reach (YouTube Music, Apple Music). It runs
+/// How far a player that is a web page is within reach (YouTube Music, Apple Music, SoundCloud). It runs
 /// in a browser window of Orca's, and is told apart by its page on the debugging port, never by
 /// a program name or a media session that other browser windows share.
 async fn web_presence(provider: ProviderKind) -> Presence {
@@ -259,10 +260,14 @@ const BEHIND_LOOK: Duration = Duration::from_millis(30);
 /// process Orca started, since other browser windows share the program's name.
 fn owner_of(provider: ProviderKind, process: Option<u32>) -> Option<raw::Owner<'static>> {
     match (provider, process) {
-        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, Some(process)) => {
-            Some(raw::Owner::Process(process))
-        }
-        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, None) => None,
+        (
+            ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud,
+            Some(process),
+        ) => Some(raw::Owner::Process(process)),
+        (
+            ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud,
+            None,
+        ) => None,
         _ => program(provider).map(raw::Owner::Program),
     }
 }

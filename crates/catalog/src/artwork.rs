@@ -14,8 +14,8 @@ use crate::http::{Http, Request};
 /// of the playlists it makes (Top Songs, daylist, mixes, Blends) on hosts of spotifycdn.com.
 /// YouTube Music's covers are on Google's image hosts, and a video's picture on i.ytimg.com.
 /// Qobuz's covers are on static.qobuz.com, and Apple Music's on the five image hosts of
-/// mzstatic.com.
-pub const ARTWORK_HOSTS: [&str; 17] = [
+/// mzstatic.com. SoundCloud's are on i1.sndcdn.com.
+pub const ARTWORK_HOSTS: [&str; 18] = [
     "resources.tidal.com",
     "i.scdn.co",
     "mosaic.scdn.co",
@@ -33,6 +33,7 @@ pub const ARTWORK_HOSTS: [&str; 17] = [
     "is3-ssl.mzstatic.com",
     "is4-ssl.mzstatic.com",
     "is5-ssl.mzstatic.com",
+    "i1.sndcdn.com",
 ];
 /// A cover address another side sent, kept when it is a plain https address on one of the hosts
 /// covers are fetched from, and refused otherwise.

@@ -33,7 +33,7 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
   only, for the tracks of the run, and are dropped when Orca closes or you turn lyrics off;
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
 - which track on one service is which track on another (Spotify, TIDAL, YouTube Music, and
-  from version 2.5 Qobuz and Apple Music), so it does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
+  from version 2.5 Qobuz and Apple Music, from version 3.0 SoundCloud), so it does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
   deletes them);
 - from version 2.2, if you use YouTube Music, the browser profile of the YouTube Music window
   Orca opens (`youtube-music`): what Microsoft Edge keeps for any site, and your Google sign-in
@@ -52,6 +52,10 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
   the disk. The window has a browser profile of its own (`liminal`): what Microsoft Edge keeps
   for any site, and your Liminal sign-in. Orca does not read it. Deleting the folder signs that
   window out. Your own name and picture are kept aside while a member's stand in their place;
+- from version 3.0, if you use SoundCloud, the browser profile of the SoundCloud window Orca
+  opens (`soundcloud`), in the same way: what Microsoft Edge keeps for any site, and your
+  SoundCloud sign-in if you sign in there, which is how you stay signed in when Orca is closed,
+  started again or updated. Orca does not read it. Deleting the folder signs that window out;
 - your latitude and longitude, if you turn on the live sky (from version 1.8.3) and give a place.
   Orca uses it only to work out where the sun is, so the window's light can follow it. Whether
   you type the place or take it from the Windows location service, it stays on your computer and
@@ -124,6 +128,12 @@ can wait for it; nothing else about it is sent.
 **Apple Music** (from version 2.5), when it is your player: Orca opens Apple Music's web
 player (music.apple.com) in a Microsoft Edge window of its own and asks that page for tracks
 and presses its play, pause, seek and volume, as you would. The page asks Apple for your
+searches and the tracks it plays, as it does for its own search field. Orca reads no cookie,
+token or account detail from it, and nothing from your library.
+
+**SoundCloud** (from version 3.0), when it is your player: Orca opens SoundCloud's web player
+(soundcloud.com) in a Microsoft Edge window of its own and asks that page for tracks and
+presses its play, pause, seek, volume and mute, as you would. The page asks SoundCloud for your
 searches and the tracks it plays, as it does for its own search field. Orca reads no cookie,
 token or account detail from it, and nothing from your library.
 

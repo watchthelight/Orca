@@ -83,11 +83,12 @@ fn split(wishes: &str) -> Vec<(String, String)> {
 /// another name, service and hue.
 fn invented(first: &Participant, at: usize) -> Participant {
     const NAMES: [&str; 7] = ["Kai", "Ren", "Ash", "Kit", "Lee", "Max", "Ivy"];
-    const SERVICES: [&str; 5] = ["spotify", "youtube_music", "tidal", "qobuz", "apple_music"];
+    const SERVICES: [&str; 6] =
+        ["spotify", "youtube_music", "tidal", "qobuz", "apple_music", "soundcloud"];
     Participant {
         id: (at + 1) as u8,
         name: NAMES.get(at).copied().unwrap_or(&first.name).to_owned(),
-        provider: SERVICES[at % 5].to_owned(),
+        provider: SERVICES[at % 6].to_owned(),
         avatar: Avatar { hue: ((40 + 47 * at) % 360) as f64 },
         presence: "here".into(),
         ..first.clone()

@@ -558,6 +558,7 @@ impl Shelf {
             ProviderKind::YoutubeMusic,
             ProviderKind::Qobuz,
             ProviderKind::AppleMusic,
+            ProviderKind::SoundCloud,
         ] {
             let mut links: Vec<Arc<dyn Catalog>> = Vec::new();
             if let Some(page) = PageCatalog::new(kind, ask_player(kind)) {
@@ -570,7 +571,7 @@ impl Shelf {
             } else if kind == ProviderKind::Spotify {
                 links.extend(SpotifyCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
             }
-            // YouTube Music, Qobuz and Apple Music have no web API Orca uses: their catalog is
+            // YouTube Music, Qobuz, Apple Music and SoundCloud have no web API Orca uses: their catalog is
             // their page alone.
             if let Some(chain) = Chain::new(links) {
                 reachable.push(Arc::new(chain));
@@ -596,6 +597,9 @@ impl Shelf {
             (Some(folder), ProviderKind::Qobuz) => {
                 resolver.with_cache_file(folder.join(MATCHES_QOBUZ))
             }
+            (Some(folder), ProviderKind::SoundCloud) => {
+                resolver.with_cache_file(folder.join(MATCHES_SOUNDCLOUD))
+            }
             (Some(folder), ProviderKind::AppleMusic) => {
                 resolver.with_cache_file(folder.join(MATCHES_APPLE_MUSIC))
             }
@@ -613,14 +617,20 @@ const MATCHES_TIDAL: &str = "matches-tidal.json";
 const MATCHES_YOUTUBE_MUSIC: &str = "matches-youtube-music.json";
 const MATCHES_QOBUZ: &str = "matches-qobuz.json";
 const MATCHES_APPLE_MUSIC: &str = "matches-apple-music.json";
+const MATCHES_SOUNDCLOUD: &str = "matches-soundcloud.json";
 
 /// Removes the match files in `folder` and says how many there were. A file that is not there
 /// is not a failure.
 pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
     let mut removed = 0;
-    for name in
-        [MATCHES_SPOTIFY, MATCHES_TIDAL, MATCHES_YOUTUBE_MUSIC, MATCHES_QOBUZ, MATCHES_APPLE_MUSIC]
-    {
+    for name in [
+        MATCHES_SPOTIFY,
+        MATCHES_TIDAL,
+        MATCHES_YOUTUBE_MUSIC,
+        MATCHES_QOBUZ,
+        MATCHES_APPLE_MUSIC,
+        MATCHES_SOUNDCLOUD,
+    ] {
         match std::fs::remove_file(folder.join(name)) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -664,6 +674,8 @@ async fn media_player(
         }
         // The same for Apple Music's web player, in its own window and profile.
         Player::AppleMusic => return Ok(Arc::new(WebPlayer::start(ProviderKind::AppleMusic))),
+        // And SoundCloud's, the same way.
+        Player::SoundCloud => return Ok(Arc::new(WebPlayer::start(ProviderKind::SoundCloud))),
         // Watched and driven through its page; muted through the mixer, like the two above.
         Player::Qobuz => return Ok(Arc::new(QobuzPlayer::start(notes))),
     };
@@ -968,6 +980,39 @@ mod tests {
         assert_eq!(forget_matches(&folder).expect("nothing left is no failure"), 0);
 
         std::fs::remove_file(&other).expect("the other file goes");
+        std::fs::remove_dir(&folder).expect("the folder goes");
+    }
+
+    /// The listener stays signed in to SoundCloud (decision 0026): the browser profile of its
+    /// window is a folder beside Orca's data that "Clear matches" never touches, and that is the
+    /// same folder on every start, restart and update.
+    #[test]
+    fn clearing_matches_leaves_the_kept_browser_profiles_alone() {
+        let folder = std::env::temp_dir().join(format!("orca-profiles-{}", std::process::id()));
+        let profile = folder.join("soundcloud");
+        std::fs::create_dir_all(&profile).expect("a profile folder");
+        let cookies = profile.join("Cookies");
+        std::fs::write(&cookies, "kept").expect("a file of the profile");
+        std::fs::write(folder.join(super::MATCHES_SOUNDCLOUD), "{}").expect("a match file");
+
+        assert_eq!(forget_matches(&folder).expect("the match file goes"), 1);
+        assert_eq!(std::fs::read_to_string(&cookies).expect("still there"), "kept");
+
+        // Its place is a fixed one: not in the temporary folder, and the same on each call, which
+        // is what a restart of Orca or of the player asks for again.
+        let first = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        let again = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        assert_eq!(first, again);
+        if let Some(path) = first {
+            assert!(
+                path.ends_with("org.watchthelight.orca/soundcloud")
+                    || path.ends_with("org.watchthelight.orca\\soundcloud")
+            );
+            assert!(!path.starts_with(std::env::temp_dir()));
+        }
+
+        std::fs::remove_file(&cookies).expect("the file goes");
+        std::fs::remove_dir(&profile).expect("the profile folder goes");
         std::fs::remove_dir(&folder).expect("the folder goes");
     }
 }

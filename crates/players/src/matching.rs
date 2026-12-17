@@ -26,6 +26,9 @@ pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
             id.len() == 11
                 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         }
+        // SoundCloud's number, or an address or a share-link code that its page follows to
+        // the number (the same three forms as in orca-catalog's link.rs).
+        ProviderKind::SoundCloud => soundcloud_id(id),
         // The simulated player takes any non-empty id without whitespace or control characters.
         ProviderKind::Simulated => {
             !id.is_empty()
@@ -34,6 +37,35 @@ pub fn valid_track_id(provider: ProviderKind, id: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// A SoundCloud track id has four forms: the number (1 to 12 digits, no leading zero), the
+/// address `<user>:<track>` of lower case letters, digits, `-` and `_` (at most 64 bytes),
+/// both together as `<number>.<address>` (at most 64 bytes), and `.<code>` for the code of an
+/// `on.soundcloud.com` share link. The colon and the dot are what the protocol allows in an id
+/// besides letters, digits, `-` and `_`.
+fn soundcloud_id(id: &str) -> bool {
+    let part = |text: &str| {
+        !text.is_empty()
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    };
+    let number = |text: &str| {
+        (1..=12).contains(&text.len())
+            && text.bytes().all(|b| b.is_ascii_digit())
+            && !text.starts_with('0')
+    };
+    let address = |text: &str| {
+        text.len() <= 64
+            && text.split_once(':').is_some_and(|(user, track)| part(user) && part(track))
+    };
+    let short = id.strip_prefix('.').is_some_and(|code| {
+        (3..=24).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    let both = id.len() <= 64
+        && id.split_once('.').is_some_and(|(first, rest)| number(first) && address(rest));
+    number(id) || address(id) || both || short
 }
 
 /// A title reduced to what has to agree: lower case, letters and digits, single spaces, without a
@@ -199,6 +231,58 @@ mod tests {
         assert!(!valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWzjcM1"));
         assert!(!valid_track_id(ProviderKind::YoutubeMusic, "5w3rRFWz&cM"));
         assert!(!valid_track_id(ProviderKind::Spotify, "5w3rRFWzjcM"));
+    }
+
+    #[test]
+    fn soundcloud_ids_are_a_number_an_address_or_a_share_code() {
+        for id in [
+            "293",
+            "2302601423",
+            "c418:minecraft",
+            "forss:flicker-mood_2",
+            ".Ab3dE9",
+            "293.forss:flickermood",
+        ] {
+            assert!(valid_track_id(ProviderKind::SoundCloud, id), "{id}");
+        }
+        for id in [
+            "",
+            "0293",
+            "1234567890123",
+            "c418",
+            "c418:",
+            ":x",
+            "a:b:c",
+            "C418:x",
+            "c418/x",
+            ".ab",
+            ". Ab3",
+            "a b:c",
+            "293.",
+            "293.forss",
+            "0293.a:b",
+            "293.A:b",
+        ] {
+            assert!(!valid_track_id(ProviderKind::SoundCloud, id), "{id:?}");
+        }
+        assert!(!valid_track_id(ProviderKind::SoundCloud, &format!("a:{}", "b".repeat(63))));
+        assert!(!valid_track_id(ProviderKind::Spotify, "c418:minecraft"));
+    }
+
+    #[test]
+    fn a_thirty_second_snippet_of_a_soundcloud_track_is_a_preview() {
+        let wanted = Expect {
+            title: "Minecraft".into(),
+            artists: vec!["C418".into()],
+            duration_ms: 254_046,
+        };
+        let snippet = ObservedTrack {
+            title: "Minecraft".into(),
+            artists: vec!["C418".into()],
+            album: None,
+            duration_ms: 30_000,
+        };
+        assert_eq!(verify(&wanted, &snippet, 2_000), Verdict::Preview);
     }
 
     fn expect() -> Expect {

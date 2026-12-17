@@ -61,6 +61,7 @@ pub mod players {
     pub const YOUTUBE_MUSIC: &str = "YouTube Music";
     pub const QOBUZ: &str = "Qobuz";
     pub const APPLE_MUSIC: &str = "Apple Music";
+    pub const SOUNDCLOUD: &str = "SoundCloud";
     pub const CONNECTED: &str = "Connected";
     pub const RUNNING: &str = "Not visible to Orca";
     pub const NOT_RUNNING: &str = "Not running";

@@ -285,7 +285,7 @@ jobs:
           chmod 600 ~/.ssh/orca_attach
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/orca_attach -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           git clone --depth 1 git@github.com:watchthelight/Orca-attach.git "$RUNNER_TEMP/attach"
-          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js qobuz.js qobuz-catalog.js qobuz-control.js qobuz-modules.js apple-music.js apple-music-catalog.js apple-music-control.js; do
+          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js qobuz.js qobuz-catalog.js qobuz-control.js qobuz-modules.js apple-music.js apple-music-catalog.js apple-music-control.js soundcloud.js soundcloud-catalog.js soundcloud-control.js; do
             src="$RUNNER_TEMP/attach/attach/$f"
             [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
             cp "$src" "crates/players/src/attach/$f"

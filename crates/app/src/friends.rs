@@ -242,6 +242,7 @@ fn provider_word(provider: ProviderKind) -> &'static str {
         ProviderKind::YoutubeMusic => "youtube_music",
         ProviderKind::Qobuz => "qobuz",
         ProviderKind::AppleMusic => "apple_music",
+        ProviderKind::SoundCloud => "soundcloud",
         ProviderKind::Simulated => "simulated",
         _ => "other",
     }

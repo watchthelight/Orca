@@ -254,7 +254,7 @@ pub fn find_failure(failure: &FindFailure, service: Option<&str>) -> String {
         FindFailure::NoPod => "The Pod has ended.".into(),
         FindFailure::NoCatalog => NO_CATALOG.into(),
         FindFailure::NotALink => {
-            "That isn't a Spotify, TIDAL, YouTube Music, Qobuz or Apple Music track link.".into()
+            "That isn't a Spotify, TIDAL, YouTube Music, Qobuz, Apple Music or SoundCloud track link.".into()
         }
         FindFailure::NoSuchTrack => "The service has no track for that link.".into(),
         FindFailure::Refused => match service {

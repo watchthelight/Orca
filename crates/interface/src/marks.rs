@@ -2,7 +2,7 @@
 //! The music players and their marks (ui/ProviderMark.svelte): each a disc of one quiet
 //! colour, shown only to name the player. The outlines come from simple-icons 16.40.0 (CC0
 //! 1.0), TIDAL's scaled to sit inside a disc, and YouTube Music's from simple-icons 16.4.0.
-//! Qobuz's and Apple Music's are drawn for Orca. The marks and names are trademarks of their
+//! Qobuz's, Apple Music's and SoundCloud's are drawn for Orca. The marks and names are trademarks of their
 //! owners (docs/LICENSING.md).
 
 use orca_ui::sk;
@@ -18,11 +18,18 @@ pub enum Player {
     YoutubeMusic,
     Qobuz,
     AppleMusic,
+    SoundCloud,
 }
 
 impl Player {
-    pub const ALL: [Player; 5] =
-        [Player::Spotify, Player::Tidal, Player::YoutubeMusic, Player::Qobuz, Player::AppleMusic];
+    pub const ALL: [Player; 6] = [
+        Player::Spotify,
+        Player::Tidal,
+        Player::YoutubeMusic,
+        Player::Qobuz,
+        Player::AppleMusic,
+        Player::SoundCloud,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -31,6 +38,7 @@ impl Player {
             Player::YoutubeMusic => players::YOUTUBE_MUSIC,
             Player::Qobuz => players::QOBUZ,
             Player::AppleMusic => players::APPLE_MUSIC,
+            Player::SoundCloud => players::SOUNDCLOUD,
         }
     }
 
@@ -42,6 +50,7 @@ impl Player {
             Player::YoutubeMusic => theme.youtube_music,
             Player::Qobuz => theme.qobuz,
             Player::AppleMusic => theme.apple_music,
+            Player::SoundCloud => theme.soundcloud,
         }
     }
 
@@ -59,6 +68,9 @@ impl Player {
             }
             Player::Qobuz => {
                 "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM17.438 15.74l2.482 2.482-1.698 1.698-2.482-2.482A6.6 6.6 0 1 1 17.438 15.74zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"
+            }
+            Player::SoundCloud => {
+                "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM5 9.5h1.8v5H5zM8 7.5h1.8v9H8zM11 5.5h1.8v13H11zM14 7.5h1.8v9H14zM17 9h1.8v6H17z"
             }
             Player::AppleMusic => {
                 "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zM9.4 7.3L17.4 5.6V15A2.1 2.1 0 1 1 16.2 13.103V8.055L10.6 9.245V16.5A2.1 2.1 0 1 1 9.4 14.603z"

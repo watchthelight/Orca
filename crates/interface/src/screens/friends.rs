@@ -81,6 +81,7 @@ pub mod words {
             "youtube_music" => "YouTube Music",
             "qobuz" => "Qobuz",
             "apple_music" => "Apple Music",
+            "soundcloud" => "SoundCloud",
             "simulated" => "Test player",
             other => other,
         }

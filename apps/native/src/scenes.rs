@@ -81,6 +81,7 @@ fn mark_of(player: Player) -> Mark {
         Player::YoutubeMusic => Mark::YoutubeMusic,
         Player::Qobuz => Mark::Qobuz,
         Player::AppleMusic => Mark::AppleMusic,
+        Player::SoundCloud => Mark::SoundCloud,
     }
 }
 

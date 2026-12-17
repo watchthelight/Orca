@@ -23,6 +23,10 @@ pub enum ProviderKind {
     /// Apple Music, in its web player. A peer older than 2.5 reads it as `Other` and finds the
     /// track by its text.
     AppleMusic,
+    /// SoundCloud, in its web player. A peer older than 3.0 reads it as `Other` and finds the
+    /// track by its text.
+    #[serde(rename = "soundcloud")]
+    SoundCloud,
     /// The deterministic test provider. Never shown as a real service.
     Simulated,
     /// The participant has no player connected.

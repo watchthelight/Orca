@@ -1763,6 +1763,7 @@ pub fn display_name(player: Player) -> &'static str {
         Player::YoutubeMusic => names::YOUTUBE_MUSIC,
         Player::Qobuz => names::QOBUZ,
         Player::AppleMusic => names::APPLE_MUSIC,
+        Player::SoundCloud => names::SOUNDCLOUD,
     }
 }
 

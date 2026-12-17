@@ -39,6 +39,7 @@ pub fn service(provider: &str) -> &'static str {
         "youtube_music" => "YouTube Music",
         "qobuz" => "Qobuz",
         "apple_music" => "Apple Music",
+        "soundcloud" => "SoundCloud",
         "simulated" => "Simulated player",
         "none" => "No player",
         _ => "Another player",

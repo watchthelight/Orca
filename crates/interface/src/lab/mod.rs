@@ -135,6 +135,7 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                         (YoutubeMusic, players::NOT_RUNNING),
                         (Qobuz, players::NOT_RUNNING),
                         (AppleMusic, players::NOT_RUNNING),
+                        (SoundCloud, players::NOT_RUNNING),
                     ]);
                     // The reference is taken after the focus was let go: no ring, no wash.
                 }

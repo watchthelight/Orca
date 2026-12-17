@@ -9,6 +9,7 @@ export type Provider =
   | "youtube_music"
   | "qobuz"
   | "apple_music"
+  | "soundcloud"
   | "simulated"
   | "none"
   | "other";
