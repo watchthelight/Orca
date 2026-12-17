@@ -17,7 +17,7 @@ use crate::controls::Ui;
 use crate::field::{Field, Shape};
 use crate::pod::PodView;
 use crate::theme::{space, text};
-use crate::widgets::avatar;
+use crate::widgets::{avatar, avatar_face};
 
 pub mod keys {
     use super::{Key, key};
@@ -106,13 +106,19 @@ pub fn chat_said(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32, said
             } else {
                 person.map_or(SOMEONE.to_string(), |p| p.name.clone())
             };
-            let picture = avatar(
-                ui,
-                person.map(|p| p.name.as_str()),
-                person.map_or(0.0, |p| p.avatar.hue),
-                32.0,
-                person.is_none(),
-            );
+            let picture = match person {
+                Some(p) => avatar_face(
+                    ui,
+                    &format!("seat-{who}"),
+                    &p.name,
+                    p.avatar.hue,
+                    32.0,
+                    view.faces.of(who),
+                    false,
+                    true,
+                ),
+                None => avatar(ui, None, 0.0, 32.0, true),
+            };
             let mut said = vec![Node::ellipsis(name.clone(), ui.fonts, text::STRONG, theme.fg)];
             for line in lines {
                 said.push(Node::paragraph(line, text::BODY, theme.fg, Align::Start));
