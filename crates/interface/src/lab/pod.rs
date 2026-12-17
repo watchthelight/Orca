@@ -43,7 +43,9 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
         "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" | "stage-version"
-        | "stage-waiting" | "stage-dedication" | "stage-crossing" => ("playing", "telemetry-host"),
+        | "stage-waiting" | "stage-dedication" | "stage-crossing" | "stage-long-title" => {
+            ("playing", "telemetry-host")
+        }
         "paused" => ("paused", "telemetry-host"),
         "away" => ("away", "telemetry-host"),
         "playing-guest" => ("playing-guest", "telemetry-guest"),
@@ -240,6 +242,10 @@ fn stage_wish(state: &str, view: &mut PodView) {
     if let (true, Some(current)) = (state == "stage-version", view.queue.current.as_mut()) {
         current.track.version = Some("Live".into());
     }
+    if let (true, Some(current)) = (state == "stage-long-title", view.queue.current.as_mut()) {
+        current.track.title = "A distant horizon of long summer evenings".into();
+        current.track.version = Some("Remastered 2011".into());
+    }
 }
 
 /// The dedication and the crossing of the names (2.5.6: the reference changes the playing item
@@ -249,8 +255,7 @@ fn stage_wish(state: &str, view: &mut PodView) {
 fn stage_fx(
     state: &str,
     view: &mut PodView,
-) -> (Option<crate::screens::pod::stage::Dedication>, Option<crate::screens::pod::stage::Crossing>)
-{
+) -> (Vec<crate::screens::pod::stage::Dedication>, Option<crate::screens::pod::stage::Crossing>) {
     use crate::screens::pod::stage::{Crossing, Dedication, Who};
     match state {
         "stage-dedication" => {
@@ -263,7 +268,7 @@ fn stage_fx(
                 .guests
                 .first()
                 .map_or("Note".to_owned(), |guest| format!("From {}", guest.name));
-            (Some(Dedication { from, note: note.into(), t: 1.0 }), None)
+            (vec![Dedication { from, note: note.into(), t: 1.0 }], None)
         }
         "stage-crossing" => {
             let old = Who::of(view, None);
@@ -271,9 +276,9 @@ fn stage_fx(
                 current.track.title = "Blue hour".into();
                 current.track.artists = vec!["Stillwater".into()];
             }
-            (None, Some(Crossing { old, progress: 0.5 }))
+            (Vec::new(), Some(Crossing { old, progress: 0.5 }))
         }
-        _ => (None, None),
+        _ => (Vec::new(), None),
     }
 }
 
@@ -315,6 +320,9 @@ pub fn build<'a>(
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     let heart = stage_heart(state, &mut view);
+    // The cover of the track that plays follows the item's id, which the states above leave as it
+    // is (Artwork.svelte reads only the id): a title changed in `stage-crossing` keeps the cover.
+    let cover_title = view.queue.current.as_ref().map(|item| item.track.title.clone());
     stage_wish(state, &mut view);
     let (dedication, crossing) = stage_fx(state, &mut view);
     let wish = super::queue::wish(state);
@@ -328,7 +336,7 @@ pub fn build<'a>(
     }
     let sky = sky_at(elevation);
     // The artwork is the environment once a track has played; with nothing on, the sky is.
-    let current = view.queue.current.as_ref().and_then(|item| cover_of(&item.track.title));
+    let current = cover_title.as_deref().and_then(cover_of);
     let artwork = current.as_ref().and_then(prepare);
     let theme = if artwork.is_some() { luminous(&Theme::of(&sky)) } else { Theme::of(&sky) };
     let mut ui = Ui { fonts, theme, frame };
@@ -395,10 +403,13 @@ pub fn build<'a>(
         },
         // 2.5.6's laboratory gives the screen no way to open a player.
         can_open_player: false,
-        stage_art: None,
+        // The stage keeps the cover of the item's id when a state changes the title in place.
+        stage_art: (cover_title.as_deref()
+            != view.queue.current.as_ref().map(|i| i.track.title.as_str()))
+        .then(|| current.clone()),
         heart: heart.as_ref(),
         reacting: [state == "stage-waiting", false, false, false],
-        dedication: dedication.as_ref(),
+        dedication: &dedication,
         crossing: crossing.as_ref(),
     };
     let panel = p

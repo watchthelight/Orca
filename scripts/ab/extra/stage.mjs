@@ -36,6 +36,14 @@ export const EXTRA = {
        }), 30)`,
     ],
   },
+  "stage-long-title": {
+    lab: "playing",
+    steps: [
+      change(
+        `(c) => ({ ...c, track: { ...c.track, title: "A distant horizon of long summer evenings", version: "Remastered 2011" } })`,
+      ),
+    ],
+  },
   "stage-version": {
     lab: "playing",
     steps: [change(`(c) => ({ ...c, track: { ...c.track, version: "Live" } })`)],

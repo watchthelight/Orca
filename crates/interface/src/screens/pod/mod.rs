@@ -77,7 +77,7 @@ pub struct Pod<'a> {
     /// The reactions whose answer is late (`aria-busy`, dimmed): shown as waiting.
     pub reacting: [bool; 4],
     /// The note on the track that started, while it is shown.
-    pub dedication: Option<&'a stage::Dedication>,
+    pub dedication: &'a [stage::Dedication],
     /// The names of the stage that are giving way to the new ones.
     pub crossing: Option<&'a stage::Crossing>,
 }

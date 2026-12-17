@@ -54,7 +54,7 @@ impl Shell {
         heart: Option<&Heart>,
         now: Instant,
         reduced: bool,
-    ) -> (Option<Dedication>, Option<Crossing>) {
+    ) -> (Vec<Dedication>, Option<Crossing>) {
         self.stagefx.follow(view, heart, now, reduced)
     }
 
@@ -71,7 +71,7 @@ impl StageFx {
         heart: Option<&Heart>,
         now: Instant,
         reduced: bool,
-    ) -> (Option<Dedication>, Option<Crossing>) {
+    ) -> (Vec<Dedication>, Option<Crossing>) {
         let fx = self;
         if fx.last.is_none_or(|at| now.saturating_duration_since(at) > GAP) {
             *fx = StageFx::default();
@@ -104,24 +104,24 @@ impl StageFx {
             fx.left = Some((gone, now));
         }
         let ms = |since: Instant| now.saturating_duration_since(since).as_millis() as f32;
-        let dedication = if let Some(note) = &fx.shown {
+        // The note that has gone softens out for 140 ms, above the one that has come.
+        let mut dedication = Vec::new();
+        if let Some((note, since)) = &fx.left {
+            if reduced || ms(*since) >= OUT_MS {
+                fx.left = None;
+            } else {
+                let t = 1.0 - curve::exit(ms(*since) / OUT_MS);
+                dedication.push(Dedication { from: note.from.clone(), note: note.note.clone(), t });
+            }
+        }
+        if let Some(note) = &fx.shown {
             let t = if reduced {
                 1.0
             } else {
                 curve::enter(((ms(note.since) - LAG_MS) / IN_MS).clamp(0.0, 1.0))
             };
-            Some(Dedication { from: note.from.clone(), note: note.note.clone(), t })
-        } else if let Some((note, since)) = &fx.left {
-            if reduced || ms(*since) >= OUT_MS {
-                fx.left = None;
-                None
-            } else {
-                let t = 1.0 - curve::exit(ms(*since) / OUT_MS);
-                Some(Dedication { from: note.from.clone(), note: note.note.clone(), t })
-            }
-        } else {
-            None
-        };
+            dedication.push(Dedication { from: note.from.clone(), note: note.note.clone(), t });
+        }
 
         // The names.
         let who = Who::of(view, heart);
@@ -184,19 +184,29 @@ mod tests {
         let mut fx = StageFx::default();
         let t0 = Instant::now();
         let (card, _) = fx.follow(&view_with("A", "1", Some("Hi")), None, t0, false);
-        assert_eq!(card.expect("shown").note, "Hi");
+        assert_eq!(card.first().expect("shown").note, "Hi");
         let step = Duration::from_millis(100);
         let (card, _) = fx.follow(&view_with("A", "1", Some("Hi")), None, t0 + step * 30, false);
-        assert!(card.is_some(), "still at three seconds");
+        assert!(!card.is_empty(), "still at three seconds");
         let (card, _) = fx.follow(&view_with("A", "1", Some("Hi")), None, t0 + step * 59, false);
-        assert!(card.is_some(), "and just before six");
+        assert!(!card.is_empty(), "and just before six");
         let (card, _) = fx.follow(&view_with("A", "1", Some("Hi")), None, t0 + step * 61, false);
-        assert!(card.is_none() || card.is_some_and(|card| card.t < 1.0), "gone or on its way out");
+        assert!(card.iter().all(|card| card.t < 1.0), "gone or on its way out");
         let (card, _) = fx.follow(&view_with("B", "2", None), None, t0 + step * 65, false);
-        assert!(
-            card.is_none() || card.is_some_and(|card| card.t < 1.0),
-            "a track without a note shows none"
-        );
+        assert!(card.iter().all(|card| card.t < 1.0), "a track without a note shows none");
+    }
+
+    #[tokio::test]
+    async fn the_old_note_and_the_new_one_are_both_there_while_the_old_one_goes() {
+        let mut fx = StageFx::default();
+        let t0 = Instant::now();
+        let step = Duration::from_millis(10);
+        fx.follow(&view_with("A", "1", Some("One")), None, t0, false);
+        let (cards, _) = fx.follow(&view_with("B", "2", Some("Two")), None, t0 + step * 20, false);
+        let notes: Vec<&str> = cards.iter().map(|card| card.note.as_str()).collect();
+        assert_eq!(notes, ["One", "Two"], "the old above the new");
+        let (cards, _) = fx.follow(&view_with("B", "2", Some("Two")), None, t0 + step * 36, false);
+        assert_eq!(cards.len(), 1, "the old one is gone after 140 ms");
     }
 
     #[tokio::test]
