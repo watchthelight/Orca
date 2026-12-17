@@ -6,8 +6,8 @@
 //! button that mends it: open the player, follow the Pod, resync.
 //!
 //! The title takes two lines, or one while something is wrong, the last cut with an ellipsis.
-//! The stage's names keep their room as the page keeps it, so the cover is the size it is
-//! with them.
+//! The stage's names keep their room as the page keeps it, so the cover is the size it is with
+//! them.
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
@@ -231,8 +231,9 @@ pub fn names_height_with(
     card: Option<&Dedication>,
 ) -> f32 {
     let (title, _) = title_style(width);
-    let more = (title_line_count(ui, view, width) as f32 - 1.0) * title.line;
-    let base = names_height(width) + more + card.map_or(0.0, |card| card_height(ui, card, width));
+    let base = names_height(width)
+        + (title_lines(ui, view, width) as f32 - 1.0) * title.line
+        + card.map_or(0.0, |card| card_height(ui, card, width));
     match trouble_of(view) {
         Some(said) => {
             let fix = fix_of(view, can_open);
@@ -282,7 +283,7 @@ pub fn title_style(width: f32) -> (TextStyle, TextStyle) {
 
 /// How many lines the title takes: as many as its words make in the stage's width, at most two,
 /// or one while something is wrong on this side (`.stage__title`, `-webkit-line-clamp`).
-pub fn title_line_count(ui: &Ui, view: &PodView, width: f32) -> usize {
+fn title_lines(ui: &Ui, view: &PodView, width: f32) -> usize {
     let most = if trouble_of(view).is_some() { 1 } else { 2 };
     let Some(item) = &view.queue.current else { return 1 };
     let (style, _) = title_style(width);

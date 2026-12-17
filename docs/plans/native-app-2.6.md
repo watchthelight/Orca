@@ -220,7 +220,14 @@ not a test. The five that the add panel brought are `pod_reach`, `library_state`
 `library_find`, `track_link` and `track_search`). Reading is also done by event: the Pod view and the
 telemetry come as `Event::PodView` and `Event::PodTelemetry`, so `pod_telemetry` is not asked
 for; `startup_state`, `splash_ready` and `quit_app` have no counterpart because there is no
-loading window.
+loading window. What the loading window said when startup stalls or fails is said in a message
+box (`notice.rs`, in the words of strings/startup.ts): "Still loading" once startup has waited
+ten seconds for a step before the first picture (not for the night sky, which a window that
+is up does not wait on), with OK to close Orca and Cancel to keep waiting, and "Loading
+stopped" for a failed start or for a window that could not be made, with OK to close Orca
+(exit code 1). A message box has no button named "Close Orca". A run whose error mode asks
+for no error boxes (`SEM_NOGPFAULTERRORBOX`, as the installer's report does) writes the
+words to standard error instead.
 
 The events are handled as `App.svelte` and `session.svelte.ts` handle them: `PodRefused`,
 `LeaveAsked` and `QuitAsked` bring the window forward first (a menu that has closed cannot say
@@ -415,9 +422,12 @@ foreground, rule and solid colours) whenever it changed, as lib/remotetheme.ts d
 with the page's computed styles. The port and relay rules are unchanged: the panel calls
 only the shell library's own functions and opens nothing of its own.
 
-Not matched: the address under the code cannot be selected with the pointer (the page lets it
-be), and the colours are written as `#rrggbb` or `rgba()` where the page read the browser's
-own text for them.
+The address under the code is selectable as the page's is (`user-select: text`): a drag
+selects, a double press takes a word, a triple press all of it, Ctrl+C or Ctrl+Insert copies
+and Ctrl+A selects all (`selectable.rs`).
+
+Not matched: the colours are written as `#rrggbb` or `rgba()` where the page read the
+browser's own text for them.
 
 ## Scrolling, dragging and moving, as they run
 

@@ -32,6 +32,7 @@ mod more_focus;
 mod more_logs;
 mod more_pages;
 mod more_picture;
+mod notice;
 mod phone;
 mod picture;
 mod pictures;
@@ -128,7 +129,11 @@ fn main() -> ExitCode {
     let inbox = Arc::new(Inbox::default());
     {
         let inbox = Arc::clone(&inbox);
-        core.on_event(move |event| inbox.post(Msg::Event(event.clone())));
+        core.on_event(move |event| {
+            // A stalled or failed start is said in a message box (notice.rs).
+            notice::watch(event);
+            inbox.post(Msg::Event(event.clone()));
+        });
     }
     if held.is_some() {
         let (shell, inbox) = (core.clone(), Arc::clone(&inbox));
@@ -191,6 +196,8 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("orca: {error}");
             log::warn!(target: "orca::shell", "could not run: {error}");
+            // The loading window's "Loading stopped", for a window that could not be made.
+            notice::window_failed(&error.to_string());
             ExitCode::FAILURE
         }
         Ok(()) if failed || host.code() != 0 => ExitCode::FAILURE,

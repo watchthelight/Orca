@@ -47,6 +47,8 @@ pub struct Phone {
     pub busy: bool,
     pub error: Option<String>,
     faces: Crossing<Face>,
+    /// The address under the code, which can be selected and copied.
+    pub address: orca_interface::selectable::Selectable,
     /// The look as it was last handed over.
     told: Option<Value>,
 }
@@ -115,6 +117,15 @@ impl Shell {
         });
     }
 
+    /// An event that may be the address's: a press or a drag on it, Ctrl+C, Ctrl+A.
+    pub fn phone_event(
+        &mut self,
+        event: &orca_ui::window::Event,
+        frame: &mut orca_ui::window::Frame,
+    ) -> bool {
+        self.phone.address.event(keys::ADDRESS, event, frame)
+    }
+
     /// A press in the phone's panel. Whether it was one of its own.
     pub fn phone_keys(&mut self, pressed: Key) -> bool {
         if pressed == keys::LOCAL || pressed == keys::ANY {
@@ -160,7 +171,7 @@ impl Shell {
             ),
             None => Vec::new(),
         };
-        phone::phone(ui, &faces, room)
+        phone::phone(ui, &faces, room, &mut self.phone.address)
     }
 
     /// Hands the phone's page what the window wears, while Web Control runs and when it changed
