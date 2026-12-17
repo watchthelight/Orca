@@ -542,6 +542,9 @@ impl Shell {
             sky: SkyPane {
                 follow_sun: self.store.flag(store::SKY_LIVE, false),
                 cover_light: self.store.flag(store::COVER_LIGHT, true),
+                locating: self.more.locating,
+                problem: self.more.problem.clone(),
+                said: self.more.said.clone(),
             },
             friends: FriendsPane {
                 list: self.friends.clone(),
@@ -558,10 +561,18 @@ impl Shell {
                 update: self.update.clone(),
                 auto_checks: self.store.flag(store::UPDATE_CHECKS, true),
                 shortcut: self.shortcut,
+                progress: self.more.progress.clone(),
             },
             help: HelpPane { info: self.info.clone(), in_pod: self.view.is_some() },
         };
-        settings::settings(ui, &view, &mut self.settings_name, &mut self.code_field)
+        self.place_focus(ui.frame.focused);
+        settings::settings_with(
+            ui,
+            &view,
+            &mut self.settings_name,
+            &mut self.code_field,
+            &mut self.more.sky,
+        )
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
@@ -1084,6 +1095,8 @@ impl Shell {
         if pressed == panes::keys::SKY_LIVE {
             let on = !self.store.flag(store::SKY_LIVE, false);
             self.set_sun(on);
+        } else if pressed == panes::keys::SKY_LOCATE {
+            self.locate();
         } else if pressed == panes::keys::COVER_LIGHT {
             let on = !self.store.flag(store::COVER_LIGHT, true);
             self.store.set_flag(store::COVER_LIGHT, on);
@@ -1795,6 +1808,14 @@ impl Shell {
                 self.ask_friend();
             }
             return out.taken;
+        }
+        if self.settings_pane == Pane::Sky && self.store.flag(store::SKY_LIVE, false) {
+            let lat = self.more.sky.lat.event(panes::keys::SKY_LAT, event, frame, false);
+            let lon = self.more.sky.lon.event(panes::keys::SKY_LON, event, frame, false);
+            if lat.submit || lon.submit {
+                self.place_enter();
+            }
+            return lat.taken || lon.taken;
         }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {

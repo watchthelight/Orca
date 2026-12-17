@@ -11,7 +11,7 @@ use orca_ui::tree::{Align, Corners, Look, Node, solid};
 use crate::controls::{Ui, mix};
 use crate::field::Field;
 use crate::screens::settings_panes::{
-    self, FriendsPane, HelpPane, PlayerPane, PrivacyPane, SkyPane, UpdatesPane,
+    self, FriendsPane, HelpPane, PlayerPane, PrivacyPane, SkyFields, SkyPane, UpdatesPane,
 };
 use crate::theme::{radius, space, text};
 use crate::widgets::{Button, CLEAR, Kind, avatar_with, button};
@@ -396,7 +396,13 @@ fn picture_group(ui: &mut Ui, profile: &Profile) -> Node {
 }
 
 /// The pane of one category: its name, then what it holds.
-fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> Node {
+fn pane(
+    ui: &mut Ui,
+    view: &Settings,
+    typed: &mut Field,
+    code: &mut Field,
+    place: &mut SkyFields,
+) -> Node {
     let title = words::PANES[view.pane.index()];
     let head = Node::new(Style {
         display: Display::Flex,
@@ -412,7 +418,7 @@ fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> No
             vec![name_group(ui, &view.profile, typed), picture_group(ui, &view.profile)],
         ),
         Pane::Player => settings_panes::player(ui, &view.player),
-        Pane::Sky => settings_panes::sky(ui, &view.sky),
+        Pane::Sky => settings_panes::sky(ui, &view.sky, place),
         Pane::Friends => settings_panes::friends_pane(ui, &view.friends, code),
         Pane::Privacy => settings_panes::privacy(ui, &view.privacy),
         Pane::Updates => settings_panes::updates(ui, &view.updates),
@@ -446,8 +452,19 @@ fn pane(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> No
 
 /// Settings. `typed` is the field holding the name, `code` the one for a friend code.
 pub fn settings(ui: &mut Ui, view: &Settings, typed: &mut Field, code: &mut Field) -> Node {
+    settings_with(ui, view, typed, code, &mut SkyFields::default())
+}
+
+/// The same, with the two fields of Sky's place as the program keeps them.
+pub fn settings_with(
+    ui: &mut Ui,
+    view: &Settings,
+    typed: &mut Field,
+    code: &mut Field,
+    place: &mut SkyFields,
+) -> Node {
     let side = side(ui, view.pane);
-    let pane = pane(ui, view, typed, code);
+    let pane = pane(ui, view, typed, code, place);
     Node::new(Style {
         size: Size { width: percent(1.0), height: percent(1.0) },
         min_size: Size { width: zero(), height: zero() },

@@ -77,7 +77,7 @@ pub fn build<'a>(
 /// The people of the laboratory's Friends screen (lab/Lab.svelte, `friendsDesk`): Kai, who
 /// hosts a Pod and has listened with this side, a friend with a name too long for the line,
 /// one request each way.
-fn lab_friends() -> Friends {
+pub(super) fn lab_friends() -> Friends {
     let person = |name: &str, hue: f64| Person { name: name.into(), hue };
     Friends {
         on: true,
@@ -104,7 +104,7 @@ fn lab_friends() -> Friends {
 /// Settings as the laboratory opens it (lab/Lab.svelte): Profile, for a listener called Bash
 /// whose disc is of hue 30, signed in to Spotify through its app, in a build without Discord's
 /// client id.
-fn lab_settings() -> Settings {
+pub(super) fn lab_settings() -> Settings {
     Settings {
         pane: Pane::Profile,
         profile: Profile {
@@ -117,7 +117,7 @@ fn lab_settings() -> Settings {
             in_pod: false,
         },
         player: lab_players(),
-        sky: SkyPane { follow_sun: false, cover_light: true },
+        sky: SkyPane { cover_light: true, ..SkyPane::default() },
         friends: lab_friends_pane(),
         privacy: PrivacyPane {
             usage: Some(Usage { enabled: false }),
@@ -125,7 +125,12 @@ fn lab_settings() -> Settings {
             discord_available: Some(false),
             discord_shown: false,
         },
-        updates: UpdatesPane { update: Update::Idle, auto_checks: true, shortcut: None },
+        updates: UpdatesPane {
+            update: Update::Idle,
+            auto_checks: true,
+            shortcut: None,
+            progress: None,
+        },
         help: HelpPane {
             info: Some(Info {
                 version: "2.5.6".into(),

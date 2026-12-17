@@ -6,6 +6,7 @@
 pub mod extras;
 mod motion;
 mod settings;
+mod settings_more;
 
 pub use motion::{Enter, Options};
 
@@ -71,6 +72,9 @@ fn build_state<'a>(
         return Some(root);
     }
     if let Some(root) = extras::build(frame, fonts, state, elevation) {
+        return Some(root);
+    }
+    if let Some(root) = settings_more::build(frame, fonts, state, elevation) {
         return Some(root);
     }
     settings::build(frame, fonts, state, elevation)
