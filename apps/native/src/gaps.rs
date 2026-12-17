@@ -122,6 +122,12 @@ impl Default for Typed {
 #[derive(Debug, Default)]
 pub struct Gaps {
     pub typed: Typed,
+    /// The intro asked Windows for the place and has no answer yet.
+    pub locating: bool,
+    /// Why the place could not be read, under the intro's button.
+    pub sky_note: Option<&'static str>,
+    /// The intro's friends choice is on its way.
+    pub friends_busy: bool,
     pub chat: Chat,
     /// The words of Home's two large buttons, which cross when they change.
     pub home: orca_interface::screens::home::Labels,
@@ -137,6 +143,86 @@ pub struct Gaps {
 }
 
 impl Shell {
+    /// What the intro's choices stand at, from what is kept (Intro.svelte).
+    pub fn intro_sync(&mut self) {
+        let friends = self.core.friends_state();
+        self.intro.sky_on =
+            self.store.flag(crate::store::SKY_LIVE, false) && self.store.sky_place().is_some();
+        self.intro.locating = self.gaps.locating;
+        // A choice made before (in Settings) shows as made; one never made shows as none.
+        self.intro.friends = friends.chosen.then_some(friends.on);
+        self.intro.usage = self.usage.unwrap_or(false);
+        self.intro.discord_available = self.discord.as_ref().map(|state| state.available);
+        self.intro.discord_on = self.store.flag(crate::store::DISCORD, false);
+        self.intro.sky_note = self.gaps.sky_note;
+    }
+
+    /// Use my location: Windows is asked, on this press and not before.
+    pub fn intro_locate(&mut self) {
+        if self.intro.sky_on {
+            // Takes the yes back. The place stays kept, as in Settings.
+            self.store.set_flag(crate::store::SKY_LIVE, false);
+            self.gaps.sky_note = None;
+            return;
+        }
+        if self.gaps.locating {
+            return;
+        }
+        self.gaps.locating = true;
+        self.gaps.sky_note = None;
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                inbox.post(Msg::IntroPlace(core.sky_locate().await));
+            })
+        });
+    }
+
+    /// Windows answered: with a place the sky is turned on, without one nothing changes.
+    pub fn intro_placed(&mut self, place: Result<[f64; 2], String>) {
+        self.gaps.locating = false;
+        match place {
+            Ok([lat, lon]) => {
+                self.store.set(crate::store::SKY_LAT, format!("{lat:.4}"));
+                self.store.set(crate::store::SKY_LON, format!("{lon:.4}"));
+                self.store.set_flag(crate::store::SKY_LIVE, true);
+            }
+            Err(reason) => {
+                self.gaps.sky_note = Some(if reason == "off" {
+                    orca_interface::screens::intro::words::SKY_FAILED_OFF
+                } else {
+                    orca_interface::screens::intro::words::SKY_FAILED
+                });
+            }
+        }
+    }
+
+    /// Use friends or Not now: the same saved value as Settings' switch, set the same way.
+    pub fn intro_friends(&mut self, on: bool) {
+        if self.gaps.friends_busy {
+            return;
+        }
+        self.gaps.friends_busy = true;
+        let state = self.core.friends_state();
+        let (name, hue) = (self.name.clone(), self.store.hue());
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let done = core
+                    .friends_set(on, state.show_online, state.list_pod, None, name, hue)
+                    .await
+                    .map(|_| ());
+                inbox.post(Msg::IntroFriends(done));
+            })
+        });
+    }
+
+    pub fn intro_friends_done(&mut self, done: Result<(), String>) {
+        self.gaps.friends_busy = false;
+        match done {
+            Ok(()) => self.friends_on = Some(self.core.friends_state().on),
+            Err(reason) => log::info!(target: "orca::shell", "friends choice: {reason}"),
+        }
+    }
+
     /// The report was sent, or why not (`send` of CrashReport.svelte).
     pub fn crash_sent(&mut self, result: Result<String, String>) {
         self.crash_sending = false;

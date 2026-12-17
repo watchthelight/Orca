@@ -51,6 +51,8 @@ pub mod words {
     pub const SKY_LOCATING: &str = "Locating\u{2026}";
     pub const SKY_OFF: &str = "Turn off";
     pub const SKY_ON: &str = "On. The sky follows the sun where you are.";
+    pub const SKY_FAILED_OFF: &str = "Windows location is off, or off for desktop apps. Turn it on in Windows Settings and try again, or enter a place in Orca's Settings.";
+    pub const SKY_FAILED: &str = "Couldn't read your location. You can enter a place in Settings.";
     pub const SKY_NOTE: &str = "Windows gives Orca your latitude and longitude once, when you press the button. They stay on this computer and are never sent anywhere. You can change this in Settings.";
     pub const FRIENDS_TITLE: &str = "Friends";
     pub const FRIENDS_LINE: &str = "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is sent only if you keep your time together there (below).";
@@ -100,12 +102,27 @@ pub struct Intro {
     pub discord_available: Option<bool>,
     /// The Discord choice.
     pub discord_on: bool,
+    /// Only the pages that are new to somebody who saw an earlier intro: the sky, alone
+    /// (lib/intro.ts, `NEW_PAGES`). `at` and `pages` then count that one page.
+    pub new_only: bool,
+    /// Why the place could not be read, under the sky's button.
+    pub sky_note: Option<&'static str>,
 }
 
 impl Intro {
     /// The whole intro at its first page.
     pub fn first() -> Self {
         Self { at: 0, pages: 5, discord_available: Some(false), ..Self::default() }
+    }
+
+    /// The pages that came after the intro somebody saw before: the sky.
+    pub fn new_pages() -> Self {
+        Self { pages: 1, new_only: true, ..Self::first() }
+    }
+
+    /// Which of the five pages of the whole intro is on show.
+    fn page(&self) -> usize {
+        if self.new_only { 2 + self.at } else { self.at }
     }
 }
 
@@ -280,7 +297,7 @@ fn sky(ui: &mut Ui, intro: &Intro) -> Node {
         title(ui, words::SKY_TITLE),
         line(ui, words::SKY_LINE),
         centered(go),
-        status(ui, if intro.sky_on { words::SKY_ON } else { "" }),
+        status(ui, if intro.sky_on { words::SKY_ON } else { intro.sky_note.unwrap_or_default() }),
         small(ui, words::SKY_NOTE),
     ])
 }
@@ -488,7 +505,8 @@ fn privacy(ui: &Ui, intro: &Intro) -> Node {
 /// The row of dots, the page on show drawn out into a short bar.
 fn dots(ui: &Ui, intro: &Intro) -> Node {
     let theme = ui.theme;
-    let each = (0..intro.pages).map(|index| {
+    let shown = if intro.pages > 1 { intro.pages } else { 0 };
+    let each = (0..shown).map(|index| {
         let on = index == intro.at;
         Node::new(Style {
             size: Size { width: length(if on { 18.0 } else { 6.0 }), height: length(6.0) },
@@ -518,12 +536,15 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         (words::SKIP, "skip", keys::SKIP)
     };
     let last = intro.at + 1 >= intro.pages;
-    let skip = button(ui, Button::new(way_key, way_name, Kind::Quiet, way));
+    // One page has no place among others to show, and nothing to skip to.
+    let alone = intro.pages <= 1;
+    let skip = (!(alone && intro.at == 0))
+        .then(|| button(ui, Button::new(way_key, way_name, Kind::Quiet, way)));
     let next = button(
         ui,
         Button::new(keys::NEXT, "next", Kind::Solid, if last { words::START } else { words::NEXT }),
     );
-    let page = match intro.at {
+    let page = match intro.page() {
         0 => welcome(ui),
         1 => about(ui),
         2 => sky(ui, intro),
@@ -536,7 +557,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         ..Style::default()
     })
     .name("actions")
-    .children([skip, next]);
+    .children(skip.into_iter().chain([next]));
     let bar = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -546,6 +567,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
     })
     .name("bar")
     .children([dots(ui, intro), actions]);
+    // The dots are drawn when there is more than one page.
     let stage = Node::new(Style {
         display: Display::Grid,
         min_size: Size { width: auto(), height: zero() },
@@ -568,4 +590,19 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
     .name("intro")
     .access(accesskit::Role::Group, words::LABEL)
     .children([stage, bar])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Intro;
+
+    #[test]
+    fn the_whole_intro_has_five_pages_and_the_new_ones_are_the_sky_alone() {
+        let all = Intro::first();
+        assert_eq!((all.pages, all.page()), (5, 0));
+        assert_eq!(Intro { at: 3, ..all }.page(), 3);
+        let new = Intro::new_pages();
+        // The one page is the sky's, the third of the whole intro.
+        assert_eq!((new.pages, new.page()), (1, 2));
+    }
 }

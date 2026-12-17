@@ -31,6 +31,8 @@ const listedStub = `(command) => {
 
 const sendRequest = [type('input[aria-label="Friend code"]', "KVXPQMRT"), pressText("Send request")];
 
+const next = pressText("Next");
+
 export const EXTRA = {
   // The Pod refuses chat lines in this laboratory state, so the line stays in the field and the
   // page says so under it (pod/Chat.svelte, `failed`).
@@ -53,6 +55,23 @@ export const EXTRA = {
       type("#crash-reply", "listener@example.com"),
     ],
   },
+  // The intro of somebody who saw an earlier one: the new pages only, which is the sky
+  // (the laboratory's `returning` wish).
+  "intro-new": { lab: "intro&returning", steps: [] },
+  // A choice on the intro's pages, as it stands once made. The calls that would reach the
+  // program (the report service, the usage counts) are answered with made-up answers.
+  "intro-friends-yes": {
+    lab: "intro",
+    steps: [next, next, next, pressText("Use friends")],
+    stub: `(command) => command === "friends_set"
+      ? { on: true, show_online: false, list_pod: false, share_stats: false, id: "lab", chosen: true }
+      : undefined`,
+  },
+  "intro-usage-on": {
+    lab: "intro",
+    steps: [next, next, next, next, press('input[type="checkbox"]')],
+    stub: `(command) => command === "usage_set" ? null : command === "usage_state" ? { enabled: false } : undefined`,
+  },
   // A Pod being made: the laboratory's `starting` state, after the page has said it waits.
   "home-creating": { lab: "starting", steps: [] },
   "join-busy": { lab: "join-busy", steps: [] },
@@ -63,4 +82,12 @@ export const EXTRA = {
   "friends-sent": { lab: "friends", steps: sendRequest },
   "friends-stale": { lab: "friends&stale=1", steps: sendRequest },
   "friends-already": { lab: "friends&already=1", steps: sendRequest },
+  // Last on purpose: the page keeps the place it was given (`sky.live`, `sky.lat`, `sky.lon`) in
+  // its storage, which the next view of the same run would find. Windows is not asked: the
+  // call is answered here.
+  "intro-sky-on": {
+    lab: "intro",
+    steps: [next, next, pressText("Use my location")],
+    stub: `(command) => command === "sky_locate" ? [52.5, 13.4] : undefined`,
+  },
 };

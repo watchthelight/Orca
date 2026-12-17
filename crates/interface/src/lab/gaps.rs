@@ -2,7 +2,8 @@
 //! The laboratory states of the smaller gaps: Home while a Pod is made (`home-creating`, after
 //! the connection has taken long enough that the screen says so), Join while it connects and
 //! with the Pods hosts listed, and Friends with a notice. Each has an entry of the same name in
-//! scripts/ab/extra/screens.mjs that takes 2.5.6's picture of it.
+//! scripts/ab/extra/screens.mjs that takes 2.5.6's picture of it. The intro's own pages
+//! (`intro`, `intro-2` to `intro-5`) are in settings.rs.
 
 use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
@@ -14,6 +15,7 @@ use crate::field::Field;
 use crate::marks::Player;
 use crate::screens::friends::{self, words as friend_words};
 use crate::screens::home::{Home, Wait, home_with};
+use crate::screens::intro::{self, Intro};
 use crate::screens::name::{self, Hosted, Join, ListedPod};
 use crate::sky::{painted, sky_at};
 use crate::strings::players;
@@ -92,6 +94,14 @@ pub fn build<'a>(
             }
             friends::friends(&mut ui, &view, &mut Field::new(""))
         }
+        // The intro's own choices as they stand once made, and the intro of somebody who saw an
+        // earlier one: its new pages only.
+        "intro-new" => intro::intro(&mut ui, &Intro::new_pages()),
+        "intro-sky-on" => intro::intro(&mut ui, &Intro { at: 2, sky_on: true, ..Intro::first() }),
+        "intro-friends-yes" => {
+            intro::intro(&mut ui, &Intro { at: 3, friends: Some(true), ..Intro::first() })
+        }
+        "intro-usage-on" => intro::intro(&mut ui, &Intro { at: 4, usage: true, ..Intro::first() }),
         _ => return None,
     };
     let bar = title_bar(&mut ui, elevation, Vec::new());

@@ -226,6 +226,7 @@ impl Shell {
     /// The intro: the page that leaves slides back and fades on the exit curve while each
     /// part of the one that arrives lands on the spring, the first part first (`pages.ts`).
     fn intro_node(&mut self, ui: &mut Ui) -> Node {
+        self.intro_sync();
         let now = Instant::now();
         let at = self.intro.at;
         let go = self.intro_move.get_or_insert(crate::shell::IntroMove {
@@ -1039,6 +1040,19 @@ impl Shell {
             self.intro.at = self.intro.at.saturating_sub(1);
         } else if pressed == intro::keys::SKIP {
             self.intro_done();
+        } else if pressed == intro::keys::LOCATE {
+            self.intro_locate();
+        } else if pressed == intro::keys::FRIENDS_YES || pressed == intro::keys::FRIENDS_NO {
+            self.intro_friends(pressed == intro::keys::FRIENDS_YES);
+        } else if pressed == intro::keys::USAGE {
+            if let Some(on) = self.usage {
+                self.set_usage(!on);
+            }
+        } else if pressed == intro::keys::DISCORD {
+            if self.discord.as_ref().is_some_and(|state| state.available) {
+                let on = !self.store.flag(store::DISCORD, false);
+                self.set_discord(on);
+            }
         } else if pressed == intro::keys::ARTIST {
             let core = self.core.clone();
             self.core.spawn(async move {

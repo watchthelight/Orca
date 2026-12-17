@@ -75,6 +75,10 @@ pub enum Msg {
     Listed(Result<serde_json::Value, String>),
     /// The service's answer to a friend request: whether the two are friends now.
     Asked(Result<bool, String>),
+    /// Where this computer is, asked for by the intro's button, or why not.
+    IntroPlace(Result<[f64; 2], String>),
+    /// The friends choice of the intro went through, or why not.
+    IntroFriends(Result<(), String>),
     /// Something to say on the Friends screen once the work behind it is done.
     Note(String),
 }
