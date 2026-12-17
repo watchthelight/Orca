@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! live discover
-//! live launch <spotify|tidal|youtube-music|qobuz|apple-music>
+//! live launch <spotify|tidal|youtube-music|qobuz|apple-music|soundcloud>
 //! live restart <provider>               close it, start it with its debugging port
 //! live attached <provider>              does its page answer on the port
 //! live search <provider> <text>        ask the player's own catalog, through its page
@@ -83,8 +83,9 @@ fn parse_provider(text: &str) -> Result<orca_protocol::ProviderKind, Failure> {
         "youtube-music" | "ytm" => Ok(orca_protocol::ProviderKind::YoutubeMusic),
         "qobuz" => Ok(orca_protocol::ProviderKind::Qobuz),
         "apple-music" | "apple" => Ok(orca_protocol::ProviderKind::AppleMusic),
+        "soundcloud" | "sc" => Ok(orca_protocol::ProviderKind::SoundCloud),
         other => Err(format!(
-            "unknown provider {other:?}, use spotify, tidal, youtube-music, qobuz or apple-music"
+            "unknown provider {other:?}, use spotify, tidal, youtube-music, qobuz, apple-music or soundcloud"
         )
         .into()),
     }
