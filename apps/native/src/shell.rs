@@ -1160,6 +1160,32 @@ impl Shell {
         }
     }
 
+    /// The window could not make the change that was asked of it: it is as it was, the layout
+    /// is the one that fits it, and the Pod's line says why (Pod.svelte, `small` and `above`).
+    pub fn compact_failed(&mut self, what: orca_ui::window::CompactAsk, why: &str) {
+        use orca_ui::window::CompactAsk;
+        self.switching = None;
+        match what {
+            // A window that could not be made small keeps the full layout; one that could not
+            // be made full again gets the full layout all the same.
+            CompactAsk::Open | CompactAsk::Full => {
+                self.compact_on = false;
+                self.compact_faces = Crossing::default();
+                self.say(if what == CompactAsk::Open {
+                    words::no_compact(why)
+                } else {
+                    words::no_full_window(why)
+                });
+            }
+            // The layer stays as it was, and so does the choice kept for next time.
+            CompactAsk::OnTop => {
+                self.compact_on_top = !self.compact_on_top;
+                self.store.set_flag(store::COMPACT_ON_TOP, self.compact_on_top);
+                self.say(words::no_on_top(why));
+            }
+        }
+    }
+
     pub fn keep_on_top(&mut self, on_top: bool) {
         self.compact_on_top = on_top;
         self.store.set_flag(store::COMPACT_ON_TOP, on_top);

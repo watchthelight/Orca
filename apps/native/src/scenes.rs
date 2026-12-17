@@ -2475,6 +2475,7 @@ impl App for Shell {
                 }
             }
             Event::Compacted => self.switching = None,
+            Event::CompactFailed { what, why } => self.compact_failed(*what, why),
             Event::Activate(pressed) => {
                 // A press of the pointer, or a key on a control the keyboard had reached.
                 self.row.pointer = !frame.focus_visible;
