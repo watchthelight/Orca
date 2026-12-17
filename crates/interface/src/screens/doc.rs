@@ -211,17 +211,30 @@ fn flow(
 ) -> Node {
     let lines = lay_out(ui, runs, room, plain, strong, &base);
     let line = base.line;
-    let high = line * lines.len() as f32;
+    // A line box is as the browser builds it: each run is an inline box of its own font, with
+    // the line height shared out above and below its text, and the boxes meet on one
+    // baseline. A `code` run (a smaller monospace font) can stand a pixel higher above or
+    // lower under that baseline than the plain text, and the line box grows to hold it.
+    let metrics: Vec<(f32, f32)> = lines
+        .iter()
+        .map(|pieces| {
+            let above = |piece: &Piece| piece.shaped.baseline(0.0, line);
+            let up = pieces.iter().map(above).fold(0.0_f32, f32::max);
+            let down = pieces.iter().map(|piece| line - above(piece)).fold(0.0_f32, f32::max);
+            if pieces.is_empty() { (line / 2.0, line) } else { (up, up + down) }
+        })
+        .collect();
+    let high: f32 = metrics.iter().map(|(_, height)| height).sum();
     let mut node = Node::drawing(
         room,
         high,
         Box::new(move |canvas, rect| {
-            for (index, pieces) in lines.iter().enumerate() {
-                let top = rect.top + line * index as f32;
+            let mut top = rect.top;
+            for (pieces, (up, height)) in lines.iter().zip(&metrics) {
                 for piece in pieces {
-                    let baseline = piece.shaped.baseline(top, line);
-                    piece.shaped.draw(canvas, rect.left + piece.x, baseline, piece.colour);
+                    piece.shaped.draw(canvas, rect.left + piece.x, top + up, piece.colour);
                 }
+                top += height;
             }
         }),
     )

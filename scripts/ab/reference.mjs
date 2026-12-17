@@ -134,7 +134,7 @@ for (const state of states) {
       ORCA_DEV_MANY: "1",
       ORCA_DEV_ACCOUNTS: "off",
       ORCA_DEV_PLAYER: "sim",
-      ORCA_DEV_LAB: night ? lab : `${lab}&sky=${options.sky}`,
+      ORCA_DEV_LAB: night || extra?.clock ? lab : `${lab}&sky=${options.sky}`,
       ...(options["sky-maps"] ? { ORCA_DEV_SKY_DIR: path.join(out, "_profile", "sky") } : {}),
       ORCA_DEV_SIZE: options.size,
       ORCA_DEV_DEBUG_PORT: options.port,
@@ -206,15 +206,21 @@ for (const state of states) {
         waiting.set(id, done);
         socket.send(JSON.stringify({ id, method, params }));
       });
-    if (night) {
+    if (night || extra?.clock) {
       // The clock the sky reads, fixed; the page is then given the held time and loaded again.
+      // An entry of EXTRA may name its own instant (`clock`, an ISO time in UTC) without
+      // holding the sun: the live sky is then computed for that instant and the place the
+      // entry's stub gives (the intro's Use my location).
+      const instant = extra?.clock ? Date.parse(extra.clock) : Date.UTC(2026, 11, 16, 12, 0, 0);
       await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
       await send("Page.addScriptToEvaluateOnNewDocument", {
-        source: `(() => { const Real = Date; const fixed = Real.UTC(2026, 11, 16, 12, 0, 0);
+        source: `(() => { const Real = Date; const fixed = ${instant};
           class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } }
           window.Date = Fixed; })()`,
       });
-      await send("Runtime.evaluate", { expression: `localStorage.setItem("sky.held", ${JSON.stringify(String(options.night))})` });
+      if (night) {
+        await send("Runtime.evaluate", { expression: `localStorage.setItem("sky.held", ${JSON.stringify(String(options.night))})` });
+      }
       await send("Page.reload", {});
       await sleep(1500);
     }

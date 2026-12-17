@@ -48,6 +48,13 @@ def places(a, b):
     return int(m.sum()), int(d.max()) if d.size else 0, out, d
 
 
+# Views the reference takes under a fixed clock of its own (scripts/ab/extra/screens.mjs `clock`):
+# the still draws the same instant and place.
+STILL_ARGS = {
+    "intro-sky-on": ["--live", "1797422400", "--place", "52.5,13.4"],
+}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ref", required=True)
@@ -75,7 +82,7 @@ def main():
         ref = Image.open(ref_path).convert("RGB")
         size = f"{round(ref.width / float(args.scale))}x{round(ref.height / float(args.scale))}"
         run = subprocess.run(
-            [args.still, state.replace("_", "&"), rust_path, "--scale", args.scale, *(["--night", args.night] if args.night else ["--sky", args.sky]), "--size", size],
+            [args.still, state.replace("_", "&"), rust_path, "--scale", args.scale, *(["--night", args.night] if args.night else STILL_ARGS.get(state) or ["--sky", args.sky]), "--size", size],
             capture_output=True, text=True,
         )
         if run.returncode != 0 or not os.path.exists(rust_path):

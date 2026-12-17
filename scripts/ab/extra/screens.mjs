@@ -101,5 +101,8 @@ export const EXTRA = {
     lab: "intro",
     steps: [next, next, pressText("Use my location")],
     stub: `(command) => command === "sky_locate" ? [52.5, 13.4] : undefined`,
+    // The sky is live after the press: its clock is fixed so it is the same on every run
+    // (`still intro-sky-on --live 1797422400 --place 52.5,13.4` draws the same instant).
+    clock: "2026-12-16T12:00:00Z",
   },
 };
