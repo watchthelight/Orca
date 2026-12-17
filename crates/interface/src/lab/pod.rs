@@ -42,9 +42,8 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     }
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
-        "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" | "stage-version" => {
-            ("playing", "telemetry-host")
-        }
+        "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" | "stage-version"
+        | "stage-waiting" => ("playing", "telemetry-host"),
         "paused" => ("paused", "telemetry-host"),
         "away" => ("away", "telemetry-host"),
         "playing-guest" => ("playing-guest", "telemetry-guest"),
@@ -360,6 +359,7 @@ pub fn build<'a>(
         can_open_player: false,
         stage_art: None,
         heart: heart.as_ref(),
+        reacting: [state == "stage-waiting", false, false, false],
     };
     let panel = p
         .panel_open

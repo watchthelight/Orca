@@ -277,7 +277,7 @@ pub fn names_height(width: f32) -> f32 {
 }
 
 /// The reactions: four buttons of 44 by 32 on a faint outline.
-fn reactions(ui: &mut Ui, view: &PodView) -> Node {
+fn reactions(ui: &mut Ui, view: &PodView, waiting: [bool; 4]) -> Node {
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
     let on = view.reactions;
@@ -321,13 +321,14 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
             .title(if on { label } else { words::REACTIONS_OFF })
             .key(id)
             .disabled(!on)
+            .busy(waiting[at])
             .access(accesskit::Role::Button, label)
             .look(Look {
                 ground: Some(solid(ground)),
                 border: Some((1.0, border)),
                 corners: Corners::orca(radius::ROW),
                 scale: if on { state.scale } else { 1.0 },
-                opacity: if on { 1.0 } else { 0.5 },
+                opacity: if !on || waiting[at] { 0.5 } else { 1.0 },
                 outline: ui.focus_ring(state),
                 ..Look::default()
             })
@@ -345,6 +346,17 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
     .children(row)
 }
 
+/// What the stage is given besides the Pod's view.
+#[derive(Clone, Copy, Debug)]
+pub struct Beside<'a> {
+    /// The player the Pod uses can be opened from the trouble line.
+    pub can_open: bool,
+    /// The heart beside the artists, where the track has one.
+    pub heart: Option<&'a Heart>,
+    /// The reactions whose answer is late.
+    pub waiting: [bool; 4],
+}
+
 /// The stage: `side` is the cover's side, `width` the stage's own width.
 pub fn stage(
     ui: &mut Ui,
@@ -352,9 +364,9 @@ pub fn stage(
     cover: Option<Cover>,
     side: f32,
     width: f32,
-    can_open: bool,
-    heart: Option<&Heart>,
+    beside: Beside,
 ) -> Node {
+    let Beside { can_open, heart, waiting } = beside;
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
     let (title_style, by_style) = title_style(width);
@@ -446,7 +458,7 @@ pub fn stage(
                 }),
             );
             names.push(who);
-            names.push(reactions(ui, view));
+            names.push(reactions(ui, view, waiting));
             // The dedication's place: its element is there with or without a card.
             names.push(Node::new(Style::default()).name("dedication"));
             if let Some(said) = trouble_of(view) {

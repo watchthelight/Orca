@@ -756,6 +756,9 @@ impl Shell {
         let stage_art = self.stage_art(ui.frame.tweens, view, player);
         let can_open_player = player.is_some();
         self.follow_heart(view);
+        let reacting: [bool; 4] = std::array::from_fn(|at| {
+            self.reacting.get(&at).is_some_and(|since| since.elapsed() >= crate::shell::WAIT)
+        });
         let heart = self.heart_view(Instant::now());
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
@@ -789,6 +792,7 @@ impl Shell {
             can_open_player,
             stage_art,
             heart: heart.as_ref(),
+            reacting,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -841,6 +845,11 @@ impl Shell {
         }
         if let Some(at) = self.heart_wake(now) {
             soonest(at);
+        }
+        for since in self.reacting.values() {
+            if *since + crate::shell::WAIT > now {
+                soonest(*since + crate::shell::WAIT);
+            }
         }
         let held = [
             self.scrub.map(|held| held.until),
@@ -2205,9 +2214,12 @@ impl Shell {
                 {
                     let mine =
                         item.reactions.iter().any(|r| r.reaction == *reaction && r.who == view.you);
-                    self.send(serde_json::json!({
-                        "do": "react", "item": item.id, "reaction": reaction, "on": !mine
-                    }));
+                    self.react(
+                        at,
+                        serde_json::json!({
+                            "do": "react", "item": item.id, "reaction": reaction, "on": !mine
+                        }),
+                    );
                 }
             }
         }

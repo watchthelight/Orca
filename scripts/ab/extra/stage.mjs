@@ -9,7 +9,13 @@ const change = (body) =>
   `(() => { const lab = window.__lab; const v = lab.view; const c = v.queue.current;
      lab.view = { ...v, queue: { ...v.queue, current: (${body})(c) } }; })()`;
 
+/** Presses the first reaction. */
+const react = `document.querySelector(".reactions__one")?.click()`;
+
 export const EXTRA = {
+  // The Pod answers 4 seconds late (`lag`): the press has waited longer than WAIT_MS, so the
+  // reaction is dimmed and `aria-busy`.
+  "stage-waiting": { lab: "playing&lag=4000", steps: [react] },
   "stage-version": {
     lab: "playing",
     steps: [change(`(c) => ({ ...c, track: { ...c.track, version: "Live" } })`)],

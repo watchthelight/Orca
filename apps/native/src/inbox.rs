@@ -78,6 +78,8 @@ pub enum Msg {
     Library(crate::library::Answered),
     /// What came back for the stage's heart.
     Heart(crate::heart::Answered),
+    /// A reaction's press was answered (its place among the four), refused or not.
+    Reacted(usize),
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.

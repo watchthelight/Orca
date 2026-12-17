@@ -284,6 +284,8 @@ pub struct Shell {
     pub stock: crate::library::Stock,
     /// The heart on the stage.
     pub heart: crate::heart::HeartState,
+    /// The reactions that were pressed and not yet answered, by place, and when.
+    pub reacting: std::collections::HashMap<usize, Instant>,
     pub chat_field: Field,
     pub chat_seen: u64,
     /// The smaller parts of the page (`gaps.rs`).
@@ -410,6 +412,7 @@ impl Shell {
             finds: crate::finds::Finds::default(),
             stock: crate::library::Stock::default(),
             heart: crate::heart::HeartState::default(),
+            reacting: std::collections::HashMap::new(),
             chat_field: Field::new(""),
             chat_seen: 0,
             gaps: crate::gaps::Gaps::default(),
@@ -1132,6 +1135,27 @@ impl Shell {
         });
     }
 
+    /// Presses a reaction: a second press on the same one waits for the first one's answer
+    /// (the others can be pressed meanwhile). Late answers show the reaction as waiting.
+    pub fn react(&mut self, at: usize, command: Value) {
+        if self.reacting.contains_key(&at) {
+            return;
+        }
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
+            return;
+        };
+        self.reacting.insert(at, Instant::now());
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                if let Err(refusal) = core.pod_command(command).await {
+                    let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                    inbox.post(Msg::Declined(said));
+                }
+                inbox.post(Msg::Reacted(at));
+            })
+        });
+    }
+
     /// The window as the compact player, or the full window again.
     pub fn compact(&mut self, on: bool) {
         if on == self.compact_on {
@@ -1343,6 +1367,9 @@ impl Shell {
                 }
             }
             Msg::Heart(answered) => self.take_heart(answered),
+            Msg::Reacted(at) => {
+                self.reacting.remove(&at);
+            }
             Msg::Library(answered) => {
                 if self.panel == Some(Panel::Add) {
                     let view = self.view.take();

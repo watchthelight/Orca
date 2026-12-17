@@ -73,6 +73,8 @@ pub struct Pod<'a> {
     pub stage_art: Option<Option<Cover>>,
     /// The stage's heart, for a track on the listener's own Spotify or TIDAL.
     pub heart: Option<&'a stage::Heart>,
+    /// The reactions whose answer is late (`aria-busy`, dimmed): shown as waiting.
+    pub reacting: [bool; 4],
 }
 
 impl Pod<'_> {
@@ -126,7 +128,14 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
         Some(chosen) => chosen.clone(),
         None => p.view.queue.current.as_ref().and_then(|item| (p.art)(item)),
     };
-    let stage = stage::stage(ui, p.view, current, side, first, p.can_open_player, p.heart);
+    let stage = stage::stage(
+        ui,
+        p.view,
+        current,
+        side,
+        first,
+        stage::Beside { can_open: p.can_open_player, heart: p.heart, waiting: p.reacting },
+    );
 
     let mut columns = vec![stage];
     if beside {
