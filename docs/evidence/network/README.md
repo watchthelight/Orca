@@ -378,6 +378,14 @@ and follows GitHub's redirect to one of its file hosts, `release-assets.githubus
 or `objects.githubusercontent.com`. The code refuses any other host
 (`crates/update/src/lib.rs`). No record of that request has been taken.
 
+- Synced lyrics (3.0, decision 0026). With the switch on, Orca asks `lrclib.net` over https,
+  from the shell's own process and not the pages' browser, when the Pod's track changes: one
+  `GET /api/get`, then a `GET /api/search` when that found nothing usable. No record of it has
+  been taken, and none was taken for the change that added it. Take the records again before
+  3.0.0 is published, as for any change to what the program connects to: with the switch off
+  (the record must show no connection to `lrclib.net`) and with it on in a Pod that plays one
+  track (the record must show `lrclib.net` and nothing else new). Only the shell's connections
+  show in `net-surface.ps1`'s socket tables, as for the report service.
 - Anything from a second machine: a stranger's packet at the firewall, a path through two real
   routers, a network that blocks UDP.
 - What the `substrate.office.com` connection carries, which program asks Windows' account

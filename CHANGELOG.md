@@ -4,6 +4,19 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.0.0 - unreleased
+
+### Added
+
+- Synced lyrics, like the ones Spotify shows: a panel of the Pod whose list scrolls with the
+  track and lights the line being sung, for every member of the Pod who turns it on. Off
+  until you turn it on. While it is on, Orca asks lrclib.net (no key, no account) for each
+  track's lyrics with its title, first artist, album and length, and shows nothing when the
+  service has none (docs/decisions/0026-synced-lyrics-from-lrclib.md). Nothing about lyrics
+  goes over the Pod's connection, so Pods with older versions are not affected. The privacy
+  policy says what is sent. For the native interface only: the lyrics button is in the Pod's
+  controls and the switch is in the panel.
+
 ## 2.5.6 - 2026-12-16
 
 ### Added

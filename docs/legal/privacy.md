@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 16 December 2026. This applies to Orca 1.5.0 and later.
+Last changed on 17 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -12,19 +12,23 @@ orca@watchthelight.org.
 - Orca never records, sends or stores audio.
 - Most of what Orca knows about you stays on your computer.
 - Something leaves your computer only when you do something that needs it: start or join a
-  Pod, copy a short link, sign in to a music service, search, check for updates, or send us a
-  report. The one exception is the look for a new version, when Orca starts and once a day,
+  Pod, copy a short link, sign in to a music service, search, turn on lyrics, check for
+  updates, or send us a report. The one exception is the look for a new version, when Orca starts and once a day,
   which you can switch off.
 - Usage counts are off unless you switch them on.
 - Friends, showing friends when you are online, and listing your Pod under Join a Pod are off
   unless you turn them on.
 - Showing Orca in your Discord status is off unless you turn it on.
+- Lyrics (from version 3.0) are off unless you turn them on. While they are on, Orca sends the
+  title, artist, album and length of each track to lrclib.net to find its lyrics.
 
 ## What stays on your computer
 
 Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 
-- the name you chose, your color, your music player, and a few view settings;
+- the name you chose, your color, your music player, and a few view settings, among them
+  whether lyrics are on (from version 3.0). The lyrics themselves are kept in Orca's memory
+  only, for the tracks of the run, and are dropped when Orca closes or you turn lyrics off;
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
 - which track on one service is which track on another (Spotify, TIDAL, YouTube Music, and
   from version 2.5 Qobuz and Apple Music), so it does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
@@ -119,6 +123,18 @@ account detail from it.
 
 Their own privacy policies cover what they do with that. Orca never asks for your email or listening history, and it changes your library
 (a like, or tracks added to a playlist) only when you press for it.
+
+**Lyrics** (from version 3.0), only while you have them turned on, in the Lyrics panel of a
+Pod or in Settings. Each time the track of the Pod changes, Orca asks lrclib.net, a free and
+open lyrics database, for that track's lyrics. It sends the title, the first artist, the album
+(if the track has one) and the length of the track. Like any request, it carries a name that
+says the request comes from Orca, with Orca's version and the address of its project page.
+lrclib.net sees your public IP address with it. Orca uses no key and no account there and
+sends nothing else: no audio, no name of yours, nothing about the Pod or the other people in
+it. Everyone in the Pod who has lyrics on asks for themselves, and nothing about lyrics goes
+over the Pod's connection. lrclib.net's own policy covers what it does with the requests. What
+comes back is kept in Orca's memory only. When you turn lyrics off, Orca stops asking and drops
+it.
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
 "Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
@@ -227,6 +243,8 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Turn Web Control off in a Pod, or leave it off; it is off until you turn it on.
 - Turn the live sky off in Settings, or leave it off; it is off until you turn it on. Clearing the
   place stops it using one.
+- Turn lyrics off in the Lyrics panel or in Settings, or leave them off; they are off until you
+  turn them on. Orca then asks lrclib.net for nothing.
 - Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
 - Sign out of Discord in Settings, Profile. Your picture then stays until you choose another.
 - Keep our time together on Orca's service: off unless you turn it on in Settings, Friends.
