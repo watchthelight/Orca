@@ -164,8 +164,8 @@ fn five_or_more_keep_the_first_four_and_add_a_badge() {
     let differs = |a: &Composed, b: &Composed| a.rgba != b.rgba;
     assert!(differs(&four, &five) && differs(&five, &six));
     // The badge is dark with light writing, on the rim at the lower right.
-    let (bx, by) = toward(45.0, 0.52);
-    assert!(near(at(&five, bx - 20.0, by - 20.0), dark(), 6), "the badge is dark");
+    let (bx, by) = toward(45.0, 0.66);
+    assert!(near(at(&five, bx - 24.0, by), dark(), 6), "the badge is dark");
     let light = |picture: &Composed| {
         let mut count = 0;
         for y in 0..SIZE {

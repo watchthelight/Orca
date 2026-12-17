@@ -245,7 +245,7 @@ fn draw_initial(canvas: &sk::Canvas, fonts: &Fonts, slice: &Slice, area: &Area, 
     canvas.draw_paint(&sk::Paint::new(sk::Color4f::from(sk::Color::from_rgb(r, g, b)), None));
     let [r, g, b] = crate::sky::oklch(0.3, 0.03, slice.hue);
     let letter = crate::pod::initial(&slice.name);
-    let font = (size * 0.34).round().max(8.0);
+    let font = (size * 0.28).round().max(8.0);
     let style = TextStyle::new(Face::Sans, 600.0, font, font);
     let shaped = fonts.shape(&letter, &style);
     let (cx, cy) = area.centroid;
@@ -262,8 +262,8 @@ fn draw_initial(canvas: &sk::Canvas, fonts: &Fonts, slice: &Slice, area: &Area, 
 fn draw_badge(canvas: &sk::Canvas, fonts: &Fonts, text: &str, size: f32) {
     let r = size / 2.0;
     let (dx, dy) = direction(45.0);
-    let (cx, cy) = (r + dx * r * 0.52, r + dy * r * 0.52);
-    let radius = r * 0.44;
+    let (cx, cy) = (r + dx * r * 0.66, r + dy * r * 0.66);
+    let radius = r * 0.30;
     let mut paint = sk::Paint::new(sk::Color4f::from(colour(DARK)), None);
     paint.set_anti_alias(true);
     canvas.draw_circle((cx, cy), radius, &paint);
@@ -297,11 +297,6 @@ pub fn compose(slices: &[Slice], size: u32, seam: f32, fonts: &Fonts) -> Option<
         sk::ClipOp::Intersect,
         true,
     );
-    // Dark under the slices, so the soft edges where two meet show the seam's colour and never
-    // a gap.
-    let mut dark = sk::Paint::new(sk::Color4f::from(colour(DARK)), None);
-    dark.set_anti_alias(true);
-    canvas.draw_paint(&dark);
     for (slice, wedge) in shown.iter().zip(&layout.wedges) {
         let Some(area) = area(wedge, size) else { continue };
         canvas.save();
