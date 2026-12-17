@@ -17,46 +17,17 @@ const type = (selector, index, text) => `(() => {
 })()`;
 const tab = (index) => press('[role="tab"]', index);
 
-// What the program is asked for while an install shows its progress: a newer version, and an
-// install that never ends. The page's listener for the install's steps is noted when it is made
-// and told a step by `told`.
-const installStub = `(command, args) => {
-  if (command === "plugin:event|listen" && args.event === "update-progress") {
-    (window.__orcaUp = window.__orcaUp || []).push(args.handler);
-    return undefined;
-  }
-  if (command === "update_check") return { current: "2.5.6", latest: "2.6.0", installable: true };
-  if (command === "update_install") return new Promise(() => {});
-  return undefined;
-}`;
-const told = (step, received, total) =>
-  `(window.__orcaUp || []).forEach((id) => window["_" + id]?.({ event: "update-progress", id: 1, payload: ${JSON.stringify({ step, received, total })} }))`;
-
-// The license text of crates/interface/src/lab/settings_more.rs (`LICENSE_SAMPLE`).
-const LICENSES = [
-  'Permission is hereby granted, free of charge, to any person obtaining a copy',
-  'of this software and associated documentation files (the "Software"), to deal',
-  'in the Software without restriction, including without limitation the rights',
-  'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
-  'copies of the Software, and to permit persons to whom the Software is',
-  'furnished to do so, subject to the following conditions:',
-  '',
-  'The above copyright notice and this permission notice shall be included in all',
-  'copies or substantial portions of the Software.',
-  '',
-  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-  'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
-  'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
-  'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
-  'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
-  'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
-  'SOFTWARE.',
-].join("\n");
-const licensesStub = `(command) => command === "license_notices" ? ${JSON.stringify(LICENSES)} : undefined`;
 // Usage counts on, with something counted (`USAGE_SAMPLE`).
 const usageStub = `(command) => command === "usage_state"
   ? { enabled: true, preview: { pods: [], searches: 2, links_pasted: 0, compact_player: 1, crashes: 0 } }
   : undefined`;
+const scrollTo = (text) => `(() => {
+  const el = [...document.querySelectorAll("p, div, span")].filter((e) => e.children.length === 0 && e.textContent.includes(${JSON.stringify(text)}))[0];
+  el?.scrollIntoView({ block: "center" });
+})()`;
+// The Lab draws the person's color from localStorage, at random when none is kept; native's
+// laboratory uses hue 30. Kept, then the page is loaded again to take it.
+const seedHue = `localStorage.setItem("orca.hue", "30"); location.reload()`;
 const opens = (what) => press(`[data-opens="${what}"]`);
 
 // The log of crates/interface/src/lab/settings_more.rs (`LOG_SAMPLE`), as the dialog reads it.
@@ -93,10 +64,16 @@ const accountsStub = (spotify, discord) => `(command) => {
 }`;
 
 export const EXTRA = {
-  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(false, false), steps: [] },
-  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [] },
+  // The Lab's own accounts (`desk.list`: Spotify signed in, the rest not) cannot be changed from
+  // outside, so only Discord's state is made up here.
+  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(true, false), steps: [seedHue] },
+  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [seedHue] },
   "logs-text": { lab: "logs", stub: logsStub, steps: [openDetails, typeNote] },
-  "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
+  // The Lab gives Settings `onlicenses={() => Promise.reject(new Error("missing"))}`, so the licenses
+  // view itself cannot be reached in 2.5.6's laboratory: pressing Show licenses leaves the Help
+  // page with the "came without its license file" line under the button. That line is scrolled to
+  // the middle, and the native state of the same name has to show the same.
+  "settings-licenses": { lab: "settings", steps: [tab(6), button("Show licenses"), scrollTo("came without its license file")] },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
   "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },
   "settings-usage-open": { lab: "settings", stub: usageStub, steps: [tab(4), press(".settings__details summary")] },
@@ -116,9 +93,7 @@ export const EXTRA = {
       type(".settings__coord input", 1, "-74.006"),
     ],
   },
-  "settings-updates-installing": {
-    lab: "settings",
-    stub: installStub,
-    steps: [tab(5), button("Check for updates"), button("Install version 2.6.0"), told("downloading", 3355443, 8388608)],
-  },
+  // settings-updates-installing has no 2.5.6 side: the Lab's `updates` prop is
+  // `{ check: latest 9.9.9, installable: false; install: rejects "debug_build" }`, so the page never
+  // reaches the installing step. It needs a Lab state that holds the install pending.
 };
