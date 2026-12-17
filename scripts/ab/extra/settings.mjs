@@ -21,10 +21,6 @@ const tab = (index) => press('[role="tab"]', index);
 const usageStub = `(command) => command === "usage_state"
   ? { enabled: true, preview: { pods: [], searches: 2, links_pasted: 0, compact_player: 1, crashes: 0 } }
   : undefined`;
-const scrollTo = (text) => `(() => {
-  const el = [...document.querySelectorAll("p, div, span")].filter((e) => e.children.length === 0 && e.textContent.includes(${JSON.stringify(text)}))[0];
-  el?.scrollIntoView({ block: "center" });
-})()`;
 // The Lab draws the person's color from localStorage, at random when none is kept; native's
 // laboratory uses hue 30. Kept, then the page is loaded again to take it.
 const seedHue = `localStorage.setItem("orca.hue", "30"); location.reload()`;
@@ -69,11 +65,15 @@ export const EXTRA = {
   "settings-picture-signed-out": { lab: "settings", stub: accountsStub(true, false), steps: [seedHue] },
   "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [seedHue] },
   "logs-text": { lab: "logs", stub: logsStub, steps: [openDetails, typeNote] },
-  // The Lab gives Settings `onlicenses={() => Promise.reject(new Error("missing"))}`, so the licenses
-  // view itself cannot be reached in 2.5.6's laboratory: pressing Show licenses leaves the Help
-  // page with the "came without its license file" line under the button. That line is scrolled to
-  // the middle, and the native state of the same name has to show the same.
-  "settings-licenses": { lab: "settings", steps: [tab(6), button("Show licenses"), scrollTo("came without its license file")] },
+  // The Lab wish licenses=1 (apps/desktop/src/lab/Lab.svelte) has the license reader answer with
+  // the text of LICENSE_SAMPLE, so the view shows.
+  "settings-licenses": { lab: "settings&licenses=1", steps: [tab(6), button("Show licenses")] },
+  // The Lab wish install=pending finds version 2.6.0 that can be installed and never ends the
+  // install; the Lab tells a download 40 percent through (3.2 of 8.0 MB) 400 ms after it begins.
+  "settings-updates-installing": {
+    lab: "settings&install=pending",
+    steps: [tab(5), button("Check for updates"), button("Install version 2.6.0")],
+  },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
   "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },
   "settings-usage-open": { lab: "settings", stub: usageStub, steps: [tab(4), press(".settings__details summary")] },
@@ -93,7 +93,4 @@ export const EXTRA = {
       type(".settings__coord input", 1, "-74.006"),
     ],
   },
-  // settings-updates-installing has no 2.5.6 side: the Lab's `updates` prop is
-  // `{ check: latest 9.9.9, installable: false; install: rejects "debug_build" }`, so the page never
-  // reaches the installing step. It needs a Lab state that holds the install pending.
 };
