@@ -2306,6 +2306,7 @@ impl Shell {
                 out.taken
             }
             Some(Panel::Sync) => self.slide(event, frame),
+            Some(Panel::Control) => self.phone_event(event, frame),
             _ => false,
         }
     }

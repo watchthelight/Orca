@@ -20,6 +20,7 @@ pub mod nightsky;
 pub mod pod;
 pub mod qr;
 pub mod screens;
+pub mod selectable;
 pub mod sky;
 pub mod strings;
 pub mod sun;

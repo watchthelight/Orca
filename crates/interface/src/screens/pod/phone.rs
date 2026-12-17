@@ -15,6 +15,7 @@ use orca_ui::tree::{Align, Corners, Look, Node, solid};
 use super::panel::{head, scrolling, shape};
 use crate::controls::Ui;
 use crate::qr::Qr;
+use crate::selectable::Selectable;
 use crate::theme::{space, text};
 use crate::transition::Effect;
 use crate::widgets::{Button, Kind, button, note};
@@ -25,6 +26,8 @@ pub mod keys {
     pub const LOCAL: Key = key("phone.local");
     pub const ANY: Key = key("phone.any");
     pub const STOP: Key = key("phone.stop");
+    /// The address under the code, which can be selected and copied.
+    pub const ADDRESS: Key = key("phone.address");
 }
 
 pub const TITLE: &str = "Control from a phone";
@@ -68,12 +71,12 @@ const CODE_MAX: f32 = 240.0;
 
 /// The panel. `faces` are the ones on show with how far each is there, 0 to 1, oldest first
 /// (none while it is not known whether Web Control runs); `room` is the width of the column.
-pub fn phone(ui: &mut Ui, faces: &[(Face, f32)], room: f32) -> Node {
+pub fn phone(ui: &mut Ui, faces: &[(Face, f32)], room: f32, address: &mut Selectable) -> Node {
     let head = head(ui, keys::BACK, CLOSE, TITLE, Vec::new());
     let last = faces.len().saturating_sub(1);
     let mut bodies = Vec::new();
     for (at, (face, t)) in faces.iter().enumerate() {
-        let mut body = body(ui, face, room);
+        let mut body = body(ui, face, room, address);
         body = Effect::fade(*t).apply(body);
         if at != last {
             body.item.inert = true;
@@ -98,7 +101,7 @@ pub fn phone(ui: &mut Ui, faces: &[(Face, f32)], room: f32) -> Node {
 }
 
 /// `.wc__body`: a column 16 apart, as wide as 420 and the room, scrolling when it is taller.
-fn body(ui: &mut Ui, face: &Face, room: f32) -> Node {
+fn body(ui: &mut Ui, face: &Face, room: f32, selectable: &mut Selectable) -> Node {
     let theme = ui.theme;
     // The padding at the right is 8; the rows are as wide as what is left.
     let inner = room.min(BODY_MAX) - space::S2;
@@ -153,7 +156,7 @@ fn body(ui: &mut Ui, face: &Face, room: f32) -> Node {
                 side,
                 Box::new(move |canvas, rect| paint(canvas, rect, &qr)),
             ));
-            vec![code, address(ui, url, wide), {
+            vec![code, address(ui, selectable, url, wide), {
                 let mut stop = button(ui, Button::new(keys::STOP, "phone-stop", Kind::Line, STOP));
                 stop.style.align_self = Some(AlignSelf::START);
                 stop
@@ -182,27 +185,13 @@ fn body(ui: &mut Ui, face: &Face, room: f32) -> Node {
 }
 
 /// `.wc__link`: the address in the instrument face, broken wherever it has to be
-/// (`word-break: break-all`), no wider than the code above it.
-fn address(ui: &Ui, url: &str, wide: f32) -> Node {
-    let style = text::INSTRUMENT;
-    // The face is monospaced: every character is as wide as the one the width is read from.
-    let advance = ui.fonts.shape("0", &style).width.max(1.0);
-    let per_line = ((wide + 1.0 / 128.0) / advance).floor().max(1.0) as usize;
-    let chars: Vec<char> = url.chars().collect();
-    let lines = chars.chunks(per_line).map(|piece| {
-        let line: String = piece.iter().collect();
-        Node::text(ui.fonts.shape(&line, &style), style.line, ui.theme.fg_soft)
-    });
-    Node::new(Style {
-        display: Display::Flex,
-        flex_direction: FlexDirection::Column,
-        size: Size { width: length(wide), height: auto() },
-        flex_shrink: 0.0,
-        ..Style::default()
-    })
-    .name("phone-link")
-    .access(Role::Code, ADDRESS)
-    .children(lines)
+/// (`word-break: break-all`), no wider than the code above it, and selectable
+/// (`user-select: text`).
+fn address(ui: &Ui, selectable: &mut Selectable, url: &str, wide: f32) -> Node {
+    selectable.set(url);
+    selectable
+        .node(ui, keys::ADDRESS, "phone-link", text::INSTRUMENT, wide)
+        .access(Role::Code, ADDRESS)
 }
 
 /// The code as `createSvgTag` writes it: a view box of the modules at 6 units and 2 of margin,

@@ -17,6 +17,7 @@ use crate::screens::pod::panel::room;
 use crate::screens::pod::standing::Telemetry;
 use crate::screens::pod::sync::{self, Presets};
 use crate::screens::pod::{BAR, Panel, chat, phone};
+use crate::selectable::Selectable;
 
 /// The panel a state opens, if it opens one.
 pub fn wanted(state: &str) -> Option<Panel> {
@@ -110,7 +111,9 @@ pub fn panel(
             let presets = Presets::from_json(&read("presets")).ok();
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
-        Panel::Control => phone::phone(ui, &[(phone_face(state), 1.0)], width),
+        Panel::Control => {
+            phone::phone(ui, &[(phone_face(state), 1.0)], width, &mut Selectable::default())
+        }
         _ => {
             let kept = state == "chat-kept";
             // The reference presses Send with a script and lets go of the focus afterwards.
