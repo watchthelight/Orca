@@ -472,7 +472,7 @@ fn guest_menu(
     })
     .children(rows);
     let mut node = Effect::grow(menu.t).apply(node);
-    node.item.inert = !menu.open;
+    node.item.inert |= !menu.open;
     node
 }
 

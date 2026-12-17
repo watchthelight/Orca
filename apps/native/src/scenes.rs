@@ -335,7 +335,7 @@ impl Shell {
         let mut node = home::home_with(ui, &model, wait, Some(&mut self.gaps.home));
         if let Some(menu) = router::find_mut(&mut node, "player-menu") {
             router::modify(menu, |n| Effect::grow(t).apply(n));
-            menu.item.inert = !self.menu_open;
+            menu.item.inert |= !self.menu_open;
         }
         node
     }
