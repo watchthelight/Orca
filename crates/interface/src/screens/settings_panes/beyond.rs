@@ -187,9 +187,10 @@ fn header(ui: &mut Ui, title: &str) -> Node {
             ..Style::default()
         })
         .name("settings-heading")
-        // Takes the focus by a command when the page opens (the page has `tabindex="-1"` on
-        // it; a keyed box here is also a stop of Tab).
+        // Takes the focus by a command when the page opens and is not a stop of Tab
+        // (`tabindex="-1"`).
         .key(keys::HEADING)
+        .command_focus()
         .access(accesskit::Role::Heading, title)
         .child(Node::text(
             ui.fonts.shape(title, &text::HEADING),

@@ -352,6 +352,18 @@ impl Scrolls {
         })
     }
 
+    /// Every region that is scrolled away from its top, with where it is going.
+    pub fn scrolled(&self) -> Vec<(Key, f32)> {
+        let mut out: Vec<(Key, f32)> = self
+            .regions
+            .keys()
+            .map(|key| (*key, self.target(*key)))
+            .filter(|(_, at)| *at > 0.0)
+            .collect();
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        out
+    }
+
     /// Where a region stands now.
     pub fn offset(&self, key: Key) -> f32 {
         self.regions.get(&key).map_or(0.0, |region| region.offset)

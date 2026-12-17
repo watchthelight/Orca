@@ -139,6 +139,7 @@ pub(super) fn lab_settings() -> Settings {
             update: Update::Idle,
             auto_checks: true,
             shortcut: None,
+            shortcut_notice: None,
             progress: None,
         },
         help: HelpPane {

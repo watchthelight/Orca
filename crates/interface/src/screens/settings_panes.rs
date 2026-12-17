@@ -409,6 +409,8 @@ pub struct UpdatesPane {
     pub auto_checks: bool,
     /// The desktop shortcut's state when it can be read.
     pub shortcut: Option<bool>,
+    /// Why the shortcut could not be read or changed, under its box.
+    pub shortcut_notice: Option<String>,
     /// The last step told while an install runs.
     pub progress: Option<Progress>,
 }
@@ -1376,6 +1378,10 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
     parts.push(notice(ui, words::AUTO_CHECKS_LINE));
     if let Some(on) = pane.shortcut {
         parts.push(switch(ui, key("settings.shortcut"), words::DESKTOP_SHORTCUT, on, false, true));
+    }
+    if let Some(why) = &pane.shortcut_notice {
+        // `.settings__problem`: the notice in the strong color.
+        parts.push(Node::paragraph(why.as_str(), text::META, ui.theme.fg, Align::Start));
     }
     grid_of(vec![quiet(parts)])
 }

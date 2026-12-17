@@ -31,6 +31,8 @@ pub struct More {
     pub felt: Option<(&'static str, String, std::time::Instant)>,
     /// Where the focus and the scroll go (more_focus.rs).
     pub moves: crate::more_focus::Focusing,
+    /// Why the desktop shortcut could not be read or changed.
+    pub shortcut_notice: Option<String>,
     /// The friend settings are read, are being changed, or were not read.
     pub friends_busy: bool,
     /// Asked: "Forget your Orca id?".
@@ -72,6 +74,7 @@ impl More {
         self.locating = false;
         self.problem = None;
         self.said = None;
+        self.shortcut_notice = None;
         self.focus = None;
         self.beyond.inner = None;
         self.beyond.friend = None;
