@@ -190,7 +190,12 @@ pub struct Gaps {
     pub intro_picture_read: bool,
     /// The pictures of friends and listed hosts by id, and the ids asked for.
     pub pictures: std::collections::HashMap<String, Option<orca_ui::sk::Image>>,
-    pub pictures_asked: std::collections::HashSet<String>,
+    /// When each was asked for last: a picture is asked for again after `PICTURE_AGAIN`, since
+    /// a friend who fronts through Liminal changes theirs with the front.
+    pub pictures_asked: std::collections::HashMap<String, Instant>,
+    /// The pixels each picture was made from, so that one that came again unchanged stays the
+    /// same image and is not faded into itself.
+    pub picture_pixels: std::collections::HashMap<String, (i32, i32, Vec<u8>)>,
     pub intro_discord_note: Option<String>,
     /// When "Copied" goes from the Copy button.
     pub copied_until: Option<Instant>,
@@ -534,8 +539,11 @@ impl Shell {
     }
 }
 
+/// How long a friend's picture is kept before it is asked for again, when the lists are read.
+const PICTURE_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Shell {
-    /// Asks for every picture the lists show that has not been asked for. The bytes are read
+    /// Asks for every picture the lists show that has not been asked for lately. The bytes are read
     /// and decoded off the window's thread.
     pub fn pictures_wanted(&mut self) {
         let mut ids: Vec<String> = Vec::new();
@@ -554,9 +562,16 @@ impl Shell {
             want(&pod.id, pod.has_picture);
         }
         for id in ids {
-            if !self.gaps.pictures_asked.insert(id.clone()) {
+            let now = Instant::now();
+            if self
+                .gaps
+                .pictures_asked
+                .get(&id)
+                .is_some_and(|at| now.duration_since(*at) < PICTURE_AGAIN)
+            {
                 continue;
             }
+            self.gaps.pictures_asked.insert(id.clone(), now);
             self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     let pixels = match core.friends_picture(id.clone()).await {
@@ -572,8 +587,20 @@ impl Shell {
 
     /// A picture came (or none could be made of what came).
     pub fn picture_came(&mut self, id: String, pixels: Option<(i32, i32, Vec<u8>)>) {
-        let image = pixels.and_then(|(w, h, data)| crate::pictures::image(w, h, &data));
-        self.gaps.pictures.insert(id, image);
+        match pixels {
+            // The same picture again: the image stays the one it was.
+            Some(same) if self.gaps.picture_pixels.get(&id) == Some(&same) => return,
+            Some(pixels) => {
+                let image = crate::pictures::image(pixels.0, pixels.1, &pixels.2);
+                self.gaps.picture_pixels.insert(id.clone(), pixels);
+                self.gaps.pictures.insert(id, image);
+            }
+            // A failed or empty answer does not take away a picture that is on show.
+            None if self.gaps.pictures.get(&id).is_some_and(Option::is_some) => return,
+            None => {
+                self.gaps.pictures.insert(id, None);
+            }
+        }
         self.pictures_put();
     }
 

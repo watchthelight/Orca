@@ -296,7 +296,8 @@ own requests.
 
 ## Status
 
-Updated 2026-12-17 on branch `v3-liminal`.
+Updated 2026-12-17 on branch `v3-liminal`; the co-fronting picture on branch `v3-cofront`
+(from `v3-liminal`), below.
 
 Done:
 - research of the public interface, two public test profiles (docs/research/liminal-api.md);
@@ -314,6 +315,41 @@ Done:
 - sign-in through Liminal's own window: `crates/players/src/attach/liminal_window.rs` (start,
   the script, the read, tests against a made-up port), the worker's window branch, Sign in and
   Sign out in Settings, lab states `settings-liminal-sign-*`.
+
+Co-fronting picture, built on `v3-cofront`:
+- the composer, `crates/interface/src/cofront.rs`: the cuts for 2 to 4 members, the "+N" badge
+  for 5 or more, the seams, the circle, the initial for a member with no picture. Tests
+  (`cofront_tests.rs`, 14) read pixels at known points for 1 to 6 members: which picture lands
+  in which slice, that the seams are dark and as wide as asked (1.5 at 1x, growing with the
+  scale), that outside the circle is transparent, that each picture's middle lands on the
+  slice's centroid (held to the closed forms), that the order is kept and a different order is a
+  different picture, the badge's writing, and the fallback letter;
+- the program side, `apps/native/src/more_cofront.rs`: with the switch on and two or more
+  fronting, the pictures are fetched once per address, composed at 96 pixels with the seams of
+  scale 2, shrunk to the WebP under 32 KiB and kept as the listener's picture from Liminal, which
+  is what is told to the Pod and to friends; composed again only when the key of the front
+  (members in order, names, colors, picture addresses) changes. Tests (`more_cofront_tests.rs`):
+  the key, the hue, the order of slices, a kept merged picture that is round and under the
+  limit (also for 6), that the merged picture is what is kept and sent while the switch is on
+  and the listener's own is back when it is off, that it is made once per change of front (and
+  not for a member who is only in the system or near the front), the Pod's pictures reaching
+  the screens as images, and a friend's picture coming again;
+- the screens: `widgets::avatar_face` cross-fades a changed picture (the old whole under the
+  new, `duration::STATE`, linear, no movement, immediate under reduced motion), used by the
+  invitation's seats, the people row, Pod Chat (`tests/avatar_fade.rs`, 8 tests; and
+  `tests/cofront_places.rs`, 4, which count the pictures each place draws) and Friends. Friends'
+  pictures are asked for again every 30 seconds while the lists are read, since a friend's front
+  changes theirs, and a picture that came again unchanged is not faded into itself;
+- lab states `cofront-<2|3|4|6>-<seat|chat|friends>`, and off-screen stills of all twelve
+  (`cargo run -p orca-interface --example still -- cofront-3-chat out.png --cpu --scale 2`).
+  They were looked at, with made-up heads on flat colors: no member's picture is in the
+  repository.
+
+Not tested for the co-fronting picture: a real Liminal member's picture through the window or
+the public profile (fetched and composed only against made-up data), a peer on a real Pod seeing
+the picture (the avatar path is the one every picture takes, and the protocol is as it was), the
+crossfade drawn in a live window (it is tested on the tree and by the numbers, and not captured
+in motion), and the 150 percent display (stills were drawn at scale 2).
 
 Next:
 - the owner signs in once in the window (press "Sign in to Liminal" in Settings > Profile), and

@@ -273,3 +273,62 @@ async fn it_is_made_again_only_when_the_front_changes() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Standard base64, for a picture in the Pod's view.
+fn base64(bytes: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n =
+            chunk.iter().enumerate().fold(0u32, |n, (at, b)| n | (u32::from(*b) << (16 - 8 * at)));
+        for at in 0..4 {
+            if at <= chunk.len() {
+                out.push(SET[((n >> (18 - 6 * at)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn the_pictures_of_the_pod_reach_the_seats_chat_and_invitation_as_images() {
+    let folder = scratch("faces");
+    let mut shell = shell_in(&folder);
+    let mut view = orca_interface::pod::PodView::default();
+    view.pictures
+        .push(orca_interface::pod::PersonPicture { of: 0, webp_base64: base64(&own_webp()) });
+    shell.take_pictures(&mut view);
+    let first = view.faces.of(0).expect("the merged or own picture is an image").unique_id();
+    assert!(view.faces.of(1).is_none(), "nobody else keeps one");
+    // The same picture again is the same image, so no fade is begun for it.
+    let mut again = view.clone();
+    shell.take_pictures(&mut again);
+    assert_eq!(again.faces.of(0).map(orca_ui::sk::Image::unique_id), Some(first));
+    // A picture that is gone from the Pod is gone from the faces.
+    let mut none = orca_interface::pod::PodView::default();
+    shell.take_pictures(&mut none);
+    assert!(none.faces.of(0).is_none());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
+    let folder = scratch("again-friend");
+    let mut shell = shell_in(&folder);
+    let pixels = |shade: u8| Some((2, 2, vec![shade; 16]));
+    let id_of = |shell: &Shell| {
+        shell.gaps.pictures.get("friend").cloned().flatten().map(|image| image.unique_id())
+    };
+    shell.picture_came("friend".into(), pixels(10));
+    let first = id_of(&shell).expect("an image");
+    shell.picture_came("friend".into(), pixels(10));
+    assert_eq!(id_of(&shell), Some(first), "the same pixels: the same image, no fade");
+    shell.picture_came("friend".into(), pixels(200));
+    let second = id_of(&shell).expect("an image");
+    assert_ne!(second, first, "the front changed: a new image");
+    shell.picture_came("friend".into(), None);
+    assert_eq!(id_of(&shell), Some(second), "a failed read does not take the picture away");
+    let _ = std::fs::remove_dir_all(&folder);
+}
