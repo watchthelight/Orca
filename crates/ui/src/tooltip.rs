@@ -18,13 +18,16 @@
 //!   `kTooltipMaxWidth`, ui/views/corewm/tooltip_view_aura.cc and tooltip_aura.cc). The ground
 //!   is the primary background at 0xCC alpha and the text and the border the primary
 //!   foreground at 0xDE, of the light theme: white and Google gray 900 (ui/color/ui_color_mixer.cc,
-//!   `kColorTooltipBackground`, `kColorTooltipForeground`).
+//!   `kColorTooltipBackground`, `kColorTooltipForeground`) or, when apps are set to the dark
+//!   colours, 0x292A2D and Google gray 200 (`tipwin::colours`).
+//! - It is a popup window of its own, so it can reach past the window and is kept inside the
+//!   work area of the display the pointer is on (`tipwin`).
 
 use std::time::{Duration, Instant};
 
 use skia_safe as sk;
 
-use crate::text::{Fonts, Style, TOOLTIP};
+use crate::text::{Fonts, Style};
 
 /// How long the pointer rests on a title before its tooltip shows.
 pub const SHOW_AFTER: Duration = Duration::from_millis(500);
@@ -35,7 +38,7 @@ pub const OFFSET: (f32, f32) = (10.0, 15.0);
 /// The widest a tooltip is before its text wraps.
 pub const MAX_WIDTH: f32 = 800.0;
 /// The room round the text: left and right, above, below (the border is a part of it).
-const INSET: (f32, f32, f32) = (8.0, 4.0, 5.0);
+pub(crate) const INSET: (f32, f32, f32) = (8.0, 4.0, 5.0);
 
 /// What the pointer has done on the titles it passed over.
 #[derive(Clone, Debug, Default)]
@@ -128,12 +131,13 @@ impl Tip {
     }
 }
 
-/// Where a tooltip of this size stands for a pointer at `anchor` in a window `within` this size
-/// (`TooltipAura::GetTooltipBounds`, for a tooltip a cursor brought).
-pub fn place(size: (f32, f32), anchor: sk::Point, within: (f32, f32)) -> sk::Rect {
+/// Where a tooltip of this size stands for a pointer at `anchor` in an area `within` this size,
+/// all in pixels of a display scaled by `scale` (`TooltipAura::GetTooltipBounds`, for a
+/// tooltip a cursor brought).
+pub fn place(size: (f32, f32), anchor: sk::Point, within: (f32, f32), scale: f32) -> sk::Rect {
     let (width, height) = size;
-    let mut left = anchor.x + OFFSET.0;
-    let mut top = anchor.y + OFFSET.1;
+    let mut left = anchor.x + OFFSET.0 * scale;
+    let mut top = anchor.y + OFFSET.1 * scale;
     if left < 0.0 {
         left = 0.0;
     }
@@ -156,33 +160,6 @@ pub fn lines(fonts: &Fonts, text: &str, style: &Style) -> (Vec<crate::text::Shap
     let widest = lines.iter().map(|line| line.width).fold(0.0_f32, f32::max).ceil();
     let size = (widest + 2.0 * INSET.0, lines.len() as f32 * style.line + INSET.1 + INSET.2);
     (lines, size)
-}
-
-/// Draws the tooltip over the window.
-pub fn paint(
-    canvas: &sk::Canvas,
-    fonts: &Fonts,
-    text: &str,
-    anchor: sk::Point,
-    within: (f32, f32),
-) {
-    let (lines, size) = lines(fonts, text, &TOOLTIP);
-    let rect = place(size, anchor, within);
-    let ink = sk::Color4f::new(61.0 / 255.0, 62.0 / 255.0, 64.0 / 255.0, 1.0);
-    let mut paint = sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None);
-    paint.set_anti_alias(false);
-    canvas.draw_rect(rect, &paint);
-    paint.set_color4f(ink, None);
-    paint.set_style(sk::PaintStyle::Stroke);
-    paint.set_stroke_width(1.0);
-    canvas.draw_rect(
-        sk::Rect::new(rect.left + 0.5, rect.top + 0.5, rect.right - 0.5, rect.bottom - 0.5),
-        &paint,
-    );
-    for (index, line) in lines.iter().enumerate() {
-        let top = rect.top + INSET.1 + TOOLTIP.line * index as f32;
-        line.draw(canvas, rect.left + INSET.0, line.baseline(top, TOOLTIP.line).round(), ink);
-    }
 }
 
 #[cfg(test)]
@@ -277,13 +254,16 @@ mod tests {
 
     #[test]
     fn a_tooltip_stands_10_right_and_15_below_the_pointer_and_stays_inside() {
-        let r = place((80.0, 24.0), at(100.0, 100.0), (1100.0, 740.0));
+        let r = place((80.0, 24.0), at(100.0, 100.0), (1100.0, 740.0), 1.0);
         assert_eq!((r.left, r.top, r.width(), r.height()), (110.0, 115.0, 80.0, 24.0));
         // Past the right edge: moved left by as much.
-        let r = place((80.0, 24.0), at(1080.0, 100.0), (1100.0, 740.0));
+        let r = place((80.0, 24.0), at(1080.0, 100.0), (1100.0, 740.0), 1.0);
         assert_eq!((r.left, r.right), (1020.0, 1100.0));
         // Past the bottom: above the pointer.
-        let r = place((80.0, 24.0), at(100.0, 730.0), (1100.0, 740.0));
+        let r = place((80.0, 24.0), at(100.0, 730.0), (1100.0, 740.0), 1.0);
         assert_eq!((r.top, r.bottom), (706.0, 730.0));
+        // On a display at 150 percent the offsets grow with it.
+        let r = place((120.0, 36.0), at(100.0, 100.0), (1650.0, 1110.0), 1.5);
+        assert_eq!((r.left, r.top), (115.0, 122.5));
     }
 }

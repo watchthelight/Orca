@@ -527,8 +527,12 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
     if left {
         return node.inert();
     }
-    let mut node =
-        node.key(id).double().walks().access(accesskit::Role::ListItem, item.track.title.clone());
+    let mut node = node
+        .key(id)
+        .double()
+        .walks()
+        .busy(waiting)
+        .access(accesskit::Role::ListItem, item.track.title.clone());
     if waiting {
         node = node.title(words::WAITING_FOR_HOST);
     }

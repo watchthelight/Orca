@@ -13,6 +13,7 @@ pub mod scroll;
 pub mod scrollbar;
 pub mod shape;
 pub mod text;
+pub mod tipwin;
 pub mod tooltip;
 pub mod tree;
 mod vsync;

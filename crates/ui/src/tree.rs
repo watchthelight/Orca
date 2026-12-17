@@ -214,6 +214,8 @@ pub struct Item {
     pub walks: bool,
     /// The tooltip the browser shows for the box (`title=`): after the pointer rests on it.
     pub title: Option<String>,
+    /// A screen reader is told the control is busy (`aria-busy`).
+    pub busy: bool,
 }
 
 /// A scrolling region as the window moves it.
@@ -248,6 +250,8 @@ pub struct Control {
     pub double: bool,
     /// The arrows walk the focus along controls like this ([`Node::walks`]).
     pub walks: bool,
+    /// The control is busy (`aria-busy`: its change waits for an answer).
+    pub busy: bool,
     /// The key of the innermost scrolling region the control lies in.
     pub region: Option<Key>,
 }
@@ -382,6 +386,12 @@ impl Node {
     pub fn title(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.item.title = if text.trim().is_empty() { None } else { Some(text) };
+        self
+    }
+
+    /// Tells a screen reader the control is busy while `busy` (`aria-busy="true"`).
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.item.busy = busy;
         self
     }
 
@@ -890,6 +900,7 @@ impl Tree {
                 carry_in: item.carry_in,
                 double: item.double,
                 walks: item.walks,
+                busy: item.busy,
                 region,
             });
         }

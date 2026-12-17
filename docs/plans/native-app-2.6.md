@@ -372,10 +372,17 @@ Not done in this program, for its own reasons:
   window take it away. The numbers are from Chromium's `tooltip_controller.cc`,
   `tooltip_state_manager.cc`, `tooltip_aura.cc` and `tooltip_view_aura.cc`, read on 2026-12-17.
   Those files draw the tooltip as a window of Chromium's own (`TooltipAura`); the native Win32
-  tooltip the coordinator named (`TooltipWin`) is gone from main. Here it is drawn in the
-  window, so it is cut at the window's edge where Chromium's reaches over the display's, and it
-  is always of the light theme (white ground, gray 900 text at 0xDE alpha), whatever Windows
-  is set to. Nothing is asked of the window while nothing is pointed at: one timer.
+  tooltip the coordinator named (`TooltipWin`) is gone from main. Here it is the same: a popup
+  of its own (`crates/ui/src/tipwin.rs`) that is never active (`WS_EX_NOACTIVATE`), not in the
+  taskbar (`WS_EX_TOOLWINDOW`) and click-through, kept inside the work area of the display the
+  pointer is on, and made and destroyed with the tooltip, so while none shows there is no
+  window and no frame of the main window is asked for. Its colours follow the system's apps
+  setting (`AppsUseLightTheme`: white and gray 900 at 0xDE alpha, or 0x292A2D and gray 200),
+  not the page's `color-scheme`, which Chromium does not use for its own windows; the 2.5.6
+  program sets no theme on its WebView2. The popup has not been opened by a session on this
+  computer (no window may be), so its look on screen waits for the VM.
+- A row with an unanswered change tells a screen reader it is busy (`Node::busy`, AccessKit's
+  busy flag), as the page's `aria-busy` does.
   Titles are given where the Rust screens have the control: every `Tool` and `icon_button` (its
   name), the queue, the transport and mute, the stage's title, artists and reactions, the
   measurements and settings of the sync panel. Not given yet, from the grep of `title=` in the
