@@ -146,6 +146,10 @@ pub struct Gaps {
     /// The keyboard's focus is drawn, as of the last event: a focus given back after a
     /// pointer press is given quietly.
     pub ring: bool,
+    /// What each friend's online and hosting line read at the last reading of the list, and
+    /// when the rows marked for a change stop being marked.
+    pub friend_lines: std::collections::HashMap<String, String>,
+    pub changed_until: Option<Instant>,
     /// The Pod as it stood when Let in was pressed, and when: the invitation keeps that face,
     /// inert, until the player comes, the Pod refuses or 2500 ms have gone (`Invite.svelte`).
     pub admitted: Option<(orca_interface::pod::PodView, Instant)>,
@@ -514,6 +518,12 @@ impl Shell {
 
     /// What goes by itself: "Copied" going from the button.
     pub fn gaps_tick(&mut self, now: Instant) {
+        if self.gaps.changed_until.is_some_and(|until| now >= until) {
+            self.gaps.changed_until = None;
+            for friend in &mut self.friends.friends {
+                friend.changed = false;
+            }
+        }
         if self.gaps.admitted.as_ref().is_some_and(|(_, since)| now >= *since + ADMIT_HELD) {
             self.gaps.admitted = None;
         }

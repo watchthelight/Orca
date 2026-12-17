@@ -1563,6 +1563,37 @@ impl Shell {
         let id = |value: &Value| value["id"].as_str().unwrap_or("").to_owned();
         let list = |key: &str| page[key].as_array().cloned().unwrap_or_default();
         let friends = list("friends");
+        // Whose online or hosting line is not what it was at the last reading
+        // (`changedFriends`): only a row that was already on show is pointed out.
+        let line_of = |value: &Value| {
+            let hosting = value["hosting"].as_object().map(|hosting| {
+                format!(
+                    "{} {} {}",
+                    hosting.get("provider").and_then(Value::as_str).unwrap_or(""),
+                    hosting.get("people").and_then(Value::as_u64).unwrap_or(0),
+                    hosting.get("seats").and_then(Value::as_u64).unwrap_or(0)
+                )
+            });
+            format!(
+                "{}|{}",
+                value["online"].as_bool().unwrap_or(false),
+                hosting.unwrap_or_default()
+            )
+        };
+        let was = std::mem::take(&mut self.gaps.friend_lines);
+        let changed: Vec<bool> = friends
+            .iter()
+            .map(|value| was.get(&id(value)).is_some_and(|before| *before != line_of(value)))
+            .collect();
+        self.gaps.friend_lines = friends.iter().map(|value| (id(value), line_of(value))).collect();
+        if changed.iter().any(|one| *one) {
+            self.gaps.changed_until = Some(
+                Instant::now()
+                    + std::time::Duration::from_millis(u64::from(
+                        orca_interface::motion::duration::HOLD,
+                    )),
+            );
+        }
         self.friend_ids = friends.iter().map(id).collect();
         self.incoming_ids = list("incoming").iter().map(id).collect();
         self.outgoing_ids = list("outgoing").iter().map(id).collect();
@@ -1589,7 +1620,9 @@ impl Shell {
             outgoing: list("outgoing").iter().map(person).collect(),
             friends: friends
                 .iter()
-                .map(|value| Friend {
+                .zip(changed)
+                .map(|(value, changed)| Friend {
+                    changed,
                     person: person(value),
                     online: value["online"].as_bool().unwrap_or(false),
                     hosting: value["hosting"].as_object().map(|hosting| Hosting {

@@ -14,7 +14,7 @@ use crate::field::{Field, Shape};
 use crate::marks::{Player, paint_mark};
 use crate::screens::friends::{self, Friends};
 use crate::theme::{radius, space, text};
-use crate::widgets::{Button, CLEAR, Kind, avatar_with, button, checkbox};
+use crate::widgets::{Button, CLEAR, Kind, button, checkbox};
 
 pub mod keys {
     use super::{Key, key};
@@ -938,10 +938,7 @@ fn friend_row(ui: &mut Ui, at: usize, friend: &friends::Friend, extra: &Extra) -
         ..Look::default()
     })
     .children(lines);
-    let mut cells = vec![
-        avatar_with(ui, Some(&friend.person.name), friend.person.hue, 36.0, false, false),
-        open,
-    ];
+    let mut cells = vec![friends::face(ui, &friend.person, 36.0), open];
     if friend.hosting.as_ref().is_some_and(|h| h.people < h.seats) {
         cells.push(button(
             ui,
@@ -962,7 +959,9 @@ fn friend_row(ui: &mut Ui, at: usize, friend: &friends::Friend, extra: &Extra) -
             friends::words::REMOVE,
         ),
     ));
-    friends::person_row(cells).look(Look { corners: Corners::orca(radius::ROW), ..Look::default() })
+    let row = friends::person_row(cells)
+        .look(Look { corners: Corners::orca(radius::ROW), ..Look::default() });
+    friends::marked(ui, &friend.person.id, friend.changed, row)
 }
 
 /// The list and what comes with it (screens/SettingsFriends.svelte).

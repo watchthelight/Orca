@@ -880,6 +880,9 @@ impl Shell {
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
         }
+        if let Some(until) = self.gaps.changed_until {
+            soonest(until);
+        }
         if let Some((_, since)) = &self.gaps.admitted {
             soonest(*since + crate::gaps::ADMIT_HELD);
         }
@@ -2732,14 +2735,26 @@ pub fn iso_text(ms: u64) -> String {
     )
 }
 
-/// A day as the Friends settings write it, in UTC (`Dec 13, 2026`).
+/// A day as the Friends settings write it, in this computer's time zone and language
+/// (`toLocaleDateString`, `Dec 13, 2026` in English (United States)).
 pub fn day_text(ms: u64) -> String {
-    let full = date_text(ms);
+    crate::localtime::text(ms, false).unwrap_or_else(|| day_text_utc(ms))
+}
+
+/// The same in UTC, for a computer that gives no answer.
+pub fn day_text_utc(ms: u64) -> String {
+    let full = date_text_utc(ms);
     full.rsplit_once(',').map_or(full.as_str(), |(day, _)| day).to_owned()
 }
 
-/// A date as the report shows it, in UTC (`Dec 13, 2026, 6:02 PM`).
+/// A date as the report shows it, in this computer's time zone and language, as the page
+/// writes it (`toLocaleString`): `Dec 13, 2026, 6:02 PM` in English (United States).
 pub fn date_text(ms: u64) -> String {
+    crate::localtime::text(ms, true).unwrap_or_else(|| date_text_utc(ms))
+}
+
+/// The same in UTC, for a computer that gives no answer.
+pub fn date_text_utc(ms: u64) -> String {
     let seconds = (ms / 1000) as i64;
     let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Howard Hinnant's days-to-civil.
@@ -2771,7 +2786,7 @@ pub fn date_text(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{date_text, day_text, iso_text};
+    use super::{date_text_utc as date_text, day_text_utc as day_text, iso_text};
 
     #[test]
     fn a_date_reads_as_the_report_writes_it_in_utc() {
