@@ -250,16 +250,28 @@ pub fn avatar(ui: &Ui, name: Option<&str>, hue: f64, size: f32, away: bool) -> N
 /// the picture fills the disc, cropped about its middle (`object-fit: cover`). Without one it
 /// is the letter's disc, smoothed as the friends list has it.
 pub fn avatar_picture(
-    ui: &Ui,
+    ui: &mut Ui,
+    id: &str,
     name: &str,
     hue: f64,
     size: f32,
     picture: Option<&sk::Image>,
 ) -> Node {
-    let Some(image) = picture.cloned() else {
-        return avatar_with(ui, Some(name), hue, size, false, false);
-    };
-    Node::drawing(
+    // A picture that comes after the disc is on show fades in over it, in its place; one that
+    // is there from the start is simply there (`in:body`, linear over the state time).
+    let at = id
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let fade = orca_ui::anim::sub(orca_ui::anim::key("avatar.picture"), at);
+    let shown = ui.frame.tweens.to(
+        fade,
+        f32::from(u8::from(picture.is_some())),
+        crate::motion::duration::STATE as f32,
+        |t| t,
+    );
+    let disc = avatar_with(ui, Some(name), hue, size, false, false);
+    let Some(image) = picture.cloned() else { return disc };
+    let mut face = Node::drawing(
         size,
         size,
         Box::new(move |canvas, rect| {
@@ -280,7 +292,19 @@ pub fn avatar_picture(
             canvas.restore();
         }),
     )
+    .name("avatar-picture");
+    face.style.position = Position::Absolute;
+    face.style.inset = Rect { left: zero(), top: zero(), right: auto(), bottom: auto() };
+    face.item.look.opacity = shown;
+    // Under the picture the disc stays until the picture has covered it.
+    Node::new(Style {
+        position: Position::Relative,
+        size: Size { width: length(size), height: length(size) },
+        flex_shrink: 0.0,
+        ..Style::default()
+    })
     .name("avatar")
+    .children([disc, face])
 }
 
 pub fn avatar_with(

@@ -488,7 +488,11 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
         });
     }));
     if !view.covered {
-        sun = sun.key(keys::SUN).carry();
+        sun = sun.key(keys::SUN).carry().tabbable();
+        // `.sundial__sun:focus-visible`: the ring sits 4 pixels inside the round box.
+        sun.item.look.corners = orca_ui::tree::Corners::Round(22.0 * k);
+        let sun_state = ui.state(keys::SUN);
+        sun.item.look.outline = ui.focus_ring(sun_state).map(|(w, _, c)| (w, -4.0, c));
     }
     let mut panel = Node::new(Style {
         position: Position::Absolute,

@@ -122,7 +122,7 @@ fn hosted_pod(ui: &mut Ui, at: u64, pod: &ListedPod, off: bool) -> Node {
     })
     .name("hosted-pod")
     .children([
-        avatar_picture(ui, &pod.name, pod.hue, 32.0, pod.picture.as_ref()),
+        avatar_picture(ui, &pod.id, &pod.name, pod.hue, 32.0, pod.picture.as_ref()),
         texts,
         ask,
     ])

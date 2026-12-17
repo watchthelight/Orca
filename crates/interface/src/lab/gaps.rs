@@ -113,8 +113,7 @@ pub fn build<'a>(
                 &Intro {
                     at: 3,
                     friends: Some(true),
-                    // The reference is taken while "Saved" is held.
-                    saved: Some((intro::Saved::Friends, 500.0)),
+                    // The reference is taken after the moment of "Saved" has gone.
                     ..Intro::without_picture()
                 },
             )

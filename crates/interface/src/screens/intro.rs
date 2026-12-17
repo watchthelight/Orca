@@ -788,10 +788,23 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
     .name("stage")
     .child(reading.unwrap_or(page));
     if reading_on {
+        // A block as tall as its row, so the document scrolls inside it and stops above the
+        // bar; the column centres itself with automatic margins.
+        stage.style.display = Display::Block;
+        stage.style.size.height = percent(1.0);
+        stage.style.min_size = Size { width: zero(), height: zero() };
+        if let Some(column) = stage.children.first_mut() {
+            column.style.margin.left = auto();
+            column.style.margin.right = auto();
+        }
         stage = stage.scrolls(0.0).scrollbar(ui.theme.rule);
     }
+    // A document is longer than the window: the page is then as tall as the window under the
+    // title bar, so that its row is the room the document scrolls in.
+    let high =
+        if reading_on { length(ui.frame.size.1 - crate::theme::BAR_HEIGHT) } else { percent(1.0) };
     Node::new(Style {
-        size: Size { width: percent(1.0), height: percent(1.0) },
+        size: Size { width: percent(1.0), height: high },
         display: Display::Grid,
         grid_template_rows: vec![minmax(zero(), fr(1.0)), auto()],
         padding: Rect {
