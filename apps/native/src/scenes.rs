@@ -883,6 +883,10 @@ impl Shell {
                 soonest(*since + crate::shell::WAIT);
             }
         }
+        // A cover that did not come is asked for again when its time is up.
+        if let Some(at) = self.covers.next_retry() {
+            soonest(at.max(now));
+        }
         let held = [
             self.scrub.map(|held| held.until),
             self.level.map(|held| held.until),
@@ -2393,6 +2397,7 @@ impl Shell {
                 out.taken
             }
             Some(Panel::Sync) => self.slide(event, frame),
+            Some(Panel::Control) => self.phone_event(event, frame),
             _ => false,
         }
     }
