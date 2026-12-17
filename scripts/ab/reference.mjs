@@ -213,6 +213,15 @@ for (const state of states) {
         waiting.set(id, done);
         socket.send(JSON.stringify({ id, method, params }));
       });
+    // 2.5.6 picks the colour of this side's picture at random on a first start and keeps it as
+    // `orca.hue`; the lab's own fixed hue is 30. It is set before the page is read for good, so
+    // every picture shows the same colour as the Rust side draws.
+    const hue = await send("Runtime.evaluate", { returnByValue: true, expression: `localStorage.getItem("orca.hue")` });
+    if (hue?.result?.value !== "30") {
+      await send("Runtime.evaluate", { expression: `localStorage.setItem("orca.hue", "30")` });
+      await send("Page.reload", {});
+      await sleep(1500);
+    }
     if (night || extra?.clock) {
       // The clock the sky reads, fixed; the page is then given the held time and loaded again.
       // An entry of EXTRA may name its own instant (`clock`, an ISO time in UTC) without
