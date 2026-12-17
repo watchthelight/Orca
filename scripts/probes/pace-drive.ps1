@@ -113,6 +113,32 @@ public static class PaceInput
         return new int[] { r.Left, r.Top, r.Right, r.Bottom, (int)GetDpiForWindow(hwnd) };
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+    // A window in words: handle, class, title, extended style and place; and which one has the keyboard.
+    public static string Describe(IntPtr hwnd)
+    {
+        StringBuilder cls = new StringBuilder(128), title = new StringBuilder(128);
+        GetClassName(hwnd, cls, 128);
+        GetWindowText(hwnd, title, 128);
+        RECT r;
+        GetWindowRect(hwnd, out r);
+        return string.Format("{0:x} {1} '{2}' ex={3:x} [{4},{5},{6},{7}]{8}", hwnd.ToInt64(), cls, title, GetWindowLong(hwnd, -20), r.Left, r.Top, r.Right, r.Bottom, GetForegroundWindow() == hwnd ? " FOREGROUND" : "");
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    // The top-level window the system finds under a place, and the one with the keyboard.
+    public static string Under(int x, int y)
+    {
+        IntPtr hit = WindowFromPoint(x, y);
+        return "under=" + (hit == IntPtr.Zero ? "none" : Describe(GetAncestor(hit, 2))) + " | foreground=" + Describe(GetForegroundWindow());
+    }
+
     public static void Foreground(IntPtr hwnd) { SetForegroundWindow(hwnd); }
     public static void AskToClose(IntPtr hwnd) { PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static void Park(int x, int y) { SetCursorPos(x, y); }
@@ -278,7 +304,16 @@ try {
             $names = @($all | ForEach-Object { try { '{0} | {1} | enabled={2}' -f $_.Current.ControlType.ProgrammaticName, $_.Current.Name, $_.Current.IsEnabled } catch { } })
             $names | Set-Content -Path "$stem.names.txt" -Encoding ascii
         }
-        else { if (-not (Invoke-Found (Find-Control $hwnd $step))) { throw "no control named $step" } }
+        else {
+            $found = Find-Control $hwnd $step
+            if (-not (Invoke-Found $found)) {
+                # Say what the window shows: every element with its name, kind and whether it can
+                # be pressed, so a missing name and a name that cannot be invoked tell apart.
+                $all = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                @($all | ForEach-Object { try { '{0} | {1} | enabled={2} | offscreen={3}' -f $_.Current.ControlType.ProgrammaticName, $_.Current.Name, $_.Current.IsEnabled, $_.Current.IsOffscreen } catch { } }) | Set-Content -Path "$stem.names.txt" -Encoding ascii
+                throw $(if ($null -eq $found) { "no control named $step" } else { "the control named $step cannot be invoked" })
+            }
+        }
     }
     if ($Case -eq 'next-track') {
         $first = Find-Control $hwnd 'Next' 15000
@@ -330,9 +365,21 @@ try {
             $x = [int]($rect[0] + ($rect[2] - $rect[0]) * 0.4)
             $y = [int]($rect[1] + 16 * $scale)
             [PaceInput]::To($x, $y)
-            Start-Sleep -Milliseconds 50
+            Start-Sleep -Milliseconds 300
+            # What the window says stands under the pointer, so a press that does not move the
+            # window can be told from a window that is not where it was thought.
+            Add-Type -AssemblyName WindowsBase
+            $under = ''
+            try {
+                $element = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($x, $y)))
+                $under = '{0} | {1} | {2}' -f $element.Current.ControlType.ProgrammaticName, $element.Current.Name, $element.Current.BoundingRectangle
+            } catch { $under = "error: $($_.Exception.Message)" }
+            $windows = @([PaceInput]::Windows($process.Id) | ForEach-Object { [PaceInput]::Describe($_) })
             $began = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $marks_before = [PaceInput]::Under($x, $y)
             [PaceInput]::Press()
+            Start-Sleep -Milliseconds 60
+            $marks_after = [PaceInput]::Under($x, $y)
             for ($i = 1; $i -le $Moves; $i += 1) {
                 [PaceInput]::To($x, [int]($y + ($Distance * $scale * $i) / $Moves))
                 Start-Sleep -Milliseconds $StepMs
@@ -373,6 +420,7 @@ try {
     }
     $ended = [System.Diagnostics.Stopwatch]::GetTimestamp()
     $marks = [ordered]@{ case = $Case; run = $Run; hz = $hz; start = $began; end = $ended; moves = $Moves; step_ms = $StepMs; scale = $scale; top_before = $rect[1]; top_after = [PaceInput]::Rect($hwnd)[1] }
+    if ($Case -eq 'drag') { $marks['under'] = $under; $marks['system_before'] = $marks_before; $marks['system_after'] = $marks_after; $marks['windows'] = $windows; $marks['chosen'] = [PaceInput]::Describe($hwnd); $marks['at'] = @($x, $y); $marks['window'] = $rect }
     if ($Case -eq 'row-drag') { $marks['from'] = @($first.Left, $first.Top, $first.Right, $first.Bottom); $marks['to'] = @($second.Left, $second.Top, $second.Right, $second.Bottom); $marks['window'] = $rect; $marks['rows_before'] = $rowsBefore; $marks['rows_after'] = $rowsAfter }
     Start-Sleep -Milliseconds 400
 }

@@ -36,6 +36,9 @@ $session = New-PSSession -VMName $Machine -Credential $credential
 try {
     $busy = Invoke-Command -Session $session -ScriptBlock { @(Get-Process -Name 'orca', 'Orca', 'orca-native' -ErrorAction SilentlyContinue).Count }
     if ($busy -gt 0) { throw "an Orca is running in $Machine; one job at a time" }
+    # A system dialog left on the machine (PickerHost, 'Windows Security') dims the screen and takes
+    # every mouse press and every UI Automation call away from the program: close it first.
+    Invoke-Command -Session $session -ScriptBlock { Get-Process -Name PickerHost -ErrorAction SilentlyContinue | Stop-Process -Force }
     $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
     $inside = "C:\orca\pace\$runId"
     Invoke-Command -Session $session -ScriptBlock { param($d) New-Item -ItemType Directory -Force $d, "$d\out", "$d\warm", "$d\data" | Out-Null } -ArgumentList $inside
