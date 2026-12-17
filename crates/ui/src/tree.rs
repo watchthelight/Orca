@@ -142,6 +142,10 @@ pub enum Content {
         colour: sk::Color4f,
         align: Align,
         lines: RefCell<Vec<Shaped>>,
+        /// `-webkit-line-clamp`: the most lines shown, the last cut with an ellipsis.
+        max_lines: Option<usize>,
+        /// The ellipsis after the last line, when the text was cut.
+        tail: RefCell<Option<Shaped>>,
     },
     /// One line that is cut with an ellipsis when its box is narrower than it (`overflow: hidden;
     /// text-overflow: ellipsis; white-space: nowrap`): the kept text and the ellipsis, or none
@@ -587,11 +591,22 @@ impl Node {
                     colour,
                     align,
                     lines: RefCell::new(Vec::new()),
+                    max_lines: None,
+                    tail: RefCell::new(None),
                 },
                 ..Item::default()
             },
             children: Vec::new(),
         }
+    }
+
+    /// A paragraph shown in at most `max` lines, the last cut with an ellipsis
+    /// (`-webkit-line-clamp`). Other content is left as it is.
+    pub fn clamped(mut self, max: usize) -> Self {
+        if let Content::Paragraph { max_lines, .. } = &mut self.item.content {
+            *max_lines = Some(max);
+        }
+        self
     }
 
     /// An icon `size` pixels square.
@@ -1264,15 +1279,40 @@ impl Tree {
                     None => shaped.draw(canvas, rect.left, baseline, *colour),
                 }
             }
-            Content::Paragraph { style, colour, align, lines, .. } => {
-                for (index, line) in lines.borrow().iter().enumerate() {
+            Content::Paragraph { style, colour, align, lines, tail, .. } => {
+                if let (Some(tail), Some(last)) = (&*tail.borrow(), lines.borrow().last()) {
+                    // The ellipsis follows the advance of the last line.
+                    let index = lines.borrow().len() - 1;
                     let top = rect.top + style.line * index as f32;
                     let x = match align {
                         Align::Start => rect.left,
                         Align::Center => {
-                            rect.left + (rect.width() - (line.width * 64.0).ceil() / 64.0) / 2.0
+                            rect.left
+                                + (rect.width() - ((last.width + tail.width) * 64.0).ceil() / 64.0)
+                                    / 2.0
                         }
-                        Align::End => rect.right - (line.width * 64.0).ceil() / 64.0,
+                        Align::End => rect.right - ((last.width + tail.width) * 64.0).ceil() / 64.0,
+                    };
+                    tail.draw(
+                        canvas,
+                        x + last.width,
+                        last.baseline(top, style.line).round(),
+                        *colour,
+                    );
+                }
+                for (index, line) in lines.borrow().iter().enumerate() {
+                    let top = rect.top + style.line * index as f32;
+                    let extra = match (&*tail.borrow(), index + 1 == lines.borrow().len()) {
+                        (Some(tail), true) => tail.width,
+                        _ => 0.0,
+                    };
+                    let x = match align {
+                        Align::Start => rect.left,
+                        Align::Center => {
+                            rect.left
+                                + (rect.width() - ((line.width + extra) * 64.0).ceil() / 64.0) / 2.0
+                        }
+                        Align::End => rect.right - ((line.width + extra) * 64.0).ceil() / 64.0,
                     };
                     line.draw(canvas, x, line.baseline(top, style.line).round(), *colour);
                 }
@@ -1398,7 +1438,10 @@ fn measure(
         let width = known.width.unwrap_or_else(|| offered.map_or(natural, |w| w.min(natural)));
         return Size { width, height: known.height.unwrap_or(style.line) };
     }
-    let Some(Item { content: Content::Paragraph { text, style, lines, .. }, .. }) = item else {
+    let Some(Item {
+        content: Content::Paragraph { text, style, lines, max_lines, tail, .. }, ..
+    }) = item
+    else {
         return Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) };
     };
     let limit = known.width.unwrap_or(match available.width {
@@ -1406,7 +1449,11 @@ fn measure(
         AvailableSpace::MinContent => 0.0,
         AvailableSpace::MaxContent => f32::INFINITY,
     });
-    let wrapped = fonts.wrap(text, style, limit);
+    let (wrapped, cut) = match max_lines {
+        Some(max) => fonts.clamp(text, style, limit, *max),
+        None => (fonts.wrap(text, style, limit), None),
+    };
+    *tail.borrow_mut() = cut;
     let widest = wrapped.iter().map(|line| (line.width * 64.0).ceil() / 64.0).fold(0.0, f32::max);
     let size = Size {
         width: known.width.unwrap_or(widest),

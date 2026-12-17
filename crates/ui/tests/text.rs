@@ -60,3 +60,24 @@ fn a_cut_line_with_its_ellipsis_fits_the_room_and_a_whole_one_is_left() {
     assert!(head.width + tail.width > room - 14.0);
     assert!(head.width < whole);
 }
+
+#[test]
+fn a_clamped_block_keeps_its_lines_and_cuts_the_last_with_an_ellipsis() {
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let body = Style::new(Face::Sans, 400.0, 14.0, 21.0);
+    let long = "Couldn't reach the host. Check the code and both internet connections. Then try \
+                again in a little while, or ask the host for a new code or link to join with.";
+    let width = 150.0;
+    let whole = fonts.wrap(long, &body, width);
+    assert!(whole.len() > 3, "the text is longer than the clamp");
+    let (shown, tail) = fonts.clamp(long, &body, width, 3);
+    assert_eq!(shown.len(), 3);
+    let tail = tail.expect("cut, so an ellipsis follows");
+    // The last line and the ellipsis together fit the width; the first lines are the unclamped.
+    assert!(shown[2].width + tail.width <= width + 0.01);
+    assert_eq!(shown[0].width, whole[0].width);
+    // Text that fits in the clamp is left whole, with no ellipsis.
+    let (fits, none) = fonts.clamp("Short.", &body, width, 3);
+    assert_eq!(fits.len(), 1);
+    assert!(none.is_none());
+}
