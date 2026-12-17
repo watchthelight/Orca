@@ -46,6 +46,10 @@ pub enum Event {
     UpdateProgress(Progress),
     /// `startup-progress`: startup moved.
     StartupProgress(Box<Snapshot>),
+    /// `lyrics`: the lyrics panel has something else to show: the switch moved, the track
+    /// changed, or the service answered. Only the native interface listens; the WebView page
+    /// has no lyrics (docs/decisions/0026).
+    Lyrics(Box<crate::lyrics::Update>),
     /// The tray menu's Pod lines changed. `None` puts the menu for no Pod back. This one is
     /// not a page event.
     Tray(Option<Lines>),
@@ -64,6 +68,7 @@ impl Event {
             Self::InvitationOpened => "invitation-opened",
             Self::UpdateProgress(_) => "update-progress",
             Self::StartupProgress(_) => "startup-progress",
+            Self::Lyrics(_) => "lyrics",
             Self::Tray(_) => return None,
         })
     }
@@ -77,6 +82,7 @@ impl Event {
             Self::PodRefused(refusal) => serde_json::to_string(refusal),
             Self::UpdateProgress(progress) => serde_json::to_string(progress),
             Self::StartupProgress(snapshot) => serde_json::to_string(snapshot),
+            Self::Lyrics(update) => serde_json::to_string(update),
             Self::LeaveAsked | Self::QuitAsked | Self::CloseAsked | Self::InvitationOpened => {
                 serde_json::to_string(&())
             }

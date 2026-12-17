@@ -15,6 +15,7 @@ orca-diag.workspace = true
 orca-engine.workspace = true
 orca-friends.workspace = true
 orca-install.workspace = true
+orca-lyrics.workspace = true
 orca-players.workspace = true
 orca-protocol.workspace = true
 orca-sync.workspace = true
@@ -22,7 +23,8 @@ orca-transport.workspace = true
 orca-update.workspace = true
 log.workspace = true
 semver = "1"
-serde.workspace = true
+# The lyrics a Pod holds are shared between the cache and the event (`Arc<Lines>`).
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 # Web Control's local server (docs/decisions/0016) adds the net and io-util features: a listener on
 # the home network and async reads of a request.

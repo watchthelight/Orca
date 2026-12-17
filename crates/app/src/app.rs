@@ -22,6 +22,7 @@ use crate::accounts::{self, Accounts};
 use crate::discord::{self, Discord};
 use crate::event::Bus;
 use crate::friends::{self, Friends};
+use crate::lyrics::{self, Lyrics};
 use crate::pod::{self, Pods};
 use crate::skymap::{self, SkyMaps};
 use crate::startup::{FailedStep, Next, Snapshot, Stage, Tracker};
@@ -123,6 +124,7 @@ struct Parts {
     webcontrol: WebControl,
     shortened: short_link::Shortened,
     skymaps: SkyMaps,
+    lyrics: Lyrics,
     opened_link: Mutex<Option<String>>,
     tracker: Mutex<Tracker>,
     changed: Condvar,
@@ -171,10 +173,24 @@ impl App {
     /// [`Self::start_services`] and [`Self::start_background_work`]. `runtime` is the one the
     /// shell's tasks run on.
     pub fn new(host: Arc<dyn Host>, runtime: Handle, config: Config) -> Self {
+        let bus = Bus::new();
+        // The lyrics tell the bus when they change, and look at every view of the Pod. They
+        // are off until the listener turns them on, and off they send nothing.
+        let told = bus.clone();
+        let lyrics = Lyrics::new(Arc::new(lyrics::Http::default()), move |update| {
+            told.emit(Event::Lyrics(Box::new(update)));
+        });
+        let watching = (lyrics.clone(), runtime.clone());
+        bus.on_event(move |event| {
+            if let Event::PodView(view) = event {
+                watching.0.on_view(view, &watching.1);
+            }
+        });
         Self(Arc::new(Parts {
             host,
             runtime,
-            bus: Bus::new(),
+            bus,
+            lyrics,
             config,
             pods: Pods::default(),
             friends: Friends::default(),
@@ -266,6 +282,10 @@ impl App {
     /// from setup, once, on the first start.
     pub fn start_services(&self) {
         self.0.friends.open(self);
+        // Reads the lyrics switch from the data folder. Nothing is asked of anyone for it.
+        if let Some(folder) = pod::cache_folder(self) {
+            self.0.lyrics.open(folder);
+        }
         self.spawn(friends::run(self.clone()));
         self.0.discord.start(&self.0.runtime);
     }
@@ -993,6 +1013,19 @@ impl App {
     /// `crash_forget`: throws a crash note away unsent.
     pub fn crash_forget(&self, id: &str) {
         diag::crash_forget(id);
+    }
+
+    /// `lyrics_state`: whether the synced lyrics are on, and what the panel shows now.
+    pub fn lyrics_state(&self) -> lyrics::Update {
+        self.0.lyrics.update()
+    }
+
+    /// `lyrics_set`: turns the synced lyrics on or off (off unless the listener turned them on,
+    /// docs/decisions/0026). On, this copy asks lrclib.net for the current track's lyrics, and
+    /// for each track after it. Off, it asks for nothing and drops what it held.
+    pub async fn lyrics_set(&self, on: bool) {
+        let view = if on { self.pod_view().await } else { None };
+        self.0.lyrics.set_on(on, view.as_ref(), &self.0.runtime);
     }
 
     /// `usage_state`: whether the usage counts are on, and what the next report would hold.
