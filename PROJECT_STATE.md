@@ -1,7 +1,56 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-17.
+
+## Handoff: 2.6.0 and 3.0.0 in progress (2026-12-17)
+
+Written so another session or another tool can pick the work up. Branches are pushed often;
+the newest state of each line of work is its branch tip and the commit messages.
+
+Owner's standing words: 2.6.0 and 3.0.0 are NOT published until he has seen the visual (A/B)
+and performance reports and said yes. "No visual changes, and keep 2.6 at or better than
+2.5.6 on every perf metric." 3.0 goes out after 2.6.
+
+### 2.6.0, branch `native-ui-window` (PR #50)
+
+The interface is native Rust (crates/ui, crates/interface, crates/app, apps/native); plan in
+docs/plans/native-app-2.6.md. Feature parity with 2.5.6 is merged. Done and merged on
+2026-12-17: installer replaces an older Orca and says so once on Home (crates/install),
+accessibility leftovers (dial closes on focus out, pressed states, live status lines), opacity
+0 keeps a control in the tree (only inert removes it, as in Chromium), final A/B fixes.
+
+Visual A/B: 128 views of 2.5.6 captured in VM `orca-test` (scripts/vm/vm-reference.ps1 with
+the patched lab build target/ref256p, entries in scripts/ab/extra) and compared with
+scripts/ab/compare.py. Median 1358 px differing per 1100x740 frame; only dial-moved differs
+more (night star field). Deliberate differences to put to the owner: who-has marks inside
+opened lists answered (2.5.6 left them grey), a stalled or failed start shows a Windows
+message box instead of the splash.
+
+Left for 2.6:
+1. The VM pacing driver (scripts/probes/pace-drive.ps1) cannot find the found row's "Add"
+   button in the live native window, so row-drag and next-track pacing are not measured yet;
+   the native drag case also recorded 0 presents. Being fixed.
+2. Then pacing 3 runs per case (2.5.6 vs 2.6, PresentMon), System Informer profile and
+   scripts/vm/vm-perf.ps1 startup and memory, all in the VM. Fix anything worse than 2.5.6.
+3. Full workspace tests and clippy on the final tip; a VM run of a real replace of an older
+   NSIS install and a real start.
+4. Update the visual and performance reports, ask the owner, release only on his yes.
+
+### 3.0.0, one branch per item, all off `native-ui-window`
+
+| Item | Branch | State |
+| --- | --- | --- |
+| Site forced dark | merged | Live on getorca.online (Worker orca-web). |
+| Sponsor button in Help and about | `v3-sponsor` | Done, f141acb. GitHub Sponsors enrolment is the owner's own step. |
+| SoundCloud as a Pod player | `v3-soundcloud`; private Orca-attach branch `soundcloud` | Built, decision 0026. Owner 2026-12-17: "make the best decision for user easement" and "It can use any sort of debugging window for soundcloud it needs, as long as once someone is logged in, they stay logged in." Short links followed, kept profile. Needs a live run. |
+| Liminal profile sync | `v3-liminal` | Research and decision 0027. Owner's Liminal is signed in in his Chrome; reading the site's requests. |
+| Synced lyrics (LRCLIB) | `v3-lyrics` | Being moved onto the native app (was started on main). |
+| Queue Balance button | `v3-balance` | Round-robin order done; Pod-wide command and button in progress, decision 0028. |
+
+Build notes for these: `env -u CC cargo`, shared `CARGO_TARGET_DIR=target/v3` (a build script
+from another worktree can leak in; touch the sources to force a rebuild). Real attach scripts
+never go into this repository.
 
 ## State on 2026-12-14
 
