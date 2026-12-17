@@ -45,6 +45,12 @@ fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
     sk::Color4f::new(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a))
 }
 
+/// The dark of the pale ink's solid controls (`--on-solid`): the one dark token the colours have.
+/// The merged picture of fronting members draws its seams and its badge in it (cofront.rs).
+pub const DARK: u32 = 0x001a_1826;
+/// The pale ink's text (`--fg`), which the merged picture's "+N" is written in.
+pub const PALE: u32 = 0x00ec_e7df;
+
 impl Theme {
     /// The soft ink, or the full one while pointed at.
     /// The blur of what lies behind a panel (`--panel-blur`): a panel that is see-through is
@@ -131,8 +137,8 @@ impl Theme {
                 }
             }
             Ink::Pale => {
-                let fg = hex(0xece7df);
-                let pale = hex(0xece7df);
+                let fg = hex(PALE);
+                let pale = hex(PALE);
                 Self {
                     ink,
                     fg,
@@ -142,7 +148,7 @@ impl Theme {
                     solid: hex(0xece7dd),
                     solid_hover: hex(0xfffaf0),
                     solid_press: hex(0xd9d4ca),
-                    on_solid: hex(0x1a1826),
+                    on_solid: hex(DARK),
                     wash: rgba(255, 255, 255, 0.07 * hold),
                     wash_strong: rgba(255, 255, 255, 0.14 * hold),
                     lift: rgba(255, 255, 255, 0.06),

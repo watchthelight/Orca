@@ -74,6 +74,86 @@ The member's name is used, not a nickname, because the name is what the other me
 system call that member in Liminal's own pages. Which of a member's nicknames to show is an open
 question for the owner (below).
 
+## Co-fronting picture
+
+Decided by the owner on 2026-12-17, in his words:
+
+> "When two or more members are fronting, build one merged avatar from their pictures, split
+> like this:
+> - 2 fronting: one diagonal cut, top-left to bottom-right.
+> - 3 fronting: three equal wedges meeting at the center, like a Y.
+> - 4 fronting: an X, four wedges.
+> - 5 or more: the first 4 as wedges plus a small "+N" mark.
+> Each slice keeps its face centered, with thin dark seams between slices, inside the circle
+> crop the app already uses. Slices follow Liminal's fronter order so they don't jump around.
+> When someone switches in or out, crossfade using the existing motion tokens, no sliding.
+> Show it everywhere that member's picture appears: seats, Friends and Pod Chat."
+
+His earlier choice "Name, first fronter" stands: the Pod name is the first fronter's. Only the
+picture merges. With one member fronting nothing changes: that member's own picture, as
+before.
+
+Geometry, in `crates/interface/src/cofront.rs`, in the picture's pixels with y down and
+angles in degrees clockwise from east (90 is down). Slices go in Liminal's order of the front,
+as the site gives it:
+
+| fronting | cut | slice 0, 1, 2, 3 |
+|---|---|---|
+| 2 | one diagonal, the rays at 45 and 225 (top left to bottom right) | upper right (225 to 405), lower left (45 to 225) |
+| 3 | a Y, rays at 210, 330 and 90 (the stem down), wedges of 120 | top (210 to 330), lower right (330 to 450), lower left (90 to 210) |
+| 4 | an X, rays at 225, 315, 45 and 135, wedges of 90 | top, right, bottom, left, clockwise |
+| 5 or more | the X of the first four, and a badge | as 4; the badge reads "+N", N the members past the fourth |
+
+The badge sits on the rim at the lower right (45 degrees, where the right and bottom slices
+meet): a dark disc with the count in DM Sans 600 in the pale ink, which is as large as fits.
+
+"Face centered": there is no face detection, and none is added. Each picture is cut to its
+middle square (as every avatar of Orca is), and drawn into a square centred on the slice's
+centroid and as large as it takes to cover the slice's bounding area; the part outside the
+slice is clipped. A face that is in the middle of its picture, which is where a profile
+picture usually has it, is therefore in the middle of its slice. The centroid and the bounds
+are counted from the pixels inside the circle and the wedge, and the tests hold them to the
+closed forms (4r/3pi for the half disc, 55.1 percent of the radius for a third, 60.0 for a
+quarter).
+
+Seams: thin lines along the rays in the one dark colour the theme has (the pale ink's
+`--on-solid`, now `theme::DARK`, 0x1a1826), 1.5 pixels at one device pixel to the CSS pixel
+and `1.5 * scale` as the screen's scale rises. The circle is the one the avatars are drawn
+in; outside it the picture is transparent. A member without a picture has the app's own
+avatar in their slice: the initial on the soft colour of their hue (`oklch(0.73 0.045 hue)`,
+ink `oklch(0.3 0.03 hue)`), the letter at the slice's centroid. A member's hue is the hue of
+their Liminal color when they have one, else a hue of their name.
+
+What is sent: the picture is composed locally, 96 by 96 pixels as every avatar is, with the
+seams made for a scale of 2 (3 pixels, since the picture is shown at about 48 CSS pixels), and
+goes through the one avatar path as the listener's picture (a small WebP, `avatar.webp`, source
+`liminal`), under the existing 32 KiB limit. Peers on any version receive a picture; the
+protocol is not changed. A circle with transparent corners is sent, so a peer that draws a
+square sees a round picture. When the front is one member the picture is that member's own, as
+before. When the switch is off, or nobody is fronting, the listener's own picture is sent, as
+before.
+
+When it is composed again: only when the list of fronters (who, in which order), a fronter's
+name, color or picture address changes. The result is kept under that key and nothing is
+composed or fetched again for the same key. The pictures themselves are fetched once per
+address and kept in memory while that member is among the fronters; one that cannot be fetched
+leaves that member's slice as the initial on the color, and the picture is composed again when
+the front changes next.
+
+Crossfade: wherever an avatar's picture changes (seats, Friends, Pod Chat) the old picture
+stays whole under the new one and the new one fades in over it for `duration::STATE` (150 ms,
+linear, as a picture fading in over a disc does in `widgets::avatar_picture`), with no
+movement. Windows' setting for less motion makes the change at once (`Tweens::reduced`).
+
+Where the picture shows, found in this branch: the interface in Rust drew a picture of a
+person only in Friends and in the small marks of the queue and of who has a track; the seats
+of the invitation, the people row of a Pod and Pod Chat drew the letter's disc only (as
+2.5.6's do not take the picture either, apart from the invitation's seats). On the owner's
+words "everywhere that member's picture appears: seats, Friends and Pod Chat", the picture of
+a person who keeps one is now drawn in those three, as it is in Friends. A person with no
+picture looks as before. The small marks of the queue (18 pixels) are not crossfaded: they
+take a drawn cover without an identity to fade from, and are not named in the owner's list.
+
 ## Consent
 
 Reading a profile starts when the listener types its address and presses Connect, and ends when
