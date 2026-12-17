@@ -4258,6 +4258,7 @@ name = "orca-native"
 version = "2.5.6"
 dependencies = [
  "accesskit",
+ "data-encoding",
  "image-webp",
  "log",
  "orca-app",

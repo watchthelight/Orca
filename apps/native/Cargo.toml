@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dev-dependencies]
 orca-protocol.workspace = true
+data-encoding.workspace = true
 
 [dependencies]
 orca-app.workspace = true

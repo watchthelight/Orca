@@ -826,3 +826,35 @@ async fn the_replaced_line_is_said_on_home_once_and_a_press_puts_it_away() {
     assert_eq!(shell.replaced, None);
     assert!(shell.menu_open, "the press still did what it was for");
 }
+
+#[tokio::test]
+async fn the_pictures_of_a_pod_are_decoded_from_webp_and_handed_to_the_screens_as_faces() {
+    use orca_interface::pod::PersonPicture;
+    // A WebP file, which the Skia build cannot read: it is decoded in pictures.rs.
+    let webp = include_bytes!("../../desktop/src/assets/made-by.webp");
+    assert!(
+        orca_ui::sk::Image::from_encoded(orca_ui::sk::Data::new_copy(webp)).is_none(),
+        "the Skia build reads no WebP, which is why the pictures are decoded by hand"
+    );
+    let text = data_encoding::BASE64.encode(webp);
+    let mut shell = shell();
+    shell.open = true;
+    let mut view = fixture("playing");
+    view.pictures = vec![
+        PersonPicture { of: 0, webp_base64: text },
+        PersonPicture { of: 1, webp_base64: "not base64 at all".into() },
+    ];
+    shell.take_view(view.clone());
+    let held = shell.view.as_ref().expect("the Pod").faces.clone();
+    let seat0 = held.of(0).expect("the host's picture is decoded");
+    assert!(seat0.width() > 0 && seat0.height() > 0);
+    assert!(held.of(1).is_none(), "a picture that cannot be read leaves the initial");
+    // The same text again is not decoded again: the very same image comes back.
+    shell.take_view(view.clone());
+    let again = shell.view.as_ref().expect("the Pod").faces.clone();
+    assert_eq!(held, again);
+    // A person who took their picture away has none.
+    view.pictures.clear();
+    shell.take_view(view);
+    assert!(shell.view.as_ref().expect("the Pod").faces.of(0).is_none());
+}

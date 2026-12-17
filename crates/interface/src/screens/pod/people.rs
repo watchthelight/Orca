@@ -17,7 +17,7 @@ use crate::controls::{Ui, mix};
 use crate::pod::{Participant, PodView, Seat};
 use crate::theme::{radius, space, text};
 use crate::transition::Effect;
-use crate::widgets::{Button, CLEAR, Kind, avatar, button, icon_button};
+use crate::widgets::{Button, CLEAR, Kind, avatar, avatar_face, button, icon_button};
 
 pub mod keys {
     use super::{Key, key};
@@ -150,12 +150,25 @@ fn hint(view: &PodView, person: &Participant, crowded: bool) -> Option<String> {
 }
 
 /// A person's disc and, unless the row is crowded, their name and line.
-fn who(ui: &Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node> {
+fn who(ui: &mut Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node> {
     let theme = ui.theme;
-    let mut disc =
-        avatar(ui, Some(&person.name), person.avatar.hue, 32.0, person.presence != "here");
-    // The initial stands on an opaque disc, where the browser draws its text with ClearType.
-    disc.item.look.lcd = true;
+    let away = person.presence != "here";
+    let face = view.faces.of(person.id);
+    // Their picture when they chose one (`pictureOf`), else the initial on their color.
+    let mut disc = avatar_face(
+        ui,
+        &format!("seat-{}", person.id),
+        &person.name,
+        person.avatar.hue,
+        32.0,
+        face,
+        away,
+        !away,
+    );
+    if face.is_none() {
+        // The initial stands on an opaque disc, where the browser draws its text with ClearType.
+        disc.item.look.lcd = true;
+    }
     let mut parts = vec![disc];
     if !crowded {
         parts.push(
