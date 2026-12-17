@@ -67,6 +67,41 @@ pub fn move_to_top_of(title: &str) -> String {
 }
 
 /// What the button that removes a row is called to a screen reader (`words.removeOf`).
+/// What a row's keys do, said after its name (`rowKeys`, `aria-describedby="queue-keys"`).
+pub const ROW_KEYS: &str =
+    "Enter plays the track now. Alt with the arrow keys moves it. Delete removes it.";
+/// Said when Escape lets go of a carried row (`moveCancelled`).
+pub const MOVE_CANCELLED: &str = "Move cancelled";
+/// Said of the order after a change nobody can name (`reordered`).
+pub const REORDERED: &str = "The queue order changed";
+/// This side cleared the queue and the host's queue is empty (`cleared`).
+pub const CLEARED: &str = "Queue cleared";
+
+pub fn moved(title: &str, place: usize) -> String {
+    format!("{title} moved to position {place}")
+}
+
+/// Two neighbours changed places. Which was carried is not known, so neither is named.
+pub fn swapped(first: &str, second: &str) -> String {
+    format!("{first} and {second} changed places")
+}
+
+pub fn added_by_other(name: &str, title: &str) -> String {
+    format!("{name} added {title}")
+}
+
+pub fn added_many_by_other(name: &str, count: usize) -> String {
+    format!("{name} added {count} tracks")
+}
+
+pub fn removed_from_queue(title: &str) -> String {
+    format!("{title} was removed")
+}
+
+pub fn removed_many(count: usize) -> String {
+    format!("{count} tracks were removed")
+}
+
 pub fn remove_of(title: &str) -> String {
     format!("Remove {title}")
 }

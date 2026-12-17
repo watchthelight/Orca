@@ -281,6 +281,8 @@ pub enum Carrying {
     Moved,
     /// The button was let go.
     Dropped,
+    /// Escape was pressed with the handle held: the carry is over and nothing is dropped.
+    Cancelled,
 }
 
 /// The screen of a window: what it shows, and what it does with events.
@@ -1371,6 +1373,26 @@ impl<A: App> Runner<A> {
     }
 
     fn keyboard(&mut self, key: Pressed, text: Option<String>) {
+        // Escape lets go of a part carried along a list, and goes no further (the page stops
+        // it too). The release that follows drops nothing.
+        if matches!(key, Pressed::Named(NamedKey::Escape))
+            && let Some(carried) = self.carrying.take()
+            && let Some(control) = self.control(carried.key)
+        {
+            self.pressed = None;
+            let scroll = self.carry_scroll(&control);
+            let at = self.pointer.unwrap_or_default();
+            self.send(Event::Carry {
+                key: carried.key,
+                at,
+                rect: control.rect,
+                scroll,
+                phase: Carrying::Cancelled,
+            });
+            self.dirty = true;
+            self.request();
+            return;
+        }
         let controls: Vec<Control> = self.tree.as_ref().map(Tree::controls).unwrap_or_default();
         let controls: Vec<Control> =
             controls.into_iter().filter(|c| !c.disabled && (!c.carry || c.tab)).collect();

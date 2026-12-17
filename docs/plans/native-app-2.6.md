@@ -472,6 +472,15 @@ own text for them.
   computer (no window may be), so its look on screen waits for the VM.
 - A row with an unanswered change tells a screen reader it is busy (`Node::busy`, AccessKit's
   busy flag), as the page's `aria-busy` does.
+  Escape lets go of a carried row (`Carrying::Cancelled`, from the window, for a carry along a
+  list) and the queue says "Move cancelled". The queue also speaks to a screen reader as the page
+  does: each row's description ("Enter plays the track now..."), the hidden "Added by X", and a
+  polite live region that says what the others added, removed and moved and where this side's own
+  moves ended up (`pod/news.rs` reads two queues, `apps/native/src/queue_news.rs` keeps what
+  carries across them). A row somebody else added or moved is lit for 1.4 seconds (`row--fresh`).
+  The accessibility tree takes a description, a live region, toggled, a value in words and
+  expanded from any node (`Speech`, `Node::description`, `live`, `toggled`, `value_text`,
+  `expanded`); a node with words and no key is a note, told of and not reached (`Tree::notes`).
   Every `title=` of the Svelte sources has its native counterpart, with the page's text and the
   dynamic ones (the people row's hints, the offers, the reasons a button is off, the sign-in
   that is not in the build, the player's state). crates/interface/tests/titles.rs counts the
