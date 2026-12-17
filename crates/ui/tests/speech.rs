@@ -64,3 +64,30 @@ fn words_without_a_key_are_notes_and_a_live_region_is_one() {
     assert!(notes.iter().all(|note| !note.tab));
     assert_ne!(notes[0].key, notes[1].key);
 }
+
+#[test]
+fn a_box_at_opacity_nought_is_a_control_and_an_inert_one_is_not() {
+    use orca_ui::tree::Look;
+    // `opacity: 0` hides a box and keeps it in the page: it is named, takes Tab and a click.
+    // Only `inert` (or `visibility: hidden`, `display: none`) takes it out.
+    let clear = small("clear")
+        .key(key("opacity.clear"))
+        .access(Role::Button, "Add")
+        .look(Look { opacity: 0.0, ..Look::default() });
+    let gone = small("gone")
+        .key(key("opacity.gone"))
+        .access(Role::Button, "Gone")
+        .look(Look { opacity: 0.0, ..Look::default() })
+        .inert();
+    let root = Node::new(Style {
+        size: Size { width: length(200.0), height: length(200.0) },
+        ..Style::default()
+    })
+    .children([clear, gone]);
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tree = Tree::new(root).expect("the tree is built");
+    tree.layout(&fonts, 200.0, 200.0).expect("the tree is laid out");
+    let names: Vec<_> =
+        tree.controls().into_iter().filter_map(|c| c.access.map(|(_, name)| name)).collect();
+    assert_eq!(names, ["Add"]);
+}

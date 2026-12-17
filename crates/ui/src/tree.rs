@@ -846,10 +846,7 @@ impl Tree {
         let Ok(layout) = self.taffy.layout(node) else { return false };
         let at = origin + place(&self.taffy, parent, layout);
         let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
-        let shown = self
-            .taffy
-            .get_node_context(node)
-            .is_some_and(|item| !item.inert && item.look.opacity > 0.0);
+        let shown = self.taffy.get_node_context(node).is_some_and(|item| !item.inert);
         shown && inside(rect, point)
     }
 
@@ -867,7 +864,7 @@ impl Tree {
                 out.push((parent, node, origin));
                 return;
             }
-            if item.inert || item.look.opacity <= 0.0 {
+            if item.inert {
                 return;
             }
         }
@@ -890,7 +887,7 @@ impl Tree {
         let at = origin + place(&self.taffy, parent, layout);
         let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0 || (item.top && !top)) {
+        if item.is_some_and(|item| item.inert || (item.top && !top)) {
             return false;
         }
         // Children last painted are on top: they are asked first. A child may stand outside
@@ -956,7 +953,7 @@ impl Tree {
         let at = origin + place(&self.taffy, parent, layout);
         let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0 || (item.top && !top)) {
+        if item.is_some_and(|item| item.inert || (item.top && !top)) {
             return None;
         }
         let own = item.and_then(|item| item.title.as_deref()).or(inherited);
@@ -990,7 +987,7 @@ impl Tree {
         let Ok(layout) = self.taffy.layout(node) else { return };
         let at = origin + place(&self.taffy, parent, layout);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+        if item.is_some_and(|item| item.inert) {
             return;
         }
         if let Some(item) = item
@@ -1060,7 +1057,7 @@ impl Tree {
         let Ok(layout) = self.taffy.layout(node) else { return };
         let at = origin + place(&self.taffy, parent, layout);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.inert || item.look.opacity <= 0.0) {
+        if item.is_some_and(|item| item.inert) {
             return;
         }
         let modal = modal || item.is_some_and(|item| item.modal);
@@ -1118,9 +1115,6 @@ impl Tree {
         let Ok(layout) = self.taffy.layout(node) else { return };
         let at = origin + place(&self.taffy, parent, layout);
         let item = self.taffy.get_node_context(node);
-        if item.is_some_and(|item| item.look.opacity <= 0.0) {
-            return;
-        }
         if let Some(item) = item
             && item.key.is_none()
             && (item.access.is_some() || item.speech.live.is_some())
