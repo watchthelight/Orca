@@ -20,6 +20,7 @@ pub mod controls;
 pub mod found;
 pub mod library;
 pub mod lines;
+pub mod news;
 pub mod panel;
 pub mod parts;
 pub mod people;
