@@ -38,6 +38,7 @@ pub enum Icon {
     Next,
     Previous,
     Shuffle,
+    Balance,
     Repeat,
     RepeatOne,
     Volume,
@@ -54,7 +55,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, in the order of the Svelte table.
-    pub const ALL: [Icon; 41] = [
+    pub const ALL: [Icon; 42] = [
         Icon::Plus,
         Icon::People,
         Icon::Heart,
@@ -84,6 +85,7 @@ impl Icon {
         Icon::Next,
         Icon::Previous,
         Icon::Shuffle,
+        Icon::Balance,
         Icon::Repeat,
         Icon::RepeatOne,
         Icon::Volume,
@@ -130,6 +132,7 @@ impl Icon {
             Icon::Next => "next",
             Icon::Previous => "previous",
             Icon::Shuffle => "shuffle",
+            Icon::Balance => "balance",
             Icon::Repeat => "repeat",
             Icon::RepeatOne => "repeat-one",
             Icon::Volume => "volume",
@@ -248,6 +251,10 @@ impl Icon {
                 ),
                 None,
             ),
+            // Scales: equal turns. A post, a foot, a beam and a pan hung from each end.
+            Icon::Balance => {
+                (Some("M10 4v11.5M6.5 16h7M4 6.5h12M4 6.5 2.2 11h3.6zM16 6.5 14.2 11h3.6z"), None)
+            }
             Icon::Repeat => (
                 Some(
                     "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2",

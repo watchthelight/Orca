@@ -365,6 +365,7 @@ async fn command_value(app: &App, value: &Value) -> Value {
         "next" => Command::Next,
         "previous" => Command::Previous,
         "shuffle" => Command::Shuffle,
+        "balance" => Command::Balance,
         "clear" => Command::Clear,
         "add" => {
             let track = value.get("track").cloned().unwrap_or(Value::Null);
@@ -566,9 +567,11 @@ fn phone_state(view: &Value, limit: usize) -> Value {
     let host = view["role"] == "host";
     let allowed = |what: &str| host || view["permissions"][what].as_bool().unwrap_or(true);
     let may = serde_json::json!({ "queue": allowed("queue"), "playback": allowed("playback") });
+    let balance = balance_of(view);
     let state = |rows: &[Value]| -> Value {
         serde_json::json!({
             "may": may,
+            "balance": balance,
             "you": view["you"],
             "react": view["reactions"].as_bool().unwrap_or(false),
             "names": names,
@@ -593,6 +596,34 @@ fn phone_state(view: &Value, limit: usize) -> Value {
         if weight(&upcoming[..middle]) <= limit { fits = middle } else { too_many = middle }
     }
     state(&upcoming[..fits])
+}
+
+/// What the Balance button of the phone page does now, as one word: "yes", or why not
+/// ("old_host", "nothing", "one_person", "balanced"). The same reasons the Pod screen gives
+/// (`standing::balance_off`), read from the same order (`orca_balance`). The locks are the
+/// page's own (`may`).
+fn balance_of(view: &Value) -> &'static str {
+    if view["can_balance"].as_bool() != Some(true) {
+        return "old_host";
+    }
+    let rows: Vec<(usize, u64)> = view["queue"]["upcoming"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .enumerate()
+                .map(|(at, row)| (at, row["added_by"].as_u64().unwrap_or(u64::MAX)))
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.len() < 2 {
+        "nothing"
+    } else if orca_balance::people(&rows) < 2 {
+        "one_person"
+    } else if orca_balance::is_balanced(&rows) {
+        "balanced"
+    } else {
+        "yes"
+    }
 }
 
 /// The player this side hosts the Pod with, so the library is the host's own. None without a Pod.
@@ -908,6 +939,30 @@ mod tests {
         assert_eq!(guest["may"], serde_json::json!({ "queue": true, "playback": false }));
         let locked = phone_state(&view("guest", false, false), usize::MAX);
         assert_eq!(locked["may"], serde_json::json!({ "queue": false, "playback": false }));
+    }
+
+    #[test]
+    fn the_phone_is_told_what_the_balance_button_does() {
+        let view = |can: bool, by: &[u64]| {
+            let rows: Vec<Value> = by
+                .iter()
+                .enumerate()
+                .map(|(at, who)| serde_json::json!({ "id": format!("i{at}"), "added_by": who }))
+                .collect();
+            serde_json::json!({
+                "role": "host", "can_balance": can, "position_ms": 0,
+                "playback": { "timeline": { "state": "paused" } },
+                "queue": { "repeat": "off", "current": null, "upcoming": rows },
+            })
+        };
+        let said = |can, by: &[u64]| phone_state(&view(can, by), usize::MAX)["balance"].clone();
+        assert_eq!(said(true, &[0, 0, 1]), "yes");
+        assert_eq!(said(true, &[0, 1, 0, 1]), "balanced");
+        assert_eq!(said(true, &[1, 1, 1]), "one_person");
+        assert_eq!(said(true, &[1]), "nothing");
+        assert_eq!(said(true, &[]), "nothing");
+        // A host that does not know the request: the word is old_host whatever the queue holds.
+        assert_eq!(said(false, &[0, 0, 1]), "old_host");
     }
 
     #[test]

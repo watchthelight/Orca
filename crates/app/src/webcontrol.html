@@ -113,7 +113,7 @@ button[aria-busy="true"] { opacity: .72; }
 @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
 .shake { animation: shake 300ms cubic-bezier(.36, .07, .19, .97); }
 body.noplay #prev, body.noplay #play, body.noplay #next, body.noplay .jump,
-body.noqueue #repeat, body.noqueue #shuffle, body.noqueue #clear, body.noqueue .rm, body.noqueue .result button { opacity: .45; }
+body.noqueue #repeat, body.noqueue #shuffle, body.noqueue #balance, body.noqueue #clear, #balance[aria-disabled="true"], body.noqueue .rm, body.noqueue .result button { opacity: .45; }
 body.off > :not(.toast) { opacity: .5; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1); }
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; max-width: 86%; padding: 12px 18px; border-radius: 12px; background: var(--solid); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: var(--on-solid); font-size: 14px; box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 30%, transparent); pointer-events: none; z-index: 50; transition: opacity 150ms cubic-bezier(.2, 0, 0, 1), transform 220ms cubic-bezier(0, 0, 0, 1); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -174,6 +174,7 @@ button[aria-disabled="true"] { cursor: default; }
 <div class="row">
   <button class="mini" id="repeat">Repeat: off</button>
   <button class="mini" id="shuffle">Shuffle</button>
+  <button class="mini" id="balance" title="Give everyone equal turns">Balance</button>
   <button class="mini" id="clear">Clear queue</button>
 </div>
 <p class="said" id="locks" role="status"></p>
@@ -337,6 +338,7 @@ function showLocks(now) {
   document.body.classList.toggle("noqueue", !queue);
   document.body.classList.toggle("noplay", !playback);
   ["prev", "play", "next"].forEach(function (id) { locked(byId(id), !playback); });
+  syncBalance();
   ["repeat", "shuffle", "clear"].forEach(function (id) { locked(byId(id), !queue); });
   setText("locks", !queue && !playback ? "The host has locked the queue and playback." : lockOf(!queue ? "add" : "play"));
 }
@@ -373,6 +375,25 @@ byId("libback").appendChild(icon("back"));
 byId("prev").onclick = function () { fire(this, { do: "previous" }); };
 byId("next").onclick = function () { fire(this, { do: "next" }); };
 byId("shuffle").onclick = function () { fire(this, { do: "shuffle" }, LOST_QUEUE); };
+// Balance gives everyone equal turns. The Pod's state says when it has nothing to do and why
+// (the same words as the Pod screen); a state without the word is a host's of an older Orca.
+var balanceWhy = { old_host: "The host's Orca is too old to balance the queue.", nothing: "Nothing to balance yet.", one_person: "Only one person has added tracks.", balanced: "Everyone already has equal turns." };
+var balanceNow = "yes";
+function syncBalance() {
+  var button = byId("balance");
+  button.title = balanceNow === "yes" ? "Give everyone equal turns" : (balanceWhy[balanceNow] || "");
+  locked(button, !may.queue || balanceNow !== "yes");
+}
+function showBalance(what) {
+  var now = what === undefined ? "yes" : what;
+  if (now === balanceNow) return;
+  balanceNow = now;
+  syncBalance();
+}
+byId("balance").onclick = function () {
+  if (may.queue && balanceNow !== "yes") { toast(balanceWhy[balanceNow] || "That didn't work. Try again.", true); shake(this); return; }
+  fire(this, { do: "balance" }, LOST_QUEUE);
+};
 byId("clear").onclick = function () { if (confirm("Clear queue?")) fire(this, { do: "clear" }, LOST_QUEUE); };
 
 var lastView = null;
@@ -702,11 +723,13 @@ function render(v) {
     if (!playWaits) { playing = false; if (lastPlay !== false) showPlay(false); }
     byId("fill").style.width = "0";
     showLocks(null);
+    showBalance(undefined);
     renderReacts(null, null);
     renderNote(null, null);
     return;
   }
   showLocks(v.may);
+  showBalance(v.balance);
   var cur = get(v, "queue.current");
   renderReacts(v, cur);
   renderNote(v, cur);

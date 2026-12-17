@@ -134,9 +134,24 @@ pub fn moves_to_say(
     (say, keep)
 }
 
-/// The lines for what the others did, as the page says them. `own_clear` and `own_shuffle` say
-/// that this side asked for the clear or the shuffle the host's list now shows: they are
-/// consumed when told. The second of what comes back is the rows that were touched, which
+/// Whether the rows came from the ones before them by a balance: the same rows, in the order
+/// that gives each person equal turns (docs/decisions/0028-queue-balance.md). The host's list
+/// does not say who asked or what for, but a list that is the balanced one of the list before
+/// is what a balance makes, and it is said as one.
+pub fn is_balance_of(before: &[Item], after: &[Item]) -> bool {
+    if before.len() < 2 || before.len() != after.len() {
+        return false;
+    }
+    let turns: Vec<(&str, u8)> = before.iter().map(|row| (row.id.as_str(), row.added_by)).collect();
+    let balanced = orca_balance::order(&turns);
+    let same_rows = balanced.iter().copied().eq(after.iter().map(|row| row.id.as_str()));
+    let was_it = before.iter().map(|row| row.id.as_str()).eq(balanced.iter().copied());
+    same_rows && !was_it
+}
+
+/// The lines for what the others did, as the page says them. `own_clear`, `own_shuffle` and
+/// `own_balance` say that this side asked for the clear, the shuffle or the balance the host's
+/// list now shows: they are consumed when told. The second of what comes back is the rows that were touched, which
 /// the page lights for a moment (`fresh`).
 pub fn lines_of(
     view: &PodView,
@@ -145,11 +160,30 @@ pub fn lines_of(
     own: &HashSet<String>,
     own_clear: &mut dyn FnMut() -> bool,
     own_shuffle: &mut dyn FnMut() -> bool,
+    own_balance: &mut dyn FnMut() -> bool,
 ) -> (Vec<String>, Vec<String>) {
     let rows = &view.queue.upcoming;
     let after = held_of(view);
     let news = news_of(before, &after, own);
     let by_id = |id: &str| rows.iter().find(|row| row.id == id);
+    // A balance moves several rows at once and is told as what it is, not as a swap or a shuffle.
+    // Other changes in the same step are not read as a balance.
+    let balanced =
+        news.added.is_empty() && news.removed.is_empty() && is_balance_of(before_rows, rows);
+    if balanced {
+        // The rows that changed places light up when somebody else balanced; this side's own
+        // balance needs no more than the words.
+        if own_balance() {
+            return (vec![words::BALANCED.to_owned()], Vec::new());
+        }
+        let moved = rows
+            .iter()
+            .enumerate()
+            .filter(|(at, row)| before_rows.get(*at).is_none_or(|was| was.id != row.id))
+            .map(|(_, row)| row.id.clone())
+            .collect();
+        return (vec![words::BALANCED_BY_OTHER.to_owned()], moved);
+    }
     let mut lines = Vec::new();
     let mut touched: Vec<String> = Vec::new();
     let theirs: Vec<&Item> = news
@@ -211,6 +245,58 @@ mod tests {
 
     fn ids(list: &[&str]) -> Vec<String> {
         list.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    fn item(id: &str, by: u8) -> Item {
+        Item { id: id.into(), added_by: by, ..Item::default() }
+    }
+
+    fn rows(spec: &[(&str, u8)]) -> Vec<Item> {
+        spec.iter().map(|(id, by)| item(id, *by)).collect()
+    }
+
+    #[test]
+    fn a_list_that_is_the_balanced_one_of_the_list_before_is_a_balance() {
+        let before = rows(&[("a", 0), ("b", 0), ("c", 1), ("d", 1)]);
+        let after = rows(&[("a", 0), ("c", 1), ("b", 0), ("d", 1)]);
+        assert!(is_balance_of(&before, &after));
+        // Nothing changed, one swap that is not the balanced order, and a list of one.
+        assert!(!is_balance_of(&after, &after));
+        assert!(!is_balance_of(&before, &rows(&[("a", 0), ("c", 1), ("d", 1), ("b", 0)])));
+        assert!(!is_balance_of(&before[..1], &before[..1]));
+    }
+
+    #[test]
+    fn a_balance_is_told_as_one_and_the_ones_who_asked_hear_it_in_their_own_words() {
+        let before_rows = rows(&[("a", 0), ("b", 0), ("c", 1)]);
+        let after_rows = rows(&[("a", 0), ("c", 1), ("b", 0)]);
+        let view = PodView {
+            you: 0,
+            queue: crate::pod::Queue {
+                upcoming: after_rows.clone(),
+                ..crate::pod::Queue::default()
+            },
+            ..PodView::default()
+        };
+        let before = Held {
+            upcoming: ids(&["a", "b", "c"]),
+            known: ids(&["a", "b", "c"]).into_iter().collect(),
+        };
+        let own = HashSet::new();
+        // Somebody else asked: the order that two neighbours swapped in is not called a swap.
+        let (said, lit) =
+            lines_of(&view, &before, &before_rows, &own, &mut || false, &mut || false, &mut || {
+                false
+            });
+        assert_eq!(said, ["The queue was balanced"]);
+        assert_eq!(lit, ["c", "b"]);
+        // This side asked: its own words, and nothing lit.
+        let (said, lit) =
+            lines_of(&view, &before, &before_rows, &own, &mut || false, &mut || false, &mut || {
+                true
+            });
+        assert_eq!(said, ["Queue balanced"]);
+        assert!(lit.is_empty());
     }
 
     #[test]

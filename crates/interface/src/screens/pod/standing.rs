@@ -174,6 +174,40 @@ pub fn queue_off(view: &PodView) -> Option<&'static str> {
     None
 }
 
+/// The upcoming rows and who added each, as the balance reads them.
+pub fn turns_of(view: &PodView) -> Vec<(&str, u8)> {
+    view.queue.upcoming.iter().map(|item| (item.id.as_str(), item.added_by)).collect()
+}
+
+/// The upcoming rows in the order that gives each person equal turns
+/// (docs/decisions/0028-queue-balance.md). The host works out the same order from its own list.
+pub fn balanced_order(view: &PodView) -> Vec<String> {
+    orca_balance::order(&turns_of(view)).into_iter().map(str::to_owned).collect()
+}
+
+/// Why the queue cannot be balanced from here right now, or none when it can. Locked and
+/// connecting come first, as for every queue control; then a host that does not know the
+/// request; then a queue with nothing to do. The control stays and says why.
+pub fn balance_off(view: &PodView) -> Option<&'static str> {
+    if let Some(why) = queue_off(view) {
+        return Some(why);
+    }
+    if !view.can_balance {
+        return Some(words::BALANCE_OLD_HOST);
+    }
+    let rows = turns_of(view);
+    if rows.len() < 2 {
+        return Some(words::BALANCE_NOTHING);
+    }
+    if orca_balance::people(&rows) < 2 {
+        return Some(words::BALANCE_ONE_PERSON);
+    }
+    if orca_balance::is_balanced(&rows) {
+        return Some(words::BALANCE_DONE);
+    }
+    None
+}
+
 const HELD: [&str; 2] = ["locked", "cooldown"];
 const SETTLING: [&str; 4] = ["acquiring", "correcting", "stabilizing", "holding"];
 

@@ -234,6 +234,8 @@ pub struct PodView {
     pub chat: Vec<ChatLine>,
     pub adverts: Vec<Seat>,
     pub can_ask: bool,
+    /// Whether the host's Orca knows the balance request (protocol minor 9).
+    pub can_balance: bool,
     /// What this side's own open question about tracks came to so far (`who_has`).
     pub who_has: Option<WhoHas>,
     /// The pictures of the people who chose one, as WebP files in base64.

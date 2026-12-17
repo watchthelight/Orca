@@ -4,6 +4,24 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.0.0 - not released
+
+### Added
+
+- A Balance button in the Pod's queue, beside Shuffle and Repeat, and on the phone page: it puts
+  the tracks to come in turns by who added them, so everybody gets equal turns. The track that
+  plays and the next one stay where they are, and each person's tracks keep their own order.
+  The host works the order out, so every side shows the same queue. It is off, with the reason
+  as its tooltip, when the host has locked the queue, when one person added everything, when the
+  queue is in turns already, and when the host's Orca is older than 3.0
+  (docs/decisions/0028-queue-balance.md).
+
+### Protocol
+
+- Minor 9 adds the action `balance`. The answer is the `reordered` event every version reads, so
+  older guests in a Pod with a 3.0 host see the new order. A guest of 3.0 asks only a host of
+  minor 9 or later.
+
 ## 2.5.6 - 2026-12-16
 
 ### Added

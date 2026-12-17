@@ -438,6 +438,7 @@ export type Command =
   | { do: "remove"; item: string }
   | { do: "clear" }
   | { do: "shuffle" }
+  | { do: "balance" }
   | { do: "repeat"; mode: RepeatMode }
   | { do: "play" }
   | { do: "pause" }

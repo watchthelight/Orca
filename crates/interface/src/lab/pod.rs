@@ -65,6 +65,8 @@ pub(super) fn read(name: &str) -> String {
 fn prepared(mut view: PodView) -> PodView {
     view.reactions = true;
     view.chat_on = true;
+    // The host's Orca knows the balance request; a state says when it does not.
+    view.can_balance = true;
     // The Pod can be handed to a guest (lab/pod.svelte.ts): the host may offer, a guest may take.
     if view.can_offer.is_none() {
         view.can_offer =

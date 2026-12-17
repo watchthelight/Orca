@@ -64,6 +64,16 @@ that time. What holds today:
   licenses. The plan is docs/plans/native-interface-2.6.md, the A/B tools are in `scripts/ab`.
   The WebView interface keeps shipping until every screen has been laid over
   2.5.6. 2.6.0 is not published without the owner's word.
+- Balance button for 3.0.0 (branch `v3-balance`, 2026-12-17), on the owner's word "a balance
+  button that balances everybody's songs so it gives everybody equal turns when pressed"
+  (docs/decisions/0028-queue-balance.md). Protocol minor 9 adds the action `balance`; the host
+  works the order out (`orca_balance::order`) and answers with `reordered`. Built: the pure
+  rule (`crates/balance`), the host's action and its lock, the guest's refusal against a host
+  before minor 9, the footer button with its reasons, the screen reader lines, the phone page
+  button, and the lab states `queue-balance`, `queue-balanced` and `queue-balance-old-host`.
+  Tested by `cargo test` (crates balance, queue, protocol, session, engine, interface, app,
+  native) and `apps/desktop/src/webcontrol-page.test.js`, and drawn off screen
+  (`still queue-balance`). Not tried: a Pod of two computers, one of them on 2.5.6.
 - `v2.5.6` is the latest published release: published 2026-12-16 13:53 UTC on the owner's word
   ("merge both PRs, release as 2.5.5, and bring the website online at getorca.online"; 2.5.5
   was already published, so the next number). The tag is at `d5a3e36`, run 49810556156
