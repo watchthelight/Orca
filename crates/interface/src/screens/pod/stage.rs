@@ -522,6 +522,8 @@ fn card_node(ui: &mut Ui, card: &Dedication) -> Node {
             bottom: length(space::S2),
         },
         border: Rect::length(1.0),
+        // A `p` takes the whole width of its line.
+        size: Size { width: percent(1.0), height: auto() },
         ..Style::default()
     })
     .name("dedication-card")

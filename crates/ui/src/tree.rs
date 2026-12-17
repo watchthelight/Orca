@@ -1286,7 +1286,13 @@ impl Tree {
         } else if layered {
             canvas.save_layer_alpha_f(None, look.opacity);
         }
-        paint_box(canvas, look, snap_rect(rect), backdrop);
+        // The box itself is on whole pixels as the browser paints it; what is in it moves with
+        // the layer's whole-pixel origin (`snap`), so the box is put back by what the layer moved.
+        let mut boxed = snap_rect(rect);
+        if look.snap {
+            boxed.offset((rect.left - rect.left.round(), rect.top - rect.top.round()));
+        }
+        paint_box(canvas, look, boxed, backdrop);
         match &item.content {
             Content::Nothing => {}
             Content::Text { shaped, colour } => {

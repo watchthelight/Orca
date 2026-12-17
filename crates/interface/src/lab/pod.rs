@@ -323,6 +323,7 @@ pub fn build<'a>(
     // The cover of the track that plays follows the item's id, which the states above leave as it
     // is (Artwork.svelte reads only the id): a title changed in `stage-crossing` keeps the cover.
     let cover_title = view.queue.current.as_ref().map(|item| item.track.title.clone());
+    let cover_id = view.queue.current.as_ref().map(|item| item.id.clone());
     stage_wish(state, &mut view);
     let (dedication, crossing) = stage_fx(state, &mut view);
     let wish = super::queue::wish(state);
@@ -345,7 +346,12 @@ pub fn build<'a>(
         ui.frame.focus_visible = true;
     }
 
-    let art = |item: &Item| cover_of(&item.track.title);
+    // A row's cover follows its item's id, so the playing item keeps the cover of the title it
+    // had when a state changed that title in place.
+    let art = |item: &Item| match (&cover_id, &cover_title) {
+        (Some(id), Some(title)) if *id == item.id => cover_of(title),
+        _ => cover_of(&item.track.title),
+    };
     // The queue's states: the list stands scrolled, one row is pointed at, a row is in the hand.
     let held = wish.as_ref().and_then(|wish| {
         let (from, down) = wish.carried?;
