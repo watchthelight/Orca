@@ -3,7 +3,7 @@
 //! the others added, removed and moved, where this side's own moves ended up, and what a
 //! cancelled move says. The reading of two queues is in orca_interface's `news`; what stands
 //! here is what carries across views: the last queue of the host, this side's moves that
-//! have not been told yet, and the clear and the shuffle it asked for itself.
+//! have not been told yet, and the clear and the shuffle and the balance it asked for itself.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -28,6 +28,7 @@ pub struct Watch {
     /// This side's own clear and shuffle that the host's list has not shown yet.
     clears: Vec<Instant>,
     shuffles: Vec<Instant>,
+    balances: Vec<Instant>,
     /// The live region's words: what the reader is told of the queue.
     pub said: String,
     /// Rows somebody else just added or moved, lit for a moment (`fresh`), and until when.
@@ -69,6 +70,11 @@ impl Watch {
         self.shuffles.push(now);
     }
 
+    /// This side asked for the queue to be balanced.
+    pub fn balanced(&mut self, now: Instant) {
+        self.balances.push(now);
+    }
+
     /// Says something to the reader now.
     pub fn say(&mut self, text: String) {
         self.said = text;
@@ -101,6 +107,7 @@ impl Watch {
             if let Some(before) = before {
                 let clears = &mut self.clears;
                 let shuffles = &mut self.shuffles;
+                let balances = &mut self.balances;
                 let (said, touched) = lines_of(
                     view,
                     &before,
@@ -108,6 +115,7 @@ impl Watch {
                     &own,
                     &mut || take(clears, now),
                     &mut || take(shuffles, now),
+                    &mut || take(balances, now),
                 );
                 lines = said;
                 if !touched.is_empty() {
@@ -210,6 +218,25 @@ mod tests {
         watch.said.clear();
         watch.observe(&view(3, vec![rows[2].clone(), rows[0].clone(), rows[1].clone()]), &[], now);
         assert_eq!(watch.said, "");
+    }
+
+    #[test]
+    fn a_balance_is_told_as_a_balance_by_this_side_and_by_the_others() {
+        let mut watch = Watch::default();
+        let now = Instant::now();
+        let before = vec![row("a", "One", 0), row("b", "Two", 0), row("c", "Three", 1)];
+        let after = vec![before[0].clone(), before[2].clone(), before[1].clone()];
+        watch.observe(&view(1, before.clone()), &[], now);
+        watch.balanced(now);
+        watch.observe(&view(2, after.clone()), &[], now);
+        assert_eq!(watch.said, "Queue balanced");
+        assert!(watch.fresh.is_empty());
+        // The same change that this side did not ask for.
+        let mut watch = Watch::default();
+        watch.observe(&view(1, before), &[], now);
+        watch.observe(&view(2, after), &[], now);
+        assert_eq!(watch.said, "The queue was balanced");
+        assert_eq!(watch.fresh.len(), 2);
     }
 
     #[test]

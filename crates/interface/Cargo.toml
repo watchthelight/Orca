@@ -11,6 +11,8 @@ publish.workspace = true
 
 [dependencies]
 orca-ui = { workspace = true }
+# The order that gives everybody equal turns: the button knows when it has nothing to do.
+orca-balance = { workspace = true }
 accesskit = { workspace = true }
 winit = { workspace = true }
 serde = { workspace = true }

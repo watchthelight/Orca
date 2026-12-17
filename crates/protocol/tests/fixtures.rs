@@ -138,6 +138,7 @@ fn every_kind_of_message_has_a_fixture() {
             "remove",
             "clear",
             "shuffle",
+            "balance",
             "repeat",
             "play",
             "pause",

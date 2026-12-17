@@ -67,6 +67,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) adverts: Vec<ParticipantId>,
     /// Whether this side can ask who has a track (minor 7), and what its question came to.
     pub(crate) can_ask: bool,
+    /// Whether this side can ask for the queue to be balanced (minor 9).
+    pub(crate) can_balance: bool,
     pub(crate) who_has: Option<crate::asked::WhoHas>,
     /// Handing the Pod to a guest (minor 8).
     pub(crate) can_offer: crate::view::CanOffer,
@@ -76,6 +78,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) queue: Option<&'a Queue>,
     /// Changes of this side that `queue` shows without the host's answer.
     pub(crate) unanswered: usize,
+    /// The queue revision of the last `reordered` event and who caused it.
+    pub(crate) reordered: Option<(u64, ParticipantId)>,
     pub(crate) timeline: Timeline,
     pub(crate) position_ms: u32,
     pub(crate) readiness: PerPeer<Readiness>,
@@ -400,8 +404,15 @@ impl Core {
         }
     }
 
-    fn queue(&self, queue: &Queue, unanswered: usize) -> QueueView {
+    fn queue(
+        &self,
+        queue: &Queue,
+        unanswered: usize,
+        reordered: Option<(u64, ParticipantId)>,
+    ) -> QueueView {
         QueueView {
+            // Said only of the revision that the reorder made.
+            reordered_by: reordered.filter(|(rev, _)| *rev == queue.rev()).map(|(_, who)| who),
             unanswered: u32::try_from(unanswered).unwrap_or(u32::MAX),
             rev: queue.rev(),
             repeat: queue.repeat(),
@@ -435,13 +446,17 @@ impl Core {
             chat: facts.chat,
             adverts: facts.adverts,
             can_ask: facts.can_ask,
+            can_balance: facts.can_balance,
             who_has: facts.who_has,
             can_offer: facts.can_offer,
             can_host: facts.can_host,
             offer: facts.offer,
             offer_past: self.offer_past.clone(),
             pictures: facts.pictures,
-            queue: facts.queue.map(|queue| self.queue(queue, facts.unanswered)).unwrap_or_default(),
+            queue: facts
+                .queue
+                .map(|queue| self.queue(queue, facts.unanswered, facts.reordered))
+                .unwrap_or_default(),
             playback: PlaybackView {
                 timeline: facts.timeline,
                 duration_ms: current.map_or(0, |item| item.track.duration_ms),

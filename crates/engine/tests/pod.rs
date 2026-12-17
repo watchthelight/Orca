@@ -898,6 +898,72 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
     drop(guest);
 }
 
+/// Balance (minor 9, docs/decisions/0028-queue-balance.md): either side asks, the host works the
+/// order out from its own queue, and both sides show the same turns. Balanced already is no
+/// error and moves nothing, and a locked queue refuses the guest.
+#[tokio::test(start_paused = true)]
+async fn the_queue_is_balanced_by_the_host_and_both_sides_show_the_same_turns() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    assert!(host_view.borrow().state.can_balance && guest_view.borrow().state.can_balance);
+    let tracks = catalog();
+    let one = vec![track(&tracks, "blue-hour").await];
+    host.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
+    see(&mut guest_view, "the first track playing", |view| playing(view, "Blue hour")).await;
+
+    // The host adds two, then the guest adds two: upcoming is host, host, guest, guest.
+    let pair =
+        || async { vec![track(&tracks, "weightless").await, track(&tracks, "night-drive").await] };
+    host.command(Command::Add { tracks: pair().await, place: Place::End, note: None })
+        .await
+        .expect("added");
+    see(&mut guest_view, "the host's two", |view| view.state.queue.upcoming.len() == 2).await;
+    guest
+        .command(Command::Add { tracks: pair().await, place: Place::End, note: None })
+        .await
+        .expect("added");
+    let by = |view: &PodView| -> Vec<ParticipantId> {
+        view.state.queue.upcoming.iter().map(|item| item.added_by).collect()
+    };
+    let (h, g) = (ParticipantId::HOST, ParticipantId::GUEST);
+    see(&mut host_view, "four upcoming", |view| by(view) == [h, h, g, g]).await;
+    see(&mut guest_view, "four upcoming", |view| by(view) == [h, h, g, g]).await;
+    let first = host_view.borrow().state.queue.upcoming[0].id;
+
+    guest.command(Command::Balance).await.expect("the guest asks");
+    let hosts = see(&mut host_view, "turns at the host", |view| by(view) == [h, g, h, g]).await;
+    let guests = see(&mut guest_view, "turns at the guest", |view| by(view) == [h, g, h, g]).await;
+    // Both show the same rows in the same order, and the track that was next still is.
+    let ids = |view: &PodView| -> Vec<_> {
+        view.state.queue.upcoming.iter().map(|item| item.id).collect()
+    };
+    assert_eq!(ids(&hosts), ids(&guests));
+    // Both sides heard who pressed it, from the host's event.
+    assert_eq!(hosts.state.queue.reordered_by, Some(g));
+    assert_eq!(guests.state.queue.reordered_by, Some(g));
+    assert_eq!(hosts.state.queue.upcoming[0].id, first);
+
+    // Balanced already: nothing is refused and nothing moves.
+    let rev = host_view.borrow().state.queue.rev;
+    host.command(Command::Balance).await.expect("a no-op is not an error");
+    guest.command(Command::Balance).await.expect("a no-op is not an error");
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(host_view.borrow().state.queue.rev, rev);
+    assert_eq!(guest_view.borrow().state.queue.rev, rev);
+
+    // A lock stops the guest, not the host.
+    let listen_only = Permissions { queue: false, playback: true };
+    host.command(Command::Permissions { permissions: listen_only }).await.expect("permissions");
+    see(&mut guest_view, "the lock", |view| view.state.permissions == listen_only).await;
+    let refused = guest.command(Command::Balance).await;
+    assert!(
+        matches!(refused, Err(Refusal::Rejected { reason: RejectReason::NotAllowed })),
+        "{refused:?}"
+    );
+}
+
 /// The host hands the Pod to a guest (minor 8, docs/decisions/0024-handing-the-pod-to-a-guest.md).
 /// A no leaves everything as it was. A yes makes that guest the host: the queue, the track
 /// that plays and its place, the people and what they said go with it, the two swap seats,

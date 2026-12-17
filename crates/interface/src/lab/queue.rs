@@ -44,6 +44,10 @@ pub struct Wish {
     pub note: Option<usize>,
     /// The question before the queue is cleared is on.
     pub clearing: bool,
+    /// The people who added the rows take turns already (Balance has nothing to do).
+    pub alternate: bool,
+    /// The host's Orca does not know the balance request (protocol before minor 9).
+    pub old_host: bool,
 }
 
 impl Wish {
@@ -59,6 +63,8 @@ impl Wish {
             waiting: None,
             note: None,
             clearing: false,
+            alternate: false,
+            old_host: false,
         }
     }
 }
@@ -80,6 +86,11 @@ pub fn wish(state: &str) -> Option<Wish> {
         "queue-waiting" => Wish { waiting: Some(1), ..Wish::none() },
         "queue-note" => Wish { note: Some(1), ..Wish::none() },
         "queue-clearing" => Wish { clearing: true, ..Wish::none() },
+        // Balance (Orca 3.0): six tracks added unevenly, the same six already in turns, and the
+        // same six asked of a host that does not know the request.
+        "queue-balance" => Wish { list: Some(6), ..Wish::none() },
+        "queue-balanced" => Wish { list: Some(6), alternate: true, ..Wish::none() },
+        "queue-balance-old-host" => Wish { list: Some(6), old_host: true, ..Wish::none() },
         _ => return None,
     })
 }
@@ -116,13 +127,19 @@ fn catalog() -> Vec<Track> {
 
 /// The made-up queue `queue=N` gives: the catalog but for what plays, over and over, each
 /// added by the host or by the first guest (`itemFor`, `LabPod`).
-fn upcoming(now: &str, count: usize) -> Vec<Item> {
+fn upcoming(now: &str, count: usize, alternate: bool) -> Vec<Item> {
     let rest: Vec<Track> = catalog().into_iter().filter(|track| track.title != now).collect();
     let matched = Availability { state: "matched".into(), confidence: Some(100.0) };
     (0..count)
         .map(|at| Item {
             id: format!("lab-item-{}", at + 1),
-            added_by: if at % 3 == 0 { 0 } else { 1 },
+            added_by: if alternate {
+                (at % 2) as u8
+            } else if at % 3 == 0 {
+                0
+            } else {
+                1
+            },
             track: rest[at % rest.len()].clone(),
             availability: vec![matched.clone(); 8],
             mine: Mine { lookup: "ready".into(), ..Mine::default() },
@@ -135,10 +152,11 @@ fn upcoming(now: &str, count: usize) -> Vec<Item> {
 pub fn shape(mut view: PodView, wish: &Wish) -> PodView {
     if let Some(count) = wish.list {
         let now = view.queue.current.as_ref().map(|item| item.track.title.clone());
-        view.queue.upcoming = upcoming(now.as_deref().unwrap_or(""), count);
+        view.queue.upcoming = upcoming(now.as_deref().unwrap_or(""), count, wish.alternate);
         view.queue.upcoming_ms =
             view.queue.upcoming.iter().map(|item| item.track.duration_ms).sum();
     }
+    view.can_balance = !wish.old_host;
     if wish.service {
         view.player.provider = "spotify".into();
     }
@@ -230,13 +248,70 @@ mod tests {
 
     #[test]
     fn the_long_queue_cycles_the_catalog_without_the_track_that_plays() {
-        let rows = upcoming("A distant horizon", 14);
+        let rows = upcoming("A distant horizon", 14, false);
         assert_eq!(rows.len(), 14);
         assert_eq!(rows[0].track.title, "Blue hour");
         // Eleven tracks are left, so the twelfth row is the first again.
         assert_eq!(rows[11].track.title, "Blue hour");
         assert_eq!(rows[0].id, "lab-item-1");
         assert_eq!((rows[0].added_by, rows[1].added_by, rows[3].added_by), (0, 1, 0));
+    }
+
+    fn open_pod(wish: &str, host: bool) -> PodView {
+        let view = PodView {
+            stage: "open".into(),
+            role: if host { "host" } else { "guest" }.into(),
+            permissions: crate::pod::Permissions { queue: true, playback: true },
+            ..PodView::default()
+        };
+        shape(view, &wish_of(wish))
+    }
+
+    fn wish_of(state: &str) -> Wish {
+        wish(state).expect("a state of the queue")
+    }
+
+    #[test]
+    fn balance_is_on_for_an_uneven_queue_and_says_why_when_it_is_off() {
+        use crate::screens::pod::standing::balance_off;
+        use crate::screens::pod::words;
+        // Added by the host, then twice by the guest, then the host again: not in turns yet.
+        assert_eq!(balance_off(&open_pod("queue-balance", false)), None);
+        assert_eq!(balance_off(&open_pod("queue-balance", true)), None);
+        assert_eq!(balance_off(&open_pod("queue-balanced", true)), Some(words::BALANCE_DONE));
+        assert_eq!(
+            balance_off(&open_pod("queue-balance-old-host", false)),
+            Some(words::BALANCE_OLD_HOST)
+        );
+        // Locked: the guest is told the queue is locked, as for every control of the queue.
+        let mut locked = open_pod("queue-balance", false);
+        locked.permissions.queue = false;
+        assert_eq!(balance_off(&locked), Some(words::QUEUE_LOCKED));
+        // One person, one track, no track.
+        let mut alone = open_pod("queue-balance", true);
+        for item in &mut alone.queue.upcoming {
+            item.added_by = 0;
+        }
+        assert_eq!(balance_off(&alone), Some(words::BALANCE_ONE_PERSON));
+        alone.queue.upcoming.truncate(1);
+        assert_eq!(balance_off(&alone), Some(words::BALANCE_NOTHING));
+    }
+
+    #[test]
+    fn the_order_the_button_waits_for_is_the_one_the_host_will_work_out() {
+        use crate::screens::pod::standing::balanced_order;
+        let view = open_pod("queue-balance", true);
+        let order = balanced_order(&view);
+        let mut sorted = order.clone();
+        sorted.sort();
+        let mut rows: Vec<String> = view.queue.upcoming.iter().map(|row| row.id.clone()).collect();
+        rows.sort();
+        assert_eq!(sorted, rows);
+        // Rows 1, 4 of the host's and 2, 3, 5, 6 of the guest's: turns from the first row on.
+        assert_eq!(
+            order,
+            ["lab-item-1", "lab-item-2", "lab-item-4", "lab-item-3", "lab-item-5", "lab-item-6"]
+        );
     }
 
     #[test]

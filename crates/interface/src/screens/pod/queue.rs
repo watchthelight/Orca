@@ -28,7 +28,7 @@ use orca_ui::tree::{Align, Corners, Look, Node, Shadow, solid};
 use super::art::{Cover, framed};
 use super::panel::scrolling;
 use super::parts::{Tool, tool};
-use super::standing::{jump_off, others, queue_off};
+use super::standing::{balance_off, jump_off, others, queue_off};
 use super::words;
 use crate::controls::{Ui, mix};
 use crate::field::{Field, Shape};
@@ -153,6 +153,7 @@ pub mod keys {
     pub const ADD_TRACKS: Key = key("queue.add-tracks");
     pub const CLEAR: Key = key("queue.clear");
     pub const SHUFFLE: Key = key("queue.shuffle");
+    pub const BALANCE: Key = key("queue.balance");
     pub const GRIP: Key = key("queue.grip");
     pub const SHIFT: Key = key("queue.shift");
     pub const REPEAT: Key = key("queue.repeat");
@@ -883,6 +884,15 @@ pub fn queue(
             Tool::new(keys::SHUFFLE, "shuffle", Icon::Shuffle, words::SHUFFLE)
                 .size(32.0, 18.0)
                 .off(upcoming.len() < 2),
+        ));
+        // Balance: scales. It stays where Shuffle is, off with its reason as the tooltip.
+        let off = balance_off(view);
+        tools.push(tool(
+            ui,
+            Tool::new(keys::BALANCE, "balance", Icon::Balance, words::BALANCE)
+                .size(32.0, 18.0)
+                .off(off.is_some())
+                .titled(off.unwrap_or(words::BALANCE_HINT)),
         ));
         let repeat = view.queue.repeat != "off";
         let (icon, label) = match view.queue.repeat.as_str() {

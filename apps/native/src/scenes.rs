@@ -28,7 +28,7 @@ use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::{jump_off, queue_off};
+use orca_interface::screens::pod::standing::{balance_off, jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
@@ -2338,6 +2338,13 @@ impl Shell {
         } else if pressed == queue::SHUFFLE {
             self.news.shuffled(Instant::now());
             self.send(serde_json::json!({"do": "shuffle"}));
+        } else if pressed == queue::BALANCE {
+            // Off, with its reason in the tooltip, when locked, alone or balanced already: no
+            // request goes out, and the host is asked only when there is something to do.
+            if balance_off(view).is_none() {
+                self.news.balanced(Instant::now());
+                self.send(serde_json::json!({"do": "balance"}));
+            }
         } else if pressed == queue::REPEAT {
             let next = match view.queue.repeat.as_str() {
                 "off" => "queue",
