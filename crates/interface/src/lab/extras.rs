@@ -10,7 +10,7 @@ use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::marks::Player;
-use crate::screens::compact::{Art, compact, luminous};
+use crate::screens::compact::{Art, Feel, Which, compact, luminous};
 use crate::screens::home::{Home, home};
 use crate::screens::lab_pages::{support_page, type_page};
 use crate::screens::report::{self, Crash, Logs};
@@ -67,8 +67,24 @@ pub fn build<'a>(
             root.children.push(dialog);
             return Some(root);
         }
-        "playing&compact=1" => {
-            let view = crate::lab::fixture("playing");
+        other if other.ends_with("&compact=1") => {
+            // Any Pod state of the laboratory, in the compact player: the state's own name, as
+            // the reference takes it (`asking&compact=1`), or a fixture with wishes
+            // (`playing-guest&offer=you&compact=1`).
+            let inner = other.strip_suffix("&compact=1").unwrap_or(other);
+            let view = match super::podrow::resolve(inner) {
+                Some(made) => {
+                    let mut view = crate::lab::fixture(made.view);
+                    made.apply(&mut view);
+                    view
+                }
+                None => {
+                    let name = super::fixture_of(inner).map_or(inner, |(fixture, _)| fixture);
+                    let mut view = crate::lab::fixture(name);
+                    view.can_host = view.can_host || !view.is_host();
+                    view
+                }
+            };
             let telemetry = std::fs::read_to_string(format!(
                 "{}/../../apps/desktop/fixtures/pod/telemetry-host.json",
                 env!("CARGO_MANIFEST_DIR")
@@ -79,8 +95,10 @@ pub fn build<'a>(
             // The environment is an opaque ground, so the browser draws this text with the
             // color fringes of ClearType: the whole window is one such layer.
             let mut ui = Ui { fonts, theme: luminous(&theme), frame: ui.frame };
+            let faces = [(Which::of(&view), 1.0)];
+            let feel = Feel { faces: &faces, notice: None, accepting: false };
             let mut root =
-                compact(&mut ui, &painted(&sky, None), &view, &telemetry, false, Art::Lab);
+                compact(&mut ui, &painted(&sky, None), &view, &telemetry, false, Art::Lab, &feel);
             root.item.look.lcd = true;
             return Some(root);
         }

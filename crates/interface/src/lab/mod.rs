@@ -69,6 +69,13 @@ fn build_state<'a>(
     state: &str,
     elevation: f64,
 ) -> Option<Node> {
+    // Any Pod state as the compact player shows it (`asking&compact=1`): the wishes after the
+    // state's name belong to the state, and the Pod's own screen would take them as its own.
+    if state.ends_with("&compact=1")
+        && let Some(root) = extras::build(frame, fonts, state, elevation)
+    {
+        return Some(root);
+    }
     if let Some(root) = pod::build(frame, fonts, state, elevation) {
         return Some(root);
     }

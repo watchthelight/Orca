@@ -50,8 +50,8 @@ const SITES: &[Site] = &[
         file: "pod/Compact.svelte",
         titles: 14,
         props: 0,
-        missing: 3,
-        native: "screens/compact.rs; the asking, the offer and the end of a Pod are not built there",
+        missing: 0,
+        native: "screens/compact.rs (the player, the asking, the offer and the end of a Pod)",
     },
     Site {
         file: "pod/Controls.svelte",
@@ -234,8 +234,8 @@ fn what_is_not_a_tooltip_or_not_built_is_counted_and_the_rest_is_covered() {
     let total: usize = SITES.iter().map(|site| site.titles).sum();
     // The rows that name where the tooltip is cover the others.
     assert!(SITES.iter().all(|site| !site.native.is_empty()));
-    assert_eq!(total - props - missing, 85, "tooltip sites with a native counterpart");
-    // The gaps are features the native interface does not draw (the heart on the stage and the
-    // compact player's asking and offer), not tooltips that were forgotten.
-    assert_eq!(missing, 4);
+    assert_eq!(total - props - missing, 88, "tooltip sites with a native counterpart");
+    // The gap is a feature the native interface does not draw (the heart on the stage), not a
+    // tooltip that was forgotten.
+    assert_eq!(missing, 1);
 }

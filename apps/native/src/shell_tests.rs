@@ -603,6 +603,18 @@ async fn the_window_is_between_its_sizes_until_it_says_it_has_arrived() {
 }
 
 #[tokio::test]
+async fn the_compact_players_offer_buttons_wait_for_the_answer_and_home_leaves() {
+    use orca_interface::screens::compact::keys;
+    let mut shell = hosting();
+    shell.compact_keys(keys::OFFER_ACCEPT);
+    assert!(shell.row.accepting, "an accepted offer waits for the Pod's answer");
+    shell.compact_keys(keys::OFFER_DECLINE);
+    assert!(!shell.row.accepting);
+    shell.compact_keys(keys::HOME);
+    assert!(shell.view.is_none() || shell.ended.is_some(), "Home leaves the Pod");
+}
+
+#[tokio::test]
 async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_key_draws_it() {
     use orca_interface::screens::pod::people::keys;
     use orca_ui::anim::sub;

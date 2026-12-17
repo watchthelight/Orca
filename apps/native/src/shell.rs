@@ -175,6 +175,8 @@ pub struct Shell {
     pub screens: Crossing<u64>,
     /// The pages of Settings, the same.
     pub pages: Crossing<Pane>,
+    /// The compact player's side: the face on show and the ones leaving.
+    pub compact_faces: Crossing<orca_interface::screens::compact::Which>,
 
     // Facts the screens show.
     pub version: Option<String>,
@@ -338,6 +340,7 @@ impl Shell {
             last_dialog: None,
             screens: Crossing::default(),
             pages: Crossing::default(),
+            compact_faces: Crossing::default(),
             version: None,
             statuses: None,
             notice: None,
@@ -1138,6 +1141,8 @@ impl Shell {
             self.core.compact_player_used();
         }
         self.compact_on = on;
+        // The side's faces start afresh with the window.
+        self.compact_faces = Crossing::default();
         self.switching = Some(Instant::now());
         self.out.push(Command::Compact {
             on,
