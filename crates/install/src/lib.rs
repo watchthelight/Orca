@@ -99,6 +99,18 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether a path lies in a folder, whichever form each is written in: a short `RUNNER~1`
+/// form and the long name are the same folder.
+fn inside(path: &Path, dir: &Path) -> bool {
+    if path.starts_with(dir) {
+        return true;
+    }
+    match (fs::canonicalize(path), fs::canonicalize(dir)) {
+        (Ok(path), Ok(dir)) => path.starts_with(dir),
+        _ => false,
+    }
+}
+
 /// The uninstaller an NSIS entry names: `"C:\...\uninstall.exe"`, quoted or not.
 fn nsis_uninstaller(command: &str) -> Option<PathBuf> {
     let command = command.trim();
@@ -215,8 +227,7 @@ impl<'a> Install<'a> {
         }
         for name in [LINK, OTHER_LINK] {
             let link = self.menu.join(name);
-            if link.is_file()
-                && native::link_target(&link).is_ok_and(|target| target.starts_with(dir))
+            if link.is_file() && native::link_target(&link).is_ok_and(|target| inside(&target, dir))
             {
                 remove_soon(&link);
             }
