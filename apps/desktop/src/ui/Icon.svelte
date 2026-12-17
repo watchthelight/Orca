@@ -76,6 +76,8 @@
     },
     pin: { line: "M7 3.5h6M8 3.5v4.3l-2.2 3.2h8.4L12 7.8V3.5M10 11v5.5" },
     "pin-on": { area: "M6.6 2.75h6.8a.75.75 0 0 1 0 1.5h-.65v3.32l2.07 3a.75.75 0 0 1-.62 1.18H5.8a.75.75 0 0 1-.62-1.18l2.07-3V4.25H6.6a.75.75 0 0 1 0-1.5z", line: "M10 11.5v5" },
+    // Synced lyrics (3.0): a microphone. Used by the native interface; the table is shared.
+    lyrics: { line: "M10 3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1-4 0V5.5a2 2 0 0 1 2-2zM6 9.5a4 4 0 0 0 8 0M10 13.5v3M7.5 16.5h5" },
   } as const satisfies Record<string, Shape>;
 
   export type IconName = keyof typeof shapes;

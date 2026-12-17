@@ -50,11 +50,12 @@ pub enum Icon {
     Cover,
     Pin,
     PinOn,
+    Lyrics,
 }
 
 impl Icon {
     /// Every icon, in the order of the Svelte table.
-    pub const ALL: [Icon; 41] = [
+    pub const ALL: [Icon; 42] = [
         Icon::Plus,
         Icon::People,
         Icon::Heart,
@@ -96,6 +97,7 @@ impl Icon {
         Icon::Cover,
         Icon::Pin,
         Icon::PinOn,
+        Icon::Lyrics,
     ];
 
     /// The name the Svelte table gives it.
@@ -142,6 +144,7 @@ impl Icon {
             Icon::Cover => "cover",
             Icon::Pin => "pin",
             Icon::PinOn => "pin-on",
+            Icon::Lyrics => "lyrics",
         }
     }
 
@@ -303,6 +306,12 @@ impl Icon {
                 Some(
                     "M6.6 2.75h6.8a.75.75 0 0 1 0 1.5h-.65v3.32l2.07 3a.75.75 0 0 1-.62 1.18H5.8a.75.75 0 0 1-.62-1.18l2.07-3V4.25H6.6a.75.75 0 0 1 0-1.5z",
                 ),
+            ),
+            Icon::Lyrics => (
+                Some(
+                    "M10 3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1-4 0V5.5a2 2 0 0 1 2-2zM6 9.5a4 4 0 0 0 8 0M10 13.5v3M7.5 16.5h5",
+                ),
+                None,
             ),
         }
     }

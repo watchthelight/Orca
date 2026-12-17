@@ -33,6 +33,8 @@ pub const NEXT: &str = "Next";
 pub const PREVIOUS: &str = "Previous";
 pub const MUTE: &str = "Mute";
 pub const CHAT_OPEN: &str = "Pod chat";
+/// The lyrics button: its name and its tooltip.
+pub const LYRICS_OPEN: &str = "Lyrics";
 pub const WEB_CONTROL: &str = "Control from a phone";
 pub const COMPACT_PLAYER: &str = "Compact player";
 pub const HIDE_QUEUE: &str = "Hide queue";

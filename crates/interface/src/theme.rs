@@ -40,7 +40,7 @@ pub struct Theme {
 }
 
 /// `color-mix(in srgb, a part, b)`.
-fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
+pub fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
     let m = |x: f32, y: f32| x * part + y * (1.0 - part);
     sk::Color4f::new(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a))
 }
