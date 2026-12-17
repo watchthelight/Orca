@@ -42,7 +42,9 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     }
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
-        "playing" => ("playing", "telemetry-host"),
+        "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" => {
+            ("playing", "telemetry-host")
+        }
         "paused" => ("paused", "telemetry-host"),
         "away" => ("away", "telemetry-host"),
         "playing-guest" => ("playing-guest", "telemetry-guest"),
@@ -233,6 +235,27 @@ pub(super) fn rasterised(draw: impl Fn(&sk::Canvas, sk::Rect) + 'static) -> Cove
     })
 }
 
+/// The stage's heart in its lab states (2.5.6: `lab=playing&like=<id>&likeon=spotify`, with the
+/// library's calls answered from `apps/desktop/fixtures/library.json`): the playing track is a
+/// track on Spotify, liked (`stage-liked`: t1 is among the liked songs) or not (t2), or the
+/// heart is blocked because Spotify is not open from Orca (`stage-heart-off`).
+fn stage_heart(state: &str, view: &mut PodView) -> Option<crate::screens::pod::stage::Heart> {
+    let (id, blocked) = match state {
+        "stage-heart" => ("t2", None),
+        "stage-liked" => ("t1", None),
+        "stage-heart-off" => ("t2", Some("Open Spotify from Orca to like tracks.")),
+        _ => return None,
+    };
+    view.player.provider = "spotify".into();
+    let current = view.queue.current.as_mut()?;
+    current.mine.id = Some(id.into());
+    Some(crate::screens::pod::stage::Heart {
+        liked: state == "stage-liked",
+        blocked: blocked.map(str::to_owned),
+        ..Default::default()
+    })
+}
+
 /// The whole window in one of the open-Pod states, or `None` for any other state.
 pub fn build<'a>(
     frame: &mut Frame<'a>,
@@ -249,6 +272,7 @@ pub fn build<'a>(
     };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
+    let heart = stage_heart(state, &mut view);
     let wish = super::queue::wish(state);
     if let Some(wish) = &wish {
         view = super::queue::shape(view, wish);
@@ -326,6 +350,7 @@ pub fn build<'a>(
         // 2.5.6's laboratory gives the screen no way to open a player.
         can_open_player: false,
         stage_art: None,
+        heart: heart.as_ref(),
     };
     let panel = p
         .panel_open

@@ -5,7 +5,7 @@
 //! Under the names stands the one thing that is wrong on this side, when something is, with the
 //! button that mends it: open the player, follow the Pod, resync.
 //!
-//! Not drawn yet: the dedication card, the heart of Spotify and TIDAL, and a title that takes
+//! Not drawn yet: the dedication card and a title that takes
 //! two lines. The stage's names keep their room
 //! as the page keeps it, so the cover is the size it is with them.
 
@@ -20,7 +20,8 @@ use super::{lines, words};
 use crate::controls::Ui;
 use crate::pod::PodView;
 use crate::theme::{radius, space, text};
-use crate::widgets::{Button, CLEAR, Kind, button};
+use crate::transition::Effect;
+use crate::widgets::{Button, CLEAR, Kind, button, icon_button};
 
 pub mod keys {
     use super::{Key, key};
@@ -29,6 +30,78 @@ pub mod keys {
     pub const OPEN_PLAYER: Key = key("pod.stage.open-player");
     pub const FOLLOW: Key = key("pod.stage.follow");
     pub const RESYNC: Key = key("pod.stage.resync");
+    /// The heart beside the artists (pod/Like.svelte).
+    pub const HEART: Key = key("pod.stage.heart");
+}
+
+/// How the stage's heart stands (pod/Like.svelte): there is one for a track that is on the
+/// listener's own service (Spotify or TIDAL) and has an id there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heart {
+    /// The track is in the listener's liked songs.
+    pub liked: bool,
+    /// Why the heart cannot be used, or none.
+    pub blocked: Option<String>,
+    /// A like or an unlike is on its way.
+    pub busy: bool,
+    /// Why the last change did not go through, beside the heart.
+    pub notice: Option<String>,
+    /// The success that is felt, its words and how long ago it came, in milliseconds.
+    pub felt: Option<(String, f32)>,
+}
+
+/// The heart, its `Confirm` and the notice, as they stand in the byline.
+fn heart_nodes(ui: &mut Ui, heart: &Heart, title: &str) -> Vec<Node> {
+    let theme = ui.theme;
+    let label = if heart.liked { words::like::unlike(title) } else { words::like::like(title) };
+    let tip =
+        heart.blocked.clone().or_else(|| heart.notice.clone()).unwrap_or_else(|| label.clone());
+    let icon = if heart.liked { Icon::HeartOn } else { Icon::Heart };
+    let button = icon_button(ui, keys::HEART, "heart", icon, &label).title(tip);
+    // `Confirm`: always in the line, with its padding, and see-through until a success.
+    let style = text::META.weight(600.0);
+    let total = (crate::motion::duration::ENTER
+        + crate::motion::duration::HOLD
+        + crate::motion::duration::EXIT) as f32;
+    let shell = |children: Vec<Node>| {
+        Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(space::S1), height: zero() },
+            padding: Rect {
+                left: length(space::S2),
+                right: length(space::S2),
+                top: length(space::S1),
+                bottom: length(space::S1),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        })
+        .name("confirm")
+        .inert()
+        .children(children)
+    };
+    let confirm = match &heart.felt {
+        Some((said, ms)) if *ms < total => {
+            let chip = shell(vec![
+                Node::icon(Icon::Check, 14.0, theme.fg),
+                Node::text(ui.fonts.shape(said, &style), style.line, theme.fg),
+            ])
+            .access(accesskit::Role::Status, said.clone())
+            .look(Look {
+                ground: Some(solid(theme.wash_strong)),
+                corners: Corners::orca(radius::CONTROL),
+                ..Look::default()
+            });
+            Effect::chip(*ms).apply(chip)
+        }
+        _ => shell(Vec::new()),
+    };
+    let mut out = vec![button, confirm];
+    if let Some(notice) = &heart.notice {
+        out.push(Node::text(ui.fonts.shape(notice, &text::META), text::META.line, theme.fg_soft));
+    }
+    out
 }
 
 /// What the button under the trouble line does.
@@ -257,6 +330,7 @@ pub fn stage(
     side: f32,
     width: f32,
     can_open: bool,
+    heart: Option<&Heart>,
 ) -> Node {
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
@@ -344,10 +418,16 @@ pub fn stage(
                     min_size: Size { width: zero(), height: length(32.0) },
                     ..Style::default()
                 })
-                .child(
-                    Node::ellipsis(artists.clone(), ui.fonts, by_style, theme.fg_soft)
-                        .title(artists.clone()),
-                ),
+                .children({
+                    let mut line = vec![
+                        Node::ellipsis(artists.clone(), ui.fonts, by_style, theme.fg_soft)
+                            .title(artists.clone()),
+                    ];
+                    if let Some(heart) = heart {
+                        line.extend(heart_nodes(ui, heart, &item.track.title));
+                    }
+                    line
+                }),
             );
             names.push(who);
             names.push(reactions(ui, view));

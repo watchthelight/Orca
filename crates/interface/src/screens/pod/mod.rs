@@ -71,6 +71,8 @@ pub struct Pod<'a> {
     /// The cover the stage shows while one track's cover gives way to the next's, in place of
     /// the current item's own (`Some(None)`: no cover at all). The queue's rows keep their own.
     pub stage_art: Option<Option<Cover>>,
+    /// The stage's heart, for a track on the listener's own Spotify or TIDAL.
+    pub heart: Option<&'a stage::Heart>,
 }
 
 impl Pod<'_> {
@@ -124,7 +126,7 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
         Some(chosen) => chosen.clone(),
         None => p.view.queue.current.as_ref().and_then(|item| (p.art)(item)),
     };
-    let stage = stage::stage(ui, p.view, current, side, first, p.can_open_player);
+    let stage = stage::stage(ui, p.view, current, side, first, p.can_open_player, p.heart);
 
     let mut columns = vec![stage];
     if beside {

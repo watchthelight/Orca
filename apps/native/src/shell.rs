@@ -282,6 +282,8 @@ pub struct Shell {
     pub add_note: Field,
     pub finds: crate::finds::Finds,
     pub stock: crate::library::Stock,
+    /// The heart on the stage.
+    pub heart: crate::heart::HeartState,
     pub chat_field: Field,
     pub chat_seen: u64,
     /// The smaller parts of the page (`gaps.rs`).
@@ -407,6 +409,7 @@ impl Shell {
             add_note: Field::new(""),
             finds: crate::finds::Finds::default(),
             stock: crate::library::Stock::default(),
+            heart: crate::heart::HeartState::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
             gaps: crate::gaps::Gaps::default(),
@@ -1339,6 +1342,7 @@ impl Shell {
                     }
                 }
             }
+            Msg::Heart(answered) => self.take_heart(answered),
             Msg::Library(answered) => {
                 if self.panel == Some(Panel::Add) {
                     let view = self.view.take();

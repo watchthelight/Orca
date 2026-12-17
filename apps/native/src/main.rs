@@ -17,6 +17,7 @@ mod dev;
 mod dial;
 mod finds;
 mod gaps;
+mod heart;
 mod host;
 mod icon;
 mod inbox;

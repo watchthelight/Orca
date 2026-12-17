@@ -755,6 +755,8 @@ impl Shell {
         let row = self.people_row(ui, view, notice.as_deref(), &friend);
         let stage_art = self.stage_art(ui.frame.tweens, view, player);
         let can_open_player = player.is_some();
+        self.follow_heart(view);
+        let heart = self.heart_view(Instant::now());
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
@@ -786,6 +788,7 @@ impl Shell {
             row,
             can_open_player,
             stage_art,
+            heart: heart.as_ref(),
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -835,6 +838,9 @@ impl Shell {
             if let Some(at) = self.library_wake(now) {
                 soonest(at);
             }
+        }
+        if let Some(at) = self.heart_wake(now) {
+            soonest(at);
         }
         let held = [
             self.scrub.map(|held| held.until),
@@ -2154,6 +2160,8 @@ impl Shell {
         } else if pressed == controls::QUEUE {
             self.queue_shown = !self.queue_shown;
             self.store.set_flag(store::QUEUE_HIDDEN, !self.queue_shown);
+        } else if pressed == stage::HEART {
+            self.toggle_heart();
         } else if pressed == stage::OPEN_PLAYER {
             if let Some(player) = self.pod_player() {
                 self.open_player(player, false);

@@ -76,6 +76,8 @@ pub enum Msg {
     Found { turn: u64, query: String, link: bool, result: Result<crate::finds::Answer, String> },
     /// What the library answered the add panel, or the program's own account of a change.
     Library(crate::library::Answered),
+    /// What came back for the stage's heart.
+    Heart(crate::heart::Answered),
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
