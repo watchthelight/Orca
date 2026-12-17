@@ -5,9 +5,9 @@
 //! Under the names stands the one thing that is wrong on this side, when something is, with the
 //! button that mends it: open the player, follow the Pod, resync.
 //!
-//! Not drawn yet: the dedication card, the heart of Spotify and TIDAL, and a title that takes
-//! two lines. The stage's names keep their room
-//! as the page keeps it, so the cover is the size it is with them.
+//! The title takes two lines, or one while something is wrong, the last cut with an ellipsis.
+//! Not drawn yet: the dedication card and the heart of Spotify and TIDAL. The stage's names keep
+//! their room as the page keeps it, so the cover is the size it is with them.
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
@@ -148,7 +148,8 @@ fn trouble_line(ui: &mut Ui, view: &PodView, fix: Option<Fix>, said: &str, width
 /// What the names take under the cover with the trouble line under them (a grid gap of 4 and
 /// the line's own margin of 4 above it).
 pub fn names_height_with(ui: &Ui, view: &PodView, can_open: bool, width: f32) -> f32 {
-    let base = names_height(width);
+    let (title, _) = title_style(width);
+    let base = names_height(width) + (title_lines(ui, view, width) as f32 - 1.0) * title.line;
     match trouble_of(view) {
         Some(said) => {
             let fix = fix_of(view, can_open);
@@ -171,6 +172,15 @@ pub fn title_style(width: f32) -> (TextStyle, TextStyle) {
         TextStyle::new(Face::Display, 600.0, title, snap(title * 1.12)).spacing(-0.01 * title),
         TextStyle::new(Face::Sans, 400.0, subtitle, snap(subtitle * 1.4)),
     )
+}
+
+/// How many lines the title takes: as many as its words make in the stage's width, at most two,
+/// or one while something is wrong on this side (`.stage__title`, `-webkit-line-clamp`).
+fn title_lines(ui: &Ui, view: &PodView, width: f32) -> usize {
+    let most = if trouble_of(view).is_some() { 1 } else { 2 };
+    let Some(item) = &view.queue.current else { return 1 };
+    let (style, _) = title_style(width);
+    ui.fonts.wrap(&item.track.title, &style, width).len().clamp(1, most)
 }
 
 /// What the names take under the cover: the title, the byline of 32, the reactions of 32 and
@@ -329,11 +339,13 @@ pub fn stage(
                 ..Style::default()
             })
             .child(
-                Node::text(
-                    ui.fonts.shape(&item.track.title, &title_style),
-                    title_style.line,
+                Node::paragraph(
+                    item.track.title.clone(),
+                    title_style,
                     theme.fg,
+                    orca_ui::tree::Align::Start,
                 )
+                .clamped(if trouble_of(view).is_some() { 1 } else { 2 })
                 .title(item.track.title.clone()),
             )
             .child(

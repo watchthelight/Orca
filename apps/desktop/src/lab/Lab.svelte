@@ -373,6 +373,16 @@
     // `fail=<kind>` (unavailable, player, timeout, mismatch, other) is a track the player did
     // not load, `absent=1` a player that is not running, `independent=1` a side that does not
     // follow the Pod.
+    // `longtitle=1`: the track that plays has a title of many words, for the stage's two lines
+    // and the clamp that cuts the second (`-webkit-line-clamp`).
+    if (wishes.get("longtitle") !== null && pod !== null) {
+      const view = pod.view;
+      const current = view.queue.current;
+      if (current !== null) {
+        const title = "A very long title that goes on and on, past the width of the stage and well beyond a second line of the title, so that it has to be cut";
+        pod.view = { ...view, queue: { ...view.queue, current: { ...current, track: { ...current.track, title } } } };
+      }
+    }
     const fail = wishes.get("fail");
     if (fail !== null && pod !== null) {
       const view = pod.view;

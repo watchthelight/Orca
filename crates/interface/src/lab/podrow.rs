@@ -139,6 +139,11 @@ impl Resolved {
         if let Some(seats) = self.wish("ad") {
             view.adverts = seats.split(',').filter_map(|seat| seat.parse().ok()).collect();
         }
+        if self.wish("longtitle").is_some()
+            && let Some(current) = &mut view.queue.current
+        {
+            current.track.title = "A very long title that goes on and on, past the width of the stage and well beyond a second line of the title, so that it has to be cut".into();
+        }
         if let Some(failure) = self.wish("fail") {
             view.playback.failure = Some(failure.to_owned());
         }
