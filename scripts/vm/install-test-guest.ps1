@@ -14,7 +14,7 @@
   Cases:
     1   old NSIS install replaced through its own uninstaller
     2   2.5.6 replaced in place
-    3   as 1, but uninstall.exe is renamed away first
+    3   as 1, but uninstall.exe is moved out of the old folder first
     3b  as 1, but uninstall.exe is a program that ends with an error
     clean  only removes what a case leaves
 #>
@@ -324,8 +324,8 @@ try {
             if (-not (Install-Nsis)) { break }
             $oldVersion = (Get-Entry).DisplayVersion
             if ($Case -eq '3') {
-                Rename-Item (Join-Path $nsisDir 'uninstall.exe') 'uninstall.exe.away'
-                Check 'uninstall.exe is renamed away' (-not (Test-Path (Join-Path $nsisDir 'uninstall.exe'))) ''
+                Move-Item (Join-Path $nsisDir 'uninstall.exe') (Join-Path $Dir 'uninstall.exe.away')
+                Check 'uninstall.exe is moved away' (-not (Test-Path (Join-Path $nsisDir 'uninstall.exe'))) ''
             }
             if ($Case -eq '3b') {
                 Copy-Item (Join-Path $env:SystemRoot 'System32\find.exe') (Join-Path $nsisDir 'uninstall.exe') -Force
@@ -337,6 +337,7 @@ try {
             } else {
                 $info.nsis_folder_left = @(Get-ChildItem $nsisDir -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
                 Log ('old folder after: ' + ($info.nsis_folder_left -join ', '))
+                Check 'the leftover old program was removed and the empty old folder with it' (-not (Test-Path $nsisDir)) ('left: ' + ($info.nsis_folder_left -join ', '))
             }
             Check-Ours $nativeVersion
             Check-Data
