@@ -40,6 +40,7 @@ pub mod keys {
     pub const SEND_LOGS: Key = key("settings.help.logs");
     pub const SHOW_INTRO: Key = key("settings.help.intro");
     pub const LICENSES: Key = key("settings.licenses");
+    pub const SPONSOR: Key = key("settings.help.sponsor");
 }
 
 /// The words of these categories (strings/settings.ts, players.ts, friends.ts, help.ts).
@@ -207,6 +208,7 @@ pub mod words {
     pub const LICENSE: &str = "License";
     pub const LICENSE_OF: &str = "Orca Source License 1.0";
     pub const SHOW_LICENSES: &str = "Show licenses";
+    pub const SPONSOR: &str = "Sponsor";
     pub const LICENSES_MISSING: &str = "This copy of Orca came without its license file. The licenses are on the release page, beside the program.";
 
     pub fn licenses_failed(reason: &str) -> String {
@@ -1477,10 +1479,20 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
                 .children(facts),
             ),
     );
-    about.push(alone(button(
-        ui,
-        Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES),
-    )));
+    // Show licenses, and beside it Sponsor, which opens watchthelight's GitHub Sponsors page.
+    let licenses =
+        button(ui, Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES));
+    let sponsor = button(ui, Button::new(keys::SPONSOR, "sponsor", Kind::Line, words::SPONSOR));
+    about.push(alone(
+        Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(space::S4), height: zero() },
+            ..Style::default()
+        })
+        .name("settings-about-act")
+        .children([licenses, sponsor]),
+    ));
     if let Some(said) = &pane.license_notice {
         about.push(notice(ui, said));
     }
