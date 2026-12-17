@@ -115,6 +115,11 @@ fn player_row(ui: &mut Ui, home: &Home) -> Node {
             min_size: Size { width: auto(), height: length(16.0) },
             ..Style::default()
         })
+        .title(if home.presence == strings::players::RUNNING {
+            strings::players::no_session(player.name())
+        } else {
+            String::new()
+        })
         .child(Node::text(
             ui.fonts.shape(home.presence, &text::META),
             text::META.line,
@@ -175,6 +180,9 @@ fn player_row(ui: &mut Ui, home: &Home) -> Node {
         };
         recolour(&mut node, theme.fg);
         node.item.access = Some((accesskit::Role::Button, label));
+        if act == Act::Restart {
+            node = node.title(strings::players::restart_why(player.name()));
+        }
         children.push(node);
     }
     if let Some(menu) = &home.menu {

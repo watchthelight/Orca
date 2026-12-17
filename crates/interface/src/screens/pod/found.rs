@@ -128,7 +128,8 @@ pub enum Part {
     Group(String),
     /// The bar over an opened list: a note or a heading on the left, Add all on the right
     /// (`.add__bar`). `all` is whether Add all is drawn, and then whether it cannot be used now.
-    Bar { left: BarLeft, all: Option<bool> },
+    /// `why` is the tooltip of Add all: the reason the Pod will not take tracks.
+    Bar { left: BarLeft, all: Option<bool>, why: Option<String> },
     /// Tracks, one row each.
     Tracks { rows: super::add::Window, dim: bool },
     /// Playlists, albums or artists: a press on row `i` is `sub(base, i)`.
@@ -252,7 +253,7 @@ pub fn line(ui: &Ui, words: &str) -> Node {
 }
 
 /// The bar of an opened list.
-pub fn bar(ui: &mut Ui, left: &BarLeft, all: Option<bool>) -> Node {
+pub fn bar(ui: &mut Ui, left: &BarLeft, all: Option<bool>, why: Option<&str>) -> Node {
     let theme = ui.theme;
     let left = match left {
         BarLeft::Note(words) if words.is_empty() => Node::new(Style::default()),
@@ -278,7 +279,7 @@ pub fn bar(ui: &mut Ui, left: &BarLeft, all: Option<bool>) -> Node {
         b.pad = Some(space::S3);
         b.radius = radius::CONTROL;
         b.disabled = off;
-        parts.push(button(ui, b));
+        parts.push(button(ui, b).title(why.unwrap_or_default()));
     }
     Node::new(Style {
         display: Display::Flex,
@@ -448,6 +449,7 @@ pub fn heart(ui: &mut Ui, key: Key, state: Heart, title: &str, near: f32) -> Nod
         ..side
     })
     .name("heart")
+    .title(words.clone())
     .key(key)
     .access(accesskit::Role::Button, words)
     .look(Look {
@@ -497,6 +499,7 @@ pub fn plus(
         ..side.clone()
     })
     .name("to-playlist")
+    .title(TO_PLAYLIST)
     .key(button_key)
     .access(accesskit::Role::Button, format!("Add {title} to a playlist"))
     .look(Look {
@@ -757,6 +760,7 @@ pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str, record: bool) -
         ..Style::default()
     })
     .name("hit-has")
+    .title(said)
     .access(accesskit::Role::Image, said)
     .with(Box::new(move |_canvas, rect| {
         if record {

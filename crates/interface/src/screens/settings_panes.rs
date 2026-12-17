@@ -707,7 +707,12 @@ pub fn player(ui: &mut Ui, pane: &PlayerPane) -> Node {
                             ui,
                             Button::new(sub(keys::SIGN, at as u64), "sign", Kind::Line, label)
                                 .disabled(*step == SignIn::NotInBuild),
-                        ),
+                        )
+                        .title(if *step == SignIn::NotInBuild {
+                            words::no_sign_in_why(who.name())
+                        } else {
+                            String::new()
+                        }),
                     ],
                 );
                 each.style.padding.left = length(space::S2);

@@ -282,6 +282,7 @@ fn credit(ui: &Ui) -> Node {
         }),
     )
     .name("artist")
+    .title(words::ARTIST_TITLE)
     .key(keys::ARTIST)
     .access(accesskit::Role::Button, words::ARTIST_TITLE);
     link.style.flex_shrink = 0.0;

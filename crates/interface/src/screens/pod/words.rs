@@ -21,6 +21,9 @@ pub const CONNECTING: &str = "Connecting\u{2026}";
 pub const QUEUE_LOCKED: &str = "The host has locked the queue.";
 pub const PLAYBACK_LOCKED: &str = "The host has locked playback.";
 pub const BOTH_LOCKED: &str = "The host has locked the queue and playback.";
+/// The tooltip of the measurements, and of them when they are old (`strip.open`, `strip.stale`).
+pub const STRIP_OPEN: &str = "Open the sync panel";
+pub const STRIP_STALE: &str = "Last measured too long ago to trust.";
 pub const NO_VOLUME: &str = "Can't read the player's volume.";
 pub const POSITION: &str = "Position";
 pub const VOLUME: &str = "Volume";

@@ -452,10 +452,15 @@ impl Shell {
                 if self.face == Face::Invite {
                     actions.extend(invite::bar_actions(&mut ui, &view));
                 } else {
-                    actions.push(button(
-                        &mut ui,
-                        Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
-                    ));
+                    // The way to the invitation says why when every seat is taken.
+                    let full = if view.full() { orca_interface::strings::invite::FULL } else { "" };
+                    actions.push(
+                        button(
+                            &mut ui,
+                            Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
+                        )
+                        .title(full),
+                    );
                 }
             }
             actions.push(icon_button(&mut ui, GEAR, "settings", Icon::Settings, "Settings"));

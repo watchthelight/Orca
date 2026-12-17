@@ -144,6 +144,11 @@ fn line(view: &PodView, person: &Participant) -> String {
     words::role_line(words::service(&person.provider), person.id == 0)
 }
 
+/// Name and line on pointing, where a crowded row shows only the picture (`hint`).
+fn hint(view: &PodView, person: &Participant, crowded: bool) -> Option<String> {
+    crowded.then(|| format!("{}, {}", person.name, line(view, person)))
+}
+
 /// A person's disc and, unless the row is crowded, their name and line.
 fn who(ui: &Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node> {
     let theme = ui.theme;
@@ -273,6 +278,7 @@ fn item(
         ..Style::default()
     })
     .children(label);
+    let tip = why.unwrap_or_default().to_owned();
     Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -288,6 +294,7 @@ fn item(
         ..Style::default()
     })
     .name(name)
+    .title(tip)
     .key(key)
     .access(role, words)
     .look(Look {
@@ -517,9 +524,12 @@ fn ending(ui: &mut Ui, view: &PodView, row: &Row, hosting: bool) -> Vec<Node> {
             lines::offer_to_you(&host.name)
         };
         let busy = row.accepting || !view.can_host;
+        let accept_tip =
+            if view.can_host { lines::OFFER_ACCEPT_HINT } else { lines::OFFER_CANT_HOST };
         return vec![
-            ask(ui, &said),
-            button(ui, word(Kind::Solid, keys::ACCEPT, "accept", lines::OFFER_ACCEPT, busy)),
+            ask(ui, &said).title(lines::offer_to_you(&host.name)),
+            button(ui, word(Kind::Solid, keys::ACCEPT, "accept", lines::OFFER_ACCEPT, busy))
+                .title(accept_tip),
             button(
                 ui,
                 word(Kind::Quiet, keys::DECLINE, "decline", lines::OFFER_DECLINE, row.accepting),
@@ -528,7 +538,8 @@ fn ending(ui: &mut Ui, view: &PodView, row: &Row, hosting: bool) -> Vec<Node> {
     }
     if let (true, Some(offered)) = (hosting, offered) {
         return vec![
-            ask(ui, &lines::offer_waiting(&offered.name)),
+            ask(ui, &lines::offer_waiting(&offered.name))
+                .title(lines::offer_waiting(&offered.name)),
             button(
                 ui,
                 word(Kind::Quiet, keys::TAKE_BACK, "take-back", lines::OFFER_TAKE_BACK, false),
@@ -544,7 +555,7 @@ fn ending(ui: &mut Ui, view: &PodView, row: &Row, hosting: bool) -> Vec<Node> {
             lines::END_QUESTION_ALL.to_owned()
         };
         return vec![
-            ask(ui, &said),
+            ask(ui, &said).title(lines::end_question(&together)),
             button(ui, word(Kind::Line, keys::END_YES, "end-yes", words::END_POD, false)),
             button(ui, word(Kind::Quiet, keys::END_NO, "end-no", lines::CANCEL, false)),
         ];
@@ -571,7 +582,10 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
         if can_befriend(view, row.mine, row.known, host) {
             inside.push(befriend_button(ui, host));
         }
-        let node = Node::new(person_row()).name("person").children(inside);
+        let node = Node::new(person_row())
+            .name("person")
+            .title(hint(view, host, crowded).unwrap_or_default())
+            .children(inside);
         list.push(Effect::fade(row.seat_in(host.id)).apply(node));
     }
     for guest in &view.guests {
@@ -589,6 +603,8 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
                 open,
                 inside,
             );
+            let button = button
+                .title(hint(view, guest, crowded).unwrap_or_else(|| lines::GUEST_MENU.to_owned()));
             let button = Effect::fade(row.seat_in(guest.id)).apply(button);
             let mut cell = Node::new(Style {
                 display: Display::Flex,
@@ -605,7 +621,10 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
             if can_befriend(view, row.mine, row.known, guest) {
                 inside.push(befriend_button(ui, guest));
             }
-            let node = Node::new(person_row()).name("person").children(inside);
+            let node = Node::new(person_row())
+                .name("person")
+                .title(hint(view, guest, crowded).unwrap_or_default())
+                .children(inside);
             list.push(Effect::fade(row.seat_in(guest.id)).apply(node));
         }
     }
@@ -625,7 +644,8 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
             )),
         ];
         let button =
-            menu_button(ui, keys::INVITE_SEAT, "invite-seat", words::INVITE, false, inside);
+            menu_button(ui, keys::INVITE_SEAT, "invite-seat", words::INVITE, false, inside)
+                .title(words::INVITE);
         let button = Effect::fade(row.seat_in(INVITE_SEAT)).apply(button);
         list.push(
             Node::new(Style {
@@ -661,11 +681,14 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
         );
     }
     if view.player.provider == "simulated" {
-        end.push(Node::text(
-            ui.fonts.shape(words::service("simulated"), &text::META),
-            text::META.line,
-            theme.fg_soft,
-        ));
+        end.push(
+            Node::text(
+                ui.fonts.shape(words::service("simulated"), &text::META),
+                text::META.line,
+                theme.fg_soft,
+            )
+            .title(lines::SIMULATED_TIP),
+        );
     }
     let offered = view.offer.is_some() && (view.offer == Some(view.you) || hosting);
     for node in ending(ui, view, row, hosting) {

@@ -203,16 +203,21 @@ pub fn picture_choices(ui: &mut Ui, profile: &Profile, view: &PictureView, cente
     let mut stack = Vec::new();
     if signed.is_empty() {
         for (at, each) in &signable {
-            stack.push(button(
-                ui,
-                Button::new(
-                    sub(keys::USE, *at as u64),
-                    "sign-in",
-                    Kind::Line,
-                    &words::sign_in(&each.name),
+            let why =
+                if each.available { String::new() } else { super::words::not_in_build(&each.name) };
+            stack.push(
+                button(
+                    ui,
+                    Button::new(
+                        sub(keys::USE, *at as u64),
+                        "sign-in",
+                        Kind::Line,
+                        &words::sign_in(&each.name),
+                    )
+                    .disabled(!each.available),
                 )
-                .disabled(!each.available),
-            ));
+                .title(why),
+            );
         }
     } else {
         for (at, each) in &signed {
@@ -246,10 +251,18 @@ pub fn picture_choices(ui: &mut Ui, profile: &Profile, view: &PictureView, cente
             };
             (label, !discord.available || view.discord_busy.is_some() || view.busy.is_some())
         };
-        stack.push(button(
-            ui,
-            Button::new(keys::DISCORD, "use-discord", Kind::Line, label).disabled(disabled),
-        ));
+        let why = if discord.available || from_discord {
+            String::new()
+        } else {
+            super::words::not_in_build("Discord")
+        };
+        stack.push(
+            button(
+                ui,
+                Button::new(keys::DISCORD, "use-discord", Kind::Line, label).disabled(disabled),
+            )
+            .title(why),
+        );
     }
     if !stack.is_empty() {
         parts.push(
