@@ -246,10 +246,6 @@ fn hit(ui: &mut Ui, index: usize, row: &Row, quiet: bool) -> Node {
         duration::STATE as f32,
         curve::standard,
     );
-    // `opacity: 0` hides the actions and keeps them in the page: they have their names for a
-    // screen reader and the keyboard's Tab. A box at nought is left out of the tree here, so
-    // they rest at a thousandth, which no pixel shows.
-    let near = near.max(0.001);
     let ground = ui.frame.tweens.to(
         sub(id, 8),
         f32::from(u8::from(pointed)),

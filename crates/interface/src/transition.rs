@@ -230,6 +230,10 @@ impl Effect {
     /// Puts the effect on a box. Text in a box that is blurred or fading is drawn gray, as the
     /// browser draws it, so the box gives up the layer that gave it ClearType's colour.
     pub fn apply(self, mut node: Node) -> Node {
+        // What a transition has taken all the way out is gone from the page: it takes nothing.
+        if self.opacity <= 0.0 {
+            node.item.inert = true;
+        }
         let look = &mut node.item.look;
         look.opacity *= self.opacity;
         look.blur += self.blur;
