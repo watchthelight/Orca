@@ -263,13 +263,15 @@ console of its own; its lines reach a parent that redirects its output, as the c
 
 Not wired because the interface crate has no control for it (nothing was invented):
 
-- Pod panels. The add panel lists the results of a search with Play next and Add on each row
-  (`finds.rs`, `adding.rs`), and that is all of it: albums and artists the library finds, the
-  Your library tab (shelves, Liked Songs, opening one in place, Add all), the heart and Add to
-  playlist on a row (`library_playlists`, `library_albums`, `library_tracks`, `library_artist`,
-  `library_liked`, `library_like`, `library_add`), the marks of who in the Pod has a track
-  (`pod_command` `ask`) and the confirmation in the panel's head are not built, and the Your
-  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`). The
+- Pod panels. The add panel is wired as pod/AddTracks.svelte has it: search with albums and
+  artists, the Your library tab (shelves, Liked Songs, a list opened in place and Back, Add all),
+  the heart and Add to playlist on a row, the marks of who in the Pod has a track (`ask`) and the
+  chip in the head (`apps/native/src/library.rs`, `whohas.rs`; the parts are
+  `crates/interface/src/screens/pod/found.rs` and `library.rs`). Not matched: the body's crossing
+  when the tab or the open list changes and each row's arrival, the menu of playlists does not
+  flip above its button near the window's lower edge and closes only on a press on a control or
+  Escape, a long name is not cut with an ellipsis, and the marks carry no pictures of people
+  (the interface crate draws none anywhere). The phone's panel does not exist (`webcontrol_*`). The
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.

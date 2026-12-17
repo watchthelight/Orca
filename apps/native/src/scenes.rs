@@ -601,12 +601,17 @@ impl Shell {
         );
         let which = self.panel.or(if panel_t > 0.0 { self.last_panel } else { None });
         let room = panel_room::room(ui, BAR).0;
-        let rows = if which == Some(Panel::Add) {
-            self.want_result_covers();
-            self.add_rows(view, Instant::now())
+        let now = Instant::now();
+        let (body, opened, leaving, arriving) = if which == Some(Panel::Add) {
+            self.want_library_covers();
+            self.body_begin(now, ui.frame.tweens.reduced);
+            let (parts, opened) = self.add_body(view, now);
+            let (body, leaving, arriving) = self.body_end(parts);
+            (body, opened, leaving, arriving)
         } else {
-            Vec::new()
+            (std::rc::Rc::new(Vec::new()), None, None, 1.0)
         };
+        let (chip, results) = (self.chip_ms(now), self.results_id());
         let panel = match which {
             Some(Panel::Add) => Some(add::add(
                 ui,
@@ -614,12 +619,17 @@ impl Shell {
                     tab: self.add_tab,
                     search: &mut self.add_search,
                     note: &mut self.add_note,
-                    library: false,
+                    library: self.finds.player().is_some(),
+                    notes: view.reactions,
                     room,
-                    rows,
-                    stale: self.finds.stale(),
-                    status: self.finds.status(),
+                    opened,
+                    said: self.stock.said.clone(),
+                    body,
+                    leaving,
+                    arriving,
                     hint: self.finds.hint(),
+                    chip,
+                    results,
                 },
             )),
             Some(Panel::Sync) => {
@@ -701,6 +711,9 @@ impl Shell {
                 && *since + crate::finds::SLOW > now
             {
                 soonest(*since + crate::finds::SLOW);
+            }
+            if let Some(at) = self.library_wake(now) {
+                soonest(at);
             }
         }
         let held = [
@@ -1334,6 +1347,10 @@ impl Shell {
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
         {
+            // The way back of an add panel with a list open in place closes the list first.
+            if pressed == add::keys::BACK && self.back_from_open() {
+                return true;
+            }
             self.panel = None;
             return true;
         }
@@ -1341,6 +1358,7 @@ impl Shell {
             Some(Panel::Add) => {
                 if pressed == add::keys::SEARCH {
                     self.add_tab = Tab::Search;
+                    self.out.push(Command::Focus(add::keys::FIELD));
                     return true;
                 }
                 return self.row_keys(pressed, view);
@@ -2053,6 +2071,20 @@ impl App for Shell {
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
                     self.activate(asks::CANCEL);
+                } else if self.panel == Some(Panel::Add) && self.stock.menu.take().is_some() {
+                    // An open menu of playlists closes first, as a popover does.
+                } else if self.panel == Some(Panel::Add)
+                    && self.add_tab == Tab::Search
+                    && self.stock.open.is_none()
+                    && frame.focused == Some(add::keys::FIELD)
+                {
+                    // Escape in the search field closes the panel.
+                    self.panel = None;
+                }
+            }
+            Event::PointerDown(pressed) => {
+                if self.panel == Some(Panel::Add) {
+                    self.dismiss_menu(*pressed);
                 }
             }
             Event::Activate(pressed) => self.activate(*pressed),

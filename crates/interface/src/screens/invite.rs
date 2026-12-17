@@ -61,11 +61,7 @@ fn person(ui: &Ui, disc: Node, name: Option<&str>, line: &str) -> Node {
                     max_size: Size { width: percent(1.0), height: auto() },
                     ..Style::default()
                 })
-                .child(Node::text(
-                    ui.fonts.shape(name, &text::STRONG),
-                    text::STRONG.line,
-                    theme.fg,
-                )),
+                .child(Node::ellipsis(name, ui.fonts, text::STRONG, theme.fg)),
             );
             children.push(Node::text(
                 ui.fonts.shape(line, &text::META),

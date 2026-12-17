@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use orca_app::library::LibraryFailure;
 use orca_app::players::Player;
 use orca_app::pod::{FindFailure, Hit, Reach};
+use orca_interface::screens::pod::library::{ArtistRef, Shelf};
 
 /// How long the field has to rest before a search goes out (`REST_MS`).
 pub const REST: Duration = Duration::from_millis(280);
@@ -37,6 +38,25 @@ pub enum Plan {
     Catalog,
 }
 
+/// What a search found: tracks, and the albums and artists a library finds with them.
+#[derive(Clone, Debug, Default)]
+pub struct Answer {
+    pub hits: Vec<Hit>,
+    pub albums: Vec<Shelf>,
+    pub artists: Vec<ArtistRef>,
+}
+
+impl Answer {
+    /// Tracks alone, as a catalog or a pasted link gives them.
+    pub fn tracks(hits: Vec<Hit>) -> Self {
+        Self { hits, ..Self::default() }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.hits.is_empty() && self.albums.is_empty() && self.artists.is_empty()
+    }
+}
+
 /// What the panel knows of its searching.
 #[derive(Debug, Default)]
 pub struct Finds {
@@ -51,6 +71,9 @@ pub struct Finds {
     pub busy: bool,
     pub notice: Option<String>,
     pub hits: Option<Vec<Hit>>,
+    /// The albums and artists the library found with them.
+    pub albums: Vec<Shelf>,
+    pub artists: Vec<ArtistRef>,
     /// Keys of results that went into the queue, so the row can say so.
     pub added: HashSet<String>,
     /// Rows whose add has no answer yet, and since when. A second press on one is not a
@@ -144,6 +167,8 @@ impl Finds {
         self.notice = None;
         if query.is_empty() {
             self.hits = None;
+            self.albums = Vec::new();
+            self.artists = Vec::new();
             self.busy = false;
             self.shown_for = String::new();
             return (self.turn, query, Plan::Nothing);
@@ -156,6 +181,8 @@ impl Finds {
             Plan::Catalog
         } else {
             self.hits = Some(Vec::new());
+            self.albums = Vec::new();
+            self.artists = Vec::new();
             self.shown_for.clone_from(&query);
             self.notice = Some(NO_CATALOG.to_owned());
             self.busy = false;
@@ -166,13 +193,7 @@ impl Finds {
     }
 
     /// An answer: kept when it is for the search last sent.
-    pub fn answer(
-        &mut self,
-        turn: u64,
-        query: String,
-        result: Result<Vec<Hit>, String>,
-        link: bool,
-    ) {
+    pub fn answer(&mut self, turn: u64, query: String, result: Result<Answer, String>, link: bool) {
         if turn != self.turn {
             return;
         }
@@ -182,11 +203,15 @@ impl Finds {
                 if link && found.is_empty() {
                     self.notice = Some(LINK_NEEDS_CATALOG.to_owned());
                 }
-                self.hits = Some(found);
+                self.hits = Some(found.hits);
+                self.albums = found.albums;
+                self.artists = found.artists;
                 self.shown_for = query;
             }
             Err(said) => {
                 self.hits = None;
+                self.albums = Vec::new();
+                self.artists = Vec::new();
                 self.notice = Some(said);
             }
         }
@@ -198,11 +223,14 @@ impl Finds {
             return Some(notice.clone());
         }
         // A search under way over results that are still shown is said by the dimming alone.
-        let over = self.hits.as_ref().is_some_and(|hits| !hits.is_empty());
+        let empty = self.hits.as_ref().is_some_and(Vec::is_empty)
+            && self.albums.is_empty()
+            && self.artists.is_empty();
+        let over = self.hits.as_ref().is_some_and(|_| !empty);
         if self.busy {
             return (!over).then(|| SEARCHING.to_owned());
         }
-        self.hits.as_ref().is_some_and(Vec::is_empty).then(|| NO_RESULTS.to_owned())
+        empty.then(|| NO_RESULTS.to_owned())
     }
 
     /// The rows that are on their way into the queue, as the page marks them, and the ones
@@ -296,9 +324,9 @@ mod tests {
         let (first, _, _) = finds.begin("https://example.org/track");
         let (second, query, plan) = finds.begin("https://example.org/other");
         assert_eq!(plan, Plan::Link);
-        finds.answer(first, "x".into(), Ok(vec![hit("old")]), true);
+        finds.answer(first, "x".into(), Ok(Answer::tracks(vec![hit("old")])), true);
         assert!(finds.hits.is_none() && finds.busy, "the older answer changed nothing");
-        finds.answer(second, query, Ok(vec![hit("new")]), true);
+        finds.answer(second, query, Ok(Answer::tracks(vec![hit("new")])), true);
         assert_eq!(finds.hits.as_ref().map(Vec::len), Some(1));
         assert!(!finds.busy);
     }
@@ -309,6 +337,19 @@ mod tests {
         let (_, _, plan) = finds.begin("blue");
         assert_eq!(plan, Plan::Nothing);
         assert_eq!(finds.status().as_deref(), Some(NO_CATALOG));
+    }
+
+    #[test]
+    fn albums_or_artists_alone_are_results_and_nothing_at_all_is_no_tracks_found() {
+        let mut finds = Finds { reach_read: true, ..Finds::default() };
+        let (turn, query, _) = finds.begin("https://example.org/track");
+        let album = Shelf { kind: "album".into(), name: "A".into(), ..Shelf::default() };
+        let found = Answer { albums: vec![album], ..Answer::default() };
+        finds.answer(turn, query, Ok(found), false);
+        assert_eq!(finds.status(), None);
+        assert!(finds.hits.as_ref().is_some_and(Vec::is_empty));
+        finds.albums.clear();
+        assert_eq!(finds.status().as_deref(), Some(NO_RESULTS));
     }
 
     #[test]

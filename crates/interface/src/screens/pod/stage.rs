@@ -200,7 +200,7 @@ pub fn stage(ui: &mut Ui, view: &PodView, cover: Option<Cover>, side: f32, width
                     ..Style::default()
                 })
                 .child(
-                    Node::text(ui.fonts.shape(&artists, &by_style), by_style.line, theme.fg_soft)
+                    Node::ellipsis(artists.clone(), ui.fonts, by_style, theme.fg_soft)
                         .title(artists.clone()),
                 ),
             );

@@ -263,8 +263,6 @@ struct Shown<'a> {
     carried: bool,
     /// A change of this row waits for the host.
     waiting: bool,
-    /// The width of the list the row is in, less the bar when it has one.
-    width: f32,
 }
 
 /// The word button of a row (`.button--quiet.row__word`): 28 high, the small type at 600, in
@@ -280,7 +278,7 @@ fn word_button(ui: &mut Ui, key: Key, name: &'static str, words: &str) -> Node {
 /// One row: the cover, the words, what can be done with it, the time, who added it, and the
 /// mark or the handle.
 fn row(ui: &mut Ui, shown: Shown) -> Node {
-    let Shown { view, item, spot, cover, allowed, drawn, carried, waiting, width } = shown;
+    let Shown { view, item, spot, cover, allowed, drawn, carried, waiting } = shown;
     let theme = ui.theme;
     let current = spot == Spot::Current;
     let left = spot == Spot::Left;
@@ -332,43 +330,25 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
     }
     let title_style = text::STRONG.weight(500.0);
     let by = second(view, item);
-    // The room the words have: the row less what stands beside them (the buttons' room is
-    // there all along), and each line is cut with an ellipsis where it passes it.
+    // Each line is cut with an ellipsis where it passes the room the row gives it; the cut
+    // line says the whole of itself on pointing.
     let adder = crate::screens::pod::seat(view, item.added_by);
     let (to_top, remove) = tools_of(allowed, spot);
-    let word = word_of(view, item);
-    let word_w = word.map_or(0.0, |word| {
-        let said = if word == Word::UseIt { words::USE_IT } else { words::PASTE_LINK };
-        let style = text::META.weight(600.0);
-        ui.fonts.shape(said, &style).width + 2.0 * space::S2 + 2.0
-    });
-    let actions_w = word_w + 32.0 * (usize::from(to_top) + usize::from(remove)) as f32;
-    let beside = actions_w + 40.0 + 24.0 + if adder.is_some() { 18.0 } else { 0.0 };
-    let parts_n = 4 + usize::from(adder.is_some());
-    let room =
-        (width - 2.0 * space::S2 - (parts_n - 1) as f32 * space::S2 - beside - 40.0 - space::S3)
-            .max(0.0);
     let mut lines = vec![
-        Node::text(
-            ui.fonts.elide(&item.track.title, &title_style, room),
-            title_style.line,
-            title_ink,
-        ),
-        Node::text(ui.fonts.elide(&by, &text::META, room), text::META.line, by_ink),
+        Node::ellipsis(item.track.title.clone(), ui.fonts, title_style, title_ink)
+            .title(item.track.title.clone()),
+        Node::ellipsis(by.clone(), ui.fonts, text::META, by_ink).title(by.clone()),
     ];
     if let Some(note) = &item.note {
         let style = text::META.italic();
         lines.push(
-            Node::text(
-                ui.fonts.elide(&words::note_in_queue(note), &style, room),
-                style.line,
-                theme.fg_soft,
-            )
-            .title(note.clone()),
+            Node::ellipsis(words::note_in_queue(note), ui.fonts, style, theme.fg_soft)
+                .title(note.clone()),
         );
     }
     let words_box = Node::new(Style {
         display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
@@ -683,10 +663,6 @@ fn rows(
         None => sub(keys::ROW, u64::MAX),
     };
     let focused = ui.frame.focused.and_then(|key| (0..all.len()).find(|at| row_key(*at) == key));
-    // The list's width, less the bar when what is in it is taller than it is.
-    let (column, tall) = super::panel::room(ui, super::BAR);
-    let content = all.len() as f32 * ROW + if form_at.is_some() { FORM } else { 0.0 } + space::S2;
-    let width = column - if content > tall - 80.0 { orca_ui::scrollbar::WIDTH } else { 0.0 };
     let mut flow = motion.reflow.borrow_mut();
     let built = near(&tops, lo, hi, &|at| flow.drawn_top(places[at].0), &|at| {
         form_at == Some(at)
@@ -737,7 +713,6 @@ fn rows(
                 drawn: drawn.get(at).copied(),
                 carried: is_held,
                 waiting: motion.waiting.contains(&item.id),
-                width,
             },
         ));
         if form_at == Some(at)
@@ -772,7 +747,6 @@ fn rows(
                 drawn: Some(Drawn { id: 0, dy: 0.0, opacity: faded }),
                 carried: false,
                 waiting: false,
-                width,
             },
         );
         copy.style.position = Position::Absolute;

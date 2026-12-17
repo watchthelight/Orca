@@ -440,19 +440,13 @@ pub fn compact(
     }));
 
     let title = match item {
-        Some(item) => {
-            Node::text(fonts.shape(&item.track.title, &text::LABEL), text::LABEL.line, theme.fg)
-        }
-        None => Node::text(
-            fonts.shape(words::NOTHING_PLAYING, &text::LABEL),
-            text::LABEL.line,
-            theme.fg_soft,
-        ),
+        Some(item) => Node::ellipsis(item.track.title.clone(), fonts, text::LABEL, theme.fg),
+        None => Node::ellipsis(words::NOTHING_PLAYING, fonts, text::LABEL, theme.fg_soft),
     };
     let mut names = vec![title];
     if let Some(item) = item {
         let by = item.track.artists.join(", ");
-        names.push(Node::text(fonts.shape(&by, &text::META), text::META.line, theme.fg_soft));
+        names.push(Node::ellipsis(by, fonts, text::META, theme.fg_soft));
     }
     // `.compact__line`: a flex row aligned on the text's baseline; the dot's baseline is its
     // bottom edge.
@@ -491,6 +485,7 @@ pub fn compact(
     names.push(line);
     let names = Node::new(Style {
         display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
         align_content: AlignContent::START,
         min_size: Size { width: length(0.0), height: auto() },
         ..Style::default()

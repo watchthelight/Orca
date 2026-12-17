@@ -183,7 +183,7 @@ fn draw_svg(canvas: &sk::Canvas, rect: sk::Rect, svg: &str) {
 /// The laboratory's test cover of a title: six are drawn, one for each track of the simulated
 /// catalog, and one title has none. Any other title would get two flat shapes in a hue of its
 /// own, which no state of this file needs.
-fn cover_of(title: &str) -> Option<Cover> {
+pub(super) fn cover_of(title: &str) -> Option<Cover> {
     let svg: &'static str = match title {
         "A distant horizon" => include_str!("../../../../apps/desktop/src/lab/art/horizon.svg"),
         "Blue hour" => include_str!("../../../../apps/desktop/src/lab/art/blue-hour.svg"),
@@ -269,10 +269,9 @@ pub fn build<'a>(
             clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
         },
     };
-    let results = state == "add-results";
     let panel = p
         .panel_open
-        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, results));
+        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, state));
     let screen = pod(&mut ui, &p, panel, BAR);
     let mut actions = Vec::new();
     if view.is_host() {

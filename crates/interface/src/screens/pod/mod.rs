@@ -17,6 +17,8 @@ pub mod add;
 pub mod art;
 pub mod chat;
 pub mod controls;
+pub mod found;
+pub mod library;
 pub mod panel;
 pub mod parts;
 pub mod people;

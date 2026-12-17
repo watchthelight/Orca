@@ -254,6 +254,28 @@ pub fn avatar_with(
     away: bool,
     lcd: bool,
 ) -> Node {
+    avatar_filtered(ui, name, hue, size, away, lcd, false)
+}
+
+/// `filter: grayscale(1)` of a colour: every channel becomes the luma of the three, as the
+/// filter's matrix says (0.2126, 0.7152, 0.0722).
+fn grayscale(c: [u8; 3]) -> [u8; 3] {
+    let luma = 0.2126 * f32::from(c[0]) + 0.7152 * f32::from(c[1]) + 0.0722 * f32::from(c[2]);
+    let v = luma.round().clamp(0.0, 255.0) as u8;
+    [v, v, v]
+}
+
+/// The same with the disc and its letter drawn in gray (`grey`), as a person whose service
+/// lacks a track is shown beside the row of a search result.
+pub fn avatar_filtered(
+    ui: &Ui,
+    name: Option<&str>,
+    hue: f64,
+    size: f32,
+    away: bool,
+    lcd: bool,
+    grey: bool,
+) -> Node {
     let theme = ui.theme;
     let base = Style {
         display: Display::Grid,
@@ -300,7 +322,10 @@ pub fn avatar_with(
     };
     let ground = crate::sky::oklch(0.73, 0.045, hue);
     let ink = crate::sky::oklch(0.3, 0.03, hue);
-    let rgb = |c: [u8; 3]| orca_ui::tree::rgba(c[0], c[1], c[2], 1.0);
+    let rgb = |c: [u8; 3]| {
+        let c = if grey { grayscale(c) } else { c };
+        orca_ui::tree::rgba(c[0], c[1], c[2], 1.0)
+    };
     let style = TextStyle::new(orca_ui::text::Face::Sans, 600.0, size * 0.4, size * 0.4);
     let shaped = ui.fonts.shape(&crate::pod::initial(name), &style);
     let (disc, ink) = (rgb(ground), rgb(ink));

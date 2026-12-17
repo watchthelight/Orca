@@ -1,0 +1,63 @@
+{
+  "_": "Made-up answers of a music service's library, for the design laboratory of both programs (scripts/ab/extra/add.mjs, crates/interface/src/lab/library.rs). A track is its id, and the service's own is spotify. <wtl> project: orca | file: apps/desktop/fixtures/library.json | author: watchthelight </wtl>",
+  "tracks": {
+    "t1": { "title": "Blue hour", "artists": ["The Marlowes"], "duration_ms": 222000 },
+    "t2": { "title": "Blue in Green", "artists": ["Miles Davis"], "duration_ms": 337000 },
+    "t3": { "title": "Blue Monday", "artists": ["New Order", "Hot Chip"], "duration_ms": 449000 },
+    "t4": { "title": "Bluebird", "artists": ["Paul McCartney", "Wings"], "duration_ms": 202000 },
+    "t5": { "title": "Weightless", "artists": ["Marconi Union"], "duration_ms": 481000 },
+    "t6": { "title": "Night drive", "artists": ["The Marlowes"], "duration_ms": 251000 },
+    "t7": { "title": "Low tide", "artists": ["Ada Voss"], "duration_ms": 188000 },
+    "t8": { "title": "Paper lanterns", "artists": ["Ada Voss"], "duration_ms": 214000 },
+    "t9": { "title": "A distant horizon", "artists": ["The Marlowes"], "duration_ms": 305000 },
+    "t10": { "title": "Harbour lights", "artists": ["Ada Voss"], "duration_ms": 176000 },
+    "t11": { "title": "Slow river", "artists": ["Juno Park"], "duration_ms": 233000 },
+    "t12": { "title": "Glass house", "artists": ["Juno Park"], "duration_ms": 199000 }
+  },
+  "playlists": {
+    "items": [
+      { "kind": "playlist", "id": "p1", "name": "Road Trip Mix", "by": "Sam", "count": 42, "artwork": null, "editable": true },
+      { "kind": "playlist", "id": "p2", "name": "Sunday Morning", "by": "Sam", "count": 1, "artwork": null, "editable": true },
+      { "kind": "playlist", "id": "p3", "name": "Late Night Jazz", "by": "Spotify", "count": 120, "artwork": null, "editable": false }
+    ],
+    "next": null
+  },
+  "albums": {
+    "items": [
+      { "kind": "album", "id": "a1", "name": "Blue Hour", "by": "The Marlowes", "count": 10, "artwork": null, "editable": false },
+      { "kind": "album", "id": "a2", "name": "Kind of Blue", "by": "Miles Davis", "count": 5, "artwork": null, "editable": false },
+      { "kind": "album", "id": "a3", "name": "Tideline", "by": "Ada Voss", "count": 12, "artwork": null, "editable": false }
+    ],
+    "next": "albums-2"
+  },
+  "albums_more": {
+    "items": [
+      { "kind": "album", "id": "a4", "name": "Glass House", "by": "Juno Park", "count": 9, "artwork": null, "editable": false }
+    ],
+    "next": null
+  },
+  "liked": ["t1", "t4", "t6", "t9", "t11"],
+  "shelf_tracks": {
+    "playlist:p1": ["t1", "t6", "t9", "t7", "t8", "t10", "t11", "t12"],
+    "playlist:p2": ["t5"],
+    "album:a1": ["t1", "t6", "t9"],
+    "liked:": ["t1", "t4", "t6", "t9", "t11"]
+  },
+  "find": {
+    "blue": {
+      "tracks": ["t1", "t2", "t3", "t4"],
+      "albums": ["a1", "a2"],
+      "artists": [
+        { "id": "ar1", "name": "Blue Harbour", "artwork": null },
+        { "id": "ar2", "name": "Bluebell Park", "artwork": null }
+      ]
+    }
+  },
+  "artist": {
+    "ar1": {
+      "artist": { "id": "ar1", "name": "Blue Harbour", "artwork": null },
+      "top": ["t1", "t6", "t9"],
+      "albums": ["a1", "a3"]
+    }
+  }
+}

@@ -183,7 +183,7 @@ pub(super) fn person_row(children: Vec<Node>) -> Node {
 /// A name that takes the room there is (`.friends__name`).
 pub(super) fn name_of(ui: &Ui, name: &str) -> Node {
     let style = text::STRONG;
-    let mut node = Node::text(ui.fonts.shape(name, &style), style.line, ui.theme.fg);
+    let mut node = Node::ellipsis(name, ui.fonts, style, ui.theme.fg);
     node.style.flex_grow = 1.0;
     node.style.flex_shrink = 1.0;
     node.style.min_size.width = zero();

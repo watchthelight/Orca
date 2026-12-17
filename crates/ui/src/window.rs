@@ -85,6 +85,9 @@ pub enum Command {
     Focus(Key),
     /// Takes the keyboard's focus off every control.
     Blur,
+    /// Puts a scrolling region (by its name's key) at this offset at once, kept inside what it
+    /// can scroll when it is next built (`scrollTop = n`).
+    ScrollTo(Key, f32),
     /// Another frame at this moment, though nothing else changes (a caret's blink, a clock).
     WakeAt(Instant),
     /// Where the text being typed stands, in CSS pixels of the window: an input method puts
@@ -230,6 +233,10 @@ pub enum Event {
     /// A press on a control that takes typing: where in it (from its top left), and the count
     /// of quick presses (two selects a word, three the whole line).
     Press { key: Key, at: sk::Point, clicks: u8 },
+    /// The pointer's button went down, over this control or over none: what a popover that
+    /// closes on a press elsewhere is told (`light dismiss`). It comes before the press' own
+    /// events.
+    PointerDown(Option<Key>),
     /// The pointer moved while it held that control.
     Drag { key: Key, at: sk::Point },
     /// A slider ([`Node::slider`]) was pressed, held and moved over, or let go (`last`): where
@@ -741,6 +748,9 @@ impl<A: App> Runner<A> {
                     self.focus_visible = true;
                 }
                 Command::Blur => self.focused = None,
+                Command::ScrollTo(key, offset) => {
+                    self.scrolls.to(key, offset, scroll::How::Precise, f32::MAX, Instant::now());
+                }
                 Command::WakeAt(at) => {
                     self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
                 }
@@ -1185,6 +1195,7 @@ impl<A: App> Runner<A> {
                     return;
                 }
                 let hit = self.hit(point);
+                self.send(Event::PointerDown(hit.key));
                 self.focus_visible = false;
                 self.tip.pressed();
                 self.sync_tip();

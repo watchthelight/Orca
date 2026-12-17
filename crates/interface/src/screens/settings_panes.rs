@@ -634,7 +634,7 @@ fn friend_row(ui: &mut Ui, at: usize, friend: &friends::Friend, extra: &Extra) -
     })
     .name("friend-name")
     .children([
-        Node::text(ui.fonts.shape(&friend.person.name, &name_style), name_style.line, theme.fg),
+        Node::ellipsis(&friend.person.name, ui.fonts, name_style, theme.fg),
         {
             let mut space_after = Node::new(Style {
                 size: Size {
