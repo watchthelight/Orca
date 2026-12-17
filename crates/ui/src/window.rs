@@ -85,6 +85,9 @@ pub enum Command {
     Focus(Key),
     /// Takes the keyboard's focus off every control.
     Blur,
+    /// Puts a scrolling region (by its name's key) at this offset at once, kept inside what it
+    /// can scroll when it is next built (`scrollTop = n`).
+    ScrollTo(Key, f32),
     /// Another frame at this moment, though nothing else changes (a caret's blink, a clock).
     WakeAt(Instant),
     /// Where the text being typed stands, in CSS pixels of the window: an input method puts
@@ -682,6 +685,9 @@ impl<A: App> Runner<A> {
                     self.focus_visible = true;
                 }
                 Command::Blur => self.focused = None,
+                Command::ScrollTo(key, offset) => {
+                    self.scrolls.to(key, offset, scroll::How::Precise, f32::MAX, Instant::now());
+                }
                 Command::WakeAt(at) => {
                     self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
                 }
