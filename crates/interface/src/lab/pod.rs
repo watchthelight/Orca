@@ -12,7 +12,7 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
-use crate::chrome::{title_bar, window};
+use crate::chrome::{title_bar_over, window};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::lab::queue::{Scroll, end_of};
@@ -201,7 +201,36 @@ pub(super) fn cover_of(title: &str) -> Option<Cover> {
         "Harbour lights" => return None,
         other => return Some(super::queue::cover_of(other)),
     };
-    Some(Cover::new(move |canvas, rect| draw_svg(canvas, rect, svg)))
+    Some(rasterised(move |canvas, rect| draw_svg(canvas, rect, svg)))
+}
+
+/// A cover that is drawn once for each size it is shown at, into a surface of one sample, and
+/// laid on as it is. 2.5.6 loads the test covers as `<img>` of an SVG, and the browser
+/// rasterises an SVG image into a bitmap of the box's own size, smoothed by coverage with each
+/// shape laid on by itself (where two shapes meet there is a seam that a sample count does not
+/// give), and then draws that bitmap 1:1. Drawn straight onto the frame's four samples the
+/// seam is not there (scripts/ab/compare.py on the stage cover: the reference's row at the
+/// foot of the pale band is lighter than both bands, which a resolve of samples cannot make).
+pub(super) fn rasterised(draw: impl Fn(&sk::Canvas, sk::Rect) + 'static) -> Cover {
+    let kept: RefCell<Option<((i32, i32), sk::Image)>> = RefCell::new(None);
+    Cover::new(move |canvas, rect| {
+        let size = (rect.width().round() as i32, rect.height().round() as i32);
+        let mut kept = kept.borrow_mut();
+        if kept.as_ref().is_none_or(|(had, _)| *had != size) {
+            let made = sk::surfaces::raster_n32_premul(size).map(|mut surface| {
+                draw(surface.canvas(), sk::Rect::from_wh(size.0 as f32, size.1 as f32));
+                surface.image_snapshot()
+            });
+            *kept = made.map(|image| (size, image));
+        }
+        match kept.as_ref() {
+            Some((_, image)) => {
+                canvas.draw_image(image, (rect.left.round(), rect.top.round()), None);
+            }
+            // A size no surface could be made for: drawn as it is.
+            None => draw(canvas, rect),
+        }
+    })
 }
 
 /// The whole window in one of the open-Pod states, or `None` for any other state.
@@ -309,7 +338,7 @@ pub fn build<'a>(
             Button::new(people::keys::INVITE, "invite", Kind::Quiet, "Invite"),
         ));
     }
-    let bar = title_bar(&mut ui, elevation, actions);
+    let bar = title_bar_over(&mut ui, elevation, actions, artwork.is_some());
     let ground = painted(&sky, None);
     let seen = ground.ground;
     let mut root = window(ground, screen, Some(bar));

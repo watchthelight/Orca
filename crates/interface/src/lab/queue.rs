@@ -176,7 +176,7 @@ pub fn cover_of(title: &str) -> Cover {
     for letter in title.chars() {
         hue = (hue * 31 + letter as u32) % 360;
     }
-    Cover::new(move |canvas, rect| {
+    super::pod::rasterised(move |canvas, rect| {
         let colour = |h: u32, s: f32, l: f32| hsl(h as f32, s, l);
         let scale = rect.width() / 600.0;
         canvas.save();

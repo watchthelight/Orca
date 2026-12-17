@@ -159,24 +159,44 @@ fn cap(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, label: &str) -> No
 
 /// Draws the sun at rest the way the browser does, in a layer of its own smoothed by
 /// coverage and not by samples, and lays it on.
-fn sun_layer(canvas: &sk::Canvas, rect: sk::Rect, elevation: f64, colour: sk::Color4f) {
+fn sun_layer(
+    canvas: &sk::Canvas,
+    rect: sk::Rect,
+    elevation: f64,
+    colour: sk::Color4f,
+    opacity: f32,
+) {
+    // The whole sun at one opacity, as the page's element has, and not each part of it.
+    if opacity < 1.0 {
+        canvas.save_layer_alpha(rect, (opacity * 255.0).round() as u32);
+    }
     orca_ui::layer::coverage(canvas, rect, |canvas| {
         paint_resting_sun(canvas, rect.center(), elevation, colour);
     });
+    if opacity < 1.0 {
+        canvas.restore();
+    }
 }
 
 /// The title bar. Its free space moves the window and a double click there maximizes it.
 pub fn title_bar(ui: &mut Ui, elevation: f64, before: Vec<Node>) -> Node {
-    title_bar_with(ui, elevation, before, None)
+    title_bar_with(ui, elevation, before, None, false)
+}
+
+/// The title bar over the artwork of a cover: the sun at rest stands back.
+pub fn title_bar_over(ui: &mut Ui, elevation: f64, before: Vec<Node>, covered: bool) -> Node {
+    title_bar_with(ui, elevation, before, None, covered)
 }
 
 /// The title bar with the sun dial's panel in the state `dial` gives, if it is open or on its
-/// way.
+/// way. `covered` says the artwork of a cover is the light behind the window, so the sun at
+/// rest stands at 0.45 (`.sundial[data-covered="true"] .sundial__sun`, chrome/Sundial.svelte).
 pub fn title_bar_with(
     ui: &mut Ui,
     elevation: f64,
     before: Vec<Node>,
     dial_view: Option<&DialView>,
+    covered: bool,
 ) -> Node {
     let theme = ui.theme;
     let back = if ui.frame.active { 1.0 } else { 0.55 };
@@ -204,10 +224,11 @@ pub fn title_bar_with(
             ));
     let pointed = ui.frame.hovered == Some(keys::SUNDIAL);
     let sun_ink = if pointed { theme.fg } else { theme.fg_soft };
+    let standing = if covered { 0.45 } else { 1.0 };
     let rest_sun = Node::drawing(
         32.0,
         32.0,
-        Box::new(move |canvas, rect| sun_layer(canvas, rect, elevation, sun_ink)),
+        Box::new(move |canvas, rect| sun_layer(canvas, rect, elevation, sun_ink, standing)),
     )
     .access(accesskit::Role::Button, strings::chrome::DIAL);
     let sun = crate::sundial::slot(ui, dial_view, rest_sun);

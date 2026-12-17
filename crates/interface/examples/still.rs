@@ -3,7 +3,7 @@
 //! 2.5.6 draws of the same state (scripts/ab/compare.py).
 //!
 //!   cargo run -p orca-interface --example still -- <state> <out.png> [--sky 30] [--scale 1]
-//!     [--size 1100x740] [--cpu] [--samples 4]
+//!     [--size 1100x740] [--cpu] [--samples 4] [--bench 50]
 //!     [--inactive] [--enter <movement> [--from <state>] --at <ms>]
 //!
 //! `--night <minutes>` holds the sun at a time of day on the even day (as the dial's hand does
@@ -181,7 +181,26 @@ fn main() -> ExitCode {
         };
         eprintln!("card: {}", card.name);
         let mut failed = None;
-        let samples = value("--samples").and_then(|v| v.parse().ok()).unwrap_or(4);
+        let samples = value("--samples")
+            .or_else(|| std::env::var("ORCA_STILL_SAMPLES").ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(4);
+        // `--bench <n>` times n more pictures of the state and prints the median and the
+        // fastest, in milliseconds: the cost of drawing it once, readback included.
+        if let Some(runs) = value("--bench").and_then(|v| v.parse::<usize>().ok()) {
+            let mut times = Vec::new();
+            for _ in 0..runs {
+                let began = std::time::Instant::now();
+                let _ = card.picture(w, h, samples, |canvas| {
+                    let _ = draw(canvas);
+                });
+                times.push(began.elapsed().as_secs_f64() * 1000.0);
+            }
+            times.sort_by(f64::total_cmp);
+            if let Some(median) = times.get(times.len() / 2) {
+                eprintln!("bench: median {median:.3} ms, fastest {:.3} ms of {runs}", times[0]);
+            }
+        }
         match card.picture(w, h, samples, |canvas| failed = draw(canvas).err()) {
             Ok(pixels) if failed.is_none() => pixels,
             Ok(_) => {

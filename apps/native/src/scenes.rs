@@ -514,7 +514,7 @@ impl Shell {
         overlay = self.overlay_node(&mut ui);
         let hovered = ui.frame.hovered == Some(bar::SUNDIAL);
         let dial = self.dial_view(hovered, artwork.is_some(), could);
-        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref());
+        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref(), artwork.is_some());
         let mut root = window(ground, screen, Some(title));
         router::cross_screens(&mut root, now, leaving);
         if id == ids::SETTINGS {
