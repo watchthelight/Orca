@@ -42,7 +42,7 @@ fn files(state: &str) -> Option<(&'static str, &'static str)> {
     }
     Some(match state {
         "pod-empty" => ("open-empty", "telemetry-idle"),
-        "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" => {
+        "playing" | "stage-heart" | "stage-liked" | "stage-heart-off" | "stage-version" => {
             ("playing", "telemetry-host")
         }
         "paused" => ("paused", "telemetry-host"),
@@ -235,6 +235,14 @@ pub(super) fn rasterised(draw: impl Fn(&sk::Canvas, sk::Rect) + 'static) -> Cove
     })
 }
 
+/// The other stage states: the playing track has a version (2.5.6: the reference sets
+/// `queue.current.track.version` through `window.__lab`, see scripts/ab/extra/stage.mjs).
+fn stage_wish(state: &str, view: &mut PodView) {
+    if let (true, Some(current)) = (state == "stage-version", view.queue.current.as_mut()) {
+        current.track.version = Some("Live".into());
+    }
+}
+
 /// The stage's heart in its lab states (2.5.6: `lab=playing&like=<id>&likeon=spotify`, with the
 /// library's calls answered from `apps/desktop/fixtures/library.json`): the playing track is a
 /// track on Spotify, liked (`stage-liked`: t1 is among the liked songs) or not (t2), or the
@@ -273,6 +281,7 @@ pub fn build<'a>(
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     let heart = stage_heart(state, &mut view);
+    stage_wish(state, &mut view);
     let wish = super::queue::wish(state);
     if let Some(wish) = &wish {
         view = super::queue::shape(view, wish);

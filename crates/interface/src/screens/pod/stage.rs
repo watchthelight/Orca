@@ -231,6 +231,29 @@ pub fn names_height_with(ui: &Ui, view: &PodView, can_open: bool, width: f32) ->
     }
 }
 
+/// The title and, after it, the version in the softer ink (`.stage__title`, `.stage__version`):
+/// one line, the version a space after the title. The tooltip is the title's.
+fn title_line(ui: &Ui, title: &str, version: Option<&str>, style: &TextStyle) -> Node {
+    let theme = ui.theme;
+    let mut parts = vec![Node::text(ui.fonts.shape(title, style), style.line, theme.fg)];
+    if let Some(version) = version {
+        parts.push(Node::new(Style {
+            size: Size { width: length(ui.fonts.shape(" ", style).width), height: auto() },
+            flex_shrink: 0.0,
+            ..Style::default()
+        }));
+        parts.push(Node::text(ui.fonts.shape(version, style), style.line, theme.fg_soft));
+    }
+    Node::new(Style {
+        display: Display::Flex,
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("title")
+    .title(title.to_owned())
+    .children(parts)
+}
+
 /// The four reactions, in the order the interface shows them (lib/pod.ts, REACTIONS).
 const REACTIONS: [(&str, Icon); 4] =
     [("love", Icon::Heart), ("fire", Icon::Fire), ("laugh", Icon::Laugh), ("wow", Icon::Wow)];
@@ -402,14 +425,7 @@ pub fn stage(
                 min_size: Size { width: zero(), height: auto() },
                 ..Style::default()
             })
-            .child(
-                Node::text(
-                    ui.fonts.shape(&item.track.title, &title_style),
-                    title_style.line,
-                    theme.fg,
-                )
-                .title(item.track.title.clone()),
-            )
+            .child(title_line(ui, &item.track.title, item.track.version.as_deref(), &title_style))
             .child(
                 Node::new(Style {
                     display: Display::Flex,
