@@ -29,6 +29,8 @@ pub struct More {
     pub beyond: Beyond,
     /// The last success felt in Settings: its group, the words and when it began.
     pub felt: Option<(&'static str, String, std::time::Instant)>,
+    /// Where the focus and the scroll go (more_focus.rs).
+    pub moves: crate::more_focus::Focusing,
     /// The friend settings are read, are being changed, or were not read.
     pub friends_busy: bool,
     /// Asked: "Forget your Orca id?".

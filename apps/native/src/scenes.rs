@@ -918,6 +918,9 @@ impl Shell {
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
         }
+        if let Some(due) = self.focus_due() {
+            soonest(due);
+        }
         if self.gaps.intro_saved.is_some()
             || self.more.felt.as_ref().is_some_and(|(_, _, since)| {
                 since.elapsed().as_secs_f32() * 1000.0 < crate::gaps::INTRO_SAVED_MS
@@ -1098,6 +1101,7 @@ impl Shell {
 
     /// A control was pressed or activated from the keyboard.
     fn activate(&mut self, pressed: Key) {
+        self.more.moves.last_pressed = Some(pressed);
         if self.answer(pressed) {
             return;
         }
@@ -1342,11 +1346,7 @@ impl Shell {
             }
             for (index, pane) in Pane::ALL.iter().enumerate() {
                 if pressed == sub(settings::keys::TAB, index as u64) {
-                    self.more_tab(*pane);
-                    self.settings_pane = *pane;
-                    if *pane == Pane::Friends {
-                        self.load_friends();
-                    }
+                    self.switch_pane(*pane, false);
                     return;
                 }
             }
@@ -2473,6 +2473,7 @@ impl App for Shell {
     fn view(&mut self, frame: &mut Frame) -> Node {
         self.gaps.reduced = frame.tweens.reduced;
         self.tick();
+        self.more_frame(frame);
         let node = self.build(frame);
         self.wake(frame);
         self.flush(frame);
@@ -2522,6 +2523,7 @@ impl App for Shell {
             }
             Event::Key { key, .. } if self.menu_arrow_now(key, frame.focused) => {}
             Event::Key { key, .. } if self.home_arrow(key, frame.focused) => {}
+            Event::Key { key, .. } if self.settings_arrow(key, frame.focused) => {}
             Event::Away => {
                 self.row.close();
                 self.menu_open = false;

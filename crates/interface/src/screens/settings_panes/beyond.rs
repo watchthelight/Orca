@@ -21,6 +21,8 @@ pub mod keys {
     use super::{Key, key};
     /// The way back from a page that stands in place of a category.
     pub const BACK: Key = key("settings.inner.back");
+    /// The heading of a page in place of a category, which takes the focus when it opens.
+    pub const HEADING: Key = key("settings.inner.heading");
     pub const FS_ON: Key = key("settings.friends.on");
     pub const FS_ONLINE: Key = key("settings.friends.online");
     pub const FS_LIST_POD: Key = key("settings.friends.list-pod");
@@ -185,6 +187,10 @@ fn header(ui: &mut Ui, title: &str) -> Node {
             ..Style::default()
         })
         .name("settings-heading")
+        // Takes the focus by a command when the page opens (the page has `tabindex="-1"` on
+        // it; a keyed box here is also a stop of Tab).
+        .key(keys::HEADING)
+        .access(accesskit::Role::Heading, title)
         .child(Node::text(
             ui.fonts.shape(title, &text::HEADING),
             text::HEADING.line,

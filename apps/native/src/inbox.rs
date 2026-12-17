@@ -66,6 +66,8 @@ pub enum Msg {
     Felt(&'static str, String),
     /// The desktop shortcut after a change, or why it did not change.
     Shortcut(Result<Option<bool>, String>),
+    /// The desktop shortcut as it was read again when the window came back to the focus.
+    ShortcutRead(Result<Option<bool>, String>),
     /// A link to put on the clipboard, once the short form is made.
     Copy(String),
     /// What the Pod says this side can look things up in, and whether the library can be read.
