@@ -117,6 +117,12 @@ impl Resolved {
             }
             view.guests = guests;
         }
+        // `service=soundcloud` puts the first guest on another service, as the people row names it.
+        if let Some(service) = self.wish("service")
+            && let Some(guest) = view.guests.first_mut()
+        {
+            guest.provider = service.to_owned();
+        }
         if self.wish("long").is_some() {
             let long = |stem: &str| format!("{stem}{}", "x".repeat(40)).chars().take(40).collect();
             if let Some(host) = &mut view.host {
