@@ -18,6 +18,8 @@ const guest = press(".person--menu", 0);
 const remove = `[...document.querySelectorAll(".people__menu .people__item")].at(-1)?.click()`;
 /** The way out of the Pod at the end of the row (End Pod, and in its question the same word). */
 const end = press(".people__word", 0);
+/** The Pod ends, by the host (the lab wish `recap=1` gives the page this). */
+const over = "window.__end()";
 /** The first of the four reactions: Love. */
 const love = press(".reactions__one", 0);
 
@@ -54,8 +56,8 @@ export const EXTRA = {
   "playing&fail=timeout": { lab: "playing&fail=timeout" },
   "playing&absent=1": { lab: "playing&absent=1" },
   "pod-empty&absent=1": { lab: "pod-empty&absent=1" },
-  // The card at the end of a Pod: after one reaction, and after none. The host asks first, so
-  // End Pod is pressed twice.
-  recap: { lab: "playing", steps: [love, end, end] },
-  "recap-plain": { lab: "playing", steps: [end, end] },
+  // The card at the end of a Pod: after one reaction, and after none. 2.5.6's laboratory has
+  // nothing behind End Pod, so its `recap=1` wish gives the page `__end()`, the view's end.
+  recap: { lab: "playing&recap=1", steps: [love, over] },
+  "recap-plain": { lab: "playing&recap=1", steps: [over] },
 };
