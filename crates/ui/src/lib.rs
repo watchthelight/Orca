@@ -14,6 +14,7 @@ pub mod scrollbar;
 pub mod shape;
 pub mod text;
 pub mod tree;
+mod vsync;
 pub mod window;
 
 pub use skia_safe as sk;

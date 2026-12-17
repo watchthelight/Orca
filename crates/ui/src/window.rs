@@ -33,9 +33,17 @@ use crate::gpu::{Card, NoCard};
 use crate::scroll::{self, How, Scrolls};
 use crate::text::{Fonts, surface_props};
 use crate::tree::{Control, Hit, Node, Tree};
+use crate::vsync::Vsync;
 
 /// How many buffers the swap chain has.
-const BUFFERS: u32 = 2;
+/// Three, so the card always has a buffer the compositor is done with: with two, a frame
+/// presented without waiting sometimes found the other still held and its submit stalled for
+/// 7 to 17 ms (2026-12-17, next track and row drag in the test machine).
+const BUFFERS: u32 = 3;
+/// Where in the refresh a frame drawn on a beat is presented: past the slowest moving frame
+/// measured (5.1 ms at p95, row drag, 2026-12-17) and well before the next refresh. A frame
+/// that takes longer is presented as soon as it is done.
+const PRESENT_AFTER_BEAT: Duration = Duration::from_millis(6);
 
 /// What a window asks of the program around it.
 #[derive(Clone, Debug)]
@@ -274,6 +282,8 @@ enum UserEvent {
     Show,
     Exit,
     Access(accesskit_winit::Event),
+    /// The display refreshed while something moves (`vsync`).
+    Beat,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -363,6 +373,12 @@ struct Runner<A: App> {
     minimized: bool,
     /// How the full window stood while the compact player is up.
     full: Option<FullWindow>,
+    /// The beat moving frames are drawn on, once the window is open.
+    vsync: Option<Vsync>,
+    /// A frame was asked for and waits for the next beat.
+    beat_pending: bool,
+    /// When the beat the frame being drawn belongs to came.
+    beat_at: Option<Instant>,
     /// Where the compact player was last put, if it was.
     last_compact: Option<PhysicalPosition<i32>>,
 }
@@ -459,6 +475,9 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         warming: Vec::new(),
         minimized: false,
         full: None,
+        vsync: None,
+        beat_pending: false,
+        beat_at: None,
         last_compact: None,
     };
     event_loop.set_control_flow(ControlFlow::Wait);
@@ -594,6 +613,10 @@ impl<A: App> Runner<A> {
         let mut card = Card::new().map_err(RunError::Card)?;
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
         self.open = Some(Open { window, card, screen, access });
+        let proxy = self.proxy.clone();
+        self.vsync = Vsync::start(move || {
+            let _ = proxy.send_event(UserEvent::Beat);
+        });
         let displays: Vec<(u32, u32)> = event_loop
             .available_monitors()
             .map(|monitor| (monitor.size().width, monitor.size().height))
@@ -694,9 +717,20 @@ impl<A: App> Runner<A> {
         }
     }
 
-    fn request(&self) {
-        if let Some(open) = &self.open {
-            open.window.request_redraw();
+    /// Asks for a frame. With the beat running it is drawn at the display's next refresh, as
+    /// Chromium draws a page's frame at its next BeginFrame: a change that comes between two
+    /// refreshes (a pointer move, an engine wake) then never adds a second frame to one
+    /// refresh, which held the next frame back and showed as a stutter (2026-12-17, row drag).
+    fn request(&mut self) {
+        let Some(open) = &self.open else { return };
+        match &self.vsync {
+            Some(vsync) => {
+                self.beat_pending = true;
+                let chain = &open.screen.swap_chain;
+                // SAFETY: a plain COM call on the live swap chain.
+                vsync.want(true, || unsafe { chain.GetContainingOutput() }.ok());
+            }
+            None => open.window.request_redraw(),
         }
     }
 
@@ -780,8 +814,21 @@ impl<A: App> Runner<A> {
             return;
         }
         let submitted = began.map(|_| frame_log::now());
-        // SAFETY: a plain COM call. One: the next refresh of the display.
-        let _ = unsafe { open.screen.swap_chain.Present(1, DXGI_PRESENT::default()) };
+        // SAFETY: a plain COM call. Zero: hand the frame over without waiting for a refresh;
+        // the compositor shows the newest at its next one, and moving frames are paced by the
+        // display's beat (`vsync`), as Chromium paces WebView2's. Without a beat thread the
+        // refresh paces them through Present, as before.
+        let interval = u32::from(self.vsync.is_none());
+        // A frame drawn on a beat is handed over at the same point after every refresh, so
+        // the compositor receives one frame a refresh, evenly, however long this one took to
+        // draw. It takes the frame at its next refresh either way, so nothing shows later.
+        if let Some(at) = self.beat_at.take() {
+            let hold = (at + PRESENT_AFTER_BEAT).saturating_duration_since(Instant::now());
+            if !hold.is_zero() {
+                std::thread::sleep(hold);
+            }
+        }
+        let _ = unsafe { open.screen.swap_chain.Present(interval, DXGI_PRESENT::default()) };
         let returned = began.map(|_| frame_log::now());
         self.presented.push(Instant::now());
         let first = !self.shown;
@@ -799,8 +846,16 @@ impl<A: App> Runner<A> {
         self.tree = Some(tree);
         self.dirty = false;
         let more = self.tweens.moving() || self.scrolls.moving();
-        if more {
-            open.window.request_redraw();
+        match &self.vsync {
+            Some(vsync) => {
+                let chain = &open.screen.swap_chain;
+                // SAFETY: a plain COM call on the live swap chain.
+                vsync.want(more || self.beat_pending, || {
+                    unsafe { chain.GetContainingOutput() }.ok()
+                });
+            }
+            None if more => open.window.request_redraw(),
+            None => {}
         }
         if let (Some(log), Some(start), Some(end), Some(ret)) =
             (&mut self.frame_log, began, submitted, returned)
@@ -1394,9 +1449,21 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 UserEvent::Show => "user-show",
                 UserEvent::Exit => "user-exit",
                 UserEvent::Access(_) => "user-access",
+                UserEvent::Beat => "beat",
             });
         }
         match event {
+            UserEvent::Beat => {
+                if self.beat_pending || self.tweens.moving() || self.scrolls.moving() {
+                    self.beat_pending = false;
+                    self.beat_at = Some(Instant::now());
+                    if let Some(open) = &self.open {
+                        open.window.request_redraw();
+                    }
+                } else if let Some(vsync) = &self.vsync {
+                    vsync.want(false, || None);
+                }
+            }
             UserEvent::Wake => {
                 self.with_frame(|app, frame| app.event(Event::Woken, frame));
                 self.run_commands();
