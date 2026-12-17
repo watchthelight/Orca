@@ -63,8 +63,13 @@ covers the work at hand before changing anything, and quote it when a requiremen
   hidden page (docs/decisions/0023-apple-music-through-its-page.md). On his word of 2026-12-16
   ("SoundCloud as a Pod service, attached to its web player like the others (no API)", repeated
   2026-12-17) SoundCloud's web player is a sixth player, opened the same way in an Edge app
-  window of Orca's with a profile of its own that is kept, and no SoundCloud API or key is used
-  (docs/decisions/0026-soundcloud-through-its-page.md). The port is used for those
+  window of Orca's with a profile of its own that is kept, and no SoundCloud API or key is used.
+  On his word of 2026-12-17 ("SoundCloud make the best decision for user easement", and "It can
+  use any sort of debugging window for soundcloud it needs, as long as once someone is logged
+  in, they stay logged in") its page may also open pages of SoundCloud's own site in frames
+  nobody sees, in the same profile, for searches and to follow `on.soundcloud.com` share links;
+  only a track's address and public record are read, and the profile is never cleared or made
+  temporary (docs/decisions/0026-soundcloud-through-its-page.md). The port is used for those
   things and nothing else. No cookie, token or account
   detail is read through it, and Orca itself sends no request to a private address: the player
   asks its own service, as it does for its search field. A new use of the port needs the owner's word and a decision record first.

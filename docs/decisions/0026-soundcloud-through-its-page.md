@@ -6,9 +6,20 @@ Orca 3.0.0. On the owner's word of 2026-12-16, repeated on 2026-12-17:
 
 > "SoundCloud as a Pod service, attached to its web player like the others (no API)."
 
+Then, on 2026-12-17, to settle the open choices of this record:
+
+> "SoundCloud make the best decision for user easement."
+
+and, about the windows it may use:
+
+> "It can use any sort of debugging window for soundcloud it needs, as long as once someone is
+> logged in, they stay logged in."
+
 This is a new use of the debugging port, which CLAUDE.md allows only on his word and with a
-record like this one first. It is the sixth player, and the third that is a web page after
-YouTube Music (docs/decisions/0020-youtube-music-through-its-page.md) and Apple Music
+record like this one first. These words are the owner's approval of this record and of the
+choices below that make the player easiest for the listener. It is the sixth player, and the
+third that is a web page after YouTube Music
+(docs/decisions/0020-youtube-music-through-its-page.md) and Apple Music
 (docs/decisions/0023-apple-music-through-its-page.md). It builds on 0007 (the attach), 0009 (the
 player's own catalog) and 0011 (the player's own controls), and does for SoundCloud's page what
 they did for the other players' pages. There is no SoundCloud API in it: Orca holds no client
@@ -35,10 +46,23 @@ ones in the private Orca-attach repository, branch `soundcloud`):
 The window runs with `--user-data-dir=%LOCALAPPDATA%\org.watchthelight.orca\soundcloud`, a
 folder of its own beside Orca's data, never shared with YouTube Music's or Apple Music's.
 SoundCloud plays without an account (some tracks play as a snippet, see below), and a listener
-may sign in in that window for Go+ and their own likes. That sign-in lives in the profile as the
-browser stores it and the profile is kept across restarts and updates, as Apple Music's is. Orca
-closes that window only through the browser's own `Browser.close` on the port, never by program
-name or by force (the owner's own Edge shares `msedge.exe`), and never by the mixer.
+may sign in in that window for Go+ and their own likes. On the owner's word that someone who is
+logged in stays logged in, that profile is kept for good: it is never a temporary or private
+profile, Orca never clears its storage (no code removes it, and "Clear matches" removes the
+match files only), and it is the same folder on every start of Orca, restart of the player,
+recovery of the window and update (an update replaces `Orca.exe` and leaves the folder). The
+sign-in lives in the profile as the browser stores it; Orca never reads it. Orca closes that
+window only through the browser's own `Browser.close` on the port, never by program name or
+by force (the owner's own Edge shares `msedge.exe`), and never by the mixer, so the browser
+writes what it keeps before it ends. The restart path closes that browser and starts it again
+with the same arguments, so the same folder. Tests:
+`soundcloud_opens_as_an_app_in_a_profile_that_is_kept` (no private, guest or temporary
+profile, a folder of its own) and `clearing_matches_leaves_the_kept_browser_profiles_alone`
+(the profile folder survives, and its path is fixed and outside the temporary folder).
+
+Any page the scripts need beside the player lives in that same profile, and on the same port:
+the owner allows any sort of debugging window for SoundCloud that is needed. This record uses
+two, and both are frames inside the player's own page, not windows: see below.
 
 ## What Orca does through the page
 
@@ -80,26 +104,16 @@ the other two pages.
 
 ## Links and track ids
 
-A SoundCloud track has three forms of id inside Orca, all of them accepted by `valid_track_id`
-and by the protocol's id alphabet (letters, digits, `_`, `-`, `:` and `.`, at most 64 bytes),
-so no frame changes:
+A SoundCloud track has four forms of id inside Orca, all accepted by `valid_track_id` and by
+the protocol's id alphabet (letters, digits, `_`, `-`, `:` and `.`, at most 64 bytes), so no
+frame changes:
 
-- the number, 1 to 12 digits without a leading 0 (the one the page's record carries, for
-  example 2302601423). This is what the catalog answers with and what two sides of a Pod
-  share. A row of the catalog always has one.
-- the address, written `<user>:<track>` in lower case (`forss:flickermood`). A pasted link
-  names a track only by its address, and the address has to fit in 64 bytes, so a track with a
-  very long address cannot be added by link (it can by search). The page's script follows the
-  address to the track's own page and answers the number; the catalog accepts the one row it
-  answers for such a question.
+- the number SoundCloud gives it, 1 to 12 digits without a leading 0 (2302601423);
+- its address, `<user>:<track>` in lower case (`forss:flickermood`), which is all a pasted link
+  tells; the page's script follows it to the track's own page;
+- both together, `<number>.<address>` (`293.forss:flickermood`). This is what the catalog
+  answers with whenever it fits 64 bytes;
 - `.<code>`, the code of an `on.soundcloud.com` share link.
-
-SoundCloud has no page that answers a bare number without an API key, and Orca holds none. So
-the page's script keeps, in the window's own storage (`orca.sc.tracks`, number to address, at
-most 600), the tracks the window has seen: every track in an answer the page received for its
-own requests, and every track page the script fetched. A number a Pod brings that this window
-has never seen cannot be loaded by number; the lookup then finds the same recording by its
-code, or by its title and artist, as for any other service, and says so when it cannot.
 
 `parse_track_link` reads `soundcloud.com`, `www.` and `m.soundcloud.com` links of the form
 `/<user>/<track>` (with a query such as `utm_source`, a fragment or a trailing slash) and
@@ -107,13 +121,50 @@ code, or by its title and artist, as for any other service, and says so when it 
 other pages of a listener, a private link (`/<user>/<track>/s-...`), and the places of the
 site. Hosts are matched exactly: `soundcloud.com.evil.example` is no link.
 
-On 2026-12-17 `fetch` from a SoundCloud page to `on.soundcloud.com` failed (the answer has no
-cross-origin allowance, so a page's script cannot follow it). A share code therefore parses and
-is kept, and the page's script answers that it cannot follow it from inside the page: the item
-stays one the listener names by hand (the lookup falls back as it does when no catalog
-answers). Following it needs Orca itself to ask the browser to open the short link in the
-window, which is a different use of the port from the three here. It is not done; it is the
-owner's decision (below).
+### Share links are followed
+
+The page's own player resolves `on.soundcloud.com` links, and a page script cannot follow one
+with `fetch` (checked on 2026-12-17: the request fails, the answer has no cross-origin
+allowance). So the script opens the link in a frame nobody sees, inside SoundCloud's own page,
+and reads the address the frame ends on once it is on soundcloud.com's own origin; the frame is
+taken away at once. Only that address is read: no cookie, token or account detail. A link that
+leads to a profile, a playlist or nothing is answered as "does not lead to a track". Not yet seen
+with a live share code (none could be found without a SoundCloud app); the frame mechanism up to
+the hand-over of origin was checked with an ordinary track address, and a made-up code fails
+as it should.
+
+### Why the number and the address travel together
+
+A number alone cannot be turned into a page without an API key, which Orca does not hold. A
+peer whose window has never seen the track could not load a number it was handed. So the id
+the catalog gives carries both: any side that receives `293.forss:flickermood` loads the track
+from the address and checks it by the number, with no lookup and no protocol change, and
+without a version bump. SoundCloud itself is new in 3.0, so no older peer reads a SoundCloud id
+as anything but an unknown service (found by its text); an id of two parts changes nothing for
+them. When the pair does not fit in 64 bytes, the id is the number alone. The window also
+keeps, in its own storage, the numbers it has seen (`orca.sc.tracks`, at most 600), so a
+number alone still loads where it was seen.
+
+### The 64 byte limit stays
+
+The limit is the protocol's (`MAX_REF_BYTES`, checked in every frame by every version). A
+SoundCloud id of more than 64 bytes would make an older peer refuse the whole frame, so the
+limit is not lifted. What it costs: a track whose address is longer than 64 bytes cannot be
+added by pasting its link, and its catalog id is the number alone. It can still be found by
+search. A new protocol minor with a longer id for SoundCloud alone is possible later if this
+turns out to matter.
+
+### Searches are made out of sight
+
+The searches (and the lookups of a track page) are made in a second page of SoundCloud's own
+site: a frame of the player's page that nobody sees (1 pixel, kept off the edge, created once
+and reused), in the same profile. The player's own page is not moved: what plays goes on, and
+the view of the window stays where the listener left it. The frame uses the page's own search
+route and its answer is read as before (headless, the search left the page at its address).
+A second copy of SoundCloud's app beside the player might make SoundCloud tell the player's tab
+about it (the site coordinates tabs through their storage); that was not seen and is for the
+live run. Loading a track still goes to the track's page in the player's own view, as a click
+would.
 
 ## Matching to other services (crates/players matching, crates/catalog)
 
@@ -160,6 +211,26 @@ seen, since nothing may be played), so Orca does not say "Playing an ad" for Sou
 Pod may start a little apart behind one. The owner's live run decides whether they need the
 treatment 0020 gave YouTube Music's.
 
-Not tested: loading and playing a track, seek, volume set, the hidden-window start, a signed-in
-window, Chrome instead of Edge, and a Pod between SoundCloud and another service. They need a
+Not tested: loading and playing a track, seek, volume set, the hidden-window start, a share link
+with a real code, the hidden frame beside a playing player, a signed-in window kept over a restart
+(only the folder is tested), Chrome instead of Edge, and a Pod between SoundCloud and another service. They need a
 run that plays, which only the owner asks for (CLAUDE.md, "STOP TESTING OUT LOUD").
+
+## Status
+
+Updated 2026-12-17, for whoever takes this over.
+
+Done: the provider entry, links (including share links by a frame nobody sees), catalog rows
+with the number and address together, matching and preview rule, the player's name, mark and
+colour, listing service entry, tests, the placeholders in the public repository, and the real
+scripts in the private Orca-attach repository (branch `soundcloud`). Searches run in a hidden
+frame of SoundCloud's own page, in the kept profile.
+
+Next: the end-to-end Pod script for SoundCloud (a copy of `scripts/e2e/qobuz-pod.mjs` with
+`--host-player soundcloud`), the lab states for the player list, and taking the network records
+again for `i1.sndcdn.com`.
+
+Needs a live run (plays, so only the owner asks for it): load, pause and seek of a track, the
+volume slider and the timeline against a real player bar, the hidden-window start, a share link
+with a real code, the hidden frame beside a playing player, advertisements, a signed-in window
+over an Orca restart, and a Pod with another service.
