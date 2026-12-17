@@ -438,6 +438,11 @@ impl Shell {
                 ids::HOME
             }
         };
+        if id != ids::POD {
+            // The Pod's screen is on its way out or gone: the next one's seats come in afresh.
+            self.row.seen.clear();
+            self.row.offer_mode = 0;
+        }
         let screen = self.screen_node(&mut ui, id, player).unwrap_or_default();
         // The screens cross: the one that is there arrives and the ones before it leave.
         let shown = self.screens.show(
@@ -654,7 +659,8 @@ impl Shell {
             _ => None,
         };
         let notice = self.said_now().map(str::to_owned);
-        let row = self.people_row(ui, view, notice.as_deref());
+        let friend = self.friend_ctx();
+        let row = self.people_row(ui, view, notice.as_deref(), &friend);
         let stage_art = self.stage_art(ui.frame.tweens, view, player);
         let can_open_player = player.is_some();
         let covers = &self.covers;
@@ -741,6 +747,9 @@ impl Shell {
             soonest(now + SKY_EVERY);
         }
         if let Some(at) = self.art.due(now) {
+            soonest(at);
+        }
+        if let Some(at) = self.friend_notice_until().filter(|at| *at > now) {
             soonest(at);
         }
         if let Some(since) = self.switching
@@ -959,10 +968,43 @@ impl Shell {
         }
     }
 
-    fn home_keys(&mut self, pressed: Key) {
+    /// The player menu's arrows, Home and End move the focus along its rows (PlayerSelect.svelte).
+    fn home_arrow(&mut self, key: &Pressed, focused: Option<Key>) -> bool {
+        if !self.menu_open {
+            return false;
+        }
+        let len = Player::ALL.len();
+        let at = (0..len).find(|i| Some(sub(home::keys::MENU, *i as u64)) == focused);
+        let to = match key {
+            Pressed::Named(NamedKey::ArrowDown) => at.map_or(0, |at| (at + 1) % len),
+            Pressed::Named(NamedKey::ArrowUp) => at.map_or(len - 1, |at| (at + len - 1) % len),
+            Pressed::Named(NamedKey::Home) => 0,
+            Pressed::Named(NamedKey::End) => len - 1,
+            _ => return false,
+        };
+        self.out.push(Command::Focus(sub(home::keys::MENU, to as u64)));
+        true
+    }
+
+    pub(crate) fn home_keys(&mut self, pressed: Key) {
         let busy = self.closing || self.abandoned;
+        // A press anywhere else dismisses the menu, as the popover is light-dismissed.
+        let item = (0..Player::ALL.len()).any(|i| pressed == sub(home::keys::MENU, i as u64));
+        if self.menu_open && pressed != home::keys::PLAYER && !item {
+            self.menu_open = false;
+        }
         if pressed == home::keys::PLAYER {
             self.menu_open = !self.menu_open;
+            if self.menu_open {
+                // It opens with the focus on the chosen player, drawn when a key opened it.
+                let at = Player::ALL.iter().position(|p| *p == self.selected()).unwrap_or(0);
+                let row = sub(home::keys::MENU, at as u64);
+                self.out.push(if self.row.pointer {
+                    Command::FocusQuiet(row)
+                } else {
+                    Command::Focus(row)
+                });
+            }
         } else if pressed == home::keys::ACT {
             let selected = self.selected();
             let restart = self.act() == Some(Act::Restart);
@@ -1881,7 +1923,7 @@ mod ids {
 
 impl App for Shell {
     fn dismissable(&self) -> bool {
-        self.row.open
+        self.row.open || self.menu_open
     }
 
     fn view(&mut self, frame: &mut Frame) -> Node {
@@ -1910,14 +1952,23 @@ impl App for Shell {
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
                     self.activate(asks::CANCEL);
-                } else if self.row.open {
+                } else if self.row.open || self.menu_open {
                     self.row.close();
+                    self.menu_open = false;
                 }
             }
-            Event::Key { key, .. } if self.menu_arrow(key, frame.focused) => {}
-            Event::Away => self.row.close(),
+            Event::Key { key, .. } if self.menu_arrow_now(key, frame.focused) => {}
+            Event::Key { key, .. } if self.home_arrow(key, frame.focused) => {}
+            Event::Away => {
+                self.row.close();
+                self.menu_open = false;
+            }
             Event::Compacted => self.switching = None,
-            Event::Activate(pressed) => self.activate(*pressed),
+            Event::Activate(pressed) => {
+                // A press of the pointer, or a key on a control the keyboard had reached.
+                self.row.pointer = !frame.focus_visible;
+                self.activate(*pressed)
+            }
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
             Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),
             _ => {
@@ -1987,6 +2038,8 @@ impl App for Shell {
                 self.carry = carry;
             }
         }
+        self.row.seen.clear();
+        self.row.offer_mode = 0;
         if let Ok(view) = PodView::from_json(WARM_WAITING) {
             screens.push(invite::invite(&mut ui, &view, None));
             screens.push(standby::standby(&mut ui, Some(&view), true, None));

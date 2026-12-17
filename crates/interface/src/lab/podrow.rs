@@ -55,6 +55,7 @@ pub fn resolve(state: &str) -> Option<Resolved> {
         "guest-menu-remove" => return named("playing", "", Some(Menu::Removing), false),
         "guest-menu-offered" => return named("playing", "offer=1", Some(Menu::Open), false),
         "guest-menu-update" => return named("playing", "offer=update", Some(Menu::Open), false),
+        "guest-menu-friend" => return named("playing", "orcaid=1", Some(Menu::Open), false),
         "end-question" => return named("playing", "", None, true),
         "end-question-three" => return named("playing", "three=1", None, true),
         _ => {}
@@ -144,6 +145,12 @@ impl Resolved {
         if self.wish("absent").is_some() {
             view.player.state = "absent".into();
         }
+        if self.wish("orcaid").is_some() {
+            // Everybody has an Orca id, as in the page's laboratory with friends on.
+            for person in view.host.iter_mut().chain(view.guests.iter_mut()) {
+                person.orca_id = Some(format!("orca-seat-{}", person.id));
+            }
+        }
         if self.wish("independent").is_some() {
             view.player.follow = "independent".into();
         }
@@ -155,7 +162,12 @@ impl Resolved {
             t: 1.0,
         });
         Staged {
-            row: Row { menu, asking: self.asking, accepting: false, notice: None },
+            row: Row {
+                menu,
+                asking: self.asking,
+                mine: self.wish("orcaid").map(|_| "orca-me"),
+                ..Row::default()
+            },
             // The menu opens with the focus on its first item, which is drawn.
             focus: menu.map(|_| keys::ALLOW_QUEUE),
         }

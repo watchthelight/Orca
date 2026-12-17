@@ -84,6 +84,9 @@ pub enum Command {
     Close,
     /// Puts the keyboard's focus on a control.
     Focus(Key),
+    /// Puts the focus on a control without drawing it, as a script's `focus()` after a pointer
+    /// press does under `:focus-visible`: the ring comes when a key is pressed.
+    FocusQuiet(Key),
     /// Takes the keyboard's focus off every control.
     Blur,
     /// Another frame at this moment, though nothing else changes (a caret's blink, a clock).
@@ -699,6 +702,10 @@ impl<A: App> Runner<A> {
                 Command::Focus(key) => {
                     self.focused = Some(key);
                     self.focus_visible = true;
+                }
+                Command::FocusQuiet(key) => {
+                    self.focused = Some(key);
+                    self.focus_visible = false;
                 }
                 Command::Blur => self.focused = None,
                 Command::WakeAt(at) => {

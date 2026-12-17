@@ -33,6 +33,8 @@ pub enum Msg {
     Version(String),
     /// A request to the Pod was refused, in words.
     Refused(String),
+    /// Somebody in the Pod was asked to be friends: whether the two are friends now, or why not.
+    Befriended { id: String, name: String, result: Result<bool, String> },
     /// A crash note the last run left, if any.
     Crash(Option<Box<orca_diag::crash::Note>>),
     /// An invitation link opened outside Orca, handed out by the shell.

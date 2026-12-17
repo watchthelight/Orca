@@ -17,7 +17,7 @@ use crate::controls::{Ui, mix};
 use crate::pod::{Participant, PodView, Seat};
 use crate::theme::{radius, space, text};
 use crate::transition::Effect;
-use crate::widgets::{Button, CLEAR, Kind, avatar, button};
+use crate::widgets::{Button, CLEAR, Kind, avatar, button, icon_button};
 
 pub mod keys {
     use super::{Key, key};
@@ -37,6 +37,10 @@ pub mod keys {
     pub const TAKE_BACK: Key = key("pod.offer.take-back");
     pub const END_YES: Key = key("pod.end.yes");
     pub const END_NO: Key = key("pod.end.no");
+    /// The icon beside a name that asks to be friends: `sub(BEFRIEND, seat)`.
+    pub const BEFRIEND: Key = key("pod.befriend");
+    /// The guest menu's Add friend.
+    pub const MENU_FRIEND: Key = key("pod.guest-menu.friend");
 }
 
 /// From this many people on, the row shows pictures only (lib/pod.ts, CROWDED_FROM).
@@ -53,9 +57,13 @@ pub struct GuestMenu {
     pub t: f32,
 }
 
-/// What the row holds that the view does not: the menu, the end question, an accepted offer
-/// and the line the Pod last said.
-#[derive(Clone, Copy, Debug, Default)]
+/// The seat of the empty chair in [`Row::seat_t`].
+pub const INVITE_SEAT: Seat = 255;
+
+/// What the row holds that the view does not: the menu, the end question, an accepted offer,
+/// the lines the Pod last said, who may be asked to be friends and how far each seat and the
+/// offer have faded in.
+#[derive(Clone, Debug)]
 pub struct Row<'a> {
     pub menu: Option<GuestMenu>,
     /// End Pod was chosen once with others in the Pod.
@@ -64,6 +72,62 @@ pub struct Row<'a> {
     pub accepting: bool,
     /// The last thing that did not work, or came out, in words.
     pub notice: Option<&'a str>,
+    /// What came of asking somebody to be friends, in words.
+    pub friend_notice: Option<&'a str>,
+    /// This side's Orca id while friends are on.
+    pub mine: Option<&'a str>,
+    /// The ids already friends or asked.
+    pub known: &'a [String],
+    /// How far each seat has come in, 0 to 1; a seat not listed is all the way in.
+    pub seat_t: Vec<(Seat, f32)>,
+    /// The same for the offer's words and buttons.
+    pub offer_t: f32,
+}
+
+impl Default for Row<'_> {
+    fn default() -> Self {
+        Self {
+            menu: None,
+            asking: false,
+            accepting: false,
+            notice: None,
+            friend_notice: None,
+            mine: None,
+            known: &[],
+            seat_t: Vec::new(),
+            offer_t: 1.0,
+        }
+    }
+}
+
+impl Row<'_> {
+    fn seat_in(&self, seat: Seat) -> f32 {
+        self.seat_t.iter().find(|(each, _)| *each == seat).map_or(1.0, |(_, t)| *t)
+    }
+}
+
+/// Whether the icon that asks somebody to be friends is offered for a person (People.svelte,
+/// `canBefriend`).
+pub fn can_befriend(
+    view: &PodView,
+    mine: Option<&str>,
+    known: &[String],
+    person: &Participant,
+) -> bool {
+    let (Some(mine), Some(id)) = (mine, person.orca_id.as_deref()) else { return false };
+    id != mine && person.id != view.you && !known.iter().any(|each| each == id)
+}
+
+/// The icon beside a name (`.people__befriend`): an icon button with the people glyph at 18.
+fn befriend_button(ui: &mut Ui, person: &Participant) -> Node {
+    let theme = ui.theme;
+    let key = sub(keys::BEFRIEND, u64::from(person.id));
+    let hovered = ui.frame.hovered == Some(key);
+    let mut node =
+        icon_button(ui, key, "befriend", Icon::People, &lines::add_friend_of(&person.name));
+    node.children[0] =
+        Node::icon(Icon::People, 18.0, if hovered { theme.fg } else { theme.fg_soft });
+    node
 }
 
 /// The line under a name (pod/People.svelte, `line`).
@@ -245,7 +309,13 @@ fn item_width(ui: &Ui, words: &str, why: Option<&str>) -> f32 {
 
 /// The menu opened on a guest (`.people__menu`): a raised panel under the guest's button, at
 /// least 240 wide, what guests may do for all of them first, then what is done to this one.
-fn guest_menu(ui: &mut Ui, view: &PodView, guest: &Participant, menu: GuestMenu) -> Node {
+fn guest_menu(
+    ui: &mut Ui,
+    view: &PodView,
+    guest: &Participant,
+    menu: GuestMenu,
+    friend: bool,
+) -> Node {
     let theme = ui.theme;
     let off = offer_off(view);
     let offered = view.offer == Some(guest.id);
@@ -258,6 +328,9 @@ fn guest_menu(ui: &mut Ui, view: &PodView, guest: &Participant, menu: GuestMenu)
     let mut widest = item_width(ui, lines::MAY_QUEUE, None)
         .max(item_width(ui, lines::MAY_PLAY, None))
         .max(item_width(ui, &remove, None));
+    if friend {
+        widest = widest.max(item_width(ui, lines::ADD_FRIEND, None));
+    }
     widest = widest.max(if offered {
         item_width(ui, lines::TRANSFER_TAKE_BACK, None)
     } else {
@@ -306,6 +379,18 @@ fn guest_menu(ui: &mut Ui, view: &PodView, guest: &Participant, menu: GuestMenu)
         .inert()
         .look(Look { ground: Some(solid(theme.rule_soft)), ..Look::default() }),
     ];
+    if friend {
+        rows.push(item(
+            ui,
+            keys::MENU_FRIEND,
+            "menu-friend",
+            accesskit::Role::MenuItem,
+            lines::ADD_FRIEND,
+            false,
+            false,
+            None,
+        ));
+    }
     if offered {
         rows.push(item(
             ui,
@@ -379,7 +464,7 @@ fn guest_menu(ui: &mut Ui, view: &PodView, guest: &Participant, menu: GuestMenu)
 /// The line the end of the row says: what did not work, how an offer came out, what an offer is
 /// between others, or who the Pod waits for (People.svelte, `notice ?? offerLine ?? adWait`).
 fn said(view: &PodView, row: &Row) -> Option<String> {
-    if let Some(notice) = row.notice {
+    if let Some(notice) = row.notice.or(row.friend_notice) {
         return Some(notice.to_owned());
     }
     let offered = view.offer.and_then(|seat| view.guests.iter().find(|g| g.id == seat));
@@ -479,7 +564,12 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
     let crowded = 1 + view.guests.len() >= CROWDED_FROM;
     let mut list = Vec::new();
     if let Some(host) = &view.host {
-        list.push(Node::new(person_row()).name("person").children(who(ui, view, host, crowded)));
+        let mut inside = who(ui, view, host, crowded);
+        if can_befriend(view, row.mine, row.known, host) {
+            inside.push(befriend_button(ui, host));
+        }
+        let node = Node::new(person_row()).name("person").children(inside);
+        list.push(Effect::fade(row.seat_in(host.id)).apply(node));
     }
     for guest in &view.guests {
         let mut inside = who(ui, view, guest, crowded);
@@ -496,6 +586,7 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
                 open,
                 inside,
             );
+            let button = Effect::fade(row.seat_in(guest.id)).apply(button);
             let mut cell = Node::new(Style {
                 display: Display::Flex,
                 min_size: Size { width: zero(), height: auto() },
@@ -503,11 +594,16 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
             })
             .child(button);
             if let Some(menu) = mine.filter(|menu| menu.open || menu.t > 0.0) {
-                cell = cell.child(guest_menu(ui, view, guest, menu));
+                let friend = can_befriend(view, row.mine, row.known, guest);
+                cell = cell.child(guest_menu(ui, view, guest, menu, friend));
             }
             list.push(cell);
         } else {
-            list.push(Node::new(person_row()).name("person").children(inside));
+            if can_befriend(view, row.mine, row.known, guest) {
+                inside.push(befriend_button(ui, guest));
+            }
+            let node = Node::new(person_row()).name("person").children(inside);
+            list.push(Effect::fade(row.seat_in(guest.id)).apply(node));
         }
     }
     if hosting && !view.full() {
@@ -527,6 +623,7 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
         ];
         let button =
             menu_button(ui, keys::INVITE_SEAT, "invite-seat", words::INVITE, false, inside);
+        let button = Effect::fade(row.seat_in(INVITE_SEAT)).apply(button);
         list.push(
             Node::new(Style {
                 display: Display::Flex,
@@ -567,7 +664,11 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
             theme.fg_soft,
         ));
     }
-    end.extend(ending(ui, view, row, hosting));
+    let offered = view.offer.is_some() && (view.offer == Some(view.you) || hosting);
+    for node in ending(ui, view, row, hosting) {
+        // The offer's words and buttons come in where they stand; the way out does not.
+        end.push(if offered { Effect::fade(row.offer_t).apply(node) } else { node });
+    }
     let end = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -622,6 +723,23 @@ mod tests {
         assert_eq!(flipped(&view, keys::ALLOW_QUEUE), Some((false, false)));
         assert_eq!(flipped(&view, keys::ALLOW_PLAY), Some((true, true)));
         assert_eq!(flipped(&view, keys::REMOVE), None);
+    }
+
+    #[test]
+    fn only_a_person_with_an_id_who_is_not_this_side_and_not_yet_known_can_be_asked() {
+        let person = |id: u8, orca: Option<&str>| Participant {
+            id,
+            orca_id: orca.map(str::to_owned),
+            ..Participant::default()
+        };
+        let view = PodView { you: 0, ..PodView::default() };
+        let known = vec!["friend".to_owned()];
+        assert!(can_befriend(&view, Some("me"), &known, &person(1, Some("other"))));
+        assert!(!can_befriend(&view, None, &known, &person(1, Some("other"))), "friends off");
+        assert!(!can_befriend(&view, Some("me"), &known, &person(1, None)), "no id");
+        assert!(!can_befriend(&view, Some("me"), &known, &person(1, Some("me"))), "this side");
+        assert!(!can_befriend(&view, Some("me"), &known, &person(0, Some("other"))), "this seat");
+        assert!(!can_befriend(&view, Some("me"), &known, &person(1, Some("friend"))), "known");
     }
 
     #[test]

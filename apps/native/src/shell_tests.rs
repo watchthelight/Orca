@@ -382,3 +382,54 @@ async fn the_window_is_between_its_sizes_until_it_says_it_has_arrived() {
     assert!(shell.compact_on && shell.switching.is_some());
     assert!(shell.out.iter().any(|c| matches!(c, Command::Compact { on: true, .. })));
 }
+
+#[tokio::test]
+async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_key_draws_it() {
+    use orca_interface::screens::pod::people::keys;
+    use orca_ui::anim::sub;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    let guest = sub(keys::GUEST, u64::from(view.guests[0].id));
+    shell.row.pointer = true;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::FocusQuiet(keys::ALLOW_QUEUE)));
+    shell.row.close();
+    shell.out.clear();
+    shell.row.pointer = false;
+    shell.people_keys(guest, &view);
+    assert!(shell.out.contains(&Command::Focus(keys::ALLOW_QUEUE)));
+}
+
+#[tokio::test]
+async fn what_came_of_asking_to_be_friends_is_said_for_six_seconds_and_the_icon_goes() {
+    let mut shell = hosting();
+    shell.befriended("orca-1".into(), "Friend", Ok(false));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("Friend request sent to Friend"));
+    assert!(shell.friend_ctx().known.iter().any(|id| id == "orca-1"));
+    shell.befriended("orca-2".into(), "Kai", Ok(true));
+    assert_eq!(shell.friend_ctx().notice.as_deref(), Some("You and Kai are friends"));
+    shell.befriended("orca-3".into(), "Ren", Err("not_found".into()));
+    assert_eq!(
+        shell.friend_ctx().notice.as_deref(),
+        Some("Nobody has that code, or it's more than a day old.")
+    );
+    assert!(!shell.friend_ctx().known.iter().any(|id| id == "orca-3"), "a refusal keeps the icon");
+    let until = shell.friend_notice_until().expect("a time");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(
+        left > std::time::Duration::from_millis(5900) && left <= std::time::Duration::from_secs(6)
+    );
+}
+
+#[tokio::test]
+async fn the_players_menu_closes_on_any_other_press() {
+    use orca_interface::screens::home::keys;
+    let mut shell = shell();
+    shell.menu_open = true;
+    shell.home_keys(keys::SETTINGS);
+    assert!(!shell.menu_open);
+    shell.home_keys(keys::PLAYER);
+    assert!(shell.menu_open, "the button itself opens it");
+    shell.home_keys(keys::PLAYER);
+    assert!(!shell.menu_open, "and closes it");
+}

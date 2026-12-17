@@ -17,9 +17,24 @@ pub const OFFER_STARTING: &str = "Starting to host\u{2026}";
 pub const OFFER_CANT_HOST: &str = "This build can't host a Pod.";
 pub const OFFER_TAKE_BACK: &str = "Take back";
 pub const CANCEL: &str = "Cancel";
+pub const ADD_FRIEND: &str = "Add friend";
 pub const END_QUESTION_ALL: &str = "End the Pod for everyone?";
 /// The longest name the end question names in the row (People.svelte, ASK_NAME_CHARS).
 pub const ASK_NAME_CHARS: usize = 16;
+
+/// The icon beside a name that asks to be friends, for a screen reader (`friendWords.addFriend`).
+pub fn add_friend_of(name: &str) -> String {
+    format!("{ADD_FRIEND}: {name}")
+}
+
+/// What is said once the service has answered (strings/friends.ts, `friendsWith`, `friendAsked`).
+pub fn friends_with(name: &str) -> String {
+    format!("You and {name} are friends")
+}
+
+pub fn friend_asked(name: &str) -> String {
+    format!("Friend request sent to {name}")
+}
 
 /// The name of the button that opens one guest's menu, for a screen reader.
 pub fn guest_menu_of(name: &str) -> String {

@@ -39,6 +39,9 @@ pub mod ways {
     pub const BODY: Way = way(duration::STATE, 0, linear);
     /// A dialog opening (`ui.css`, `dialog[open]`).
     pub const DIALOG_IN: Way = way(duration::ENTER, 0, curve::enter);
+    /// A seat or an offer appearing in the people row (`People.svelte`, `@starting-style`): the
+    /// enter time on the enter curve, from nothing.
+    pub const SEAT_IN: Way = way(duration::ENTER, 0, curve::enter);
     /// A dialog closing or answered (`ui.css`, `dialog`, `dialog.leaving`; `enter.ts`,
     /// `dialogOut`).
     pub const DIALOG_OUT: Way = way(duration::MENU_OUT, 0, curve::exit);

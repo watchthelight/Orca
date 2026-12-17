@@ -1244,6 +1244,7 @@ impl Shell {
                 self.look();
             }
             Msg::Version(version) => self.version = Some(version),
+            Msg::Befriended { id, name, result } => self.befriended(id, &name, result),
             Msg::Refused(text) => {
                 // An accepted offer that the Pod refused leaves the buttons as they were.
                 self.row.accepting = false;

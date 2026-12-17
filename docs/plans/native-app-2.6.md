@@ -273,10 +273,9 @@ Not wired because the interface crate has no control for it (nothing was invente
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.
-- The queue row's own buttons (remove, move to top, attach, accept the alternative). The people
-  row's button that adds a person as a friend (the icon beside a name and the guest menu's Add
-  friend) is not drawn: it needs the friends' list in the Pod's screen. A crowded row's names are
-  cut at the row's edge, not ended with an ellipsis, since the toolkit has no ellipsis.
+- The queue row's own buttons (remove, move to top, attach, accept the alternative). A crowded
+  row's names are cut at the row's edge, not ended with an ellipsis, and the row's hints are not
+  drawn: the toolkit has neither yet.
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
   Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
   Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
@@ -306,9 +305,8 @@ Not wired because the interface crate has no control for it (nothing was invente
   Friends, the panels' lists). The Settings pane keeps its offset when the tab changes (the page
   does not say whether it does). The queue list is not a scrolling region in the interface
   crate, so a long queue is still cut off.
-- Motion not built: the queue's reflow when rows move (`Reflow`) and the confirm chip. The seat
-  and the offer that fade in where they stand (`.people__list > li`, `@starting-style`) come at
-  once. What crosses live is in the next section.
+- Motion not built: the queue's reflow when rows move (`Reflow`) and the confirm chip. What
+  crosses live is in the next section.
 
 Not done in this program, for its own reasons:
 
@@ -335,6 +333,17 @@ Not done in this program, for its own reasons:
   host) and Decline (`answer_offer`); the host reads "Asked <name> to host" with Take back; the
   others read whom it is between. How an offer came out (`offer_past`) is said once under the
   Pod, and the number of the first view is the one already past.
+- Add friend: the people icon beside a name and the guest menu's item, for a person with an Orca
+  id who is not this side and not yet a friend or asked. The friends and this side's id are read
+  when the Pod opens (`friends_state`, `friends_list`); the press sends `friends_ask` with the id,
+  the icon goes once the service has answered, and "You and X are friends", "Friend request sent
+  to X" or the failure is said for 6 s ahead of the offer's lines.
+- A seat that arrives, the empty seat that comes back and the offer's words and buttons fade in
+  where they stand over the enter time on the enter curve (`@starting-style`).
+- The focus a menu opens with is drawn only when a key opened it: after a pointer press
+  `:focus-visible` shows no ring (`Command::FocusQuiet`). Home's player menu is dismissed by
+  Escape, a press away or any other control, and its arrows, Home and End walk its rows, as the
+  popover of PlayerSelect.svelte does.
 - End Pod with others in the Pod asks first ("End the Pod for <name> too?", or for everyone when
   there are two or the name is over 16 characters) with End Pod and Cancel.
 - The line the Pod last said stands at the row's end, and who the Pod waits for while an

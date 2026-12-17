@@ -343,6 +343,16 @@
       else if (offer === "you") pod.view = { ...view, offer: view.you, can_host: true };
       else if (/^[1-7]$/.test(offer)) pod.view = { ...view, offer: Number(offer) as ParticipantId };
     }
+    // `orcaid=1`: everybody in the Pod has an Orca id, for the people row's Add friend (with
+    // friends on, which a stub of the program's answers gives the page).
+    if (wishes.get("orcaid") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = {
+        ...view,
+        host: view.host === null ? null : { ...view.host, orca_id: `orca-seat-${view.host.id}` },
+        guests: view.guests.map((guest) => ({ ...guest, orca_id: `orca-seat-${guest.id}` })),
+      };
+    }
     // What is wrong with playback on this side, for the line under the stage's names:
     // `fail=<kind>` (unavailable, player, timeout, mismatch, other) is a track the player did
     // not load, `absent=1` a player that is not running, `independent=1` a side that does not

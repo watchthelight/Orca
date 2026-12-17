@@ -21,12 +21,24 @@ const end = press(".people__word", 0);
 /** The first of the four reactions: Love. */
 const love = press(".reactions__one", 0);
 
+/** The program's answers for friends: on, this side's id, and an empty list. */
+const friends = `(command) =>
+  command === "friends_state"
+    ? { on: true, show_online: false, list_pod: false, share_stats: false, id: "orca-me", chosen: true }
+    : command === "friends_list"
+      ? { friends: [], incoming: [], outgoing: [] }
+      : undefined`;
+
 export const EXTRA = {
   // The guest's menu: what guests may do, the offer of the Pod, taking the guest out.
   "guest-menu": { lab: "playing", steps: [guest] },
   "guest-menu-remove": { lab: "playing", steps: [guest, remove] },
   "guest-menu-offered": { lab: "playing&offer=1", steps: [guest] },
   "guest-menu-update": { lab: "playing&offer=update", steps: [guest] },
+  // Add friend: the icon beside a name (a guest's view) and the item in the guest's menu (the
+  // host's). The program is stubbed to say friends are on, with an id and nobody yet a friend.
+  "guest-menu-friend": { lab: "playing&orcaid=1", steps: [guest], stub: friends },
+  "playing-guest&orcaid=1": { lab: "playing-guest&orcaid=1", stub: friends },
   // The offer of the Pod as the sides see it: the host waits, the guest is asked, the others
   // read whom it is between.
   "playing&offer=1": { lab: "playing&offer=1" },
