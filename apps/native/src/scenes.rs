@@ -339,6 +339,8 @@ impl Shell {
         } else {
             base
         };
+        // What the window wears, for the phone of Web Control (only while it runs).
+        self.tell_phone(&sky, ground.ground, &theme, artwork.is_some());
         let mut ui = Ui { fonts, theme, frame };
 
         let mut actions: Vec<Node> = Vec::new();
@@ -626,6 +628,7 @@ impl Shell {
                 Some(sync_panel::sync(ui, view, telemetry.as_ref(), self.presets.as_ref()))
             }
             Some(Panel::Chat) => Some(chat::chat(ui, view, &mut self.chat_field, room)),
+            Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             _ => None,
         };
         let covers = &self.covers;
@@ -1316,6 +1319,13 @@ impl Shell {
             self.panel = toggle(self.panel, Panel::Chat);
             return true;
         }
+        if pressed == controls::PHONE {
+            self.panel = toggle(self.panel, Panel::Control);
+            if self.panel == Some(Panel::Control) {
+                self.phone_opened();
+            }
+            return true;
+        }
         if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
             self.open_add();
             return true;
@@ -1323,6 +1333,7 @@ impl Shell {
         if pressed == add::keys::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
             self.panel = None;
             return true;
@@ -1336,6 +1347,7 @@ impl Shell {
                 return self.row_keys(pressed, view);
             }
             Some(Panel::Sync) => return self.sync_keys(pressed, view),
+            Some(Panel::Control) => return self.phone_keys(pressed),
             _ => {}
         }
         false

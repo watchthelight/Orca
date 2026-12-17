@@ -67,6 +67,8 @@ pub enum Msg {
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
     Sent(Result<(), String>),
+    /// The shell's answer to the phone's panel: whether Web Control runs, a start, a stop.
+    Phone(crate::phone::Answer),
     /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
     Moved { key: u64, ok: bool },
 }

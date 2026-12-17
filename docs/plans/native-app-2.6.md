@@ -269,7 +269,7 @@ Not wired because the interface crate has no control for it (nothing was invente
   playlist on a row (`library_playlists`, `library_albums`, `library_tracks`, `library_artist`,
   `library_liked`, `library_like`, `library_add`), the marks of who in the Pod has a track
   (`pod_command` `ask`) and the confirmation in the panel's head are not built, and the Your
-  library tab is still drawn disabled. The phone's panel does not exist (`webcontrol_*`). The
+  library tab is still drawn disabled. The phone's panel is wired (see below). The
   chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
   is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
   again as the page keeps it.
@@ -316,12 +316,32 @@ Not done in this program, for its own reasons:
 
 - The compact player's glide between sizes (240 ms in `compact.rs`): the window changes size at
   once. Its saved place is kept for the run only.
-- `web_control_theme` and `log_page`: nothing tells the phone's page what the window wears, and
-  nothing logs what a page caught, because there is no page.
+- `log_page`: nothing logs what a page caught, because there is no page.
 - The cover of the compact player is the interface crate's drawn horizon, not the cover.
 - The dates in the crash report are UTC (the page used the locale).
 - `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
   docs/evidence/network must be taken again for this program.
+
+## The phone's panel (Web Control)
+
+`phone.rs` (apps/native) and `screens/pod/phone.rs` (interface crate) are
+pod/WebControl.svelte. The phone button opens the panel and asks the shell library whether Web
+Control runs (`webcontrol_opened`); until it answers the panel shows neither face. The two
+choices (Same Wi-Fi, Any network) start it (`webcontrol_start` with `local` or `relay`), a
+start in progress disables both and says "Starting", a refusal is said under them, and once it
+runs the panel shows the address as a QR code with the address under it and a Stop button
+(`webcontrol_stop`). The two faces cross in the time of a state change. The code is made by
+`crates/interface/src/qr.rs`, a port of the `qrcode-generator` package the page uses, and
+`crates/interface/tests/qr.rs` holds that package's output for four texts, which the port
+gives module for module. While Web Control runs, `Shell::tell_phone` hands the shell library
+what the window wears (`web_control_theme`: the mode, the six sky colours, the ground and the
+foreground, rule and solid colours) whenever it changed, as lib/remotetheme.ts did every 400 ms
+with the page's computed styles. The port and relay rules are unchanged: the panel calls
+only the shell library's own functions and opens nothing of its own.
+
+Not matched: the address under the code cannot be selected with the pointer (the page lets it
+be), and the colours are written as `#rrggbb` or `rgba()` where the page read the browser's
+own text for them.
 
 ## Scrolling, dragging and moving, as they run
 
@@ -443,7 +463,7 @@ in an off-screen picture of the laboratory state `add-results` only.
    not leave the old program file next to it.
 2. A Pod's panels are partly there: chat, sync and the add panel's search and rows work, and the
    sliders are dragged. Tracks can be added by search or by a pasted link; the library tab, the
-   hearts and the marks of who has a track are not built, and there is no phone panel. None of
+   hearts and the marks of who has a track are not built. None of
    the add panel's calls was run against a real catalog: the simulated player has none.
 3. What the page kept in localStorage is carried over once, at the first start, by `carry.rs`
    (apps/native): it reads the LevelDB folder `EBWebView\Default\Local Storage\leveldb` under
