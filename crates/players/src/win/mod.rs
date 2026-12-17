@@ -14,7 +14,9 @@ mod raw;
 mod watch;
 mod web;
 
-pub use discover::{LaunchError, Presence, PresenceState, discover, launch, restart};
+pub use discover::{
+    LaunchError, Presence, PresenceState, discover, launch, open_liminal_window, restart,
+};
 pub use held::undo_leftover_mutes;
 pub use player::{AudioState, StartError, WinConfig, WinMediaPlayer, WinStats};
 pub use qobuz::QobuzPlayer;
