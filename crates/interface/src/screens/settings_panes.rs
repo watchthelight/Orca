@@ -524,7 +524,14 @@ fn alone(mut node: Node) -> Node {
 }
 
 /// `.settings__switch`: a check box and its name, 12 below what is above (or 20 when apart).
-fn switch(ui: &mut Ui, key: Key, words: &str, on: bool, disabled: bool, apart: bool) -> Node {
+pub(crate) fn switch(
+    ui: &mut Ui,
+    key: Key,
+    words: &str,
+    on: bool,
+    disabled: bool,
+    apart: bool,
+) -> Node {
     let theme = ui.theme;
     Node::new(Style {
         display: Display::Flex,

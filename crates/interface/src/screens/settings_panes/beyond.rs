@@ -13,6 +13,7 @@ use self::words as w;
 use super::{SkyFields, act, alone, line, notice, quiet, switch};
 use crate::controls::Ui;
 use crate::doc::{self, Seg};
+use crate::field::Field;
 use crate::longtext::LongText;
 use crate::theme::{space, text};
 use crate::widgets::{Button, Kind, avatar_with, button};
@@ -156,6 +157,9 @@ pub struct Beyond {
     pub friend: Option<FriendPage>,
     /// Profile's picture choices.
     pub picture: crate::screens::settings::picture::PictureView,
+    /// Profile's Liminal section: what it shows, and the field for the address.
+    pub liminal: crate::screens::settings::liminal::LiminalView,
+    pub liminal_url: Field,
 }
 
 /// The way back, a quiet 32 pixel icon button.
