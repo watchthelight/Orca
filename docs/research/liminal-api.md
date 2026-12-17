@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/research/liminal-api.md | author: watchthelight </wtl> -->
 # Liminal's public profile interface
 
-Read on 2026-12-17 for Orca 3.0.0 (decision 0026). Liminal (liminaldid.com) is a tracker for
+Read on 2026-12-17 for Orca 3.0.0 (decision 0027). Liminal (liminaldid.com) is a tracker for
 plural and dissociative systems: a system has members (alters) with names, nicknames, pictures,
 and a record of who is fronting. Everything below was read from the site's public pages and
 from what its own front page sends when a public profile opens. Nothing was signed in to, no
@@ -125,7 +125,7 @@ checked in phase 2 with the owner present:
 
 None is published, and none was seen in the headers. Cloudflare sits in front of both the site
 and the data service, and Supabase has its own limits by project. Orca's reading is a few
-requests an hour (decision 0026): four on connecting and every six hours, one every five
+requests an hour (decision 0027): four on connecting and every six hours, one every five
 minutes in between, with a wait of ten minutes after a failure, doubled to an hour at most.
 
 ## Terms and robots

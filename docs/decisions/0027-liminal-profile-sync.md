@@ -1,5 +1,5 @@
-<!-- <wtl> project: orca | file: docs/decisions/0026-liminal-profile-sync.md | author: watchthelight </wtl> -->
-# 0026: Liminal profile sync
+<!-- <wtl> project: orca | file: docs/decisions/0027-liminal-profile-sync.md | author: watchthelight </wtl> -->
+# 0027: Liminal profile sync
 
 Status: draft, written 2026-12-17 on branch `v3-liminal` for Orca 3.0.0. Phase 1 (public
 profiles) is built; phase 2 (sign-in) is prepared and waits for the owner at the computer. The
