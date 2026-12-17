@@ -256,9 +256,9 @@ fn side(ui: &mut Ui, pane: Pane) -> Node {
 
 /// A section's name (`.settings__head`): small, strong and soft, in a row 24 high that has
 /// room beside it for the moment a change is felt.
-fn heading(ui: &Ui, title: &str) -> Node {
+fn heading(ui: &Ui, title: &str, at: &str) -> Node {
     let style = text::META.weight(600.0);
-    Node::new(Style {
+    let mut head = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         gap: Size { width: length(space::S3), height: zero() },
@@ -266,7 +266,11 @@ fn heading(ui: &Ui, title: &str) -> Node {
         ..Style::default()
     })
     .name("settings-head")
-    .child(Node::text(ui.fonts.shape(title, &style), style.line, ui.theme.fg_soft))
+    .child(Node::text(ui.fonts.shape(title, &style), style.line, ui.theme.fg_soft));
+    if let Some(chip) = crate::confirm::chip(ui, at) {
+        head.children.push(chip);
+    }
+    head
 }
 
 fn group(rows: Vec<Node>) -> Node {
@@ -322,7 +326,7 @@ fn name_group(ui: &mut Ui, profile: &Profile, typed: &mut Field) -> Node {
     };
     let colour = if too_long { theme.fg } else { theme.fg_soft };
     group(vec![
-        heading(ui, words::NAME_TITLE),
+        heading(ui, words::NAME_TITLE, "name"),
         row,
         Node::paragraph(said, text::META, colour, Align::Start),
     ])
@@ -337,14 +341,27 @@ fn pane(
     beyond: &mut Beyond,
 ) -> Node {
     let title = words::PANES[view.pane.index()];
-    let head = Node::new(Style {
+    let mut head = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::SPACE_BETWEEN,
         min_size: Size { width: auto(), height: length(32.0) },
         ..Style::default()
     })
     .name("settings-heading")
     .child(Node::text(ui.fonts.shape(title, &text::HEADING), text::HEADING.line, ui.theme.fg));
+    // A group named only for a screen reader has its "Saved" at the right end of this row.
+    let quiet = match view.pane {
+        Pane::Player => "player",
+        Pane::Sky => "sky",
+        Pane::Friends => "friends",
+        Pane::Privacy => "privacy",
+        Pane::Updates => "updates",
+        _ => "",
+    };
+    if let Some(chip) = crate::confirm::chip(ui, quiet) {
+        head.children.push(chip);
+    }
     // A page in place of the category: its own way back and name, and what it holds.
     let inner = match (beyond.inner, view.pane) {
         (Some(Inner::FriendSettings), Pane::Friends) => Some(Inner::FriendSettings),

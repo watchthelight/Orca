@@ -27,6 +27,8 @@ pub struct More {
     /// What the interface draws and keeps between frames: Sky's two fields, the page in place
     /// of a category, the long texts.
     pub beyond: Beyond,
+    /// The last success felt in Settings: its group, the words and when it began.
+    pub felt: Option<(&'static str, String, std::time::Instant)>,
     /// The friend settings are read, are being changed, or were not read.
     pub friends_busy: bool,
     /// Asked: "Forget your Orca id?".
@@ -96,6 +98,23 @@ impl More {
 }
 
 impl Shell {
+    /// A success is felt beside the heading of the group `at` (ui/Confirm.svelte): the moment
+    /// begins again, even with the same words.
+    pub fn felt_at(&mut self, at: &'static str, said: &str) {
+        self.more.felt = Some((at, said.to_owned(), std::time::Instant::now()));
+    }
+
+    /// What is felt now and how far into its moment it is, or nothing once it is over.
+    pub fn felt_now(&mut self) -> Option<orca_interface::confirm::Felt> {
+        let (at, said, since) = self.more.felt.as_ref()?;
+        let ms = since.elapsed().as_secs_f32() * 1000.0;
+        if ms >= crate::gaps::INTRO_SAVED_MS {
+            self.more.felt = None;
+            return None;
+        }
+        Some(orca_interface::confirm::Felt { at, said: said.clone(), ms })
+    }
+
     /// The sky follows the sun when this is on (`storeSkyLive`, then `releaseSky`): a time held
     /// on the dial is let go. No place is asked for here: with none kept the sky shows Sunrise,
     /// and the place is the person's to type or to ask for.
@@ -158,6 +177,7 @@ impl Shell {
                 self.store.set(store::SKY_LAT, lat.to_string());
                 self.store.set(store::SKY_LON, lon.to_string());
                 self.more.said = Some(panes::words::sky_kept(&lat.to_string(), &lon.to_string()));
+                self.felt_at("sky", "Saved");
             }
         }
     }

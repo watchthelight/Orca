@@ -202,7 +202,10 @@ pub fn inner_page(ui: &mut Ui, which: Inner, beyond: &mut Beyond) -> Node {
     let column = 560.0;
     match which {
         Inner::Licenses => {
-            let long = beyond.licenses.node(column, ui.theme.fg_soft);
+            let mut long = beyond.licenses.node(column, ui.theme.fg_soft);
+            // A `<pre>` keeps its browser margin of 1em, which a grid does not collapse.
+            long.style.margin.top = length(text::META.size);
+            long.style.margin.bottom = length(text::META.size);
             page(vec![header(ui, w::LICENSES), long])
         }
         Inner::Privacy => {

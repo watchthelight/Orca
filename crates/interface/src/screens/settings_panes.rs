@@ -482,7 +482,7 @@ fn quiet(rows: Vec<Node>) -> Node {
 }
 
 /// A group with a name of its own (`.settings__head`): small, strong and soft, in a row 24 high.
-fn named(ui: &Ui, title: &str, rows: Vec<Node>) -> Node {
+fn named(ui: &Ui, title: &str, at: &str, rows: Vec<Node>) -> Node {
     let style = text::META.weight(600.0);
     let head = Node::new(Style {
         display: Display::Flex,
@@ -493,6 +493,10 @@ fn named(ui: &Ui, title: &str, rows: Vec<Node>) -> Node {
     })
     .name("settings-head")
     .child(Node::text(ui.fonts.shape(title, &style), style.line, ui.theme.fg_soft));
+    let mut head = head;
+    if let Some(chip) = crate::confirm::chip(ui, at) {
+        head.children.push(chip);
+    }
     let mut all = vec![head];
     all.extend(rows);
     group(all)
@@ -720,7 +724,7 @@ pub fn player(ui: &mut Ui, pane: &PlayerPane) -> Node {
         if !missing.is_empty() {
             parts.push(notice(ui, &words::no_sign_in_why(&missing.join(" and "))));
         }
-        groups.push(named(ui, words::SIGN_IN_TITLE, parts));
+        groups.push(named(ui, words::SIGN_IN_TITLE, "accounts", parts));
     }
     let clear = alone(button(
         ui,
@@ -730,7 +734,7 @@ pub fn player(ui: &mut Ui, pane: &PlayerPane) -> Node {
     if pane.in_pod {
         matches.push(notice(ui, words::MATCHES_IN_POD));
     }
-    groups.push(named(ui, words::MATCHES, matches));
+    groups.push(named(ui, words::MATCHES, "matches", matches));
     grid_of(groups)
 }
 
@@ -807,8 +811,16 @@ pub fn sky(ui: &mut Ui, pane: &SkyPane, fields: &mut SkyFields) -> Node {
         switch(ui, keys::SKY_LIVE, words::SKY_LIVE_NAME, pane.follow_sun, false, false),
         notice(ui, words::SKY_LIVE_LINE),
     ];
+    // The place arrives with a fade of the state time, opacity only (`in:fadeIn`); it leaves at
+    // once.
+    let fade = key("settings.sky.place");
     if pane.follow_sun {
-        parts.push(place(ui, pane, fields));
+        let t = ui.frame.tweens.to(fade, 1.0, crate::motion::duration::STATE as f32, |t| t);
+        let mut node = place(ui, pane, fields);
+        node.item.look.opacity = t;
+        parts.push(node);
+    } else {
+        ui.frame.tweens.set(fade, 0.0);
     }
     parts.push(switch(
         ui,
@@ -1282,6 +1294,9 @@ fn progress_block(ui: &mut Ui, progress: Option<&Progress>) -> Node {
             let mut paint = sk::Paint::new(track, None);
             paint.set_anti_alias(true);
             let all = sk::RRect::new_rect_xy(rect, 2.0, 2.0);
+            // The track is laid twice, as the page has it: the element's own background and the
+            // one of `::-webkit-progress-bar` over it.
+            canvas.draw_rrect(all, &paint);
             canvas.draw_rrect(all, &paint);
             let width = rect.width() * (at / 100.0).clamp(0.0, 1.0);
             if width > 0.0 {
@@ -1461,7 +1476,10 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
     let mut copyright = Node::paragraph(words::COPYRIGHT, text::META, theme.fg_soft, Align::Start);
     copyright.style.margin.top = length(space::S2);
     about.push(copyright);
-    grid_of(vec![named(ui, words::HELP_TITLE, help), named(ui, words::ABOUT, about)])
+    grid_of(vec![
+        named(ui, words::HELP_TITLE, "help", help),
+        named(ui, words::ABOUT, "about", about),
+    ])
 }
 
 #[cfg(test)]

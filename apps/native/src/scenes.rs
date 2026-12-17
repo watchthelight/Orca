@@ -596,6 +596,8 @@ impl Shell {
     /// Who the picture choices are for: the listener as the Profile pane of Settings has them.
     pub fn picture_profile(&mut self) -> Profile {
         self.sync_picture();
+        let felt = self.felt_now();
+        orca_interface::confirm::set(felt);
         let discord = self.core.discord_account();
         let source = match self.more.beyond.picture.from.clone() {
             Some(name) => Source::Service(name),
@@ -864,7 +866,11 @@ impl Shell {
         if let Some(until) = self.gaps.copied_until {
             soonest(until);
         }
-        if self.gaps.intro_saved.is_some() {
+        if self.gaps.intro_saved.is_some()
+            || self.more.felt.as_ref().is_some_and(|(_, _, since)| {
+                since.elapsed().as_secs_f32() * 1000.0 < crate::gaps::INTRO_SAVED_MS
+            })
+        {
             soonest(now + Duration::from_millis(8));
         }
         if self.gaps.dial.running() {
@@ -1301,8 +1307,12 @@ impl Shell {
         for (at, player) in self.listed_players().into_iter().enumerate() {
             let at = at as u64;
             if pressed == sub(panes::keys::PLAYER, at) {
+                let changed = self.picked != Some(player);
                 self.picked = Some(player);
                 self.store.set(store::PLAYER, store::player_id(player));
+                if changed {
+                    self.felt_at("player", "Saved");
+                }
                 return;
             }
             if pressed == sub(panes::keys::OPEN, at) {
@@ -1356,12 +1366,14 @@ impl Shell {
         if pressed == panes::keys::USAGE {
             if let Some(on) = self.usage {
                 self.set_usage(!on);
+                self.felt_at("privacy", "Saved");
             }
         } else if pressed == panes::keys::DISCORD
             && self.discord.as_ref().is_some_and(|state| state.available)
         {
             let on = !self.store.flag(store::DISCORD, false);
             self.set_discord(on);
+            self.felt_at("privacy", "Saved");
         }
     }
 
@@ -1379,10 +1391,12 @@ impl Shell {
         } else if pressed == panes::keys::AUTO_CHECKS {
             let on = !self.store.flag(store::UPDATE_CHECKS, true);
             self.store.set_flag(store::UPDATE_CHECKS, on);
+            self.felt_at("updates", "Saved");
         } else if pressed == key("settings.shortcut")
             && let Some(on) = self.shortcut
         {
             self.set_shortcut(!on);
+            self.felt_at("updates", "Saved");
         }
     }
 

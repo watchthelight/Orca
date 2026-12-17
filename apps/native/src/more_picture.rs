@@ -17,6 +17,7 @@ use orca_ui::anim::{Key, sub};
 use crate::inbox::Msg;
 use crate::more_pages::Reply;
 use crate::picture;
+use crate::pictures;
 use crate::shell::{Shell, display_name};
 
 /// A kept picture: where it came from, the file and its pixels.
@@ -24,8 +25,8 @@ use crate::shell::{Shell, display_name};
 pub struct Kept {
     pub from: Option<String>,
     pub bytes: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
+    pub width: i32,
+    pub height: i32,
     pub rgba: Vec<u8>,
 }
 
@@ -73,8 +74,7 @@ fn sign_in_why(failure: &SignInFailure) -> String {
 fn keep(core: &orca_app::App, name: &str, original: Vec<u8>) -> Result<Kept, String> {
     let bytes = picture::shrink(&original)?;
     core.avatar_save(source_key(name), &bytes)?;
-    let (width, height, rgba) =
-        picture::decode_rgba(&bytes).ok_or("the picture reads back wrong")?;
+    let (width, height, rgba) = pictures::decode(&bytes).ok_or("the picture reads back wrong")?;
     Ok(Kept { from: Some(name.to_owned()), bytes, width, height, rgba })
 }
 
@@ -86,7 +86,7 @@ impl Shell {
             Box::pin(async move {
                 let kept = tokio::task::spawn_blocking(move || {
                     let saved = core.avatar_get()?;
-                    let (width, height, rgba) = picture::decode_rgba(&saved.bytes)?;
+                    let (width, height, rgba) = pictures::decode(&saved.bytes)?;
                     let from = saved.source.map(|source| source_name(source).to_owned());
                     Some(Kept { from, bytes: saved.bytes, width, height, rgba })
                 })
@@ -239,6 +239,7 @@ impl Shell {
 
     /// The picture is the one in the Pod and with the friends service now.
     fn picture_changed(&mut self, bytes: Option<&[u8]>) {
+        self.felt_at("picture", "Saved");
         self.tell_friends();
         if self.in_live_pod() {
             let image = bytes.map(|bytes| bytes.to_vec());
@@ -254,7 +255,7 @@ impl Shell {
                 view.ready = true;
                 match kept {
                     Some(kept) => {
-                        view.image = picture::image_of(kept.width, kept.height, &kept.rgba);
+                        view.image = pictures::image(kept.width, kept.height, &kept.rgba);
                         view.from = kept.from;
                     }
                     None => {
@@ -269,7 +270,7 @@ impl Shell {
                 view.discord_busy = None;
                 match result {
                     Ok(kept) => {
-                        view.image = picture::image_of(kept.width, kept.height, &kept.rgba);
+                        view.image = pictures::image(kept.width, kept.height, &kept.rgba);
                         view.from = kept.from.clone();
                         view.notice = None;
                         if discord {

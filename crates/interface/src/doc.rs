@@ -143,6 +143,8 @@ impl Seg {
 struct Piece {
     shaped: Shaped,
     colour: sk::Color4f,
+    /// Set in another face than the paragraph's own.
+    other: bool,
 }
 
 /// A word, with the width of the space after it (in the face of the run it ends in).
@@ -157,7 +159,7 @@ fn code_style(base: &TextStyle) -> TextStyle {
 }
 
 /// The words of some segments, broken at spaces and not between the segments of a word.
-fn words(ui: &Ui, segs: &[Seg]) -> Vec<Word> {
+fn words(ui: &Ui, segs: &[Seg], face: Face) -> Vec<Word> {
     let mut out: Vec<Word> = Vec::new();
     let mut open = false;
     for seg in segs {
@@ -178,12 +180,20 @@ fn words(ui: &Ui, segs: &[Seg]) -> Vec<Word> {
                 if open {
                     if let Some(last) = out.last_mut() {
                         last.width += shaped.width;
-                        last.pieces.push(Piece { shaped, colour: seg.colour });
+                        last.pieces.push(Piece {
+                            shaped,
+                            colour: seg.colour,
+                            other: seg.style.face != face,
+                        });
                     }
                 } else {
                     out.push(Word {
                         width: shaped.width,
-                        pieces: vec![Piece { shaped, colour: seg.colour }],
+                        pieces: vec![Piece {
+                            shaped,
+                            colour: seg.colour,
+                            other: seg.style.face != face,
+                        }],
                         gap: 0.0,
                     });
                     open = true;
@@ -214,7 +224,7 @@ pub fn rich(ui: &Ui, runs: &[Run], base: TextStyle, colour: sk::Color4f, width: 
 /// Text of several styles on shared baselines, broken into lines over `width` pixels. `base` is
 /// the style whose line box and baseline the lines have.
 pub fn segs_node(ui: &Ui, segs: &[Seg], base: TextStyle, width: f32) -> Node {
-    let all = words(ui, segs);
+    let all = words(ui, segs, base.face);
     // Lines of (word index, x).
     let mut lines: Vec<Vec<(usize, f32)>> = vec![Vec::new()];
     let mut x = 0.0;
@@ -229,15 +239,23 @@ pub fn segs_node(ui: &Ui, segs: &[Seg], base: TextStyle, width: f32) -> Node {
         }
         x += word.width + word.gap;
     }
-    let count = lines.len();
     let line = base.line;
+    // A line with a stretch in another face (a `code` in a paragraph) is a pixel taller in the
+    // page, below its baseline: the two faces do not sit on the line box alike.
+    let mut tops = Vec::with_capacity(lines.len());
+    let mut total = 0.0;
+    for placed in &lines {
+        tops.push(total);
+        let other = placed.iter().any(|(at, _)| all[*at].pieces.iter().any(|piece| piece.other));
+        total += line + if other { 1.0 } else { 0.0 };
+    }
     let reference = ui.fonts.shape("0", &base);
     let mut node = Node::drawing(
         width,
-        count as f32 * line,
+        total,
         Box::new(move |canvas, rect| {
             for (row, placed) in lines.iter().enumerate() {
-                let top = rect.top + row as f32 * line;
+                let top = rect.top + tops[row];
                 let baseline = reference.baseline(top, line);
                 for (at, x) in placed {
                     let mut pen = rect.left + x;

@@ -149,7 +149,7 @@ pub fn picture_group(ui: &mut Ui, profile: &Profile, view: &PictureView) -> Node
     let theme = ui.theme;
     let body = picture_choices(ui, profile, view, false);
     let mut rows = vec![
-        heading(ui, super::words::PICTURE_TITLE),
+        heading(ui, super::words::PICTURE_TITLE, "picture"),
         Node::paragraph(super::words::PICTURE_LINE, text::BODY, theme.fg_soft, Align::Start),
     ];
     if profile.in_pod {
