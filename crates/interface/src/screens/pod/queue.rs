@@ -182,7 +182,7 @@ fn second(view: &PodView, item: &Item) -> String {
     if item.mine.lookup == "offered"
         && let Some(other) = &item.mine.other
     {
-        return format!("Use {}?", other.title);
+        return format!("Another recording was found: {}", other.title);
     }
     // The others in the Pod who cannot play it, by name.
     let missing: Vec<String> = others(view)
@@ -352,7 +352,7 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         Node::ellipsis(by.clone(), ui.fonts, text::META, by_ink).title(by.clone()),
     ];
     if let Some(note) = &item.note {
-        let style = text::META.italic();
+        let style = text::META;
         lines.push(
             Node::ellipsis(words::note_in_queue(note), ui.fonts, style, theme.fg_soft)
                 .title(note.clone()),

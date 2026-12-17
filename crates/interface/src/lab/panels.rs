@@ -79,10 +79,9 @@ pub fn panel(
     match which {
         Panel::Add if super::library::wanted(state) => super::library::panel(ui, view, state),
         Panel::Add => {
-            ui.frame.focused = Some(add::keys::FIELD);
-            ui.frame.focus_visible = true;
+            // The reference lets go of the focus before the picture is taken (reference.mjs):
+            // the field stands empty with no ring and no caret.
             let (mut search, mut note) = (Field::new(""), Field::new(""));
-            search.caret_on();
             add::add(
                 ui,
                 Add {
