@@ -70,6 +70,12 @@ pub struct Outcome {
     pub submit: bool,
 }
 
+impl Default for Field {
+    fn default() -> Self {
+        Self::new("")
+    }
+}
+
 impl Field {
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();

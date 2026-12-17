@@ -161,11 +161,16 @@ impl Shell {
                 self.last_dialog = Some((Overlay::Crash, None));
                 (Overlay::Crash, None)
             }
+            Some(Overlay::Logs) => {
+                self.last_dialog = Some((Overlay::Logs, None));
+                (Overlay::Logs, None)
+            }
             None if t > 0.0 => self.last_dialog.clone()?,
             None => return None,
         };
         let mut node = match (shown, words) {
             (Overlay::Question(_), Some(words)) => question(ui, &words),
+            (Overlay::Logs, _) => self.logs_node(ui),
             _ => {
                 let note = self.crash.as_ref()?;
                 let when = date_text(note.when_ms);
@@ -543,11 +548,10 @@ impl Shell {
     }
 
     fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        self.sync_picture();
         let discord = self.core.discord_account();
-        let source = match self.core.avatar_get().and_then(|saved| saved.source) {
-            Some(orca_app::avatar::Source::Spotify) => Source::Service("Spotify".into()),
-            Some(orca_app::avatar::Source::Tidal) => Source::Service("TIDAL".into()),
-            Some(orca_app::avatar::Source::Discord) => Source::Service("Discord".into()),
+        let source = match self.more.beyond.picture.from.clone() {
+            Some(name) => Source::Service(name),
             None => Source::Color,
         };
         let hue = f64::from(self.store.hue());
@@ -572,6 +576,9 @@ impl Shell {
             sky: SkyPane {
                 follow_sun: self.store.flag(store::SKY_LIVE, false),
                 cover_light: self.store.flag(store::COVER_LIGHT, true),
+                locating: self.more.locating,
+                problem: self.more.problem.clone(),
+                said: self.more.said.clone(),
             },
             friends: FriendsPane {
                 list: self.friends.clone(),
@@ -583,15 +590,29 @@ impl Shell {
                 discord_on: self.store.flag(store::DISCORD, false),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+                preview: self.more.preview,
+                see_open: self.more.see_open,
             },
             updates: UpdatesPane {
                 update: self.update.clone(),
                 auto_checks: self.store.flag(store::UPDATE_CHECKS, true),
                 shortcut: self.shortcut,
+                progress: self.more.progress.clone(),
             },
-            help: HelpPane { info: self.info.clone(), in_pod: self.view.is_some() },
+            help: HelpPane {
+                info: self.info.clone(),
+                in_pod: self.view.is_some(),
+                license_notice: self.more.license_notice.clone(),
+            },
         };
-        settings::settings(ui, &view, &mut self.settings_name, &mut self.code_field)
+        self.place_focus(ui.frame.focused);
+        settings::settings_with(
+            ui,
+            &view,
+            &mut self.settings_name,
+            &mut self.code_field,
+            &mut self.more.beyond,
+        )
     }
 
     fn pod_node(&mut self, ui: &mut Ui, view: &PodView, player: Option<Player>) -> Node {
@@ -849,6 +870,10 @@ impl Shell {
         let Some(overlay) = self.overlay() else { return false };
         let yes = pressed == asks::CONFIRM || pressed == report::keys::PRIMARY;
         let no = pressed == asks::CANCEL || pressed == report::keys::SECONDARY;
+        if overlay == Overlay::Logs && pressed == report::keys::DETAILS {
+            self.more.logs.open = !self.more.logs.open;
+            return true;
+        }
         if !(yes || no) {
             return pressed == report::keys::LOG && overlay == Overlay::Crash && {
                 self.crash_with_log = !self.crash_with_log;
@@ -887,10 +912,13 @@ impl Shell {
                     self.install_update(true);
                 }
             }
+            Overlay::Question(Ask::ForgetFriends) => self.forget_answered(yes),
+            Overlay::Logs => self.logs_answered(yes),
             Overlay::Question(Ask::Remove) => {
                 if let Some((id, _)) = self.removing.take()
                     && yes
                 {
+                    self.more.beyond.friend = None;
                     self.friend_call(move |core| {
                         Box::pin(async move { core.friends_remove(id).await })
                     });
@@ -1123,8 +1151,12 @@ impl Shell {
         } else if pressed == settings::keys::SAVE {
             self.save_name();
         } else {
+            if self.more_keys(pressed) {
+                return;
+            }
             for (index, pane) in Pane::ALL.iter().enumerate() {
                 if pressed == sub(settings::keys::TAB, index as u64) {
+                    self.more_tab(*pane);
                     self.settings_pane = *pane;
                     if *pane == Pane::Friends {
                         self.load_friends();
@@ -1192,6 +1224,8 @@ impl Shell {
         if pressed == panes::keys::SKY_LIVE {
             let on = !self.store.flag(store::SKY_LIVE, false);
             self.set_sun(on);
+        } else if pressed == panes::keys::SKY_LOCATE {
+            self.locate();
         } else if pressed == panes::keys::COVER_LIGHT {
             let on = !self.store.flag(store::COVER_LIGHT, true);
             self.store.set_flag(store::COVER_LIGHT, on);
@@ -1236,6 +1270,8 @@ impl Shell {
         if pressed == panes::keys::COPY_EMAIL {
             self.out.push(Command::Copy(panes::words::SUPPORT_EMAIL.to_owned()));
             self.say("Copied");
+        } else if pressed == panes::keys::SEND_LOGS {
+            self.open_logs();
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
@@ -2028,6 +2064,9 @@ impl Shell {
 
     /// Gives a typing event to the field that is on show, and says what came of it.
     fn typing(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        if self.overlay() == Some(Overlay::Logs) {
+            return self.type_logs(event, frame);
+        }
         if self.overlay().is_some() {
             return false;
         }
@@ -2111,6 +2150,14 @@ impl Shell {
             }
             return out.taken;
         }
+        if self.settings_pane == Pane::Sky && self.store.flag(store::SKY_LIVE, false) {
+            let lat = self.more.beyond.sky.lat.event(panes::keys::SKY_LAT, event, frame, false);
+            let lon = self.more.beyond.sky.lon.event(panes::keys::SKY_LON, event, frame, false);
+            if lat.submit || lon.submit {
+                self.place_enter();
+            }
+            return lat.taken || lon.taken;
+        }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
             self.save_name();
@@ -2171,6 +2218,8 @@ impl App for Shell {
             Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
                 if let Some(Overlay::Question(_)) = self.overlay() {
                     self.activate(asks::CANCEL);
+                } else if let Some(Overlay::Logs) = self.overlay() {
+                    self.logs_escape();
                 } else if self.panel == Some(Panel::Add) && self.stock.menu.take().is_some() {
                     // An open menu of playlists closes first, as a popover does.
                 } else if self.panel == Some(Panel::Add)

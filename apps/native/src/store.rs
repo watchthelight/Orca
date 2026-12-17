@@ -75,6 +75,13 @@ impl Store {
         self.save();
     }
 
+    /// Takes a value away and writes the file (`removeItem`).
+    pub fn remove(&mut self, key: &str) {
+        if self.values.remove(key).is_some() {
+            self.save();
+        }
+    }
+
     fn save(&self) {
         let Some(path) = &self.path else { return };
         let Ok(text) = serde_json::to_string_pretty(&Value::Object(self.values.clone())) else {

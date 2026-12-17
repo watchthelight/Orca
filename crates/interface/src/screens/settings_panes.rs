@@ -10,7 +10,7 @@ use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Align, Corners, Look, Node, solid};
 
 use crate::controls::{Ui, mix};
-use crate::field::Field;
+use crate::field::{Field, Shape};
 use crate::marks::{Player, paint_mark};
 use crate::screens::friends::{self, Friends};
 use crate::theme::{radius, space, text};
@@ -25,6 +25,9 @@ pub mod keys {
     pub const CLEAR: Key = key("settings.matches.clear");
     pub const SKY_LIVE: Key = key("settings.sky.live");
     pub const COVER_LIGHT: Key = key("settings.sky.cover-light");
+    pub const SKY_LOCATE: Key = key("settings.sky.locate");
+    pub const SKY_LAT: Key = key("settings.sky.lat");
+    pub const SKY_LON: Key = key("settings.sky.lon");
     pub const FRIEND_SETTINGS: Key = key("settings.friend-settings");
     pub const USAGE: Key = key("settings.usage");
     pub const DISCORD: Key = key("settings.discord");
@@ -74,6 +77,30 @@ pub mod words {
     pub const SKY_TITLE: &str = "Sky";
     pub const SKY_LIVE_NAME: &str = "Follow the sun";
     pub const SKY_LIVE_LINE: &str = "The light behind the window follows the real sun, from daylight through sunset to night. It needs a place to know where the sun is.";
+    pub const SKY_USE_LOCATION: &str = "Use my location";
+    pub const SKY_LOCATING: &str = "Locating\u{2026}";
+    pub const SKY_FOUND: &str = "Location set.";
+    pub const SKY_LAT: &str = "Latitude";
+    pub const SKY_LON: &str = "Longitude";
+    pub const SKY_PLACE_LINE: &str = "Your latitude and longitude, from Windows or typed in. They stay on this computer and are never sent anywhere. Orca uses them only to place the sun.";
+    pub const SKY_BOTH: &str = "Enter both latitude and longitude, or clear both.";
+    pub const SKY_RANGE: &str =
+        "Latitude is -90 to 90 and longitude -180 to 180, in degrees, like 40.7 and -74.";
+    pub const SKY_CLEARED: &str = "Place cleared. The sky shows Sunrise until a place is set.";
+
+    pub fn sky_kept(lat: &str, lon: &str) -> String {
+        format!("Saved: {lat}, {lon}.")
+    }
+
+    /// `skyLocateFailed(reason)`.
+    pub fn sky_locate_failed(reason: &str) -> String {
+        if reason == "off" {
+            "Windows location is off, or off for desktop apps. Turn it on in Windows Settings, or enter a place below.".to_string()
+        } else {
+            "Couldn't read your location. Enter a place below.".to_string()
+        }
+    }
+
     pub const COVER_LIGHT_NAME: &str = "Light the window with the cover";
     pub const COVER_LIGHT_LINE: &str = "While a track plays, its cover is the light behind the window. Turned off, the sky stays there while you listen.";
 
@@ -107,6 +134,8 @@ pub mod words {
     pub const USAGE: &str = "Send usage counts";
     pub const USAGE_LINE: &str = "At most once a day, Orca sends how many Pods you had and how long they ran, which services were in them, how well they stayed in step and which features you used. The counts carry no name, account or id.";
     pub const USAGE_SEE_WHAT: &str = "What the next report holds";
+    pub const USAGE_NOTHING: &str = "Nothing has been counted since the last report.";
+    pub const USAGE_OFF: &str = "Off. Nothing is counted.";
     pub const DISCORD_NAME: &str = "Show Orca in my Discord status";
     pub const DISCORD_LINE: &str = "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.";
     pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
@@ -123,6 +152,21 @@ pub mod words {
     pub const DESKTOP_SHORTCUT: &str = "Desktop shortcut";
     pub const UPDATE_NOT_IN_DEBUG: &str = "A development build doesn't update itself.";
     pub const INSTALL_UPDATE_LINE: &str = "Downloads the new version from Orca's release page on GitHub, checks its signature, then restarts Orca.";
+
+    pub const STEP_DOWNLOADING: &str = "Downloading";
+    pub const STEP_VERIFYING: &str = "Checking the signature";
+    pub const STEP_INSTALLING: &str = "Installing";
+    pub const STEP_RESTARTING: &str = "Starting the new version";
+    pub const UPDATE_PROGRESS: &str = "Update progress";
+
+    /// `updateBytes(received, total)`: megabytes with one decimal.
+    pub fn update_bytes(received: u64, total: Option<u64>) -> String {
+        let mb = |bytes: u64| format!("{:.1}", bytes as f64 / 1_048_576.0);
+        match total {
+            None => format!("({} MB)", mb(received)),
+            Some(total) => format!("({} of {} MB)", mb(received), mb(total)),
+        }
+    }
 
     pub fn update_found(version: &str) -> String {
         format!("Version {version} is available.")
@@ -163,6 +207,11 @@ pub mod words {
     pub const LICENSE: &str = "License";
     pub const LICENSE_OF: &str = "Orca Source License 1.0";
     pub const SHOW_LICENSES: &str = "Show licenses";
+    pub const LICENSES_MISSING: &str = "This copy of Orca came without its license file. The licenses are on the release page, beside the program.";
+
+    pub fn licenses_failed(reason: &str) -> String {
+        format!("Couldn't read the license file ({reason}).")
+    }
     pub const COPYRIGHT: &str = "Copyright \u{a9} watchthelight 2026";
 
     pub fn version_of(version: &str, debug: bool) -> String {
@@ -173,6 +222,12 @@ pub mod words {
         format!("{name}, minor version {minor}")
     }
 }
+
+mod beyond;
+pub use beyond::{
+    Beyond, Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, friend_page,
+    inner_page, keys as page_keys, usage_text, words as page_words,
+};
 
 /// How a player stands (lib/players.ts, `Presence`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,11 +266,72 @@ pub struct PlayerPane {
     pub in_pod: bool,
 }
 
-/// What Sky knows.
-#[derive(Clone, Copy, Debug)]
+/// What Sky knows. The place's two fields show while Follow the sun is on, as the page's do.
+#[derive(Clone, Debug, Default)]
 pub struct SkyPane {
     pub follow_sun: bool,
     pub cover_light: bool,
+    /// "Use my location" is waiting for Windows.
+    pub locating: bool,
+    /// Why the typed place was not kept, beside the two fields.
+    pub problem: Option<String>,
+    /// What became of the place: kept, cleared, found, or why not.
+    pub said: Option<String>,
+}
+
+/// The two fields of Sky's place.
+#[derive(Clone, Debug, Default)]
+pub struct SkyFields {
+    pub lat: Field,
+    pub lon: Field,
+}
+
+/// What a typed place comes to (`readPlace`, lib/settings.ts).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlaceRead {
+    /// Both fields are empty: the kept place goes.
+    Clear,
+    /// Only one of the two is filled.
+    Both,
+    /// Not numbers, or off the earth.
+    Range,
+    Place {
+        lat: f64,
+        lon: f64,
+    },
+}
+
+/// `NUMBER` of lib/settings.ts: a sign, then digits with a point somewhere, or only after.
+fn is_number(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (whole, rest) = match text.split_once('.') {
+        Some((whole, rest)) => (whole, Some(rest)),
+        None => (text, None),
+    };
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    match rest {
+        None => !whole.is_empty() && digits(whole),
+        Some(rest) => digits(whole) && digits(rest) && !(whole.is_empty() && rest.is_empty()),
+    }
+}
+
+/// What the two fields hold, as the page reads them on a change.
+pub fn read_place(lat: &str, lon: &str) -> PlaceRead {
+    let (lat, lon) = (lat.trim(), lon.trim());
+    if lat.is_empty() && lon.is_empty() {
+        return PlaceRead::Clear;
+    }
+    if lat.is_empty() || lon.is_empty() {
+        return PlaceRead::Both;
+    }
+    if !is_number(lat) || !is_number(lon) {
+        return PlaceRead::Range;
+    }
+    let (Ok(a), Ok(b)) = (lat.parse::<f64>(), lon.parse::<f64>()) else { return PlaceRead::Range };
+    if !(-90.0..=90.0).contains(&a) || !(-180.0..=180.0).contains(&b) {
+        return PlaceRead::Range;
+    }
+    PlaceRead::Place { lat: a, lon: b }
 }
 
 /// This month's time in Pods.
@@ -258,6 +374,22 @@ pub struct PrivacyPane {
     /// Whether this copy has Discord's app id; `None` until known.
     pub discord_available: Option<bool>,
     pub discord_shown: bool,
+    /// What "What the next report holds" says once it is open.
+    pub preview: Preview,
+    /// It is open.
+    pub see_open: bool,
+}
+
+/// What the next usage report holds, as the page says it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Preview {
+    /// Sending is off: nothing is counted.
+    #[default]
+    Off,
+    /// Nothing has been counted since the last report.
+    Nothing,
+    /// There are counts: the page prints them.
+    Counted,
 }
 
 /// Where the update check stands.
@@ -277,6 +409,8 @@ pub struct UpdatesPane {
     pub auto_checks: bool,
     /// The desktop shortcut's state when it can be read.
     pub shortcut: Option<bool>,
+    /// The last step told while an install runs.
+    pub progress: Option<Progress>,
 }
 
 /// The build's facts (lib/info.ts).
@@ -303,6 +437,8 @@ pub enum Runtime {
 pub struct HelpPane {
     pub info: Option<Info>,
     pub in_pod: bool,
+    /// Why the license texts did not open, under their button.
+    pub license_notice: Option<String>,
 }
 
 /// A paragraph of a width no larger than `ch` characters of its own font (`max-width: 52ch`).
@@ -610,14 +746,80 @@ fn grid_of(groups: Vec<Node>) -> Node {
     .children(groups)
 }
 
+/// One of the place's numbers with its name above it (`.settings__coord`).
+fn coord(ui: &mut Ui, key: Key, name: &'static str, label: &str, field: &mut Field) -> Node {
+    // Half of the 560 pixel column less the 8 between them, less border and padding.
+    let shape =
+        Shape { room: Some((560.0 - space::S2) / 2.0 - 2.0 - 2.0 * space::S3), ..Shape::default() };
+    let input = field.node_shaped(ui, key, name, label, "", shape);
+    let caption = Node::text(ui.fonts.shape(label, &text::META), text::META.line, ui.theme.fg_soft);
+    Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        flex_shrink: 1.0,
+        flex_basis: zero(),
+        min_size: Size { width: zero(), height: auto() },
+        gap: Size { width: zero(), height: length(space::S1) },
+        ..Style::default()
+    })
+    .name("settings-coord")
+    .children([caption, input])
+}
+
+/// The place that goes with the switch (`.settings__group` inside the section).
+fn place(ui: &mut Ui, pane: &SkyPane, fields: &mut SkyFields) -> Node {
+    let locate = alone(button(
+        ui,
+        Button::new(
+            keys::SKY_LOCATE,
+            "locate",
+            Kind::Line,
+            if pane.locating { words::SKY_LOCATING } else { words::SKY_USE_LOCATION },
+        )
+        .disabled(pane.locating),
+    ));
+    let lat = coord(ui, keys::SKY_LAT, "sky-lat", words::SKY_LAT, &mut fields.lat);
+    let lon = coord(ui, keys::SKY_LON, "sky-lon", words::SKY_LON, &mut fields.lon);
+    let row = Node::new(Style {
+        display: Display::Flex,
+        gap: Size { width: length(space::S2), height: zero() },
+        margin: Rect { top: length(space::S2), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("settings-place")
+    .children([lat, lon]);
+    // The line is there before anything is said, one line high, so a save moves nothing.
+    let said = pane.problem.as_deref().or(pane.said.as_deref()).unwrap_or("");
+    let colour = if pane.problem.is_some() { ui.theme.fg } else { ui.theme.fg_soft };
+    let mut said_line = if said.is_empty() {
+        Node::new(Style::default())
+    } else {
+        Node::paragraph(said, text::META, colour, Align::Start)
+    };
+    said_line.style.min_size.height = length(text::META.line);
+    group(vec![locate, row, notice(ui, words::SKY_PLACE_LINE), said_line.name("settings-said")])
+}
+
 /// Sky.
-pub fn sky(ui: &mut Ui, pane: &SkyPane) -> Node {
-    grid_of(vec![quiet(vec![
+pub fn sky(ui: &mut Ui, pane: &SkyPane, fields: &mut SkyFields) -> Node {
+    let mut parts = vec![
         switch(ui, keys::SKY_LIVE, words::SKY_LIVE_NAME, pane.follow_sun, false, false),
         notice(ui, words::SKY_LIVE_LINE),
-        switch(ui, keys::COVER_LIGHT, words::COVER_LIGHT_NAME, pane.cover_light, false, true),
-        notice(ui, words::COVER_LIGHT_LINE),
-    ])])
+    ];
+    if pane.follow_sun {
+        parts.push(place(ui, pane, fields));
+    }
+    parts.push(switch(
+        ui,
+        keys::COVER_LIGHT,
+        words::COVER_LIGHT_NAME,
+        pane.cover_light,
+        false,
+        true,
+    ));
+    parts.push(notice(ui, words::COVER_LIGHT_LINE));
+    grid_of(vec![quiet(parts)])
 }
 
 /// A friend's face, a name with its row of soft lines, and the buttons: one row of the list in
@@ -896,7 +1098,12 @@ fn friends_list(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node {
 }
 
 /// Friends: the way to the friend settings, then the list.
-pub fn friends_pane(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node {
+pub fn friends_pane(
+    ui: &mut Ui,
+    pane: &FriendsPane,
+    typed: &mut Field,
+    friend: Option<Node>,
+) -> Node {
     let go = alone(button(
         ui,
         Button::new(keys::FRIEND_SETTINGS, "friend-settings", Kind::Line, words::FRIEND_SETTINGS),
@@ -904,14 +1111,18 @@ pub fn friends_pane(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node 
     let mut parts = vec![act(vec![go])];
     if !pane.list.on {
         parts.push(line(ui, words::OFF_IN_SETTINGS));
+    } else if let Some(page) = friend {
+        // A friend's page stands in place of the list, under the same button.
+        parts.push(group(vec![page]));
     } else {
         parts.push(group(vec![friends_list(ui, pane, typed)]));
     }
     grid_of(parts)
 }
 
-/// `<details>` closed: the disclosure triangle and the summary.
-fn details(ui: &Ui, key: Key, summary: &str) -> Node {
+/// `<details>`: the disclosure triangle and the summary, and under them what is shown when it
+/// is open (the triangle then points down).
+fn details(ui: &Ui, key: Key, summary: &str, open: bool, inside: Vec<Node>) -> Node {
     let style = text::META;
     let soft = ui.theme.fg_soft;
     let marker = Node::drawing(
@@ -921,14 +1132,20 @@ fn details(ui: &Ui, key: Key, summary: &str) -> Node {
             let mut paint = sk::Paint::new(soft, None);
             paint.set_anti_alias(true);
             let mut path = sk::PathBuilder::new();
-            path.move_to((rect.left, rect.top + 4.2));
-            path.line_to((rect.left, rect.top + 11.8));
-            path.line_to((rect.left + 6.6, rect.top + 8.0));
+            if open {
+                path.move_to((rect.left + 0.0, rect.top + 5.4));
+                path.line_to((rect.left + 7.6, rect.top + 5.4));
+                path.line_to((rect.left + 3.8, rect.top + 12.0));
+            } else {
+                path.move_to((rect.left, rect.top + 4.2));
+                path.line_to((rect.left, rect.top + 11.8));
+                path.line_to((rect.left + 6.6, rect.top + 8.0));
+            }
             path.close();
             canvas.draw_path(&path.detach(), &paint);
         }),
     );
-    Node::new(Style {
+    let head = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         size: Size { width: auto(), height: length(style.line) },
@@ -938,11 +1155,16 @@ fn details(ui: &Ui, key: Key, summary: &str) -> Node {
     .key(key)
     .access(accesskit::Role::DisclosureTriangle, summary)
     .child(marker)
-    .child(Node::text(ui.fonts.shape(summary, &style), style.line, soft))
+    .child(Node::text(ui.fonts.shape(summary, &style), style.line, soft));
+    let mut all = vec![head];
+    all.extend(inside);
+    Node::new(Style { display: Display::Block, ..Style::default() })
+        .name("details-box")
+        .children(all)
 }
 
 /// Privacy.
-pub fn privacy(ui: &mut Ui, pane: &PrivacyPane) -> Node {
+pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
     let policy =
         button(ui, Button::new(keys::PRIVACY, "policy", Kind::Line, words::PRIVACY_POLICY));
     let terms = button(ui, Button::new(keys::TERMS, "terms", Kind::Line, words::TERMS));
@@ -957,7 +1179,24 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane) -> Node {
     ));
     parts.push(notice(ui, words::USAGE_LINE));
     if pane.usage.is_some() {
-        parts.push(details(ui, keys::SEE_WHAT, words::USAGE_SEE_WHAT));
+        let mut inside = Vec::new();
+        if pane.see_open {
+            inside.push(match pane.preview {
+                Preview::Off => notice(ui, words::USAGE_OFF),
+                Preview::Nothing => notice(ui, words::USAGE_NOTHING),
+                Preview::Counted => {
+                    // `pre` has a margin of one line of its font above and below.
+                    let mut pre = match beyond.usage_preview.as_mut() {
+                        Some(long) => usage_text(ui, long),
+                        None => Node::new(Style::default()),
+                    };
+                    pre.style.margin =
+                        Rect { top: length(12.0), bottom: length(12.0), ..Rect::zero() };
+                    pre
+                }
+            });
+        }
+        parts.push(details(ui, keys::SEE_WHAT, words::USAGE_SEE_WHAT, pane.see_open, inside));
     }
     let blocked = pane.discord_available == Some(false);
     parts.push(switch(ui, keys::DISCORD, words::DISCORD_NAME, pane.discord_on, blocked, false));
@@ -971,6 +1210,103 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane) -> Node {
         ));
     }
     grid_of(vec![quiet(parts)])
+}
+
+/// The last step the program told while an install runs (`UpdateProgress`, lib/events.ts).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// `downloading`, `verifying`, `installing` or `restarting`.
+    pub step: String,
+    pub received: u64,
+    pub total: Option<u64>,
+}
+
+impl Progress {
+    /// The percent of the download, when the total is known and not nothing.
+    pub fn percent(&self) -> Option<u32> {
+        match self.total {
+            Some(total) if total > 0 => {
+                Some(((self.received as f64 / total as f64 * 100.0).round() as u32).min(100))
+            }
+            _ => None,
+        }
+    }
+
+    /// What the bar is filled to, in percent (`value` of the page's `<progress>`): the
+    /// download's own while it downloads, nothing before the first word, all after it.
+    pub fn bar(progress: Option<&Self>) -> Option<u32> {
+        match progress {
+            None => Some(0),
+            Some(each) if each.step == "downloading" => each.percent(),
+            Some(_) => Some(100),
+        }
+    }
+
+    /// The line under the bar (`updateStep` and `updateBytes`).
+    pub fn said(progress: Option<&Self>) -> String {
+        let step = progress.map_or("downloading", |each| each.step.as_str());
+        let mut line = match step {
+            "verifying" => words::STEP_VERIFYING,
+            "installing" => words::STEP_INSTALLING,
+            "restarting" => words::STEP_RESTARTING,
+            _ => words::STEP_DOWNLOADING,
+        }
+        .to_string();
+        if let Some(each) = progress.filter(|each| each.step == "downloading") {
+            line.push(' ');
+            if let Some(percent) = each.percent() {
+                line.push_str(&format!("{percent}% "));
+            }
+            line.push_str(&words::update_bytes(each.received, each.total));
+        }
+        line
+    }
+}
+
+/// `.settings__progress`: the bar, 4 high on a quiet track, and under it what is done.
+fn progress_block(ui: &mut Ui, progress: Option<&Progress>) -> Node {
+    let theme = ui.theme;
+    let aim = Progress::bar(progress).unwrap_or(0) as f32;
+    // The fill moves over the shared move time (`::-webkit-progress-value`).
+    let at = ui.frame.tweens.to(
+        key("settings.updates.bar"),
+        aim,
+        crate::motion::duration::MOVE as f32,
+        crate::motion::curve::standard,
+    );
+    let (track, fill) = (theme.rule_soft, theme.fg);
+    let mut bar = Node::drawing(
+        0.0,
+        4.0,
+        Box::new(move |canvas, rect| {
+            let mut paint = sk::Paint::new(track, None);
+            paint.set_anti_alias(true);
+            let all = sk::RRect::new_rect_xy(rect, 2.0, 2.0);
+            canvas.draw_rrect(all, &paint);
+            let width = rect.width() * (at / 100.0).clamp(0.0, 1.0);
+            if width > 0.0 {
+                canvas.save();
+                canvas.clip_rrect(all, None, true);
+                let paint = sk::Paint::new(fill, None);
+                canvas.draw_rect(
+                    sk::Rect::from_xywh(rect.left, rect.top, width, rect.height()),
+                    &paint,
+                );
+                canvas.restore();
+            }
+        }),
+    )
+    .name("settings-bar");
+    bar.style.size.width = percent(1.0);
+    Node::new(Style {
+        display: Display::Grid,
+        gap: Size { width: zero(), height: length(space::S1) },
+        max_size: Size { width: length(360.0), height: auto() },
+        ..Style::default()
+    })
+    .name("settings-progress")
+    .access(accesskit::Role::ProgressIndicator, words::UPDATE_PROGRESS)
+    .children([bar, notice(ui, &Progress::said(progress))])
 }
 
 /// Updates.
@@ -996,6 +1332,7 @@ pub fn updates(ui: &mut Ui, pane: &UpdatesPane) -> Node {
                 Button::new(keys::CHECK, "install", Kind::Line, &words::installing_update(version))
                     .disabled(true),
             )));
+            parts.push(progress_block(ui, pane.progress.as_ref()));
             parts.push(notice(ui, words::INSTALL_UPDATE_LINE));
         }
         other => {
@@ -1118,8 +1455,58 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
         ui,
         Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES),
     )));
+    if let Some(said) = &pane.license_notice {
+        about.push(notice(ui, said));
+    }
     let mut copyright = Node::paragraph(words::COPYRIGHT, text::META, theme.fg_soft, Align::Start);
     copyright.style.margin.top = length(space::S2);
     about.push(copyright);
     grid_of(vec![named(ui, words::HELP_TITLE, help), named(ui, words::ABOUT, about)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlaceRead, read_place, words};
+
+    #[test]
+    fn two_empty_fields_clear_the_place() {
+        assert_eq!(read_place("", "  "), PlaceRead::Clear);
+    }
+
+    #[test]
+    fn one_field_alone_is_refused() {
+        assert_eq!(read_place("40", ""), PlaceRead::Both);
+        assert_eq!(read_place(" ", "-74"), PlaceRead::Both);
+    }
+
+    #[test]
+    fn numbers_are_read_as_the_page_reads_them() {
+        assert_eq!(read_place("40.7", " -74 "), PlaceRead::Place { lat: 40.7, lon: -74.0 });
+        assert_eq!(read_place("+.5", "5."), PlaceRead::Place { lat: 0.5, lon: 5.0 });
+        assert_eq!(read_place("-90", "180"), PlaceRead::Place { lat: -90.0, lon: 180.0 });
+    }
+
+    #[test]
+    fn what_is_not_a_plain_number_or_is_off_the_earth_is_out_of_range() {
+        for (lat, lon) in [
+            ("abc", "1"),
+            ("1e2", "1"),
+            ("1", "0x10"),
+            ("1.2.3", "1"),
+            (".", "1"),
+            ("-", "1"),
+            ("90.1", "0"),
+            ("0", "-180.5"),
+            ("--1", "1"),
+            ("1,5", "1"),
+        ] {
+            assert_eq!(read_place(lat, lon), PlaceRead::Range, "{lat} {lon}");
+        }
+    }
+
+    #[test]
+    fn a_failed_location_says_windows_when_it_is_off() {
+        assert!(words::sky_locate_failed("off").starts_with("Windows location is off"));
+        assert!(words::sky_locate_failed("timeout").starts_with("Couldn't read"));
+    }
 }

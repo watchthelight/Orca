@@ -93,6 +93,8 @@ pub enum Ask {
     Close,
     Remove,
     EndPodForUpdate,
+    /// "Forget your Orca id?" in the friend settings (more_pages.rs).
+    ForgetFriends,
 }
 
 /// What stands over the screen and takes the pointer first.
@@ -100,6 +102,8 @@ pub enum Ask {
 pub enum Overlay {
     Question(Ask),
     Crash,
+    /// "Send logs", opened from Settings (more_logs.rs).
+    Logs,
 }
 
 /// How long a value the person set is shown before the player's own is trusted again
@@ -264,6 +268,8 @@ pub struct Shell {
     pub info: Option<Info>,
     pub presets: Option<Presets>,
     pub code_field: Field,
+    /// What Settings holds beyond its tabs (more.rs).
+    pub more: crate::more::More,
     pub end_pod_for_update: bool,
     pub next_discord: Instant,
 
@@ -387,6 +393,7 @@ impl Shell {
             info: None,
             presets: None,
             code_field: Field::new(""),
+            more: crate::more::More::default(),
             end_pod_for_update: false,
             next_discord: Instant::now(),
             panel: None,
@@ -491,6 +498,12 @@ impl Shell {
         if self.end_pod_for_update {
             return Some(Overlay::Question(Ask::EndPodForUpdate));
         }
+        if self.more.forget_asked {
+            return Some(Overlay::Question(Ask::ForgetFriends));
+        }
+        if self.more.logs.open {
+            return Some(Overlay::Logs);
+        }
         None
     }
 
@@ -504,6 +517,7 @@ impl Shell {
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
             Ask::EndPodForUpdate => words::update_question(host),
+            Ask::ForgetFriends => crate::more_pages::forget_question(),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
                 Words {
@@ -620,6 +634,8 @@ impl Shell {
             _ => Pane::Profile,
         };
         self.settings_name = Field::new(self.name.clone());
+        self.more.reset(&self.store);
+        self.read_picture();
         if entry == "pod" || (entry == "update" && self.view.is_some()) {
             self.pod_settings = true;
         } else {
@@ -707,6 +723,7 @@ impl Shell {
     pub fn install_update(&mut self, end_pod: bool) {
         let Update::Found { version, installable: true } = self.update.clone() else { return };
         self.update = Update::Installing { version };
+        self.more.progress = None;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.update_install(end_pod.then_some(true)).await;
@@ -718,7 +735,9 @@ impl Shell {
     /// The choice to send usage counts.
     pub fn set_usage(&mut self, on: bool) {
         self.core.usage_set(on);
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
     }
 
     /// The choice to show Orca in the Discord status.
@@ -736,18 +755,6 @@ impl Shell {
                 inbox.post(Msg::Shortcut(core.desktop_shortcut(Some(on))));
             })
         });
-    }
-
-    /// The sky follows the sun, which needs a place: if none is kept, this computer's is asked.
-    pub fn set_sun(&mut self, on: bool) {
-        self.store.set_flag(store::SKY_LIVE, on);
-        if on && self.store.sky_place().is_none() {
-            self.spawn(|core, inbox| {
-                Box::pin(async move {
-                    inbox.post(Msg::Place(core.sky_locate().await));
-                })
-            });
-        }
     }
 
     /// Reads the named sets of sync values and their ranges.
@@ -787,7 +794,9 @@ impl Shell {
             protocol: info.protocol,
             protocol_minor: u32::from(info.protocol_minor),
         });
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
         self.discord = Some(self.core.discord_state());
         self.shortcut = self.core.desktop_shortcut(None).ok().flatten();
         self.read_presets();
@@ -1153,9 +1162,13 @@ impl Shell {
                 self.statuses.is_some()
                     || self.notice.as_deref() != Some(words::players_unreadable(error).as_str())
             }
-            Msg::Event(Event::Tray(_) | Event::UpdateProgress(_) | Event::StartupProgress(_)) => {
-                false
+            Msg::Event(Event::UpdateProgress(told)) => {
+                (self.screen == Screen::Settings || self.pod_settings)
+                    && self.settings_pane == Pane::Updates
+                    && matches!(self.update, Update::Installing { .. })
+                    && self.more.progress_shows(told)
             }
+            Msg::Event(Event::Tray(_) | Event::StartupProgress(_)) => false,
             Msg::Event(Event::PodTelemetry(telemetry)) => {
                 !self.open
                     || serde_json::to_value(&**telemetry).ok().as_ref()
@@ -1330,21 +1343,8 @@ impl Shell {
                     }
                 }
             }
-            Msg::Place(result) => match result {
-                Ok([lat, lon]) => {
-                    self.store.set(store::SKY_LAT, format!("{lat:.4}"));
-                    self.store.set(store::SKY_LON, format!("{lon:.4}"));
-                    self.say("Location set.");
-                }
-                Err(reason) => {
-                    self.store.set_flag(store::SKY_LIVE, false);
-                    self.say(if reason == "off" {
-                        "Windows location is off, or off for desktop apps. Turn it on in Windows Settings."
-                    } else {
-                        "Couldn't read your location."
-                    });
-                }
-            },
+            Msg::Place(result) => self.located(result),
+            Msg::More(reply) => self.more_reply(reply),
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,
                 Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),
@@ -1443,7 +1443,8 @@ impl Shell {
             Event::CloseAsked => self.close_asked = true,
             Event::InvitationOpened => self.collect(),
             Event::Tray(lines) => self.tray_lines = Some(lines),
-            Event::UpdateProgress(_) | Event::StartupProgress(_) => {}
+            Event::UpdateProgress(told) => self.more.told(&told),
+            Event::StartupProgress(_) => {}
         }
     }
 
