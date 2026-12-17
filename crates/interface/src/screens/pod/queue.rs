@@ -579,7 +579,11 @@ fn form(ui: &mut Ui, view: &PodView, attaching: &Attaching) -> Node {
         .children([field, go, cancel]),
     ];
     if let Some(said) = attaching.notice {
-        lines.push(Node::paragraph(said, text::META, theme.fg_soft, Align::Start));
+        lines.push(
+            Node::paragraph(said, text::META, theme.fg_soft, Align::Start)
+                .access(accesskit::Role::Status, said)
+                .live(orca_ui::tree::Live::Polite),
+        );
     }
     Node::new(Style {
         display: Display::Grid,

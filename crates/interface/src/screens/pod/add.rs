@@ -510,7 +510,9 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
 
     let hint = match (&a.hint, searching) {
         (Some(hint), true) => {
-            let mut said = note(ui, hint);
+            let mut said = note(ui, hint)
+                .access(accesskit::Role::Status, hint.clone())
+                .live(orca_ui::tree::Live::Polite);
             said.style.margin = Rect {
                 left: length(space::S2),
                 right: length(space::S2),

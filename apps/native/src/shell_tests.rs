@@ -698,19 +698,19 @@ async fn the_dial_keeps_the_time_the_sun_stopped_at_and_gives_the_sky_back() {
 #[tokio::test]
 async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
     let mut shell = shell();
-    assert!(shell.dial_view(false, false, false).is_none(), "shut: only the button");
+    assert!(shell.dial_view(false, false, false, None).is_none(), "shut: only the button");
     shell.dial_show(true, true);
-    let view = shell.dial_view(false, false, false).expect("open");
+    let view = shell.dial_view(false, false, false, None).expect("open");
     assert_eq!(view.light, "Sunrise", "no place, nothing held: the static Sunrise");
     assert!(view.toggle.is_none() && view.back.is_none());
     // A cover could light the window: the switch is offered; behind it the sky is named so.
-    let view = shell.dial_view(false, false, true).expect("open");
+    let view = shell.dial_view(false, false, true, None).expect("open");
     assert_eq!(view.toggle, Some("Hide the sky"));
-    let view = shell.dial_view(false, true, true).expect("open");
+    let view = shell.dial_view(false, true, true, None).expect("open");
     assert_eq!((view.light.as_str(), view.toggle), ("Behind the cover", Some("Show the sky")));
     // The sun was moved and the sky kept there: it can be given back.
     shell.dial_apply(crate::dial::Effects { hold: Some(0.0), release: false });
-    let view = shell.dial_view(false, false, false).expect("open");
+    let view = shell.dial_view(false, false, false, None).expect("open");
     assert_eq!((view.light.as_str(), view.back), ("Night", Some("Back to Sunrise")));
 }
 

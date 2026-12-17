@@ -249,7 +249,10 @@ pub fn group(ui: &mut Ui, words: &str) -> Node {
 /// A note with room round it (`.add__line`, `.add__state`).
 pub fn line(ui: &Ui, words: &str) -> Node {
     // The padding is on a box around the words: a paragraph is drawn at its own left edge.
-    Node::new(Style { padding: Rect::length(space::S2), ..Style::default() }).child(note(ui, words))
+    Node::new(Style { padding: Rect::length(space::S2), ..Style::default() })
+        .access(accesskit::Role::Status, words)
+        .live(orca_ui::tree::Live::Polite)
+        .child(note(ui, words))
 }
 
 /// The bar of an opened list.
@@ -261,6 +264,8 @@ pub fn bar(ui: &mut Ui, left: &BarLeft, all: Option<bool>, why: Option<&str>) ->
             min_size: Size { width: zero(), height: auto() },
             ..Style::default()
         })
+        .access(accesskit::Role::Status, words.clone())
+        .live(orca_ui::tree::Live::Polite)
         .child(note(ui, words)),
         BarLeft::Group(words) => {
             let style = text::META.weight(600.0);
@@ -452,6 +457,7 @@ pub fn heart(ui: &mut Ui, key: Key, state: Heart, title: &str, near: f32) -> Nod
     .title(words.clone())
     .key(key)
     .access(accesskit::Role::Button, words)
+    .toggled(on)
     .look(Look {
         ground: Some(solid(mix(
             mix(CLEAR, theme.wash, button_state.hover),
