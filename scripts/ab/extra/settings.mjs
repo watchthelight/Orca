@@ -21,9 +21,6 @@ const tab = (index) => press('[role="tab"]', index);
 const usageStub = `(command) => command === "usage_state"
   ? { enabled: true, preview: { pods: [], searches: 2, links_pasted: 0, compact_player: 1, crashes: 0 } }
   : undefined`;
-// The Lab draws the person's color from localStorage, at random when none is kept; native's
-// laboratory uses hue 30. Kept, then the page is loaded again to take it.
-const seedHue = `localStorage.setItem("orca.hue", "30"); location.reload()`;
 const opens = (what) => press(`[data-opens="${what}"]`);
 
 // The log of crates/interface/src/lab/settings_more.rs (`LOG_SAMPLE`), as the dialog reads it.
@@ -49,7 +46,12 @@ const openDetails = `(() => { const d = document.querySelector(".report__details
 
 // Accounts as the page reads them (lib/shell.ts parseAccounts): Spotify through its app, TIDAL
 // not signed in, and Discord's own state.
-const accountsStub = (spotify, discord) => `(command) => {
+// The Lab draws the person's color from localStorage, at random when none is kept; native's
+// laboratory uses hue 30. It is kept here, before the page's first load, so that no reload is
+// needed and the sky the Lab was started with stays.
+const accountsStub = (spotify, discord) => `(() => {
+try { localStorage.setItem("orca.hue", "30"); } catch {}
+return (command) => {
   if (command === "accounts") return [
     { player: "spotify", through_player: true, available: true, signed_in: ${spotify}, waiting: false },
     { player: "tidal", through_player: false, available: true, signed_in: false, waiting: false },
@@ -57,13 +59,14 @@ const accountsStub = (spotify, discord) => `(command) => {
   if (command === "discord_account") return { available: true, signed_in: ${discord}, waiting: false };
   if (command === "avatar_get") return null;
   return undefined;
-}`;
+};
+})()`;
 
 export const EXTRA = {
   // The Lab's own accounts (`desk.list`: Spotify signed in, the rest not) cannot be changed from
   // outside, so only Discord's state is made up here.
-  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(true, false), steps: [seedHue] },
-  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [seedHue] },
+  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(true, false), steps: [] },
+  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [] },
   "logs-text": { lab: "logs", stub: logsStub, steps: [openDetails, typeNote] },
   // The Lab wish licenses=1 (apps/desktop/src/lab/Lab.svelte) has the license reader answer with
   // the text of LICENSE_SAMPLE, so the view shows.
@@ -82,10 +85,16 @@ export const EXTRA = {
   "settings-friend-page": { lab: "settings", steps: [tab(3), press(".friends__open", 0)] },
   "settings-sky-on": {
     lab: "settings",
-    steps: [tab(2), press(".settings__switch input", 0)],
+    // The sky changes slowly (an ambient transition) when the switch releases the Lab's sun, so
+    // the view is taken after three pauses of 1.5 s more.
+    steps: [tab(2), press(".settings__switch input", 0), "0", "0", "0"],
   },
+  // The clock is fixed (reference.mjs `clock`) so the live sky of the place is the same on every
+  // run; compare.py draws the still at the same instant and place. Without a place the sky is
+  // the static Sunrise whatever the clock (settings-sky-on: `still --sky 7`).
   "settings-sky-placed": {
     lab: "settings",
+    clock: "2026-12-16T12:00:00Z",
     steps: [
       tab(2),
       press(".settings__switch input", 0),
