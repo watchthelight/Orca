@@ -150,11 +150,13 @@ impl Shell {
         }
         use panes::keys as k;
         if pressed == page_keys::BACK {
-            self.more.beyond.inner = None;
+            if let Some(was) = self.more.beyond.inner.take() {
+                self.focus_inner_closed(was != Inner::FriendSettings);
+            }
         } else if pressed == k::PRIVACY {
-            self.open_inner(Inner::Privacy);
+            self.open_inner(Inner::Privacy, k::PRIVACY);
         } else if pressed == k::TERMS {
-            self.open_inner(Inner::Terms);
+            self.open_inner(Inner::Terms, k::TERMS);
         } else if pressed == k::LICENSES {
             self.more.license_notice = None;
             let (core, inbox) = (self.core.clone(), self.inbox.clone());
@@ -166,7 +168,7 @@ impl Shell {
         } else if pressed == k::FRIEND_SETTINGS {
             self.more.beyond.friend = None;
             self.more.beyond.friend_settings.notice = None;
-            self.open_inner(Inner::FriendSettings);
+            self.open_inner(Inner::FriendSettings, k::FRIEND_SETTINGS);
             self.read_friend_choices();
         } else if pressed == page_keys::FS_RETRY {
             self.more.beyond.friend_settings.unread = false;
@@ -221,8 +223,9 @@ impl Shell {
         self.friends.friends.iter().position(|f| &f.person.name == name)
     }
 
-    fn open_inner(&mut self, which: Inner) {
+    fn open_inner(&mut self, which: Inner, opener: Key) {
         self.more.beyond.inner = Some(which);
+        self.focus_inner_opened(opener, which != Inner::FriendSettings);
     }
 
     /// A friend's page opens and asks for the numbers.
@@ -304,7 +307,7 @@ impl Shell {
             Reply::Picture(pic) => self.picture_reply(*pic),
             Reply::Licenses(Ok(text)) => {
                 self.more.beyond.licenses = LongText::new(text);
-                self.open_inner(Inner::Licenses);
+                self.open_inner(Inner::Licenses, panes::keys::LICENSES);
             }
             Reply::Licenses(Err(reason)) => {
                 self.more.license_notice = Some(if reason == "missing" {

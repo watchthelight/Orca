@@ -654,6 +654,7 @@ impl Shell {
         };
         self.settings_name = Field::new(self.name.clone());
         self.more.reset(&self.store);
+        self.focus_opened();
         self.read_picture();
         if entry == "pod" || (entry == "update" && self.view.is_some()) {
             self.pod_settings = true;
@@ -844,6 +845,7 @@ impl Shell {
     }
 
     pub fn close_settings(&mut self) {
+        self.focus_closed();
         if self.pod_settings {
             self.pod_settings = false;
         } else {
@@ -1392,6 +1394,11 @@ impl Shell {
             Msg::Place(result) => self.located(result),
             Msg::Felt(at, said) => self.felt_at(at, &said),
             Msg::More(reply) => self.more_reply(reply),
+            Msg::ShortcutRead(result) => {
+                if let Ok(now) = result {
+                    self.shortcut = now;
+                }
+            }
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,
                 Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),
