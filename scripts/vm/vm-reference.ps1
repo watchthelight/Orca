@@ -57,7 +57,9 @@ try {
         Copy-Item -ToSession $session -Path "$fixturesFrom\*" -Destination "$inside\repo\apps\desktop\fixtures" -Recurse -Force
     }
     $arguments = "repo\scripts\ab\reference.mjs --exe orca.exe --out `"$outInside`" --sky $Sky --scale $Scale"
-    if ($States -ne '') { $arguments += " --states $States" }
+    # Quoted: a state such as playing&ad=1 carries an ampersand, which cmd.exe would take as
+    # the end of the command.
+    if ($States -ne '') { $arguments += " --states `"$States`"" }
     if ($Night -ne '') { $arguments += " --night $Night" }
     if ($SkyMaps -ne '') {
         # Kept in the machine between runs: the two files are 78 MB.
