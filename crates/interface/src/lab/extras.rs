@@ -8,6 +8,7 @@ use orca_ui::window::Frame;
 
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
+use crate::field::Field;
 use crate::marks::Player;
 use crate::screens::compact::{Art, compact, luminous};
 use crate::screens::home::{Home, home};
@@ -16,6 +17,10 @@ use crate::screens::report::{self, Crash, Logs};
 use crate::sky::{painted, sky_at};
 use crate::strings::players;
 use crate::theme::Theme;
+
+/// What `crash-typed` holds.
+pub const NOTE: &str = "I pressed Next while a Pod was starting and the window went away.\nIt has happened twice today.";
+pub const REPLY: &str = "listener@example.com";
 
 /// The whole window in one of these states, or `None` for any other.
 pub fn build<'a>(
@@ -28,7 +33,7 @@ pub fn build<'a>(
     let theme = Theme::of(&sky);
     let mut ui = Ui { fonts, theme, frame };
     let screen = match state {
-        "crash" | "logs" => {
+        "crash" | "logs" | "crash-typed" => {
             let h = Home {
                 player: Player::Spotify,
                 presence: players::CONNECTED,
@@ -40,10 +45,22 @@ pub fn build<'a>(
             let under = home(&mut ui, &h);
             let bar = title_bar(&mut ui, elevation, Vec::new());
             let mut root = window(painted(&sky, None), under, Some(bar));
-            let dialog = if state == "crash" {
+            let dialog = if state == "crash" || state == "crash-typed" {
                 // 1797184937812 ms, as the page writes a date in the laboratory's language.
                 let when = "Dec 13, 2026, 6:02 PM".to_string();
-                report::crash(&mut ui, &Crash { when, with_log: true, sending: false })
+                let crash =
+                    Crash { when, with_log: true, sending: false, failure: None, sent: None };
+                if state == "crash-typed" {
+                    // What the reference types (scripts/ab/extra/screens.mjs): a note of two
+                    // lines and an address; the page does not show a ring on either afterwards.
+                    let mut note = Field::area(NOTE);
+                    let mut reply = Field::new(REPLY);
+                    note.caret_off();
+                    reply.caret_off();
+                    report::crash_with(&mut ui, &crash, &mut note, &mut reply)
+                } else {
+                    report::crash(&mut ui, &crash)
+                }
             } else {
                 report::logs(&mut ui, &Logs::default())
             };

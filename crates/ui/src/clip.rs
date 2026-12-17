@@ -35,24 +35,27 @@ pub fn take() -> Option<String> {
     }
 }
 
-/// Puts text on the clipboard in place of what was there.
-pub fn put(text: &str) {
+/// Puts text on the clipboard in place of what was there. Whether it got there.
+pub fn put(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: the memory is allocated for the whole text and its zero, filled while locked,
     // and handed to the clipboard, which owns it from then on.
     unsafe {
         if OpenClipboard(None).is_err() {
-            return;
+            return false;
         }
         let _ = EmptyClipboard();
+        let mut kept = false;
         if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
             let at = GlobalLock(global) as *mut u16;
             if !at.is_null() {
                 std::ptr::copy_nonoverlapping(wide.as_ptr(), at, wide.len());
                 let _ = GlobalUnlock(global);
-                let _ = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(global.0)));
+                kept =
+                    SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(global.0))).is_ok();
             }
         }
         let _ = CloseClipboard();
+        kept
     }
 }

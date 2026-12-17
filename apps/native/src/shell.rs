@@ -282,6 +282,8 @@ pub struct Shell {
     pub stock: crate::library::Stock,
     pub chat_field: Field,
     pub chat_seen: u64,
+    /// The smaller parts of the page (`gaps.rs`).
+    pub gaps: crate::gaps::Gaps,
 
     // Timers and visibility.
     pub looker: crate::looker::Looker,
@@ -323,7 +325,7 @@ impl Shell {
             screen: Screen::Home,
             after: After::Create,
             intro_owed,
-            intro: Intro::first(),
+            intro: if intro_owed == Owed::New { Intro::new_pages() } else { Intro::first() },
             pod_settings: false,
             settings_pane: Pane::Profile,
             settings_from: Screen::Home,
@@ -404,6 +406,7 @@ impl Shell {
             stock: crate::library::Stock::default(),
             chat_field: Field::new(""),
             chat_seen: 0,
+            gaps: crate::gaps::Gaps::default(),
             scrub: None,
             level: None,
             draft: None,
@@ -773,6 +776,7 @@ impl Shell {
         self.chat_field = Field::new("");
         self.chat_seen = 0;
         self.attaching = None;
+        self.gaps.chat.reset();
     }
 
     /// How each service's sign-in stands.
@@ -852,7 +856,7 @@ impl Shell {
 
     pub fn open_join(&mut self) {
         self.screen = Screen::Join;
-        self.friends_on = Some(self.core.friends_state().on);
+        self.load_listed();
         self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
     }
 
@@ -864,6 +868,7 @@ impl Shell {
 
     /// Reads the friends and the requests, when friends are on.
     pub fn load_friends(&mut self) {
+        self.friends_begin_load();
         self.friends_on = Some(self.core.friends_state().on);
         if self.friends_on != Some(true) {
             self.friends = Friends { on: false, ..Friends::default() };
@@ -1264,7 +1269,18 @@ impl Shell {
                 self.row.accepting = false;
                 self.say(text);
             }
-            Msg::Crash(note) => self.crash = note.map(|note| *note),
+            Msg::ChatDone { ok } => {
+                if let Some(left) = self.gaps.chat.done(ok, &self.chat_field.text) {
+                    self.chat_field = Field::new(left);
+                }
+            }
+            Msg::Crash(note) => {
+                self.crash = note.map(|note| *note);
+                if self.crash.is_some() {
+                    // The first control takes the focus as the dialog opens.
+                    self.out.push(Command::Focus(orca_interface::screens::report::keys::NOTE));
+                }
+            }
             Msg::Link(link) => {
                 if let Some(link) = link {
                     self.opened = Some(link);
@@ -1275,13 +1291,14 @@ impl Shell {
                 Ok(code) => self.friends.code = Some(code),
                 Err(error) => log::info!(target: "orca::shell", "friend code: {error}"),
             },
-            Msg::FriendsChanged(result) => {
-                if let Err(error) = result {
-                    log::info!(target: "orca::shell", "friends: {}", words::friends_failed(&error));
-                }
-                self.load_friends();
-            }
+            Msg::FriendsChanged(result) => self.friends_changed(result, None),
+            Msg::Listed(list) => self.take_listed(list),
+            Msg::IntroPlace(place) => self.intro_placed(place),
+            Msg::IntroFriends(done) => self.intro_friends_done(done),
+            Msg::Asked(result) => self.friend_asked(result),
+            Msg::Note(note) => self.friends_note(note),
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
+            Msg::Picture { id, pixels } => self.picture_came(id, pixels),
             Msg::Reach { reach, reachable, why } => {
                 if self.panel == Some(Panel::Add) {
                     self.finds.reach = reach;
@@ -1399,13 +1416,7 @@ impl Shell {
                     }
                 }
             }
-            Msg::Sent(result) => {
-                self.crash_sending = false;
-                match result {
-                    Ok(()) => self.crash = None,
-                    Err(error) => log::info!(target: "orca::shell", "report not sent: {error}"),
-                }
-            }
+            Msg::Sent(result) => self.crash_sent(result),
         }
     }
 
@@ -1500,10 +1511,14 @@ impl Shell {
     }
 
     fn take_friends(&mut self, page: Result<Value, String>) {
+        self.friends_read(&page);
         let Ok(page) = page else { return };
         let person = |value: &Value| Person {
             name: value["name"].as_str().unwrap_or("").to_owned(),
             hue: value["hue"].as_f64().unwrap_or(0.0),
+            id: value["id"].as_str().unwrap_or("").to_owned(),
+            has_picture: value["has_picture"].as_bool().unwrap_or(false),
+            picture: None,
         };
         let id = |value: &Value| value["id"].as_str().unwrap_or("").to_owned();
         let list = |key: &str| page[key].as_array().cloned().unwrap_or_default();
@@ -1526,6 +1541,10 @@ impl Shell {
         self.friends = Friends {
             on: true,
             code: self.friends.code.clone(),
+            notice: self.friends.notice.clone(),
+            stale: self.friends.stale,
+            busy: self.friends.busy,
+            copied: self.friends.copied,
             incoming: list("incoming").iter().map(person).collect(),
             outgoing: list("outgoing").iter().map(person).collect(),
             friends: friends
@@ -1551,6 +1570,7 @@ impl Shell {
                 })
                 .collect(),
         };
+        self.pictures_wanted();
     }
 
     /// Puts what the tray was told on the menu. On the window's thread.

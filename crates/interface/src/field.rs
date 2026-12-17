@@ -41,6 +41,13 @@ pub struct Field {
     room: f32,
     /// The padding to the left of the text, from the last frame.
     left: f32,
+    /// A text area: Enter breaks the line, the arrows go by line, and the text wraps at the
+    /// room it has. See [`Field::node_area`].
+    pub multiline: bool,
+    /// The visual lines of the last frame, as byte ranges of the text, and how far the text
+    /// is moved up to keep the caret in view (text areas only).
+    wrapped: Vec<(usize, usize)>,
+    vscroll: f32,
 }
 
 /// How a field is shaped where it is not the plain `.field`.
@@ -58,6 +65,13 @@ impl Default for Shape {
         Self { height: 44.0, left: space::S3, room: None }
     }
 }
+
+/// The height of a line of a text area, and the padding above its first.
+const AREA_LINE: f32 = 20.0;
+const AREA_TOP: f32 = space::S2;
+
+/// One line of a text area as drawn: its text, the part of it selected and the caret's place.
+type AreaLine = (Shaped, Option<(f32, f32)>, Option<f32>);
 
 /// What a field did with an event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +103,15 @@ impl Field {
             blink: Instant::now(),
             room: 0.0,
             left: space::S3,
+            multiline: false,
+            wrapped: Vec::new(),
+            vscroll: 0.0,
         }
+    }
+
+    /// A text area holding this text.
+    pub fn area(text: impl Into<String>) -> Self {
+        Self { multiline: true, ..Self::new(text) }
     }
 
     /// Puts the caret in the on half of its blink for a long while, as a still picture taken
@@ -159,6 +181,45 @@ impl Field {
         best.0
     }
 
+    /// The byte edge under a point given from the field's top left.
+    fn pick(&self, fonts: &Fonts, style: &TextStyle, at: sk::Point) -> usize {
+        if !self.multiline {
+            return self.edge_at(fonts, style, at.x - 1.0 - self.left + self.scroll);
+        }
+        let line = ((at.y - 1.0 - AREA_TOP + self.vscroll) / AREA_LINE).floor().max(0.0) as usize;
+        let Some(&(from, to)) = self.wrapped.get(line.min(self.wrapped.len().saturating_sub(1)))
+        else {
+            return 0;
+        };
+        let x = at.x - 1.0 - self.left;
+        self.edge_in(fonts, style, from, to, x)
+    }
+
+    /// The byte edge of `from..to` nearest `x` pixels into it.
+    fn edge_in(&self, fonts: &Fonts, style: &TextStyle, from: usize, to: usize, x: f32) -> usize {
+        let mut best = (from, f32::INFINITY);
+        let mut edges: Vec<usize> =
+            self.text[from..to].char_indices().map(|(i, _)| from + i).collect();
+        edges.push(to);
+        for edge in edges {
+            let distance = (fonts.shape(&self.text[from..edge], style).width - x).abs();
+            if distance < best.1 {
+                best = (edge, distance);
+            }
+        }
+        best.0
+    }
+
+    /// The visual line of `wrapped` the byte edge `at` is on.
+    fn line_of(&self, at: usize) -> usize {
+        let last = self.wrapped.len().saturating_sub(1);
+        self.wrapped
+            .iter()
+            .position(|&(from, to)| at >= from && at < to)
+            .or_else(|| self.wrapped.iter().rposition(|&(from, to)| at >= from && at <= to))
+            .unwrap_or(last)
+    }
+
     /// Takes an event if it is this field's: typing, keys, presses on it and an input
     /// method's words. `readonly` lets the caret move and the text be copied, nothing more.
     pub fn event(&mut self, key: Key, event: &Event, frame: &mut Frame, readonly: bool) -> Outcome {
@@ -168,8 +229,7 @@ impl Field {
         match event {
             Event::Press { key: k, at, clicks } if *k == key => {
                 out.taken = true;
-                let x = at.x - 1.0 - self.left + self.scroll;
-                let edge = self.edge_at(fonts, &style, x);
+                let edge = self.pick(fonts, &style, *at);
                 match clicks {
                     2 => {
                         let from = self.word_back(self.next(edge).min(self.text.len()));
@@ -188,8 +248,7 @@ impl Field {
             }
             Event::Drag { key: k, at } if *k == key => {
                 out.taken = true;
-                let x = at.x - 1.0 - self.left + self.scroll;
-                self.caret = self.edge_at(fonts, &style, x);
+                self.caret = self.pick(fonts, &style, *at);
             }
             Event::Compose(compose) if frame.focused == Some(key) => {
                 out.taken = true;
@@ -230,8 +289,38 @@ impl Field {
         let shift = mods.shift;
         let (from, to) = self.selection();
         match pressed {
+            Pressed::Named(NamedKey::Enter) if self.multiline && !readonly => {
+                self.replace("\n");
+                out.changed = true;
+            }
             Pressed::Named(NamedKey::Enter) => {
                 out.submit = true;
+            }
+            Pressed::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) if self.multiline => {
+                let up = matches!(pressed, Pressed::Named(NamedKey::ArrowUp));
+                let fonts = frame.fonts;
+                let line = self.line_of(self.caret);
+                let (from, _) = self.wrapped.get(line).copied().unwrap_or((0, 0));
+                let x = fonts.shape(&self.text[from..self.caret.max(from)], &text::BODY).width;
+                let to = if up { line.checked_sub(1) } else { Some(line + 1) }
+                    .and_then(|next| self.wrapped.get(next).copied());
+                let at = match to {
+                    Some((a, b)) => self.edge_in(fonts, &text::BODY, a, b, x),
+                    None if up => 0,
+                    None => self.text.len(),
+                };
+                self.go(at, shift);
+            }
+            Pressed::Named(NamedKey::Home) if self.multiline && !mods.ctrl => {
+                let line = self.line_of(self.caret);
+                self.go(self.wrapped.get(line).map_or(0, |range| range.0), shift);
+            }
+            Pressed::Named(NamedKey::End) if self.multiline && !mods.ctrl => {
+                let line = self.line_of(self.caret);
+                let end = self.wrapped.get(line).map_or(self.text.len(), |range| range.1);
+                // A line that ends at a break does not hold the break itself.
+                let end = if end > 0 && self.text[..end].ends_with('\n') { end - 1 } else { end };
+                self.go(end, shift);
             }
             Pressed::Named(NamedKey::ArrowLeft) => {
                 let at = if mods.ctrl {
@@ -288,9 +377,16 @@ impl Field {
                     "v" if !readonly => {
                         if let Some(pasted) = clip::take() {
                             // A field is one line: line breaks become spaces, as the browser does.
+                            // A text area keeps them.
+                            let multiline = self.multiline;
                             let line: String = pasted
+                                .replace("\r\n", "\n")
                                 .chars()
-                                .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+                                .map(|c| match c {
+                                    '\n' if multiline => '\n',
+                                    '\n' | '\r' => ' ',
+                                    other => other,
+                                })
                                 .collect();
                             let line = line.trim_end_matches(' ');
                             self.replace(line);
@@ -311,6 +407,175 @@ impl Field {
             },
         }
         out
+    }
+
+    /// The visual lines of the text when wrapped at `room` pixels: byte ranges, a hard break
+    /// ending its line, a space hanging at the end of the line it follows.
+    pub fn wrap(&self, fonts: &Fonts, style: &TextStyle, room: f32) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        for hard in self.text.split_inclusive('\n') {
+            let end = start + hard.len();
+            let mut line_from = start;
+            let mut word_from = start;
+            let bytes_end = start + hard.trim_end_matches('\n').len();
+            for (i, c) in hard.char_indices() {
+                if c == '\n' {
+                    break;
+                }
+                // The word ends after its space; the line breaks before a word that does not fit.
+                let word_to = start + i + c.len_utf8();
+                if c == ' ' || word_to == bytes_end {
+                    let width = fonts.shape(self.text[line_from..word_to].trim_end(), style).width;
+                    if width > room && word_from > line_from {
+                        out.push((line_from, word_from));
+                        line_from = word_from;
+                    }
+                    word_from = word_to;
+                }
+            }
+            out.push((line_from, end));
+            start = end;
+        }
+        if out.is_empty() || self.text.ends_with('\n') {
+            out.push((self.text.len(), self.text.len()));
+        }
+        out
+    }
+
+    /// A text area of `rows` lines (`textarea.field`): the text wrapped at the room it has,
+    /// the lines of the caret in view. `focused` and the focus mark are the caller's, as the
+    /// outline is.
+    pub fn node_area(
+        &mut self,
+        ui: &mut Ui,
+        key: Key,
+        label: &str,
+        placeholder: &str,
+        rows: u32,
+        room: f32,
+    ) -> Node {
+        let theme = ui.theme;
+        let fonts = ui.fonts;
+        let style = text::BODY;
+        let focused = ui.frame.focused == Some(key);
+        self.multiline = true;
+        self.left = space::S3;
+        self.room = room;
+        self.wrapped = self.wrap(fonts, &style, room);
+        let high = rows as f32 * AREA_LINE;
+        // Keeps the caret's line in view, as a text area scrolls its text.
+        let line = self.line_of(self.caret);
+        let (top, bottom) = (line as f32 * AREA_LINE, (line + 1) as f32 * AREA_LINE);
+        if top < self.vscroll {
+            self.vscroll = top;
+        } else if bottom > self.vscroll + high {
+            self.vscroll = bottom - high;
+        }
+        let most = (self.wrapped.len() as f32 * AREA_LINE - high).max(0.0);
+        self.vscroll = self.vscroll.clamp(0.0, most);
+        let showing_caret = focused
+            && (Instant::now().duration_since(self.blink).as_millis() / BLINK.as_millis())
+                .is_multiple_of(2);
+        if focused {
+            let since = Instant::now().duration_since(self.blink).as_millis() % BLINK.as_millis();
+            ui.frame.command(Command::WakeAt(
+                Instant::now() + Duration::from_millis((BLINK.as_millis() - since) as u64),
+            ));
+        }
+        let (from, to) = self.selection();
+        let lines: Vec<AreaLine> = self
+            .wrapped
+            .iter()
+            .map(|&(a, b)| {
+                let shown = self.text[a..b].trim_end_matches('\n');
+                let shaped = fonts.shape(shown, &style);
+                let cut = |at: usize| {
+                    fonts.shape(&self.text[a..at.clamp(a, a + shown.len())], &style).width
+                };
+                let picked =
+                    (focused && from != to && from < b && to > a).then(|| (cut(from), cut(to)));
+                let caret = (showing_caret && self.caret >= a && self.caret <= b && {
+                    // The caret at a soft break belongs to the line it begins.
+                    self.caret < b || b == self.text.len() || self.text[..b].ends_with('\n')
+                })
+                .then(|| cut(self.caret));
+                (shaped, picked, caret)
+            })
+            .collect();
+        let placeholder = self.text.is_empty().then(|| fonts.shape(placeholder, &style));
+        let (fg, soft) = (theme.fg, theme.fg_soft);
+        let scroll = self.vscroll;
+        let mut inner = Node::drawing(
+            0.0,
+            high,
+            Box::new(move |canvas, rect| {
+                canvas.save();
+                canvas.clip_rect(rect, None, true);
+                for (index, (shaped, picked, caret)) in lines.iter().enumerate() {
+                    let y = rect.top + index as f32 * AREA_LINE - scroll;
+                    if y + AREA_LINE < rect.top || y > rect.bottom {
+                        continue;
+                    }
+                    if let Some((a, b)) = picked {
+                        let paint = sk::Paint::new(SELECTION, None);
+                        canvas.draw_rect(
+                            sk::Rect::new(rect.left + a, y, rect.left + b, y + AREA_LINE),
+                            &paint,
+                        );
+                    }
+                    match &placeholder {
+                        Some(words) if index == 0 => {
+                            words.draw(canvas, rect.left, words.baseline(y, AREA_LINE), soft)
+                        }
+                        Some(_) => {}
+                        None => shaped.draw(canvas, rect.left, shaped.baseline(y, AREA_LINE), fg),
+                    }
+                    if let Some(x) = caret {
+                        let paint = sk::Paint::new(fg, None);
+                        let cx = (rect.left + x).round();
+                        canvas.draw_rect(sk::Rect::new(cx, y, cx + 1.0, y + AREA_LINE), &paint);
+                    }
+                }
+                canvas.restore();
+            }),
+        )
+        .name("area-text");
+        inner.style.size.width = percent(1.0);
+        if focused {
+            let at = self.wrapped.get(line).map_or(0, |&(a, _)| a);
+            let x = fonts.shape(&self.text[at..self.caret.max(at)], &style).width;
+            ui.frame.command(Command::TypingAt(sk::Rect::from_xywh(
+                x,
+                line as f32 * AREA_LINE - self.vscroll,
+                1.0,
+                AREA_LINE,
+            )));
+        }
+        Node::new(Style {
+            display: Display::Block,
+            size: Size { width: percent(1.0), height: length(high + 2.0 * space::S2 + 2.0) },
+            padding: Rect {
+                left: length(space::S3),
+                right: length(space::S3),
+                top: length(space::S2),
+                bottom: length(space::S2),
+            },
+            border: Rect::length(1.0),
+            ..Style::default()
+        })
+        .name("note")
+        .key(key)
+        .editable(self.text.clone())
+        .access(accesskit::Role::MultilineTextInput, label)
+        .look(Look {
+            ground: Some(solid(theme.lift)),
+            border: Some((1.0, theme.rule)),
+            corners: Corners::orca(radius::CONTROL),
+            outline: focused.then_some((2.0, -1.0, theme.fg)),
+            ..Look::default()
+        })
+        .child(inner)
     }
 
     /// The field as a box. `label` is its name for a screen reader; `placeholder` shows while

@@ -270,11 +270,8 @@ Not wired because the interface crate has no control for it (nothing was invente
   `crates/interface/src/screens/pod/found.rs` and `library.rs`). Not matched: the body's crossing
   when the tab or the open list changes and each row's arrival, the menu of playlists does not
   flip above its button near the window's lower edge and closes only on a press on a control or
-  Escape, a long name is not cut with an ellipsis, and the marks carry no pictures of people
-  (the interface crate draws none anywhere). The phone's panel does not exist (`webcontrol_*`). The
-  chat panel's send button is drawn disabled by the interface crate, so Enter sends; the field
-  is cleared when the line goes, so a refused line (said under the Pod) is not kept to send
-  again as the page keeps it.
+  Escape, and the marks carry no pictures of people
+  (the interface crate draws none anywhere). The phone's panel does not exist (`webcontrol_*`).
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
   Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
   Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
@@ -291,15 +288,42 @@ Not wired because the interface crate has no control for it (nothing was invente
   has not answered, the Music player list is empty and not guessed. Usage, Discord, the shortcut
   and the month are read when Settings opens; the month is left out when friends are off or the
   service does not answer.
-- The sun dial's popover. The button is drawn; the sky follows `sky.live`, `sky.lat`, `sky.lon`
-  and `sky.held` as `profile.json` keeps them, and nothing sets them.
-- The intro's own choices (picture, sky, friends, privacy and usage) and its list of only the new
-  pages: the Rust intro is five pages of words, and the new-pages case shows all of them.
-- Join's list of Pods that hosts listed (`listed_pods`) and Friends' notices.
-- The Home screen has no "creating" state and no Cancel beside Create: a press while a Pod is
-  being made is ignored, and the line under the buttons is the player's or the failure's.
-- The crash report has no field for the note or the reply address, so it is sent with none. The
-  logs dialog is not built as a window of its own here (see Settings above).
+- The sun dial's panel is wired (`dial.rs`, `gaps.rs`, `localtime.rs`): the button opens it, the
+  sun is taken, thrown, sent to a place on the ring and stepped by the keys, and Back to
+  Sunrise, Follow the sun and the sky's switch work. What it keeps is `sky.held` (a time kept
+  when the sun stops, cleared when the sky is given back) and `cover.light`; `sky.live`,
+  `sky.lat` and `sky.lon` are not the dial's, they are Settings' and the intro's. Not done: the
+  panel shuts on Escape and on any other control's press, but a
+  press on bare ground outside it does not shut it (a press on no control sends no event; it
+  waits for `Event::Away`), and the focus mark on the sun (a handle is not reached by the
+  keyboard, the arrows work while the panel is open). The unseen rehearsal dial is ported as the
+  first-frame warm-up of the panel (`Shell::warm`: both grounds, half and fully open, covered,
+  hovered, moved).
+- The intro's choices are wired: Use my location (asked on the press, answered through
+  `sky_locate`), Use friends and Not now (`friends_set`), the usage count and the Discord
+  status, and somebody who saw an earlier intro is shown its new page, the sky, alone. Not
+  built: the picture page (a build that cannot offer a picture skips it, as the page does; it
+  waits for the WebP encoder). The terms and the privacy policy are read in place
+  (`screens/doc.rs`, the reader of `lib/doc.ts`), the friends choice says when it could not be
+  saved, the usage and Discord choices are read back and say so when they did not stay, and a
+  saved choice shows its moment of "Saved". A choice that cannot be read at the start (the page's
+  `usageNotRead`, `friendsUnread`) cannot fail here: the state is read in the program.
+- Join lists the Pods that hosts listed (`listed_pods`, Ask to join) and Friends says what a
+  change came to (the request sent, You're friends, a request taken back too late, a failure,
+  the list that could not be read again with its Refresh). A friend's or a listed host's
+  picture is asked for (`friends_picture`), decoded off the window's thread (`pictures.rs`, the
+  `image-webp` crate, since the Skia build reads no WebP) and drawn in the disc; it appears at
+  once where the page fades it in. The window's copy now says when it failed
+  (`Event::CopyFailed`) and the button says the code could not be copied; the code is not
+  selected for a hand copy.
+- Home carries a Pod being made: the buttons say Connecting and Cancel once WAIT has gone by
+  and Cancel gives the Pod up. Join's button crosses its words as Home's do.
+- The crash report takes the note and the reply address (a text area of the interface crate,
+  `Field::area`) and sends them with the report, says why a send failed and shows the
+  reference once it went. The logs dialog is not built as a window of its own here (see
+  Settings above).
+- The chat's Send button is enabled as the page enables it, and a line the Pod refused stays in
+  the field, with the page's line under it, to send again.
 - Scrolling is done for the regions that have a name and scroll (`Node::scrolls`: Settings,
   Friends, the panels' lists, the queue's rows). The Settings pane keeps its offset when the tab
   changes (the page does not say whether it does). The queue list ends where the list does: a

@@ -265,6 +265,8 @@ pub enum Event {
     Woken,
     /// The window's close button or Alt+F4.
     CloseRequested,
+    /// A [`Command::Copy`] could not put its text on the clipboard.
+    CopyFailed,
     /// Whether anybody can see the window now: it went out of sight or into the taskbar
     /// (`false`), or came back (`true`).
     Seen(bool),
@@ -760,6 +762,7 @@ impl<A: App> Runner<A> {
     fn run_commands(&mut self) {
         let commands = std::mem::take(&mut self.commands);
         let Some(open) = &self.open else { return };
+        let mut copy_failed = false;
         for command in commands {
             match command {
                 Command::Minimize => open.window.set_minimized(true),
@@ -793,7 +796,7 @@ impl<A: App> Runner<A> {
                         ),
                     );
                 }
-                Command::Copy(text) => crate::clip::put(&text),
+                Command::Copy(text) => copy_failed |= !crate::clip::put(&text),
                 Command::Hide => open.window.set_visible(false),
                 Command::Show => bring_forward(&open.window),
                 Command::Exit => self.closing = true,
@@ -815,6 +818,10 @@ impl<A: App> Runner<A> {
         }
         if std::mem::take(&mut self.arrived) {
             self.send(Event::Compacted);
+        }
+        // The program is told once, after the rest, that a copy did not reach the clipboard.
+        if copy_failed {
+            self.send(Event::CopyFailed);
         }
     }
 

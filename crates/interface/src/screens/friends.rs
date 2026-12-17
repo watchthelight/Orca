@@ -11,7 +11,7 @@ use orca_ui::tree::{Align, Node};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::theme::{BAR_HEIGHT, space, text};
-use crate::widgets::{Button, Kind, avatar_with, button, head};
+use crate::widgets::{Button, Kind, avatar_picture, button, head};
 
 pub mod keys {
     use super::{Key, key};
@@ -60,9 +60,20 @@ pub mod words {
     pub const JOIN: &str = "Ask to join";
     pub const REMOVE: &str = "Remove";
     pub const NEVER_TOGETHER: &str = "No Pods together yet";
+    pub const REQUEST_SENT: &str = "Request sent. They see it the next time they open Friends.";
+    pub const NOW_FRIENDS: &str = "You're friends.";
+    pub const REQUEST_GONE: &str = "That request is no longer open.";
+    pub const LIST_STALE: &str = "Couldn't refresh the list.";
+    pub const CODE_COPIED: &str = "Copied";
+    pub const CODE_NOT_COPIED: &str = "Couldn't copy the code. Press Ctrl+C.";
+
+    /// A request taken back on a list older than their answer.
+    pub fn accepted_meanwhile(name: &str) -> String {
+        format!("{name} accepted your request. You're friends now.")
+    }
 
     /// The name of a service as the friends strings give it.
-    fn provider(provider: &str) -> &str {
+    pub fn provider(provider: &str) -> &str {
         match provider {
             "spotify" => "Spotify",
             "tidal" => "TIDAL",
@@ -102,10 +113,16 @@ pub mod words {
 }
 
 /// A person on a request or in a list: a name and the hue of their disc.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Person {
     pub name: String,
     pub hue: f64,
+    /// The report service's id for them, which their picture is asked for by.
+    pub id: String,
+    /// Whether they keep a picture there.
+    pub has_picture: bool,
+    /// The picture, when it has come (`FriendFace.svelte`).
+    pub picture: Option<orca_ui::sk::Image>,
 }
 
 /// A Pod a friend hosts.
@@ -126,9 +143,25 @@ pub struct Friend {
     pub together: Option<(u64, u32)>,
 }
 
+/// What the copy of the friend code came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Copied {
+    #[default]
+    Idle,
+    Copied,
+    Failed,
+}
+
 /// What the Friends screen shows.
 #[derive(Clone, Debug, Default)]
 pub struct Friends {
+    /// What the last change or reading came to, in words, under the add form.
+    pub notice: Option<String>,
+    /// A change went through but the list could not be read again after it.
+    pub stale: bool,
+    /// A change is on its way: the buttons that make one are disabled.
+    pub busy: bool,
+    pub copied: Copied,
     /// Friends are on (`standing.on`); with them off the screen only says so.
     pub on: bool,
     /// The friend code made, if any.
@@ -220,7 +253,7 @@ pub(super) fn sub_line(ui: &Ui, words: &str, dot: Option<bool>) -> Node {
     .children(parts)
 }
 
-fn friend_row(ui: &mut Ui, at: u64, friend: &Friend) -> Node {
+fn friend_row(ui: &mut Ui, at: u64, friend: &Friend, busy: bool) -> Node {
     let mut lines = vec![
         name_of(ui, &friend.person.name),
         sub_line(
@@ -251,23 +284,25 @@ fn friend_row(ui: &mut Ui, at: u64, friend: &Friend) -> Node {
     .name("friend-text")
     .children(lines);
     text.style.flex_basis = auto();
-    let mut cells = vec![
-        avatar_with(ui, Some(&friend.person.name), friend.person.hue, 36.0, false, false),
-        text,
-    ];
+    let mut cells = vec![face(ui, &friend.person, 36.0), text];
     if friend.hosting.as_ref().is_some_and(|h| h.people < h.seats) {
         cells.push(button(ui, Button::new(sub(keys::JOIN, at), "join", Kind::Solid, words::JOIN)));
     }
-    cells
-        .push(button(ui, Button::new(sub(keys::REMOVE, at), "remove", Kind::Quiet, words::REMOVE)));
+    cells.push(button(
+        ui,
+        Button::new(sub(keys::REMOVE, at), "remove", Kind::Quiet, words::REMOVE).disabled(busy),
+    ));
     person_row(cells)
 }
 
+/// A friend or a listed host: their picture when they keep one, else their disc
+/// (`FriendFace.svelte`).
+pub fn face(ui: &Ui, person: &Person, size: f32) -> Node {
+    avatar_picture(ui, &person.name, person.hue, size, person.picture.as_ref())
+}
+
 pub(super) fn request_row(ui: &mut Ui, person: &Person, buttons: Vec<Node>) -> Node {
-    let mut cells = vec![
-        avatar_with(ui, Some(&person.name), person.hue, 36.0, false, false),
-        name_of(ui, &person.name),
-    ];
+    let mut cells = vec![face(ui, person, 36.0), name_of(ui, &person.name)];
     cells.extend(buttons);
     person_row(cells)
 }
@@ -288,8 +323,10 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
     let theme = ui.theme;
     let mut after = Vec::new();
     if view.on {
-        let mut refresh =
-            button(ui, Button::new(keys::REFRESH, "refresh", Kind::Quiet, words::REFRESH));
+        let mut refresh = button(
+            ui,
+            Button::new(keys::REFRESH, "refresh", Kind::Quiet, words::REFRESH).disabled(view.busy),
+        );
         refresh.style.margin.left = auto();
         after.push(refresh);
     }
@@ -311,8 +348,9 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
             let style =
                 TextStyle::new(Face::Mono, 500.0, 14.0, 20.0).tabular().spacing(14.0 * 0.18);
             code_row.push(Node::text(ui.fonts.shape(code, &style), style.line, theme.fg));
-            let mut copy =
-                button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, words::COPY_CODE));
+            let said =
+                if view.copied == Copied::Copied { words::CODE_COPIED } else { words::COPY_CODE };
+            let mut copy = button(ui, Button::new(keys::COPY_CODE, "copy", Kind::Line, said));
             copy.style.min_size.width = length(88.0);
             code_row.push(copy);
         }
@@ -323,13 +361,24 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                 "make-code",
                 Kind::Line,
                 if view.code.is_none() { words::NEW_CODE } else { words::ANOTHER_CODE },
-            ),
+            )
+            .disabled(view.busy),
         ));
-        body.push(group(vec![
+        let mut code_group = vec![
             label(ui, words::YOUR_CODE),
             Node::paragraph(words::CODE_LINE, text::BODY, theme.fg_soft, Align::Start),
             row(code_row),
-        ]));
+        ];
+        // `.friends__notice` is kept out of sight until the copy fails.
+        if view.copied == Copied::Failed {
+            code_group.push(Node::paragraph(
+                words::CODE_NOT_COPIED,
+                text::BODY,
+                theme.fg,
+                Align::Start,
+            ));
+        }
+        body.push(group(code_group));
         let mut field = typed.node(ui, keys::FIELD, "field", words::ADD_FIELD, words::ADD_FIELD);
         field.style.size.width = auto();
         field.style.flex_grow = 1.0;
@@ -337,9 +386,38 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
         field.style.flex_basis = length(100.0);
         field.style.min_size.width = zero();
         let ready = crate::screens::friends::clean_code(&typed.text).len() == 8;
-        let add =
-            button(ui, Button::new(keys::ADD, "add", Kind::Solid, words::ADD).disabled(!ready));
+        let add = button(
+            ui,
+            Button::new(keys::ADD, "add", Kind::Solid, words::ADD).disabled(!ready || view.busy),
+        );
         body.push(group(vec![label(ui, words::ADD_TITLE), row(vec![field, add])]));
+        if let Some(notice) = &view.notice {
+            body.push(Node::paragraph(notice.clone(), text::BODY, theme.fg, Align::Start));
+        }
+        if view.stale {
+            let refresh = button(
+                ui,
+                Button::new(keys::REFRESH, "refresh-stale", Kind::Line, words::REFRESH)
+                    .disabled(view.busy),
+            );
+            body.push(
+                Node::new(Style {
+                    display: Display::Flex,
+                    align_items: AlignItems::CENTER,
+                    gap: Size { width: length(space::S3), height: zero() },
+                    ..Style::default()
+                })
+                .name("stale")
+                .children([
+                    Node::text(
+                        ui.fonts.shape(words::LIST_STALE, &text::BODY),
+                        text::BODY.line,
+                        theme.fg,
+                    ),
+                    refresh,
+                ]),
+            );
+        }
         if !view.incoming.is_empty() {
             let rows = view
                 .incoming
@@ -355,7 +433,8 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                                 "accept",
                                 Kind::Solid,
                                 words::ACCEPT,
-                            ),
+                            )
+                            .disabled(view.busy),
                         ),
                         button(
                             ui,
@@ -364,7 +443,8 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                                 "decline",
                                 Kind::Line,
                                 words::DECLINE,
-                            ),
+                            )
+                            .disabled(view.busy),
                         ),
                     ];
                     request_row(ui, person, buttons)
@@ -380,7 +460,7 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                 .friends
                 .iter()
                 .enumerate()
-                .map(|(at, friend)| friend_row(ui, at as u64, friend))
+                .map(|(at, friend)| friend_row(ui, at as u64, friend, view.busy))
                 .collect();
             all.push(list(rows));
         }
@@ -398,7 +478,8 @@ pub fn friends(ui: &mut Ui, view: &Friends, typed: &mut Field) -> Node {
                             "cancel",
                             Kind::Line,
                             words::CANCEL_REQUEST,
-                        ),
+                        )
+                        .disabled(view.busy),
                     )];
                     request_row(ui, person, buttons)
                 })

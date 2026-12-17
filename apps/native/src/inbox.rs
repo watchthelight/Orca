@@ -47,6 +47,8 @@ pub enum Msg {
     FriendsChanged(Result<(), String>),
     /// The bytes of a cover, or none.
     Cover { key: String, bytes: Option<Vec<u8>> },
+    /// A friend's or a host's picture, decoded: width, height and RGBA pixels, or none.
+    Picture { id: String, pixels: Option<(i32, i32, Vec<u8>)> },
     /// How each service's sign-in stands.
     Accounts(Vec<orca_app::accounts::Account>),
     /// What an update check found, or why it failed. `asked` is whether the person asked.
@@ -72,11 +74,23 @@ pub enum Msg {
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
-    Sent(Result<(), String>),
+    Sent(Result<String, String>),
     /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
     Moved { key: u64, ok: bool },
     /// A link pasted for a queue row was taken, or why not, in words.
     Attached { item: String, result: Result<(), String> },
+    /// The Pod answered the chat line that was sent: whether it took it.
+    ChatDone { ok: bool },
+    /// The Pods hosts listed, as the service serializes them, or why not.
+    Listed(Result<serde_json::Value, String>),
+    /// The service's answer to a friend request: whether the two are friends now.
+    Asked(Result<bool, String>),
+    /// Where this computer is, asked for by the intro's button, or why not.
+    IntroPlace(Result<[f64; 2], String>),
+    /// The friends choice of the intro went through, or why not.
+    IntroFriends(Result<(), String>),
+    /// Something to say on the Friends screen once the work behind it is done.
+    Note(String),
 }
 
 /// Where the threads leave messages for the window.
