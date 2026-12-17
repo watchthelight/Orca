@@ -149,8 +149,48 @@ for (const state of states) {
     await new Promise((done) => socket.addEventListener("open", done));
     let next = 0;
     const waiting = new Map();
+    // The stub answers the page's calls to the program where they travel: Tauri 2 sends each
+    // as a request to ipc.localhost/<command>, which the debugging connection can hold and
+    // answer itself. Laying it over the page's own `invoke` did not take, as Tauri keeps that
+    // object fixed. `{ reject: "text" }` from the stub answers with an error.
+    const stubFn = extra?.stub ? (0, eval)(`(${extra.stub})`) : null;
+    const answerCall = (params) => {
+      const url = new URL(params.request.url);
+      const command = decodeURIComponent(url.pathname.replace(/^\//, ""));
+      if (params.request.method === "OPTIONS") return send("Fetch.continueRequest", { requestId: params.requestId });
+      let args = {};
+      try {
+        args = JSON.parse(params.request.postData ?? "{}");
+      } catch {
+        // A body that is not JSON (bytes): the stub sees no arguments.
+      }
+      let answer;
+      try {
+        answer = stubFn(command, args);
+      } catch {
+        answer = undefined;
+      }
+      if (answer === undefined) return send("Fetch.continueRequest", { requestId: params.requestId });
+      const failed = answer !== null && typeof answer === "object" && "reject" in answer && Object.keys(answer).length === 1;
+      const origin = params.request.headers?.Origin ?? params.request.headers?.origin ?? "*";
+      return send("Fetch.fulfillRequest", {
+        requestId: params.requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: "Content-Type", value: "application/json" },
+          { name: "Tauri-Response", value: failed ? "error" : "ok" },
+          { name: "Access-Control-Allow-Origin", value: origin },
+          { name: "Access-Control-Expose-Headers", value: "Tauri-Response" },
+        ],
+        body: Buffer.from(JSON.stringify(failed ? answer.reject : answer)).toString("base64"),
+      });
+    };
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
+      if (message.method === "Fetch.requestPaused" && stubFn) {
+        answerCall(message.params);
+        return;
+      }
       if (waiting.has(message.id)) {
         waiting.get(message.id)(message.result);
         waiting.delete(message.id);
@@ -175,6 +215,7 @@ for (const state of states) {
       await sleep(1500);
     }
     if (extra?.stub) {
+      await send("Fetch.enable", { patterns: [{ urlPattern: "*ipc.localhost/*", requestStage: "Request" }] });
       await send("Page.addScriptToEvaluateOnNewDocument", { source: stubScript(extra.stub) });
       await send("Page.reload", {});
       await sleep(1500);
