@@ -30,7 +30,7 @@
 // program as `ORCA_DEV_SKY_DIR`, so nothing is fetched. A second picture is taken a few seconds
 // after the first and compared, to show that the sky stands still.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -125,6 +125,13 @@ async function page(port) {
 
 for (const state of states) {
   const extra = EXTRA[state];
+  // Every state starts from a clean page storage. The profile is shared by the states of a run
+  // (and by runs), and a view that turns the live sky on (intro-sky-on keeps sky.live and a
+  // place) left a live sky behind in every view taken after it.
+  rmSync(path.join(out, "_profile", "browser", "EBWebView", "Default", "Local Storage"), {
+    recursive: true,
+    force: true,
+  });
   const lab = extra ? extra.lab : state;
   const name = state.replace(/[^a-z0-9=-]+/g, "_");
   const child = spawn(path.resolve(options.exe), [], {
