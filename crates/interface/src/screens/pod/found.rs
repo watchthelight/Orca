@@ -247,9 +247,8 @@ pub fn group(ui: &mut Ui, words: &str) -> Node {
 
 /// A note with room round it (`.add__line`, `.add__state`).
 pub fn line(ui: &Ui, words: &str) -> Node {
-    let mut said = note(ui, words);
-    said.style.padding = Rect::length(space::S2);
-    said
+    // The padding is on a box around the words: a paragraph is drawn at its own left edge.
+    Node::new(Style { padding: Rect::length(space::S2), ..Style::default() }).child(note(ui, words))
 }
 
 /// The bar of an opened list.
@@ -636,6 +635,7 @@ fn menu(ui: &mut Ui, items: Key, names: &[String], above: bool) -> Node {
         corners: Corners::orca(radius::PANEL),
         shadow: Some(Shadow { x: 0.0, y: 14.0, blur: 36.0, colour: theme.shadow }),
         backdrop: theme.panel_blur(),
+        snap: true,
         ..Look::default()
     })
     .children(rows)
