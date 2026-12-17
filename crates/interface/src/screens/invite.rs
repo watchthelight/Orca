@@ -13,7 +13,7 @@ use crate::controls::Ui;
 use crate::pod::{PodView, match_digits};
 use crate::strings::invite as words;
 use crate::theme::{space, text};
-use crate::widgets::{Button, Kind, avatar, button};
+use crate::widgets::{Button, Kind, avatar, avatar_face, button};
 
 pub mod keys {
     use super::{Key, key};
@@ -234,7 +234,8 @@ pub fn invite(ui: &mut Ui, view: &PodView, said: Option<&str>) -> Node {
     let size = if crowded { 40.0 } else { 56.0 };
     let mut people = Vec::new();
     if let Some(host) = &view.host {
-        let disc = avatar(ui, Some(&host.name), host.avatar.hue, size, false);
+        let face = view.faces.of(host.id);
+        let disc = avatar_face(ui, "seat-0", &host.name, host.avatar.hue, size, face, false, true);
         people.push(person(
             ui,
             disc,
@@ -246,7 +247,9 @@ pub fn invite(ui: &mut Ui, view: &PodView, said: Option<&str>) -> Node {
         if !crowded {
             people.push(between(ui));
         }
-        let disc = avatar(ui, Some(&guest.name), guest.avatar.hue, size, false);
+        let face = view.faces.of(guest.id);
+        let id = format!("seat-{}", guest.id);
+        let disc = avatar_face(ui, &id, &guest.name, guest.avatar.hue, size, face, false, true);
         people.push(person(ui, disc, Some(&guest.name), service(&guest.provider)));
     }
     if !view.full() {

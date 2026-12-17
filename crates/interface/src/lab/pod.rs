@@ -321,6 +321,9 @@ pub fn build<'a>(
     };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
+    if state == "chat-faces" {
+        view.faces = super::podrow::lab_faces();
+    }
     let heart = stage_heart(state, &mut view);
     // The cover of the track that plays follows the item's id, which the states above leave as it
     // is (Artwork.svelte reads only the id): a title changed in `stage-crossing` keeps the cover.

@@ -24,7 +24,7 @@ use crate::pod::{PodView, match_digits};
 use crate::sky::Painted;
 use crate::theme::{Theme, radius, space, text};
 use crate::transition::Effect;
-use crate::widgets::{Button, CLEAR, Kind, avatar, button};
+use crate::widgets::{Button, CLEAR, Kind, avatar, avatar_face, button};
 
 /// The words of the compact player (strings/pod.ts).
 pub mod words {
@@ -763,15 +763,31 @@ fn player(
     let friend = view.host.iter().chain(view.guests.iter()).find(|person| person.id != view.you);
     let mut foot = vec![transport];
     if let Some(other) = friend {
-        let mut disc_node =
-            avatar(ui, Some(&other.name), other.avatar.hue, 24.0, other.presence != "here")
+        let away = other.presence != "here";
+        let face = view.faces.of(other.id);
+        // Called with or without a picture, so that one that comes later fades in.
+        let picture = avatar_face(
+            ui,
+            &format!("seat-{}", other.id),
+            &other.name,
+            other.avatar.hue,
+            24.0,
+            face,
+            away,
+            !away,
+        );
+        if face.is_some() {
+            foot.push(picture.title(other.name.clone()));
+        } else {
+            let mut disc_node = avatar(ui, Some(&other.name), other.avatar.hue, 24.0, away)
                 .title(other.name.clone());
-        // The disc is smoothed by coverage like the play button's.
-        disc_node.item.look.ground = None;
-        let [r, g, b] = crate::sky::oklch(0.73, 0.045, other.avatar.hue);
-        let colour = rgba(r, g, b, 1.0);
-        disc_node = disc_node.with(Box::new(move |canvas, rect| disc(canvas, rect, colour)));
-        foot.push(disc_node);
+            // The disc is smoothed by coverage like the play button's.
+            disc_node.item.look.ground = None;
+            let [r, g, b] = crate::sky::oklch(0.73, 0.045, other.avatar.hue);
+            let colour = rgba(r, g, b, 1.0);
+            disc_node = disc_node.with(Box::new(move |canvas, rect| disc(canvas, rect, colour)));
+            foot.push(disc_node);
+        }
     } else if view.role == "host" {
         foot.push(avatar(ui, None, 0.0, 24.0, false).title(words::WAITING_FOR_FRIEND));
     }

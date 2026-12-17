@@ -34,6 +34,9 @@ const sendRequest = [type('input[aria-label="Friend code"]', "KVXPQMRT"), pressT
 const next = pressText("Next");
 
 export const EXTRA = {
+  // Pod Chat with pictures: everybody's but the third seat's (the lab wish `faces=1`; the native
+  // laboratory's `chat-faces`).
+  "chat-faces": { lab: "playing&panel=chat&faces=1", steps: [] },
   // The Pod refuses chat lines in this laboratory state, so the line stays in the field and the
   // page says so under it (pod/Chat.svelte, `failed`).
   "chat-kept": {
