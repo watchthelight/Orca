@@ -194,7 +194,9 @@ fn draw_svg(canvas: &sk::Canvas, rect: sk::Rect, svg: &str) {
 /// own, which no state of this file needs.
 pub(super) fn cover_of(title: &str) -> Option<Cover> {
     let svg: &'static str = match title {
-        "A distant horizon" => include_str!("../../../../apps/desktop/src/lab/art/horizon.svg"),
+        "A distant horizon" | super::podrow::LONG_TITLE => {
+            include_str!("../../../../apps/desktop/src/lab/art/horizon.svg")
+        }
         "Blue hour" => include_str!("../../../../apps/desktop/src/lab/art/blue-hour.svg"),
         "Weightless" => include_str!("../../../../apps/desktop/src/lab/art/weightless.svg"),
         "Night drive" => include_str!("../../../../apps/desktop/src/lab/art/night-drive.svg"),
