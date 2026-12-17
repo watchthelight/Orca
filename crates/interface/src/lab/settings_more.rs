@@ -12,10 +12,45 @@ use super::settings::lab_settings;
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
+use crate::longtext::LongText;
 use crate::screens::settings::{self, Pane};
-use crate::screens::settings_panes::{Progress, SkyFields, Update};
+use crate::screens::settings_panes::{
+    Beyond, Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, Preview, Progress,
+    Update,
+};
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
+
+/// The license text the laboratory shows: the MIT text, as scripts/notices/build.mjs prints it.
+/// scripts/ab/extra/settings.mjs hands the same to 2.5.6.
+pub const LICENSE_SAMPLE: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.";
+
+/// What the next report holds in the laboratory, as the page prints it.
+pub const USAGE_SAMPLE: &str = "{\n  \"pods\": [],\n  \"searches\": 2,\n  \"links_pasted\": 0,\n  \"compact_player\": 1,\n  \"crashes\": 0\n}";
+
+/// The friend settings of the laboratory: friends on, shown online, kept time together.
+fn lab_choices() -> FriendChoices {
+    FriendChoices { on: true, show_online: true, list_pod: false, share_stats: true, has_id: true }
+}
+
+/// A friend's numbers of the laboratory, as the service keeps them for both.
+fn lab_facts() -> Facts {
+    Facts {
+        this_computer: false,
+        listened_ms: 12_000_000,
+        pods: 7,
+        first: Some("Oct 3, 2026".into()),
+        loved: 9,
+        streak: 4,
+        longest: 11,
+        shared: true,
+        tracks: vec![
+            ("Blue hour".into(), "Lune".into(), 1_800_000),
+            ("Weightless".into(), "Marconi Union".into(), 1_200_000),
+        ],
+        artists: vec![("Lune".into(), 2_400_000)],
+    }
+}
 
 /// The whole window in one of these states, or `None` for any other.
 pub fn build<'a>(
@@ -32,26 +67,24 @@ pub fn build<'a>(
     name.caret_off();
     let mut code = Field::new("");
     code.caret_off();
-    let mut place = SkyFields::default();
-    place.lat.caret_off();
-    place.lon.caret_off();
-    let screen = match state {
+    let mut beyond = Beyond::default();
+    beyond.sky.lat.caret_off();
+    beyond.sky.lon.caret_off();
+    match state {
         // Follow the sun on, no place kept: the fields show empty.
         "settings-sky-on" => {
             view.pane = Pane::Sky;
             view.sky.follow_sun = true;
-            settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut place)
         }
         // A place typed and kept.
         "settings-sky-placed" => {
             view.pane = Pane::Sky;
             view.sky.follow_sun = true;
-            place.lat = Field::new("40.7128");
-            place.lon = Field::new("-74.006");
-            place.lat.caret_off();
-            place.lon.caret_off();
+            beyond.sky.lat = Field::new("40.7128");
+            beyond.sky.lon = Field::new("-74.006");
+            beyond.sky.lat.caret_off();
+            beyond.sky.lon.caret_off();
             view.sky.said = Some("Saved: 40.7128, -74.006.".into());
-            settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut place)
         }
         // An install under way, a few seconds into the download.
         "settings-updates-installing" => {
@@ -62,10 +95,46 @@ pub fn build<'a>(
                 received: 3_355_443,
                 total: Some(8_388_608),
             });
-            settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut place)
+        }
+        "settings-licenses" => {
+            view.pane = Pane::Help;
+            beyond.inner = Some(Inner::Licenses);
+            beyond.licenses = LongText::new(LICENSE_SAMPLE);
+        }
+        "settings-privacy-policy" => {
+            view.pane = Pane::Privacy;
+            beyond.inner = Some(Inner::Privacy);
+        }
+        "settings-terms" => {
+            view.pane = Pane::Privacy;
+            beyond.inner = Some(Inner::Terms);
+        }
+        // What the next report holds, open, with counts in it.
+        "settings-usage-open" => {
+            view.pane = Pane::Privacy;
+            view.privacy.usage = Some(crate::screens::settings_panes::Usage { enabled: true });
+            view.privacy.preview = Preview::Counted;
+            view.privacy.see_open = true;
+            beyond.usage_preview = Some(LongText::new(USAGE_SAMPLE));
+        }
+        "settings-friend-settings" => {
+            view.pane = Pane::Friends;
+            beyond.inner = Some(Inner::FriendSettings);
+            beyond.friend_settings =
+                FriendSettings { choices: Some(lab_choices()), ..FriendSettings::default() };
+        }
+        "settings-friend-page" => {
+            view.pane = Pane::Friends;
+            beyond.friend = Some(FriendPage {
+                name: "Kai".into(),
+                hue: 200.0,
+                state: PageState::Ready(lab_facts()),
+                busy: false,
+            });
         }
         _ => return None,
-    };
+    }
+    let screen = settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut beyond);
     let bar = title_bar(&mut ui, elevation, Vec::new());
     Some(window(painted(&sky, None), screen, Some(bar)))
 }

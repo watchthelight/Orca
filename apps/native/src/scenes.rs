@@ -556,6 +556,8 @@ impl Shell {
                 discord_on: self.store.flag(store::DISCORD, false),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+                preview: self.more.preview,
+                see_open: self.more.see_open,
             },
             updates: UpdatesPane {
                 update: self.update.clone(),
@@ -563,7 +565,11 @@ impl Shell {
                 shortcut: self.shortcut,
                 progress: self.more.progress.clone(),
             },
-            help: HelpPane { info: self.info.clone(), in_pod: self.view.is_some() },
+            help: HelpPane {
+                info: self.info.clone(),
+                in_pod: self.view.is_some(),
+                license_notice: self.more.license_notice.clone(),
+            },
         };
         self.place_focus(ui.frame.focused);
         settings::settings_with(
@@ -571,7 +577,7 @@ impl Shell {
             &view,
             &mut self.settings_name,
             &mut self.code_field,
-            &mut self.more.sky,
+            &mut self.more.beyond,
         )
     }
 
@@ -823,10 +829,12 @@ impl Shell {
                     self.install_update(true);
                 }
             }
+            Overlay::Question(Ask::ForgetFriends) => self.forget_answered(yes),
             Overlay::Question(Ask::Remove) => {
                 if let Some((id, _)) = self.removing.take()
                     && yes
                 {
+                    self.more.beyond.friend = None;
                     self.friend_call(move |core| {
                         Box::pin(async move { core.friends_remove(id).await })
                     });
@@ -1026,8 +1034,12 @@ impl Shell {
         } else if pressed == settings::keys::SAVE {
             self.save_name();
         } else {
+            if self.more_keys(pressed) {
+                return;
+            }
             for (index, pane) in Pane::ALL.iter().enumerate() {
                 if pressed == sub(settings::keys::TAB, index as u64) {
+                    self.more_tab(*pane);
                     self.settings_pane = *pane;
                     if *pane == Pane::Friends {
                         self.load_friends();
@@ -1810,8 +1822,8 @@ impl Shell {
             return out.taken;
         }
         if self.settings_pane == Pane::Sky && self.store.flag(store::SKY_LIVE, false) {
-            let lat = self.more.sky.lat.event(panes::keys::SKY_LAT, event, frame, false);
-            let lon = self.more.sky.lon.event(panes::keys::SKY_LON, event, frame, false);
+            let lat = self.more.beyond.sky.lat.event(panes::keys::SKY_LAT, event, frame, false);
+            let lon = self.more.beyond.sky.lon.event(panes::keys::SKY_LON, event, frame, false);
             if lat.submit || lon.submit {
                 self.place_enter();
             }

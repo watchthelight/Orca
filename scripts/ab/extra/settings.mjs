@@ -32,7 +32,41 @@ const installStub = `(command, args) => {
 const told = (step, received, total) =>
   `(window.__orcaUp || []).forEach((id) => window["_" + id]?.({ event: "update-progress", id: 1, payload: ${JSON.stringify({ step, received, total })} }))`;
 
+// The license text of crates/interface/src/lab/settings_more.rs (`LICENSE_SAMPLE`).
+const LICENSES = [
+  'Permission is hereby granted, free of charge, to any person obtaining a copy',
+  'of this software and associated documentation files (the "Software"), to deal',
+  'in the Software without restriction, including without limitation the rights',
+  'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
+  'copies of the Software, and to permit persons to whom the Software is',
+  'furnished to do so, subject to the following conditions:',
+  '',
+  'The above copyright notice and this permission notice shall be included in all',
+  'copies or substantial portions of the Software.',
+  '',
+  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+  'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
+  'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
+  'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
+  'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
+  'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
+  'SOFTWARE.',
+].join("\n");
+const licensesStub = `(command) => command === "license_notices" ? ${JSON.stringify(LICENSES)} : undefined`;
+// Usage counts on, with something counted (`USAGE_SAMPLE`).
+const usageStub = `(command) => command === "usage_state"
+  ? { enabled: true, preview: { pods: [], searches: 2, links_pasted: 0, compact_player: 1, crashes: 0 } }
+  : undefined`;
+const opens = (what) => press(`[data-opens="${what}"]`);
+
 export const EXTRA = {
+  "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
+  "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
+  "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },
+  "settings-usage-open": { lab: "settings", stub: usageStub, steps: [tab(4), press(".settings__details summary")] },
+  "settings-friend-settings": { lab: "settings", steps: [tab(3), opens("friend-settings")] },
+  // The first friend of the laboratory's list, Kai, whose numbers the laboratory makes up.
+  "settings-friend-page": { lab: "settings", steps: [tab(3), press(".friends__open", 0)] },
   "settings-sky-on": {
     lab: "settings",
     steps: [tab(2), press(".settings__switch input", 0)],

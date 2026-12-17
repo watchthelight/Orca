@@ -94,6 +94,8 @@ pub enum Ask {
     Clear,
     Remove,
     EndPodForUpdate,
+    /// "Forget your Orca id?" in the friend settings (more_pages.rs).
+    ForgetFriends,
 }
 
 /// What stands over the screen and takes the pointer first.
@@ -483,6 +485,9 @@ impl Shell {
         if self.end_pod_for_update {
             return Some(Overlay::Question(Ask::EndPodForUpdate));
         }
+        if self.more.forget_asked {
+            return Some(Overlay::Question(Ask::ForgetFriends));
+        }
         None
     }
 
@@ -497,6 +502,7 @@ impl Shell {
             Ask::Close => words::close_question(),
             Ask::Clear => words::clear_question(),
             Ask::EndPodForUpdate => words::update_question(host),
+            Ask::ForgetFriends => crate::more_pages::forget_question(),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
                 Words {
@@ -713,7 +719,9 @@ impl Shell {
     /// The choice to send usage counts.
     pub fn set_usage(&mut self, on: bool) {
         self.core.usage_set(on);
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
     }
 
     /// The choice to show Orca in the Discord status.
@@ -769,7 +777,9 @@ impl Shell {
             protocol: info.protocol,
             protocol_minor: u32::from(info.protocol_minor),
         });
-        self.usage = Some(self.core.usage_state().enabled);
+        let usage = self.core.usage_state();
+        self.usage = Some(usage.enabled);
+        self.more_usage(&usage);
         self.discord = Some(self.core.discord_state());
         self.shortcut = self.core.desktop_shortcut(None).ok().flatten();
         self.read_presets();
@@ -1294,6 +1304,7 @@ impl Shell {
                 }
             }
             Msg::Place(result) => self.located(result),
+            Msg::More(reply) => self.more_reply(reply),
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,
                 Err(reason) => self.say(format!("Not saved ({reason}). Try again.")),

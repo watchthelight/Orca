@@ -1,0 +1,105 @@
+// <wtl> project: orca | file: apps/native/src/more_pages_tests.rs | author: watchthelight </wtl>
+//! The rules of more_pages.rs, driven without a window.
+
+use orca_app::diag::UsageState;
+use orca_diag::usage::Counts;
+use orca_interface::screens::settings::Pane;
+use orca_interface::screens::settings_panes::{Inner, Preview, page_keys};
+
+use super::Reply;
+use crate::more::tests::shell;
+
+#[tokio::test]
+async fn what_the_next_report_holds_is_off_nothing_or_counted() {
+    let mut shell = shell();
+    shell.more_usage(&UsageState { enabled: false, preview: Counts::default() });
+    assert_eq!(shell.more.preview, Preview::Off);
+    shell.more_usage(&UsageState { enabled: true, preview: Counts::default() });
+    assert_eq!(shell.more.preview, Preview::Nothing);
+    let counted = Counts { searches: 3, ..Counts::default() };
+    shell.more_usage(&UsageState { enabled: true, preview: counted });
+    assert_eq!(shell.more.preview, Preview::Counted);
+    assert!(shell.more.preview_text.contains("\"searches\": 3"));
+}
+
+#[tokio::test]
+async fn the_licenses_open_when_they_are_read_and_say_why_when_they_are_not() {
+    let mut shell = shell();
+    shell.more_reply(Reply::Licenses(Ok("text".into())));
+    assert_eq!(shell.more.beyond.inner, Some(Inner::Licenses));
+    assert_eq!(shell.more.beyond.licenses.text(), "text");
+    shell.more.beyond.inner = None;
+    shell.more_reply(Reply::Licenses(Err("missing".into())));
+    assert_eq!(shell.more.beyond.inner, None);
+    assert!(
+        shell
+            .more
+            .license_notice
+            .as_deref()
+            .is_some_and(|text| text.contains("without its license file"))
+    );
+    shell.more_reply(Reply::Licenses(Err("denied".into())));
+    assert_eq!(
+        shell.more.license_notice.as_deref(),
+        Some("Couldn't read the license file (denied).")
+    );
+}
+
+#[tokio::test]
+async fn the_policies_open_in_place_and_a_tab_closes_them() {
+    let mut shell = shell();
+    shell.settings_pane = Pane::Privacy;
+    shell.more.beyond.inner = Some(Inner::Privacy);
+    assert!(shell.more_keys(page_keys::BACK));
+    assert_eq!(shell.more.beyond.inner, None);
+    shell.more.beyond.inner = Some(Inner::Terms);
+    shell.more_tab(Pane::Privacy);
+    assert_eq!(shell.more.beyond.inner, None, "the tab of the same category closes the text");
+}
+
+#[tokio::test]
+async fn the_friend_settings_stay_for_their_own_tab_and_go_with_another() {
+    let mut shell = shell();
+    shell.more.beyond.inner = Some(Inner::FriendSettings);
+    shell.more_tab(Pane::Friends);
+    assert_eq!(shell.more.beyond.inner, Some(Inner::FriendSettings));
+    shell.more_tab(Pane::Sky);
+    assert_eq!(shell.more.beyond.inner, None);
+}
+
+#[tokio::test]
+async fn a_failed_change_says_why_and_lets_the_switches_go() {
+    let mut shell = shell();
+    shell.more.friends_busy = true;
+    shell.more.beyond.friend_settings.busy = true;
+    shell.more_reply(Reply::FriendsSet(Err("network".into())));
+    assert!(!shell.more.friends_busy);
+    assert!(!shell.more.beyond.friend_settings.busy);
+    assert!(
+        shell
+            .more
+            .beyond
+            .friend_settings
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Couldn't reach the report service"))
+    );
+}
+
+#[tokio::test]
+async fn the_forget_question_is_asked_and_answered_once() {
+    let mut shell = shell();
+    shell.more.forget_asked = true;
+    assert!(shell.overlay().is_some());
+    shell.forget_answered(false);
+    assert!(!shell.more.forget_asked);
+    assert!(!shell.more.friends_busy, "a no does nothing");
+    // A yes goes to the friends service and the credential store: it is not run in a test.
+}
+
+#[tokio::test]
+async fn numbers_for_a_page_that_is_gone_are_dropped() {
+    let mut shell = shell();
+    shell.more_reply(Reply::Stats { id: "x".into(), result: Box::new(Err("network".into())) });
+    assert!(shell.more.beyond.friend.is_none());
+}

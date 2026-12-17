@@ -9,9 +9,8 @@
 
 use orca_app::update::Progress as Told;
 use orca_interface::screens::settings_panes::{
-    self as panes, PlaceRead, Progress, SkyFields, read_place,
+    self as panes, Beyond, PlaceRead, Preview, Progress, read_place,
 };
-
 use orca_ui::anim::Key;
 
 use crate::inbox::Msg;
@@ -20,13 +19,26 @@ use crate::store;
 
 #[cfg(test)]
 #[path = "more_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// The state of the parts of Settings that are not in the shell's own fields.
 #[derive(Debug, Default)]
 pub struct More {
-    /// The two fields of Sky's place.
-    pub sky: SkyFields,
+    /// What the interface draws and keeps between frames: Sky's two fields, the page in place
+    /// of a category, the long texts.
+    pub beyond: Beyond,
+    /// The friend settings are read, are being changed, or were not read.
+    pub friends_busy: bool,
+    /// Asked: "Forget your Orca id?".
+    pub forget_asked: bool,
+    /// What Help says about the license file.
+    pub license_notice: Option<String>,
+    /// What the next report holds, as the usage state gave it.
+    pub preview: Preview,
+    /// "What the next report holds" is open.
+    pub see_open: bool,
+    /// The serialized counts, for when the page is open.
+    pub preview_text: String,
     /// "Use my location" waits for Windows.
     pub locating: bool,
     /// Why the typed place was not kept.
@@ -48,13 +60,19 @@ impl More {
             Some((lat, lon)) => (lat.to_string(), lon.to_string()),
             None => (String::new(), String::new()),
         };
-        self.sky.lat = orca_interface::field::Field::new(lat.clone());
-        self.sky.lon = orca_interface::field::Field::new(lon.clone());
+        self.beyond.sky.lat = orca_interface::field::Field::new(lat.clone());
+        self.beyond.sky.lon = orca_interface::field::Field::new(lon.clone());
         self.kept = (lat, lon);
         self.locating = false;
         self.problem = None;
         self.said = None;
         self.focus = None;
+        self.beyond.inner = None;
+        self.beyond.friend = None;
+        self.beyond.friend_settings = panes::FriendSettings::default();
+        self.see_open = false;
+        self.forget_asked = false;
+        self.license_notice = None;
     }
 
     /// An install told its step.
@@ -103,11 +121,12 @@ impl Shell {
         self.more.locating = false;
         match result {
             Ok([lat, lon]) => {
-                self.more.sky.lat = orca_interface::field::Field::new(format!("{lat:.4}"));
-                self.more.sky.lon = orca_interface::field::Field::new(format!("{lon:.4}"));
+                self.more.beyond.sky.lat = orca_interface::field::Field::new(format!("{lat:.4}"));
+                self.more.beyond.sky.lon = orca_interface::field::Field::new(format!("{lon:.4}"));
                 self.store.set(store::SKY_LAT, lat.to_string());
                 self.store.set(store::SKY_LON, lon.to_string());
-                self.more.kept = (self.more.sky.lat.text.clone(), self.more.sky.lon.text.clone());
+                self.more.kept =
+                    (self.more.beyond.sky.lat.text.clone(), self.more.beyond.sky.lon.text.clone());
                 self.more.problem = None;
                 self.more.said = Some(panes::words::SKY_FOUND.to_owned());
             }
@@ -119,7 +138,8 @@ impl Shell {
 
     /// The typed place is kept, cleared, or refused with the reason (`savePlace`).
     pub fn save_place(&mut self) {
-        let (lat, lon) = (self.more.sky.lat.text.clone(), self.more.sky.lon.text.clone());
+        let (lat, lon) =
+            (self.more.beyond.sky.lat.text.clone(), self.more.beyond.sky.lon.text.clone());
         self.more.kept = (lat.clone(), lon.clone());
         self.more.said = None;
         match read_place(&lat, &lon) {
@@ -152,7 +172,8 @@ impl Shell {
     }
 
     fn place_changed(&self) -> bool {
-        self.more.kept != (self.more.sky.lat.text.clone(), self.more.sky.lon.text.clone())
+        self.more.kept
+            != (self.more.beyond.sky.lat.text.clone(), self.more.beyond.sky.lon.text.clone())
     }
 
     /// Enter in a field of the place keeps it, if it changed.

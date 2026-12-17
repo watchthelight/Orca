@@ -8,9 +8,11 @@
 pub mod chrome;
 pub mod controls;
 pub mod dial;
+pub mod doc;
 pub mod field;
 pub mod heavens;
 pub mod lab;
+pub mod longtext;
 pub mod marks;
 pub mod motion;
 pub mod nightsky;

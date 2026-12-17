@@ -14,8 +14,8 @@ use crate::screens::friends::{self, Friend, Friends, Hosting, Person};
 use crate::screens::intro;
 use crate::screens::settings::{self, Pane, Profile, Settings, Source};
 use crate::screens::settings_panes::{
-    Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, PrivacyPane,
-    Runtime, SignIn, SkyPane, Update, UpdatesPane, Usage,
+    Extra, FriendsPane, HelpPane, Info, Month, PlayerPane, PlayerRow, Presence, Preview,
+    PrivacyPane, Runtime, SignIn, SkyPane, Update, UpdatesPane, Usage,
 };
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -124,6 +124,8 @@ pub(super) fn lab_settings() -> Settings {
             discord_on: false,
             discord_available: Some(false),
             discord_shown: false,
+            preview: Preview::Off,
+            see_open: false,
         },
         updates: UpdatesPane {
             update: Update::Idle,
@@ -140,6 +142,7 @@ pub(super) fn lab_settings() -> Settings {
                 protocol_minor: 0,
             }),
             in_pod: false,
+            license_notice: None,
         },
     }
 }

@@ -30,7 +30,7 @@ impl Host for Bare {
     fn exit(&self, _code: i32) {}
 }
 
-fn shell() -> Shell {
+pub(crate) fn shell() -> Shell {
     let config = Config { launched: Instant::now(), quiet_accounts: true };
     let core = App::new(Arc::new(Bare), Handle::current(), config);
     let marks = Arc::new(Marks::new(Instant::now()));
@@ -38,8 +38,8 @@ fn shell() -> Shell {
 }
 
 fn typed(shell: &mut Shell, lat: &str, lon: &str) {
-    shell.more.sky.lat = Field::new(lat);
-    shell.more.sky.lon = Field::new(lon);
+    shell.more.beyond.sky.lat = Field::new(lat);
+    shell.more.beyond.sky.lon = Field::new(lon);
 }
 
 #[tokio::test]
@@ -107,8 +107,8 @@ async fn a_found_location_fills_the_fields_to_four_places_and_keeps_all_of_it() 
     shell.more.locating = true;
     shell.located(Ok([52.520_008, 13.404_954]));
     assert!(!shell.more.locating);
-    assert_eq!(shell.more.sky.lat.text, "52.5200");
-    assert_eq!(shell.more.sky.lon.text, "13.4050");
+    assert_eq!(shell.more.beyond.sky.lat.text, "52.5200");
+    assert_eq!(shell.more.beyond.sky.lon.text, "13.4050");
     assert_eq!(shell.store.sky_place(), Some((52.520_008, 13.404_954)));
     assert_eq!(shell.more.said.as_deref(), Some("Location set."));
 }

@@ -134,6 +134,8 @@ pub mod words {
     pub const USAGE: &str = "Send usage counts";
     pub const USAGE_LINE: &str = "At most once a day, Orca sends how many Pods you had and how long they ran, which services were in them, how well they stayed in step and which features you used. The counts carry no name, account or id.";
     pub const USAGE_SEE_WHAT: &str = "What the next report holds";
+    pub const USAGE_NOTHING: &str = "Nothing has been counted since the last report.";
+    pub const USAGE_OFF: &str = "Off. Nothing is counted.";
     pub const DISCORD_NAME: &str = "Show Orca in my Discord status";
     pub const DISCORD_LINE: &str = "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.";
     pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
@@ -205,6 +207,11 @@ pub mod words {
     pub const LICENSE: &str = "License";
     pub const LICENSE_OF: &str = "Orca Source License 1.0";
     pub const SHOW_LICENSES: &str = "Show licenses";
+    pub const LICENSES_MISSING: &str = "This copy of Orca came without its license file. The licenses are on the release page, beside the program.";
+
+    pub fn licenses_failed(reason: &str) -> String {
+        format!("Couldn't read the license file ({reason}).")
+    }
     pub const COPYRIGHT: &str = "Copyright \u{a9} watchthelight 2026";
 
     pub fn version_of(version: &str, debug: bool) -> String {
@@ -215,6 +222,12 @@ pub mod words {
         format!("{name}, minor version {minor}")
     }
 }
+
+mod beyond;
+pub use beyond::{
+    Beyond, Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, friend_page,
+    inner_page, keys as page_keys, usage_text, words as page_words,
+};
 
 /// How a player stands (lib/players.ts, `Presence`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,6 +374,22 @@ pub struct PrivacyPane {
     /// Whether this copy has Discord's app id; `None` until known.
     pub discord_available: Option<bool>,
     pub discord_shown: bool,
+    /// What "What the next report holds" says once it is open.
+    pub preview: Preview,
+    /// It is open.
+    pub see_open: bool,
+}
+
+/// What the next usage report holds, as the page says it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Preview {
+    /// Sending is off: nothing is counted.
+    #[default]
+    Off,
+    /// Nothing has been counted since the last report.
+    Nothing,
+    /// There are counts: the page prints them.
+    Counted,
 }
 
 /// Where the update check stands.
@@ -408,6 +437,8 @@ pub enum Runtime {
 pub struct HelpPane {
     pub info: Option<Info>,
     pub in_pod: bool,
+    /// Why the license texts did not open, under their button.
+    pub license_notice: Option<String>,
 }
 
 /// A paragraph of a width no larger than `ch` characters of its own font (`max-width: 52ch`).
@@ -1067,7 +1098,12 @@ fn friends_list(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node {
 }
 
 /// Friends: the way to the friend settings, then the list.
-pub fn friends_pane(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node {
+pub fn friends_pane(
+    ui: &mut Ui,
+    pane: &FriendsPane,
+    typed: &mut Field,
+    friend: Option<Node>,
+) -> Node {
     let go = alone(button(
         ui,
         Button::new(keys::FRIEND_SETTINGS, "friend-settings", Kind::Line, words::FRIEND_SETTINGS),
@@ -1075,14 +1111,18 @@ pub fn friends_pane(ui: &mut Ui, pane: &FriendsPane, typed: &mut Field) -> Node 
     let mut parts = vec![act(vec![go])];
     if !pane.list.on {
         parts.push(line(ui, words::OFF_IN_SETTINGS));
+    } else if let Some(page) = friend {
+        // A friend's page stands in place of the list, under the same button.
+        parts.push(group(vec![page]));
     } else {
         parts.push(group(vec![friends_list(ui, pane, typed)]));
     }
     grid_of(parts)
 }
 
-/// `<details>` closed: the disclosure triangle and the summary.
-fn details(ui: &Ui, key: Key, summary: &str) -> Node {
+/// `<details>`: the disclosure triangle and the summary, and under them what is shown when it
+/// is open (the triangle then points down).
+fn details(ui: &Ui, key: Key, summary: &str, open: bool, inside: Vec<Node>) -> Node {
     let style = text::META;
     let soft = ui.theme.fg_soft;
     let marker = Node::drawing(
@@ -1092,14 +1132,20 @@ fn details(ui: &Ui, key: Key, summary: &str) -> Node {
             let mut paint = sk::Paint::new(soft, None);
             paint.set_anti_alias(true);
             let mut path = sk::PathBuilder::new();
-            path.move_to((rect.left, rect.top + 4.2));
-            path.line_to((rect.left, rect.top + 11.8));
-            path.line_to((rect.left + 6.6, rect.top + 8.0));
+            if open {
+                path.move_to((rect.left + 0.0, rect.top + 5.4));
+                path.line_to((rect.left + 7.6, rect.top + 5.4));
+                path.line_to((rect.left + 3.8, rect.top + 12.0));
+            } else {
+                path.move_to((rect.left, rect.top + 4.2));
+                path.line_to((rect.left, rect.top + 11.8));
+                path.line_to((rect.left + 6.6, rect.top + 8.0));
+            }
             path.close();
             canvas.draw_path(&path.detach(), &paint);
         }),
     );
-    Node::new(Style {
+    let head = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         size: Size { width: auto(), height: length(style.line) },
@@ -1109,11 +1155,16 @@ fn details(ui: &Ui, key: Key, summary: &str) -> Node {
     .key(key)
     .access(accesskit::Role::DisclosureTriangle, summary)
     .child(marker)
-    .child(Node::text(ui.fonts.shape(summary, &style), style.line, soft))
+    .child(Node::text(ui.fonts.shape(summary, &style), style.line, soft));
+    let mut all = vec![head];
+    all.extend(inside);
+    Node::new(Style { display: Display::Block, ..Style::default() })
+        .name("details-box")
+        .children(all)
 }
 
 /// Privacy.
-pub fn privacy(ui: &mut Ui, pane: &PrivacyPane) -> Node {
+pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
     let policy =
         button(ui, Button::new(keys::PRIVACY, "policy", Kind::Line, words::PRIVACY_POLICY));
     let terms = button(ui, Button::new(keys::TERMS, "terms", Kind::Line, words::TERMS));
@@ -1128,7 +1179,24 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane) -> Node {
     ));
     parts.push(notice(ui, words::USAGE_LINE));
     if pane.usage.is_some() {
-        parts.push(details(ui, keys::SEE_WHAT, words::USAGE_SEE_WHAT));
+        let mut inside = Vec::new();
+        if pane.see_open {
+            inside.push(match pane.preview {
+                Preview::Off => notice(ui, words::USAGE_OFF),
+                Preview::Nothing => notice(ui, words::USAGE_NOTHING),
+                Preview::Counted => {
+                    // `pre` has a margin of one line of its font above and below.
+                    let mut pre = match beyond.usage_preview.as_mut() {
+                        Some(long) => usage_text(ui, long),
+                        None => Node::new(Style::default()),
+                    };
+                    pre.style.margin =
+                        Rect { top: length(12.0), bottom: length(12.0), ..Rect::zero() };
+                    pre
+                }
+            });
+        }
+        parts.push(details(ui, keys::SEE_WHAT, words::USAGE_SEE_WHAT, pane.see_open, inside));
     }
     let blocked = pane.discord_available == Some(false);
     parts.push(switch(ui, keys::DISCORD, words::DISCORD_NAME, pane.discord_on, blocked, false));
@@ -1387,6 +1455,9 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
         ui,
         Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES),
     )));
+    if let Some(said) = &pane.license_notice {
+        about.push(notice(ui, said));
+    }
     let mut copyright = Node::paragraph(words::COPYRIGHT, text::META, theme.fg_soft, Align::Start);
     copyright.style.margin.top = length(space::S2);
     about.push(copyright);

@@ -61,6 +61,8 @@ pub enum Msg {
     Copy(String),
     /// What the Pod says this side can look things up in, and whether the library can be read.
     Reach { reach: Option<orca_app::pod::Reach>, reachable: bool },
+    /// What a page of Settings asked for came back (more_pages.rs).
+    More(crate::more_pages::Reply),
     /// The answer to a search of the add panel, for the search that was sent as `turn`.
     Found { turn: u64, query: String, link: bool, result: Result<Vec<orca_app::pod::Hit>, String> },
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
