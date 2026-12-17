@@ -51,8 +51,34 @@ pub const MAJOR: u8 = 1;
 /// answers, and nothing is said about it. Minor 8 (Orca 2.5.5) lets the host hand the Pod to a
 /// guest who says yes (docs/decisions/0024-handing-the-pod-to-a-guest.md): the offer, the
 /// answer, and the two messages that move everyone to the new host. A side before it would be
-/// left behind, so the host offers only when every seat speaks minor 8.
-pub const MINOR: u16 = 8;
+/// left behind, so the host offers only when every seat speaks minor 8. Minor 9 (Orca 3.0) adds
+/// the action `balance` (docs/decisions/0028-queue-balance.md): the host puts the upcoming
+/// tracks in turns by who added them and answers with the `reordered` event every side already
+/// reads. A guest sends it only to a host of minor 9; a guest of minor 8 or less just sees the
+/// new order.
+pub const MINOR: u16 = 9;
+/// The first minor version whose host knows the action `balance`.
+pub const MINOR_BALANCE: u16 = 9;
+
+/// Whether a host that agreed on this minor version knows the action `balance`. A guest asks
+/// only such a host: an older one would answer `invalid`, and the guest says so itself, with
+/// the reason, instead of sending the word.
+pub const fn knows_balance(minor: u16) -> bool {
+    minor >= MINOR_BALANCE
+}
+
+#[cfg(test)]
+mod balance_gate {
+    use super::{MIN_MINOR, MINOR, knows_balance};
+
+    #[test]
+    fn only_a_host_of_minor_9_or_later_knows_the_balance() {
+        assert!(!knows_balance(MIN_MINOR));
+        assert!(!knows_balance(8));
+        assert!(knows_balance(9));
+        assert!(knows_balance(MINOR));
+    }
+}
 /// The first minor version that can hand a Pod over and follow one that moves.
 pub const MINOR_HANDOVER: u16 = 8;
 /// The lowest minor version this build lets into a Pod: the Pod of eight. A minor 3 side (Orca

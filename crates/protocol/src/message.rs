@@ -717,6 +717,10 @@ pub enum Action {
     Clear,
     /// Put the upcoming items into a random order, once.
     Shuffle,
+    /// Put the upcoming items in the order that gives each person who added one equal turns
+    /// (minor 9). The host works the order out from its own queue and answers with a
+    /// `reordered` event, so a host before minor 9 would call the word unknown.
+    Balance,
     /// Set the repeat mode.
     Repeat {
         /// The new mode.
@@ -1483,6 +1487,7 @@ impl Validate for Action {
             Self::Remove { .. }
             | Self::Clear
             | Self::Shuffle
+            | Self::Balance
             | Self::Repeat { .. }
             | Self::Play
             | Self::Pause

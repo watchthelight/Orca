@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/balance/src/lib.rs | author: watchthelight </wtl>
-//! The order that gives everybody equal turns (docs/decisions/0026-queue-balance.md).
+//! The order that gives everybody equal turns (docs/decisions/0028-queue-balance.md).
 //!
 //! The rule, for the upcoming tracks in the order they stand and the person who added each:
 //!

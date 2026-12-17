@@ -294,6 +294,82 @@ fn a_guest_without_the_right_is_told_no() {
     assert_eq!(view.upcoming().count(), 2);
 }
 
+const E: ItemId = ItemId::from_u128(0xE5);
+
+/// A Pod of the host's B and C and the guest's D and E to come, A playing.
+fn two_people_in_the_queue() -> World {
+    let mut world = pod();
+    let guest_adds = |id: ItemId| Action::Add {
+        items: vec![NewItem { id, track: track("The guest's", LONG), note: None }],
+        place: Place::End,
+    };
+    world.guest_act(guest_adds(D));
+    world.guest_act(guest_adds(E));
+    world.run(500);
+    assert_eq!(upcoming(&world), [B, C, D, E]);
+    world.answers.clear();
+    world
+}
+
+#[test]
+fn a_guest_balances_the_queue_and_both_hold_the_order_the_host_worked_out() {
+    let mut world = two_people_in_the_queue();
+    let rev = world.host.session().queue().rev();
+    let balance = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(balance, Outcome::Applied, None)]);
+    // The host's first upcoming track stays first, and the two take turns.
+    assert_eq!(upcoming(&world), [B, D, C, E]);
+    assert_eq!(world.host.session().queue().rev(), rev + 1);
+    assert!(same_queue(&world));
+
+    // Balanced already: the host says it did nothing, and the revision stays.
+    world.answers.clear();
+    let again = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(again, Outcome::Noop, None)]);
+    assert_eq!(world.host.session().queue().rev(), rev + 1);
+    assert!(same_queue(&world));
+}
+
+#[test]
+fn the_hosts_own_balance_reaches_the_guest_as_the_reordered_event() {
+    let mut world = two_people_in_the_queue();
+    let result = world.host_act(Action::Balance);
+    assert_eq!(result, Ok(Outcome::Applied));
+    world.run(500);
+    assert_eq!(upcoming(&world), [B, D, C, E]);
+    assert!(same_queue(&world));
+}
+
+#[test]
+fn a_locked_queue_refuses_the_balance_and_nothing_moves() {
+    let mut world = two_people_in_the_queue();
+    let permissions = Permissions { queue: false, playback: true };
+    let effects = world.host.set_permissions(world.now, permissions);
+    world.host_effects(effects);
+    world.run(200);
+    let before = upcoming(&world);
+    let balance = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(balance, Outcome::Rejected, Some(RejectReason::NotAllowed))]);
+    assert_eq!(upcoming(&world), before);
+    assert!(same_queue(&world));
+}
+
+/// What a host of minor 8 or less does with the word `balance`: it reads it as an action it
+/// does not know and says `invalid`, changing nothing. This build's `Action::Unknown` is the
+/// same arm, so the guest of 3.0 asks only a host of minor 9 (`knows_balance`).
+#[test]
+fn an_action_the_host_does_not_know_changes_nothing_and_is_invalid() {
+    let mut world = two_people_in_the_queue();
+    let before = upcoming(&world);
+    let unknown = world.guest_act(Action::Unknown);
+    world.run(500);
+    assert_eq!(world.answers, [(unknown, Outcome::Rejected, Some(RejectReason::Invalid))]);
+    assert_eq!(upcoming(&world), before);
+}
+
 #[test]
 fn a_missed_event_is_made_up_from_a_snapshot() {
     let mut world = pod();

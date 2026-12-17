@@ -68,6 +68,10 @@ A field that may be `null` may also be left out. The reference implementation al
   per-seat value (`availability`, `readiness`) is an array of eight
   (docs/decisions/0019-eight-person-pods.md). A host refuses a guest of a lower minor with
   `version`, and a guest leaves a host of a lower minor the same way.
+- Minor 9 (Orca 3.0) adds the action `balance`. The answer is the `reordered` event of every
+  minor, so a guest of an older minor in a Pod with a minor 9 host just sees the new order. A
+  guest sends the action only when the agreed minor is 9 or more; a host before it would call
+  it `invalid` (`Action::Unknown`).
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -275,6 +279,7 @@ ready at `position_ms` and let it run at `at`.
 | `remove` | `item` | Item leaves `upcoming` |
 | `clear` | | Removes the upcoming items that existed at `base_rev` |
 | `shuffle` | | Reorders `upcoming` once |
+| `balance` (minor 9) | | Reorders `upcoming` so that each person who added a track takes turns; answered with `reordered`. A host before minor 9 answers `invalid`, so a guest sends it only to a host of minor 9 or later (docs/decisions/0028-queue-balance.md) |
 | `repeat` | `mode`: `off`, `track`, `queue` | Sets the repeat mode |
 | `play` | | Resumes, or starts the first upcoming item when nothing is loaded |
 | `pause` | | Holds |

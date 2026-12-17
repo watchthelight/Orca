@@ -65,7 +65,7 @@ are gone the move is rejected as `anchor_gone` and the row goes back to where th
 | `remove` | The item is upcoming | `removed` | No-op when the id is nowhere in the line (it was removed before). `gone` when it has reached the mark or passed it. |
 | `clear` | Always | `removed`, naming the upcoming items that existed at the sender's `base_rev` | No-op when there are none |
 | `shuffle` | Two or more upcoming items | `reordered`, always another order than before | No-op |
-| `balance` | Two or more upcoming items from two or more people, and not in turns already | `reordered`: the rounds of docs/decisions/0026-queue-balance.md, the first upcoming item still first | No-op |
+| `balance` | Two or more upcoming items from two or more people, and not in turns already | `reordered`: the rounds of docs/decisions/0028-queue-balance.md, the first upcoming item still first | No-op |
 | `repeat` | The mode differs | `repeat` | No-op |
 | `jump` | The item is upcoming | `moved` to the front unless it is first, then `transition` | `gone` |
 | `availability` | The item is in the line | `availability` | `gone`, `invalid`. No-op when nothing changes. |

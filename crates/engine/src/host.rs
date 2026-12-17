@@ -331,6 +331,7 @@ impl Host {
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
             can_ask: true,
+            can_balance: true,
             who_has: crate::asked::WhoHas::of(session.asks(), ParticipantId::HOST),
             can_offer: if over.is_some() || !session.anyone_here() {
                 CanOffer::No
@@ -858,6 +859,7 @@ impl Host {
             Command::Remove { item } => self.act(now, Action::Remove { item }),
             Command::Clear => self.act(now, Action::Clear),
             Command::Shuffle => self.act(now, Action::Shuffle),
+            Command::Balance => self.act(now, Action::Balance),
             Command::Repeat { mode } => self.act(now, Action::Repeat { mode }),
             Command::Play => self.act(now, Action::Play),
             Command::Pause => self.act(now, Action::Pause),

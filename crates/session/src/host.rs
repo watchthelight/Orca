@@ -904,6 +904,7 @@ impl HostSession {
             | Action::Remove { .. }
             | Action::Clear
             | Action::Shuffle
+            | Action::Balance
             | Action::Repeat { .. } => self.permissions.queue,
             Action::Play
             | Action::Pause
@@ -1155,6 +1156,11 @@ impl HostSession {
             Action::Shuffle => {
                 let rng = &mut self.rng;
                 let edit = self.queue.shuffle(&mut |n| rng.below(n))?;
+                Ok(self.publish(now, by, op, edit, out))
+            }
+            Action::Balance => {
+                // The order comes from the host's own queue, so every side ends the same.
+                let edit = self.queue.balance()?;
                 Ok(self.publish(now, by, op, edit, out))
             }
             Action::Repeat { mode } => {

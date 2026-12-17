@@ -148,7 +148,7 @@ impl Queue {
     }
 
     /// Put the upcoming items in the order that gives each person who added one equal turns
-    /// (`orca_balance::order`, docs/decisions/0026-queue-balance.md). The first upcoming item
+    /// (`orca_balance::order`, docs/decisions/0028-queue-balance.md). The first upcoming item
     /// stays first, each person's items keep their own order, and a queue that already stands
     /// that way is left alone.
     pub fn balance(&mut self) -> Result<Edit, RejectReason> {

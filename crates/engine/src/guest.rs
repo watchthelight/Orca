@@ -472,6 +472,9 @@ impl Guest {
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
             can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
+            can_balance: session
+                .seat()
+                .is_some_and(|seat| orca_protocol::knows_balance(seat.minor)),
             who_has: crate::asked::WhoHas::of(session.asks(), session.you()),
             can_offer: CanOffer::No,
             can_host: self.roles.entrance.is_some() && session.speaks_handover(),
@@ -819,6 +822,22 @@ impl Guest {
             Command::Remove { item } => Action::Remove { item },
             Command::Clear => Action::Clear,
             Command::Shuffle => Action::Shuffle,
+            Command::Balance => {
+                // A host before 3.0 does not know the word and would call it invalid. Several
+                // moves in its place would not be one step: other edits could come between them,
+                // and a lock could stop them half way (docs/decisions/0028-queue-balance.md).
+                if self
+                    .side
+                    .session()
+                    .seat()
+                    .is_some_and(|seat| !orca_protocol::knows_balance(seat.minor))
+                {
+                    let what = "the host's Orca cannot balance the queue".to_owned();
+                    let _ = reply.send(Err(Refusal::Invalid { what }));
+                    return;
+                }
+                Action::Balance
+            }
             Command::Repeat { mode } => Action::Repeat { mode },
             Command::Play => Action::Play,
             Command::Pause => Action::Pause,

@@ -61,6 +61,9 @@ pub enum Command {
     Clear,
     /// Shuffle the upcoming part of the queue.
     Shuffle,
+    /// Put the upcoming part of the queue in turns by who added each track. The host works
+    /// the order out. A host before minor 9 does not know it and the request is refused here.
+    Balance,
     /// Set the repeat mode.
     Repeat {
         /// The mode.
