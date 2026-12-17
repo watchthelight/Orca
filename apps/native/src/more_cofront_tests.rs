@@ -332,3 +332,39 @@ async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
     assert_eq!(id_of(&shell), Some(second), "a failed read does not take the picture away");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// By hand, with network pictures saved by `cargo run -p orca-app --example liminal-live -- <name>
+/// <folder>`: `ORCA_DEV_COFRONT_DIR=<folder> cargo test -p orca-native real_liminal -- --ignored`.
+/// Real pictures go through the program's own reading (`picture::pixels`), are put together as
+/// 2, 3 and 4 slices and shrunk to the WebP Orca keeps, which must stay under the limit.
+#[test]
+#[ignore = "needs real pictures saved by hand, outside the repository"]
+fn real_liminal_pictures_read_compose_and_fit() {
+    let dir =
+        PathBuf::from(std::env::var_os("ORCA_DEV_COFRONT_DIR").expect("ORCA_DEV_COFRONT_DIR"));
+    let names = std::fs::read_to_string(dir.join("names.txt")).expect("names.txt");
+    let mut slices = Vec::new();
+    for (at, name) in names.lines().enumerate() {
+        let picture = std::fs::read(dir.join(format!("{at}.webp")))
+            .ok()
+            .map(|bytes| pixels_of(&bytes).expect("the program reads the real picture"));
+        slices.push(orca_interface::cofront::Slice {
+            name: name.into(),
+            hue: 40.0 * at as f64,
+            picture,
+        });
+    }
+    let fonts = orca_ui::text::Fonts::new().expect("fonts");
+    for count in 2..=slices.len() {
+        let composed = orca_interface::cofront::compose(
+            &slices[..count],
+            picture::SIZE,
+            orca_interface::cofront::seam_width(orca_interface::cofront::SENT_SCALE),
+            &fonts,
+        )
+        .expect("composed");
+        let kept = picture::keep_pixels(&composed.rgba).expect("kept");
+        assert!(kept.len() <= orca_app::avatar::MAX_AVATAR_BYTES, "{count}: {} bytes", kept.len());
+        println!("{count} slices: {} bytes", kept.len());
+    }
+}
