@@ -714,6 +714,15 @@ impl<A: App> Runner<A> {
             ))
             // Shown once the first frame is drawn, so it never opens blank.
             .with_visible(false);
+        // Without a Windows frame, Windows 11 draws square corners and no shadow. 2.5.6's
+        // window (WebView2 in a frameless Tauri window) had both: ask for them by name.
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+            attributes = attributes
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round);
+        }
         if let Some((x, y)) = self.options.at {
             attributes = attributes.with_position(LogicalPosition::new(x, y));
         }
