@@ -14,6 +14,8 @@
 //! are (the default is 2.5.6's own folder, `ORCA_DEV_SKY_DIR` first), `--when <unix seconds>`
 //! and `--place <lat>,<lon>` set another instant and place for the sky.
 //!
+//! `--utc-offset <minutes>` with it sets the zone's clock the time of day is read by.
+//!
 //! `--live <unix seconds>` draws the live sky for that instant over `--place <lat>,<lon>` (the
 //! sun's height from the place and time, the gradient turned by the time of day in UTC), as the
 //! page draws it once Use my location was pressed under a fixed clock (scripts/ab/reference.mjs
@@ -59,7 +61,10 @@ fn main() -> ExitCode {
             })
             .unwrap_or(nightsky::REFERENCE_PLACE);
         elevation = orca_interface::sun::sun_position((unix * 1000.0) as i64, lat, lon).elevation;
-        held = Some((unix.rem_euclid(86_400.0)) / 60.0);
+        // The time of day is the clock's of the zone the listener is in: `--utc-offset <minutes>`
+        // (Berlin in December 60, New York -300); the sun's place in the sky is the instant's.
+        let offset: f64 = value("--utc-offset").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        held = Some((unix / 60.0 + offset).rem_euclid(1_440.0));
     }
     let scale: f32 = value("--scale").and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let (width, height) = value("--size")

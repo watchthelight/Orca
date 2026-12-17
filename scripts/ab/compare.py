@@ -51,13 +51,13 @@ def places(a, b):
 # Views the reference takes under a fixed clock of its own (scripts/ab/extra/screens.mjs `clock`):
 # the still draws the same instant and place.
 STILL_ARGS = {
-    "intro-sky-on": ["--live", "1797422400", "--place", "52.5,13.4"],
+    "intro-sky-on": ["--live", "1797422400", "--place", "52.5,13.4", "--utc-offset", "60"],
     # Settings, Follow the sun on with no place: the static Sunrise (lib/sky.ts SUNRISE_ELEVATION).
     "settings-sky-on": ["--sky", "7"],
     # The dial turned to midnight: the night sky, as reference.mjs --night 0 draws it.
     "dial-moved": ["--night", "0"],
     # The place typed in the entry, at the entry's clock.
-    "settings-sky-placed": ["--live", "1797422400", "--place", "40.7128,-74.006"],
+    "settings-sky-placed": ["--live", "1797422400", "--place", "40.7128,-74.006", "--utc-offset", "-300"],
 }
 
 
