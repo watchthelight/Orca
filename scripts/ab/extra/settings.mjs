@@ -17,57 +17,35 @@ const type = (selector, index, text) => `(() => {
 })()`;
 const tab = (index) => press('[role="tab"]', index);
 
-// What the program is asked for while an install shows its progress: a newer version, and an
-// install that never ends. The page's listener for the install's steps is noted when it is made
-// and told a step by `told`.
-const installStub = `(command, args) => {
-  if (command === "plugin:event|listen" && args.event === "update-progress") {
-    (window.__orcaUp = window.__orcaUp || []).push(args.handler);
-    return undefined;
-  }
-  if (command === "update_check") return { current: "2.5.6", latest: "2.6.0", installable: true };
-  if (command === "update_install") return new Promise(() => {});
-  return undefined;
-}`;
-const told = (step, received, total) =>
-  `(window.__orcaUp || []).forEach((id) => window["_" + id]?.({ event: "update-progress", id: 1, payload: ${JSON.stringify({ step, received, total })} }))`;
-
-// The license text of crates/interface/src/lab/settings_more.rs (`LICENSE_SAMPLE`).
-const LICENSES = [
-  'Permission is hereby granted, free of charge, to any person obtaining a copy',
-  'of this software and associated documentation files (the "Software"), to deal',
-  'in the Software without restriction, including without limitation the rights',
-  'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
-  'copies of the Software, and to permit persons to whom the Software is',
-  'furnished to do so, subject to the following conditions:',
-  '',
-  'The above copyright notice and this permission notice shall be included in all',
-  'copies or substantial portions of the Software.',
-  '',
-  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-  'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
-  'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
-  'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
-  'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
-  'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
-  'SOFTWARE.',
-].join("\n");
-const licensesStub = `(command) => command === "license_notices" ? ${JSON.stringify(LICENSES)} : undefined`;
 // Usage counts on, with something counted (`USAGE_SAMPLE`).
 const usageStub = `(command) => command === "usage_state"
   ? { enabled: true, preview: { pods: [], searches: 2, links_pasted: 0, compact_player: 1, crashes: 0 } }
   : undefined`;
+// The Lab draws the person's color from localStorage, at random when none is kept; native's
+// laboratory uses hue 30. Kept, then the page is loaded again to take it.
+const seedHue = `localStorage.setItem("orca.hue", "30"); location.reload()`;
 const opens = (what) => press(`[data-opens="${what}"]`);
 
 // The log of crates/interface/src/lab/settings_more.rs (`LOG_SAMPLE`), as the dialog reads it.
-const logsStub = `(command) => command === "logs_preview"
-  ? { version: "2.5.6", windows_build: "26200", log: "12:00:01 INFO orca::shell started\\n12:00:02 INFO orca::players looked for the players\\n12:00:03 WARN orca::update the check did not answer\\n" }
-  : undefined`;
+const LOG = [
+  "12:00:01 INFO orca::shell started",
+  "12:00:02 INFO orca::players looked for the players",
+  "12:00:03 WARN orca::update the check did not answer",
+  "",
+].join("\n");
+const logsStub = `(command) => {
+  if (command === "logs_preview") return ${JSON.stringify({ version: "2.5.6", windows_build: "26200", log: LOG })};
+  return undefined;
+}`;
+// The note typed the way a person types it: the page's own \`input\` event on the box.
 const typeNote = `(() => {
   const el = document.querySelector("#logs-note");
+  if (!el) return "no box";
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "The queue skipped two songs.");
   el.dispatchEvent(new Event("input", { bubbles: true }));
+  return "typed";
 })()`;
+const openDetails = `(() => { const d = document.querySelector(".report__details"); if (d) d.open = true; })()`;
 
 // Accounts as the page reads them (lib/shell.ts parseAccounts): Spotify through its app, TIDAL
 // not signed in, and Discord's own state.
@@ -82,10 +60,20 @@ const accountsStub = (spotify, discord) => `(command) => {
 }`;
 
 export const EXTRA = {
-  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(false, false), steps: [] },
-  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [] },
-  "logs-text": { lab: "logs", stub: logsStub, steps: [typeNote, press(".report__details summary")] },
-  "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
+  // The Lab's own accounts (`desk.list`: Spotify signed in, the rest not) cannot be changed from
+  // outside, so only Discord's state is made up here.
+  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(true, false), steps: [seedHue] },
+  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [seedHue] },
+  "logs-text": { lab: "logs", stub: logsStub, steps: [openDetails, typeNote] },
+  // The Lab wish licenses=1 (apps/desktop/src/lab/Lab.svelte) has the license reader answer with
+  // the text of LICENSE_SAMPLE, so the view shows.
+  "settings-licenses": { lab: "settings&licenses=1", steps: [tab(6), button("Show licenses")] },
+  // The Lab wish install=pending finds version 2.6.0 that can be installed and never ends the
+  // install; the Lab tells a download 40 percent through (3.2 of 8.0 MB) 400 ms after it begins.
+  "settings-updates-installing": {
+    lab: "settings&install=pending",
+    steps: [tab(5), button("Check for updates"), button("Install version 2.6.0")],
+  },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
   "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },
   "settings-usage-open": { lab: "settings", stub: usageStub, steps: [tab(4), press(".settings__details summary")] },
@@ -104,10 +92,5 @@ export const EXTRA = {
       type(".settings__coord input", 0, "40.7128"),
       type(".settings__coord input", 1, "-74.006"),
     ],
-  },
-  "settings-updates-installing": {
-    lab: "settings",
-    stub: installStub,
-    steps: [tab(5), button("Check for updates"), button("Install version 2.6.0"), told("downloading", 3355443, 8388608)],
   },
 };

@@ -11,6 +11,7 @@
      the screen, close=1 the one about closing the window. ad=1 (or ad=0,1) has those seats
      play an advertisement, as YouTube Music without Premium does. -->
 <script lang="ts">
+  import { emit } from "@tauri-apps/api/event";
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
   import type { ArtSource } from "../lib/art";
@@ -447,6 +448,53 @@
       surroundings.stop();
     };
   });
+
+  // --- Settings wishes: licenses=1 and install=pending ------------------------------------
+  // `licenses=1` has the license reader answer with a made-up text (the MIT text, as
+  // scripts/notices/build.mjs prints it), so the licenses view shows without a notices file.
+  // `install=pending` has the update check find version 2.6.0 that can be installed, and the
+  // install never end; a download 40 percent through (3.2 of 8.0 MB) is told once it has begun.
+  const LAB_LICENSES = [
+    "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    'of this software and associated documentation files (the "Software"), to deal',
+    "in the Software without restriction, including without limitation the rights",
+    "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+    "copies of the Software, and to permit persons to whom the Software is",
+    "furnished to do so, subject to the following conditions:",
+    "",
+    "The above copyright notice and this permission notice shall be included in all",
+    "copies or substantial portions of the Software.",
+    "",
+    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+    "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+    "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+    "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+    "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+    "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+    "SOFTWARE.",
+  ].join("\n");
+  const labLicenses: () => Promise<string> =
+    wishes.get("licenses") !== null
+      ? () => Promise.resolve(LAB_LICENSES)
+      : () => Promise.reject(new Error("missing"));
+  const labUpdates: {
+    check: () => Promise<shell.UpdateState>;
+    install: (endPod?: boolean) => Promise<void>;
+  } =
+    wishes.get("install") === "pending"
+      ? {
+          check: () => Promise.resolve({ current: build.version, latest: "2.6.0", installable: true }),
+          install: () => {
+            window.setTimeout(() => {
+              void emit("update-progress", { step: "downloading", received: 3355443, total: 8388608 });
+            }, 400);
+            return new Promise<void>(() => {});
+          },
+        }
+      : {
+          check: () => Promise.resolve({ current: build.version, latest: "9.9.9", installable: false }),
+          install: () => Promise.reject(new Error("debug_build")),
+        };
 </script>
 
 {#snippet backdrop()}
@@ -517,11 +565,8 @@
         signOut: () => Promise.resolve(),
       }}
       onclear={() => Promise.resolve(2)}
-      updates={{
-        check: () => Promise.resolve({ current: build.version, latest: "9.9.9", installable: false }),
-        install: () => Promise.reject(new Error("debug_build")),
-      }}
-      onlicenses={() => Promise.reject(new Error("missing"))}
+      updates={labUpdates}
+      onlicenses={labLicenses}
       onlogs={nothing}
       onintro={nothing}
       onback={() => (screen = "home")}
