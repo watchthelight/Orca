@@ -22,7 +22,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
     match state {
         "add" | "add-results" => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
-        "playing&panel=chat" => Some(Panel::Chat),
+        "playing&panel=chat" | "chat-kept" => Some(Panel::Chat),
         _ => None,
     }
 }
@@ -30,21 +30,28 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "add-results" | "sync" | "playing&panel=chat" => ("playing", "telemetry-host"),
+        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" => {
+            ("playing", "telemetry-host")
+        }
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
 }
 
-/// The panel, built. `results` fills the list of the add panel (`add-results`, a state 2.5.6's
-/// laboratory does not have).
+/// The line the Pod refused in `chat-kept`, and the one the reference types
+/// (scripts/ab/extra/screens.mjs).
+pub const KEPT: &str = "see you at the next one";
+
+/// The panel, built. In `add-results` the list of the add panel is filled (a state 2.5.6's
+/// laboratory does not have); in `chat-kept` the field holds a line the Pod refused.
 pub fn panel(
     ui: &mut Ui,
     view: &PodView,
     telemetry: Option<&Telemetry>,
     which: Panel,
-    results: bool,
+    state: &str,
 ) -> Node {
+    let results = state == "add-results";
     let (width, _) = room(ui, BAR);
     match which {
         Panel::Add => {
@@ -72,11 +79,16 @@ pub fn panel(
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
         _ => {
-            ui.frame.focused = Some(chat::keys::FIELD);
-            ui.frame.focus_visible = true;
-            let mut typed = Field::new("");
+            let kept = state == "chat-kept";
+            // The reference presses Send with a script and lets go of the focus afterwards.
+            if !kept {
+                ui.frame.focused = Some(chat::keys::FIELD);
+                ui.frame.focus_visible = true;
+            }
+            let mut typed = Field::new(if kept { KEPT } else { "" });
             typed.caret_on();
-            chat::chat(ui, view, &mut typed, width)
+            let said = chat::Said { sending: false, failed: kept };
+            chat::chat_said(ui, view, &mut typed, width, said)
         }
     }
 }

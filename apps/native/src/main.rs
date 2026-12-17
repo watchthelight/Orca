@@ -13,6 +13,7 @@ mod adding;
 mod covers;
 mod dev;
 mod finds;
+mod gaps;
 mod host;
 mod icon;
 mod inbox;

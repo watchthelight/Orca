@@ -14,7 +14,7 @@ use orca_interface::marks::Player as Mark;
 use orca_interface::pod::{Item, PodView};
 use orca_interface::screens::compact::{self as compact_screen};
 use orca_interface::screens::friends::{self, clean_code};
-use orca_interface::screens::home::{self, Act, Home, home as home_screen};
+use orca_interface::screens::home::{self, Act, Home};
 use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
@@ -165,10 +165,15 @@ impl Shell {
             _ => {
                 let note = self.crash.as_ref()?;
                 let when = date_text(note.when_ms);
-                report::crash(
-                    ui,
-                    &Crash { when, with_log: self.crash_with_log, sending: self.crash_sending },
-                )
+                let crash = Crash {
+                    when,
+                    with_log: self.crash_with_log,
+                    sending: self.crash_sending,
+                    failure: self.gaps.typed.failure.clone(),
+                    sent: self.gaps.typed.sent.clone(),
+                };
+                let typed = &mut self.gaps.typed;
+                report::crash_with(ui, &crash, &mut typed.note, &mut typed.reply)
             }
         };
         node = Effect::grow(t).apply(node);
@@ -193,6 +198,11 @@ impl Shell {
                     busy: self.closing || self.abandoned,
                     waiting: waiting && (joining || self.connecting()),
                     friends_on: self.friends_on,
+                    connecting: joining || self.connecting(),
+                    hosted: name::Hosted {
+                        notice: self.gaps.list_notice.clone(),
+                        pods: self.gaps.listed.clone(),
+                    },
                 };
                 name::join(ui, &mut self.join_field, &join)
             }
@@ -266,7 +276,13 @@ impl Shell {
             menu,
             failure: self.create_notice.clone().or_else(|| self.notice.clone()),
         };
-        let mut node = home_screen(ui, &model);
+        // A Pod is being made here: the rest is inert, and once WAIT has gone by the buttons
+        // say Connecting and Cancel (Home.svelte, `creating` and `waiting`).
+        let creating = self.starting == Some(Starting::Create) && !self.abandoned;
+        let waiting =
+            creating && self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT);
+        let wait = home::Wait { creating, waiting };
+        let mut node = home::home_with(ui, &model, wait, Some(&mut self.gaps.home));
         if let Some(menu) = router::find_mut(&mut node, "player-menu") {
             router::modify(menu, |n| Effect::grow(t).apply(n));
             menu.item.inert = !self.menu_open;
@@ -625,7 +641,9 @@ impl Shell {
             Some(Panel::Sync) => {
                 Some(sync_panel::sync(ui, view, telemetry.as_ref(), self.presets.as_ref()))
             }
-            Some(Panel::Chat) => Some(chat::chat(ui, view, &mut self.chat_field, room)),
+            Some(Panel::Chat) => {
+                Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
+            }
             _ => None,
         };
         let covers = &self.covers;
@@ -708,6 +726,9 @@ impl Shell {
         if self.store.flag(store::SKY_LIVE, false) {
             soonest(now + SKY_EVERY);
         }
+        if let Some(until) = self.gaps.copied_until {
+            soonest(until);
+        }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
         }
@@ -747,6 +768,7 @@ impl Shell {
         }
         self.follow_add(now);
         self.settle_moves(now);
+        self.gaps_tick(now);
         if now >= self.next_update {
             self.look_for_update();
             self.next_update = now + crate::shell::DAY;
@@ -823,18 +845,23 @@ impl Shell {
             }
             Overlay::Crash => {
                 let Some(note) = self.crash.clone() else { return true };
-                if yes {
+                if self.gaps.typed.sent.is_some() {
+                    // The report went, and Close is all that is left.
+                    self.crash_closed();
+                } else if yes {
                     self.crash_sending = true;
+                    self.gaps.typed.failure = None;
                     let with_log = self.crash_with_log;
+                    let (said, reply) =
+                        (self.gaps.typed.note.text.clone(), self.gaps.typed.reply.text.clone());
                     let (core, inbox) = (self.core.clone(), self.inbox.clone());
                     self.core.spawn(async move {
-                        let result =
-                            core.crash_send(note.id, String::new(), String::new(), with_log).await;
-                        inbox.post(crate::inbox::Msg::Sent(result.map(|_| ())));
+                        let result = core.crash_send(note.id, said, reply, with_log).await;
+                        inbox.post(crate::inbox::Msg::Sent(result));
                     });
                 } else {
                     self.core.crash_forget(&note.id);
-                    self.crash = None;
+                    self.crash_closed();
                 }
             }
         }
@@ -842,7 +869,7 @@ impl Shell {
     }
 
     /// A friends call that changes something, then the list read again.
-    fn friend_call<F>(&self, call: F)
+    fn friend_call<F>(&mut self, call: F)
     where
         F: FnOnce(
                 orca_app::App,
@@ -851,6 +878,8 @@ impl Shell {
             > + Send
             + 'static,
     {
+        self.friends.busy = true;
+        self.friends.notice = None;
         let (core, inbox) = (self.core.clone(), self.inbox.clone());
         self.core.spawn(async move {
             let result = call(core).await;
@@ -945,7 +974,14 @@ impl Shell {
         } else if pressed == home::keys::CREATE && !busy {
             self.want_create();
         } else if pressed == home::keys::JOIN && !busy {
-            self.want_join();
+            let creating = self.starting == Some(Starting::Create);
+            let waiting = self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT);
+            if creating && waiting {
+                // The button reads Cancel while the Pod is awaited (`oncancel`).
+                self.cancel_start();
+            } else if !creating {
+                self.want_join();
+            }
         } else if pressed == home::keys::SETTINGS {
             self.open_settings("home");
         } else if pressed == home::keys::FRIENDS {
@@ -973,7 +1009,15 @@ impl Shell {
         } else if pressed == name::keys::GO {
             self.try_join();
         } else if pressed == name::keys::REFRESH {
-            self.friends_on = Some(self.core.friends_state().on);
+            self.load_listed();
+        } else {
+            let ids = self.gaps.listed_ids.clone();
+            for (at, host) in ids.into_iter().enumerate() {
+                if pressed == sub(name::keys::ASK, at as u64) {
+                    self.ask_host(host);
+                    return;
+                }
+            }
         }
     }
 
@@ -1163,9 +1207,10 @@ impl Shell {
         } else if pressed == friends::keys::COPY_CODE {
             if let Some(code) = self.friends.code.clone() {
                 self.out.push(Command::Copy(code));
+                self.code_copied();
             }
         } else if pressed == friends::keys::ADD {
-            self.ask_friend();
+            self.friend_ask();
         } else {
             self.friends_row(pressed);
         }
@@ -1202,9 +1247,13 @@ impl Shell {
         }
         for (at, id) in self.outgoing_ids.clone().into_iter().enumerate() {
             if pressed == sub(friends::keys::CANCEL, at as u64) {
-                self.friend_call(move |core| {
-                    Box::pin(async move { core.friends_remove(id).await })
-                });
+                let name = self
+                    .friends
+                    .outgoing
+                    .get(at)
+                    .map(|person| person.name.clone())
+                    .unwrap_or_default();
+                self.cancel_request(id, name);
                 return;
             }
         }
@@ -1318,6 +1367,10 @@ impl Shell {
         }
         if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
             self.open_add();
+            return true;
+        }
+        if pressed == chat::keys::SEND && self.panel == Some(Panel::Chat) {
+            self.send_chat();
             return true;
         }
         if pressed == add::keys::BACK
@@ -1724,8 +1777,15 @@ impl Shell {
 
     /// Gives a typing event to the field that is on show, and says what came of it.
     fn typing(&mut self, event: &Event, frame: &mut Frame) -> bool {
-        if self.overlay().is_some() {
-            return false;
+        match self.overlay() {
+            Some(Overlay::Crash) if self.gaps.typed.sent.is_none() => {
+                let typed = &mut self.gaps.typed;
+                let a = typed.note.event(report::keys::NOTE, event, frame, false);
+                let b = typed.reply.event(report::keys::REPLY, event, frame, false);
+                return a.taken || b.taken;
+            }
+            Some(_) => return false,
+            None => {}
         }
         if self.in_pod_screen() {
             if self.pod_settings {
@@ -1756,7 +1816,7 @@ impl Shell {
             Screen::Friends => {
                 let out = self.friends_field.event(friends::keys::FIELD, event, frame, false);
                 if out.submit {
-                    self.ask_friend();
+                    self.friend_ask();
                 }
                 out.taken
             }
@@ -1775,17 +1835,36 @@ impl Shell {
             Some(Panel::Chat) => {
                 let out = self.chat_field.event(chat::keys::FIELD, event, frame, false);
                 if out.submit {
-                    let said = self.chat_field.text.trim().to_owned();
-                    if !said.is_empty() && self.view.as_ref().is_some_and(|view| view.chat_on) {
-                        self.send(serde_json::json!({"do": "chat", "text": said}));
-                        self.chat_field = Field::new("");
-                    }
+                    self.send_chat();
                 }
                 out.taken
             }
             Some(Panel::Sync) => self.slide(event, frame),
             _ => false,
         }
+    }
+
+    /// The chat field was submitted or Send was pressed (pod/Chat.svelte, `send`): the line
+    /// goes, and stays in the field until the Pod has taken it.
+    fn send_chat(&mut self) {
+        let on = self.view.as_ref().is_some_and(|view| view.chat_on);
+        let Some(said) = self.gaps.chat.begin(&self.chat_field.text, on) else { return };
+        let Ok(command) = serde_json::from_value::<orca_engine::Command>(
+            serde_json::json!({"do": "chat", "text": said}),
+        ) else {
+            self.gaps.chat.done(false, &self.chat_field.text);
+            return;
+        };
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = core.pod_command(command).await;
+                if let Err(refusal) = &result {
+                    let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+                    inbox.post(crate::inbox::Msg::Refused(crate::words::refusal(&said)));
+                }
+                inbox.post(crate::inbox::Msg::ChatDone { ok: result.is_ok() });
+            })
+        });
     }
 
     fn type_settings(&mut self, event: &Event, frame: &mut Frame) -> bool {

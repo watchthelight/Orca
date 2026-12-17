@@ -2,8 +2,8 @@
 //! The Pod's chat panel (pod/Chat.svelte): the lines said so far, grouped by who said them
 //! under a picture and a name, and the field to write in.
 //!
-//! Not drawn yet: the failure line after a refused send, a list that has been scrolled, and
-//! a person's own picture in place of their letter.
+//! Not drawn yet: a list that has been scrolled, and a person's own picture in place of their
+//! letter.
 
 use orca_ui::anim::{Key, key};
 use orca_ui::icon::Icon;
@@ -33,6 +33,9 @@ const SEND: &str = "Send";
 const YOU: &str = "You";
 const SOMEONE: &str = "Someone who left";
 const EMPTY: &str = "Say something to everyone here. Nobody keeps the chat after the Pod ends.";
+const FAILED: &str = "Couldn't send. Try again.";
+/// The most a line may hold (`maxlength` of the field).
+pub const MAX: usize = 500;
 const OFF: &str = "Chat needs Orca 2.1.2 or later on the host's computer.";
 
 /// Lines one after another from one person, standing together.
@@ -47,9 +50,37 @@ fn groups(view: &PodView) -> Vec<(u8, Vec<&str>)> {
     out
 }
 
+/// What the panel knows of a send that is on its way or was refused.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Said {
+    /// A line was sent and the Pod has not answered.
+    pub sending: bool,
+    /// The Pod refused the last line, which stays in the field.
+    pub failed: bool,
+}
+
+/// What is left of the field after the line `sent` got through (`lib/chat.ts`, `afterSent`):
+/// only the line that went is taken out, what was typed behind it meanwhile stays.
+pub fn after_sent(field: &str, sent: &str) -> String {
+    if field.trim() == sent.trim() {
+        return String::new();
+    }
+    if !sent.is_empty()
+        && let Some(rest) = field.strip_prefix(sent)
+    {
+        return rest.trim_start().to_owned();
+    }
+    field.to_owned()
+}
+
 /// The chat panel. `typed` is what is written and not sent; `room` is the width of the
 /// column (`panel::room`).
 pub fn chat(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32) -> Node {
+    chat_said(ui, view, typed, room, Said::default())
+}
+
+/// The chat panel with what is known of the last send.
+pub fn chat_said(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32, said: Said) -> Node {
     let theme = ui.theme;
     let on = view.chat_on;
     let head = head(ui, keys::BACK, CLOSE, TITLE, Vec::new());
@@ -130,7 +161,9 @@ pub fn chat(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32) -> Node {
         if on { FIELD } else { OFF },
         Shape { room: Some(room - 32.0 - space::S1 - 2.0 - 2.0 * space::S3), ..Shape::default() },
     );
-    let send = tool(ui, Tool::new(keys::SEND, "chat-send", Icon::Send, SEND).off(true));
+    // `aria-disabled` while the chat is off, a line is on its way or the field holds nothing.
+    let off = !on || said.sending || typed.text.trim().is_empty();
+    let send = tool(ui, Tool::new(keys::SEND, "chat-send", Icon::Send, SEND).off(off));
     let foot = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -141,5 +174,14 @@ pub fn chat(ui: &mut Ui, view: &PodView, typed: &mut Field, room: f32) -> Node {
     .name("chat-foot")
     .children([field, send]);
 
-    shape("chat", vec![auto(), minmax(zero(), fr(1.0)), auto()], vec![head, middle, foot])
+    let mut parts = vec![head, middle, foot];
+    if said.failed {
+        // `.chat__failed`: the meta line under the foot.
+        let mut line = Node::paragraph(FAILED, text::META, theme.fg_soft, Align::Start)
+            .name("chat-failed")
+            .access(accesskit::Role::Status, FAILED);
+        line.style.margin = Rect { top: length(space::S1), ..Rect::zero() };
+        parts.push(line);
+    }
+    shape("chat", vec![auto(), minmax(zero(), fr(1.0)), auto(), auto()], parts)
 }

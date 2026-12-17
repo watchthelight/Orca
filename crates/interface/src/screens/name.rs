@@ -3,15 +3,16 @@
 //! Joining (screens/Join.svelte) is the same column: one field for the Pod code or the link
 //! the host sent, and under it the Pods their hosts listed.
 
-use orca_ui::anim::{Key, key};
+use orca_ui::anim::{Key, key, sub};
 use orca_ui::tree::Node;
 use orca_ui::tree::taffy::prelude::*;
 
 use crate::controls::Ui;
 use crate::field::Field;
+use crate::screens::friends::words as friend_words;
 use crate::strings::pod as words;
 use crate::theme::{space, text};
-use crate::widgets::{Button, Kind, button, column, head, middle, note};
+use crate::widgets::{Button, Kind, avatar_with, button, column, head, middle, note};
 
 pub mod keys {
     use super::{Key, key};
@@ -20,6 +21,8 @@ pub mod keys {
     pub const GO: Key = key("small.go");
     pub const CANCEL: Key = key("small.cancel");
     pub const REFRESH: Key = key("small.refresh");
+    /// The Ask to join of a listed Pod: `sub(ASK, index)`.
+    pub const ASK: Key = key("small.ask");
 }
 
 /// The longest name, in characters (lib/profile.ts, MAX_NAME).
@@ -55,6 +58,66 @@ pub struct Join {
     pub waiting: bool,
     /// Friends are on; `None` until the first reading is in.
     pub friends_on: Option<bool>,
+    /// The connection was asked for and has not answered: the list cannot be asked from.
+    pub connecting: bool,
+    /// The Pods hosts listed.
+    pub hosted: Hosted,
+}
+
+/// The Pods hosts listed (`listedPods`), as Join reads them once friends are known to be on.
+#[derive(Clone, Debug, Default)]
+pub struct Hosted {
+    /// Why the list could not be read, in words.
+    pub notice: Option<String>,
+    /// The list as read; `None` until it has been.
+    pub pods: Option<Vec<ListedPod>>,
+}
+
+/// A Pod on the list: who hosts it, on what service and how full it is.
+#[derive(Clone, Debug)]
+pub struct ListedPod {
+    pub name: String,
+    pub hue: f64,
+    pub provider: String,
+    pub people: u32,
+    pub seats: u32,
+    /// The host is a friend.
+    pub friend: bool,
+}
+
+/// `.hosted__pod`: the host's face, what is said of the Pod, and the button that asks.
+fn hosted_pod(ui: &mut Ui, at: u64, pod: &ListedPod, off: bool) -> Node {
+    let theme = ui.theme;
+    let strong = text::META.weight(600.0);
+    let service = friend_words::provider(&pod.provider);
+    let tag = if pod.friend { ", Friend" } else { "" };
+    let sub_line = format!("{service}, {} of {}{tag}", pod.people, pod.seats);
+    let name = Node::text(ui.fonts.shape(&pod.name, &strong), strong.line, theme.fg);
+    let said = Node::text(ui.fonts.shape(&sub_line, &text::META), text::META.line, theme.fg_soft);
+    let texts = Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        flex_shrink: 1.0,
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("hosted-text")
+    .children([name, said]);
+    let ask = button(
+        ui,
+        Button::new(sub(keys::ASK, at), "ask", Kind::Line, friend_words::JOIN)
+            .disabled(off || pod.people >= pod.seats),
+    );
+    Node::new(Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(space::S3), height: zero() },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("hosted-pod")
+    .children([avatar_with(ui, Some(&pod.name), pod.hue, 32.0, false, false), texts, ask])
 }
 
 /// The join screen.
@@ -113,10 +176,41 @@ pub fn join(ui: &mut Ui, field: &mut Field, join: &Join) -> Node {
     })
     .name("hosted-head")
     .children(hosted_head);
+    let off = join.busy || join.connecting;
     let said = match join.friends_on {
         None => None,
         Some(false) => Some(note(ui, words::HOSTED_OFF)),
-        Some(true) => Some(note(ui, words::HOSTED_NONE)),
+        Some(true) => match (&join.hosted.notice, &join.hosted.pods) {
+            (Some(why), _) => Some(note(ui, why)),
+            (None, Some(pods)) if pods.is_empty() => Some(note(ui, words::HOSTED_NONE)),
+            (None, Some(pods)) => {
+                // `.hosted__said`: the line, then the rows, which hang under the one line the
+                // body keeps for what is said.
+                let rows: Vec<Node> = pods
+                    .iter()
+                    .enumerate()
+                    .map(|(at, pod)| hosted_pod(ui, at as u64, pod, off))
+                    .collect();
+                let list = Node::new(Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    gap: Size { width: zero(), height: length(space::S3) },
+                    ..Style::default()
+                })
+                .name("hosted-list")
+                .children(rows);
+                let mut both = Node::new(Style {
+                    display: Display::Grid,
+                    gap: Size { width: zero(), height: length(space::S4) },
+                    size: Size { width: percent(1.0), height: auto() },
+                    ..Style::default()
+                })
+                .name("hosted-said");
+                both = both.children([note(ui, words::HOSTED_LINE), list]);
+                Some(both)
+            }
+            (None, None) => None,
+        },
     };
     let body = Node::new(Style {
         size: Size { width: auto(), height: length(text::META.line) },
@@ -126,6 +220,7 @@ pub fn join(ui: &mut Ui, field: &mut Field, join: &Join) -> Node {
     .children(said);
     let mut rest = column(vec![hosted_head, body]).name("hosted");
     rest.item.look.opacity = 1.0 - 0.55 * shown;
+    rest.item.inert = join.connecting;
     let all = Node::new(Style {
         display: Display::Flex,
         flex_direction: FlexDirection::Column,

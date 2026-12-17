@@ -32,6 +32,23 @@ pub mod words {
     pub const CRASH_DETAILS: &str = "The report";
     pub const DONT_SEND: &str = "Don't send";
     pub const SEND_REPORT: &str = "Send report";
+    pub const SENDING: &str = "Sending";
+    pub const CLOSE: &str = "Close";
+    pub const SUPPORT_EMAIL: &str = "orca@watchthelight.org";
+
+    /// `sent(reference)`.
+    pub fn sent(reference: &str) -> String {
+        if reference.is_empty() {
+            "Sent. Thank you.".into()
+        } else {
+            format!("Sent. Thank you. If you write to us about it, mention {reference}.")
+        }
+    }
+
+    /// `sendFailed(reason)`.
+    pub fn send_failed(reason: &str) -> String {
+        format!("Not sent: {reason}. Try again, or write to {SUPPORT_EMAIL}.")
+    }
     pub const LOGS_TITLE: &str = "Send logs";
     pub const LOGS_WHAT: &str = "What happened?";
     pub const LOGS_WHAT_HINT: &str = "What you did, what you expected, and what Orca did instead.";
@@ -55,6 +72,10 @@ pub struct Crash {
     pub when: String,
     pub with_log: bool,
     pub sending: bool,
+    /// Why the last try did not go, in words, under the report.
+    pub failure: Option<String>,
+    /// The report went: the reference the service gave (empty if none), in place of the form.
+    pub sent: Option<String>,
 }
 
 /// What the logs dialog shows.
@@ -168,6 +189,19 @@ const GRIP: &[(i8, i8, u32)] = &[
     (-3, -2, 0xbcc3cd),
 ];
 
+/// The corner grip of a text area, drawn over it.
+fn grip(node: Node) -> Node {
+    node.with(Box::new(|canvas, rect| {
+        let right = rect.right.round();
+        let bottom = rect.bottom.round();
+        for &(dx, dy, colour) in GRIP {
+            let paint = sk::Paint::new(orca_ui::tree::hex(colour), None);
+            let (x, y) = (right + f32::from(dx), bottom + f32::from(dy));
+            canvas.draw_rect(sk::Rect::new(x, y, x + 1.0, y + 1.0), &paint);
+        }
+    }))
+}
+
 /// A `textarea.field` of `rows` lines, focused (the dialog's first control takes the focus
 /// when it opens, and a text area shows the focus mark for the keyboard and the pointer).
 fn textarea(ui: &Ui, key: Key, rows: u32, label: &str, placeholder: &str, value: &str) -> Node {
@@ -258,6 +292,19 @@ fn actions(ui: &mut Ui, secondary: Button, primary: Button) -> Node {
     .children([a, b])
 }
 
+/// `.report__actions` with one button.
+fn actions_one(ui: &mut Ui, only: Button) -> Node {
+    let one = button(ui, only);
+    Node::new(Style {
+        display: Display::Flex,
+        justify_content: JustifyContent::FLEX_END,
+        margin: Rect { top: length(space::S4), ..Rect::zero() },
+        ..Style::default()
+    })
+    .name("actions")
+    .child(one)
+}
+
 fn email(ui: &mut Ui) -> Node {
     let mut field = Field::new("");
     field.node(ui, keys::REPLY, "reply", words::REPLY_TO, "")
@@ -265,12 +312,31 @@ fn email(ui: &mut Ui) -> Node {
 
 /// The dialog of ui/CrashReport.svelte, asking, over a screen. Returns the top layer's box.
 pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
+    let (mut note, mut reply) = (Field::area(""), Field::new(""));
+    // Nothing is typed, so the first control has the focus as it opens, as it does there.
+    ui.frame.focused = Some(keys::NOTE);
+    crash_with(ui, crash, &mut note, &mut reply)
+}
+
+/// The inner width of the report's text area: the panel less its padding, then the field's
+/// border and padding.
+const AREA_ROOM: f32 = 520.0 - 2.0 * space::S6 - 2.0 - 2.0 * space::S3;
+
+/// The same with the two fields the person writes in: what happened, and where to answer.
+pub fn crash_with(ui: &mut Ui, crash: &Crash, note: &mut Field, reply: &mut Field) -> Node {
     let theme = ui.theme;
     let heading = title(ui, words::CRASH_TITLE, 0.0);
+    if let Some(reference) = &crash.sent {
+        let said = Node::paragraph(words::sent(reference), text::BODY, theme.fg_soft, Align::Start)
+            .access(accesskit::Role::Status, "");
+        let close = actions_one(ui, Button::new(keys::PRIMARY, "close", Kind::Solid, words::CLOSE));
+        return modal(panel(ui, "report", vec![heading, said, close]));
+    }
     let line =
         Node::paragraph(words::crash_line(&crash.when), text::BODY, theme.fg_soft, Align::Start);
-    let note = textarea(ui, keys::NOTE, 3, words::CRASH_NOTE, "", "");
-    let reply = email(ui);
+    let area = grip(note.node_area(ui, keys::NOTE, words::CRASH_NOTE, "", 3, AREA_ROOM));
+    let reply = reply.node(ui, keys::REPLY, "reply", words::REPLY_TO, "");
+    let note = area;
     let check = Node::new(Style {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
@@ -287,7 +353,7 @@ pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
         text::BODY.line,
         theme.fg,
     ));
-    let rows = vec![
+    let mut rows = vec![
         heading,
         line,
         label(ui, words::CRASH_NOTE),
@@ -296,14 +362,20 @@ pub fn crash(ui: &mut Ui, crash: &Crash) -> Node {
         reply,
         check,
         details(ui, words::CRASH_DETAILS),
-        actions(
-            ui,
-            Button::new(keys::SECONDARY, "dont-send", Kind::Line, words::DONT_SEND)
-                .disabled(crash.sending),
-            Button::new(keys::PRIMARY, "send", Kind::Solid, words::SEND_REPORT)
-                .disabled(crash.sending),
-        ),
     ];
+    if let Some(failure) = &crash.failure {
+        rows.push(
+            Node::paragraph(failure.clone(), text::META, theme.fg_soft, Align::Start)
+                .access(accesskit::Role::Status, ""),
+        );
+    }
+    let go = if crash.sending { words::SENDING } else { words::SEND_REPORT };
+    rows.push(actions(
+        ui,
+        Button::new(keys::SECONDARY, "dont-send", Kind::Line, words::DONT_SEND)
+            .disabled(crash.sending),
+        Button::new(keys::PRIMARY, "send", Kind::Solid, go).disabled(crash.sending),
+    ));
     modal(panel(ui, "report", rows))
 }
 

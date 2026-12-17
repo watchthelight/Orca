@@ -4,6 +4,7 @@
 //! interface has a file here; `build` asks them in turn.
 
 pub mod extras;
+mod gaps;
 mod motion;
 mod settings;
 
@@ -71,6 +72,9 @@ fn build_state<'a>(
         return Some(root);
     }
     if let Some(root) = extras::build(frame, fonts, state, elevation) {
+        return Some(root);
+    }
+    if let Some(root) = gaps::build(frame, fonts, state, elevation) {
         return Some(root);
     }
     settings::build(frame, fonts, state, elevation)

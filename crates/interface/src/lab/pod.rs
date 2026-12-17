@@ -223,10 +223,9 @@ pub fn build<'a>(
         level: None,
         motion: &Motion { reflow: &RefCell::new(Reflow::default()), held: None },
     };
-    let results = state == "add-results";
     let panel = p
         .panel_open
-        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, results));
+        .map(|which| super::panels::panel(&mut ui, &view, telemetry.as_ref(), which, state));
     let screen = pod(&mut ui, &p, panel, BAR);
     let mut actions = Vec::new();
     if view.is_host() {

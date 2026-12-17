@@ -66,9 +66,17 @@ pub enum Msg {
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
     Added { keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
-    Sent(Result<(), String>),
+    Sent(Result<String, String>),
     /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
     Moved { key: u64, ok: bool },
+    /// The Pod answered the chat line that was sent: whether it took it.
+    ChatDone { ok: bool },
+    /// The Pods hosts listed, as the service serializes them, or why not.
+    Listed(Result<serde_json::Value, String>),
+    /// The service's answer to a friend request: whether the two are friends now.
+    Asked(Result<bool, String>),
+    /// Something to say on the Friends screen once the work behind it is done.
+    Note(String),
 }
 
 /// Where the threads leave messages for the window.
