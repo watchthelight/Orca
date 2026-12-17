@@ -8,6 +8,7 @@
 
 use std::time::{Duration, Instant};
 
+use orca_interface::field::Field;
 use orca_interface::pod::Item;
 use orca_interface::screens::pod::queue::Held;
 use serde_json::{Value, json};
@@ -15,13 +16,29 @@ use serde_json::{Value, json};
 /// How long an answered move is kept when the host's list never shows it.
 pub const SETTLE: Duration = Duration::from_millis(1500);
 
-/// A row in the hand, and where it was taken: the top of the first upcoming row in the
-/// window, and how far down its own row the pointer took it.
+/// A row in the hand, and where it was taken: the top the first upcoming row has in the window
+/// when the list is not scrolled (the list's own scroll comes with every event of the carry),
+/// and how far down its own row the pointer took it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Carried {
     pub base: f32,
     pub grip: f32,
     pub held: Held,
+}
+
+/// The link being pasted for a queue row (`pod/Queue.svelte`, `attaching`): the row, the field
+/// the link is typed in, and what the last try said.
+#[derive(Debug)]
+pub struct Attach {
+    pub item: String,
+    pub field: std::cell::RefCell<Field>,
+    pub notice: Option<String>,
+}
+
+impl Attach {
+    pub fn new(item: &str) -> Self {
+        Self { item: item.to_owned(), field: std::cell::RefCell::new(Field::new("")), notice: None }
+    }
 }
 
 /// A place among the other rows, named by its neighbours and never by a number.

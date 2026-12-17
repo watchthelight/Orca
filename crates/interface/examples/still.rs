@@ -133,6 +133,11 @@ fn main() -> ExitCode {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
+    // A state that stands scrolled (a long queue) is put where it asks, kept inside the list.
+    let held = frame.held_scrolls().to_vec();
+    tree.scroll_to(|key, max| {
+        held.iter().find(|(held, _)| *held == key).map_or(0.0, |(_, at)| at.clamp(0.0, max))
+    });
     let (w, h) = ((width * scale).round() as i32, (height * scale).round() as i32);
     let draw = |canvas: &sk::Canvas| {
         canvas.scale((scale, scale));

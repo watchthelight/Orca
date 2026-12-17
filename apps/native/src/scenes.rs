@@ -631,7 +631,13 @@ impl Shell {
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
-        let motion = lane::Motion { reflow: &self.queue_reflow, held: held.as_ref() };
+        let attaching = self.attaching.as_ref().map(|attach| lane::Attaching {
+            item: &attach.item,
+            field: &attach.field,
+            notice: attach.notice.as_deref(),
+            room,
+        });
+        let motion = lane::Motion { reflow: &self.queue_reflow, held: held.as_ref(), attaching };
         let shown = Pod {
             view,
             telemetry: telemetry.as_ref(),
@@ -1453,6 +1459,7 @@ impl Shell {
         key: Key,
         at: orca_ui::sk::Point,
         rect: orca_ui::sk::Rect,
+        scroll: f32,
         phase: Carrying,
     ) {
         let rows = self.shown_upcoming();
@@ -1466,8 +1473,10 @@ impl Shell {
             else {
                 return;
             };
+            // Where the first row to come would stand with the list at its top: the list may be
+            // scrolled when the row is taken, and is moved along while it is carried.
             self.carry = Some(crate::reorder::Carried {
-                base: rect.top - from as f32 * lane::ROW,
+                base: rect.top - from as f32 * lane::ROW + scroll,
                 grip: at.y - rect.top,
                 held: Held { id: rows[from].id.clone(), to: from, dy: 0.0 },
             });
@@ -1478,8 +1487,9 @@ impl Shell {
             self.carry = None;
             return;
         };
-        carried.held.to = lane::gap_at(at.y - carried.base, rows.len());
-        carried.held.dy = at.y - carried.grip - (carried.base + from as f32 * lane::ROW);
+        let top = lane::first_top(carried.base, scroll);
+        carried.held.to = lane::gap_at(at.y - top, rows.len());
+        carried.held.dy = at.y - carried.grip - (top + from as f32 * lane::ROW);
         if phase != Carrying::Dropped {
             return;
         }
@@ -1489,7 +1499,14 @@ impl Shell {
         if index == from {
             return;
         }
-        let place = crate::reorder::Place::at(&rows, &id, index);
+        self.ask_move(&rows, &id, index);
+    }
+
+    /// Asks the Pod to put a row at a place among the others, and shows it there until the Pod
+    /// has answered (`pod/Queue.svelte`, `moveTo`).
+    fn ask_move(&mut self, rows: &[Item], id: &str, index: usize) {
+        let id = id.to_owned();
+        let place = crate::reorder::Place::at(rows, &id, index);
         self.moves_asked += 1;
         let asked = self.moves_asked;
         self.moves.push(crate::reorder::Move {
@@ -1657,7 +1674,137 @@ impl Shell {
         }
     }
 
+    /// The buttons of a queue row and the form for a link (`pod/Queue.svelte`). Whether the press
+    /// was one of theirs.
+    fn queue_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+        if pressed == queue::LINK_GO {
+            self.attach_link(view);
+            return true;
+        }
+        if pressed == queue::LINK_CANCEL {
+            self.attaching = None;
+            return true;
+        }
+        let rows = self.shown_upcoming();
+        for (at, item) in rows.iter().enumerate() {
+            if pressed == sub(queue::TOP, at as u64) {
+                self.ask_move(&rows, &item.id, 0);
+                return true;
+            }
+            if pressed == sub(queue::REMOVE, at as u64) {
+                self.send(serde_json::json!({"do": "remove", "item": item.id}));
+                return true;
+            }
+            if pressed == sub(queue::WORD, at as u64) {
+                self.row_word(item, view);
+                return true;
+            }
+        }
+        if pressed == sub(queue::WORD, u64::MAX)
+            && let Some(item) = &view.queue.current
+        {
+            self.row_word(item, view);
+            return true;
+        }
+        false
+    }
+
+    /// The word button of a row: use the other recording, or open the form for a link.
+    fn row_word(&mut self, item: &Item, view: &PodView) {
+        match lane::word_of(view, item) {
+            Some(lane::Word::UseIt) => {
+                self.send(serde_json::json!({"do": "accept_alternative", "item": item.id}));
+            }
+            Some(lane::Word::PasteLink) => {
+                self.attaching = Some(crate::reorder::Attach::new(&item.id));
+                self.out.push(Command::Focus(queue::LINK));
+            }
+            None => {}
+        }
+    }
+
+    /// Reads the link that was typed and gives the track to the row (`pod/Queue.svelte`,
+    /// `attach`): a link of another service is refused here, the Pod's refusal and the
+    /// catalog's failure are said under the field, and the form closes when the Pod agrees.
+    fn attach_link(&mut self, view: &PodView) {
+        let Some(attach) = &mut self.attaching else { return };
+        let text = attach.field.borrow().text.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        attach.notice = None;
+        let item = attach.item.clone();
+        let provider = view.player.provider.clone();
+        let service = orca_interface::screens::pod::words::service(&provider).to_owned();
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = match core.track_link(&text).await {
+                    Err(failure) => Err(crate::finds::find_failure(&failure, Some(&service))),
+                    Ok(linked) => {
+                        let theirs = serde_json::to_value(linked.link.provider).ok();
+                        if theirs.as_ref().and_then(|value| value.as_str()) != Some(&provider) {
+                            Err(crate::words::refusal(
+                                &serde_json::json!({"kind": "wrong_service"}),
+                            ))
+                        } else {
+                            let command = serde_json::json!({
+                                "do": "attach",
+                                "item": item,
+                                "link": serde_json::to_value(&linked.link).unwrap_or_default(),
+                            });
+                            match serde_json::from_value::<orca_engine::Command>(command) {
+                                Err(_) => Err("The request wasn't valid.".to_owned()),
+                                Ok(command) => core.pod_command(command).await.map_err(|refusal| {
+                                    let said = serde_json::to_value(&refusal).unwrap_or_default();
+                                    crate::words::refusal(&said)
+                                }),
+                            }
+                        }
+                    }
+                };
+                inbox.post(crate::inbox::Msg::Attached { item, result });
+            })
+        });
+    }
+
+    /// Delete removes the focused row and Alt with an arrow moves it one place
+    /// (`pod/Queue.svelte`, `keyed`). Whether the key was a row's.
+    fn row_key(
+        &mut self,
+        named: NamedKey,
+        mods: orca_ui::window::Mods,
+        focused: Option<Key>,
+    ) -> bool {
+        let Some(focused) = focused else { return false };
+        let Some(view) = self.view.clone() else { return false };
+        if !self.in_pod_screen() || self.panel.is_some() || queue_off(&view).is_some() {
+            return false;
+        }
+        let rows = self.shown_upcoming();
+        let Some(at) = (0..rows.len()).find(|at| sub(queue::ROW, *at as u64) == focused) else {
+            return false;
+        };
+        match named {
+            NamedKey::Delete => {
+                self.send(serde_json::json!({"do": "remove", "item": rows[at].id}));
+            }
+            NamedKey::ArrowUp | NamedKey::ArrowDown if mods.alt => {
+                let to = if named == NamedKey::ArrowUp { at.checked_sub(1) } else { Some(at + 1) };
+                if let Some(to) = to.filter(|to| *to < rows.len()) {
+                    // The focus follows the row to its new place.
+                    self.out.push(Command::Focus(sub(queue::ROW, to as u64)));
+                    self.ask_move(&rows, &rows[at].id, to);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn player_keys(&mut self, pressed: Key, view: &PodView) {
+        if self.queue_keys(pressed, view) {
+            return;
+        }
         let going = matches!(view.playback.timeline.state.as_str(), "playing" | "preparing");
         if pressed == controls::PREVIOUS {
             self.send(serde_json::json!({"do": "previous"}));
@@ -1766,6 +1913,17 @@ impl Shell {
 
     /// The fields of the panel beside the stage.
     fn type_panel(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        if self.panel.is_none()
+            && let Some(attach) = &self.attaching
+        {
+            let out = attach.field.borrow_mut().event(queue::LINK, event, frame, false);
+            if out.submit
+                && let Some(view) = self.view.clone()
+            {
+                self.attach_link(&view);
+            }
+            return out.taken;
+        }
         match self.panel {
             Some(Panel::Add) => {
                 let a = self.add_search.event(add::keys::FIELD, event, frame, false);
@@ -1856,7 +2014,11 @@ impl App for Shell {
             }
             Event::Activate(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
-            Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),
+            Event::Carry { key, at, rect, scroll, phase } => {
+                self.carried(*key, *at, *rect, *scroll, *phase);
+            }
+            Event::Key { key: Pressed::Named(named), mods, .. }
+                if self.row_key(*named, *mods, frame.focused) => {}
             _ => {
                 if self.typing(&event, frame) {
                     self.flush(frame);

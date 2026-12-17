@@ -34,6 +34,29 @@ pub const COMPACT_PLAYER: &str = "Compact player";
 pub const HIDE_QUEUE: &str = "Hide queue";
 pub const SHOW_QUEUE: &str = "Show queue";
 pub const ADD_TRACKS_LABEL: &str = "Add tracks";
+pub const MOVE_TO_TOP: &str = "Move to top";
+pub const REMOVE: &str = "Remove";
+pub const USE_IT: &str = "Use it";
+pub const PASTE_LINK: &str = "Paste link";
+pub const USE_LINK: &str = "Use link";
+pub const CANCEL: &str = "Cancel";
+
+/// What the button that moves a row to the top is called to a screen reader
+/// (`words.moveToTopOf`).
+pub fn move_to_top_of(title: &str) -> String {
+    format!("Move {title} to top")
+}
+
+/// What the button that removes a row is called to a screen reader (`words.removeOf`).
+pub fn remove_of(title: &str) -> String {
+    format!("Remove {title}")
+}
+
+/// The field a link is pasted in (`words.linkField`).
+pub fn link_field(service: &str) -> String {
+    format!("{service} track link")
+}
+
 pub const REACTIONS_OFF: &str = "Reactions need Orca 2.1 on the host's computer.";
 
 /// The name of a player as the Pod says it (strings/pod.ts, services).

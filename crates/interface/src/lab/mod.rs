@@ -15,6 +15,7 @@ use orca_ui::window::Frame;
 
 mod panels;
 mod pod;
+pub mod queue;
 
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;

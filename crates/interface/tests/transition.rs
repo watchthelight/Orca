@@ -347,3 +347,37 @@ fn a_label_that_changes_keeps_both_for_a_moment() {
     let node = swap(&mut tweens, &mut crossing, base, "Connecting", |_| Node::default(), true);
     assert_eq!(node.children.len(), 1);
 }
+
+#[test]
+fn rows_that_leave_are_reported_where_they_were_drawn_and_rows_out_of_view_only_noted() {
+    use orca_interface::transition::Reflow;
+    let t0 = Instant::now();
+    let mut tweens = Tweens::default();
+    let mut flow = Reflow::default();
+    let base = key("test.leave");
+    let all = |_: usize| true;
+    let flat = |_: u64| 0.0;
+    tweens.frame(t0);
+    flow.play_beside(&mut tweens, base, &[(1, 0.0), (2, 56.0), (3, 112.0)], &all, &flat, None);
+    assert_eq!(flow.drawn_top(2), Some(56.0));
+    assert!(flow.gone.is_empty());
+    // The middle row leaves: it is reported at its place, and the row under it starts there.
+    tweens.frame(t0 + Duration::from_millis(1000));
+    let out = flow.play_beside(&mut tweens, base, &[(1, 0.0), (3, 56.0)], &all, &flat, None);
+    assert_eq!(flow.gone, vec![(2, 56.0)]);
+    assert_eq!((out[1].id, out[1].dy), (3, 56.0));
+    assert_eq!(flow.drawn_top(3), Some(112.0));
+    // A row far below the view is noted at its place and given no movement.
+    tweens.frame(t0 + Duration::from_millis(2000));
+    let near = |at: usize| at < 2;
+    let rows = [(1, 0.0), (3, 56.0), (4, 5000.0)];
+    let out = flow.play_beside(&mut tweens, base, &rows, &near, &flat, None);
+    assert_eq!((out[2].dy, out[2].opacity), (0.0, 1.0));
+    assert_eq!(flow.drawn_top(4), None);
+    // It comes into view, and is not taken for a new row: it travels in from where it was.
+    tweens.frame(t0 + Duration::from_millis(3000));
+    let rows = [(1, 0.0), (3, 56.0), (4, 112.0)];
+    let out = flow.play_beside(&mut tweens, base, &rows, &all, &flat, None);
+    assert_eq!((out[2].id, out[2].opacity), (4, 1.0));
+    assert_eq!(out[2].dy, 4888.0);
+}

@@ -49,6 +49,27 @@ pub fn page_step(view: f32) -> f32 {
     ((view * 0.875).floor()).max(1.0)
 }
 
+/// How near an edge of a list the pointer carries the list along while a row is held, in
+/// pixels (`pod/Queue.svelte`, `EDGE`).
+pub const EDGE: f32 = 36.0;
+/// The fastest the list moves along under a held row, in pixels a second (`EDGE_SPEED`).
+pub const EDGE_SPEED: f32 = 720.0;
+/// The longest step of time one frame of that movement counts, in seconds (`Math.min(.., 50)`).
+pub const EDGE_STEP: f64 = 0.05;
+
+/// How fast a list whose box spans `top` to `bottom` moves along under a held row while the
+/// pointer is at `y`, in pixels a second, up (negative) or down: nothing farther than `EDGE`
+/// from an edge, and more the nearer the pointer is to it or the farther beyond it, up to
+/// `EDGE_SPEED` (`pod/Queue.svelte`, the frame step of a carry).
+pub fn edge_speed(top: f32, bottom: f32, y: f32) -> f32 {
+    let into = (top + EDGE - y).max(y - (bottom - EDGE));
+    if into <= 0.0 {
+        return 0.0;
+    }
+    let way = if y < top + EDGE { -1.0 } else { 1.0 };
+    way * EDGE_SPEED * (into / EDGE).min(1.0)
+}
+
 /// How a scroll was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
@@ -252,6 +273,7 @@ pub struct Scrolls {
     regions: HashMap<Key, Region>,
     now: Option<Instant>,
     moving: bool,
+    changed: bool,
     /// Whoever turned animation effects off is scrolled at once.
     pub reduced: bool,
 }
@@ -261,6 +283,7 @@ impl Scrolls {
     pub fn begin(&mut self, now: Instant) {
         self.now = Some(now);
         self.moving = false;
+        self.changed = false;
     }
 
     /// Whether a region seen in this frame is still on its way: another frame is needed.
@@ -271,6 +294,7 @@ impl Scrolls {
     /// The offset of a region in this frame, whose content can be scrolled `max` pixels.
     pub fn frame(&mut self, key: Key, max: f32, now: Instant) -> f32 {
         let region = self.regions.entry(key).or_insert(Region { offset: 0.0, run: None });
+        let was = region.offset;
         if let Some((curve, start)) = &region.run {
             let t = now.saturating_duration_since(*start).as_secs_f64();
             if curve.done(t) {
@@ -289,7 +313,19 @@ impl Scrolls {
         } else if region.run.as_ref().is_some_and(|(curve, _)| curve.target() > max.max(0.0)) {
             region.run = None;
         }
+        self.changed |= region.offset != was;
         region.offset
+    }
+
+    /// Whether a region seen in this frame needs another: a list that is carried along under a
+    /// held row moves without a curve that says so.
+    pub fn keep_moving(&mut self) {
+        self.moving = true;
+    }
+
+    /// Whether any region stands elsewhere than it did when the last frame began.
+    pub fn changed(&self) -> bool {
+        self.changed
     }
 
     /// Where a region is going: its target while it runs, else where it stands.
@@ -316,6 +352,7 @@ impl Scrolls {
         let reduced = self.reduced;
         let region = self.regions.entry(key).or_insert(Region { offset: 0.0, run: None });
         if reduced || how == How::Precise {
+            self.changed |= region.offset != target;
             region.offset = target;
             region.run = None;
             return;
@@ -402,6 +439,27 @@ mod tests {
         assert!(!scrolls.moving());
         scrolls.by(1, -1000.0, How::Precise, 300.0, later);
         assert_eq!(scrolls.frame(1, 300.0, later), 0.0);
+    }
+
+    #[test]
+    fn a_held_row_scrolls_the_list_only_near_an_edge_and_faster_the_nearer() {
+        // A list from 100 to 500.
+        assert_eq!(edge_speed(100.0, 500.0, 300.0), 0.0);
+        assert_eq!(edge_speed(100.0, 500.0, 136.0), 0.0);
+        assert_eq!(edge_speed(100.0, 500.0, 464.0), 0.0);
+        // Halfway into the zone: half the speed, up at the top and down at the bottom.
+        assert_eq!(edge_speed(100.0, 500.0, 118.0), -EDGE_SPEED / 2.0);
+        assert_eq!(edge_speed(100.0, 500.0, 482.0), EDGE_SPEED / 2.0);
+        // At the edge and beyond it: the full speed, and no more.
+        assert_eq!(edge_speed(100.0, 500.0, 100.0), -EDGE_SPEED);
+        assert_eq!(edge_speed(100.0, 500.0, 20.0), -EDGE_SPEED);
+        assert_eq!(edge_speed(100.0, 500.0, 900.0), EDGE_SPEED);
+    }
+
+    #[test]
+    fn a_step_of_a_carry_counts_at_most_fifty_milliseconds() {
+        let step = f64::from(EDGE_SPEED) * (0.2_f64).min(EDGE_STEP);
+        assert_eq!(step, 36.0);
     }
 
     #[test]

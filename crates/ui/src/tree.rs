@@ -179,6 +179,9 @@ pub struct Item {
     /// The box is in the top layer (a popover, a dialog): painted after everything else and
     /// asked first for the pointer, whatever its place in the tree.
     pub top: bool,
+    /// The box in the top layer is still cut at the edge of the scrolling regions it lies in:
+    /// it is above its neighbours and no more ([`Node::raised`]).
+    pub raised: bool,
     /// What is in the box is cut at its edge (`overflow: clip`, or `auto` that scrolls).
     pub clip: bool,
     /// How far what is in the box is moved up: the place a scrolling region has been
@@ -200,6 +203,9 @@ pub struct Item {
     /// The control is a handle a part is carried by: a press on it is followed by
     /// Event::Carry until the button is let go, and it is not reached with the keyboard.
     pub carry: bool,
+    /// The scrolling region the carried part lies in, by the key of its name: while the handle
+    /// is held the window scrolls it when the pointer rests near its top or bottom edge.
+    pub carry_in: Option<Key>,
 }
 
 /// A scrolling region as the window moves it.
@@ -228,6 +234,8 @@ pub struct Control {
     pub slider: bool,
     /// The control is a handle to carry a part by ([`Node::carry`]).
     pub carry: bool,
+    /// The region the carried part lies in ([`Node::carry_in`]).
+    pub carry_in: Option<Key>,
 }
 
 /// What is under the pointer.
@@ -295,6 +303,15 @@ impl Node {
         self
     }
 
+    /// Paints the box over its neighbours, as `z-index` does, but still cut at the edge of the
+    /// scrolling regions it lies in, as the layer of a popover is not: a row carried through a
+    /// list.
+    pub fn raised(mut self) -> Self {
+        self.item.top = true;
+        self.item.raised = true;
+        self
+    }
+
     /// Makes the box a scrolling region: what is in it is cut at its edge and moved up by
     /// `offset` pixels. The still state of such a screen is its top, offset 0.
     pub fn scrolls(mut self, offset: f32) -> Self {
@@ -328,6 +345,15 @@ impl Node {
     /// press on it is held (`Event::Carry`). The keyboard does not reach it.
     pub fn carry(mut self) -> Self {
         self.item.carry = true;
+        self
+    }
+
+    /// The same, for a part that lies in the scrolling region of this name: while the handle
+    /// is held and the pointer rests near an edge of the region, the window scrolls it
+    /// (`pod/Queue.svelte`, `EDGE`, `EDGE_SPEED`).
+    pub fn carry_in(mut self, region: &'static str) -> Self {
+        self.item.carry = true;
+        self.item.carry_in = Some(crate::anim::key(region));
         self
     }
 
@@ -513,7 +539,7 @@ impl Tree {
     /// Paints the tree.
     pub fn paint(&self, canvas: &sk::Canvas) -> Result<(), Error> {
         self.paint_node(canvas, None, self.root, sk::Point::default(), false)?;
-        self.paint_top(canvas, None, self.root, sk::Point::default())
+        self.paint_top(canvas, None, self.root, sk::Point::default(), None)
     }
 
     /// Paints the tree as a screen is painted while it crosses into another: faded to
@@ -547,19 +573,39 @@ impl Tree {
         parent: Option<NodeId>,
         node: NodeId,
         origin: sk::Point,
+        cut: Option<sk::Rect>,
     ) -> Result<(), Error> {
         let layout = self.taffy.layout(node)?;
         let at = origin + place(&self.taffy, parent, layout);
+        let mut cut = cut;
         if let Some(item) = self.taffy.get_node_context(node) {
             if item.top {
-                return self.paint_node(canvas, parent, node, origin, true);
+                let saved = canvas.save();
+                if item.raised
+                    && let Some(cut) = cut
+                {
+                    canvas.clip_rect(snap_rect(cut), None, true);
+                }
+                let result = self.paint_node(canvas, parent, node, origin, true);
+                canvas.restore_to_count(saved);
+                return result;
             }
             if item.look.opacity <= 0.0 {
                 return Ok(());
             }
+            if item.clip {
+                let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+                cut = Some(match cut {
+                    Some(outer) => {
+                        let mut both = rect;
+                        if both.intersect(outer) { both } else { sk::Rect::new_empty() }
+                    }
+                    None => rect,
+                });
+            }
         }
         for child in self.taffy.children(node)? {
-            self.paint_top(canvas, Some(node), child, self.below(node, at))?;
+            self.paint_top(canvas, Some(node), child, self.below(node, at), cut)?;
         }
         Ok(())
     }
@@ -759,6 +805,7 @@ impl Tree {
                 disabled: item.disabled,
                 slider: item.slider,
                 carry: item.carry,
+                carry_in: item.carry_in,
             });
         }
         for child in self.taffy.children(node).unwrap_or_default() {

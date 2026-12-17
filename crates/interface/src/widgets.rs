@@ -44,6 +44,8 @@ pub struct Button<'w> {
     pub wide: bool,
     /// The padding left and right where a rule gives another than the kind's.
     pub pad: Option<f32>,
+    /// The quiet kind in the full ink at rest, where a rule says `color: var(--fg)`.
+    pub strong: bool,
 }
 
 impl<'w> Button<'w> {
@@ -64,6 +66,7 @@ impl<'w> Button<'w> {
             radius,
             wide: false,
             pad: None,
+            strong: false,
         }
     }
 
@@ -104,7 +107,7 @@ pub fn button(ui: &mut Ui, b: Button) -> Node {
             CLEAR,
             theme.wash,
             theme.wash_strong,
-            if hovered { theme.fg } else { theme.fg_soft },
+            if hovered || b.strong { theme.fg } else { theme.fg_soft },
             CLEAR,
         ),
     };

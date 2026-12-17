@@ -146,6 +146,9 @@ pub struct Frame<'a> {
     pub maximized: bool,
     /// Shift is held: a press extends the selection.
     pub shift: bool,
+    scrolls: Option<&'a Scrolls>,
+    /// Offsets a picture drawn off screen puts regions at (`hold_scroll`).
+    held_scrolls: Vec<(Key, f32)>,
     commands: &'a mut Vec<Command>,
 }
 
@@ -179,8 +182,33 @@ impl<'a> Frame<'a> {
             active: true,
             maximized: false,
             shift: false,
+            scrolls: None,
+            held_scrolls: Vec::new(),
             commands,
         }
+    }
+
+    /// Where the scrolling region of this name stands and where it is going, as the last frame
+    /// left them: a list that builds only the rows it shows asks this. A picture drawn off
+    /// screen has regions at their tops.
+    pub fn scroll_of(&self, region: Key) -> (f32, f32) {
+        if let Some((_, at)) = self.held_scrolls.iter().find(|(key, _)| *key == region) {
+            return (*at, *at);
+        }
+        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.offset(region), scrolls.target(region)))
+    }
+
+    /// For a picture drawn off screen: the region of this key stands scrolled by `offset`. The
+    /// screen reads it with `scroll_of`, and whoever lays the picture out puts the region there
+    /// with `held_scrolls`.
+    pub fn hold_scroll(&mut self, region: Key, offset: f32) {
+        self.held_scrolls.retain(|(key, _)| *key != region);
+        self.held_scrolls.push((region, offset));
+    }
+
+    /// The offsets put with `hold_scroll`.
+    pub fn held_scrolls(&self) -> &[(Key, f32)] {
+        &self.held_scrolls
     }
 
     pub fn command(&mut self, command: Command) {
@@ -207,8 +235,11 @@ pub enum Event {
     /// browser's range control reads it. A slider is not activated by the pointer.
     Slide { key: Key, at: f32, last: bool },
     /// A handle ([`Node::carry`]) was pressed, moved while held, or let go: where the pointer is
-    /// in the window and where the handle is, in the window's pixels.
-    Carry { key: Key, at: sk::Point, rect: sk::Rect, phase: Carrying },
+    /// in the window and where the handle is, in the window's pixels, and how far the region
+    /// the part lies in ([`Node::carry_in`]) is scrolled, 0 for a handle that names none. The
+    /// window scrolls that region itself while the pointer rests near its edge, and says so
+    /// with a `Moved` of the same pointer and a new `scroll`.
+    Carry { key: Key, at: sk::Point, rect: sk::Rect, scroll: f32, phase: Carrying },
     /// An input method's word for the control with the focus.
     Compose(Compose),
     /// Something outside the window asked for a new frame (the program's state changed).
@@ -322,6 +353,15 @@ struct Screen {
     height: u32,
 }
 
+/// A handle held that carries a part along a scrolling region.
+#[derive(Clone, Copy, Debug)]
+struct Carried {
+    key: Key,
+    region: Key,
+    /// When the list was last carried along, while the pointer rests in an edge zone.
+    last: Option<Instant>,
+}
+
 /// The window while it is open.
 struct Open {
     window: Window,
@@ -336,6 +376,8 @@ struct Runner<A: App> {
     fonts: Fonts,
     tweens: Tweens,
     scrolls: Scrolls,
+    /// A handle that carries a part along a scrolling region is held (`Node::carry_in`).
+    carrying: Option<Carried>,
     proxy: EventLoopProxy<UserEvent>,
     open: Option<Open>,
     failed: Option<RunError>,
@@ -449,6 +491,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         fonts: Fonts::new().map_err(RunError::Fonts)?,
         tweens: Tweens::default(),
         scrolls: Scrolls::default(),
+        carrying: None,
         proxy,
         open: None,
         failed: None,
@@ -657,6 +700,8 @@ impl<A: App> Runner<A> {
             active: self.active,
             maximized,
             shift: self.mods.shift,
+            scrolls: Some(&self.scrolls),
+            held_scrolls: Vec::new(),
             commands: &mut self.commands,
         };
         call(&mut self.app, &mut frame)
@@ -753,6 +798,7 @@ impl<A: App> Runner<A> {
         self.tweens.frame(now);
         self.scrolls.reduced = self.tweens.reduced;
         self.scrolls.begin(now);
+        self.carry_along(now);
         let node = self.with_frame(|app, frame| app.view(frame));
         let viewed = began.map(|_| frame_log::now());
         self.run_commands();
@@ -776,6 +822,18 @@ impl<A: App> Runner<A> {
             }
         };
         let laid = began.map(|_| frame_log::now());
+        // What lies under a still pointer changes when a list scrolls under it: the control
+        // there is found again, as a browser does after a scroll, and one more frame shows it.
+        let mut rehovered = false;
+        if self.scrolls.changed()
+            && let Some(point) = self.pointer
+        {
+            let under = if self.edge(point).is_some() { None } else { tree.hit(point).key };
+            if under != self.hovered {
+                self.hovered = under;
+                rehovered = true;
+            }
+        }
         let samples = self.options.samples;
         let Some(open) = &mut self.open else { return };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
@@ -845,7 +903,7 @@ impl<A: App> Runner<A> {
         open.access.update_if_active(|| access_tree(&controls, focus, scale));
         self.tree = Some(tree);
         self.dirty = false;
-        let more = self.tweens.moving() || self.scrolls.moving();
+        let more = self.tweens.moving() || self.scrolls.moving() || rehovered;
         match &self.vsync {
             Some(vsync) => {
                 let chain = &open.screen.swap_chain;
@@ -965,7 +1023,14 @@ impl<A: App> Runner<A> {
         if let Some(key) = self.pressed
             && let Some(control) = self.control(key).filter(|c| c.carry)
         {
-            self.send(Event::Carry { key, at: point, rect: control.rect, phase: Carrying::Moved });
+            let scroll = self.carry_scroll(&control);
+            self.send(Event::Carry {
+                key,
+                at: point,
+                rect: control.rect,
+                scroll,
+                phase: Carrying::Moved,
+            });
         } else if let Some(key) = self.pressed
             && let Some(control) = self.control(key).filter(|c| c.editable || c.slider)
         {
@@ -982,6 +1047,58 @@ impl<A: App> Runner<A> {
             self.dirty = true;
             self.request();
         }
+    }
+
+    /// How far the region a handle's part lies in is scrolled now.
+    fn carry_scroll(&self, control: &Control) -> f32 {
+        control.carry_in.map_or(0.0, |region| self.scrolls.offset(region))
+    }
+
+    /// While a handle is held, a list that its part lies in moves along when the pointer rests
+    /// near the list's top or bottom edge, at the speed `scroll::edge_speed` gives, by the time
+    /// since the last frame of it (at most 50 ms). The screen is told with a `Moved` that
+    /// carries the new offset, and frames follow for as long as the list can go on.
+    fn carry_along(&mut self, now: Instant) {
+        let Some(mut carried) = self.carrying else { return };
+        let (Some(point), Some(tree)) = (self.pointer, self.tree.as_ref()) else { return };
+        let Some(region) = tree.regions().into_iter().find(|region| region.key == carried.region)
+        else {
+            return;
+        };
+        let speed = scroll::edge_speed(region.rect.top, region.rect.bottom, point.y);
+        let here = self.scrolls.offset(region.key);
+        let room = if speed < 0.0 { here > 0.0 } else { speed > 0.0 && here < region.max };
+        if !room {
+            carried.last = None;
+            self.carrying = Some(carried);
+            return;
+        }
+        self.scrolls.keep_moving();
+        let step = carried.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f64().min(scroll::EDGE_STEP)
+        });
+        carried.last = Some(now);
+        self.carrying = Some(carried);
+        let to = here + speed * step as f32;
+        if to == here {
+            return;
+        }
+        self.scrolls.to(region.key, to, How::Precise, region.max, now);
+        let Some(control) = self.control(carried.key) else { return };
+        let scroll = self.scrolls.offset(region.key);
+        self.with_frame(|app, frame| {
+            app.event(
+                Event::Carry {
+                    key: carried.key,
+                    at: point,
+                    rect: control.rect,
+                    scroll,
+                    phase: Carrying::Moved,
+                },
+                frame,
+            );
+        });
+        self.run_commands();
     }
 
     fn control(&self, key: Key) -> Option<Control> {
@@ -1038,12 +1155,19 @@ impl<A: App> Runner<A> {
                         self.send(Event::Slide { key, at: travel(&control, point), last: false });
                     } else if let Some(control) = self.control(key).filter(|c| c.carry) {
                         self.focused = None;
+                        self.carrying =
+                            control.carry_in.map(|region| Carried { key, region, last: None });
+                        let scroll = self.carry_scroll(&control);
                         self.send(Event::Carry {
                             key,
                             at: point,
                             rect: control.rect,
+                            scroll,
                             phase: Carrying::Taken,
                         });
+                        // The list is carried along from the first frame on, if the pointer
+                        // rests in an edge zone.
+                        self.request();
                     } else if let Some(control) = self.control(key).filter(|c| c.editable) {
                         // A field shows its focus however it was given (`:focus-visible`).
                         self.focus_visible = true;
@@ -1094,10 +1218,13 @@ impl<A: App> Runner<A> {
                 } else if let Some(key) = pressed
                     && let Some(control) = self.control(key).filter(|c| c.carry)
                 {
+                    let scroll = self.carry_scroll(&control);
+                    self.carrying = None;
                     self.send(Event::Carry {
                         key,
                         at: point,
                         rect: control.rect,
+                        scroll,
                         phase: Carrying::Dropped,
                     });
                 } else if let Some(key) = pressed
