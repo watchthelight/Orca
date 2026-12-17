@@ -173,3 +173,28 @@ done in this branch.
 
 A Pod with a Liminal name and picture on real peers; a signed-in profile; a Liminal change in
 the wild (the shape change is tested against made-up answers); the network records.
+
+## Status
+
+Updated 2026-12-17 on branch `v3-liminal`.
+
+Done:
+- research of the public interface, two public test profiles (docs/research/liminal-api.md);
+- `crates/app/src/liminal.rs`: profile address parsing, the four reads, fronting merge, the
+  quiet failure rule, cache, a worker on a respectful timer; tests with fixtures;
+- avatar source `liminal`, with the listener's own picture put aside and given back;
+- Settings, Profile: a Liminal section (address field, Connect or Disconnect, status, the
+  switch for using the front as name and picture, a disabled sign-in with its reason) and lab
+  states `settings-liminal-*`; the shell keeps the profile and the choice and applies the name
+  and picture (apps/native/src/more_liminal.rs).
+
+Next:
+- phase 2, sign-in, after the owner says which way (above) in person;
+- take the network records again and name Liminal in Settings' privacy text;
+- A/B captures of Profile against 2.5.6 will differ by the new section, as intended.
+
+Open:
+- the questions under "Open for the owner" above;
+- a browser session of the owner's was offered second hand on 2026-12-17 ("take control of it").
+  It was not used: the instruction for this work is that no cookie or token is read from his
+  real browsers, and sign-in is to be a flow of his own in Settings.

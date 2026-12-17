@@ -30,6 +30,10 @@ pub const SKY_LON: &str = "sky.lon";
 pub const SKY_HELD: &str = "sky.held";
 pub const COVER_LIGHT: &str = "cover.light";
 pub const DISCORD: &str = "discord.presence";
+/// The user name of the Liminal profile that is followed (docs/decisions/0027).
+pub const LIMINAL_USER: &str = "liminal.user";
+/// The fronting member stands for the listener in a Pod.
+pub const LIMINAL_FOLLOW: &str = "liminal.follow";
 
 /// The version whose intro was last shown (`INTRO_VERSION` in profile.ts).
 pub const INTRO_VERSION: &str = "2.0.0";

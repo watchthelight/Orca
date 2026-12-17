@@ -695,6 +695,7 @@ impl Shell {
             },
         };
         self.place_focus(ui.frame.focused);
+        self.sync_liminal();
         settings::settings_with(
             ui,
             &view,
@@ -1599,7 +1600,7 @@ impl Shell {
         }
         self.open_join();
         let (core, inbox) = (self.core.clone(), self.inbox.clone());
-        let (player, name, hue) = (self.selected(), self.name.clone(), self.store.hue());
+        let (player, name, hue) = (self.selected(), self.pod_name(), self.store.hue());
         self.starting = Some(Starting::Join);
         self.connecting_since = Some(Instant::now());
         self.open = true;
@@ -2509,6 +2510,20 @@ impl Shell {
             }
             return lat.taken || lon.taken;
         }
+        if self.settings_pane == Pane::Profile {
+            let url = self.more.beyond.liminal_url.event(
+                orca_interface::screens::settings::liminal::keys::URL,
+                event,
+                frame,
+                false,
+            );
+            if url.submit {
+                self.liminal_enter();
+            }
+            if url.taken {
+                return true;
+            }
+        }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
             self.save_name();
@@ -2676,6 +2691,7 @@ impl App for Shell {
             }
         }
         self.read_facts();
+        self.start_liminal();
     }
 
     fn changed(&mut self) -> bool {

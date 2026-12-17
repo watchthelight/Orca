@@ -1,0 +1,303 @@
+// <wtl> project: orca | file: apps/native/src/more_liminal.rs | author: watchthelight </wtl>
+//! Profile's Liminal section (docs/decisions/0027-liminal-profile-sync.md): the address of the
+//! listener's public Liminal profile, and who is fronting there standing for them in a Pod.
+//!
+//! The reading itself is the program library's (`orca_app::liminal`), on its own timer. Here is
+//! what the shell does with it: keeps the profile and the choice in the profile file, shows the
+//! last picture of the system in Settings, and, when the listener asked for it, uses the
+//! fronting member's name and picture as theirs. A failed reading is never shown: the library
+//! keeps the last good picture and logs the fault once.
+
+use orca_app::liminal::{self, Status};
+use orca_interface::screens::settings::liminal::{Link, keys};
+use orca_ui::anim::Key;
+
+use crate::inbox::Msg;
+use crate::more::More;
+use crate::more_pages::Reply;
+use crate::more_picture::{Kept, Pic};
+use crate::shell::Shell;
+use crate::store::{self, Store};
+
+/// What the shell keeps of the sync between frames.
+#[derive(Debug, Default)]
+pub struct Followed {
+    /// The name of the member who is fronting, while the listener follows the front.
+    pub name: Option<String>,
+    /// The address of the picture that was asked for last, so that it is taken once.
+    pub asked: Option<String>,
+}
+
+impl More {
+    /// Settings opened: the field holds the profile that is connected.
+    pub fn reset_liminal(&mut self, store: &Store) {
+        self.beyond.liminal_url =
+            orca_interface::field::Field::new(store.get(store::LIMINAL_USER).unwrap_or(""));
+    }
+}
+
+impl Store {
+    pub fn liminal_user(&self) -> Option<String> {
+        self.get(store::LIMINAL_USER)
+            .map(str::trim)
+            .filter(|name| liminal::valid_name(name))
+            .map(str::to_owned)
+    }
+}
+
+#[cfg(test)]
+#[path = "more_liminal_tests.rs"]
+mod tests;
+
+impl Shell {
+    /// Whether the fronting member stands for the listener now.
+    pub fn liminal_follows(&self) -> bool {
+        self.store.flag(store::LIMINAL_FOLLOW, false) && self.store.liminal_user().is_some()
+    }
+
+    /// The name this side goes by in a Pod and with friends: the fronting member's when the
+    /// listener asked for that and somebody is fronting, otherwise the listener's own.
+    pub fn pod_name(&self) -> String {
+        match (&self.more.followed.name, self.liminal_follows()) {
+            (Some(name), true) => name.clone(),
+            _ => self.name.clone(),
+        }
+    }
+
+    /// Starts: the profile that was connected is asked for again. What was read last time shows
+    /// at once.
+    pub fn start_liminal(&mut self) {
+        if let Some(user) = self.store.liminal_user() {
+            self.core.liminal_connect(Some(&user));
+        }
+        self.liminal_changed();
+    }
+
+    /// What the view of the section says, from the sync's state and what is typed.
+    pub fn sync_liminal(&mut self) {
+        let typed = self.more.beyond.liminal_url.text.trim().to_owned();
+        let view = &mut self.more.beyond.liminal;
+        view.typed_any = !typed.is_empty();
+        view.typed_ok = liminal::parse_profile_url(&typed).is_some();
+    }
+
+    /// The sync told of a change, or something it follows changed: the view is read again and,
+    /// when the listener follows the front, the name and the picture are put where they go.
+    pub fn liminal_changed(&mut self) {
+        let state = self.core.liminal_state();
+        let follow = self.liminal_follows();
+        let view = &mut self.more.beyond.liminal;
+        view.connected = state.username.clone();
+        view.link = match state.status {
+            Status::Off => Link::Off,
+            Status::NotPublic => Link::NotPublic,
+            Status::Waiting | Status::Quiet => {
+                if state.snapshot.is_some() {
+                    Link::Held
+                } else {
+                    Link::Reading
+                }
+            }
+            Status::Synced => Link::Held,
+        };
+        view.follow = self.store.flag(store::LIMINAL_FOLLOW, false);
+        match &state.snapshot {
+            Some(snapshot) => {
+                view.system = if snapshot.system_name.is_empty() {
+                    snapshot.display_name.clone()
+                } else {
+                    snapshot.system_name.clone()
+                };
+                view.members = snapshot.members.len();
+                view.shares_front = snapshot.shares_front;
+                view.fronting = snapshot.first_fronter().map(|each| each.member.name.clone());
+            }
+            None => {
+                view.system.clear();
+                view.members = 0;
+                view.shares_front = false;
+                view.fronting = None;
+            }
+        }
+        if !follow {
+            return;
+        }
+        let front = state.snapshot.as_ref().and_then(|snapshot| snapshot.first_fronter());
+        let wanted = front
+            .map(|each| each.member.name.trim().chars().take(store::MAX_NAME).collect::<String>())
+            .filter(|name| store::name_fits(name));
+        if wanted != self.more.followed.name {
+            self.more.followed.name = wanted;
+            self.tell_friends();
+            if self.in_live_pod() {
+                self.send(serde_json::json!({"do": "rename", "name": self.pod_name()}));
+            }
+        }
+        match front.and_then(|each| each.member.picture.clone()) {
+            Some(address) => self.take_liminal_picture(address),
+            None => {
+                // Nobody with a picture is fronting: the listener's own comes back.
+                self.more.followed.asked = None;
+                self.restore_own_picture();
+            }
+        }
+    }
+
+    /// Takes the picture at `address`, once, off the window's thread.
+    fn take_liminal_picture(&mut self, address: String) {
+        if self.more.followed.asked.as_deref() == Some(address.as_str()) {
+            return;
+        }
+        self.more.followed.asked = Some(address.clone());
+        self.spawn(move |core, inbox| {
+            Box::pin(async move {
+                let result = match core.liminal_picture(&address).await {
+                    Ok(original) => {
+                        let c = core.clone();
+                        tokio::task::spawn_blocking(move || {
+                            crate::more_picture::keep(&c, "Liminal", original)
+                        })
+                        .await
+                        .unwrap_or_else(|error| Err(error.to_string()))
+                    }
+                    Err(why) => Err(why),
+                };
+                inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Liminal { address, result }))));
+            })
+        });
+    }
+
+    /// The listener's own picture is put back where a member's was, off the window's thread.
+    pub fn restore_own_picture(&mut self) {
+        self.spawn(|core, inbox| {
+            Box::pin(async move {
+                let kept = tokio::task::spawn_blocking(move || {
+                    let changed = core.avatar_restore_own().ok()?;
+                    changed.then(|| {
+                        core.avatar_get().and_then(|saved| {
+                            let (width, height, rgba) = crate::pictures::decode(&saved.bytes)?;
+                            let from = saved.source.map(crate::more_picture::source_name);
+                            Some(Kept {
+                                from: from.map(str::to_owned),
+                                bytes: saved.bytes,
+                                width,
+                                height,
+                                rgba,
+                            })
+                        })
+                    })
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(kept) = kept {
+                    inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Restored(kept)))));
+                }
+            })
+        });
+    }
+
+    /// What a picture taken from Liminal came to. A failure is not shown.
+    pub fn liminal_picture_reply(&mut self, address: &str, result: Result<Kept, String>) {
+        match result {
+            Ok(kept) => {
+                if !self.liminal_follows() {
+                    // Turned off while the picture was on its way.
+                    self.more.followed.asked = None;
+                    self.restore_own_picture();
+                    return;
+                }
+                let view = &mut self.more.beyond.picture;
+                view.image = crate::pictures::image(kept.width, kept.height, &kept.rgba);
+                view.from = kept.from.clone();
+                self.picture_applied(Some(&kept.bytes));
+            }
+            Err(_) => {
+                log::info!(target: "orca::liminal", "a member's picture could not be taken");
+                if self.more.followed.asked.as_deref() == Some(address) {
+                    self.more.followed.asked = None;
+                }
+            }
+        }
+    }
+
+    /// The listener's own picture came back in place of a member's.
+    pub fn liminal_restored(&mut self, kept: Option<Kept>) {
+        let view = &mut self.more.beyond.picture;
+        match kept {
+            Some(kept) => {
+                view.image = crate::pictures::image(kept.width, kept.height, &kept.rgba);
+                view.from = kept.from.clone();
+                self.picture_applied(Some(&kept.bytes));
+            }
+            None => {
+                view.image = None;
+                view.from = None;
+                self.picture_applied(None);
+            }
+        }
+    }
+
+    /// A press in the Liminal section. Whether it was one.
+    pub fn liminal_key(&mut self, pressed: Key) -> bool {
+        if pressed == keys::CONNECT {
+            self.liminal_connect();
+            true
+        } else if pressed == keys::DISCONNECT {
+            self.liminal_disconnect();
+            true
+        } else if pressed == keys::FOLLOW {
+            let on = !self.store.flag(store::LIMINAL_FOLLOW, false);
+            self.liminal_set_follow(on);
+            true
+        } else {
+            // The disabled sign-in button is a press of nothing.
+            pressed == keys::SIGN_IN
+        }
+    }
+
+    /// Enter in the address field.
+    pub fn liminal_enter(&mut self) {
+        if self.more.beyond.liminal.connected.is_none() {
+            self.liminal_connect();
+        }
+    }
+
+    fn liminal_connect(&mut self) {
+        let typed = self.more.beyond.liminal_url.text.clone();
+        let Some(user) = liminal::parse_profile_url(&typed) else { return };
+        self.store.set(store::LIMINAL_USER, user.clone());
+        self.more.beyond.liminal_url = orca_interface::field::Field::new(user.clone());
+        self.core.liminal_connect(Some(&user));
+        self.liminal_changed();
+        self.felt_at("liminal", "Saved");
+    }
+
+    fn liminal_disconnect(&mut self) {
+        self.liminal_set_follow(false);
+        self.store.remove(store::LIMINAL_USER);
+        self.core.liminal_connect(None);
+        self.more.beyond.liminal_url = orca_interface::field::Field::new("");
+        self.liminal_changed();
+    }
+
+    /// Follow the front, or stop and put the listener's own name and picture back.
+    fn liminal_set_follow(&mut self, on: bool) {
+        self.store.set_flag(store::LIMINAL_FOLLOW, on);
+        self.more.beyond.liminal.follow = on;
+        if on {
+            self.liminal_changed();
+            return;
+        }
+        let had = self.more.followed.name.take().is_some();
+        self.more.followed.asked = None;
+        if had {
+            self.tell_friends();
+            if self.in_live_pod() {
+                self.send(serde_json::json!({"do": "rename", "name": self.name}));
+            }
+        }
+        self.restore_own_picture();
+        self.liminal_changed();
+    }
+}

@@ -29,6 +29,7 @@ mod looker;
 mod marks;
 mod more;
 mod more_focus;
+mod more_liminal;
 mod more_logs;
 mod more_pages;
 mod more_picture;

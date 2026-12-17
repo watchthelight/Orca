@@ -22,6 +22,7 @@ use crate::accounts::{self, Accounts};
 use crate::discord::{self, Discord};
 use crate::event::Bus;
 use crate::friends::{self, Friends};
+use crate::liminal::Liminal;
 use crate::pod::{self, Pods};
 use crate::skymap::{self, SkyMaps};
 use crate::startup::{FailedStep, Next, Snapshot, Stage, Tracker};
@@ -119,6 +120,7 @@ struct Parts {
     friends: Friends,
     accounts: Accounts,
     discord: Discord,
+    liminal: Liminal,
     updates: Updates,
     webcontrol: WebControl,
     shortened: short_link::Shortened,
@@ -171,15 +173,17 @@ impl App {
     /// [`Self::start_services`] and [`Self::start_background_work`]. `runtime` is the one the
     /// shell's tasks run on.
     pub fn new(host: Arc<dyn Host>, runtime: Handle, config: Config) -> Self {
+        let bus = Bus::new();
         Self(Arc::new(Parts {
             host,
             runtime,
-            bus: Bus::new(),
+            bus: bus.clone(),
             config,
             pods: Pods::default(),
             friends: Friends::default(),
             accounts: Accounts::open(config.quiet_accounts),
             discord: Discord::default(),
+            liminal: Liminal::new(move || bus.emit(Event::Liminal)),
             updates: Updates::default(),
             webcontrol: WebControl::new(),
             shortened: short_link::Shortened::default(),
@@ -268,6 +272,7 @@ impl App {
         self.0.friends.open(self);
         self.spawn(friends::run(self.clone()));
         self.0.discord.start(&self.0.runtime);
+        self.start_liminal();
     }
 
     /// Starts the work that is not a window's: taking off the mute an earlier run left, the
@@ -951,6 +956,12 @@ impl App {
         avatar::get(self)
     }
 
+    /// `avatar_restore_own`: a Liminal member's picture was kept for the listener; their own
+    /// comes back, or none. Whether the kept picture changed.
+    pub fn avatar_restore_own(&self) -> Result<bool, String> {
+        avatar::restore_own(self)
+    }
+
     /// `avatar_clear`: removes the kept picture.
     pub fn avatar_clear(&self) -> Result<(), String> {
         avatar::clear(self)
@@ -1020,6 +1031,37 @@ impl App {
     /// `discord_set`: Orca in Discord's activity status (discord.rs): what the page wants shown.
     pub fn discord_set(&self, on: bool, pod: Option<(u8, u8)>) {
         self.0.discord.set(discord::Wanted { on, pod });
+    }
+
+    /// Starts the Liminal sync's worker. It reads nothing until a profile is connected.
+    fn start_liminal(&self) {
+        let folder = self.0.host.data_dir().map(|dir| dir.join("liminal"));
+        match crate::liminal::Reader::new(folder.clone()) {
+            Ok(reader) => self.0.liminal.start(&self.0.runtime, reader, folder),
+            Err(_) => log::warn!(target: "orca::liminal", "the Liminal sync could not start"),
+        }
+    }
+
+    /// `liminal_connect`: the public Liminal profile named by `username` is followed (or none,
+    /// with `None`). The address is read by [`crate::liminal::parse_profile_url`] first.
+    pub fn liminal_connect(&self, username: Option<&str>) {
+        self.0.liminal.connect(username);
+    }
+
+    /// `liminal_state`: what the Liminal sync knows now.
+    pub fn liminal_state(&self) -> crate::liminal::State {
+        self.0.liminal.state()
+    }
+
+    /// `liminal_hold`: a picture of a system as if it had been read, for tests and the
+    /// laboratory.
+    pub fn liminal_hold(&self, snapshot: crate::liminal::Snapshot) {
+        self.0.liminal.hold(snapshot);
+    }
+
+    /// `liminal_picture`: the bytes of a Liminal member's picture, the original.
+    pub async fn liminal_picture(&self, address: &str) -> Result<Vec<u8>, String> {
+        self.0.liminal.picture(address).await.map_err(|_| "liminal picture".to_owned())
     }
 
     /// `discord_state`: whether this copy can show Orca in Discord, and whether Discord has it
