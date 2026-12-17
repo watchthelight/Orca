@@ -53,8 +53,8 @@ pub use error::CatalogError;
 pub use http::ALLOWED_HOSTS;
 pub use library::{ArtistPage, ArtistRef, Found, Library, Page, Shelf, ShelfKind};
 pub use link::{
-    is_apple_music_id, is_qobuz_id, is_spotify_id, is_tidal_id, is_youtube_music_id,
-    parse_track_link,
+    is_apple_music_id, is_qobuz_id, is_soundcloud_address, is_soundcloud_id, is_soundcloud_number,
+    is_soundcloud_short, is_spotify_id, is_tidal_id, is_youtube_music_id, parse_track_link,
 };
 pub use page::{AskPage, PageAnswer, PageCatalog, PageQuestion};
 pub use page_library::{AskLibrary, LibraryAnswer, PageLibrary, PageProfile};

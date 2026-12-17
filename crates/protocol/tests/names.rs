@@ -88,6 +88,7 @@ fn open_enumerations() {
         YoutubeMusic => "youtube_music",
         Qobuz => "qobuz",
         AppleMusic => "apple_music",
+        SoundCloud => "soundcloud",
         Simulated => "simulated",
         None => "none",
     } else Other);
