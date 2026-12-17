@@ -157,11 +157,16 @@ impl Shell {
                 self.last_dialog = Some((Overlay::Crash, None));
                 (Overlay::Crash, None)
             }
+            Some(Overlay::Logs) => {
+                self.last_dialog = Some((Overlay::Logs, None));
+                (Overlay::Logs, None)
+            }
             None if t > 0.0 => self.last_dialog.clone()?,
             None => return None,
         };
         let mut node = match (shown, words) {
             (Overlay::Question(_), Some(words)) => question(ui, &words),
+            (Overlay::Logs, _) => self.logs_node(ui),
             _ => {
                 let note = self.crash.as_ref()?;
                 let when = date_text(note.when_ms);
@@ -785,6 +790,10 @@ impl Shell {
         let Some(overlay) = self.overlay() else { return false };
         let yes = pressed == asks::CONFIRM || pressed == report::keys::PRIMARY;
         let no = pressed == asks::CANCEL || pressed == report::keys::SECONDARY;
+        if overlay == Overlay::Logs && pressed == report::keys::DETAILS {
+            self.more.logs.open = !self.more.logs.open;
+            return true;
+        }
         if !(yes || no) {
             return pressed == report::keys::LOG && overlay == Overlay::Crash && {
                 self.crash_with_log = !self.crash_with_log;
@@ -830,6 +839,7 @@ impl Shell {
                 }
             }
             Overlay::Question(Ask::ForgetFriends) => self.forget_answered(yes),
+            Overlay::Logs => self.logs_answered(yes),
             Overlay::Question(Ask::Remove) => {
                 if let Some((id, _)) = self.removing.take()
                     && yes
@@ -1153,6 +1163,8 @@ impl Shell {
         if pressed == panes::keys::COPY_EMAIL {
             self.out.push(Command::Copy(panes::words::SUPPORT_EMAIL.to_owned()));
             self.say("Copied");
+        } else if pressed == panes::keys::SEND_LOGS {
+            self.open_logs();
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
@@ -1749,6 +1761,9 @@ impl Shell {
 
     /// Gives a typing event to the field that is on show, and says what came of it.
     fn typing(&mut self, event: &Event, frame: &mut Frame) -> bool {
+        if self.overlay() == Some(Overlay::Logs) {
+            return self.type_logs(event, frame);
+        }
         if self.overlay().is_some() {
             return false;
         }
@@ -1882,11 +1897,11 @@ impl App for Shell {
                 self.looker.show(*seen);
             }
             Event::CloseRequested => self.close_requested(),
-            Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
-                if let Some(Overlay::Question(_)) = self.overlay() {
-                    self.activate(asks::CANCEL);
-                }
-            }
+            Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => match self.overlay() {
+                Some(Overlay::Question(_)) => self.activate(asks::CANCEL),
+                Some(Overlay::Logs) => self.logs_escape(),
+                _ => {}
+            },
             Event::Activate(pressed) => self.activate(*pressed),
             Event::Slide { key, at, last } => self.slide_to(*key, *at, *last),
             Event::Carry { key, at, rect, phase } => self.carried(*key, *at, *rect, *phase),

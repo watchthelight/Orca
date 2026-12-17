@@ -103,6 +103,8 @@ pub enum Ask {
 pub enum Overlay {
     Question(Ask),
     Crash,
+    /// "Send logs", opened from Settings (more_logs.rs).
+    Logs,
 }
 
 /// How long a value the person set is shown before the player's own is trusted again
@@ -487,6 +489,9 @@ impl Shell {
         }
         if self.more.forget_asked {
             return Some(Overlay::Question(Ask::ForgetFriends));
+        }
+        if self.more.logs.open {
+            return Some(Overlay::Logs);
         }
         None
     }

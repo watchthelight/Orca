@@ -32,7 +32,10 @@ fn columns(fonts: &Fonts, width: f32) -> usize {
 pub fn wrap_lines(source: &str, cols: usize) -> Vec<String> {
     let cols = cols.max(1);
     let mut lines = Vec::new();
-    for line in source.replace("\r\n", "\n").split('\n') {
+    let source = source.replace("\r\n", "\n");
+    // A last line break ends the last line and does not start another.
+    let source = source.strip_suffix('\n').unwrap_or(&source);
+    for line in source.split('\n') {
         let chars: Vec<char> = line.chars().collect();
         if chars.len() <= cols {
             lines.push(line.to_owned());
@@ -155,6 +158,12 @@ mod tests {
     #[test]
     fn the_space_after_the_last_character_that_fits_hangs() {
         assert_eq!(wrap_lines("abcd efgh", 4), ["abcd", "efgh"]);
+    }
+
+    #[test]
+    fn a_last_line_break_does_not_start_a_line() {
+        assert_eq!(wrap_lines("a\nb\n", 10), ["a", "b"]);
+        assert_eq!(wrap_lines("a\n\n", 10), ["a", ""]);
     }
 
     #[test]

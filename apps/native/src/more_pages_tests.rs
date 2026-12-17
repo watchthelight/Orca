@@ -98,6 +98,51 @@ async fn the_forget_question_is_asked_and_answered_once() {
 }
 
 #[tokio::test]
+async fn the_logs_dialog_cancels_and_sends_nothing_without_a_note() {
+    let mut shell = shell();
+    shell.more.logs.open = true;
+    // Send with an empty note goes nowhere.
+    shell.logs_answered(true);
+    assert!(!shell.more.logs.sending);
+    assert!(shell.more.logs.open);
+    // Cancel closes.
+    shell.logs_answered(false);
+    assert!(!shell.more.logs.open);
+}
+
+#[tokio::test]
+async fn escape_closes_the_logs_dialog_unless_a_send_is_under_way() {
+    let mut shell = shell();
+    shell.more.logs.open = true;
+    shell.more.logs.sending = true;
+    shell.logs_escape();
+    assert!(shell.more.logs.open);
+    shell.more.logs.sending = false;
+    shell.logs_escape();
+    assert!(!shell.more.logs.open);
+}
+
+#[tokio::test]
+async fn what_the_log_and_the_send_come_back_with_is_kept_and_said() {
+    let mut shell = shell();
+    shell.more.logs.open = true;
+    shell.more.logs.sending = true;
+    shell.more_reply(Reply::LogsPreview(("2.6.0".into(), "26200".into(), String::new())));
+    assert_eq!(shell.more.logs.log.text(), "The log is empty.");
+    shell.more_reply(Reply::LogsSent(Err("network".into())));
+    assert!(!shell.more.logs.sending);
+    assert_eq!(
+        shell.more.logs.shown.failure.as_deref(),
+        Some("Not sent: network. Try again, or write to orca@watchthelight.org.")
+    );
+    shell.more_reply(Reply::LogsSent(Ok("ABC".into())));
+    assert_eq!(shell.more.logs.shown.sent.as_deref(), Some("ABC"));
+    // Close after it went.
+    shell.logs_answered(true);
+    assert!(!shell.more.logs.open);
+}
+
+#[tokio::test]
 async fn numbers_for_a_page_that_is_gone_are_dropped() {
     let mut shell = shell();
     shell.more_reply(Reply::Stats { id: "x".into(), result: Box::new(Err("network".into())) });

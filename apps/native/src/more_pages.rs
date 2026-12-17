@@ -34,6 +34,10 @@ pub enum Reply {
     FriendsSet(Result<FriendsState, String>),
     /// "Forget my Orca id" came back.
     Forgot(Result<(), String>),
+    /// The log as it will be sent: Orca's version, the Windows build, the end of the log.
+    LogsPreview((String, String, String)),
+    /// The log went (its reference), or why not.
+    LogsSent(Result<String, String>),
     /// A friend's numbers, for the page of `id`.
     Stats { id: String, result: Box<Result<FriendStats, String>> },
 }
@@ -291,6 +295,7 @@ impl Shell {
     /// What a call of these pages came back with.
     pub fn more_reply(&mut self, reply: Reply) {
         match reply {
+            reply @ (Reply::LogsPreview(_) | Reply::LogsSent(_)) => self.logs_reply(reply),
             Reply::Licenses(Ok(text)) => {
                 self.more.beyond.licenses = LongText::new(text);
                 self.open_inner(Inner::Licenses);

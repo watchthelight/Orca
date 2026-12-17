@@ -59,7 +59,18 @@ const usageStub = `(command) => command === "usage_state"
   : undefined`;
 const opens = (what) => press(`[data-opens="${what}"]`);
 
+// The log of crates/interface/src/lab/settings_more.rs (`LOG_SAMPLE`), as the dialog reads it.
+const logsStub = `(command) => command === "logs_preview"
+  ? { version: "2.5.6", windows_build: "26200", log: "12:00:01 INFO orca::shell started\\n12:00:02 INFO orca::players looked for the players\\n12:00:03 WARN orca::update the check did not answer\\n" }
+  : undefined`;
+const typeNote = `(() => {
+  const el = document.querySelector("#logs-note");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "The queue skipped two songs.");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+})()`;
+
 export const EXTRA = {
+  "logs-text": { lab: "logs", stub: logsStub, steps: [typeNote, press(".report__details summary")] },
   "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },
   "settings-terms": { lab: "settings", steps: [tab(4), opens("terms")] },

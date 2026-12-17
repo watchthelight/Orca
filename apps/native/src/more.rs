@@ -31,6 +31,8 @@ pub struct More {
     pub friends_busy: bool,
     /// Asked: "Forget your Orca id?".
     pub forget_asked: bool,
+    /// The "Send logs" dialog.
+    pub logs: crate::more_logs::LogsState,
     /// What Help says about the license file.
     pub license_notice: Option<String>,
     /// What the next report holds, as the usage state gave it.

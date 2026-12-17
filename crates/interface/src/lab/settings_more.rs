@@ -28,6 +28,47 @@ pub const LICENSE_SAMPLE: &str = "Permission is hereby granted, free of charge, 
 /// What the next report holds in the laboratory, as the page prints it.
 pub const USAGE_SAMPLE: &str = "{\n  \"pods\": [],\n  \"searches\": 2,\n  \"links_pasted\": 0,\n  \"compact_player\": 1,\n  \"crashes\": 0\n}";
 
+/// What the laboratory's log holds, as scripts/ab/extra/settings.mjs hands it to 2.5.6.
+pub const LOG_SAMPLE: &str = "12:00:01 INFO orca::shell started\n12:00:02 INFO orca::players looked for the players\n12:00:03 WARN orca::update the check did not answer\n";
+
+/// The dialog of "Send logs" with a few words typed and the log open to read, over Home.
+fn logs_state(ui: &mut Ui, elevation: f64, sky: &crate::sky::Sky) -> Node {
+    use crate::marks::Player;
+    use crate::screens::home::{Home, home};
+    use crate::screens::report::{self, Logs, LogsMore};
+    use crate::strings::players;
+    use crate::textarea::TextArea;
+
+    let h = Home {
+        player: Player::Spotify,
+        presence: players::CONNECTED,
+        version: Some("2.5.6".into()),
+        act: None,
+        menu: None,
+        failure: None,
+    };
+    let under = home(ui, &h);
+    let bar = title_bar(ui, elevation, Vec::new());
+    let mut root = window(painted(sky, None), under, Some(bar));
+    let mut note = TextArea::new("The queue skipped two songs.");
+    note.caret_off();
+    let mut reply = Field::new("");
+    reply.caret_off();
+    let mut long = LongText::new(LOG_SAMPLE);
+    let logs = Logs {
+        note: note.text.clone(),
+        sending: false,
+        more: LogsMore {
+            open: true,
+            preview: Some(("2.5.6".into(), "26200".into(), LOG_SAMPLE.into())),
+            failure: None,
+            sent: None,
+        },
+    };
+    root.children.push(report::logs_with(ui, &logs, &mut note, &mut reply, &mut long));
+    root
+}
+
 /// The friend settings of the laboratory: friends on, shown online, kept time together.
 fn lab_choices() -> FriendChoices {
     FriendChoices { on: true, show_online: true, list_pod: false, share_stats: true, has_id: true }
@@ -70,6 +111,9 @@ pub fn build<'a>(
     let mut beyond = Beyond::default();
     beyond.sky.lat.caret_off();
     beyond.sky.lon.caret_off();
+    if state == "logs-text" {
+        return Some(logs_state(&mut ui, elevation, &sky));
+    }
     match state {
         // Follow the sun on, no place kept: the fields show empty.
         "settings-sky-on" => {
