@@ -83,6 +83,11 @@ async fn serve_socket(mut stream: TcpStream, mock: Shared) {
                     mock.reloaded = true;
                     Value::Null
                 }
+                "Browser.setWindowBounds" => {
+                    let state = request["params"]["bounds"]["windowState"].clone();
+                    mock.calls.push(format!("state:{}:{}", request["params"]["windowId"], state));
+                    Value::Null
+                }
                 "Runtime.evaluate" if expression.starts_with("!!window.__orcaLiminal") => {
                     json!(mock.reloaded)
                 }
@@ -90,7 +95,12 @@ async fn serve_socket(mut stream: TcpStream, mock: Shared) {
                 _ => Value::Null,
             }
         };
-        let answer = json!({"id": id, "result": {"result": {"type": "object", "value": value}}});
+        let result = if method == "Browser.getWindowForTarget" {
+            json!({"windowId": 7, "bounds": {}})
+        } else {
+            json!({"result": {"type": "object", "value": value}})
+        };
+        let answer = json!({"id": id, "result": result});
         stream.write_all(&text_frame(&answer.to_string())).await.expect("answer");
     }
 }
@@ -209,6 +219,17 @@ async fn a_page_that_has_made_no_requests_is_not_yet_signed_in() {
 async fn a_port_with_no_page_of_the_site_is_not_the_window() {
     let (port, _) = made_up_port(signed_view(), "https://example.org/").await;
     assert!(read_at(port).await.is_err());
+}
+
+#[tokio::test]
+async fn the_window_is_minimized_and_brought_back_by_its_own_id() {
+    let (port, mock) = made_up_port(signed_view(), "https://liminaldid.com/app").await;
+    window_state_at(port, "minimized").await.expect("minimized");
+    window_state_at(port, "normal").await.expect("shown");
+    let calls = mock.lock().expect("lock").calls.clone();
+    assert!(calls.contains(&"state:7:\"minimized\"".to_owned()), "{calls:?}");
+    assert!(calls.contains(&"state:7:\"normal\"".to_owned()), "{calls:?}");
+    assert!(!calls.iter().any(|c| c == "Page.reload"));
 }
 
 #[test]

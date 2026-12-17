@@ -226,6 +226,26 @@ fn split(view: &Value) -> Option<Reading> {
     Some(Reading::Signed { members, front })
 }
 
+/// Puts the window out of the way, once the listener is signed in: minimized, as the players'
+/// windows are kept. The page goes on running and answering.
+pub async fn minimize() -> Result<(), AttachError> {
+    window_state("minimized").await
+}
+
+/// Brings the window back, for the listener who asked to see it.
+pub async fn show() -> Result<(), AttachError> {
+    window_state("normal").await
+}
+
+async fn window_state(state: &str) -> Result<(), AttachError> {
+    window_state_at(PORT, state).await
+}
+
+pub(super) async fn window_state_at(port: u16, state: &str) -> Result<(), AttachError> {
+    let id = page_id(port).await?;
+    Page::open(port, &id).await?.window_state(&id, state).await
+}
+
 /// Asks the window's browser to close, through its own port. Not used by Sign out, which clears
 /// nothing of the window.
 pub async fn close() -> Result<(), AttachError> {

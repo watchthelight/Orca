@@ -128,6 +128,24 @@ the script contains no word for storage, cookie, header or token and that Orca a
 nothing but `Runtime.evaluate`, `Page.reload` and
 `Page.addScriptToEvaluateOnNewDocument`.
 
+Where the script lives, decided 2026-12-17: it stays public, as a Rust constant in
+`crates/players/src/attach/liminal_window.rs`, and is not moved to the private Orca-attach
+repository. CLAUDE.md closes the attach layer's scripts because they drive other companies'
+players through names and functions Orca found in their pages, which is work Orca keeps to
+itself. This script is the opposite case: it drives nothing, it reads nothing private (the
+listener's own members, through the page's own two requests), and the only reason a listener
+can trust it is that anyone can read it, which is the privacy argument for keeping it open. It
+is also not obfuscated in the release build (`scripts/obfuscate.mjs` runs over the `.js`
+files that `crates/players/build.rs` lists, and this is not one of them), so the text a
+listener reads in the repository is the text that runs. `build.rs` expects nothing from
+Orca-attach for it: its list is of seventeen named files, none for Liminal, and a public clone
+builds with the window working. The port code that is shared with the closed layer (`cdp.rs`)
+is already public Rust.
+
+Once the listener is found signed in, Orca minimizes the window, through the browser's own
+window call on the same port (`Browser.setWindowBounds`, once); "Open the Liminal window" brings
+it back.
+
 While the window is signed in, Orca asks the site for nothing itself: the picture of the system
 is the window's. What it shows is every member that is not deleted, whatever it is shared as.
 It is kept in memory and never written to the disk. When the window is closed the picture of it
@@ -209,6 +227,10 @@ Done:
   the switch for using the front as name and picture) and lab states `settings-liminal-*`;
   the shell keeps the profile and the choice and applies the name and picture
   (apps/native/src/more_liminal.rs);
+- the privacy policy (docs/legal/privacy.md, which Settings shows) names Liminal: what is read,
+  from where, what is kept, that the signed-in members are in memory only;
+- the window is minimized once the listener is found signed in, and brought back by "Open the
+  Liminal window";
 - sign-in through Liminal's own window: `crates/players/src/attach/liminal_window.rs` (start,
   the script, the read, tests against a made-up port), the worker's window branch, Sign in and
   Sign out in Settings, lab states `settings-liminal-sign-*`.
@@ -217,11 +239,9 @@ Next:
 - the owner signs in once in the window (press "Sign in to Liminal" in Settings > Profile), and
   a real read is compared with the made-up one: the shapes of `members_slim` and `front_log`
   rows are those of the page's own script, and not yet seen in an answer;
-- take the network records again and name Liminal in Settings' privacy text;
+- take the network records again (docs/evidence/network);
 - A/B captures of Profile against 2.5.6 will differ by the new section, as intended.
 
 Open:
-- whether the window should be minimized by Orca once the owner is signed in, as the players'
-  windows are;
 - Chrome in place of Edge when Edge is not there: the window opens in whichever is found, and
   has been tried in neither.

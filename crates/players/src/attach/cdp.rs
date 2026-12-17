@@ -288,6 +288,30 @@ impl Page {
         timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
     }
 
+    /// Puts the browser window that shows the page `target` into a state: `minimized` or
+    /// `normal`. Nothing on the page changes.
+    pub(super) async fn window_state(
+        &mut self,
+        target: &str,
+        state: &str,
+    ) -> Result<(), AttachError> {
+        let work = async {
+            let found =
+                self.call("Browser.getWindowForTarget", json!({ "targetId": target })).await?;
+            let id = found
+                .get("windowId")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| protocol("the window has no id"))?;
+            self.call(
+                "Browser.setWindowBounds",
+                json!({ "windowId": id, "bounds": { "windowState": state } }),
+            )
+            .await
+            .map(|_| ())
+        };
+        timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+    }
+
     /// Loads the page again.
     pub(super) async fn reload(&mut self) -> Result<(), AttachError> {
         let asked = self.call("Page.reload", json!({}));

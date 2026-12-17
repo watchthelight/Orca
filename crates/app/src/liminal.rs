@@ -745,6 +745,11 @@ pub trait Window: Send + Sync {
     fn read(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WindowAnswer> + Send + '_>>;
+
+    /// The listener has just been found signed in: the window may be put out of the way.
+    fn signed_in(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
+    }
 }
 
 /// The Edge window of Orca's, through its debugging port.
@@ -762,6 +767,12 @@ impl Window for OrcaWindow {
                 Ok(Reading::NotYet) => WindowAnswer::NotYet,
                 Err(_) => WindowAnswer::Closed,
             }
+        })
+    }
+
+    fn signed_in(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            let _ = orca_players::attach::liminal_window::minimize().await;
         })
     }
 }
@@ -922,18 +933,28 @@ impl Liminal {
             WindowAnswer::Signed { members, front } => {
                 match snapshot_from_window(&members, &front, name.unwrap_or("")) {
                     Ok(snapshot) => {
-                        let mut state = self.lock();
-                        if state.sign == Sign::Off {
-                            return FRONT_EVERY;
-                        }
-                        let before = (state.sign, state.snapshot.clone());
-                        state.sign = Sign::On;
-                        state.snapshot = Some(snapshot);
-                        state.status = Status::Synced;
-                        if before != (state.sign, state.snapshot.clone()) {
-                            state.version += 1;
-                            drop(state);
+                        let (changed, first) = {
+                            let mut state = self.lock();
+                            if state.sign == Sign::Off {
+                                return FRONT_EVERY;
+                            }
+                            let before = (state.sign, state.snapshot.clone());
+                            let first = state.sign != Sign::On;
+                            state.sign = Sign::On;
+                            state.snapshot = Some(snapshot);
+                            state.status = Status::Synced;
+                            let changed = before != (state.sign, state.snapshot.clone());
+                            if changed {
+                                state.version += 1;
+                            }
+                            (changed, first)
+                        };
+                        if changed {
                             (self.0.changed)();
+                        }
+                        if first {
+                            // Found signed in: the window goes out of the way, once.
+                            window.signed_in().await;
                         }
                         FRONT_EVERY
                     }

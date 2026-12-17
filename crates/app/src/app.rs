@@ -1066,6 +1066,10 @@ impl App {
         if self.0.config.quiet_accounts {
             return Ok(());
         }
+        // A window that is open, minimized since the listener signed in, is brought back.
+        if orca_players::attach::liminal_window::show().await.is_ok() {
+            return Ok(());
+        }
         orca_players::open_liminal_window().await.map_err(|error| error.to_string())
     }
 

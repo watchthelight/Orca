@@ -434,15 +434,20 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
 }
 
 /// A window that answers from a list, the last answer for ever.
-struct Made(Mutex<Vec<WindowAnswer>>);
+struct Made(Mutex<Vec<WindowAnswer>>, Arc<AtomicUsize>);
 
 impl Made {
     fn new(answers: Vec<WindowAnswer>) -> Self {
-        Self(Mutex::new(answers))
+        Self(Mutex::new(answers), Arc::default())
     }
 }
 
 impl Window for Made {
+    fn signed_in(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async {})
+    }
+
     fn read(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WindowAnswer> + Send + '_>> {
@@ -512,11 +517,20 @@ async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
         WindowAnswer::NotYet,
         WindowAnswer::Signed { members: own_members(), front: own_front() },
     ]);
+    let minimized = Arc::clone(&window.1);
     let liminal = Liminal::new(|| {});
     liminal.start(&tokio::runtime::Handle::current(), reader_of(&origin), None, Arc::new(window));
     liminal.sign_in();
     assert_eq!(liminal.state().sign, Sign::Closed);
     until(&liminal, |state| state.sign == Sign::On).await;
+    // Found signed in: the window is told once, to go out of the way.
+    for _ in 0..100 {
+        if minimized.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(minimized.load(Ordering::Relaxed), 1);
     let state = liminal.state();
     assert_eq!(state.status, Status::Synced);
     let snapshot = state.snapshot.expect("a picture");
