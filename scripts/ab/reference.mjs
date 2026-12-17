@@ -30,7 +30,7 @@
 // program as `ORCA_DEV_SKY_DIR`, so nothing is fetched. A second picture is taken a few seconds
 // after the first and compared, to show that the sky stands still.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -54,6 +54,43 @@ export const EXTRA = {
   "dial-playing": { lab: "playing", steps: [press('button[aria-label="Sky"]')] },
   ...Object.fromEntries([1, 2, 3, 4].map((n) => [`intro-${n + 1}`, { lab: "intro", steps: Array(n).fill(next) }])),
 };
+
+// More views, one file a part of the program under scripts/ab/extra/ (each exports `EXTRA`), so
+// work on different parts never edits the same table. An entry may also carry `stub`: the
+// source of a function `(command, args) => answer` laid over the page's calls to the program
+// before the page loads. Where it returns anything but undefined, that is the answer (as a
+// resolved promise); otherwise the call goes through. A library, a heart or the marks of who
+// has a track are then drawn from made-up answers, and no player is asked anything.
+const extraDir = new URL("./extra/", import.meta.url);
+if (existsSync(extraDir)) {
+  for (const file of readdirSync(extraDir).filter((f) => f.endsWith(".mjs")).sort()) {
+    Object.assign(EXTRA, (await import(new URL(file, extraDir))).EXTRA);
+  }
+}
+
+/** The page-side script that lays `stub` over the program's calls (Tauri's `invoke`). */
+function stubScript(stub) {
+  return `(() => {
+    const stub = (${stub});
+    const wrap = (internals) => {
+      if (!internals || internals.__orcaStubbed) return internals;
+      const real = internals.invoke.bind(internals);
+      internals.invoke = (command, args, options) => {
+        const answer = stub(command, args ?? {});
+        return answer === undefined ? real(command, args, options) : Promise.resolve(answer);
+      };
+      internals.__orcaStubbed = true;
+      return internals;
+    };
+    if (window.__TAURI_INTERNALS__) { wrap(window.__TAURI_INTERNALS__); return; }
+    let held;
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      configurable: true,
+      get: () => held,
+      set: (value) => { held = wrap(value); },
+    });
+  })()`;
+}
 
 const options = { sky: "30", scale: "1", size: "1100x740", port: "9391", states: null, exe: null, out: null, night: null, "sky-maps": null };
 const words = process.argv.slice(2);
@@ -132,6 +169,11 @@ for (const state of states) {
           window.Date = Fixed; })()`,
       });
       await send("Runtime.evaluate", { expression: `localStorage.setItem("sky.held", ${JSON.stringify(String(options.night))})` });
+      await send("Page.reload", {});
+      await sleep(1500);
+    }
+    if (extra?.stub) {
+      await send("Page.addScriptToEvaluateOnNewDocument", { source: stubScript(extra.stub) });
       await send("Page.reload", {});
       await sleep(1500);
     }
