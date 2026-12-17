@@ -77,6 +77,21 @@ fn newer_message(found: Option<&str>) -> String {
     )
 }
 
+/// Removes a file that something else may hold open for a moment (a scanner reading a link
+/// that was just written): a few tries over half a second, then it is left and said.
+fn remove_soon(path: &Path) {
+    for attempt in 0..10 {
+        match fs::remove_file(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+            Err(error) if attempt == 9 => {
+                eprintln!("orca install: could not remove {}: {error}", path.display());
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+}
+
 fn same_dir(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -203,7 +218,7 @@ impl<'a> Install<'a> {
             if link.is_file()
                 && native::link_target(&link).is_ok_and(|target| target.starts_with(dir))
             {
-                let _ = fs::remove_file(&link);
+                remove_soon(&link);
             }
         }
         if matches!(self.entry(), Entry::Nsis { dir: found, .. } if found == dir) {
