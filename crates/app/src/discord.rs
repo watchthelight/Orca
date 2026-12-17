@@ -29,6 +29,13 @@ use tokio::{
 const RETRY: Duration = Duration::from_secs(10);
 /// How long the Discord app has to answer the handshake.
 const ANSWER: Duration = Duration::from_secs(5);
+/// How many pipes Discord may have, `discord-ipc-0` to `discord-ipc-9`.
+const PIPE_COUNT: u32 = 10;
+/// The start of the name of Discord's pipes.
+#[cfg(windows)]
+const PIPES: &str = r"\\.\pipe\discord-ipc-";
+#[cfg(not(windows))]
+const PIPES: &str = "discord-ipc-";
 /// The art asset with Orca's icon, as uploaded to the application.
 const ICON: &str = "orca";
 
@@ -53,6 +60,8 @@ pub struct Discord {
     wanted: watch::Sender<Wanted>,
     shown: watch::Sender<bool>,
     client_id: Option<String>,
+    /// The start of the pipe's name; the number of the pipe follows it.
+    pipes: String,
 }
 
 impl std::fmt::Debug for Discord {
@@ -80,16 +89,26 @@ impl Discord {
     fn new(client_id: Option<String>) -> Self {
         let (wanted, _) = watch::channel(Wanted::default());
         let (shown, _) = watch::channel(false);
-        Self { wanted, shown, client_id }
+        Self { wanted, shown, client_id, pipes: PIPES.to_owned() }
+    }
+
+    /// The same, finding Discord on pipes of another name (the tests' made-up Discord).
+    #[cfg(all(test, windows))]
+    fn on_pipes(client_id: Option<String>, pipes: String) -> Self {
+        Self { pipes, ..Self::new(client_id) }
     }
 
     /// Starts the background worker. Called once, inside the runtime.
     pub fn start(&self, runtime: &tokio::runtime::Handle) {
-        let Some(id) = self.client_id.clone() else { return };
+        let Some(id) = self.client_id.clone() else {
+            // The one silent way to a missing status: say it, once.
+            log::info!("discord: no application id in this copy; the status stays off");
+            return;
+        };
         let wanted = self.wanted.subscribe();
         let shown = self.shown.clone();
         let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        runtime.spawn(run(id, started, wanted, shown));
+        runtime.spawn(run(id, started, wanted, shown, self.pipes.clone()));
     }
 
     pub fn set(&self, wanted: Wanted) {
@@ -122,12 +141,23 @@ fn activity(wanted: Wanted, started: u64) -> Value {
     activity
 }
 
+/// Says a thing in the log when it differs from what was said last, so a Discord that is not
+/// there does not fill the log every ten seconds.
+fn note(told: &mut String, text: String) {
+    if *told != text {
+        log::info!("discord: {text}");
+        *told = text;
+    }
+}
+
 async fn run(
     id: String,
     started: u64,
     mut wanted: watch::Receiver<Wanted>,
     shown: watch::Sender<bool>,
+    pipes: String,
 ) {
+    let mut told = String::new();
     loop {
         // Nothing to do while it is off: wait for the switch.
         if !wanted.borrow_and_update().on {
@@ -137,11 +167,25 @@ async fn run(
             }
             continue;
         }
-        if let Some(pipe) = connect().await {
-            // Returns when Discord goes away or the switch goes off; the activity is cleared
-            // on the way out when the pipe is still there.
-            serve(pipe, &id, started, &mut wanted, &shown).await;
-            shown.send_replace(false);
+        // Every pipe is tried until one answers the handshake: the first one that opens may
+        // be one nobody serves (another program's, or one Discord holds for somebody else).
+        let mut why = "no Discord pipe to open".to_owned();
+        let mut served = false;
+        for n in 0..PIPE_COUNT {
+            let Some(pipe) = open(&pipes, n) else { continue };
+            match serve(pipe, &id, started, &mut wanted, &shown).await {
+                Served::Ended => {
+                    served = true;
+                    break;
+                }
+                Served::Never(reason) => why = format!("pipe {n}: {reason}"),
+            }
+        }
+        shown.send_replace(false);
+        if served {
+            told.clear();
+        } else {
+            note(&mut told, format!("not connected, trying again every few seconds ({why})"));
         }
         // Not running, or gone: try again a little later, or at once when the switch moves.
         tokio::select! {
@@ -152,18 +196,12 @@ async fn run(
 }
 
 #[cfg(windows)]
-async fn connect() -> Option<tokio::net::windows::named_pipe::NamedPipeClient> {
-    use tokio::net::windows::named_pipe::ClientOptions;
-    for n in 0..10 {
-        if let Ok(pipe) = ClientOptions::new().open(format!(r"\\.\pipe\discord-ipc-{n}")) {
-            return Some(pipe);
-        }
-    }
-    None
+fn open(pipes: &str, n: u32) -> Option<tokio::net::windows::named_pipe::NamedPipeClient> {
+    tokio::net::windows::named_pipe::ClientOptions::new().open(format!("{pipes}{n}")).ok()
 }
 
 #[cfg(not(windows))]
-async fn connect() -> Option<tokio::io::DuplexStream> {
+fn open(_pipes: &str, _n: u32) -> Option<tokio::io::DuplexStream> {
     None
 }
 
@@ -204,43 +242,52 @@ fn set_activity(activity: Value, nonce: u64) -> Value {
     })
 }
 
+/// How a try on one pipe went.
+enum Served {
+    /// The handshake did not finish: why.
+    Never(String),
+    /// Discord took the connection and it is over now (Discord went, or the switch went off).
+    Ended,
+}
+
 async fn serve<P>(
     pipe: P,
     id: &str,
     started: u64,
     wanted: &mut watch::Receiver<Wanted>,
     shown: &watch::Sender<bool>,
-) where
+) -> Served
+where
     P: AsyncReadExt + AsyncWriteExt + Unpin,
 {
     let (mut read, mut write) = tokio::io::split(pipe);
     if write.write_all(&frame(HANDSHAKE, &json!({ "v": 1, "client_id": id }))).await.is_err() {
-        return;
+        return Served::Never("closed at the handshake".to_owned());
     }
     // The first answer is READY, or an error (an unknown application id, for one).
     match tokio::time::timeout(ANSWER, read_frame(&mut read)).await {
         Ok(Some((FRAME, body))) if body["evt"] == "READY" => {}
         Ok(Some((_, body))) => {
-            log::info!(
-                "discord: handshake refused: {}",
-                body["message"].as_str().unwrap_or("no reason")
-            );
-            return;
+            let reason = body["message"].as_str().unwrap_or("no reason");
+            log::info!("discord: handshake refused: {reason}");
+            return Served::Never(format!("handshake refused: {reason}"));
         }
-        _ => return,
+        Ok(None) => return Served::Never("closed without an answer".to_owned()),
+        Err(_) => return Served::Never("no answer to the handshake".to_owned()),
     }
+    log::info!("discord: connected");
     let mut nonce = 1u64;
     let mut now = *wanted.borrow_and_update();
     if write.write_all(&frame(FRAME, &set_activity(activity(now, started), nonce))).await.is_err() {
-        return;
+        return Served::Ended;
     }
     loop {
         tokio::select! {
             got = read_frame(&mut read) => match got {
                 Some((PING, body)) => {
-                    if write.write_all(&frame(PONG, &body)).await.is_err() { return; }
+                    if write.write_all(&frame(PONG, &body)).await.is_err() { return Served::Ended; }
                 }
-                Some((CLOSE, _)) | None => return,
+                Some((CLOSE, _)) | None => return Served::Ended,
                 Some((FRAME, body)) => {
                     if body["cmd"] == "SET_ACTIVITY" {
                         let ok = body["evt"] != "ERROR";
@@ -263,16 +310,16 @@ async fn serve<P>(
                 Some(_) => {}
             },
             changed = wanted.changed() => {
-                if changed.is_err() { return; }
+                if changed.is_err() { return Served::Ended; }
                 now = *wanted.borrow_and_update();
                 nonce += 1;
                 if write.write_all(&frame(FRAME, &set_activity(activity(now, started), nonce))).await.is_err() {
-                    return;
+                    return Served::Ended;
                 }
                 if !now.on {
                     // Cleared; let Discord take it, then let the pipe go.
                     let _ = tokio::time::timeout(ANSWER, read_frame(&mut read)).await;
-                    return;
+                    return Served::Ended;
                 }
             }
         }
@@ -373,5 +420,173 @@ mod tests {
     fn a_copy_without_an_application_id_says_so() {
         let discord = Discord::new(None);
         assert!(!discord.state().available);
+    }
+
+    /// Made-up Discords on real named pipes, with the whole of `Discord` on the other end:
+    /// the switch as it stands at start, the handshake, the activity, the Pod and the clear.
+    #[cfg(windows)]
+    mod on_pipes {
+        use super::*;
+        use tokio::{net::windows::named_pipe::ServerOptions, sync::mpsc};
+
+        /// What the made-up Discord on a pipe does with the one who connects.
+        #[derive(Clone, Copy)]
+        enum Kind {
+            /// Answers the handshake with READY and takes every activity.
+            Answers,
+            /// Takes the connection and drops it at once.
+            Drops,
+        }
+
+        fn prefix(tag: &str) -> String {
+            format!(r"\\.\pipe\orca-test-{}-{tag}-ipc-", std::process::id())
+        }
+
+        /// A made-up Discord on pipe `n`, made at once so the pipe exists when this returns.
+        /// Every frame it reads goes to `seen`.
+        fn fake(
+            prefix: &str,
+            n: u32,
+            kind: Kind,
+            seen: mpsc::UnboundedSender<(u32, Value)>,
+        ) -> tokio::task::JoinHandle<()> {
+            let server = ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(format!("{prefix}{n}"))
+                .expect("the made-up pipe is made");
+            tokio::spawn(async move {
+                if server.connect().await.is_err() {
+                    return;
+                }
+                if matches!(kind, Kind::Drops) {
+                    return;
+                }
+                let (mut read, mut write) = tokio::io::split(server);
+                while let Some((op, body)) = listening_read(&mut read).await {
+                    let _ = seen.send((op, body.clone()));
+                    let answer = if op == HANDSHAKE {
+                        json!({ "cmd": "DISPATCH", "evt": "READY" })
+                    } else {
+                        json!({ "cmd": "SET_ACTIVITY", "evt": null })
+                    };
+                    if write.write_all(&frame(FRAME, &answer)).await.is_err() {
+                        return;
+                    }
+                }
+            })
+        }
+
+        /// `read_frame` for a pipe that can still say "no client yet" (Windows error 536)
+        /// just after `connect`: the read is tried again.
+        async fn listening_read<R: AsyncReadExt + Unpin>(read: &mut R) -> Option<(u32, Value)> {
+            let mut head = [0u8; 8];
+            loop {
+                match read.read_exact(&mut head).await {
+                    Ok(_) => break,
+                    Err(error) if error.raw_os_error() == Some(536) => {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Err(_) => return None,
+                }
+            }
+            let len = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
+            let mut body = vec![0u8; len];
+            read.read_exact(&mut body).await.ok()?;
+            Some((
+                u32::from_le_bytes(head[..4].try_into().ok()?),
+                serde_json::from_slice(&body).unwrap_or(Value::Null),
+            ))
+        }
+
+        async fn next(seen: &mut mpsc::UnboundedReceiver<(u32, Value)>) -> (u32, Value) {
+            tokio::time::timeout(Duration::from_secs(5), seen.recv())
+                .await
+                .expect("a frame came in time")
+                .expect("the made-up Discord is there")
+        }
+
+        async fn shown(discord: &Discord, want: bool) {
+            for _ in 0..100 {
+                if discord.state().shown == want {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+            assert_eq!(discord.state().shown, want, "what Discord shows");
+        }
+
+        #[tokio::test]
+        async fn a_switch_that_is_on_at_start_sends_the_handshake_and_the_activity() {
+            let pipes = prefix("on");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let _discord = fake(&pipes, 0, Kind::Answers, tx);
+            let discord = Discord::on_pipes(Some("123".into()), pipes);
+            // The page's word comes before the worker starts, as at launch.
+            discord.set(Wanted { on: true, pod: None });
+            discord.start(&tokio::runtime::Handle::current());
+
+            let (op, hello) = next(&mut seen).await;
+            assert_eq!(
+                (op, hello["client_id"].as_str(), hello["v"].as_u64()),
+                (HANDSHAKE, Some("123"), Some(1))
+            );
+            let (op, set) = next(&mut seen).await;
+            assert_eq!((op, set["cmd"].as_str()), (FRAME, Some("SET_ACTIVITY")));
+            let activity = &set["args"]["activity"];
+            assert_eq!(activity["assets"]["large_image"], "orca");
+            assert_eq!(activity["party"], Value::Null, "no Pod, no party");
+            assert_eq!(set["args"]["pid"], std::process::id());
+            shown(&discord, true).await;
+        }
+
+        #[tokio::test]
+        async fn a_pod_gives_the_party_size_and_the_switch_off_clears_it() {
+            let pipes = prefix("pod");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let _discord = fake(&pipes, 0, Kind::Answers, tx);
+            let discord = Discord::on_pipes(Some("123".into()), pipes);
+            discord.set(Wanted { on: true, pod: None });
+            discord.start(&tokio::runtime::Handle::current());
+            let _hello = next(&mut seen).await;
+            let _plain = next(&mut seen).await;
+
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            let (_, set) = next(&mut seen).await;
+            assert_eq!(set["args"]["activity"]["state"], "In a Pod");
+            assert_eq!(set["args"]["activity"]["party"]["size"], json!([3, 8]));
+
+            discord.set(Wanted { on: false, pod: None });
+            let (_, set) = next(&mut seen).await;
+            assert_eq!(set["args"]["activity"], Value::Null, "cleared");
+            shown(&discord, false).await;
+        }
+
+        #[tokio::test]
+        async fn a_switch_that_is_off_at_start_sends_nothing_until_it_is_turned_on() {
+            let pipes = prefix("off");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let _discord = fake(&pipes, 0, Kind::Answers, tx);
+            let discord = Discord::on_pipes(Some("123".into()), pipes);
+            discord.start(&tokio::runtime::Handle::current());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(seen.try_recv().is_err(), "nothing is sent while the switch is off");
+            discord.set(Wanted { on: true, pod: None });
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["cmd"], "SET_ACTIVITY");
+        }
+
+        #[tokio::test]
+        async fn a_pipe_that_drops_the_handshake_does_not_hide_the_next_one() {
+            let pipes = prefix("dead");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let _dead = fake(&pipes, 0, Kind::Drops, tx.clone());
+            let _live = fake(&pipes, 1, Kind::Answers, tx);
+            let discord = Discord::on_pipes(Some("123".into()), pipes);
+            discord.set(Wanted { on: true, pod: None });
+            discord.start(&tokio::runtime::Handle::current());
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["cmd"], "SET_ACTIVITY");
+            shown(&discord, true).await;
+        }
     }
 }
