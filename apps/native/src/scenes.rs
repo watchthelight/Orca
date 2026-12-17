@@ -778,6 +778,8 @@ impl Shell {
             attaching,
             waiting: &waiting,
             clearing: self.clearing,
+            said: &self.news.said,
+            fresh: &self.news.fresh,
         };
         let shown = Pod {
             view,
@@ -895,6 +897,9 @@ impl Shell {
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
         }
+        if let Some(until) = self.news.fresh_until {
+            soonest(until);
+        }
         if let Some(at) = at {
             frame.command(Command::WakeAt(at));
         }
@@ -934,6 +939,7 @@ impl Shell {
         }
         self.follow_add(now);
         self.settle_moves(now);
+        self.watch_queue(now);
         self.dial_tick(now);
         self.gaps_tick(now);
         if now >= self.next_update {
@@ -1770,6 +1776,19 @@ impl Shell {
             .unwrap_or_else(|| view.queue.upcoming.clone())
     }
 
+    /// Reads the host's queue for what a screen reader is to be told of it.
+    fn watch_queue(&mut self, now: Instant) {
+        match &self.view {
+            Some(view) => self.news.observe(view, &self.moves, now),
+            None => self.news = crate::queue_news::Watch::default(),
+        }
+    }
+
+    /// Says something about the queue to a screen reader.
+    fn say_queue(&mut self, text: String) {
+        self.news.say(text);
+    }
+
     /// Moves the answered ones out once the host's list shows them or a moment has passed, and
     /// ends a carry that a lock has come over (the footer says why).
     fn settle_moves(&mut self, now: Instant) {
@@ -1801,6 +1820,13 @@ impl Shell {
         scroll: f32,
         phase: Carrying,
     ) {
+        if phase == Carrying::Cancelled {
+            // Escape: the row goes back where it was, and the reader is told.
+            if self.carry.take().is_some() {
+                self.say_queue(orca_interface::screens::pod::words::MOVE_CANCELLED.to_owned());
+            }
+            return;
+        }
         let rows = self.shown_upcoming();
         let Some(view) = self.view.clone() else { return };
         if queue_off(&view).is_some() {
@@ -1845,6 +1871,7 @@ impl Shell {
     /// has answered (`pod/Queue.svelte`, `moveTo`).
     fn ask_move(&mut self, rows: &[Item], id: &str, index: usize) {
         let id = id.to_owned();
+        self.news.moved(&id);
         let place = crate::reorder::Place::at(rows, &id, index);
         self.moves_asked += 1;
         let asked = self.moves_asked;
@@ -2233,9 +2260,11 @@ impl Shell {
         } else if pressed == queue::CLEAR_GO {
             self.clearing = false;
             if queue_off(view).is_none() {
+                self.news.cleared(Instant::now());
                 self.send(serde_json::json!({"do": "clear"}));
             }
         } else if pressed == queue::SHUFFLE {
+            self.news.shuffled(Instant::now());
             self.send(serde_json::json!({"do": "shuffle"}));
         } else if pressed == queue::REPEAT {
             let next = match view.queue.repeat.as_str() {

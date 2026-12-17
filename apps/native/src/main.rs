@@ -35,6 +35,7 @@ mod picture;
 mod pictures;
 mod podrow;
 mod question;
+mod queue_news;
 mod reorder;
 mod router;
 mod scenes;

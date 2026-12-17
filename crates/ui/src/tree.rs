@@ -236,6 +236,34 @@ pub struct Item {
     /// The box is a modal dialog (`dialog.showModal()`): while it is there, the keyboard and a
     /// screen reader reach what is in it and nothing else.
     pub modal: bool,
+    /// The rest of what a screen reader is told.
+    pub speech: Speech,
+}
+
+/// How a live region is announced when its words change (`aria-live`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Live {
+    /// Said when the screen reader is done with what it is saying.
+    Polite,
+    /// Said at once.
+    Assertive,
+}
+
+/// What a screen reader is told of a box beyond its role and name: the states and words that
+/// the page gives with `aria-describedby`, `aria-live`, `aria-pressed` and `aria-checked`,
+/// `aria-valuetext` and `aria-expanded`. Nothing here changes how the box looks or works.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Speech {
+    /// A longer account of the box, said after its name (`aria-describedby`).
+    pub description: Option<String>,
+    /// Its words are announced as they change (`aria-live`).
+    pub live: Option<Live>,
+    /// On or off, for a switch, a check or a toggle button (`aria-checked`, `aria-pressed`).
+    pub toggled: Option<bool>,
+    /// What its value is, in words (`aria-valuetext`).
+    pub value_text: Option<String>,
+    /// Open or shut, for what opens a menu or a panel (`aria-expanded`).
+    pub expanded: Option<bool>,
 }
 
 /// A scrolling region as the window moves it.
@@ -276,6 +304,8 @@ pub struct Control {
     pub busy: bool,
     /// The control lies in a modal dialog ([`Node::modal`]).
     pub modal: bool,
+    /// The rest of what a screen reader is told.
+    pub speech: Speech,
     /// The key of the innermost scrolling region the control lies in.
     pub region: Option<Key>,
 }
@@ -425,6 +455,38 @@ impl Node {
     pub fn title(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.item.title = if text.trim().is_empty() { None } else { Some(text) };
+        self
+    }
+
+    /// A longer account of the box for a screen reader, said after its name
+    /// (`aria-describedby`).
+    pub fn description(mut self, text: impl Into<String>) -> Self {
+        self.item.speech.description = Some(text.into());
+        self
+    }
+
+    /// Makes the box a live region: its words are said as they change (`aria-live`). Give it
+    /// words with [`Node::access`]; the box need not be drawn or be a control.
+    pub fn live(mut self, how: Live) -> Self {
+        self.item.speech.live = Some(how);
+        self
+    }
+
+    /// Tells a screen reader the box is on or off (`aria-checked`, `aria-pressed`).
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.item.speech.toggled = Some(on);
+        self
+    }
+
+    /// What the box's value is in words (`aria-valuetext`).
+    pub fn value_text(mut self, text: impl Into<String>) -> Self {
+        self.item.speech.value_text = Some(text.into());
+        self
+    }
+
+    /// Tells a screen reader the box is open or shut (`aria-expanded`).
+    pub fn expanded(mut self, open: bool) -> Self {
+        self.item.speech.expanded = Some(open);
         self
     }
 
@@ -995,6 +1057,7 @@ impl Tree {
                 walks: item.walks,
                 busy: item.busy,
                 modal,
+                speech: item.speech.clone(),
                 region,
             });
         }
@@ -1005,6 +1068,58 @@ impl Tree {
         };
         for child in self.taffy.children(node).unwrap_or_default() {
             self.controls_in(Some(node), child, self.below(node, at), region, modal, out);
+        }
+    }
+
+    /// The boxes a screen reader is told of that are not controls: ones with words and no key
+    /// (a hidden line, a live region, a label). Each has a key made for it that stands for it
+    /// in the accessibility tree only; it is not a stop of the keyboard. Said while a screen
+    /// reader is running, so it is not asked for otherwise.
+    pub fn notes(&self) -> Vec<Control> {
+        let mut out = Vec::new();
+        self.notes_in(None, self.root, sk::Point::default(), &mut out);
+        out
+    }
+
+    fn notes_in(
+        &self,
+        parent: Option<NodeId>,
+        node: NodeId,
+        origin: sk::Point,
+        out: &mut Vec<Control>,
+    ) {
+        let Ok(layout) = self.taffy.layout(node) else { return };
+        let at = origin + place(&self.taffy, parent, layout);
+        let item = self.taffy.get_node_context(node);
+        if item.is_some_and(|item| item.look.opacity <= 0.0) {
+            return;
+        }
+        if let Some(item) = item
+            && item.key.is_none()
+            && (item.access.is_some() || item.speech.live.is_some())
+        {
+            out.push(Control {
+                key: crate::anim::sub(crate::anim::key("note"), out.len() as u64),
+                name: item.name,
+                rect: sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height),
+                access: item.access.clone(),
+                editable: false,
+                value: None,
+                disabled: item.disabled,
+                slider: false,
+                carry: false,
+                tab: false,
+                carry_in: None,
+                double: false,
+                walks: false,
+                busy: item.busy,
+                modal: false,
+                speech: item.speech.clone(),
+                region: None,
+            });
+        }
+        for child in self.taffy.children(node).unwrap_or_default() {
+            self.notes_in(Some(node), child, self.below(node, at), out);
         }
     }
 

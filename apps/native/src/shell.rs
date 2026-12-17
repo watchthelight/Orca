@@ -231,6 +231,8 @@ pub struct Shell {
     pub carry: Option<crate::reorder::Carried>,
     /// Moves of queue rows asked for and not yet answered by the Pod's list.
     pub moves: Vec<crate::reorder::Move>,
+    /// What the queue says to a screen reader.
+    pub news: crate::queue_news::Watch,
     pub moves_asked: u64,
     /// The link being pasted for a queue row, if one is.
     pub attaching: Option<crate::reorder::Attach>,
@@ -418,6 +420,7 @@ impl Shell {
             moved: false,
             carry: None,
             moves: Vec::new(),
+            news: crate::queue_news::Watch::default(),
             moves_asked: 0,
             attaching: None,
             queue_reflow: std::cell::RefCell::default(),
@@ -1434,6 +1437,9 @@ impl Shell {
                 if ok {
                     for each in self.moves.iter_mut().filter(|each| each.key == key) {
                         each.answered = Some(Instant::now());
+                        if !each.remove {
+                            self.news.accepted(&each.item);
+                        }
                     }
                 } else {
                     self.moves.retain(|each| each.key != key);

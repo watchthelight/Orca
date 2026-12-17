@@ -738,6 +738,8 @@ impl Shell {
                     let effects = self.gaps.dial.let_go(reduced);
                     self.dial_apply(effects);
                 }
+                // A carry the window cancels is one along a list, which the dial is not.
+                Carrying::Cancelled => {}
             }
             true
         } else if key == dial_keys::RING {

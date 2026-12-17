@@ -85,6 +85,10 @@ pub struct Motion<'a> {
     pub waiting: &'a std::collections::HashSet<String>,
     /// The question before the queue is cleared is on (`clearing`).
     pub clearing: bool,
+    /// What a screen reader is told of the queue: the polite live region (`said`).
+    pub said: &'a str,
+    /// Rows somebody else just added or moved (`row--fresh`).
+    pub fresh: &'a std::collections::HashSet<String>,
 }
 
 /// Where a carried row lands among the others when it is let go over gap `to`
@@ -263,6 +267,8 @@ struct Shown<'a> {
     carried: bool,
     /// A change of this row waits for the host.
     waiting: bool,
+    /// Somebody else just added or moved the row.
+    fresh: bool,
 }
 
 /// The word button of a row (`.button--quiet.row__word`): 28 high, the small type at 600, in
@@ -278,7 +284,7 @@ fn word_button(ui: &mut Ui, key: Key, name: &'static str, words: &str) -> Node {
 /// One row: the cover, the words, what can be done with it, the time, who added it, and the
 /// mark or the handle.
 fn row(ui: &mut Ui, shown: Shown) -> Node {
-    let Shown { view, item, spot, cover, allowed, drawn, carried, waiting } = shown;
+    let Shown { view, item, spot, cover, allowed, drawn, carried, waiting, fresh } = shown;
     let theme = ui.theme;
     let current = spot == Spot::Current;
     let left = spot == Spot::Left;
@@ -310,7 +316,13 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         tweens.to(sub(id, 7), f32::from(u8::from(waiting)), duration::STATE as f32, curve::standard)
     };
     let stepped_back = 1.0 - 0.5 * dim;
-    let ground = if current { theme.wash_strong } else { mix(CLEAR, theme.wash, wash) };
+    let ground = if current {
+        theme.wash_strong
+    } else if fresh {
+        theme.wash
+    } else {
+        mix(CLEAR, theme.wash, wash)
+    };
     let by_ink = if current { theme.fg } else { theme.fg_soft };
     let title_ink = if troubled(view, item) { theme.fg_soft } else { theme.fg };
 
@@ -426,6 +438,7 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
             .name("adder")
             .look(Look { opacity: stepped_back, ..Look::default() })
             .title(words::added_by(&adder.name))
+            .access(accesskit::Role::Label, words::added_by(&adder.name))
             .child(avatar(ui, Some(&adder.name), adder.avatar.hue, 18.0, false)),
         );
     }
@@ -512,6 +525,7 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
         .double()
         .walks()
         .busy(waiting)
+        .description(words::ROW_KEYS)
         .access(accesskit::Role::ListItem, item.track.title.clone());
     if waiting {
         node = node.title(words::WAITING_FOR_HOST);
@@ -713,6 +727,7 @@ fn rows(
                 drawn: drawn.get(at).copied(),
                 carried: is_held,
                 waiting: motion.waiting.contains(&item.id),
+                fresh: motion.fresh.contains(&item.id),
             },
         ));
         if form_at == Some(at)
@@ -747,6 +762,7 @@ fn rows(
                 drawn: Some(Drawn { id: 0, dy: 0.0, opacity: faded }),
                 carried: false,
                 waiting: false,
+                fresh: false,
             },
         );
         copy.style.position = Position::Absolute;
@@ -930,7 +946,21 @@ pub fn queue(
         ..Style::default()
     })
     .name("queue")
-    .children([head, body, foot])
+    .children([head, body, foot, announce(motion.said)])
+}
+
+/// The polite live region of the queue: nothing to see, and what it holds is said as it
+/// changes (`<p class="sr" aria-live="polite">`).
+fn announce(said: &str) -> Node {
+    Node::new(Style {
+        position: Position::Absolute,
+        size: Size { width: length(0.0), height: length(0.0) },
+        ..Style::default()
+    })
+    .name("queue-said")
+    .inert()
+    .live(orca_ui::tree::Live::Polite)
+    .access(accesskit::Role::Status, said)
 }
 
 #[cfg(test)]

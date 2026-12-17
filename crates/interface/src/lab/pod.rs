@@ -313,6 +313,8 @@ pub fn build<'a>(
             attaching,
             waiting: &waiting,
             clearing: wish.as_ref().is_some_and(|wish| wish.clearing),
+            said: "",
+            fresh: &Default::default(),
         },
         row: {
             let mut row = staged.map(|staged| staged.row).unwrap_or_default();
