@@ -152,6 +152,8 @@ pub struct Beyond {
     pub friend_settings: FriendSettings,
     /// The friend whose page is open in the Friends category.
     pub friend: Option<FriendPage>,
+    /// Profile's picture choices.
+    pub picture: crate::screens::settings::picture::PictureView,
 }
 
 /// The way back, a quiet 32 pixel icon button.

@@ -40,6 +40,8 @@ pub enum Reply {
     LogsSent(Result<String, String>),
     /// A friend's numbers, for the page of `id`.
     Stats { id: String, result: Box<Result<FriendStats, String>> },
+    /// The picture choices of Profile.
+    Picture(Box<crate::more_picture::Pic>),
 }
 
 /// The words of "Forget your Orca id?".
@@ -143,6 +145,9 @@ impl Shell {
 
     /// A control of a page of Settings was pressed. Whether it was one of theirs.
     pub fn more_keys(&mut self, pressed: Key) -> bool {
+        if self.picture_key(pressed) {
+            return true;
+        }
         use panes::keys as k;
         if pressed == page_keys::BACK {
             self.more.beyond.inner = None;
@@ -296,6 +301,7 @@ impl Shell {
     pub fn more_reply(&mut self, reply: Reply) {
         match reply {
             reply @ (Reply::LogsPreview(_) | Reply::LogsSent(_)) => self.logs_reply(reply),
+            Reply::Picture(pic) => self.picture_reply(*pic),
             Reply::Licenses(Ok(text)) => {
                 self.more.beyond.licenses = LongText::new(text);
                 self.open_inner(Inner::Licenses);

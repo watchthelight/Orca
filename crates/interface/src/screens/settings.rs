@@ -14,7 +14,9 @@ use crate::screens::settings_panes::{
     self, Beyond, FriendsPane, HelpPane, Inner, PlayerPane, PrivacyPane, SkyPane, UpdatesPane,
 };
 use crate::theme::{radius, space, text};
-use crate::widgets::{Button, CLEAR, Kind, avatar_with, button};
+use crate::widgets::{Button, CLEAR, Kind, button};
+
+pub mod picture;
 
 pub mod keys {
     use super::{Key, key};
@@ -326,75 +328,6 @@ fn name_group(ui: &mut Ui, profile: &Profile, typed: &mut Field) -> Node {
     ])
 }
 
-fn picture_group(ui: &mut Ui, profile: &Profile) -> Node {
-    let theme = ui.theme;
-    let now = match &profile.source {
-        Source::Color => words::USING_COLOR.to_string(),
-        Source::Service(name) => words::using_from(name),
-    };
-    let current = Node::new(Style {
-        display: Display::Flex,
-        align_items: AlignItems::CENTER,
-        gap: Size { width: length(space::S3), height: zero() },
-        ..Style::default()
-    })
-    .name("picture-now")
-    .children([
-        avatar_with(ui, Some(&profile.saved), profile.hue, 56.0, false, false),
-        Node::text(ui.fonts.shape(&now, &text::BODY), text::BODY.line, theme.fg_soft),
-    ]);
-    let mut parts = vec![current];
-    if profile.signed_in.is_empty() {
-        parts.push(Node::paragraph(words::SIGN_IN_FIRST, text::META, theme.fg_soft, Align::Start));
-    }
-    // One stack of buttons, every one as wide as the widest.
-    let mut choices = Vec::new();
-    for (index, service) in profile.signed_in.iter().enumerate() {
-        let label = words::use_from(service);
-        choices.push(button(
-            ui,
-            Button::new(sub(keys::USE_SPOTIFY, index as u64), "use-service", Kind::Line, &label),
-        ));
-    }
-    let discord = words::use_from("Discord");
-    choices.push(button(
-        ui,
-        Button::new(keys::USE_DISCORD, "use-discord", Kind::Line, &discord)
-            .disabled(!profile.discord_available),
-    ));
-    parts.push(
-        Node::new(Style {
-            display: Display::Grid,
-            justify_self: Some(AlignItems::START),
-            gap: Size { width: zero(), height: length(space::S2) },
-            ..Style::default()
-        })
-        .name("picture-choices")
-        .children(choices),
-    );
-    if profile.signed_in.is_empty() && !profile.missing.is_empty() {
-        parts.push(Node::paragraph(
-            words::not_in_build(&profile.missing.join(" and ")),
-            text::META,
-            theme.fg_soft,
-            Align::Start,
-        ));
-    }
-    if !profile.discord_available {
-        parts.push(Node::paragraph(
-            words::not_in_build("Discord"),
-            text::META,
-            theme.fg_soft,
-            Align::Start,
-        ));
-    }
-    group(vec![
-        heading(ui, words::PICTURE_TITLE),
-        Node::paragraph(words::PICTURE_LINE, text::BODY, theme.fg_soft, Align::Start),
-        grid(space::S3, parts).name("picture"),
-    ])
-}
-
 /// The pane of one category: its name, then what it holds.
 fn pane(
     ui: &mut Ui,
@@ -424,7 +357,10 @@ fn pane(
         let body = match view.pane {
             Pane::Profile => grid(
                 space::S6,
-                vec![name_group(ui, &view.profile, typed), picture_group(ui, &view.profile)],
+                vec![
+                    name_group(ui, &view.profile, typed),
+                    picture::picture_group(ui, &view.profile, &beyond.picture),
+                ],
             ),
             Pane::Player => settings_panes::player(ui, &view.player),
             Pane::Sky => settings_panes::sky(ui, &view.sky, &mut beyond.sky),

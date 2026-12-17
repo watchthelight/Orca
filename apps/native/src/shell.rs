@@ -625,6 +625,7 @@ impl Shell {
         };
         self.settings_name = Field::new(self.name.clone());
         self.more.reset(&self.store);
+        self.read_picture();
         if entry == "pod" || (entry == "update" && self.view.is_some()) {
             self.pod_settings = true;
         } else {

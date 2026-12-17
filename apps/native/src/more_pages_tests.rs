@@ -143,6 +143,34 @@ async fn what_the_log_and_the_send_come_back_with_is_kept_and_said() {
 }
 
 #[tokio::test]
+async fn a_picture_that_was_read_is_shown_and_a_failed_one_is_said() {
+    use crate::more_picture::{Kept, Pic};
+    let mut shell = shell();
+    let rgba = vec![200u8; 4 * 4 * 4];
+    let kept = Kept { from: Some("Discord".into()), bytes: vec![], width: 4, height: 4, rgba };
+    shell.picture_reply(Pic::Loaded(Some(kept)));
+    let view = &shell.more.beyond.picture;
+    assert!(view.ready && view.image.is_some());
+    assert_eq!(view.from.as_deref(), Some("Discord"));
+    shell.picture_reply(Pic::Chosen {
+        discord: false,
+        service: "Spotify".into(),
+        result: Err("no_picture".into()),
+    });
+    let view = &shell.more.beyond.picture;
+    assert_eq!(view.notice.as_deref(), Some("Your Spotify account has no profile picture."));
+    // The picture in use stays.
+    assert!(view.image.is_some());
+    // A cancelled Discord sign-in says nothing.
+    shell.picture_reply(Pic::Chosen {
+        discord: true,
+        service: "Discord".into(),
+        result: Err("cancelled".into()),
+    });
+    assert!(shell.more.beyond.picture.discord_notice.is_none());
+}
+
+#[tokio::test]
 async fn numbers_for_a_page_that_is_gone_are_dropped() {
     let mut shell = shell();
     shell.more_reply(Reply::Stats { id: "x".into(), result: Box::new(Err("network".into())) });

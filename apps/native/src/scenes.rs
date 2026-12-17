@@ -518,11 +518,10 @@ impl Shell {
     }
 
     fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        self.sync_picture();
         let discord = self.core.discord_account();
-        let source = match self.core.avatar_get().and_then(|saved| saved.source) {
-            Some(orca_app::avatar::Source::Spotify) => Source::Service("Spotify".into()),
-            Some(orca_app::avatar::Source::Tidal) => Source::Service("TIDAL".into()),
-            Some(orca_app::avatar::Source::Discord) => Source::Service("Discord".into()),
+        let source = match self.more.beyond.picture.from.clone() {
+            Some(name) => Source::Service(name),
             None => Source::Color,
         };
         let hue = f64::from(self.store.hue());

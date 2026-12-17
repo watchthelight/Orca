@@ -69,7 +69,21 @@ const typeNote = `(() => {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 })()`;
 
+// Accounts as the page reads them (lib/shell.ts parseAccounts): Spotify through its app, TIDAL
+// not signed in, and Discord's own state.
+const accountsStub = (spotify, discord) => `(command) => {
+  if (command === "accounts") return [
+    { player: "spotify", through_player: true, available: true, signed_in: ${spotify}, waiting: false },
+    { player: "tidal", through_player: false, available: true, signed_in: false, waiting: false },
+  ];
+  if (command === "discord_account") return { available: true, signed_in: ${discord}, waiting: false };
+  if (command === "avatar_get") return null;
+  return undefined;
+}`;
+
 export const EXTRA = {
+  "settings-picture-signed-out": { lab: "settings", stub: accountsStub(false, false), steps: [] },
+  "settings-picture-discord": { lab: "settings", stub: accountsStub(true, true), steps: [] },
   "logs-text": { lab: "logs", stub: logsStub, steps: [typeNote, press(".report__details summary")] },
   "settings-licenses": { lab: "settings", stub: licensesStub, steps: [tab(6), button("Show licenses")] },
   "settings-privacy-policy": { lab: "settings", steps: [tab(4), opens("privacy")] },

@@ -54,6 +54,9 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The kept picture is a WebP file, and the Skia build has no WebP encoder (and no decoder): this
+# pure Rust crate (MIT or Apache-2.0, deny.toml allows both) writes the picture and reads it back.
+image-webp = "0.2"
 sha2 = "0.11"
 # What the Rust interface is drawn with: Skia, which reaches DirectWrite for text. The crate
 # brings Skia as a library built by its project, fetched when it is first built

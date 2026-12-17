@@ -8,15 +8,15 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
-use super::settings::lab_settings;
+use super::settings::{lab_beyond, lab_settings};
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
 use crate::field::Field;
 use crate::longtext::LongText;
+use crate::screens::settings::picture::DiscordChoice;
 use crate::screens::settings::{self, Pane};
 use crate::screens::settings_panes::{
-    Beyond, Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, Preview, Progress,
-    Update,
+    Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, Preview, Progress, Update,
 };
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -108,13 +108,22 @@ pub fn build<'a>(
     name.caret_off();
     let mut code = Field::new("");
     code.caret_off();
-    let mut beyond = Beyond::default();
+    let mut beyond = lab_beyond();
     beyond.sky.lat.caret_off();
     beyond.sky.lon.caret_off();
     if state == "logs-text" {
         return Some(logs_state(&mut ui, elevation, &sky));
     }
     match state {
+        // No music account signed in, Discord available and not signed in.
+        "settings-picture-signed-out" => {
+            beyond.picture.services[0].signed_in = false;
+            beyond.picture.discord = Some(DiscordChoice { available: true, signed_in: false });
+        }
+        // A music account and Discord both signed in, the color in use.
+        "settings-picture-discord" => {
+            beyond.picture.discord = Some(DiscordChoice { available: true, signed_in: true });
+        }
         // Follow the sun on, no place kept: the fields show empty.
         "settings-sky-on" => {
             view.pane = Pane::Sky;
