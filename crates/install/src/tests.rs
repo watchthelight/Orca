@@ -243,6 +243,66 @@ fn a_failed_launch_during_an_update_puts_the_old_program_back() -> Result<()> {
     Ok(())
 }
 
+fn recorded(sandbox: &Sandbox) -> Option<String> {
+    sandbox.user.open(ENTRY).ok()?.get_string(REPLACED).ok()
+}
+
+#[test]
+fn the_record_is_written_on_a_replace_and_a_takeover_and_read_once() -> Result<()> {
+    for refuse in [false, true] {
+        let sandbox = Sandbox::new()?;
+        let older = Older::make(&sandbox, "0.1.0")?;
+        let source = sandbox.root.path().join(SETUP);
+        fs::write(&source, b"new")?;
+        let uninstall = older.removes(sandbox.key.clone());
+        let legacy = move |uninstaller: &Path, dir: &Path| {
+            if refuse { Err(io::Error::other("in use")) } else { uninstall(uninstaller, dir) }
+        };
+        sandbox.install().install(&source, &legacy, |_| Ok(()))?;
+        assert_eq!(recorded(&sandbox).as_deref(), Some("0.1.0"), "refuse: {refuse}");
+        let program = sandbox.install().program;
+        assert_eq!(take_replaced_from(&sandbox.user, &program).as_deref(), Some("0.1.0"));
+        assert_eq!(recorded(&sandbox), None);
+        assert_eq!(take_replaced_from(&sandbox.user, &program), None, "said once");
+        assert!(sandbox.install().owns_entry());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_older_install_that_names_no_version_is_recorded_as_empty() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let older = Older::make(&sandbox, "0.1.0")?;
+    sandbox.user.options().write().open(ENTRY)?.remove_value("DisplayVersion")?;
+    let source = sandbox.root.path().join(SETUP);
+    fs::write(&source, b"new")?;
+    sandbox.install().install(&source, &older.removes(sandbox.key.clone()), |_| Ok(()))?;
+    let program = sandbox.install().program;
+    assert_eq!(take_replaced_from(&sandbox.user, &program).as_deref(), Some(""));
+    Ok(())
+}
+
+#[test]
+fn no_record_on_a_first_install_or_an_update_or_for_another_program() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    let first = sandbox.root.path().join(SETUP);
+    fs::write(&first, b"first")?;
+    install.install(&first, &no_legacy, |_| Ok(()))?;
+    assert_eq!(recorded(&sandbox), None, "first install");
+    sandbox.user.options().write().open(ENTRY)?.set_string("DisplayVersion", "0.0.1")?;
+    let second = sandbox.root.path().join(SETUP);
+    fs::write(&second, b"second")?;
+    sandbox.install().install(&second, &no_legacy, |_| Ok(()))?;
+    assert_eq!(recorded(&sandbox), None, "update in place");
+    // A record that is there is not handed to a copy the entry does not belong to.
+    sandbox.user.options().write().open(ENTRY)?.set_string(REPLACED, "0.1.0")?;
+    let other = sandbox.root.path().join("elsewhere").join("Orca.exe");
+    assert_eq!(take_replaced_from(&sandbox.user, &other), None);
+    assert_eq!(recorded(&sandbox).as_deref(), Some("0.1.0"));
+    Ok(())
+}
+
 #[test]
 fn only_the_install_download_moves() {
     assert!(installer(Path::new("orca-install.EXE")));

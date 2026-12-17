@@ -189,7 +189,12 @@ fn main() -> ExitCode {
         icon: icon::rgba(64).map(|pixels| (pixels, 64, 64)),
         ..Options::default()
     };
-    let shell = Shell::new(core.clone(), Arc::clone(&inbox), store, dev, marks);
+    let mut shell = Shell::new(core.clone(), Arc::clone(&inbox), store, dev, marks);
+    // The installer leaves a note when it replaced an older Orca. Reading it clears it, so
+    // only this start says it. One registry read, and only an installed copy has the entry.
+    if let Some(version) = orca_install::take_replaced() {
+        shell.say_replaced(&version);
+    }
     let attached = (Arc::clone(&inbox), Arc::clone(&host));
     let ran = run(options, shell, move |waker| {
         attached.1.attach(waker.clone());

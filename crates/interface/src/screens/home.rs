@@ -30,6 +30,9 @@ pub struct Home {
     pub menu: Option<Vec<(Player, &'static str)>>,
     /// Why the last Pod could not begin, under the buttons.
     pub failure: Option<String>,
+    /// Said once, in the failure's place when there is no failure: the older Orca the
+    /// installer replaced. A press on it puts it away.
+    pub said: Option<String>,
 }
 
 /// A Pod being made, as the page's Home shows it (`creating` and `waiting` of Home.svelte).
@@ -66,6 +69,8 @@ pub mod keys {
     pub const SETTINGS: Key = key("home.settings");
     pub const FRIENDS: Key = key("home.friends");
     pub const ACT: Key = key("home.act");
+    /// The one-time line under the buttons.
+    pub const SAID: Key = key("home.said");
     /// The menu's rows: `sub(MENU, index)`.
     pub const MENU: Key = key("home.menu");
 }
@@ -493,7 +498,8 @@ pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Label
     })
     .name("stack")
     .children([player, actions])
-    .children(home.failure.as_ref().map(|failure| {
+    .children(home.failure.as_ref().or(home.said.as_ref()).map(|failure| {
+        let said = home.failure.is_none();
         // `.home__under`: just under the buttons, across the column, centered.
         Node::new(Style {
             position: Position::Absolute,
@@ -504,11 +510,17 @@ pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Label
             ..Style::default()
         })
         .name("under")
-        .child(
-            Node::paragraph(failure.clone(), text::META, theme.fg, orca_ui::tree::Align::Center)
-                .access(accesskit::Role::Status, failure.clone())
-                .live(orca_ui::tree::Live::Polite),
-        )
+        .child({
+            let line = Node::paragraph(
+                failure.clone(),
+                text::META,
+                theme.fg,
+                orca_ui::tree::Align::Center,
+            )
+            .access(accesskit::Role::Status, failure.clone())
+            .live(orca_ui::tree::Live::Polite);
+            if said { line.key(keys::SAID) } else { line }
+        })
     }));
     let settings = quiet(ui, "settings", keys::SETTINGS, Icon::Settings, strings::home::SETTINGS);
     let friends = quiet(ui, "friends", keys::FRIENDS, Icon::People, strings::FRIENDS);

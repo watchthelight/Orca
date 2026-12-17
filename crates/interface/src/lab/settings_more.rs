@@ -46,6 +46,7 @@ fn logs_state(ui: &mut Ui, elevation: f64, sky: &crate::sky::Sky) -> Node {
         act: None,
         menu: None,
         failure: None,
+        said: None,
     };
     let under = home(ui, &h);
     let bar = title_bar(ui, elevation, Vec::new());

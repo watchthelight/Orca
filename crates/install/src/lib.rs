@@ -20,6 +20,8 @@ const UNINSTALL: &str = "--uninstall";
 const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca";
 const LINK: &str = "Orca.lnk";
 const OTHER_LINK: &str = "Orca (current user).lnk";
+/// The version of an older install this one replaced, kept until the program says so once.
+const REPLACED: &str = "ReplacedVersion";
 const SCHEME: &str = r"Software\Classes\orca";
 const ALREADY: &str = "Orca is already installed or its shortcut is in use. Check Installed apps before installing again.";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -109,7 +111,7 @@ impl<'a> Install<'a> {
             .is_ok_and(|value| value == uninstall_command(&self.program))
     }
 
-    fn register(&self, dir: &Path) -> Result<()> {
+    fn register(&self, dir: &Path, replaced: Option<&str>) -> Result<()> {
         let entry = self.user.create(ENTRY)?;
         entry.set_string("UninstallString", uninstall_command(&self.program))?;
         entry.set_string("DisplayIcon", format!("\"{}\",0", self.program.display()))?;
@@ -121,6 +123,9 @@ impl<'a> Install<'a> {
         let alternate = self.shortcut.ends_with(OTHER_LINK);
         entry.set_u32("AlternateShortcut", u32::from(alternate))?;
         entry.set_string("DisplayName", if alternate { "Orca (current user)" } else { "Orca" })?;
+        if let Some(version) = replaced {
+            entry.set_string(REPLACED, version)?;
+        }
         Ok(())
     }
 
@@ -151,7 +156,7 @@ impl<'a> Install<'a> {
         launch: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<()> {
         match self.entry() {
-            Entry::Absent => self.place(source, launch),
+            Entry::Absent => self.place(source, launch, None),
             Entry::Ours(found) => {
                 if newer(found.as_deref()) {
                     return Err(newer_message(found.as_deref()).into());
@@ -164,7 +169,13 @@ impl<'a> Install<'a> {
                 }
                 self.clear_older(&uninstaller, &dir, legacy);
                 // The Start menu name may be free now: it is chosen again.
-                Install::new(&self.local, &self.menu, self.user).place(source, launch)
+                // The version is kept for the first start, which says what was replaced.
+                let replaced = version.as_deref().unwrap_or("");
+                Install::new(&self.local, &self.menu, self.user).place(
+                    source,
+                    launch,
+                    Some(replaced),
+                )
             }
             Entry::Other => Err(ALREADY.into()),
         }
@@ -232,7 +243,7 @@ impl<'a> Install<'a> {
                 make_link(&self.shortcut, &self.program)?;
                 linked = true;
             }
-            self.register(dir)?;
+            self.register(dir, None)?;
             launch(&self.program)?;
             Ok(())
         })();
@@ -259,7 +270,12 @@ impl<'a> Install<'a> {
     }
 
     /// A first install: nothing of Orca's may be in the way.
-    fn place(&self, source: &Path, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
+    fn place(
+        &self,
+        source: &Path,
+        launch: impl FnOnce(&Path) -> io::Result<()>,
+        replaced: Option<&str>,
+    ) -> Result<()> {
         let dir = self.program.parent().ok_or("Missing installation folder")?;
         if self.user.open(ENTRY).is_ok()
             || self.shortcut.try_exists()?
@@ -280,7 +296,7 @@ impl<'a> Install<'a> {
         let result = (|| -> Result<()> {
             make_link(&self.shortcut, &self.program)?;
             linked = true;
-            self.register(dir)?;
+            self.register(dir, replaced)?;
             launch(&self.program)?;
             Ok(())
         })();
@@ -403,9 +419,28 @@ fn uninstall_command(program: &Path) -> String {
 }
 
 fn registration(program: &Path) -> Option<Key> {
-    let entry = CURRENT_USER.open(ENTRY).ok()?;
+    registration_in(CURRENT_USER, program)
+}
+
+fn registration_in(user: &Key, program: &Path) -> Option<Key> {
+    let entry = user.open(ENTRY).ok()?;
     let command = entry.get_string("UninstallString").ok()?;
     (command == uninstall_command(program)).then_some(entry)
+}
+
+/// What the installer replaced, once: the version of the older install (empty when it did not
+/// say), or nothing. It reads the entry of the running program only, and clears the record
+/// before it answers, so the first start after a replace says it and no other start does.
+pub fn take_replaced() -> Option<String> {
+    take_replaced_from(CURRENT_USER, &env::current_exe().ok()?)
+}
+
+fn take_replaced_from(user: &Key, program: &Path) -> Option<String> {
+    registration_in(user, program)?;
+    let entry = user.options().read().write().open(ENTRY).ok()?;
+    let version = entry.get_string(REPLACED).ok()?;
+    entry.remove_value(REPLACED).ok()?;
+    Some(version)
 }
 
 /// Leave an existing handler alone when installing beside another copy.

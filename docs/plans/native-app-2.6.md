@@ -444,6 +444,15 @@ any other kind still stops the install, and no step reaches the data folder
 (`%LOCALAPPDATA%\org.watchthelight.orca`). The tests run these cases against a sandbox key and
 folder, with a stand-in for the old uninstaller; the real NSIS uninstaller was not run.
 
+A replace is said once. When the installer takes the place of an older NSIS install (uninstalled,
+or taken over after the uninstaller failed) it writes the older version into the program's own
+entry (`ReplacedVersion`); a first install and an in-place update write nothing. The first start
+reads and clears it (`orca_install::take_replaced`, the running program's entry only) and Home
+shows one line in the place of the failure line under the buttons, as a polite live status:
+"Orca 0.1.0 was replaced. Your settings are kept." (or "An older Orca ..." when the old entry
+named no version). A press on it, or on anything else on Home, puts it away; it has no motion
+of its own, as the failure line has none. The lab state is `home-replaced`.
+
 The taskbar identity: neither program sets an explicit AppUserModelID. Tauri 2.13, tao and wry
 have no call to it (searched in the crates this tree builds with), `crates/install` writes the
 Start menu link with only a target and a working folder, and the native program and its window

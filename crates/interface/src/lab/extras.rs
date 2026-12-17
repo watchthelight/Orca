@@ -41,6 +41,7 @@ pub fn build<'a>(
                 act: None,
                 menu: None,
                 failure: None,
+                said: None,
             };
             let under = home(&mut ui, &h);
             let bar = title_bar(&mut ui, elevation, Vec::new());
