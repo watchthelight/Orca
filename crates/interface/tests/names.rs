@@ -40,3 +40,33 @@ fn the_names_the_pacing_driver_uses_are_there() {
     has("playing", &["Add tracks", "Next"]);
     has("add", &["Search or paste a track link", "Close"]);
 }
+
+/// The control of a laboratory state that has this name: whether it is disabled, and the
+/// description a screen reader gives it.
+fn control(state: &str, wanted: &str) -> (bool, Option<String>) {
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+    let root = lab::build(&mut frame, &fonts, state, 30.0).expect("a laboratory state");
+    let mut tree = Tree::new(root).expect("the tree is built");
+    tree.layout(&fonts, 1100.0, 740.0).expect("the tree is laid out");
+    let found = tree
+        .controls()
+        .into_iter()
+        .find(|c| c.access.as_ref().is_some_and(|(_, name)| name == wanted))
+        .unwrap_or_else(|| panic!("{state}: no control named {wanted:?}"));
+    (found.disabled, found.speech.description.clone())
+}
+
+#[test]
+fn balance_is_disabled_for_a_screen_reader_and_says_why_when_nothing_is_to_balance() {
+    // Found live in a window on 2026-12-17: the button was drawn dim, with its reason as a
+    // tooltip, and UI Automation still called it enabled with no description.
+    let (disabled, why) = control("queue-balanced", "Balance");
+    assert!(disabled, "an off Balance is disabled");
+    assert_eq!(why.as_deref(), Some("Everyone already has equal turns."));
+    let (disabled, why) = control("queue-balance", "Balance");
+    assert!(!disabled, "an uneven queue can be balanced");
+    assert_eq!(why, None);
+}

@@ -118,6 +118,17 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
         ..Look::default()
     })
     .child(Node::icon(t.icon, t.icon_size, ink));
+    // An icon button that cannot work now is disabled for a screen reader too, and says why
+    // in its description when it has a reason (the tooltip is for a pointer only).
+    let node = if t.off {
+        let node = node.disabled(true);
+        match &t.title {
+            Some(reason) => node.description(reason.clone()),
+            None => node,
+        }
+    } else {
+        node
+    };
     match t.toggle {
         Some(on) => node.toggled(on),
         None => node,
