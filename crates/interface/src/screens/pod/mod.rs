@@ -23,6 +23,7 @@ pub mod lines;
 pub mod panel;
 pub mod parts;
 pub mod people;
+pub mod phone;
 pub mod queue;
 pub mod recap;
 pub mod stage;

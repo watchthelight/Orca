@@ -149,6 +149,8 @@ pub struct Shell {
     pub dev: Dev,
     pub covers: Covers,
     pub tray: Option<Tray>,
+    /// The phone's panel (phone.rs).
+    pub phone: crate::phone::Phone,
     /// Window requests made while the state moved.
     pub out: Vec<Command>,
     /// What the startup marks print (see `main`).
@@ -320,6 +322,7 @@ impl Shell {
             dev,
             covers: Covers::default(),
             tray: None,
+            phone: crate::phone::Phone::default(),
             out: Vec::new(),
             marks,
             screen: Screen::Home,
@@ -1397,6 +1400,7 @@ impl Shell {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
             }
+            Msg::Phone(answer) => self.phone.answer(answer),
             Msg::Moved { key, ok } => {
                 if ok {
                     for each in self.moves.iter_mut().filter(|each| each.key == key) {

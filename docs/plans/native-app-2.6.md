@@ -271,7 +271,7 @@ Not wired because the interface crate has no control for it (nothing was invente
   when the tab or the open list changes and each row's arrival, the menu of playlists does not
   flip above its button near the window's lower edge and closes only on a press on a control or
   Escape, and the marks carry no pictures of people
-  (the interface crate draws none anywhere). The phone's panel does not exist (`webcontrol_*`).
+  (the interface crate draws none anywhere). The phone's panel is wired (see below).
 - Settings panes, what has no control in the interface crate: Profile's picture choices (service,
   Discord; a WebP file of at most 32 KiB is needed and the Skia build has no WebP encoder);
   Sky's place (latitude, longitude, Use my location: switching Follow the sun on with no place
@@ -343,8 +343,7 @@ Not wired because the interface crate has no control for it (nothing was invente
 Not done in this program, for its own reasons:
 
 - The compact player's saved place is kept for the run only.
-- `web_control_theme` and `log_page`: nothing tells the phone's page what the window wears, and
-  nothing logs what a page caught, because there is no page.
+- `log_page`: nothing logs what a page caught, because there is no page.
 - The dates in the crash report are UTC (the page used the locale).
 - `ORCA_DEV_DEBUG_PORT` and `ORCA_DEV_NET_LOG` mean nothing without a WebView. The records in
   docs/evidence/network must be taken again for this program.
@@ -397,6 +396,27 @@ Not done in this program, for its own reasons:
   (`SetWindowPos`, one call for place and size), unless Windows' animation effects are off. Only
   the environment shows meanwhile, as in the page (`switching`), and `Event::Compacted` ends it
   (or 800 ms of patience). The compact player's cover and environment are the track's.
+
+## The phone's panel (Web Control)
+
+`phone.rs` (apps/native) and `screens/pod/phone.rs` (interface crate) are
+pod/WebControl.svelte. The phone button opens the panel and asks the shell library whether Web
+Control runs (`webcontrol_opened`); until it answers the panel shows neither face. The two
+choices (Same Wi-Fi, Any network) start it (`webcontrol_start` with `local` or `relay`), a
+start in progress disables both and says "Starting", a refusal is said under them, and once it
+runs the panel shows the address as a QR code with the address under it and a Stop button
+(`webcontrol_stop`). The two faces cross in the time of a state change. The code is made by
+`crates/interface/src/qr.rs`, a port of the `qrcode-generator` package the page uses, and
+`crates/interface/tests/qr.rs` holds that package's output for four texts, which the port
+gives module for module. While Web Control runs, `Shell::tell_phone` hands the shell library
+what the window wears (`web_control_theme`: the mode, the six sky colours, the ground and the
+foreground, rule and solid colours) whenever it changed, as lib/remotetheme.ts did every 400 ms
+with the page's computed styles. The port and relay rules are unchanged: the panel calls
+only the shell library's own functions and opens nothing of its own.
+
+Not matched: the address under the code cannot be selected with the pointer (the page lets it
+be), and the colours are written as `#rrggbb` or `rgba()` where the page read the browser's
+own text for them.
 
 ## Scrolling, dragging and moving, as they run
 
@@ -564,11 +584,14 @@ in an off-screen picture of the laboratory state `add-results` only.
    not leave the old program file next to it.
 2. A Pod's panels are partly there: chat, sync and the add panel's search and rows work, and the
    sliders are dragged. Tracks can be added by search or by a pasted link; the library tab, the
-   hearts and the marks of who has a track are not built, and there is no phone panel. None of
+   hearts and the marks of who has a track are not built. None of
    the add panel's calls was run against a real catalog: the simulated player has none.
-3. What the page kept in localStorage is not carried over (name, player, hue, intro, update
-   choice, sky). A first start after the switch asks again. A step in the update that reads the
-   WebView's `Local Storage` folder and writes `profile.json` would close this.
+3. What the page kept in localStorage is carried over once, at the first start, by `carry.rs`
+   (apps/native): it reads the LevelDB folder `EBWebView\Default\Local Storage\leveldb` under
+   the data folder, for the origin `https://tauri.localhost`, with the reader in `leveldb.rs`
+   (no dependency), and fills the keys `profile.json` does not have. Its tests run over fixture
+   folders made up to the documented file formats (`apps/native/tests/fixtures`), not over files
+   a real WebView wrote: the first run on a computer with 2.5.6's data is the test of that.
 4. Settings has all seven panes. What is left (see the list above) is the licenses, the logs
    dialog, the policies and the friend settings. A Settings pane taller than the window, and the
    sync panel below its first screen, cannot be scrolled (point 5).

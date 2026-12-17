@@ -396,6 +396,8 @@ impl Shell {
         } else {
             base
         };
+        // What the window wears, for the phone of Web Control (only while it runs).
+        self.tell_phone(&sky, ground.ground, &theme, artwork.is_some());
         let mut ui = Ui { fonts, theme, frame };
 
         let mut actions: Vec<Node> = Vec::new();
@@ -733,6 +735,7 @@ impl Shell {
             Some(Panel::Chat) => {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
+            Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             _ => None,
         };
         let notice = self.said_now().map(str::to_owned);
@@ -1578,6 +1581,13 @@ impl Shell {
             self.panel = toggle(self.panel, Panel::Chat);
             return true;
         }
+        if pressed == controls::PHONE {
+            self.panel = toggle(self.panel, Panel::Control);
+            if self.panel == Some(Panel::Control) {
+                self.phone_opened();
+            }
+            return true;
+        }
         if pressed == queue::ADD || pressed == queue::ADD_TRACKS {
             self.open_add();
             return true;
@@ -1589,6 +1599,7 @@ impl Shell {
         if pressed == add::keys::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
             // The way back of an add panel with a list open in place closes the list first.
             if pressed == add::keys::BACK && self.back_from_open() {
@@ -1607,6 +1618,7 @@ impl Shell {
                 return self.row_keys(pressed, view);
             }
             Some(Panel::Sync) => return self.sync_keys(pressed, view),
+            Some(Panel::Control) => return self.phone_keys(pressed),
             _ => {}
         }
         false
@@ -2466,6 +2478,15 @@ impl App for Shell {
                 self.panel = Some(beside);
                 screens.push(self.pod_node(&mut ui, &view, None));
             }
+            // The phone's panel, with the choices and with a code (the path of its squares is
+            // drawn by nothing else).
+            let phone = std::mem::take(&mut self.phone);
+            self.panel = Some(Panel::Control);
+            self.phone.known = true;
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone.opened = Some("http://warm.invalid/#warm".into());
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone = phone;
             (self.panel, self.chat_seen) = (panel, seen);
             // A row in the hand: its shadow and the blur behind it are drawn by nothing
             // else, and drawing them the first time cost the first frame of a drag 7 to 12 ms
