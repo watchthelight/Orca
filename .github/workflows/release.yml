@@ -1,7 +1,7 @@
 # <wtl> project: orca | file: .github/workflows/release.yml | author: watchthelight </wtl>
 #
-# Builds the installer and the portable program for Windows, tries them on a second machine and,
-# for a version tag, makes a release draft with them. A draft is published by hand. The steps for
+# Builds the native program (apps/native, package orca-native) for Windows, tries it on a second
+# machine and, for a version tag, makes a release draft with it. A draft is published by hand. The steps for
 # a person are in docs/RELEASING.md.
 #
 # Started by a tag like v0.1.0, or by hand:
@@ -10,10 +10,13 @@
 #   by hand, a tag named    builds that tag with this file as it is on the branch the run was
 #                           started from. The way out when a tag's own run failed over this file.
 #
-#   build    the program, the installer and the license notices, from the lock files, without a
-#            cache; signatures when signing is switched on; SHA-256 sums
-#   verify   on a machine that built nothing: sums, signature status, a silent install, a start,
-#            a silent uninstall
+#   build    the program (renamed Orca.exe, which is also the installer when started as
+#            Orca-Install.exe) and the license notices, from the lock files, without a cache;
+#            Authenticode signature when signing is switched on; the update key's signature and
+#            the update list; SHA-256 sums
+#   verify   on a machine that built nothing: sums, signature status, the version in the file, a
+#            start with a window and no open port, the hand-over to a running copy, the install
+#            for one account from a copy named Orca-Install.exe, and its uninstall
 #   draft    tags only: a provenance attestation for each file, then the release draft
 #
 # Only the draft job can write to the repository, and it runs nothing but GitHub's own actions
@@ -232,20 +235,11 @@ jobs:
           exit 1
           '@ | Set-Content -LiteralPath $script -Encoding utf8NoBOM
 
-          # Tauri's bundler runs this command on the program it packs, on the uninstaller and on
-          # the installer. Forward slashes: the command is also written into the installer script.
           $script = $script -replace '\\', '/'
-          $config = Join-Path $dir 'sign.conf.json'
-          @{ bundle = @{ windows = @{ signCommand = @{
-            cmd = 'pwsh'
-            args = @('-NoProfile', '-NonInteractive', '-File', $script, '%1')
-          } } } } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
-
           "ORCA_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
           "ORCA_SIGNING_DLIB=$dlib" >> $env:GITHUB_ENV
           "ORCA_SIGNING_METADATA=$metadata" >> $env:GITHUB_ENV
           "ORCA_SIGNING_SCRIPT=$script" >> $env:GITHUB_ENV
-          "ORCA_SIGNING_CONFIG=$($config -replace '\\', '/')" >> $env:GITHUB_ENV
 
       # Sign-in to Azure with GitHub's token for this job. The two ids are public values, kept as
       # repository variables.
@@ -297,71 +291,54 @@ jobs:
           rm -rf "$RUNNER_TEMP/attach" ~/.ssh/orca_attach
           echo "the closed attach scripts are in place"
 
-      # The client ids of Orca's apps at Spotify and TIDAL are public values, kept as repository
-      # variables. A build without them has no sign-in and says so in its settings.
-      # The license notices are built into the program (build.rs), so a program run without
-      # the installer still shows them. ORCA_REQUIRE_NOTICES makes their absence fail the build.
-      # ORCA_OBFUSCATE makes build.rs obfuscate the attach scripts before embedding them.
-      - name: program and installer
+      # The client ids of Orca's apps at TIDAL and Discord are public values, kept as repository
+      # variables (crates/app reads them with option_env, as it did for the Tauri program). A
+      # build without them has no sign-in and says so in its settings.
+      # The license notices are built into the program (crates/app/build.rs), so a program run
+      # without a file beside it still shows them. ORCA_REQUIRE_NOTICES makes their absence fail
+      # the build. ORCA_OBFUSCATE makes crates/players/build.rs obfuscate the attach scripts
+      # before embedding them (scripts/obfuscate.mjs).
+      # apps/native has no pages to build and no bundler: its build script writes the icon, the
+      # version information and the manifest into the file (apps/native/build.rs).
+      - name: the native program
         env:
           ORCA_REQUIRE_NOTICES: "1"
           ORCA_OBFUSCATE: "1"
           ORCA_SPOTIFY_CLIENT_ID: ${{ vars.ORCA_SPOTIFY_CLIENT_ID }}
           ORCA_TIDAL_CLIENT_ID: ${{ vars.ORCA_TIDAL_CLIENT_ID }}
           ORCA_DISCORD_CLIENT_ID: ${{ vars.ORCA_DISCORD_CLIENT_ID }}
-        run: |
-          if [ -n "$ORCA_SIGNING_CONFIG" ]; then
-            pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json --config "$ORCA_SIGNING_CONFIG" -- --locked
-          else
-            pnpm -C apps/desktop tauri build --config src-tauri/tauri.release.conf.json -- --locked
-          fi
+        run: cargo build --release --locked -p orca-native
 
-      # The scripts inside the program that was just built: all fourteen are there, and each is one
-      # expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
+      # The scripts inside the program that was just built: all seventeen are there, and each is
+      # one expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
       # statements, and every call into the players failed in a released program.
       - name: the embedded player scripts can be called
-        run: node scripts/probes/embedded-scripts.mjs target/release/orca.exe
+        run: node scripts/probes/embedded-scripts.mjs target/release/orca-native.exe
 
-      # The bundler signs the program it packs and then puts the file back as the compiler left
-      # it. That file is the portable program, so it is signed here.
-      - name: signature on the portable program
+      # The program is released as Orca.exe. Run under the name Orca-Install.exe it installs
+      # itself (crates/install), so the same file, and the same signature, is the installer.
+      - name: the program under its release name
+        run: |
+          mkdir out
+          cp target/release/orca-native.exe out/Orca.exe
+
+      - name: signature on the program
         if: steps.plan.outputs.signed == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $program = (Resolve-Path -LiteralPath 'target/release/orca.exe').Path
+          $program = (Resolve-Path -LiteralPath 'out/Orca.exe').Path
           $before = (Get-AuthenticodeSignature -LiteralPath $program).Status
           if ($before -ne 'NotSigned') { throw "expected the plain program without a signature, found $before" }
           pwsh -NoProfile -NonInteractive -File $env:ORCA_SIGNING_SCRIPT $program
-          if ($LASTEXITCODE -ne 0) { throw 'the portable program was not signed' }
-
-      - name: the installer carries Microsoft's WebView2 bootstrapper and fetches nothing
-        shell: pwsh
-        run: |
-          # From 1.5.0 the installer carries the WebView2 bootstrapper and runs it only where the
-          # runtime is missing (docs/RELEASING.md). The mode has to be exactly that one: the
-          # bootstrapper is taken in at build time, so nothing is downloaded when the installer
-          # runs, and with no minimum version the Edge updater is never called (webview2.nsh).
-          $ErrorActionPreference = 'Stop'
-          $script = Get-Content -Raw -LiteralPath 'target/release/nsis/x64/installer.nsi'
-          if ($script -notmatch '(?m)^!define INSTALLWEBVIEW2MODE "embedBootstrapper"\r?$') { throw 'the installer does not embed the WebView2 bootstrapper' }
-          if ($script -notmatch '(?m)^!define MINIMUMWEBVIEW2VERSION ""\r?$') { throw 'the installer would call the Edge updater' }
-          $found = [regex]::Match($script, '(?m)^!define WEBVIEW2BOOTSTRAPPERPATH "([^"]+)"')
-          if (-not $found.Success) { throw 'the installer names no bootstrapper' }
-          $bootstrapper = $found.Groups[1].Value
-          # What goes into the installer is what Microsoft signed, or the build stops.
-          $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
-          if ($signature.Status -ne 'Valid') { throw "the WebView2 bootstrapper's signature is $($signature.Status)" }
-          if ($signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, ') {
-            throw "the WebView2 bootstrapper is signed by $($signature.SignerCertificate.Subject)"
-          }
-          "WebView2 bootstrapper: $((Get-Item -LiteralPath $bootstrapper).Length) bytes, signed by $($signature.SignerCertificate.Subject)"
+          if ($LASTEXITCODE -ne 0) { throw 'the program was not signed' }
 
       # "Check for updates" in the settings takes a program only with a signature of the update
       # key over the program's bytes, its name and its version (crates/update). The key is a
       # secret of the signing environment, so a build outside it carries no update list and
       # cannot be offered as an update. The signature is made after the Authenticode one, which
-      # changes the file.
+      # changes the file. The key is the one Orca 2.5.6 trusts, so copies of 2.5.6 are offered
+      # this build. The list is then read back by the code that reads it in the program.
       - name: update signature and update list
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -369,8 +346,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ORCA_UPDATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ORCA_UPDATE_KEY_PASSWORD }}
         run: |
-          mkdir out
-          cp target/release/orca.exe out/Orca.exe
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "no update key in this build: it carries no update list"
             exit 0
@@ -391,17 +366,15 @@ jobs:
           '
           rm out/Orca.exe.sig
           echo "update list for $VERSION written"
+          cargo run --release --locked -p orca-update --example update -- verify out/latest.json out/Orca.exe
 
-      # A release holds the program, its update list and the license notices. The installer is
-      # built and tried on the second machine, and stays with the build's files.
+      # A release holds the program, its update list and the license notices.
       - name: the files of a release, under their names
         id: pack
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          setup="Orca-v$VERSION-windows-x64-setup.exe"
           notices="Orca-v$VERSION-THIRD-PARTY-NOTICES.txt"
-          cp "target/release/bundle/nsis/Orca_${VERSION}_x64-setup.exe" "out/$setup"
           cp target/notices/THIRD-PARTY-NOTICES.txt "out/$notices"
           cd out
           for name in Orca.exe latest.json "$notices"; do
@@ -421,7 +394,7 @@ jobs:
   verify:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       VERSION: ${{ needs.build.outputs.version }}
       SIGNED: ${{ needs.build.outputs.signed }}
@@ -435,172 +408,173 @@ jobs:
         working-directory: out
         run: sha256sum --check --strict "Orca-v$VERSION-SHA256SUMS.txt"
 
-      - name: signature status and version of both programs
+      # Get-ShownTitles lists the titles of the visible windows of one process. Besides its own
+      # window the program holds one without a size, through which a second start hands over its
+      # arguments, and that one is not visible. The file is read by the steps below.
+      - name: a helper that reads the windows of a process
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          # A build with signing switched on carries a valid signature with a timestamp on every
-          # program, all by one signer. A build without it carries none (docs/RELEASING.md).
-          # Anything else is a fault. The signer's name is not written into this log.
-          $expected = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
-          $signers = @()
-          foreach ($name in "Orca-v$env:VERSION-windows-x64-setup.exe", 'Orca.exe') {
-            $file = Get-Item "out/$name"
-            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-            $status = $signature.Status
-            $info = $file.VersionInfo
-            $line = "$($file.Name): signature status $status, product $($info.ProductName) $($info.ProductVersion), $($file.Length) bytes"
-            $line
-            "- $line" >> $env:GITHUB_STEP_SUMMARY
-            if ($status -ne $expected) { throw "expected the signature status $expected, found $status" }
-            if ($expected -eq 'Valid') {
-              if (-not $signature.TimeStamperCertificate) { throw 'the signature has no timestamp' }
-              $signers += $signature.SignerCertificate.Subject
-            }
-            if ($info.ProductName -ne 'Orca') { throw "product name is $($info.ProductName)" }
-            if ($info.ProductVersion -ne $env:VERSION) { throw "product version is $($info.ProductVersion)" }
-          }
-          if (@($signers | Select-Object -Unique).Count -gt 1) { throw 'the installer and the portable program have different signers' }
-
-      - name: silent install
-        shell: pwsh
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $runtime = 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          "WebView2 runtime on this machine: $((Get-ItemProperty "HKLM:\$runtime" -ErrorAction SilentlyContinue).pv)"
-          $setup = (Get-Item "out/Orca-v$env:VERSION-windows-x64-setup.exe").FullName
-          $run = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
-          if ($run.ExitCode -ne 0) { throw "the installer ended with code $($run.ExitCode)" }
-
-          $dir = Join-Path $env:LOCALAPPDATA 'Orca'
-          foreach ($name in 'orca.exe', 'uninstall.exe', 'THIRD-PARTY-NOTICES.txt') {
-            if (-not (Test-Path (Join-Path $dir $name))) { throw "$name is missing in $dir" }
-          }
-          # The installed program and the uninstaller are in the state the build was made in,
-          # and a signed build has one signer throughout.
-          $state = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
-          $signer = (Get-AuthenticodeSignature -LiteralPath $setup).SignerCertificate
-          foreach ($name in 'orca.exe', 'uninstall.exe') {
-            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
-            "$name as installed: signature status $($signature.Status)"
-            if ($signature.Status -ne $state) { throw "expected the signature status $state on $name, found $($signature.Status)" }
-            if ($state -eq 'Valid') {
-              if (-not $signature.TimeStamperCertificate) { throw "the signature on $name has no timestamp" }
-              if ($signature.SignerCertificate.Subject -ne $signer.Subject) { throw "$name and the installer have different signers" }
-            }
-          }
-
-          # The bytes of a program without what signing adds or changes: the checksum in the
-          # header, the header's entry for the place of the signature, and the signature itself,
-          # which is the end of the file.
-          function Get-PlainProgram([byte[]]$bytes) {
-            $pe = [System.BitConverter]::ToInt32($bytes, 0x3C)
-            if ($bytes[$pe] -ne 0x50 -or $bytes[$pe + 1] -ne 0x45 -or $bytes[$pe + 2] -ne 0 -or $bytes[$pe + 3] -ne 0) {
-              throw 'not a Windows program file'
-            }
-            $header = $pe + 24
-            $kind = [System.BitConverter]::ToUInt16($bytes, $header)
-            if ($kind -eq 0x20B) { $entry = $header + 144 }
-            elseif ($kind -eq 0x10B) { $entry = $header + 128 }
-            else { throw "unknown kind of program header: $kind" }
-            $at = [System.BitConverter]::ToUInt32($bytes, $entry)
-            $size = [System.BitConverter]::ToUInt32($bytes, $entry + 4)
-            $end = $bytes.Length
-            if ($size -ne 0) {
-              if ($at + $size -ne $bytes.Length) { throw 'the signature is not the end of the file' }
-              $end = [int]$at
-            }
-            $plain = [byte[]]::new($end)
-            [System.Array]::Copy($bytes, $plain, $end)
-            [System.Array]::Clear($plain, $header + 64, 4)
-            [System.Array]::Clear($plain, $entry, 8)
-            return , $plain
-          }
-
-          # Tauri's bundler writes into the program how it was packaged: three letters after a
-          # fixed mark, NSS inside this installer and UNK in the plain program file. Orca reads
-          # them nowhere. Apart from those letters, and from what signing adds, the installed
-          # program has to be the portable one, byte for byte.
-          $latin = [System.Text.Encoding]::GetEncoding(28591)
-          $portable = Get-PlainProgram ([System.IO.File]::ReadAllBytes((Get-Item "out/Orca.exe").FullName))
-          $text = $latin.GetString($portable)
-          $mark = '__TAURI_BUNDLE_TYPE_VAR_UNK'
-          $at = $text.IndexOf($mark, [System.StringComparison]::Ordinal)
-          if ($at -lt 0 -or $at -ne $text.LastIndexOf($mark, [System.StringComparison]::Ordinal)) {
-            throw 'the portable program does not hold the package mark exactly once'
-          }
-          $latin.GetBytes('NSS').CopyTo($portable, $at + $mark.Length - 3)
-          $sha = [System.Security.Cryptography.SHA256]::Create()
-          $expected = [System.Convert]::ToHexString($sha.ComputeHash($portable))
-          $installed = [System.Convert]::ToHexString($sha.ComputeHash((Get-PlainProgram ([System.IO.File]::ReadAllBytes((Join-Path $dir 'orca.exe'))))))
-          if ($installed -ne $expected) { throw 'the installed program is not the portable one with the package mark of an installer' }
-
-          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
-          if ($entry.DisplayVersion -ne $env:VERSION) { throw "listed version is $($entry.DisplayVersion)" }
-          if ($entry.Publisher -ne 'watchthelight') { throw "listed publisher is $($entry.Publisher)" }
-          if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca') {
-            throw 'the installer wrote to the machine-wide list of programs'
-          }
-          "installed for this account only, in $dir, the portable program with the package mark NSS"
-
-          # Links: the installer registers the orca scheme for this account, to the program it
-          # installed, and Windows hands the address over as one quoted argument.
-          $command = (Get-ItemProperty 'HKCU:\Software\Classes\orca\shell\open\command').'(default)'
-          "registered for orca:// links: $command"
-          if ($command -ne "`"$(Join-Path $dir 'orca.exe')`" `"%1`"") { throw 'the link scheme does not lead to the installed program' }
-          if (Test-Path 'HKLM:\Software\Classes\orca') { throw 'the installer registered the link scheme for the whole machine' }
-
-      - name: the installed program starts and stays up
-        shell: pwsh
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:LOCALAPPDATA 'Orca\orca.exe'
-          $app = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 25
-          $app.Refresh()
-          if ($app.HasExited) { throw "orca.exe ended by itself, code $($app.ExitCode)" }
-          # The titles of the windows the program shows. Besides its own window it holds one
-          # without a size, through which a second start hands over its arguments.
-          Add-Type -Namespace Orca -Name Shown -MemberDefinition @'
+          @'
+          Add-Type -Namespace Orca -Name Shown -MemberDefinition @"
           public delegate bool Each(System.IntPtr window, System.IntPtr extra);
           [DllImport("user32.dll")] public static extern bool EnumWindows(Each each, System.IntPtr extra);
           [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
           [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
           [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);
-          '@
-          $titles = New-Object System.Collections.Generic.List[string]
-          $each = [Orca.Shown+Each] {
-            param($window, $extra)
-            $owner = 0
-            [void][Orca.Shown]::GetWindowThreadProcessId($window, [ref]$owner)
-            if ($owner -eq $app.Id -and [Orca.Shown]::IsWindowVisible($window)) {
-              $text = New-Object System.Text.StringBuilder 256
-              [void][Orca.Shown]::GetWindowText($window, $text, $text.Capacity)
-              $titles.Add($text.ToString())
-            }
-            $true
+          "@
+          function Get-ShownTitles([int]$Owner) {
+            $titles = New-Object System.Collections.Generic.List[string]
+            $each = [Orca.Shown+Each] {
+              param($window, $extra)
+              $found = [uint32]0
+              [void][Orca.Shown]::GetWindowThreadProcessId($window, [ref]$found)
+              if ($found -eq $Owner -and [Orca.Shown]::IsWindowVisible($window)) {
+                $text = New-Object System.Text.StringBuilder 256
+                [void][Orca.Shown]::GetWindowText($window, $text, $text.Capacity)
+                $titles.Add($text.ToString())
+              }
+              $true
+            }.GetNewClosure()
+            [void][Orca.Shown]::EnumWindows($each, [System.IntPtr]::Zero)
+            return , $titles.ToArray()
           }
-          [void][Orca.Shown]::EnumWindows($each, [System.IntPtr]::Zero)
-          "windows of orca.exe after 25 s: $(($titles | ForEach-Object { "'$_'" }) -join ', ')"
+          '@ | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'windows-of.ps1') -Encoding utf8NoBOM
+
+      - name: signature status and version of the program
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A build with signing switched on carries a valid signature with a timestamp. A build
+          # without it carries none (docs/RELEASING.md). Anything else is a fault. The signer's
+          # name is not written into this log.
+          $expected = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
+          $file = Get-Item 'out/Orca.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          $info = $file.VersionInfo
+          $line = "$($file.Name): signature status $($signature.Status), product $($info.ProductName) $($info.ProductVersion), file version $($info.FileVersion), $($file.Length) bytes"
+          $line
+          "- $line" >> $env:GITHUB_STEP_SUMMARY
+          if ($signature.Status -ne $expected) { throw "expected the signature status $expected, found $($signature.Status)" }
+          if ($expected -eq 'Valid' -and -not $signature.TimeStamperCertificate) { throw 'the signature has no timestamp' }
+          # The version is written into the file's version resource by apps/native/build.rs.
+          if ($info.ProductName -ne 'Orca') { throw "product name is $($info.ProductName)" }
+          if ($info.ProductVersion -ne $env:VERSION) { throw "product version is $($info.ProductVersion)" }
+          if ($info.FileVersion -ne $env:VERSION) { throw "file version is $($info.FileVersion)" }
+          # A build that carries an update list names this version and this file.
+          if (Test-Path 'out/latest.json') {
+            $list = Get-Content -Raw 'out/latest.json' | ConvertFrom-Json
+            if ($list.version -ne $env:VERSION) { throw "the update list says $($list.version)" }
+            if (-not $list.platforms.'windows-x86_64'.signature) { throw 'the update list holds no signature' }
+            if ($list.platforms.'windows-x86_64'.url -notmatch "/download/v$([regex]::Escape($env:VERSION))/Orca\.exe$") { throw 'the update list names another file' }
+            "update list: version $($list.version)"
+          }
+
+      - name: the program starts, shows its window and listens on nothing
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . (Join-Path $env:RUNNER_TEMP 'windows-of.ps1')
+          # The portable way: the file runs from wherever it is put.
+          $dir = Join-Path $env:RUNNER_TEMP 'portable'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $exe = Join-Path $dir 'Orca.exe'
+          Copy-Item 'out/Orca.exe' $exe
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "Orca.exe ended by itself, code $($app.ExitCode)" }
+          $titles = Get-ShownTitles $app.Id
+          "windows of Orca.exe after 25 s: $(($titles | ForEach-Object { "'$_'" }) -join ', ')"
           if ($titles -notcontains 'Orca') { throw 'no window with the title Orca' }
           $listening = @(Get-NetTCPConnection -State Listen -OwningProcess $app.Id -ErrorAction SilentlyContinue)
-          "listening TCP ports of orca.exe: $($listening.Count)"
-          if ($listening.Count -ne 0) { throw 'orca.exe listens on a TCP port with no Pod open' }
+          "listening TCP ports of Orca.exe: $($listening.Count)"
+          if ($listening.Count -ne 0) { throw 'Orca.exe listens on a TCP port with no Pod open' }
 
-          # A second start hands its arguments to the copy that runs and ends by itself. First
-          # as Windows writes the command for a link, then through Windows, which looks the
-          # scheme up where the installer registered it. The addresses name no Pod, and a link
-          # only fills the code field: nobody is contacted.
+          # A second start hands its arguments to the copy that runs and ends by itself, with
+          # code 0 and no window of its own. The address names no Pod, and a link only fills the
+          # code field: nobody is contacted.
           $second = Start-Process -FilePath $exe -ArgumentList '"orca://join/K7VX4P"' -PassThru -Wait
           "a second start with a link ended with code $($second.ExitCode)"
           if ($second.ExitCode -ne 0) { throw 'the second start did not end cleanly' }
+          Start-Sleep -Seconds 3
+          $running = @(Get-Process Orca -ErrorAction SilentlyContinue)
+          "copies of Orca.exe after the second start: $($running.Count)"
+          if ($running.Count -ne 1 -or $running[0].Id -ne $app.Id) { throw 'the second start left another copy running, or ended the first' }
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep -Seconds 3
+
+      - name: install for one account from a copy named Orca-Install.exe
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . (Join-Path $env:RUNNER_TEMP 'windows-of.ps1')
+          # The release carries no installer file: Orca.exe, started under this name, moves
+          # itself to the account's program folder, makes the Start menu link and the entry in
+          # Installed apps, starts the installed copy and deletes the copy it ran from.
+          $from = Join-Path $env:RUNNER_TEMP 'setup'
+          New-Item -ItemType Directory -Force $from | Out-Null
+          $setup = Join-Path $from 'Orca-Install.exe'
+          Copy-Item 'out/Orca.exe' $setup
+          $run = Start-Process -FilePath $setup -PassThru
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Orca'
+          $exe = Join-Path $dir 'Orca.exe'
+          $until = (Get-Date).AddSeconds(60)
+          while (-not (Test-Path -LiteralPath $exe)) {
+            if ((Get-Date) -gt $until) { throw "no $exe 60 s after the installer was started" }
+            Start-Sleep -Seconds 1
+          }
+          [void]$run.WaitForExit(60000)
+          "installed program: $exe"
+
+          # The installed program is the downloaded one, byte for byte: the same signature.
+          $sum = { param($path) (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+          if ((& $sum $exe) -ne (& $sum 'out/Orca.exe')) { throw 'the installed program is not the downloaded one' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $exe
+          $state = if ($env:SIGNED -eq 'true') { 'Valid' } else { 'NotSigned' }
+          "Orca.exe as installed: signature status $($signature.Status)"
+          if ($signature.Status -ne $state) { throw "expected the signature status $state on the installed program, found $($signature.Status)" }
+
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Orca.lnk'
+          if (-not (Test-Path -LiteralPath $menu)) { throw "no Start menu link at $menu" }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
+          if ($link.TargetPath -ne $exe) { throw "the Start menu link leads to $($link.TargetPath)" }
+          "Start menu link: $menu"
+
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "listed version is $($entry.DisplayVersion)" }
+          if ($entry.Publisher -ne 'watchthelight') { throw "listed publisher is $($entry.Publisher)" }
+          if ($entry.UninstallString -ne "`"$exe`" --uninstall") { throw "the uninstall command is $($entry.UninstallString)" }
+          if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca') {
+            throw 'the installer wrote to the machine-wide list of programs'
+          }
+          "Installed apps entry: $($entry.DisplayName) $($entry.DisplayVersion), $($entry.Publisher)"
+
+          # Links: the installer registers the orca scheme for this account, to the program it
+          # installed, and Windows hands the address over as one quoted argument.
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\orca\shell\open\command').'(default)'
+          "registered for orca:// links: $command"
+          if ($command -ne "`"$exe`" `"%1`"") { throw 'the link scheme does not lead to the installed program' }
+          if (Test-Path 'HKLM:\Software\Classes\orca') { throw 'the installer registered the link scheme for the whole machine' }
+
+          # The installer started the installed copy. It has its window, and a start through
+          # Windows with a link, which looks the scheme up, reaches that copy and starts no other.
+          Start-Sleep -Seconds 20
+          $app = @(Get-Process Orca -ErrorAction SilentlyContinue)
+          if ($app.Count -ne 1) { throw "expected the installed copy to run, found $($app.Count) copies" }
+          $titles = Get-ShownTitles $app[0].Id
+          "windows of the installed copy: $(($titles | ForEach-Object { "'$_'" }) -join ', ')"
+          if ($titles -notcontains 'Orca') { throw 'the installed copy shows no window with the title Orca' }
           Start-Process 'orca://join/P4XV7K'
           Start-Sleep -Seconds 8
-          $running = @(Get-Process orca -ErrorAction SilentlyContinue)
-          "copies of orca.exe after two links: $($running.Count)"
-          if ($running.Count -ne 1 -or $running[0].Id -ne $app.Id) { throw 'a link left a second copy of Orca running, or ended the first' }
+          $running = @(Get-Process Orca -ErrorAction SilentlyContinue)
+          "copies of Orca.exe after a link through Windows: $($running.Count)"
+          if ($running.Count -ne 1 -or $running[0].Id -ne $app[0].Id) { throw 'a link left a second copy of Orca running, or ended the first' }
+          # The copy the installer ran from is gone.
+          $until = (Get-Date).AddSeconds(30)
+          while ((Test-Path -LiteralPath $setup) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+          "the download copy is gone: $(-not (Test-Path -LiteralPath $setup))"
 
       - name: picture of the screen
         shell: powershell
@@ -622,28 +596,35 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: silent uninstall
+      - name: uninstall
         shell: pwsh
         timeout-minutes: 5
         run: |
           $ErrorActionPreference = 'Stop'
-          Get-Process orca -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Process Orca -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
-          $dir = Join-Path $env:LOCALAPPDATA 'Orca'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Orca'
+          $exe = Join-Path $dir 'Orca.exe'
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
-          Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
-          # The uninstaller hands the work to a copy of itself, so wait for the result.
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Orca.lnk'
+          # What Installed apps runs: the program with --uninstall. It hands the work to a copy
+          # of itself, so wait for the result.
+          $command = (Get-ItemProperty $key).UninstallString
+          "uninstall command: $command"
+          if ($command -ne "`"$exe`" --uninstall") { throw 'the uninstall command is not the installed program with --uninstall' }
+          $run = Start-Process -FilePath $exe -ArgumentList '--uninstall' -PassThru -Wait
+          "the uninstall ended with code $($run.ExitCode)"
           $until = (Get-Date).AddSeconds(90)
-          while ((Test-Path $dir) -or (Test-Path $key)) {
+          while ((Test-Path -LiteralPath $exe) -or (Test-Path $key) -or (Test-Path -LiteralPath $menu)) {
             if ((Get-Date) -gt $until) {
               Get-ChildItem $dir -Force -ErrorAction SilentlyContinue | ForEach-Object { "left behind: $($_.Name)" }
-              throw 'still installed 90 s after the uninstaller was started'
+              throw 'still installed 90 s after the uninstall was started'
             }
             Start-Sleep -Seconds 1
           }
           if (Test-Path 'HKCU:\Software\Classes\orca') { throw 'the link scheme is still registered' }
           $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
-          "program folder, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
+          "program, Start menu link, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
 
   draft:
     needs: [build, verify]
@@ -703,7 +684,8 @@ jobs:
           # Every 0.x version is a prerelease.
           kind=""
           case "$TAG" in v0.*) kind="--prerelease" ;; esac
-          # The installer stays out of a release: the release is the program that replaces itself.
+          # The release is the one program: it installs itself when started as Orca-Install.exe, and
+          # it replaces itself through its update check.
           files=("out/Orca.exe" "out/Orca-$TAG-THIRD-PARTY-NOTICES.txt" "out/Orca-$TAG-SHA256SUMS.txt")
           if [ -f out/latest.json ]; then files+=("out/latest.json"); fi
           gh release create "$TAG" --draft $kind --verify-tag --title "Orca $TAG" --notes-file "$notes" "${files[@]}"
