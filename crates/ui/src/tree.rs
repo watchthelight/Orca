@@ -1336,6 +1336,64 @@ fn snap_rect(rect: sk::Rect) -> sk::Rect {
 }
 
 /// A box's shadow, ground and border.
+/// The fill of a box with plain round corners (a circle, a pill, `border-radius`), smoothed by
+/// coverage and not by samples. The browser draws a rounded rectangle with its own operation,
+/// whose edge is the exact share of each pixel the shape covers (scripts/ab/compare.py on the
+/// play button: edge pixels of 0.957 and 0.574 where four samples give quarters); only a path
+/// (Orca's corner, an icon) is smoothed by the page's four samples. A rectangle drawn without
+/// smoothing carries the coverage in its shader, so no layer is needed. False when the fill is
+/// not one colour, which is drawn as a path.
+fn round_ground(canvas: &sk::Canvas, rect: sk::Rect, radius: f32, paint: &sk::Paint) -> bool {
+    use std::cell::RefCell;
+    thread_local! {
+        static EFFECT: RefCell<Option<sk::RuntimeEffect>> = const { RefCell::new(None) };
+    }
+    const SKSL: &str = r#"
+        uniform float4 uBox;
+        uniform float uRadius;
+        uniform float uPixel;
+        uniform half4 uColour;
+        half4 main(float2 p) {
+            float2 half_ = (uBox.zw - uBox.xy) * 0.5;
+            float2 q = abs(p - (uBox.xy + uBox.zw) * 0.5) - (half_ - uRadius);
+            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+            float a = clamp(0.5 - d * uPixel, 0.0, 1.0);
+            return uColour * a;
+        }
+    "#;
+    if paint.shader().is_some()
+        || paint.blend_mode_or(sk::BlendMode::SrcOver) != sk::BlendMode::SrcOver
+    {
+        return false;
+    }
+    let effect = EFFECT.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.is_none() {
+            *cell = sk::RuntimeEffect::make_for_shader(SKSL, None).ok();
+        }
+        cell.clone()
+    });
+    let Some(effect) = effect else { return false };
+    let radius = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let colour = paint.color4f();
+    let matrix = canvas.local_to_device_as_3x3();
+    let pixel = matrix.scale_x().abs().max(f32::EPSILON);
+    let mut builder = sk::runtime_effect::RuntimeShaderBuilder::new(effect);
+    let _ = builder.set_uniform_float("uBox", &[rect.left, rect.top, rect.right, rect.bottom]);
+    let _ = builder.set_uniform_float("uRadius", &[radius]);
+    let _ = builder.set_uniform_float("uPixel", &[pixel]);
+    let _ = builder.set_uniform_float(
+        "uColour",
+        &[colour.r * colour.a, colour.g * colour.a, colour.b * colour.a, colour.a],
+    );
+    let mut fill = sk::Paint::default();
+    fill.set_shader(builder.make_shader(&sk::Matrix::new_identity()));
+    fill.set_anti_alias(false);
+    let grown = rect.with_outset((1.0 / pixel, 1.0 / pixel));
+    canvas.draw_rect(grown, &fill);
+    true
+}
+
 /// What lies behind a box blurred, within the box's corners (`backdrop-filter: blur()`).
 fn paint_backdrop(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
     let (outer, k) = look.corners.rounded(rect);
@@ -1383,7 +1441,13 @@ fn paint_box(canvas: &sk::Canvas, look: &Look, rect: sk::Rect, backdrop: bool) {
     if let Some(ground) = &look.ground {
         let mut paint = ground.clone();
         paint.set_anti_alias(true);
-        canvas.draw_path(&outline, &paint);
+        let round = match look.corners {
+            Corners::Round(r) => round_ground(canvas, rect, r, &paint),
+            Corners::Orca(_) => false,
+        };
+        if !round {
+            canvas.draw_path(&outline, &paint);
+        }
     }
     if let Some((width, colour)) = look.border
         && width > 0.0
@@ -1436,4 +1500,28 @@ pub fn hex(rgb: u32) -> sk::Color4f {
 /// A paint of one colour.
 pub fn solid(colour: sk::Color4f) -> sk::Paint {
     sk::Paint::new(colour, None)
+}
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+
+    #[test]
+    fn a_round_fill_is_solid_inside_clear_outside_and_smoothed_by_coverage_at_the_edge() {
+        let Some(mut surface) = sk::surfaces::raster_n32_premul((40, 40)) else { return };
+        let paint = sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None);
+        assert!(round_ground(surface.canvas(), sk::Rect::new(4.0, 4.0, 36.0, 36.0), 16.0, &paint));
+        let info = sk::ImageInfo::new_n32_premul((40, 40), None);
+        let mut bytes = vec![0u8; 40 * 40 * 4];
+        assert!(surface.read_pixels(&info, &mut bytes, 160, (0, 0)));
+        let alpha = |x: usize, y: usize| bytes[(y * 40 + x) * 4 + 3];
+        assert_eq!(alpha(20, 20), 255);
+        assert_eq!(alpha(1, 1), 0);
+        // Along the rim the shares are not the quarters that four samples give.
+        let odd = (4..36)
+            .map(|x| alpha(x, 5))
+            .chain((4..36).map(|y| alpha(5, y)))
+            .any(|a| a > 8 && a < 247 && [64u8, 128, 192].iter().all(|q| a.abs_diff(*q) > 6));
+        assert!(odd);
+    }
 }
