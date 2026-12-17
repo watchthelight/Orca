@@ -1921,6 +1921,15 @@ impl App for Shell {
                 self.panel = Some(beside);
                 screens.push(self.pod_node(&mut ui, &view, None));
             }
+            // The phone's panel, with the choices and with a code (the path of its squares is
+            // drawn by nothing else).
+            let phone = std::mem::take(&mut self.phone);
+            self.panel = Some(Panel::Control);
+            self.phone.known = true;
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone.opened = Some("http://warm.invalid/#warm".into());
+            screens.push(self.pod_node(&mut ui, &view, None));
+            self.phone = phone;
             (self.panel, self.chat_seen) = (panel, seen);
             // A row in the hand: its shadow and the blur behind it are drawn by nothing
             // else, and drawing them the first time cost the first frame of a drag 7 to 12 ms
