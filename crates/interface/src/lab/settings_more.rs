@@ -16,7 +16,7 @@ use crate::longtext::LongText;
 use crate::screens::settings::picture::DiscordChoice;
 use crate::screens::settings::{self, Pane};
 use crate::screens::settings_panes::{
-    Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, Preview, Progress, Update,
+    Facts, FriendChoices, FriendPage, FriendSettings, Inner, PageState, Preview, Update,
 };
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
@@ -115,9 +115,8 @@ pub fn build<'a>(
         return Some(logs_state(&mut ui, elevation, &sky));
     }
     match state {
-        // No music account signed in, Discord available and not signed in.
+        // Spotify signed in as in the laboratory of 2.5.6, Discord available and not signed in.
         "settings-picture-signed-out" => {
-            beyond.picture.services[0].signed_in = false;
             beyond.picture.discord = Some(DiscordChoice { available: true, signed_in: false });
         }
         // A music account and Discord both signed in, the color in use.
@@ -143,11 +142,9 @@ pub fn build<'a>(
         "settings-updates-installing" => {
             view.pane = Pane::Updates;
             view.updates.update = Update::Installing { version: "2.6.0".into() };
-            view.updates.progress = Some(Progress {
-                step: "downloading".into(),
-                received: 3_355_443,
-                total: Some(8_388_608),
-            });
+            // The capture of 2.5.6 (Lab wish `install=pending`) is of an install that has been
+            // told nothing yet: an empty bar and "Downloading".
+            view.updates.progress = None;
         }
         "settings-licenses" => {
             view.pane = Pane::Help;

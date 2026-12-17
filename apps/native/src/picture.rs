@@ -8,9 +8,7 @@
 //! to 1. The bytes are not the bytes Chromium's libwebp makes (no encoder makes another's), but
 //! they are the same kind of file at the same qualities, and the same limits are kept.
 
-use std::io::Cursor;
-
-use image_webp::{ColorType, EncoderParams, WebPDecoder, WebPEncoder};
+use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use orca_ui::sk;
 
 /// The side of the kept picture, in pixels.
@@ -97,43 +95,10 @@ pub fn shrink(original: &[u8]) -> Result<Vec<u8>, String> {
     Err("the picture stays too large".to_owned())
 }
 
-/// A kept WebP as pixels: width, height and unpremultiplied RGBA. Plain data, so it can be made
-/// off the window's thread; `image_of` makes the picture on it.
-pub fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
-    let (width, height) = decoder.dimensions();
-    let alpha = decoder.has_alpha();
-    let mut buffer = vec![0u8; decoder.output_buffer_size()?];
-    decoder.read_image(&mut buffer).ok()?;
-    let rgba: Vec<u8> = if alpha {
-        buffer
-    } else {
-        buffer.chunks(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect()
-    };
-    Some((width, height, rgba))
-}
-
-/// Pixels as a picture to draw.
-pub fn image_of(width: u32, height: u32, rgba: &[u8]) -> Option<sk::Image> {
-    let info = sk::ImageInfo::new(
-        (width as i32, height as i32),
-        sk::ColorType::RGBA8888,
-        sk::AlphaType::Unpremul,
-        None,
-    );
-    sk::images::raster_from_data(&info, sk::Data::new_copy(rgba), width as usize * 4)
-}
-
-/// A kept WebP as a picture to draw, or `None` for bytes that are no WebP this crate reads.
-#[cfg(test)]
-pub fn decode(bytes: &[u8]) -> Option<sk::Image> {
-    let (width, height, rgba) = decode_rgba(bytes)?;
-    image_of(width, height, &rgba)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{MAX_BYTES, SIZE, decode, encode, shrink};
+    use super::{MAX_BYTES, SIZE, encode, shrink};
+    use crate::pictures::{decode, image};
     use orca_ui::sk;
 
     /// A picture made up here, 200 by 120, with a hard edge and a gradient: nothing is read from
@@ -158,8 +123,9 @@ mod tests {
         let webp = shrink(&made_up()).expect("it shrinks");
         assert!(webp.len() <= MAX_BYTES);
         orca_app::avatar::check(&webp).expect("the shell library's own check passes");
-        let image = decode(&webp).expect("it reads back");
-        assert_eq!((image.width(), image.height()), (SIZE as i32, SIZE as i32));
+        let (w, h, rgba) = decode(&webp).expect("it reads back");
+        assert_eq!((w, h), (SIZE as i32, SIZE as i32));
+        assert!(image(w, h, &rgba).is_some());
     }
 
     #[test]

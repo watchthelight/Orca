@@ -683,10 +683,16 @@ impl Shell {
         }
         self.spawn(move |core, inbox| {
             Box::pin(async move {
-                if let Err(failure) = core.account_sign_in(player).await
-                    && let Some(text) = words::sign_in_failed(display_name(player), &failure)
-                {
-                    inbox.post(Msg::Refused(text));
+                match core.account_sign_in(player).await {
+                    Ok(()) => inbox.post(Msg::Felt(
+                        "accounts",
+                        format!("Signed in to {}", display_name(player)),
+                    )),
+                    Err(failure) => {
+                        if let Some(text) = words::sign_in_failed(display_name(player), &failure) {
+                            inbox.post(Msg::Refused(text));
+                        }
+                    }
                 }
                 inbox.post(Msg::Accounts(core.accounts().await));
             })
@@ -697,11 +703,12 @@ impl Shell {
     pub fn sign_out(&self, player: Player) {
         self.spawn(move |core, inbox| {
             Box::pin(async move {
-                if let Err(reason) = core.account_sign_out(player).await {
-                    let name = display_name(player);
-                    inbox.post(Msg::Refused(format!(
+                let name = display_name(player);
+                match core.account_sign_out(player).await {
+                    Ok(()) => inbox.post(Msg::Felt("accounts", format!("Signed out of {name}"))),
+                    Err(reason) => inbox.post(Msg::Refused(format!(
                         "Sign-out from {name} failed ({reason}). Try again."
-                    )));
+                    ))),
                 }
                 inbox.post(Msg::Accounts(core.accounts().await));
             })
@@ -911,6 +918,7 @@ impl Shell {
     pub fn renamed(&mut self, value: &str) {
         self.name = value.trim().to_owned();
         self.store.set(store::NAME, self.name.clone());
+        self.felt_at("name", "Saved");
         self.tell_friends();
         if self.in_live_pod() {
             self.send(json!({"do": "rename", "name": self.name}));
@@ -1364,6 +1372,7 @@ impl Shell {
                 }
             }
             Msg::Place(result) => self.located(result),
+            Msg::Felt(at, said) => self.felt_at(at, &said),
             Msg::More(reply) => self.more_reply(reply),
             Msg::Shortcut(result) => match result {
                 Ok(now) => self.shortcut = now,

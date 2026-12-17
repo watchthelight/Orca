@@ -36,7 +36,7 @@ pub fn question(ui: &mut Ui, words: &Words) -> Node {
             display: Display::Flex,
             justify_content: JustifyContent::FLEX_END,
             gap: Size { width: length(space::S2), height: zero() },
-            margin: Rect { top: length(space::S2), ..Rect::zero() },
+            margin: Rect { top: length(space::S6 - space::S2), ..Rect::zero() },
             ..Style::default()
         })
         .name("question-actions")
@@ -46,8 +46,8 @@ pub fn question(ui: &mut Ui, words: &Words) -> Node {
         display: Display::Grid,
         grid_template_columns: vec![fr(1.0)],
         gap: Size { width: zero(), height: length(space::S2) },
-        size: Size { width: length(400.0), height: auto() },
-        padding: Rect::length(space::S5),
+        size: Size { width: length(360.0), height: auto() },
+        padding: Rect::length(space::S6),
         border: Rect::length(1.0),
         ..Style::default()
     })

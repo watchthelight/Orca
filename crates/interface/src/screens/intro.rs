@@ -451,6 +451,11 @@ fn friends(ui: &mut Ui, intro: &Intro) -> Node {
 
 /// The moment a success is felt (`Confirm.svelte`): a check and a word on a wash, `ms` into it.
 fn chip(ui: &Ui, ms: f32) -> Node {
+    confirm_chip(ui, words::SAVED, ms)
+}
+
+/// The same moment with other words (`Signed in to Spotify`).
+pub fn confirm_chip(ui: &Ui, said: &str, ms: f32) -> Node {
     let theme = ui.theme;
     let style = text::META.weight(600.0);
     let node = Node::new(Style {
@@ -474,7 +479,7 @@ fn chip(ui: &Ui, ms: f32) -> Node {
     })
     .children([
         Node::icon(Icon::Check, 14.0, theme.fg),
-        Node::text(ui.fonts.shape(words::SAVED, &style), style.line, theme.fg),
+        Node::text(ui.fonts.shape(said, &style), style.line, theme.fg),
     ]);
     Effect::chip(ms).apply(node)
 }

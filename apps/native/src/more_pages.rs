@@ -326,6 +326,7 @@ impl Shell {
             Reply::FriendsSet(Ok(state)) => {
                 self.friends_busy_off();
                 self.more.beyond.friend_settings.choices = Some(choices_of(&state));
+                self.felt_at("friends", "Saved");
             }
             Reply::FriendsSet(Err(reason)) => {
                 self.friends_busy_off();

@@ -59,6 +59,8 @@ pub enum Msg {
     Summary(Option<Value>),
     /// Where this computer is, for the live sky, or why not.
     Place(Result<[f64; 2], String>),
+    /// A success is felt in Settings at this group (a sign-in that came back).
+    Felt(&'static str, String),
     /// The desktop shortcut after a change, or why it did not change.
     Shortcut(Result<Option<bool>, String>),
     /// A link to put on the clipboard, once the short form is made.
