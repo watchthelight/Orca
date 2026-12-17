@@ -6,8 +6,23 @@ Protocol-breaking changes are called out under their own heading.
 
 ## 3.0.0 - not released
 
+Six things. Everything below is built and tested in simulation; none of it has been run with
+real players or in a Pod of two computers (PROJECT_STATE.md says what was not tried).
+
 ### Added
 
+- SoundCloud as a sixth player, opened in an Edge app window of Orca's with a profile of its
+  own that is kept, so you stay signed in. Orca asks SoundCloud's own page to load, search and
+  control tracks, as for the other web players, and follows `on.soundcloud.com` share links.
+  No SoundCloud API or key is used (docs/decisions/0026-soundcloud-through-its-page.md). A peer
+  older than 3.0 reads the new service name as "other" and finds the track by its text, so the
+  protocol minor does not change for it.
+- Liminal profile sync: in Settings, Profile, give Orca the address of your public Liminal
+  profile, or sign in to Liminal in the window Orca opens for it, and who is fronting can
+  stand in for your name and picture. Disconnecting puts your own back. It fails quietly if
+  Liminal changes (docs/decisions/0027-liminal-profile-sync.md).
+- A Sponsor button in Settings, Help and about, beside "Show licenses". It opens
+  watchthelight's GitHub Sponsors page.
 - A Balance button in the Pod's queue, beside Shuffle and Repeat, and on the phone page: it puts
   the tracks to come in turns by who added them, so everybody gets equal turns. The track that
   plays and the next one stay where they are, and each person's tracks keep their own order.
@@ -23,6 +38,10 @@ Protocol-breaking changes are called out under their own heading.
   goes over the Pod's connection, so Pods with older versions are not affected. The privacy
   policy says what is sent. For the native interface only: the lyrics button is in the Pod's
   controls and the switch is in the panel.
+
+### Fixed
+
+- The website, https://getorca.online, is dark whatever the browser's colour setting is.
 
 ### Protocol
 

@@ -48,6 +48,13 @@ Left for 2.6:
 | Synced lyrics (LRCLIB) | `v3-lyrics` | Being moved onto the native app (was started on main). |
 | Queue Balance button | `v3-balance` | Round-robin order done; Pod-wide command and button in progress, decision 0028. |
 
+Integration (2026-12-17): the five finished branches are merged into `v3-integration` (off
+`native-ui-window`) in the order sponsor, balance, lyrics, liminal, soundcloud, and the version
+is 3.0.0 in `Cargo.toml`, `Cargo.lock` and `apps/desktop/package.json`. Nothing is tagged,
+drafted or published. SoundCloud needed the native interface's player tables (marks, names,
+store keys, lab rows); the protocol minor stays 9 for Balance alone, since the new service name
+reads as "other" on older sides. A 7th item, co-fronting (`v3-cofront`), is to be merged last.
+
 Build notes for these: `env -u CC cargo`, shared `CARGO_TARGET_DIR=target/v3` (a build script
 from another worktree can leak in; touch the sources to force a rebuild). Real attach scripts
 never go into this repository.
