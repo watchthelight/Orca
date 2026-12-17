@@ -4124,6 +4124,7 @@ dependencies = [
  "orca-engine",
  "orca-friends",
  "orca-install",
+ "orca-lyrics",
  "orca-players",
  "orca-protocol",
  "orca-sync",
@@ -4247,10 +4248,19 @@ dependencies = [
  "accesskit",
  "data-encoding",
  "miniz_oxide 0.9.1",
+ "orca-lyrics",
  "orca-ui",
  "serde",
  "serde_json",
  "winit",
+]
+
+[[package]]
+name = "orca-lyrics"
+version = "2.5.6"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

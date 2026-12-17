@@ -22,6 +22,7 @@ orca-diag = { path = "crates/diag" }
 orca-engine = { path = "crates/engine" }
 orca-friends = { path = "crates/friends" }
 orca-install = { path = "crates/install" }
+orca-lyrics = { path = "crates/lyrics" }
 orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }
 orca-queue = { path = "crates/queue" }

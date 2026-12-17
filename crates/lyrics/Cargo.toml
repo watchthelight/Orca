@@ -1,0 +1,21 @@
+# <wtl> project: orca | file: crates/lyrics/Cargo.toml | author: watchthelight </wtl>
+# Synced lyrics without a network or a window: the LRC text, the line a position falls on, and
+# what a lookup at lrclib.net asks and how it reads the answer (docs/decisions/0026). The shell
+# (crates/app) sends the requests and the interface (crates/interface) draws the lines.
+[package]
+name = "orca-lyrics"
+description = "Synced lyrics: LRC parsing, the line at a position, and LRCLIB queries and answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
