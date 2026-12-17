@@ -91,6 +91,10 @@ pub struct Look {
     /// The box and all in it are drawn in a layer that is opaque all through, so text is
     /// drawn with ClearType's colour fringes ([`crate::layer::lcd`]). Set on a screen's root.
     pub lcd: bool,
+    /// The box stands on a whole pixel, and what is in it keeps its place in the box: the
+    /// compositor puts a layer of its own (a popover, with its transition) on a whole pixel
+    /// and the fraction its place had is not drawn.
+    pub whole: bool,
 }
 
 impl Default for Look {
@@ -110,6 +114,7 @@ impl Default for Look {
             layer: false,
             outline: None,
             lcd: false,
+            whole: false,
         }
     }
 }
@@ -1180,14 +1185,17 @@ impl Tree {
         top: bool,
     ) -> Result<(), Error> {
         let layout = self.taffy.layout(node)?;
-        let at = origin + place(&self.taffy, parent, layout);
-        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
+        let mut at = origin + place(&self.taffy, parent, layout);
         let Some(item) = self.taffy.get_node_context(node) else {
             for child in self.taffy.children(node)? {
                 self.paint_node(canvas, Some(node), child, at, false)?;
             }
             return Ok(());
         };
+        if item.look.whole {
+            at = sk::Point::new(at.x.round(), at.y.round());
+        }
+        let rect = sk::Rect::from_xywh(at.x, at.y, layout.size.width, layout.size.height);
         if item.top && !top {
             return Ok(());
         }

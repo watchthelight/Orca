@@ -134,9 +134,7 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                         (Qobuz, players::NOT_RUNNING),
                         (AppleMusic, players::NOT_RUNNING),
                     ]);
-                    ui.frame.focused =
-                        Some(orca_ui::anim::sub(crate::screens::home::keys::MENU, 0));
-                    ui.frame.focus_visible = true;
+                    // The reference is taken after the focus was let go: no ring, no wash.
                 }
                 _ => {}
             }

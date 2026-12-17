@@ -94,11 +94,26 @@ pub fn build<'a>(
             .unwrap_or(serde_json::Value::Null);
             // The environment is an opaque ground, so the browser draws this text with the
             // color fringes of ClearType: the whole window is one such layer.
-            let mut ui = Ui { fonts, theme: luminous(&theme), frame: ui.frame };
+            // With a track on the artwork is the light; with none the window stands on the sky
+            // and the person asking has the tile (2.5.6's laboratory, `asking`).
+            // The artwork is the environment only while the Pod is open (Lab.svelte): at its
+            // end the sky is back, and the tile keeps the cover of the track.
+            let has_track = view.queue.current.is_some();
+            let playing = has_track && view.stage != "over";
+            let theme = if playing { luminous(&theme) } else { theme };
+            let mut ui = Ui { fonts, theme, frame: ui.frame };
+            let art = if playing {
+                Art::Lab
+            } else {
+                let cover = has_track.then(|| {
+                    crate::screens::pod::Cover::new(crate::screens::compact::paint_horizon)
+                });
+                Art::Live { cover, environment: None }
+            };
             let faces = [(Which::of(&view), 1.0)];
             let feel = Feel { faces: &faces, notice: None, accepting: false };
             let mut root =
-                compact(&mut ui, &painted(&sky, None), &view, &telemetry, false, Art::Lab, &feel);
+                compact(&mut ui, &painted(&sky, None), &view, &telemetry, false, art, &feel);
             root.item.look.lcd = true;
             return Some(root);
         }

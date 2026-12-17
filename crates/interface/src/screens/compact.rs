@@ -825,14 +825,19 @@ pub fn compact(
             let under = rgba(ground[0], ground[1], ground[2], 1.0);
             let node = match environment {
                 Some((behind, front, t)) => backdrop_crossing(front, behind, t, under),
-                None => Node::new(Style {
-                    position: Position::Absolute,
-                    inset: Rect::length(0.0),
-                    ..Style::default()
-                })
-                .with(Box::new(move |canvas, rect| {
-                    canvas.draw_rect(rect, &sk::Paint::new(under, None));
-                })),
+                // Without artwork the window stands on the sky, as it does under any screen.
+                None => {
+                    let _ = under;
+                    let sky = painted.clone();
+                    Node::new(Style {
+                        position: Position::Absolute,
+                        inset: Rect::length(0.0),
+                        ..Style::default()
+                    })
+                    .with(Box::new(move |canvas, rect| {
+                        crate::chrome::paint_ground(canvas, rect, &sky);
+                    }))
+                }
             };
             (node.name("environment"), cover)
         }

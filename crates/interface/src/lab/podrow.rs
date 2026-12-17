@@ -19,6 +19,10 @@ use crate::screens::standby;
 use crate::sky::{painted, sky_at};
 use crate::theme::Theme;
 
+/// The title of `longtitle=1`. The track keeps its cover, which follows the item and not the
+/// words (Artwork.svelte reads only the id), so the cover of the title it had is drawn for it.
+pub const LONG_TITLE: &str = "A very long title that goes on and on, past the width of the stage and well beyond a second line of the title, so that it has to be cut";
+
 /// A state of the open Pod that this file knows how to make.
 #[derive(Clone, Debug)]
 pub struct Resolved {
@@ -142,7 +146,7 @@ impl Resolved {
         if self.wish("longtitle").is_some()
             && let Some(current) = &mut view.queue.current
         {
-            current.track.title = "A very long title that goes on and on, past the width of the stage and well beyond a second line of the title, so that it has to be cut".into();
+            current.track.title = LONG_TITLE.into();
         }
         if let Some(failure) = self.wish("fail") {
             view.playback.failure = Some(failure.to_owned());

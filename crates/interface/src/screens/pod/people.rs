@@ -301,6 +301,8 @@ fn item(
     .look(Look {
         ground: Some(solid(mix(CLEAR, theme.wash, lit))),
         corners: Corners::orca(radius::ROW),
+        // `[aria-disabled="true"]`: a control that cannot work right now is drawn at 45 percent.
+        opacity: if soft { 0.45 } else { 1.0 },
         // `.people__item:focus-visible` draws its outline 2 pixels inside.
         outline: (focused && ui.frame.focus_visible).then_some((2.0, -2.0, theme.fg)),
         ..Look::default()
@@ -465,11 +467,12 @@ fn guest_menu(
         corners: Corners::orca(radius::PANEL),
         shadow: Some(Shadow { x: 0.0, y: 14.0, blur: 36.0, colour: theme.shadow }),
         backdrop: theme.panel_blur(),
+        whole: true,
         ..Look::default()
     })
     .children(rows);
     let mut node = Effect::grow(menu.t).apply(node);
-    node.item.inert = !menu.open;
+    node.item.inert |= !menu.open;
     node
 }
 
