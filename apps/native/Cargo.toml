@@ -17,6 +17,9 @@ path = "src/main.rs"
 orca-protocol.workspace = true
 data-encoding.workspace = true
 
+[build-dependencies]
+tauri-winres = "0.3.7"
+
 [dependencies]
 orca-app.workspace = true
 orca-diag.workspace = true
