@@ -778,6 +778,13 @@ impl Shell {
         let row = self.people_row(ui, view, notice.as_deref(), &friend);
         let stage_art = self.stage_art(ui.frame.tweens, view, player);
         let can_open_player = player.is_some();
+        self.follow_heart(view);
+        let reacting: [bool; 4] = std::array::from_fn(|at| {
+            self.reacting.get(&at).is_some_and(|since| since.elapsed() >= crate::shell::WAIT)
+        });
+        let heart = self.heart_view(Instant::now());
+        let (dedication, crossing) =
+            self.follow_stage(view, heart.as_ref(), Instant::now(), ui.frame.tweens.reduced);
         let covers = &self.covers;
         let art = |item: &Item| key_of(item, player).and_then(|key| covers.cover(&key));
         let held = self.carry.as_ref().map(|carried| carried.held.clone());
@@ -811,6 +818,10 @@ impl Shell {
             row,
             can_open_player,
             stage_art,
+            heart: heart.as_ref(),
+            reacting,
+            dedication: dedication.as_ref(),
+            crossing: crossing.as_ref(),
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -859,6 +870,17 @@ impl Shell {
             }
             if let Some(at) = self.library_wake(now) {
                 soonest(at);
+            }
+        }
+        if let Some(at) = self.heart_wake(now) {
+            soonest(at);
+        }
+        if let Some(at) = self.stage_wake(now) {
+            soonest(at);
+        }
+        for since in self.reacting.values() {
+            if *since + crate::shell::WAIT > now {
+                soonest(*since + crate::shell::WAIT);
             }
         }
         let held = [
@@ -2204,6 +2226,8 @@ impl Shell {
         } else if pressed == controls::QUEUE {
             self.queue_shown = !self.queue_shown;
             self.store.set_flag(store::QUEUE_HIDDEN, !self.queue_shown);
+        } else if pressed == stage::HEART {
+            self.toggle_heart();
         } else if pressed == stage::OPEN_PLAYER {
             if let Some(player) = self.pod_player() {
                 self.open_player(player, false);
@@ -2249,9 +2273,12 @@ impl Shell {
                 {
                     let mine =
                         item.reactions.iter().any(|r| r.reaction == *reaction && r.who == view.you);
-                    self.send(serde_json::json!({
-                        "do": "react", "item": item.id, "reaction": reaction, "on": !mine
-                    }));
+                    self.react(
+                        at,
+                        serde_json::json!({
+                            "do": "react", "item": item.id, "reaction": reaction, "on": !mine
+                        }),
+                    );
                 }
             }
         }

@@ -5,7 +5,7 @@
 //! Under the names stands the one thing that is wrong on this side, when something is, with the
 //! button that mends it: open the player, follow the Pod, resync.
 //!
-//! Not drawn yet: the dedication card, the heart of Spotify and TIDAL, and a title that takes
+//! Not drawn yet: a title that takes
 //! two lines. The stage's names keep their room
 //! as the page keeps it, so the cover is the size it is with them.
 
@@ -20,7 +20,8 @@ use super::{lines, words};
 use crate::controls::Ui;
 use crate::pod::PodView;
 use crate::theme::{radius, space, text};
-use crate::widgets::{Button, CLEAR, Kind, button};
+use crate::transition::Effect;
+use crate::widgets::{Button, CLEAR, Kind, button, icon_button};
 
 pub mod keys {
     use super::{Key, key};
@@ -29,6 +30,81 @@ pub mod keys {
     pub const OPEN_PLAYER: Key = key("pod.stage.open-player");
     pub const FOLLOW: Key = key("pod.stage.follow");
     pub const RESYNC: Key = key("pod.stage.resync");
+    /// The heart beside the artists (pod/Like.svelte).
+    pub const HEART: Key = key("pod.stage.heart");
+}
+
+/// How the stage's heart stands (pod/Like.svelte): there is one for a track that is on the
+/// listener's own service (Spotify or TIDAL) and has an id there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heart {
+    /// The track is in the listener's liked songs.
+    pub liked: bool,
+    /// Why the heart cannot be used, or none.
+    pub blocked: Option<String>,
+    /// A like or an unlike is on its way.
+    pub busy: bool,
+    /// Why the last change did not go through, beside the heart.
+    pub notice: Option<String>,
+    /// The success that is felt, its words and how long ago it came, in milliseconds.
+    pub felt: Option<(String, f32)>,
+}
+
+/// The heart, its `Confirm` and the notice, as they stand in the byline.
+fn heart_nodes(ui: &mut Ui, heart: &Heart, title: &str, live: bool) -> Vec<Node> {
+    let theme = ui.theme;
+    let label = if heart.liked { words::like::unlike(title) } else { words::like::like(title) };
+    let tip =
+        heart.blocked.clone().or_else(|| heart.notice.clone()).unwrap_or_else(|| label.clone());
+    let icon = if heart.liked { Icon::HeartOn } else { Icon::Heart };
+    let mut button = icon_button(ui, keys::HEART, "heart", icon, &label).title(tip);
+    if !live {
+        button.item.key = None;
+    }
+    // `Confirm`: always in the line, with its padding, and see-through until a success.
+    let style = text::META.weight(600.0);
+    let total = (crate::motion::duration::ENTER
+        + crate::motion::duration::HOLD
+        + crate::motion::duration::EXIT) as f32;
+    let shell = |children: Vec<Node>| {
+        Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(space::S1), height: zero() },
+            padding: Rect {
+                left: length(space::S2),
+                right: length(space::S2),
+                top: length(space::S1),
+                bottom: length(space::S1),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        })
+        .name("confirm")
+        .inert()
+        .children(children)
+    };
+    let confirm = match &heart.felt {
+        Some((said, ms)) if *ms < total => {
+            let chip = shell(vec![
+                Node::icon(Icon::Check, 14.0, theme.fg),
+                Node::text(ui.fonts.shape(said, &style), style.line, theme.fg),
+            ])
+            .access(accesskit::Role::Status, said.clone())
+            .look(Look {
+                ground: Some(solid(theme.wash_strong)),
+                corners: Corners::orca(radius::CONTROL),
+                ..Look::default()
+            });
+            Effect::chip(*ms).apply(chip)
+        }
+        _ => shell(Vec::new()),
+    };
+    let mut out = vec![button, confirm];
+    if let Some(notice) = &heart.notice {
+        out.push(Node::text(ui.fonts.shape(notice, &text::META), text::META.line, theme.fg_soft));
+    }
+    out
 }
 
 /// What the button under the trouble line does.
@@ -147,8 +223,14 @@ fn trouble_line(ui: &mut Ui, view: &PodView, fix: Option<Fix>, said: &str, width
 
 /// What the names take under the cover with the trouble line under them (a grid gap of 4 and
 /// the line's own margin of 4 above it).
-pub fn names_height_with(ui: &Ui, view: &PodView, can_open: bool, width: f32) -> f32 {
-    let base = names_height(width);
+pub fn names_height_with(
+    ui: &Ui,
+    view: &PodView,
+    can_open: bool,
+    width: f32,
+    card: Option<&Dedication>,
+) -> f32 {
+    let base = names_height(width) + card.map_or(0.0, |card| card_height(ui, card, width));
     match trouble_of(view) {
         Some(said) => {
             let fix = fix_of(view, can_open);
@@ -156,6 +238,29 @@ pub fn names_height_with(ui: &Ui, view: &PodView, can_open: bool, width: f32) ->
         }
         None => base,
     }
+}
+
+/// The title and, after it, the version in the softer ink (`.stage__title`, `.stage__version`):
+/// one line, the version a space after the title. The tooltip is the title's.
+fn title_line(ui: &Ui, title: &str, version: Option<&str>, style: &TextStyle) -> Node {
+    let theme = ui.theme;
+    let mut parts = vec![Node::text(ui.fonts.shape(title, style), style.line, theme.fg)];
+    if let Some(version) = version {
+        parts.push(Node::new(Style {
+            size: Size { width: length(ui.fonts.shape(" ", style).width), height: auto() },
+            flex_shrink: 0.0,
+            ..Style::default()
+        }));
+        parts.push(Node::text(ui.fonts.shape(version, style), style.line, theme.fg_soft));
+    }
+    Node::new(Style {
+        display: Display::Flex,
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    })
+    .name("title")
+    .title(title.to_owned())
+    .children(parts)
 }
 
 /// The four reactions, in the order the interface shows them (lib/pod.ts, REACTIONS).
@@ -181,7 +286,7 @@ pub fn names_height(width: f32) -> f32 {
 }
 
 /// The reactions: four buttons of 44 by 32 on a faint outline.
-fn reactions(ui: &mut Ui, view: &PodView) -> Node {
+fn reactions(ui: &mut Ui, view: &PodView, waiting: [bool; 4]) -> Node {
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
     let on = view.reactions;
@@ -225,13 +330,14 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
             .title(if on { label } else { words::REACTIONS_OFF })
             .key(id)
             .disabled(!on)
+            .busy(waiting[at])
             .access(accesskit::Role::Button, label)
             .look(Look {
                 ground: Some(solid(ground)),
                 border: Some((1.0, border)),
                 corners: Corners::orca(radius::ROW),
                 scale: if on { state.scale } else { 1.0 },
-                opacity: if on { 1.0 } else { 0.5 },
+                opacity: if !on || waiting[at] { 0.5 } else { 1.0 },
                 outline: ui.focus_ring(state),
                 ..Look::default()
             })
@@ -249,6 +355,160 @@ fn reactions(ui: &mut Ui, view: &PodView) -> Node {
     .children(row)
 }
 
+/// The note of a track, shown to everyone for six seconds when the track starts
+/// (pod/Dedication.svelte). `t` is how far its blur has cleared (`soft`): 1 when it is sharp.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dedication {
+    /// "From Name", or "Note" when the adder has no name.
+    pub from: String,
+    pub note: String,
+    pub t: f32,
+}
+
+/// How tall the card is in a stage `width` wide: a border, padding, the line that says from
+/// whom, a gap of 2, and the note's lines.
+pub fn card_height(ui: &Ui, card: &Dedication, width: f32) -> f32 {
+    let inner = width - 2.0 - 2.0 * space::S3;
+    let lines = ui.fonts.wrap(&card.note, &text::BODY, inner).len().max(1);
+    2.0 + 2.0 * space::S2 + text::META.line + 2.0 + lines as f32 * text::BODY.line
+}
+
+/// The card: no rounding (its `--r` is not set in the page), a faint ground and rule, and the
+/// 16 px blur of glass behind it, sharpening as it arrives.
+fn card_node(ui: &mut Ui, card: &Dedication) -> Node {
+    let theme = ui.theme;
+    let node = Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        gap: Size { width: zero(), height: length(2.0) },
+        padding: Rect {
+            left: length(space::S3),
+            right: length(space::S3),
+            top: length(space::S2),
+            bottom: length(space::S2),
+        },
+        border: Rect::length(1.0),
+        ..Style::default()
+    })
+    .name("dedication-card")
+    .access(accesskit::Role::Status, format!("{} {}", card.from, card.note))
+    .look(Look {
+        ground: Some(solid(theme.rule_soft)),
+        border: Some((1.0, theme.rule_soft)),
+        backdrop: 16.0,
+        ..Look::default()
+    })
+    .children([
+        Node::text(ui.fonts.shape(&card.from, &text::META), text::META.line, theme.fg_soft),
+        Node::paragraph(&card.note, text::BODY, theme.fg, orca_ui::tree::Align::Start),
+    ]);
+    Effect::soften(card.t).apply(node)
+}
+
+/// What the names of the stage say: nothing playing, or the track's title, version, artists
+/// and heart (the content of `.stage__who`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Who {
+    Idle,
+    Track { title: String, version: Option<String>, artists: String, heart: Option<Heart> },
+}
+
+impl Who {
+    pub fn of(view: &PodView, heart: Option<&Heart>) -> Who {
+        match view.queue.current.as_ref() {
+            None => Who::Idle,
+            Some(item) => Who::Track {
+                title: item.track.title.clone(),
+                version: item.track.version.clone(),
+                artists: item.track.artists.join(", "),
+                heart: heart.cloned(),
+            },
+        }
+    }
+
+    /// The words that make the names cross when they change (`{#key ...}` of Stage.svelte): the
+    /// heart's state is not among them.
+    pub fn key(&self) -> String {
+        match self {
+            Who::Idle => String::new(),
+            Who::Track { title, version, artists, .. } => {
+                format!("{title}\n{}\n{artists}", version.as_deref().unwrap_or(""))
+            }
+        }
+    }
+}
+
+/// The names that give way to the new ones, and how far they have gone (0 to 1, linear).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crossing {
+    pub old: Who,
+    pub progress: f32,
+}
+
+/// One `.stage__who`: a grid of the title and the byline. `live` is the one that can be
+/// pressed; the one that is leaving has no keys.
+fn who_node(
+    ui: &mut Ui,
+    who: &Who,
+    title_style: &TextStyle,
+    by_style: &TextStyle,
+    live: bool,
+) -> Node {
+    let theme = ui.theme;
+    let grid = Style {
+        display: Display::Grid,
+        gap: Size { width: zero(), height: length(space::S1) },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    };
+    match who {
+        Who::Idle => Node::new(grid)
+            .child(Node::text(
+                ui.fonts.shape(words::NOTHING_PLAYING, title_style),
+                title_style.line,
+                theme.fg_soft,
+            ))
+            .child(Node::new(Style {
+                size: Size { width: auto(), height: length(32.0) },
+                ..Style::default()
+            })),
+        Who::Track { title, version, artists, heart } => {
+            let mut line = vec![
+                Node::ellipsis(artists.clone(), ui.fonts, *by_style, theme.fg_soft)
+                    .title(artists.clone()),
+            ];
+            if let Some(heart) = heart {
+                line.extend(heart_nodes(ui, heart, title, live));
+            }
+            Node::new(grid).child(title_line(ui, title, version.as_deref(), title_style)).child(
+                Node::new(Style {
+                    display: Display::Flex,
+                    align_items: AlignItems::CENTER,
+                    gap: Size { width: length(space::S2), height: zero() },
+                    min_size: Size { width: zero(), height: length(32.0) },
+                    ..Style::default()
+                })
+                .children(line),
+            )
+        }
+    }
+}
+
+/// What the stage is given besides the Pod's view.
+#[derive(Clone, Copy, Debug)]
+pub struct Beside<'a> {
+    /// The player the Pod uses can be opened from the trouble line.
+    pub can_open: bool,
+    /// The heart beside the artists, where the track has one.
+    pub heart: Option<&'a Heart>,
+    /// The reactions whose answer is late.
+    pub waiting: [bool; 4],
+    /// The note on the track that started, while it is shown.
+    pub dedication: Option<&'a Dedication>,
+    /// The names that are giving way to the new ones.
+    pub crossing: Option<&'a Crossing>,
+}
+
 /// The stage: `side` is the cover's side, `width` the stage's own width.
 pub fn stage(
     ui: &mut Ui,
@@ -256,8 +516,9 @@ pub fn stage(
     cover: Option<Cover>,
     side: f32,
     width: f32,
-    can_open: bool,
+    beside: Beside,
 ) -> Node {
+    let Beside { can_open, heart, waiting, dedication, crossing } = beside;
     let theme = ui.theme;
     let item = view.queue.current.as_ref();
     let (title_style, by_style) = title_style(width);
@@ -293,71 +554,48 @@ pub fn stage(
     .child(art);
 
     let mut names = Vec::new();
-    match item {
-        None => {
-            let who = Node::new(Style {
-                display: Display::Grid,
-                gap: Size { width: zero(), height: length(space::S1) },
-                min_size: Size { width: zero(), height: auto() },
-                ..Style::default()
-            })
-            .child(Node::text(
-                ui.fonts.shape(words::NOTHING_PLAYING, &title_style),
-                title_style.line,
-                theme.fg_soft,
-            ))
-            .child(Node::new(Style {
-                size: Size { width: auto(), height: length(32.0) },
-                ..Style::default()
-            }));
-            names.push(who);
-            names.push(Node::new(Style {
-                size: Size { width: auto(), height: length(32.0 + space::S1) },
-                ..Style::default()
-            }));
-            if let Some(said) = trouble_of(view) {
-                let fix = fix_of(view, can_open);
-                names.push(trouble_line(ui, view, fix, &said, width));
-            }
+    // The words that change as one where they stand: the new ones are there at once and the old
+    // ones fade over them, out of the way of the layout (`transition:body`).
+    let now = Who::of(view, heart);
+    let mut live = who_node(ui, &now, &title_style, &by_style, true);
+    let mut crossing_nodes = Vec::new();
+    if let Some(crossing) = crossing {
+        live = Effect::fade(crossing.progress).apply(live);
+        let old = who_node(ui, &crossing.old, &title_style, &by_style, false);
+        let mut old = Effect::fade(1.0 - crossing.progress).apply(old);
+        old.style.position = Position::Absolute;
+        old.style.inset =
+            Rect { top: length(0.0), left: length(0.0), right: length(0.0), bottom: auto() };
+        old = old.inert();
+        crossing_nodes.push(old);
+    }
+    names.push(
+        Node::new(Style {
+            position: Position::Relative,
+            min_size: Size { width: zero(), height: auto() },
+            display: Display::Grid,
+            ..Style::default()
+        })
+        .name("cross")
+        .children(std::iter::once(live).chain(crossing_nodes)),
+    );
+    if item.is_none() {
+        names.push(Node::new(Style {
+            size: Size { width: auto(), height: length(32.0 + space::S1) },
+            ..Style::default()
+        }));
+    } else {
+        names.push(reactions(ui, view, waiting));
+        // The dedication's place: its element is there with or without a card.
+        let mut place = Node::new(Style::default()).name("dedication");
+        if let Some(card) = dedication {
+            place = place.child(card_node(ui, card));
         }
-        Some(item) => {
-            let artists = item.track.artists.join(", ");
-            let who = Node::new(Style {
-                display: Display::Grid,
-                gap: Size { width: zero(), height: length(space::S1) },
-                min_size: Size { width: zero(), height: auto() },
-                ..Style::default()
-            })
-            .child(
-                Node::text(
-                    ui.fonts.shape(&item.track.title, &title_style),
-                    title_style.line,
-                    theme.fg,
-                )
-                .title(item.track.title.clone()),
-            )
-            .child(
-                Node::new(Style {
-                    display: Display::Flex,
-                    align_items: AlignItems::CENTER,
-                    gap: Size { width: length(space::S2), height: zero() },
-                    min_size: Size { width: zero(), height: length(32.0) },
-                    ..Style::default()
-                })
-                .child(
-                    Node::ellipsis(artists.clone(), ui.fonts, by_style, theme.fg_soft)
-                        .title(artists.clone()),
-                ),
-            );
-            names.push(who);
-            names.push(reactions(ui, view));
-            // The dedication's place: its element is there with or without a card.
-            names.push(Node::new(Style::default()).name("dedication"));
-            if let Some(said) = trouble_of(view) {
-                let fix = fix_of(view, can_open);
-                names.push(trouble_line(ui, view, fix, &said, width));
-            }
-        }
+        names.push(place);
+    }
+    if let Some(said) = trouble_of(view) {
+        let fix = fix_of(view, can_open);
+        names.push(trouble_line(ui, view, fix, &said, width));
     }
     let names = Node::new(Style {
         display: Display::Grid,

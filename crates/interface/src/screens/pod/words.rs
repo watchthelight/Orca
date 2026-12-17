@@ -118,6 +118,36 @@ pub fn service(provider: &str) -> &'static str {
     crate::screens::invite::service(provider)
 }
 
+/// The heart on the track that plays (strings/like.ts).
+pub mod like {
+    pub fn like(title: &str) -> String {
+        format!("Like {title}")
+    }
+    pub fn unlike(title: &str) -> String {
+        format!("Remove {title} from your liked songs")
+    }
+    pub fn not_signed_in(service: &str) -> String {
+        format!("Sign in to {service} in Settings to like tracks.")
+    }
+    pub fn player_closed(service: &str) -> String {
+        format!("Open {service} from Orca to like tracks.")
+    }
+    pub fn sign_in_again(service: &str) -> String {
+        format!("Sign in to {service} again in Settings to like tracks.")
+    }
+    pub fn refused(service: &str) -> String {
+        format!("{service} refused the change.")
+    }
+    pub fn missing(service: &str) -> String {
+        format!("{service} doesn't know this track.")
+    }
+    pub fn failed(detail: &str) -> String {
+        format!("The change didn't go through ({detail}).")
+    }
+    pub const LIKED: &str = "Liked";
+    pub const UNLIKED: &str = "Removed from liked songs";
+}
+
 /// The line under a name: the service, and the word Host for the host.
 pub fn role_line(service: &str, host: bool) -> String {
     if host { format!("{service} \u{b7} Host") } else { service.to_string() }

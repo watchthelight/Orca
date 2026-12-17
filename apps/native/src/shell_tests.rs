@@ -791,3 +791,16 @@ async fn a_refused_command_is_said_in_the_people_strip_with_the_lock_named() {
     let other = serde_json::json!({"kind": "rejected", "reason": "stale"});
     assert_eq!(shell.refusal_words(&other), "The queue changed before this arrived.");
 }
+
+#[tokio::test]
+async fn a_second_press_on_a_reaction_waits_for_the_first_ones_answer() {
+    let mut shell = shell();
+    let since = Instant::now();
+    shell.reacting.insert(1, since);
+    // The same reaction does not send again; the answer's message frees it.
+    shell.react(1, serde_json::json!({"do": "pause"}));
+    assert_eq!(shell.reacting.get(&1), Some(&since), "nothing was sent: the first press stands");
+    shell.inbox.post(Msg::Reacted(1));
+    shell.drain();
+    assert!(shell.reacting.is_empty());
+}

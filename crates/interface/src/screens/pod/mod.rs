@@ -72,6 +72,14 @@ pub struct Pod<'a> {
     /// The cover the stage shows while one track's cover gives way to the next's, in place of
     /// the current item's own (`Some(None)`: no cover at all). The queue's rows keep their own.
     pub stage_art: Option<Option<Cover>>,
+    /// The stage's heart, for a track on the listener's own Spotify or TIDAL.
+    pub heart: Option<&'a stage::Heart>,
+    /// The reactions whose answer is late (`aria-busy`, dimmed): shown as waiting.
+    pub reacting: [bool; 4],
+    /// The note on the track that started, while it is shown.
+    pub dedication: Option<&'a stage::Dedication>,
+    /// The names of the stage that are giving way to the new ones.
+    pub crossing: Option<&'a stage::Crossing>,
 }
 
 impl Pod<'_> {
@@ -117,15 +125,29 @@ pub fn pod(ui: &mut Ui, p: &Pod, panel: Option<Node>, bar: f32) -> Node {
     let beside = p.beside();
     let room = (main_h - 118.0).max(160.0);
     let first = if beside { (0.46 * main_w).min(room) } else { (0.70 * main_w).min(room) };
-    let frame_h =
-        main_h - space::S5 - stage::names_height_with(ui, p.view, p.can_open_player, first);
+    let frame_h = main_h
+        - space::S5
+        - stage::names_height_with(ui, p.view, p.can_open_player, first, p.dedication);
     let side = first.min(frame_h);
 
     let current = match &p.stage_art {
         Some(chosen) => chosen.clone(),
         None => p.view.queue.current.as_ref().and_then(|item| (p.art)(item)),
     };
-    let stage = stage::stage(ui, p.view, current, side, first, p.can_open_player);
+    let stage = stage::stage(
+        ui,
+        p.view,
+        current,
+        side,
+        first,
+        stage::Beside {
+            can_open: p.can_open_player,
+            heart: p.heart,
+            waiting: p.reacting,
+            dedication: p.dedication,
+            crossing: p.crossing,
+        },
+    );
 
     let mut columns = vec![stage];
     if beside {

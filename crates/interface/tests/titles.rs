@@ -71,8 +71,8 @@ const SITES: &[Site] = &[
         file: "pod/Like.svelte",
         titles: 1,
         props: 0,
-        missing: 1,
-        native: "the stage's heart is not drawn natively (pod/stage.rs header)",
+        missing: 0,
+        native: "pod/stage.rs heart_nodes (the heart's tooltip)",
     },
     Site { file: "pod/People.svelte", titles: 11, props: 0, missing: 0, native: "pod/people.rs" },
     Site { file: "pod/Queue.svelte", titles: 11, props: 0, missing: 0, native: "pod/queue.rs" },
@@ -234,8 +234,7 @@ fn what_is_not_a_tooltip_or_not_built_is_counted_and_the_rest_is_covered() {
     let total: usize = SITES.iter().map(|site| site.titles).sum();
     // The rows that name where the tooltip is cover the others.
     assert!(SITES.iter().all(|site| !site.native.is_empty()));
-    assert_eq!(total - props - missing, 88, "tooltip sites with a native counterpart");
-    // The gap is a feature the native interface does not draw (the heart on the stage), not a
-    // tooltip that was forgotten.
-    assert_eq!(missing, 1);
+    assert_eq!(total - props - missing, 89, "tooltip sites with a native counterpart");
+    // Every tooltip site of the page has its native counterpart.
+    assert_eq!(missing, 0);
 }
