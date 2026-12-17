@@ -28,6 +28,7 @@ orca-install.workspace = true
 orca-ui.workspace = true
 accesskit.workspace = true
 image-webp.workspace = true
+ico = "0.6"
 winit.workspace = true
 orca-interface = { path = "../../crates/interface" }
 log.workspace = true

@@ -1,24 +1,48 @@
 // <wtl> project: orca | file: apps/native/src/icon.rs | author: watchthelight </wtl>
-//! The program's own picture for the taskbar and the tray: the mark of the title bar in the
-//! pale ink of the dark themes, on a deep rounded square. It is drawn with Skia from the same
-//! path the title bar uses, so there is no picture file to ship or to keep in step.
+//! The program's own picture for the taskbar and the tray: the same icon file the program file
+//! carries (apps/desktop/src-tauri/icons/icon.ico), as 2.5.6 used it for its window and tray.
+//! The frame nearest the size asked for is decoded and scaled with Skia.
 
-use orca_interface::chrome::paint_mark;
 use orca_ui::sk;
+
+/// The icon file, as the program file's resources carry it (apps/native/build.rs).
+const ICON: &[u8] = include_bytes!("../../desktop/src-tauri/icons/icon.ico");
 
 /// RGBA pixels, not premultiplied, of the icon at `side` pixels a side.
 pub fn rgba(side: u32) -> Option<Vec<u8>> {
+    let dir = ico::IconDir::read(std::io::Cursor::new(ICON)).ok()?;
+    // The smallest frame at least as large as asked for, else the largest there is.
+    let entry = dir
+        .entries()
+        .iter()
+        .filter(|e| e.width() >= side)
+        .min_by_key(|e| e.width())
+        .or_else(|| dir.entries().iter().max_by_key(|e| e.width()))?;
+    let image = entry.decode().ok()?;
+    let (w, h) = (image.width(), image.height());
+    let source = sk::images::raster_from_data(
+        &sk::ImageInfo::new(
+            (i32::try_from(w).ok()?, i32::try_from(h).ok()?),
+            sk::ColorType::RGBA8888,
+            sk::AlphaType::Unpremul,
+            None,
+        ),
+        sk::Data::new_copy(image.rgba_data()),
+        (w * 4) as usize,
+    )?;
     let side_i = i32::try_from(side).ok()?;
     let mut surface = sk::surfaces::raster_n32_premul((side_i, side_i))?;
     let canvas = surface.canvas();
     canvas.clear(sk::Color::TRANSPARENT);
     let all = sk::Rect::from_wh(side as f32, side as f32);
-    let mut ground = sk::Paint::new(sk::Color4f::new(0.122, 0.149, 0.165, 1.0), None);
-    ground.set_anti_alias(true);
-    canvas.draw_round_rect(all, side as f32 * 0.22, side as f32 * 0.22, &ground);
-    let inset = side as f32 * 0.2;
-    let mark = sk::Rect::new(inset, inset, side as f32 - inset, side as f32 - inset);
-    paint_mark(canvas, mark, sk::Color4f::new(0.969, 0.949, 0.914, 1.0));
+    let sampling = sk::SamplingOptions::from(sk::CubicResampler::catmull_rom());
+    canvas.draw_image_rect_with_sampling_options(
+        &source,
+        None,
+        all,
+        sampling,
+        &sk::Paint::default(),
+    );
     let info = sk::ImageInfo::new(
         (side_i, side_i),
         sk::ColorType::RGBA8888,
