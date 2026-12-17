@@ -231,7 +231,7 @@ for (const state of states) {
       await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
       await send("Page.addScriptToEvaluateOnNewDocument", {
         source: `(() => { const Real = Date; const fixed = ${instant};
-          class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } }
+          class Fixed extends Real { constructor(...a) { if (a.length === 0) super(fixed); else super(...a); } static now() { return fixed; } }
           window.Date = Fixed; })()`,
       });
       if (night) {
