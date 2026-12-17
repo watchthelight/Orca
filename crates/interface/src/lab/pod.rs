@@ -313,6 +313,7 @@ pub fn build<'a>(
         }
     };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    super::cofront::dress(&mut view, fonts, state);
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     let heart = stage_heart(state, &mut view);
     stage_wish(state, &mut view);

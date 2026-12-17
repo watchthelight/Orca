@@ -15,6 +15,7 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
+pub mod cofront;
 mod library;
 mod panels;
 mod pod;
@@ -74,6 +75,9 @@ fn build_state<'a>(
     if state.ends_with("&compact=1")
         && let Some(root) = extras::build(frame, fonts, state, elevation)
     {
+        return Some(root);
+    }
+    if let Some(root) = cofront::build(frame, fonts, state, elevation) {
         return Some(root);
     }
     if let Some(root) = pod::build(frame, fonts, state, elevation) {

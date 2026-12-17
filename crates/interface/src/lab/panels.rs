@@ -26,6 +26,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
         state if super::library::wanted(state) => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" | "chat-kept" => Some(Panel::Chat),
+        state if super::cofront::is_chat(state) => Some(Panel::Chat),
         "phone" | "phone-on" | "phone-starting" | "phone-failed" => Some(Panel::Control),
         _ => None,
     }
@@ -37,6 +38,7 @@ pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
         "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "phone"
         | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
         state if super::library::wanted(state) => ("playing", "telemetry-host"),
+        state if super::cofront::is_chat(state) => ("playing", "telemetry-host"),
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
