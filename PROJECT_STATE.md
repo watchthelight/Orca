@@ -29,6 +29,29 @@ Microsoft Edge 159.0.4402.55. Target 3.1.7 stays open.
   reconnect and disconnect. Verify that sharing stops and the listener's
   name and picture return each time. No version change, tag or release.
 
+### Recovery check (2026-12-18)
+
+Commit `93f8745` on release-3.1.2, Windows 11 build 26200, Edge 159.
+`cargo run -p orca-app --example liminal-live -- --open-window` opened
+the test window. `live_liminal_window_sign_in` still returned `Waiting`.
+The dashboard visible in regular Chrome does not verify Orca's reader.
+
+- Passed live for the public profile and disconnect.
+  `cargo test -p orca-native live_liminal_public_recovery -- --ignored --nocapture`
+  ran the native Settings handlers and the worker with a public test profile
+  and a signed-out window. The listener's saved name and picture bytes came
+  back. Disconnect cleared the public cache and both readers stopped.
+- Passed simulation for the private part of that test. It inserted a
+  synthetic signed-in front. Sharing required a new opt-in on the switch
+  and stayed off when the public profile returned. The test checked the
+  bytes used for sharing locally, with no Pod or Friends service.
+- Passed simulation. `a_window_with_only_deleted_members_is_no_longer_signed_in`
+  previously found `On` after all members were filtered out. The worker now
+  drops the snapshot and picture and enters `Waiting`.
+- `scripts/precommit.py` passed. Rust reported 1214 passed and 18 ignored.
+  Desktop reported 379 passed and one expected failure. The signed-in live
+  check remains open at 3.1.2. No tag or release.
+
 ## 3.1.2 in preparation (2026-12-18)
 
 Branch release-3.1.2 starts at 7522bb0 and includes the Liminal changes
