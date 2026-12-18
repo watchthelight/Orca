@@ -48,7 +48,7 @@ impl Query {
         let title = clip(title);
         let artist = artists.iter().map(|artist| clip(artist)).find(|artist| !artist.is_empty())?;
         let album = album.map(clip).filter(|album| !album.is_empty());
-        let seconds = (duration_ms + 500) / 1000;
+        let seconds = duration_ms.checked_add(500)? / 1000;
         (!title.is_empty() && (1..=3600).contains(&seconds)).then_some(Self {
             title,
             artist,
@@ -261,6 +261,7 @@ mod tests {
 
     #[test]
     fn no_query_for_what_the_service_cannot_take() {
+        assert!(Query::new("song", &["singer".into()], None, u32::MAX).is_none());
         let one = ["A".to_owned()];
         assert!(Query::new("", &one, None, 200_000).is_none());
         assert!(Query::new("T", &[], None, 200_000).is_none());

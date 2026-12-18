@@ -128,10 +128,11 @@ with `fetch` (checked on 2026-12-17: the request fails, the answer has no cross-
 allowance). So the script opens the link in a frame nobody sees, inside SoundCloud's own page,
 and reads the address the frame ends on once it is on soundcloud.com's own origin; the frame is
 taken away at once. Only that address is read: no cookie, token or account detail. A link that
-leads to a profile, a playlist or nothing is answered as "does not lead to a track". Not yet seen
-with a live share code (none could be found without a SoundCloud app); the frame mechanism up to
-the hand-over of origin was checked with an ordinary track address, and a made-up code fails
-as it should.
+leads to a profile, a playlist or nothing is answered as "does not lead to a track". Passed live
+on 2026-12-17 with a real code: the share box of a public track page, with "Shorten link" ticked,
+gave `on.soundcloud.com/hA3DNScLQbAOKBJBFT`; the code `.hA3DNScLQbAOKBJBFT` loaded the track it
+belongs to (Tanin Jazz by Horuko_) through the hidden frame, and the same link pasted into Add
+tracks of a running Orca found that track and played it. A made-up code fails as it should.
 
 ### Why the number and the address travel together
 
@@ -205,32 +206,76 @@ the accounts and listing entries. The page itself was read in a headless browser
 without signing in and without playing: the sound's record in the page, the search through
 the page's own route and the answer it received, the mute and the control elements.
 
-Not covered: advertisements. A listener without the plan hears audio advertisements between
-tracks on SoundCloud's page. The scripts do not detect them (the page's element for one was not
-seen, since nothing may be played), so Orca does not say "Playing an ad" for SoundCloud, and a
-Pod may start a little apart behind one. The owner's live run decides whether they need the
-treatment 0020 gave YouTube Music's.
+## Live run, 2026-12-17
 
-Not tested: loading and playing a track, seek, volume set, the hidden-window start, a share link
-with a real code, the hidden frame beside a playing player, a signed-in window kept over a restart
-(only the folder is tested), Chrome instead of Edge, and a Pod between SoundCloud and another service. They need a
-run that plays, which only the owner asks for (CLAUDE.md, "STOP TESTING OUT LOUD").
+Run on the owner's word ("Do the SoundCloud check yourself too") in the Hyper-V test machine
+`orca-test` (Windows 11, Edge), never on the owner's computer: the debug build of the native
+program (`cargo build -p orca-native`) and `crates/players/examples/live.rs`, with the real
+scripts of the private Orca-attach repository (branch `soundcloud-live`), SoundCloud signed out.
+The machine's master volume was muted first (the machine has no speakers to the owner). SoundCloud's
+own volume could not be set to 0 beforehand: its player bar, and so its volume slider, does not
+exist until a track is shown, and the first press on it took nothing; the load script mutes the
+page's own speaker button for as long as it runs, as 0023 does. Pictures taken inside the machine
+were looked at one by one.
+
+What the run found, and what changed (the page, signed out):
+
+- A button pressed by a script (a dispatched click) opens SoundCloud's "Create an account or
+  sign in" box instead of playing. A press through the browser's own input
+  (`Input.dispatchMouseEvent` on the port, `cdp.rs` `press_at`) plays. The scripts now say where
+  a button is (`{"ok": false, "press": [x, y]}`) and `attach::ask` presses it and asks again, up
+  to eight times. These are the same play, volume and timeline controls 0011 names, pressed by
+  an input event of the browser's instead of a click made by a script; nothing more is read
+  through the port. The owner is asked to confirm that reading of 0011.
+- The first play of a track the window has not played in this run (a bar that shows the track of
+  the last run is one) may open that box too; the script closes it by a press and tries the
+  track's own button and then the bar's, at most six times.
+- The slider of the volume takes a script's press only now and then, and a press on the very end
+  of its box not at all. It now takes presses through the browser's input after the pointer has
+  come onto the control (`move_to`); the page mutes itself at 0, which the script no longer reads
+  as a mute that is Orca's.
+- `fit` and `elide` in `crates/ui/src/text.rs` ran past the end of their list of cut points when
+  a title of which all but the last letter fitted was cut: the native program ended with a panic
+  (found in a Pod, with a guest who had a 19 letter title). Fixed, with a test that fails
+  without the fix.
+
+Per item, as observed:
+
+| Item | Status | Observed |
+|---|---|---|
+| Orca opens SoundCloud's own window, signed out, profile `soundcloud`, port 43126 | Passed live | "Open SoundCloud" on Home; the window opened behind Orca, page answered on the port. |
+| Search a common query | Passed live | "piano jazz", "lofi" and "ambient" through `live search`; "piano jazz" through Add tracks of the native program (10 rows with cover, title, artist, length). |
+| Add a found track | Passed live | Two rows added to a Pod's queue by their Add buttons; the queue showed them with their length. |
+| Load | Passed live after the fixes above | Failed before them ("the page did not play the track"). After: 0.7 to 4 s from the track's own page; 49 to 66 s when an advertisement came first. |
+| Play, pause | Passed live | Orca's Play and Pause buttons and `live play` / `live pause`; the page's own bar followed. |
+| Seek to 1:00 | Passed live | A click on Orca's position bar at 11.2 percent: Orca and the page's bar both read 1:00; `live seek 60000` read back 60000 ms. |
+| Next track | Passed live | Orca's Next loaded and started the next queued track; Orca and the page agreed within 90 ms drift. |
+| Pasted full track link | Passed live | `https://soundcloud.com/jazzchillout/piano-jazz` in Add tracks found the track; added, it loaded and played. |
+| Pasted `on.soundcloud.com` link | Passed live | See "Share links are followed". |
+| Hidden search page does not move the visible player | Passed live | A search while a track played: the page stayed on the track, its time kept running (3 s to 6 s) and the five rows came back. The window stayed at the page where it was. |
+| Window minimized | Passed live | Minimized through the port; a load, a play and an observe still worked and the time ran. It opens behind Orca, which covers it, and is not minimized by Orca itself. |
+| Orca restart keeps the profile folder | Passed live for the folder | A marker file in `%LOCALAPPDATA%\org.watchthelight.orca\soundcloud` and the cookie file were still there after `live restart` (1707 files before, 1725 after), and the bar showed the last track again. |
+| A signed-in window kept over a restart | Not tested | No SoundCloud account was available; only the folder is shown. |
+| Audio advertisement on the free tier | Passed live | An advertisement came before a track five times in about 25 loads, never between loads made in quick succession on a window that had just played one (30 seconds, the bar shows 0:30 for a track of 8:53, with the page's "Ad" box beside the track). The script reads it by the bar's length differing from the track's, and Orca shows "Playing an ad" and "Waiting for your ad to finish" in the Pod, waits it out silent and then holds the track at its place. |
+| Volume | Passed live after the fix | Failed before it (the slider stayed at 0.04 whatever was asked). After: 1 reads 1.0, 0 reads 0.0, 0.4 reads 0.44 (the page's own steps). |
+| Two copies in a Pod, one Simulated and one SoundCloud | Passed live | SoundCloud host, simulated guest: a found track (id `326883565.jazzchillout:piano-jazz`, the catalog's own `<number>.<address>` form) played on the SoundCloud side and the guest said "Track unavailable on Simulated player". Simulated host, SoundCloud guest: a track the guest added was started by the Pod on the SoundCloud side, advertisement waited out, and the host showed "Waiting for an ad to finish for Cleo". A made-up simulated title is "Track unavailable on SoundCloud". The wire frames were not read, so the id is shown by the catalog rows and by the track loading, not by a capture. |
+| Chrome instead of Edge | Not tested | |
+| A Pod between SoundCloud and another real service | Not tested | Only the simulated player was the other side. |
 
 ## Status
 
-Updated 2026-12-17, for whoever takes this over.
+Updated 2026-12-17 after the live run, for whoever takes this over.
 
 Done: the provider entry, links (including share links by a frame nobody sees), catalog rows
 with the number and address together, matching and preview rule, the player's name, mark and
-colour, listing service entry, tests, the placeholders in the public repository, and the real
-scripts in the private Orca-attach repository (branch `soundcloud`). Searches run in a hidden
-frame of SoundCloud's own page, in the kept profile.
+colour, listing service entry, tests, the placeholders in the public repository, the real
+scripts in the private Orca-attach repository (branch `soundcloud-live`, which holds the fixes of
+the live run on top of `soundcloud`), the live run above and its fixes.
 
 Next: the end-to-end Pod script for SoundCloud (a copy of `scripts/e2e/qobuz-pod.mjs` with
 `--host-player soundcloud`), the lab states for the player list, and taking the network records
 again for `i1.sndcdn.com`.
 
-Needs a live run (plays, so only the owner asks for it): load, pause and seek of a track, the
-volume slider and the timeline against a real player bar, the hidden-window start, a share link
-with a real code, the hidden frame beside a playing player, advertisements, a signed-in window
-over an Orca restart, and a Pod with another service.
+Still to try live: a signed-in window over an Orca restart, Chrome instead of Edge, a Pod with
+a second real service, a Go+ account (no advertisement, full tracks), and the owner's word on
+the browser-input presses named above.

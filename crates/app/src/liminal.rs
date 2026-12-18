@@ -929,9 +929,9 @@ impl Liminal {
 
     /// The window stands as `sign` now. A snapshot taken from it is let go of when it no longer
     /// shows a signed-in page.
-    fn set_sign(&self, sign: Sign) {
+    fn set_sign(&self, version: u64, sign: Sign) {
         let mut state = self.lock();
-        if state.sign == Sign::Off || state.sign == sign {
+        if state.version != version || state.sign == Sign::Off || state.sign == sign {
             return;
         }
         state.sign = sign;
@@ -946,14 +946,14 @@ impl Liminal {
     }
 
     /// One reading of the window. Says how long to wait before the next.
-    async fn window_step(&self, window: &dyn Window, name: Option<&str>) -> Duration {
+    async fn window_step(&self, window: &dyn Window, name: Option<&str>, version: u64) -> Duration {
         match window.read().await {
             WindowAnswer::Closed => {
-                self.set_sign(Sign::Closed);
+                self.set_sign(version, Sign::Closed);
                 WINDOW_CLOSED_WAIT
             }
             WindowAnswer::NotYet => {
-                self.set_sign(Sign::Waiting);
+                self.set_sign(version, Sign::Waiting);
                 WINDOW_WAITING_WAIT
             }
             WindowAnswer::Signed { members, front } => {
@@ -961,7 +961,7 @@ impl Liminal {
                     Ok(snapshot) => {
                         let (changed, first) = {
                             let mut state = self.lock();
-                            if state.sign == Sign::Off {
+                            if state.version != version || state.sign == Sign::Off {
                                 return FRONT_EVERY;
                             }
                             let before = (state.sign, state.snapshot.clone());
@@ -1055,12 +1055,12 @@ impl Liminal {
         }
     }
 
-    fn record(&self, name: &str, result: Result<Snapshot, Failure>) -> bool {
+    fn record(&self, name: &str, version: u64, result: Result<Snapshot, Failure>) -> bool {
         let folder = self.folder();
         let folder = folder.as_deref();
         let mut state = self.lock();
         // The listener moved on to another profile while this was being read.
-        if state.username.as_deref() != Some(name) {
+        if state.version != version || state.username.as_deref() != Some(name) {
             return false;
         }
         let before = (state.status.clone(), state.snapshot.clone());
@@ -1076,21 +1076,20 @@ impl Liminal {
             Err(Failure::NotPublic) => {
                 state.snapshot = None;
                 state.status = Status::NotPublic;
+                if let Some(folder) = folder {
+                    write_cache(folder, None);
+                }
                 false
             }
             Err(Failure::Network) => {
-                drop(state);
                 self.log_once(0, "Liminal did not answer; the last picture stays");
-                state = self.lock();
                 if state.status == Status::Waiting {
                     state.status = Status::Quiet;
                 }
                 false
             }
             Err(Failure::Shape(what)) => {
-                drop(state);
                 self.log_once(1, &format!("Liminal answered with a shape not known: {what}"));
-                state = self.lock();
                 if state.status == Status::Waiting {
                     state.status = Status::Quiet;
                 }
@@ -1115,13 +1114,9 @@ impl Liminal {
                 () = self.0.wake.notified() => true,
                 () = tokio::time::sleep(wait) => false,
             };
-            let (name, held, sign) = {
+            let (name, sign, version) = {
                 let state = self.lock();
-                (
-                    state.username.clone(),
-                    state.snapshot.clone().filter(|snapshot| !snapshot.from_window),
-                    state.sign,
-                )
+                (state.username.clone(), state.sign, state.version)
             };
             if asked {
                 full_at = None;
@@ -1129,13 +1124,17 @@ impl Liminal {
             }
             let mut next = Duration::from_secs(3600);
             if sign != Sign::Off {
-                next = next.min(self.window_step(window.as_ref(), name.as_deref()).await);
+                next = next.min(self.window_step(window.as_ref(), name.as_deref(), version).await);
             }
             // The window's answer is the picture while it is signed in: the site is not asked
             // for the public one besides.
-            let Some(name) = name.filter(|_| self.lock().sign != Sign::On) else {
-                wait = next;
-                continue;
+            let (name, held, version) = {
+                let state = self.lock();
+                let Some(name) = state.username.clone().filter(|_| state.sign != Sign::On) else {
+                    wait = next;
+                    continue;
+                };
+                (name, state.snapshot.clone().filter(|s| !s.from_window), state.version)
             };
             let now = tokio::time::Instant::now();
             let full = full_at.is_none_or(|at| now >= at) || held.is_none();
@@ -1143,7 +1142,7 @@ impl Liminal {
                 (Some(before), false) => reader.read_front(before).await,
                 _ => reader.read_all(&name).await,
             };
-            let kept = self.record(&name, result.clone());
+            let kept = self.record(&name, version, result);
             if kept {
                 misses = 0;
                 if full {

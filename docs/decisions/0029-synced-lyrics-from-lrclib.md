@@ -147,6 +147,19 @@ They read as the code expects. No test of the repository asks the service.
   off screen with the interface's `still` example, not laid over anything, because there is no
   2.5.6 picture of this panel.
 
+## Status
+
+Passed live (2026-12-17, native program on the owner's computer, simulated player): lyrics
+turned on in the panel's switch showed "Looking for lyrics", then the panel shut and the lyrics
+button went dim for the simulated track, which lrclib.net does not have. Passed live, through
+Orca's own client and lookup code and the real service
+(`cargo test -p orca-app lyrics::tests::live -- --ignored`): "Never Gonna Give You Up", Rick
+Astley, 213 s, gave 60 synced lines and "Never gonna tell a lie and hurt you" at 55.86 s as the
+line at 60 s. Passed simulation: no request after the first for a missing track, nothing sent
+while off. Not tested: a live Pod with a real player, the panel drawn from a real title, the
+count of requests on the wire, and the network records. The button's tooltip text is checked in
+the interface tests, not seen live.
+
 ## For the owner
 
 1. Is a first artist enough for the lookup? Tracks with several artists are asked by the first.
