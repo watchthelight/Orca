@@ -9,6 +9,7 @@ export type Provider =
   | "youtube_music"
   | "qobuz"
   | "apple_music"
+  | "soundcloud"
   | "simulated"
   | "none"
   | "other";
@@ -438,6 +439,7 @@ export type Command =
   | { do: "remove"; item: string }
   | { do: "clear" }
   | { do: "shuffle" }
+  | { do: "balance" }
   | { do: "repeat"; mode: RepeatMode }
   | { do: "play" }
   | { do: "pause" }

@@ -3,7 +3,26 @@
 
 Last updated: 2026-12-18.
 
-## Handoff to Codex (2026-12-18)
+## Release handoff (2026-12-18)
+
+The next version after 2.6.0 is 3.0.0. Use release-3.0.0. The owner combined the
+window, SoundCloud, Liminal including co-fronting, Sponsor, Balance and lyrics work
+into one release. There is no separate 2.6.1 or 3.1.0 planned for this work.
+The earlier branch names below describe development history only.
+
+The release workflow takes the SoundCloud scripts
+from private d77fd84 when the private default branch lacks them. Keep the newer
+Apple Music catalog from the private default branch. The public tree holds placeholders.
+scripts/probes/embedded-scripts.mjs passed on a local fixture with all 20 obfuscated
+scripts. That was a fixture, not a signed executable. The test did not call the players.
+The Liminal picture workers check the request before writing and before applying a
+reply. The public co-front check passed live for composition. The worker test
+real_liminal_front_is_followed_by_the_worker_and_recomposed_once ran for one minute
+on 2026-12-18 UTC, composed once and kept one WebP. A change of front passed simulation
+only. No peer check in a real Pod. See decision 0027. No release or deployment.
+The web lockfile includes the semver fix.
+
+## Earlier handoff (2026-12-18)
 
 All Claude agents were stopped on the owner's word ("Stop all agents. I will have Codex do
 these things."). The newest state of each line of work is its branch tip.
@@ -23,46 +42,22 @@ Gotcha: never give the window a shadow with winit's with_undecorated_shadow (it 
 client area a pixel and blurs the whole window); crates/ui/src/window.rs `shadow` uses
 DwmExtendFrameIntoClientArea instead.
 
-### 2.6.1: approved by the owner, not started on a branch
+### Native window changes included in 3.0.0
 
-His words: "the transitions are too fast i dont even see the blur and it feels like an
-instant jump again". Approved plan ("Go ahead"), same look, star density and dial physics:
-1. Draw the stars in one GPU pass (crates/interface/src/nightsky.rs `paint_stars` draws one
-   per star, about 2,020 at midnight). His bench (crates/interface/examples/still.rs --bench
-   25, 1100x740, RTX 5070 Laptop): day 2.97 ms, deep twilight 6.13 ms, full night 8.96 ms.
-2. Get the night sky ready before dark (2.5.6 Stars.svelte `prepare`, lib/livesky.ts
-   `watchDarkAhead`); native loads it lazily in apps/native/src/scenes.rs `fn night`.
-3. Drive the dial from display refreshes, not an 8 ms timer then vsync.
-His later findings, in his order:
-A. mix_sky() (crates/interface/src/sky.rs) is never called: Golden Hour to Dawn switches
-   palettes at once; 2.5.6 blends over 150 ms when crossing the horizon.
-B. Screen transitions: durations match 2.5.6, but the blur falls below one pixel within
-   about 33 ms; compare actual frames with 2.5.6 before changing any duration.
-C. Some nested Settings pages skip the transition entirely.
-A started, uncommitted attempt at step 1 is in the stopped agent's worktree
-.claude/worktrees/agent-ae22b35a973b06c79 (crates/interface/src/nightsky.rs staged). Nothing
-was pushed. Check that the quick blur is visible again before 2.6.1 ships.
+Commit a7300ec batches GPU stars with the square fallback, prepares the maps and effects
+during warmup, requests display frames while the dial moves, blends across the horizon
+and crosses nested Settings pages. The blur durations are unchanged. The nested Settings
+test in apps/native/src/shell_tests.rs checks the blur and the inert departing page both ways.
 
-### 3.0.0: branch `v3-integration` (5aa3704), not published, needs the owner's yes
+On the RTX 5070 Laptop, crates/interface/examples/still.rs dial --night 0 --bench 25
+measured a median 7.629 ms at v2.6.0 and 3.317 ms with batching. These are off-screen
+draws with readback. The VM comparison used a local frames.ps1 adaptation of
+scripts/vm/vm-pace-native.ps1 with CopyFromScreen during Home to Settings. Incoming
+text softened then sharpened on both builds. This is not a full performance sign-off.
 
-Holds Sponsor, Balance (0028), synced lyrics (0029), Liminal sync (0027) and SoundCloud
-(0026). Not yet merged into it, all pushed:
-- `v3-live-pc` (a08aa6f): Balance and lyrics Passed live on the owner's PC. Its
-  8324715 (off icon buttons disabled) is superseded by main's 954f277 (said off, keeps the tab
-  stop): take its docs, not that commit.
-- `v3-liminal-live` (d9a45dc): the data service is now found on /app, Liminal's WebP
-  pictures decode. Branched before co-fronting moved to 3.1: take the two fixes only.
-- `v3-soundcloud-live` (91bdf23) plus private Orca-attach `soundcloud-live`: presses go
-  through Input.dispatchMouseEvent, volume fix, ad detection; 290e252 (text cut panic) is
-  already on main.
-Then merge main (2.6.0, and 2.6.1 when out) into it, run the full checks, ask the owner.
-
-### 3.1: co-fronting picture, branch `v3.1` (a2498c8)
-
-v3.1 is v3-integration with the co-fronting revert reverted, v3-cofront-live merged and
-main (2.6.0) merged. The owner said "Now the 3.1 work: expedite" and that sameoldshell was
-probably co-fronting at 00:22 UTC; the live check of a real co-front did not finish. Status
-in docs/decisions/0027 stays Passed simulation until a real co-front is seen.
+The live-check changes from the three feature branches are integrated. The private
+default branch has the newer Apple Music catalog. Keep it when adding SoundCloud.
+The release notes are in docs/releases/v3.0.0.md.
 
 ### Rules that bind any tool
 

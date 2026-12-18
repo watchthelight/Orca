@@ -29,6 +29,7 @@
 //! for, and the scripts send nothing anywhere themselves.
 
 mod cdp;
+pub mod liminal_window;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -96,7 +97,7 @@ pub(crate) enum Control {
     /// Reads the player's own volume.
     Level,
     /// The player's own mute. Only a player that is a web page is muted through its page
-    /// (YouTube Music, Apple Music): its sound plays
+    /// (YouTube Music, Apple Music, SoundCloud): its sound plays
     /// from the browser, whose mixer entry other pages share.
     Mute(bool),
 }
@@ -163,6 +164,17 @@ fn target(provider: ProviderKind) -> Option<Target> {
             catalog: include_str!(concat!(env!("OUT_DIR"), "/apple-music-catalog.js")),
             control: include_str!(concat!(env!("OUT_DIR"), "/apple-music-control.js")),
         }),
+        // SoundCloud is a web page too, opened the same way, in a profile of its own that keeps
+        // the listener's sign-in.
+        ProviderKind::SoundCloud => Some(Target {
+            port: 43126,
+            agent: "Chrome/",
+            page: SOUNDCLOUD,
+            page_end: "",
+            script: include_str!(concat!(env!("OUT_DIR"), "/soundcloud.js")),
+            catalog: include_str!(concat!(env!("OUT_DIR"), "/soundcloud-catalog.js")),
+            control: include_str!(concat!(env!("OUT_DIR"), "/soundcloud-control.js")),
+        }),
         _ => None,
     }
 }
@@ -176,6 +188,8 @@ pub fn port(provider: ProviderKind) -> Option<u16> {
 pub const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 /// Where Apple Music's web player lives, and the address its window opens at.
 pub const APPLE_MUSIC: &str = "https://music.apple.com/";
+/// Where SoundCloud's web player lives, and the address its window opens at.
+pub const SOUNDCLOUD: &str = "https://soundcloud.com/";
 
 /// The address of a player that is a web page in a browser window of Orca's, and the name of
 /// the folder its browser profile is kept in. `None` for a player that is a program.
@@ -183,6 +197,7 @@ pub fn web_page(provider: ProviderKind) -> Option<(&'static str, &'static str)> 
     match provider {
         ProviderKind::YoutubeMusic => Some((YOUTUBE_MUSIC, "youtube-music")),
         ProviderKind::AppleMusic => Some((APPLE_MUSIC, "apple-music")),
+        ProviderKind::SoundCloud => Some((SOUNDCLOUD, "soundcloud")),
         _ => None,
     }
 }
@@ -244,7 +259,7 @@ pub fn program_path(provider: ProviderKind) -> Option<PathBuf> {
         ProviderKind::Qobuz => {
             vec![PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Qobuz").join("Qobuz.exe")]
         }
-        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic => {
+        ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud => {
             let under = |root: &str, parts: &[&str]| {
                 std::env::var_os(root).map(|root| {
                     parts.iter().fold(PathBuf::from(root), |path, part| path.join(part))
@@ -304,6 +319,27 @@ pub async fn reachable(provider: ProviderKind) -> bool {
 const QOBUZ_MODULES: &str = include_str!(concat!(env!("OUT_DIR"), "/qobuz-modules.js"));
 /// What a script says when the table is not in the page yet: a page that just started, or one
 /// that the app loaded again.
+/// Most presses a script may ask for in one request, and the pause after each before it is
+/// asked again.
+const MOST_PRESSES: usize = 8;
+const PRESS_SETTLE: Duration = Duration::from_millis(350);
+
+/// The point a script asks the browser to press: `{"ok": false, "press": [x, y]}`, or with
+/// `"how": "move"` only to put the pointer there (a control that opens when the pointer is over
+/// it). The last is whether it is only a move. A point that is not a finite place inside a page
+/// of a plausible size is no request.
+fn press_point(answer: &Value) -> Option<(f64, f64, bool)> {
+    if answer.get("ok").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let point = answer.get("press")?.as_array()?;
+    let [x, y] = point.as_slice() else { return None };
+    let (x, y) = (x.as_f64()?, y.as_f64()?);
+    let inside = |at: f64| at.is_finite() && (0.0..=8000.0).contains(&at);
+    let only_move = answer.get("how").and_then(Value::as_str) == Some("move");
+    (inside(x) && inside(y)).then_some((x, y, only_move))
+}
+
 const NOT_HANDED: &str = "were not handed over";
 /// What handing the table over may take: a few questions to the port.
 const HAND_PATIENCE: Duration = Duration::from_secs(4);
@@ -328,7 +364,21 @@ async fn ask(
     expression: &str,
     patience: Duration,
 ) -> Result<Value, AttachError> {
-    let answer = page.evaluate(expression, patience).await?;
+    let mut answer = page.evaluate(expression, patience).await?;
+    // SoundCloud's page, signed out, answers a pressed button that a script made with its
+    // sign-in box. Its script says where the button is and is asked again once it was pressed.
+    if provider == ProviderKind::SoundCloud {
+        for _ in 0..MOST_PRESSES {
+            let Some((x, y, only_move)) = press_point(&answer) else { break };
+            if only_move {
+                page.move_to(x, y).await?;
+            } else {
+                page.press_at(x, y).await?;
+            }
+            tokio::time::sleep(PRESS_SETTLE).await;
+            answer = page.evaluate(expression, patience).await?;
+        }
+    }
     let missing = provider == ProviderKind::Qobuz
         && answer.get("ok").and_then(Value::as_bool) == Some(false)
         && answer.get("why").and_then(Value::as_str).is_some_and(|why| why.contains(NOT_HANDED));
@@ -358,13 +408,15 @@ pub(crate) async fn load(
     let mut page = cdp::Page::open(target.port, &page).await?;
     on_show(provider, &mut page).await;
     let id = serde_json::to_string(id).map_err(|_| AttachError::Protocol("the id".into()))?;
-    // YouTube Music without Premium plays an advertisement in front of many tracks. Its script
-    // waits that out, and is given the time for two of them.
-    let (more, patience) = if provider == ProviderKind::YoutubeMusic {
-        (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
-    } else {
-        (String::new(), SCRIPT_PATIENCE)
-    };
+    // YouTube Music without Premium plays an advertisement in front of many tracks, and so does
+    // SoundCloud's page without the plan (30 seconds, seen 2026-12-17). Their scripts wait that
+    // out, and are given the time for two of them.
+    let (more, patience) =
+        if matches!(provider, ProviderKind::YoutubeMusic | ProviderKind::SoundCloud) {
+            (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
+        } else {
+            (String::new(), SCRIPT_PATIENCE)
+        };
     let expression = format!("({})({id}, {start_ms}{more})", script_body(target.script));
     let answer = ask(provider, &mut page, &expression, patience).await?;
     if answer.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -564,12 +616,13 @@ fn script_body(script: &str) -> &str {
 mod tests {
     use super::*;
 
-    const PLAYERS: [ProviderKind; 5] = [
+    const PLAYERS: [ProviderKind; 6] = [
         ProviderKind::Spotify,
         ProviderKind::Tidal,
         ProviderKind::YoutubeMusic,
         ProviderKind::Qobuz,
         ProviderKind::AppleMusic,
+        ProviderKind::SoundCloud,
     ];
 
     #[test]
@@ -598,6 +651,24 @@ mod tests {
     /// scripts are verified where they live, in the private Orca-attach repository.
     fn is_placeholder(body: &str) -> bool {
         body.contains("closed source and is not part of this build")
+    }
+
+    #[test]
+    fn a_press_is_asked_for_only_by_a_refusal_with_a_place_in_the_page() {
+        use serde_json::json;
+        assert_eq!(
+            press_point(&json!({"ok": false, "press": [72, 934]})),
+            Some((72.0, 934.0, false))
+        );
+        assert_eq!(
+            press_point(&json!({"ok": false, "how": "move", "press": [5, 6]})),
+            Some((5.0, 6.0, true))
+        );
+        assert_eq!(press_point(&json!({"ok": true, "press": [72, 934]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": [-5, 10]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": [1, 2, 3]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "press": ["a", 2]})), None);
+        assert_eq!(press_point(&json!({"ok": false, "why": "no"})), None);
     }
 
     #[test]
@@ -649,6 +720,24 @@ mod tests {
         let other = arguments(ProviderKind::YoutubeMusic).expect("arguments");
         assert!(!other.iter().any(|a| a.ends_with("apple-music")));
         // Nothing that would start the browser without its stored cookies.
+        assert!(
+            !all.iter()
+                .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))
+        );
+    }
+
+    #[test]
+    fn soundcloud_opens_as_an_app_in_a_profile_that_is_kept() {
+        let Some(all) = arguments(ProviderKind::SoundCloud) else { return };
+        assert!(all.contains(&"--remote-debugging-port=43126".to_owned()));
+        assert!(all.contains(&format!("--app={SOUNDCLOUD}")));
+        let profile =
+            all.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).expect("a profile");
+        assert!(profile.ends_with("soundcloud"));
+        for other in [ProviderKind::YoutubeMusic, ProviderKind::AppleMusic] {
+            let other = arguments(other).expect("arguments");
+            assert!(!other.iter().any(|a| a.ends_with("soundcloud")));
+        }
         assert!(
             !all.iter()
                 .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))

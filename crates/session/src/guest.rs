@@ -166,6 +166,9 @@ struct Replica {
     /// docs/decisions/0019-eight-person-pods.md).
     others: BTreeMap<ParticipantId, Participant>,
     permissions: Permissions,
+    /// The queue revision of the last `reordered` event and who caused it. A copy fetched
+    /// whole does not know.
+    reordered: Option<(u64, ParticipantId)>,
 }
 
 /// The guest's session.
@@ -363,6 +366,7 @@ impl GuestSession {
             },
             others,
             permissions: estate.permissions,
+            reordered: None,
         });
         session.chat = estate.chat;
         session.phase = Phase::Away;
@@ -521,6 +525,12 @@ impl GuestSession {
             };
         }
         Some(queue)
+    }
+
+    /// Who caused the last `reordered` event, and the queue revision it made. None when the
+    /// copy was fetched whole since, or the host's engine decided it.
+    pub fn reordered(&self) -> Option<(u64, ParticipantId)> {
+        self.replica.as_ref().and_then(|replica| replica.reordered)
     }
 
     /// The timeline as the host last described it.
@@ -844,6 +854,7 @@ impl GuestSession {
             me: me.clone(),
             others,
             permissions: snapshot.permissions,
+            reordered: None,
         });
         self.resyncing = false;
         self.away_until = None;
@@ -925,6 +936,9 @@ impl GuestSession {
                 }
             }
             Event::Permissions { permissions } => replica.permissions = *permissions,
+            Event::Reordered { .. } => {
+                replica.reordered = envelope.by.map(|who| (envelope.rev, who));
+            }
             Event::Chat { who, text } => said = Some((*who, text.clone())),
             Event::Advert { who, on: true } => {
                 self.adverts.insert(*who);

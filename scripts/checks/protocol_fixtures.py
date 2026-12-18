@@ -194,6 +194,7 @@ GUEST_OK = {
     "intent-remove": intent(3, {"do": "remove", "item": I[6]}, base_rev=43),
     "intent-clear": intent(12, {"do": "clear"}, base_rev=46, generation=8),
     "intent-shuffle": intent(4, {"do": "shuffle"}, base_rev=44),
+    "intent-balance": intent(19, {"do": "balance"}, base_rev=44),
     "intent-repeat": intent(5, {"do": "repeat", "mode": "queue"}, base_rev=45),
     "intent-play": intent(13, {"do": "play"}, base_rev=46, generation=8),
     "intent-pause": intent(8, {"do": "pause"}, base_rev=46, generation=8),

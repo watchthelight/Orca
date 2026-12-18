@@ -33,6 +33,7 @@ pub struct Theme {
     pub youtube_music: sk::Color4f,
     pub qobuz: sk::Color4f,
     pub apple_music: sk::Color4f,
+    pub soundcloud: sk::Color4f,
     pub close: sk::Color4f,
     pub close_press: sk::Color4f,
     /// The dot of a state that waits on somebody (`--presence`).
@@ -40,10 +41,16 @@ pub struct Theme {
 }
 
 /// `color-mix(in srgb, a part, b)`.
-fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
+pub fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
     let m = |x: f32, y: f32| x * part + y * (1.0 - part);
     sk::Color4f::new(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a))
 }
+
+/// The dark of the pale ink's solid controls (`--on-solid`): the one dark token the colours have.
+/// The merged picture of fronting members draws its seams and its badge in it (cofront.rs).
+pub const DARK: u32 = 0x001a_1826;
+/// The pale ink's text (`--fg`), which the merged picture's "+N" is written in.
+pub const PALE: u32 = 0x00ec_e7df;
 
 impl Theme {
     /// The soft ink, or the full one while pointed at.
@@ -96,6 +103,7 @@ impl Theme {
                     youtube_music: hex(0x4a2624),
                     qobuz: hex(0x2c2f4a),
                     apple_music: hex(0x4a2440),
+                    soundcloud: hex(0x4a2f1b),
                     close,
                     close_press,
                     presence: hex(0x8b9679),
@@ -125,14 +133,15 @@ impl Theme {
                     youtube_music: hex(0x4a1f22),
                     qobuz: hex(0x2f2547),
                     apple_music: hex(0x47203a),
+                    soundcloud: hex(0x472a1d),
                     close,
                     close_press,
                     presence: hex(0x8b9679),
                 }
             }
             Ink::Pale => {
-                let fg = hex(0xece7df);
-                let pale = hex(0xece7df);
+                let fg = hex(PALE);
+                let pale = hex(PALE);
                 Self {
                     ink,
                     fg,
@@ -142,7 +151,7 @@ impl Theme {
                     solid: hex(0xece7dd),
                     solid_hover: hex(0xfffaf0),
                     solid_press: hex(0xd9d4ca),
-                    on_solid: hex(0x1a1826),
+                    on_solid: hex(DARK),
                     wash: rgba(255, 255, 255, 0.07 * hold),
                     wash_strong: rgba(255, 255, 255, 0.14 * hold),
                     lift: rgba(255, 255, 255, 0.06),
@@ -155,6 +164,7 @@ impl Theme {
                     youtube_music: pale,
                     qobuz: pale,
                     apple_music: pale,
+                    soundcloud: pale,
                     close,
                     close_press,
                     presence: hex(0xb9c4a6),

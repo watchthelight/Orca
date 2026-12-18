@@ -15,6 +15,7 @@ use orca_ui::text::Fonts;
 use orca_ui::tree::Node;
 use orca_ui::window::Frame;
 
+pub mod cofront;
 mod library;
 mod panels;
 mod pod;
@@ -76,6 +77,9 @@ fn build_state<'a>(
     {
         return Some(root);
     }
+    if let Some(root) = cofront::build(frame, fonts, state, elevation) {
+        return Some(root);
+    }
     if let Some(root) = pod::build(frame, fonts, state, elevation) {
         return Some(root);
     }
@@ -135,6 +139,7 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                         (YoutubeMusic, players::NOT_RUNNING),
                         (Qobuz, players::NOT_RUNNING),
                         (AppleMusic, players::NOT_RUNNING),
+                        (SoundCloud, players::NOT_RUNNING),
                     ]);
                     // The reference is taken after the focus was let go: no ring, no wash.
                 }

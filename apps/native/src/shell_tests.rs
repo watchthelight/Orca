@@ -229,6 +229,44 @@ async fn a_sync_slider_keeps_to_its_step_from_its_least() {
 }
 
 #[tokio::test]
+async fn a_nested_settings_page_blurs_in_and_the_old_page_is_inert() {
+    use orca_interface::screens::{settings::Pane, settings_panes::Inner};
+    use orca_ui::anim::Tweens;
+    use orca_ui::text::Fonts;
+    use orca_ui::window::{App, Frame};
+    let mut shell = shell();
+    shell.intro_owed = crate::store::Owed::None;
+    shell.screen = Screen::Settings;
+    shell.settings_pane = Pane::Help;
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let start = Instant::now();
+    for (ms, page) in [
+        (0, None),
+        (1, Some(Inner::Terms)),
+        (21, Some(Inner::Terms)),
+        (201, Some(Inner::Terms)),
+        (202, None),
+        (222, None),
+    ] {
+        shell.more.beyond.inner = page;
+        tweens.frame(start + std::time::Duration::from_millis(ms));
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let mut root = shell.view(&mut frame);
+        let column = crate::router::find_mut(&mut root, "settings-column").expect("pages");
+        if matches!(ms, 21 | 222) {
+            assert_eq!(column.children.len(), 2);
+            assert!(column.children[0].item.inert);
+            assert!(column.children[1].item.look.blur > 0.0);
+        } else if matches!(ms, 0 | 201) {
+            assert_eq!(column.children.len(), 1);
+        }
+        assert_eq!(shell.more.beyond.inner, page);
+    }
+}
+
+#[tokio::test]
 async fn a_screen_change_keeps_the_old_screen_under_the_new_one_while_it_goes() {
     use orca_ui::anim::Tweens;
     use orca_ui::text::Fonts;

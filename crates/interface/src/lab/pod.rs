@@ -65,6 +65,8 @@ pub(super) fn read(name: &str) -> String {
 fn prepared(mut view: PodView) -> PodView {
     view.reactions = true;
     view.chat_on = true;
+    // The host's Orca knows the balance request; a state says when it does not.
+    view.can_balance = true;
     // The Pod can be handed to a guest (lab/pod.svelte.ts): the host may offer, a guest may take.
     if view.can_offer.is_none() {
         view.can_offer =
@@ -320,6 +322,7 @@ pub fn build<'a>(
         }
     };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    super::cofront::dress(&mut view, fonts, state);
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     if state == "chat-faces" {
         view.faces = super::podrow::lab_faces();
@@ -422,6 +425,8 @@ pub fn build<'a>(
         reacting: [state == "stage-waiting", false, false, false],
         dedication: &dedication,
         crossing: crossing.as_ref(),
+        lyrics: state.starts_with("lyrics-"),
+        lyrics_none: state == "lyrics-none",
     };
     let panel = p
         .panel_open

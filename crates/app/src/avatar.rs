@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 const PICTURE: &str = "avatar.webp";
 /// The note about where the picture came from.
 const SOURCE: &str = "avatar.json";
+/// The listener's own picture, put aside while a Liminal member's stands in its place.
+const OWN_PICTURE: &str = "avatar-own.webp";
+const OWN_SOURCE: &str = "avatar-own.json";
 /// The largest picture that is kept.
 pub const MAX_AVATAR_BYTES: usize = 32 * 1024;
 
@@ -29,6 +32,8 @@ pub enum Source {
     Tidal,
     /// The listener's Discord picture, which they asked to follow (Profile, "Refresh").
     Discord,
+    /// The member who is fronting in the listener's Liminal system (liminal.rs).
+    Liminal,
 }
 
 impl Source {
@@ -37,6 +42,7 @@ impl Source {
             "spotify" => Some(Self::Spotify),
             "tidal" => Some(Self::Tidal),
             "discord" => Some(Self::Discord),
+            "liminal" => Some(Self::Liminal),
             _ => None,
         }
     }
@@ -79,8 +85,47 @@ fn write_whole(place: &Path, contents: &[u8]) -> io::Result<()> {
     })
 }
 
+/// Puts the kept picture aside before a Liminal member's takes its place, unless what is kept is
+/// already a Liminal member's. With no picture kept, nothing is put aside and nothing stale stays.
+fn put_own_aside(folder: &Path) -> io::Result<()> {
+    let current = get_in(folder);
+    if current.as_ref().is_some_and(|saved| saved.source == Some(Source::Liminal)) {
+        return Ok(());
+    }
+    let _ = fs::remove_file(folder.join(OWN_PICTURE));
+    let _ = fs::remove_file(folder.join(OWN_SOURCE));
+    if current.is_some() {
+        fs::copy(folder.join(PICTURE), folder.join(OWN_PICTURE))?;
+        if folder.join(SOURCE).is_file() {
+            fs::copy(folder.join(SOURCE), folder.join(OWN_SOURCE))?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_in(folder: &Path) -> io::Result<bool> {
+    let current = get_in(folder);
+    let was_liminal = current.is_some_and(|saved| saved.source == Some(Source::Liminal));
+    if was_liminal {
+        clear_in(folder)?;
+        if folder.join(OWN_PICTURE).is_file() {
+            fs::rename(folder.join(OWN_PICTURE), folder.join(PICTURE))?;
+            if folder.join(OWN_SOURCE).is_file() {
+                fs::rename(folder.join(OWN_SOURCE), folder.join(SOURCE))?;
+            }
+        }
+    }
+    for name in [OWN_PICTURE, OWN_SOURCE] {
+        let _ = fs::remove_file(folder.join(name));
+    }
+    Ok(was_liminal)
+}
+
 fn save_in(folder: &Path, source: Source, bytes: &[u8]) -> Result<(), String> {
     check(bytes)?;
+    if source == Source::Liminal {
+        put_own_aside(folder).map_err(|error| error.to_string())?;
+    }
     let note = serde_json::to_vec(&Note { source }).map_err(|error| error.to_string())?;
     write_whole(&folder.join(SOURCE), &note).map_err(|error| error.to_string())?;
     write_whole(&folder.join(PICTURE), bytes).map_err(|error| error.to_string())
@@ -128,6 +173,13 @@ pub fn get(app: &App) -> Option<Saved> {
 /// Removes the kept picture and the note.
 pub fn clear(app: &App) -> Result<(), String> {
     clear_in(&folder(app)?).map_err(|error| error.to_string())
+}
+
+/// A Liminal member's picture was kept in place of the listener's own: puts the own back, or
+/// none when there was none. Nothing changes when what is kept is not a Liminal member's.
+/// Says whether the kept picture changed.
+pub fn restore_own(app: &App) -> Result<bool, String> {
+    restore_in(&folder(app)?).map_err(|error| error.to_string())
 }
 
 /// The kept picture alone, for a Pod to show as its person. `None` when none is kept.
@@ -217,10 +269,57 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_backup_does_not_replace_the_listeners_picture() {
+        let folder = scratch("blocked-backup");
+        save_in(&folder, Source::Spotify, &webp(300)).expect("own picture");
+        fs::create_dir(folder.join(OWN_PICTURE)).expect("blocked destination");
+        assert!(save_in(&folder, Source::Liminal, &webp(310)).is_err());
+        assert_eq!(get_in(&folder).expect("own picture").bytes, webp(300));
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_liminal_picture_puts_the_own_aside_and_gives_it_back() {
+        let folder = scratch("liminal");
+        save_in(&folder, Source::Spotify, &webp(200)).expect("own");
+        save_in(&folder, Source::Liminal, &webp(300)).expect("liminal");
+        assert_eq!(get_in(&folder).expect("kept").source, Some(Source::Liminal));
+        // The front changes: the member's picture is replaced and the own stays aside.
+        save_in(&folder, Source::Liminal, &webp(400)).expect("liminal again");
+        assert_eq!(picture_in(&folder).expect("kept").len(), 400);
+        assert!(restore_in(&folder).expect("restored"));
+        let back = get_in(&folder).expect("own is back");
+        assert_eq!((back.source, back.bytes.len()), (Some(Source::Spotify), 200));
+        assert!(!folder.join(OWN_PICTURE).exists() && !folder.join(OWN_SOURCE).exists());
+        // Restoring when nothing of Liminal's is kept changes nothing.
+        assert!(!restore_in(&folder).expect("restored again"));
+        assert_eq!(get_in(&folder).expect("kept").source, Some(Source::Spotify));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn with_no_own_picture_leaving_liminal_puts_the_color_back() {
+        let folder = scratch("liminal-none");
+        save_in(&folder, Source::Liminal, &webp(300)).expect("liminal");
+        restore_in(&folder).expect("restored");
+        assert_eq!(get_in(&folder), None);
+        // A stale own picture from an earlier time is not brought back.
+        save_in(&folder, Source::Tidal, &webp(210)).expect("own");
+        save_in(&folder, Source::Liminal, &webp(310)).expect("liminal");
+        restore_in(&folder).expect("restored");
+        clear_in(&folder).expect("cleared");
+        save_in(&folder, Source::Liminal, &webp(320)).expect("liminal");
+        restore_in(&folder).expect("restored");
+        assert_eq!(get_in(&folder), None);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn sources_are_named_by_the_two_services() {
         assert_eq!(Source::parse("spotify"), Some(Source::Spotify));
         assert_eq!(Source::parse("tidal"), Some(Source::Tidal));
         assert_eq!(Source::parse("discord"), Some(Source::Discord));
+        assert_eq!(Source::parse("liminal"), Some(Source::Liminal));
         assert_eq!(Source::parse("facebook"), None);
     }
 }

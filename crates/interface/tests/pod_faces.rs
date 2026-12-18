@@ -37,6 +37,8 @@ fn texts(node: &Node) -> usize {
 }
 
 fn with<R>(draw: impl FnOnce(&mut Ui) -> R) -> R {
+    // Each drawing stands alone: no picture of an earlier one is left to fade out.
+    orca_interface::widgets::forget_shown();
     let fonts = Fonts::new().expect("fonts");
     let mut tweens = Tweens::default();
     let mut commands = Vec::new();

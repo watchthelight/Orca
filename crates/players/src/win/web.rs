@@ -160,6 +160,7 @@ impl WebPlayer {
     fn name(&self) -> &'static str {
         match self.provider {
             ProviderKind::AppleMusic => "Apple Music",
+            ProviderKind::SoundCloud => "SoundCloud",
             _ => "YouTube Music",
         }
     }

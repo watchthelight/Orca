@@ -96,11 +96,12 @@ pub fn lab_faces() -> Faces {
 /// another name, service and hue.
 fn invented(first: &Participant, at: usize) -> Participant {
     const NAMES: [&str; 7] = ["Kai", "Ren", "Ash", "Kit", "Lee", "Max", "Ivy"];
-    const SERVICES: [&str; 5] = ["spotify", "youtube_music", "tidal", "qobuz", "apple_music"];
+    const SERVICES: [&str; 6] =
+        ["spotify", "youtube_music", "tidal", "qobuz", "apple_music", "soundcloud"];
     Participant {
         id: (at + 1) as u8,
         name: NAMES.get(at).copied().unwrap_or(&first.name).to_owned(),
-        provider: SERVICES[at % 5].to_owned(),
+        provider: SERVICES[at % 6].to_owned(),
         avatar: Avatar { hue: ((40 + 47 * at) % 360) as f64 },
         presence: "here".into(),
         ..first.clone()
@@ -128,6 +129,12 @@ impl Resolved {
                 guests.push(invented(&first, at));
             }
             view.guests = guests;
+        }
+        // `service=soundcloud` puts the first guest on another service, as the people row names it.
+        if let Some(service) = self.wish("service")
+            && let Some(guest) = view.guests.first_mut()
+        {
+            guest.provider = service.to_owned();
         }
         if self.wish("long").is_some() {
             let long = |stem: &str| format!("{stem}{}", "x".repeat(40)).chars().take(40).collect();

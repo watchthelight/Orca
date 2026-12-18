@@ -10,6 +10,7 @@ export const connected: PlayerStatus[] = [
   { player: "youtube_music", presence: "not_running" },
   { player: "qobuz", presence: "not_running" },
   { player: "apple_music", presence: "not_running" },
+  { player: "soundcloud", presence: "not_running" },
 ];
 
 export const build: BuildFacts = {

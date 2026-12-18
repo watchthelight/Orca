@@ -153,20 +153,19 @@ fn hint(view: &PodView, person: &Participant, crowded: bool) -> Option<String> {
 fn who(ui: &mut Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node> {
     let theme = ui.theme;
     let away = person.presence != "here";
-    let face = view.faces.of(person.id);
-    // Their picture when they chose one (`pictureOf`), else the initial on their color.
+    // Their picture when they keep one: it fades into the next when it changes.
     let mut disc = avatar_face(
         ui,
         &format!("seat-{}", person.id),
         &person.name,
         person.avatar.hue,
         32.0,
-        face,
+        view.faces.of(person.id),
         away,
         !away,
     );
-    if face.is_none() {
-        // The initial stands on an opaque disc, where the browser draws its text with ClearType.
+    // The initial stands on an opaque disc, where the browser draws its text with ClearType.
+    if view.faces.of(person.id).is_none() {
         disc.item.look.lcd = true;
     }
     let mut parts = vec![disc];

@@ -4,8 +4,8 @@
 # Orca<br/><br/><br/>
 
 Orca is a Windows app for friends who want to hear the same song at the same moment when one is
-on Spotify and another on TIDAL (or, from 2.2.0, YouTube Music, and from 2.5.0 Qobuz or
-Apple Music). One of you creates a Pod, the
+on Spotify and another on TIDAL (or, from 2.2.0, YouTube Music, from 2.5.0 Qobuz or
+Apple Music, and from 3.0.0 SoundCloud). One of you creates a Pod, the
 others join with a code or a link, and Orca keeps every player on the same track and position
 with one shared queue. The host can hand the Pod to someone else in it, who is asked first
 (from 2.5.5). Each of you stays in your own player. There are no accounts, and the music

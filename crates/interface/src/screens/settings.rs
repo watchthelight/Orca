@@ -16,6 +16,7 @@ use crate::screens::settings_panes::{
 use crate::theme::{radius, space, text};
 use crate::widgets::{Button, CLEAR, Kind, button};
 
+pub mod liminal;
 pub mod picture;
 
 pub mod keys {
@@ -377,6 +378,7 @@ fn pane(
                 vec![
                     name_group(ui, &view.profile, typed),
                     picture::picture_group(ui, &view.profile, &beyond.picture),
+                    liminal::liminal_group(ui, &beyond.liminal, &mut beyond.liminal_url),
                 ],
             ),
             Pane::Player => settings_panes::player(ui, &view.player),

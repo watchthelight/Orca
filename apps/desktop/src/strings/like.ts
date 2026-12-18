@@ -9,6 +9,7 @@ const names: Record<Player, string> = {
   youtube_music: "YouTube Music",
   qobuz: "Qobuz",
   apple_music: "Apple Music",
+  soundcloud: "SoundCloud",
 };
 
 export const like = {

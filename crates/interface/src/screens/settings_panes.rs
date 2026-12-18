@@ -31,6 +31,7 @@ pub mod keys {
     pub const FRIEND_SETTINGS: Key = key("settings.friend-settings");
     pub const USAGE: Key = key("settings.usage");
     pub const DISCORD: Key = key("settings.discord");
+    pub const LYRICS: Key = key("settings.lyrics");
     pub const PRIVACY: Key = key("settings.privacy");
     pub const TERMS: Key = key("settings.terms");
     pub const SEE_WHAT: Key = key("settings.usage.see-what");
@@ -40,6 +41,7 @@ pub mod keys {
     pub const SEND_LOGS: Key = key("settings.help.logs");
     pub const SHOW_INTRO: Key = key("settings.help.intro");
     pub const LICENSES: Key = key("settings.licenses");
+    pub const SPONSOR: Key = key("settings.help.sponsor");
 }
 
 /// The words of these categories (strings/settings.ts, players.ts, friends.ts, help.ts).
@@ -136,6 +138,8 @@ pub mod words {
     pub const USAGE_SEE_WHAT: &str = "What the next report holds";
     pub const USAGE_NOTHING: &str = "Nothing has been counted since the last report.";
     pub const USAGE_OFF: &str = "Off. Nothing is counted.";
+    pub const LYRICS_NAME: &str = "Show synced lyrics";
+    pub const LYRICS_LINE: &str = "While lyrics are on, Orca sends the title, artist, album and length of each track to lrclib.net to find its lyrics. Nothing is sent while they are off, and nothing about the Pod or the people in it is ever sent.";
     pub const DISCORD_NAME: &str = "Show Orca in my Discord status";
     pub const DISCORD_LINE: &str = "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.";
     pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
@@ -207,6 +211,7 @@ pub mod words {
     pub const LICENSE: &str = "License";
     pub const LICENSE_OF: &str = "Orca Source License 1.0";
     pub const SHOW_LICENSES: &str = "Show licenses";
+    pub const SPONSOR: &str = "Sponsor";
     pub const LICENSES_MISSING: &str = "This copy of Orca came without its license file. The licenses are on the release page, beside the program.";
 
     pub fn licenses_failed(reason: &str) -> String {
@@ -371,6 +376,8 @@ pub struct Usage {
 pub struct PrivacyPane {
     pub usage: Option<Usage>,
     pub discord_on: bool,
+    /// Synced lyrics (3.0) are on; `None` where the program has none to offer.
+    pub lyrics: Option<bool>,
     /// Whether this copy has Discord's app id; `None` until known.
     pub discord_available: Option<bool>,
     pub discord_shown: bool,
@@ -529,7 +536,14 @@ fn alone(mut node: Node) -> Node {
 }
 
 /// `.settings__switch`: a check box and its name, 12 below what is above (or 20 when apart).
-fn switch(ui: &mut Ui, key: Key, words: &str, on: bool, disabled: bool, apart: bool) -> Node {
+pub(crate) fn switch(
+    ui: &mut Ui,
+    key: Key,
+    words: &str,
+    on: bool,
+    disabled: bool,
+    apart: bool,
+) -> Node {
     let theme = ui.theme;
     Node::new(Style {
         display: Display::Flex,
@@ -1235,6 +1249,10 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
             if pane.discord_shown { words::DISCORD_SHOWN } else { words::DISCORD_WAITING },
         ));
     }
+    if let Some(on) = pane.lyrics {
+        parts.push(switch(ui, keys::LYRICS, words::LYRICS_NAME, on, false, false));
+        parts.push(notice(ui, words::LYRICS_LINE));
+    }
     grid_of(vec![quiet(parts)])
 }
 
@@ -1488,10 +1506,20 @@ pub fn help(ui: &mut Ui, pane: &HelpPane) -> Node {
                 .children(facts),
             ),
     );
-    about.push(alone(button(
-        ui,
-        Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES),
-    )));
+    // Show licenses, and beside it Sponsor, which opens watchthelight's GitHub Sponsors page.
+    let licenses =
+        button(ui, Button::new(keys::LICENSES, "licenses", Kind::Line, words::SHOW_LICENSES));
+    let sponsor = button(ui, Button::new(keys::SPONSOR, "sponsor", Kind::Line, words::SPONSOR));
+    about.push(alone(
+        Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(space::S4), height: zero() },
+            ..Style::default()
+        })
+        .name("settings-about-act")
+        .children([licenses, sponsor]),
+    ));
     if let Some(said) = &pane.license_notice {
         about.push(status(ui, said));
     }

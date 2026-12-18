@@ -17,6 +17,14 @@ pub const ADD_TRACKS: &str = "Add tracks";
 pub const QUEUE_EMPTY: &str = "Queue is empty";
 pub const CLEAR_QUEUE: &str = "Clear queue";
 pub const SHUFFLE: &str = "Shuffle";
+pub const BALANCE: &str = "Balance";
+/// The tooltip of the button while it can be pressed.
+pub const BALANCE_HINT: &str = "Balance: give everyone equal turns";
+/// Why the button is off.
+pub const BALANCE_NOTHING: &str = "Nothing to balance yet.";
+pub const BALANCE_ONE_PERSON: &str = "Only one person has added tracks.";
+pub const BALANCE_DONE: &str = "Everyone already has equal turns.";
+pub const BALANCE_OLD_HOST: &str = "The host's Orca is too old to balance the queue.";
 pub const CONNECTING: &str = "Connecting\u{2026}";
 pub const QUEUE_LOCKED: &str = "The host has locked the queue.";
 pub const PLAYBACK_LOCKED: &str = "The host has locked playback.";
@@ -33,6 +41,8 @@ pub const NEXT: &str = "Next";
 pub const PREVIOUS: &str = "Previous";
 pub const MUTE: &str = "Mute";
 pub const CHAT_OPEN: &str = "Pod chat";
+/// The lyrics button: its name and its tooltip.
+pub const LYRICS_OPEN: &str = "Lyrics";
 pub const WEB_CONTROL: &str = "Control from a phone";
 pub const COMPACT_PLAYER: &str = "Compact player";
 pub const HIDE_QUEUE: &str = "Hide queue";
@@ -76,6 +86,14 @@ pub const MOVE_CANCELLED: &str = "Move cancelled";
 pub const REORDERED: &str = "The queue order changed";
 /// This side cleared the queue and the host's queue is empty (`cleared`).
 pub const CLEARED: &str = "Queue cleared";
+/// The queue was balanced: said to this side that asked, and to the others who see it.
+pub const BALANCED: &str = "Queue balanced";
+pub const BALANCED_BY_OTHER: &str = "The queue was balanced";
+
+/// The queue was balanced by this person, said to the others.
+pub fn balanced_by(name: &str) -> String {
+    format!("{name} balanced the queue")
+}
 
 pub fn moved(title: &str, place: usize) -> String {
     format!("{title} moved to position {place}")

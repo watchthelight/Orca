@@ -1,0 +1,9 @@
+{
+  "t": "intent",
+  "op": "00000000-0000-4000-8000-a00000000013",
+  "base_rev": 44,
+  "generation": 7,
+  "action": {
+    "do": "balance"
+  }
+}

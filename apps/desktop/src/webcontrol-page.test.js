@@ -108,6 +108,8 @@ class Host {
     this.refuse = {};
     /** What this side may do, as a guest's Orca sends it. A host's state leaves it out. */
     this.may = null;
+    /** What the Pod says the Balance button does: "yes", or why not. A state without it is an older Orca's. */
+    this.balance = undefined;
     this.requests = [];
     this.plans = {};
     this.held = [];
@@ -116,6 +118,7 @@ class Host {
   state() {
     return {
       ...(this.may === null ? {} : { may: this.may }),
+      ...(this.balance === undefined ? {} : { balance: this.balance }),
       position_ms: 50_000,
       playback: { timeline: { state: this.playing ? "playing" : "paused" } },
       queue: {
@@ -623,6 +626,53 @@ describe.each(PAGES)("$name", (page) => {
       await phone.time.advance(3000);
       expect(phone.$("#locks").textContent).toBe("");
       expect(phone.$("#prev").hasAttribute("aria-disabled")).toBe(false);
+    });
+
+    it("balances the queue with one command, and says why when there is nothing to do", async () => {
+      const host = new Host();
+      host.balance = "yes";
+      const phone = await open(page, host);
+      expect(phone.$("#balance").textContent).toBe("Balance");
+      expect(phone.$("#balance").hasAttribute("aria-disabled")).toBe(false);
+      phone.$("#balance").click();
+      await phone.time.advance(0);
+      expect(host.sent("command", "balance")).toHaveLength(1);
+
+      // Balanced already, one person, an older host's Orca: the button says why and sends nothing.
+      for (const [why, words] of [
+        ["balanced", "Everyone already has equal turns."],
+        ["one_person", "Only one person has added tracks."],
+        ["old_host", "The host's Orca is too old to balance the queue."],
+      ]) {
+        host.balance = why;
+        await phone.time.advance(3000);
+        expect(phone.$("#balance").getAttribute("aria-disabled")).toBe("true");
+        expect(phone.$("#balance").title).toBe(words);
+        phone.$("#balance").click();
+        await phone.time.advance(0);
+        expect(phone.toast()).toBe(words);
+      }
+      expect(host.sent("command", "balance")).toHaveLength(1);
+
+      // Back to something to do.
+      host.balance = "yes";
+      await phone.time.advance(3000);
+      expect(phone.$("#balance").hasAttribute("aria-disabled")).toBe(false);
+    });
+
+    it("sends no balance while the host has locked the queue", async () => {
+      const host = new Host();
+      host.may = { queue: false, playback: true };
+      host.balance = "yes";
+      const phone = await open(page, host);
+      expect(phone.$("#balance").getAttribute("aria-disabled")).toBe("true");
+      phone.$("#balance").click();
+      await phone.time.advance(0);
+      expect(host.sent("command", "balance")).toHaveLength(0);
+      expect(phone.toast()).toBe("The host has locked the queue.");
+      host.may = { queue: true, playback: true };
+      await phone.time.advance(3000);
+      expect(phone.$("#balance").hasAttribute("aria-disabled")).toBe(false);
     });
 
     it("does not send an add while the host has locked the queue, and says so beside the button", async () => {

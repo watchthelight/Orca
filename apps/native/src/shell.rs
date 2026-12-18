@@ -174,7 +174,8 @@ pub struct Shell {
     /// The screens on show, the one that is there and the ones that are leaving.
     pub screens: Crossing<u64>,
     /// The pages of Settings, the same.
-    pub pages: Crossing<Pane>,
+    pub pages: Crossing<(Pane, Option<orca_interface::screens::settings_panes::Inner>)>,
+    pub horizon: crate::scenes::Horizon,
     /// The compact player's side: the face on show and the ones leaving.
     pub compact_faces: Crossing<orca_interface::screens::compact::Which>,
 
@@ -210,6 +211,8 @@ pub struct Shell {
     // The Pod.
     pub view: Option<PodView>,
     pub view_at: Instant,
+    /// The lyrics panel: what the window remembers between frames (decision 0029).
+    pub lyrics: crate::lyrics::Follow,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,
     /// Where the person holds the position knob, until the Pod has followed.
@@ -350,6 +353,7 @@ impl Shell {
             last_dialog: None,
             screens: Crossing::default(),
             pages: Crossing::default(),
+            horizon: Default::default(),
             compact_faces: Crossing::default(),
             version: None,
             statuses: None,
@@ -377,6 +381,7 @@ impl Shell {
             removing: None,
             view: None,
             view_at: now,
+            lyrics: crate::lyrics::Follow::default(),
             telemetry: None,
             telemetry_json: Value::Null,
             face: Face::Invite,
@@ -626,7 +631,7 @@ impl Shell {
 
     /// Tells the friends service who this side is now, while friends are on.
     pub fn tell_friends(&mut self) {
-        let name = self.name.trim().to_owned();
+        let name = self.pod_name().trim().to_owned();
         if name.is_empty() {
             return;
         }
@@ -954,7 +959,7 @@ impl Shell {
         self.felt_at("name", "Saved");
         self.tell_friends();
         if self.in_live_pod() {
-            self.send(json!({"do": "rename", "name": self.name}));
+            self.send(json!({"do": "rename", "name": self.pod_name()}));
         }
     }
 
@@ -967,7 +972,7 @@ impl Shell {
         }
         let player = self.selected();
         let hue = self.store.hue();
-        let name = self.name.clone();
+        let name = self.pod_name();
         self.starting = Some(if invitation.is_none() { Starting::Create } else { Starting::Join });
         self.connecting_since = Some(Instant::now());
         self.view = None;
@@ -1572,6 +1577,10 @@ impl Shell {
             Event::Tray(lines) => self.tray_lines = Some(lines),
             Event::UpdateProgress(told) => self.more.told(&told),
             Event::StartupProgress(_) => {}
+            // The panel reads the lyrics from the library on every frame it is drawn: the
+            // event is what wakes the window.
+            Event::Lyrics(_) => {}
+            Event::Liminal => self.liminal_changed(),
         }
     }
 
@@ -1756,6 +1765,7 @@ pub fn display_name(player: Player) -> &'static str {
         Player::YoutubeMusic => names::YOUTUBE_MUSIC,
         Player::Qobuz => names::QOBUZ,
         Player::AppleMusic => names::APPLE_MUSIC,
+        Player::SoundCloud => names::SOUNDCLOUD,
     }
 }
 

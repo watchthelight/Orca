@@ -132,6 +132,7 @@ pub(super) fn lab_settings() -> Settings {
         privacy: PrivacyPane {
             usage: Some(Usage { enabled: false }),
             discord_on: false,
+            lyrics: None,
             discord_available: Some(false),
             discord_shown: false,
             preview: Preview::Off,
@@ -197,6 +198,7 @@ fn lab_players() -> PlayerPane {
             row(Player::YoutubeMusic, Presence::NotRunning, true),
             row(Player::Qobuz, Presence::NotRunning, true),
             row(Player::AppleMusic, Presence::NotRunning, true),
+            row(Player::SoundCloud, Presence::NotRunning, true),
         ],
         accounts: vec![(Player::Tidal, SignIn::SignedOut)],
         in_pod: false,

@@ -49,7 +49,7 @@ pub mod words {
     pub const START: &str = "Done";
     pub const ABOUT_TITLE: &str = "How Orca works";
     pub const ABOUT_LINES: [&str; 3] = [
-        "Orca plays the same music for up to eight people at the same moment, each on their own Spotify, TIDAL, YouTube Music, Qobuz or Apple Music.",
+        "Orca plays the same music for up to eight people at the same moment, each on their own Spotify, TIDAL, YouTube Music, Qobuz, Apple Music or SoundCloud.",
         "Start a Pod and send the invitation, or join a Pod with one you got.",
         "No audio is sent between you. Each of you hears the music from your own app.",
     ];

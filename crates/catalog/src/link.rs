@@ -13,6 +13,11 @@ const YOUTUBE_ID_LEN: usize = 11;
 const QOBUZ_ID_MAX_DIGITS: usize = 15;
 /// Longest Apple Music song id, in digits: a number the page holds exactly.
 const APPLE_MUSIC_ID_MAX_DIGITS: usize = 15;
+/// Longest SoundCloud track number, in digits.
+const SOUNDCLOUD_ID_MAX_DIGITS: usize = 12;
+/// Longest part of a SoundCloud address, and longest code of a share link.
+const SOUNDCLOUD_ADDRESS_MAX: usize = 64;
+const SOUNDCLOUD_SHORT_MAX: usize = 24;
 /// Longest text that is looked at. Anything longer is not a track link.
 const MAX_LINK_BYTES: usize = 512;
 
@@ -37,6 +42,10 @@ const MAX_LINK_BYTES: usize = 512;
 ///   `https://music.apple.com/<cc>/album/<name>/<album>?i=<id>` (Apple Music's share links for a
 ///   song, the second naming it on its album), also without the name or the two-letter
 ///   storefront, and under `geo.music.apple.com`. An album link without `i=` names no track.
+/// - `https://soundcloud.com/<user>/<track>`, also under `www.` and `m.`, with a query or
+///   fragment, and `https://on.soundcloud.com/<code>` (SoundCloud's share links). A link names
+///   its track by address and not by number ([`is_soundcloud_id`]); a profile, a playlist or a
+///   private link names no track.
 ///
 /// Spotify ids are 22 base62 characters, TIDAL ids are 1 to 12 digits, YouTube ids are 11
 /// characters of letters, digits, `-` and `_`, and Qobuz and Apple Music ids are 1 to 15 digits
@@ -131,6 +140,15 @@ pub fn parse_track_link(text: &str) -> Option<ProviderRef> {
                 _ => None,
             }
         }
+        "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" => match segments.as_slice() {
+            [user, track] => soundcloud_path(user, track),
+            _ => None,
+        },
+        // SoundCloud's share links: a short code that the page has to follow to a track.
+        "on.soundcloud.com" => match segments.as_slice() {
+            [code] => soundcloud_short(code),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -183,6 +201,130 @@ pub fn is_apple_music_id(id: &str) -> bool {
     (1..=APPLE_MUSIC_ID_MAX_DIGITS).contains(&id.len())
         && id.bytes().all(|b| b.is_ascii_digit())
         && !id.starts_with('0')
+}
+
+/// Whether `id` has the form of a SoundCloud track id. A track has four forms in Orca:
+///
+/// - the number SoundCloud gives it, 1 to 12 digits that do not start with 0: what the catalog
+///   answers with and what two sides of a Pod share;
+/// - its address on soundcloud.com, `<user>:<track>` (a colon is the one separator the Pod's
+///   protocol allows in an id), at most 64 bytes, which is all a pasted link tells
+///   ([`soundcloud_path`]); the page's own script turns it into the number;
+/// - `.<code>`, the code of an `on.soundcloud.com` share link, which the page has to follow;
+/// - both together, `<number>.<address>` ([`is_soundcloud_compound`]), which is what the catalog
+///   answers with when it fits 64 bytes: the number names the track and the address lets any
+///   side load it from the id alone.
+pub fn is_soundcloud_id(id: &str) -> bool {
+    is_soundcloud_number(id)
+        || is_soundcloud_compound(id)
+        || is_soundcloud_address(id)
+        || is_soundcloud_short(id)
+}
+
+/// `<number>.<address>`: both, in one id of at most 64 bytes, so a track loads from its id alone.
+pub fn is_soundcloud_compound(id: &str) -> bool {
+    id.len() <= SOUNDCLOUD_ADDRESS_MAX
+        && id.split_once('.').is_some_and(|(number, address)| {
+            is_soundcloud_number(number) && is_soundcloud_address(address)
+        })
+}
+
+/// The number in a SoundCloud id that has one: the id itself, or the part before the address.
+pub fn soundcloud_number_of(id: &str) -> Option<&str> {
+    let number = id.split_once('.').map_or(id, |(number, _)| number);
+    is_soundcloud_number(number).then_some(number)
+}
+
+/// The number SoundCloud gives a track.
+pub fn is_soundcloud_number(id: &str) -> bool {
+    (1..=SOUNDCLOUD_ID_MAX_DIGITS).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && !id.starts_with('0')
+}
+
+/// A track's address as `<user>:<track>`, in the lower case SoundCloud writes it in.
+pub fn is_soundcloud_address(id: &str) -> bool {
+    if id.len() > SOUNDCLOUD_ADDRESS_MAX {
+        return false;
+    }
+    match id.split_once(':') {
+        Some((user, track)) => {
+            soundcloud_part(user) && soundcloud_part(track) && !is_page_of(user, track)
+        }
+        None => false,
+    }
+}
+
+/// `.<code>` for the code of a share link on `on.soundcloud.com`.
+pub fn is_soundcloud_short(id: &str) -> bool {
+    id.strip_prefix('.').is_some_and(|code| {
+        (3..=SOUNDCLOUD_SHORT_MAX).contains(&code.len())
+            && code.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+/// One part of an address: lower case letters, digits, `-` and `_`.
+fn soundcloud_part(part: &str) -> bool {
+    (1..=SOUNDCLOUD_ADDRESS_MAX).contains(&part.len())
+        && part
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// Whether `<user>:<name>` is a page of SoundCloud that is not a track: a place of the site
+/// (`discover/sets`), or a page of a listener (`<user>/sets`).
+fn is_page_of(user: &str, name: &str) -> bool {
+    const SITE: [&str; 24] = [
+        "discover",
+        "search",
+        "stream",
+        "you",
+        "charts",
+        "upload",
+        "pages",
+        "settings",
+        "messages",
+        "notifications",
+        "mobile",
+        "jobs",
+        "terms-of-use",
+        "popular",
+        "feed",
+        "creators",
+        "people",
+        "playlists",
+        "tags",
+        "news",
+        "legal",
+        "download",
+        "go",
+        "logout",
+    ];
+    const OF_A_USER: [&str; 12] = [
+        "sets",
+        "likes",
+        "reposts",
+        "tracks",
+        "albums",
+        "popular-tracks",
+        "following",
+        "followers",
+        "comments",
+        "spotlight",
+        "playlists",
+        "insights",
+    ];
+    SITE.contains(&user) || OF_A_USER.contains(&name)
+}
+
+fn soundcloud_path(user: &str, track: &str) -> Option<ProviderRef> {
+    let id = format!("{}:{}", user.to_ascii_lowercase(), track.to_ascii_lowercase());
+    is_soundcloud_address(&id).then_some(ProviderRef { provider: ProviderKind::SoundCloud, id })
+}
+
+fn soundcloud_short(code: &str) -> Option<ProviderRef> {
+    let id = format!(".{code}");
+    is_soundcloud_short(&id).then_some(ProviderRef { provider: ProviderKind::SoundCloud, id })
 }
 
 fn apple_music(id: &str) -> Option<ProviderRef> {
@@ -310,6 +452,80 @@ mod tests {
             "https://itunes.apple.com/us/album/twinklestar/1514721177?i=1514721178",
         ] {
             assert_eq!(parse_track_link(link), None, "{link}");
+        }
+    }
+
+    #[test]
+    fn soundcloud_forms() {
+        let own =
+            |id: &str| Some(ProviderRef { provider: ProviderKind::SoundCloud, id: id.into() });
+        for link in [
+            "https://soundcloud.com/forss/flickermood",
+            "https://soundcloud.com/forss/flickermood/",
+            "https://soundcloud.com/forss/flickermood?utm_source=clipboard&utm_medium=text",
+            "https://www.soundcloud.com/forss/flickermood#top",
+            "https://m.soundcloud.com/forss/flickermood",
+            "HTTPS://SoundCloud.com/Forss/FlickerMood",
+        ] {
+            assert_eq!(parse_track_link(link), own("forss:flickermood"), "{link}");
+        }
+        assert_eq!(
+            parse_track_link("https://soundcloud.com/c418/minecraft"),
+            own("c418:minecraft")
+        );
+        assert_eq!(parse_track_link("https://on.soundcloud.com/Ab3dE9?x=1"), own(".Ab3dE9"));
+        for link in [
+            // A profile, a listener's pages, a playlist, a private track, a place of the site.
+            "https://soundcloud.com/forss",
+            "https://soundcloud.com/forss/sets",
+            "https://soundcloud.com/forss/likes",
+            "https://soundcloud.com/forss/sets/ep",
+            "https://soundcloud.com/forss/flickermood/s-AbCdEf",
+            "https://soundcloud.com/discover/sets",
+            "https://soundcloud.com/search/sounds",
+            "https://soundcloud.com/for.ss/flickermood",
+            "https://soundcloud.com/forss/flicker%20mood",
+            "https://soundcloud.com.evil.example/forss/flickermood",
+            "http://soundcloud.com/forss/flickermood",
+            "https://on.soundcloud.com/",
+            "https://on.soundcloud.com/ab",
+            "https://on.soundcloud.com/Ab3dE9/x",
+            "https://api.soundcloud.com/tracks/293",
+        ] {
+            assert_eq!(parse_track_link(link), None, "{link}");
+        }
+    }
+
+    #[test]
+    fn soundcloud_ids_have_three_forms() {
+        for id in [
+            "293",
+            "2302601423",
+            "forss:flickermood",
+            "c418:minecraft-2",
+            ".Ab3dE9",
+            "293.forss:flickermood",
+        ] {
+            assert!(is_soundcloud_id(id), "{id}");
+        }
+        for id in [
+            "",
+            "0293",
+            "1234567890123",
+            "forss",
+            "forss:",
+            ":x",
+            "a:b:c",
+            "Forss:x",
+            "293.",
+            "293.forss",
+            "0293.a:b",
+            ".",
+            ".a b",
+            "forss/flickermood",
+            &format!("a:{}", "b".repeat(70)),
+        ] {
+            assert!(!is_soundcloud_id(id), "{id:?}");
         }
     }
 

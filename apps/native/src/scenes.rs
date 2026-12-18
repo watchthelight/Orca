@@ -22,13 +22,14 @@ use orca_interface::screens::pod::add::{self, Add, Tab};
 use orca_interface::screens::pod::art::backdrop_crossing;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
+use orca_interface::screens::pod::lyrics as lyrics_panel;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::{jump_off, queue_off};
+use orca_interface::screens::pod::standing::{balance_off, jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
@@ -80,6 +81,7 @@ fn mark_of(player: Player) -> Mark {
         Player::YoutubeMusic => Mark::YoutubeMusic,
         Player::Qobuz => Mark::Qobuz,
         Player::AppleMusic => Mark::AppleMusic,
+        Player::SoundCloud => Mark::SoundCloud,
     }
 }
 
@@ -89,6 +91,37 @@ fn presence_word(presence: Option<Presence>) -> &'static str {
         Some(Presence::Running) => strings::RUNNING,
         Some(Presence::NotRunning) => strings::NOT_RUNNING,
         None => "",
+    }
+}
+
+/// Keep the last drawn sky so a reversal can start midway through a turn.
+#[derive(Default)]
+pub struct Horizon {
+    shown: Option<Sky>,
+    from: Option<Sky>,
+}
+
+impl Horizon {
+    fn draw(&mut self, tweens: &mut orca_ui::anim::Tweens, target: Sky, hand: bool) -> Sky {
+        const TURN: Key = key("sky.horizon");
+        if tweens.reduced {
+            self.from = None;
+        } else if self.shown.as_ref().is_some_and(|last| last.pale() != target.pale()) {
+            self.from = if hand { self.shown.take() } else { None };
+            tweens.set(TURN, 0.0);
+        }
+        let mut sky = target;
+        if let Some(from) = &self.from {
+            let ms = orca_interface::motion::duration::STATE;
+            let part = tweens.to(TURN, 1.0, ms as f32, orca_ui::anim::linear);
+            if part < 1.0 {
+                sky = orca_interface::sky::mix_sky(from, &sky, part.into());
+            } else {
+                self.from = None;
+            }
+        }
+        self.shown = Some(sky.clone());
+        sky
     }
 }
 
@@ -390,25 +423,28 @@ impl Shell {
     /// fade over the time of a state change).
     fn cross_pages(&mut self, ui: &mut Ui, root: &mut Node) {
         let pane = self.settings_pane;
-        let id = Pane::ALL.iter().position(|each| *each == pane).unwrap_or(0) as u64;
+        let inner = self.more.beyond.inner;
+        let id = inner.map_or(pane as u64, |page| Pane::ALL.len() as u64 + page as u64);
         let shown = self.pages.show(
             ui.frame.tweens,
             transition::keys::PAGE,
             id,
-            pane,
+            (pane, inner),
             ways::LABEL_IN,
             ways::LABEL_OUT,
         );
         let mut leaving = Vec::new();
         let mut now = 1.0;
-        for (shown_pane, t) in shown {
-            if shown_pane == pane {
+        for ((shown_pane, shown_inner), t) in shown {
+            if (shown_pane, shown_inner) == (pane, inner) {
                 now = t;
                 continue;
             }
             // The page that leaves is built as it was, from the same state with its pane.
             let was = std::mem::replace(&mut self.settings_pane, shown_pane);
+            self.more.beyond.inner = shown_inner;
             let mut old = self.settings_node(ui);
+            self.more.beyond.inner = inner;
             self.settings_pane = was;
             if let Some(page) = router::find_mut(&mut old, "settings-page") {
                 leaving.push((std::mem::take(page), t));
@@ -427,7 +463,7 @@ impl Shell {
             return root;
         }
         self.want_covers();
-        let sky: Sky = sky_at(elevation);
+        let sky = self.horizon.draw(frame.tweens, sky_at(elevation), self.gaps.dial.hand.is_some());
         let ground = painted(&sky, bearing);
 
         // The artwork of what plays is the environment while a Pod shows it.
@@ -725,6 +761,7 @@ impl Shell {
             privacy: PrivacyPane {
                 usage: self.usage.map(|enabled| Usage { enabled }),
                 discord_on: self.store.flag(store::DISCORD, false),
+                lyrics: Some(self.core.lyrics_state().on),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
                 preview: self.more.preview,
@@ -744,6 +781,7 @@ impl Shell {
             },
         };
         self.place_focus(ui.frame.focused);
+        self.sync_liminal();
         settings::settings_with(
             ui,
             &view,
@@ -770,6 +808,14 @@ impl Shell {
             && let Some(last) = view.chat.last()
         {
             self.chat_seen = last.n;
+        }
+        // No synced lyrics for the track: the panel shuts, and the lyrics button says why it
+        // cannot open (decision 0029).
+        let lyrics_state = self.core.lyrics_state();
+        let none = lyrics_state.on && lyrics_state.shown == orca_app::lyrics::Shown::NotFound;
+        if none && self.panel == Some(Panel::Lyrics) {
+            self.panel = None;
+            self.lyrics.closed();
         }
         // A panel comes in over the queue and goes out again, the queue under it fading the
         // other way (`transition:screen`, `queue`).
@@ -828,6 +874,10 @@ impl Shell {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
+            Some(Panel::Lyrics) => {
+                let elapsed = self.view_at.elapsed().as_millis() as u64;
+                Some(self.lyrics.panel(ui, &self.core, view, elapsed, &mut self.out))
+            }
             _ => None,
         };
         let notice = self.said_now().map(str::to_owned);
@@ -879,6 +929,8 @@ impl Shell {
             reacting,
             dedication: &dedication,
             crossing: crossing.as_ref(),
+            lyrics: true,
+            lyrics_none: none,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -928,6 +980,11 @@ impl Shell {
             if let Some(at) = self.library_wake(now) {
                 soonest(at);
             }
+        }
+        if self.panel == Some(Panel::Lyrics)
+            && let Some(at) = self.lyrics.wake(now)
+        {
+            soonest(at);
         }
         if let Some(at) = self.heart_wake(now) {
             soonest(at);
@@ -1007,8 +1064,7 @@ impl Shell {
             soonest(now + Duration::from_millis(8));
         }
         if self.gaps.dial.running() {
-            // The panel is opening or the sun is under way: the next frame is asked for.
-            soonest(now + Duration::from_millis(8));
+            frame.tweens.request_frame();
         }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
@@ -1516,6 +1572,14 @@ impl Shell {
                 self.set_usage(!on);
                 self.felt_at("privacy", "Saved");
             }
+        } else if pressed == panes::keys::LYRICS {
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            self.felt_at("privacy", "Saved");
         } else if pressed == panes::keys::DISCORD
             && self.discord.as_ref().is_some_and(|state| state.available)
         {
@@ -1555,6 +1619,11 @@ impl Shell {
             self.say("Copied");
         } else if pressed == panes::keys::SEND_LOGS {
             self.open_logs();
+        } else if pressed == panes::keys::SPONSOR {
+            let core = self.core.clone();
+            self.core.spawn(async move {
+                let _ = core.open_page("sponsor");
+            });
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
@@ -1669,7 +1738,7 @@ impl Shell {
         }
         self.open_join();
         let (core, inbox) = (self.core.clone(), self.inbox.clone());
-        let (player, name, hue) = (self.selected(), self.name.clone(), self.store.hue());
+        let (player, name, hue) = (self.selected(), self.pod_name(), self.store.hue());
         self.starting = Some(Starting::Join);
         self.connecting_since = Some(Instant::now());
         self.open = true;
@@ -1767,6 +1836,25 @@ impl Shell {
             }
             return true;
         }
+        if pressed == controls::LYRICS {
+            // The button of a track with no lyrics is off: it says why in its tooltip.
+            if self.core.lyrics_state().shown == orca_app::lyrics::Shown::NotFound {
+                return true;
+            }
+            self.panel = toggle(self.panel, Panel::Lyrics);
+            self.lyrics.closed();
+            return true;
+        }
+        if pressed == lyrics_panel::keys::SWITCH {
+            // The switch asks the library, which looks lyrics up only while it is on.
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            return true;
+        }
         if pressed == controls::PHONE {
             self.panel = toggle(self.panel, Panel::Control);
             if self.panel == Some(Panel::Control) {
@@ -1785,6 +1873,7 @@ impl Shell {
         if pressed == add::keys::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == lyrics_panel::keys::BACK
             || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
             // The way back of an add panel with a list open in place closes the list first.
@@ -1795,6 +1884,7 @@ impl Shell {
                 Some(Panel::Sync) => controls::SYNC,
                 Some(Panel::Chat) => controls::CHAT,
                 Some(Panel::Control) => controls::PHONE,
+                Some(Panel::Lyrics) => controls::LYRICS,
                 _ => queue::ADD,
             };
             self.close_panel(opener);
@@ -2392,6 +2482,13 @@ impl Shell {
         } else if pressed == queue::SHUFFLE {
             self.news.shuffled(Instant::now());
             self.send(serde_json::json!({"do": "shuffle"}));
+        } else if pressed == queue::BALANCE {
+            // Off, with its reason in the tooltip, when locked, alone or balanced already: no
+            // request goes out, and the host is asked only when there is something to do.
+            if balance_off(view).is_none() {
+                self.news.balanced(Instant::now());
+                self.send(serde_json::json!({"do": "balance"}));
+            }
         } else if pressed == queue::REPEAT {
             let next = match view.queue.repeat.as_str() {
                 "off" => "queue",
@@ -2579,6 +2676,20 @@ impl Shell {
             }
             return lat.taken || lon.taken;
         }
+        if self.settings_pane == Pane::Profile {
+            let url = self.more.beyond.liminal_url.event(
+                orca_interface::screens::settings::liminal::keys::URL,
+                event,
+                frame,
+                false,
+            );
+            if url.submit {
+                self.liminal_enter();
+            }
+            if url.taken {
+                return true;
+            }
+        }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
             self.save_name();
@@ -2661,6 +2772,9 @@ impl App for Shell {
                 {
                     // Escape in an empty chat field closes the panel (`Chat.svelte`).
                     self.close_panel(controls::CHAT);
+                } else if self.panel == Some(Panel::Lyrics) {
+                    // Escape closes the lyrics panel from anywhere in it.
+                    self.close_panel(controls::LYRICS);
                 } else if self.row.open || self.menu_open {
                     self.row.close();
                     self.menu_open = false;
@@ -2746,6 +2860,7 @@ impl App for Shell {
             }
         }
         self.read_facts();
+        self.start_liminal();
     }
 
     fn changed(&mut self) -> bool {
@@ -2756,6 +2871,10 @@ impl App for Shell {
         let fonts = frame.fonts;
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        orca_interface::nightsky::prepare(
+            (ui.frame.size.0 * ui.frame.scale).into(),
+            (ui.frame.size.1 * ui.frame.scale).into(),
+        );
         let mut screens = Vec::new();
         let was = self.settings_pane;
         for pane in Pane::ALL {
@@ -2928,6 +3047,28 @@ pub fn date_text_utc(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn horizon_turn_follows_the_hand_and_finishes_after_release() {
+        use super::{Duration, Horizon, Instant, sky_at};
+        let mut clock = orca_ui::anim::Tweens::default();
+        let mut turn = Horizon::default();
+        let start = Instant::now();
+        let day = sky_at(1.0);
+        let dark = sky_at(-1.0);
+        clock.frame(start);
+        turn.draw(&mut clock, day.clone(), false);
+        assert_eq!(turn.draw(&mut clock, dark.clone(), true).stops, day.stops);
+        clock.frame(start + Duration::from_millis(75));
+        let mid = turn.draw(&mut clock, dark.clone(), true);
+        assert_eq!(mid, orca_interface::sky::mix_sky(&day, &dark, 0.5));
+        assert_eq!(turn.draw(&mut clock, day.clone(), true).stops, mid.stops);
+        clock.frame(start + Duration::from_millis(225));
+        assert_eq!(turn.draw(&mut clock, day, false), sky_at(1.0));
+        assert!(!clock.moving());
+        clock.reduced = true;
+        assert_eq!(turn.draw(&mut clock, dark.clone(), true), dark);
+    }
+
     use super::{date_text_utc as date_text, day_text_utc as day_text, iso_text};
 
     #[test]

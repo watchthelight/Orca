@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: docs/legal/privacy.md | author: watchthelight </wtl> -->
 # Privacy policy
 
-Last changed on 16 December 2026. This applies to Orca 1.5.0 and later.
+Last changed on 17 December 2026. This applies to Orca 1.5.0 and later.
 
 Orca is made by watchthelight. If you have a question about your data, write to
 orca@watchthelight.org.
@@ -12,22 +12,28 @@ orca@watchthelight.org.
 - Orca never records, sends or stores audio.
 - Most of what Orca knows about you stays on your computer.
 - Something leaves your computer only when you do something that needs it: start or join a
-  Pod, copy a short link, sign in to a music service, search, check for updates, or send us a
-  report. The one exception is the look for a new version, when Orca starts and once a day,
+  Pod, copy a short link, sign in to a music service, search, turn on lyrics, check for
+  updates, or send us a report. The one exception is the look for a new version, when Orca starts and once a day,
   which you can switch off.
 - Usage counts are off unless you switch them on.
 - Friends, showing friends when you are online, and listing your Pod under Join a Pod are off
   unless you turn them on.
 - Showing Orca in your Discord status is off unless you turn it on.
+- Lyrics (from version 3.0) are off unless you turn them on. While they are on, Orca sends the
+  title, artist, album and length of each track to lrclib.net to find its lyrics.
+- Following who is fronting in your Liminal system is off unless you give Orca the address of
+  your public Liminal profile or sign in to Liminal in the window Orca opens for it.
 
 ## What stays on your computer
 
 Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
 
-- the name you chose, your color, your music player, and a few view settings;
+- the name you chose, your color, your music player, and a few view settings, among them
+  whether lyrics are on (from version 3.0). The lyrics themselves are kept in Orca's memory
+  only, for the tracks of the run, and are dropped when Orca closes or you turn lyrics off;
 - your picture, if you chose to use the one from Spotify or TIDAL (a small copy, `avatar.webp`);
 - which track on one service is which track on another (Spotify, TIDAL, YouTube Music, and
-  from version 2.5 Qobuz and Apple Music), so it does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
+  from version 2.5 Qobuz and Apple Music, from version 3.0 SoundCloud), so it does not have to look again (at most 20,000 entries for each; "Clear matches" in Settings
   deletes them);
 - from version 2.2, if you use YouTube Music, the browser profile of the YouTube Music window
   Orca opens (`youtube-music`): what Microsoft Edge keeps for any site, and your Google sign-in
@@ -37,6 +43,19 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
   Apple sign-in if you sign in there, which is how you stay signed in when Orca is closed,
   started again or updated. Orca does not read it. One number of Orca's is in it: the volume
   to go back to after you mute the player from Orca. Deleting the folder signs that window out;
+- from version 3.0, if you connect Liminal: the user name of your public Liminal profile, whether
+  you use who is fronting as your name and picture, and a copy of what your public profile
+  showed last time (the system's name, the public members' names, nicknames, colors and picture
+  addresses, and who was fronting), so Settings shows it before Liminal has answered. If you
+  sign in to Liminal in the window Orca opens, the members Orca sees through that window,
+  including those you do not share publicly, are held in memory only and are never written to
+  the disk. The window has a browser profile of its own (`liminal`): what Microsoft Edge keeps
+  for any site, and your Liminal sign-in. Orca does not read it. Deleting the folder signs that
+  window out. Your own name and picture are kept aside while a member's stand in their place;
+- from version 3.0, if you use SoundCloud, the browser profile of the SoundCloud window Orca
+  opens (`soundcloud`), in the same way: what Microsoft Edge keeps for any site, and your
+  SoundCloud sign-in if you sign in there, which is how you stay signed in when Orca is closed,
+  started again or updated. Orca does not read it. Deleting the folder signs that window out;
 - your latitude and longitude, if you turn on the live sky (from version 1.8.3) and give a place.
   Orca uses it only to work out where the sun is, so the window's light can follow it. Whether
   you type the place or take it from the Windows location service, it stays on your computer and
@@ -112,13 +131,48 @@ and presses its play, pause, seek and volume, as you would. The page asks Apple 
 searches and the tracks it plays, as it does for its own search field. Orca reads no cookie,
 token or account detail from it, and nothing from your library.
 
+**SoundCloud** (from version 3.0), when it is your player: Orca opens SoundCloud's web player
+(soundcloud.com) in a Microsoft Edge window of its own and asks that page for tracks and
+presses its play, pause, seek, volume and mute, as you would. The page asks SoundCloud for your
+searches and the tracks it plays, as it does for its own search field. Orca reads no cookie,
+token or account detail from it, and nothing from your library.
+
 **Qobuz** (from version 2.5), when it is your player: Orca asks the Qobuz app on your computer
 for tracks and presses its play, pause, seek and volume, as you would. The app asks Qobuz for
 your searches and the tracks it plays, as it does for its own search field. Orca reads no
 account detail from it.
 
+**Liminal** (liminaldid.com, from version 3.0), only if you give Orca the address of your public
+Liminal profile, or sign in to Liminal in the window Orca opens. With an address, Orca asks
+Liminal's data service for what your public profile page asks for: the profile row, the public
+members and who is fronting, four requests when you connect and every six hours, and one every
+five minutes. Liminal sees Orca's request and your public IP address, as it would for a browser.
+It first reads the site's front page and script once to learn where its data service is. Orca
+sends nothing about you to Liminal. A member's picture is fetched once from Liminal's picture
+storage, or from PluralKit or PluralSpace where the member keeps it. With the sign-in window,
+Orca opens Liminal in a Microsoft Edge window of its own and gives the page one small script
+that keeps the answers to the page's own requests for your members and who is fronting. Orca
+reads no cookie, storage or token from the window and never sees your password. When you turn
+on "Use who is fronting as my name and picture", the people in your Pod see the name and picture
+of the member who is fronting, and they change when the front does. Nobody else in the Pod
+sees the other members, nicknames or your system's name. If Liminal changes what it answers,
+Orca keeps the last public copy and says nothing about it. Liminal's own privacy policy covers
+what it does with your account.
+
 Their own privacy policies cover what they do with that. Orca never asks for your email or listening history, and it changes your library
 (a like, or tracks added to a playlist) only when you press for it.
+
+**Lyrics** (from version 3.0), only while you have them turned on, in the Lyrics panel of a
+Pod or in Settings. Each time the track of the Pod changes, Orca asks lrclib.net, a free and
+open lyrics database, for that track's lyrics. It sends the title, the first artist, the album
+(if the track has one) and the length of the track. Like any request, it carries a name that
+says the request comes from Orca, with Orca's version and the address of its project page.
+lrclib.net sees your public IP address with it. Orca uses no key and no account there and
+sends nothing else: no audio, no name of yours, nothing about the Pod or the other people in
+it. Everyone in the Pod who has lyrics on asks for themselves, and nothing about lyrics goes
+over the Pod's connection. lrclib.net's own policy covers what it does with the requests. What
+comes back is kept in Orca's memory only. When you turn lyrics off, Orca stops asking and drops
+it.
 
 **GitHub**, for updates: when Orca starts, once a day while it runs, and when you press
 "Check for updates". GitHub sees a request for Orca's newest version list from your IP address.
@@ -227,8 +281,13 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Turn Web Control off in a Pod, or leave it off; it is off until you turn it on.
 - Turn the live sky off in Settings, or leave it off; it is off until you turn it on. Clearing the
   place stops it using one.
+- Turn lyrics off in the Lyrics panel or in Settings, or leave them off; they are off until you
+  turn them on. Orca then asks lrclib.net for nothing.
 - Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
 - Sign out of Discord in Settings, Profile. Your picture then stays until you choose another.
+- Disconnect Liminal in Settings, Profile: Orca forgets the address and the copy of your public
+  profile, and puts your own name and picture back. "Sign out" next to it stops Orca reading the
+  Liminal window; sign out of Liminal in the window itself to end that sign-in.
 - Keep our time together on Orca's service: off unless you turn it on in Settings, Friends.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.

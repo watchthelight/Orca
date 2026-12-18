@@ -105,6 +105,11 @@ impl Tweens {
         self.moving
     }
 
+    /// Keep the display clock running for motion with its own physics.
+    pub fn request_frame(&mut self) {
+        self.moving = true;
+    }
+
     /// The value under `key`, going to `target` over `ms` along `curve`. A key seen for the
     /// first time starts at its target.
     pub fn to(&mut self, key: Key, target: f32, ms: f32, curve: fn(f32) -> f32) -> f32 {

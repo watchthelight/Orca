@@ -244,6 +244,8 @@ pub struct HostSession {
     /// items from going round forever.
     unplayable: HashSet<ItemId>,
     seq: u64,
+    /// The queue revision of the last `reordered` event and who caused it.
+    reordered: Option<(u64, ParticipantId)>,
 
     /// The guests' seats, at most seven (docs/decisions/0019-eight-person-pods.md).
     guests: BTreeMap<ParticipantId, Seat>,
@@ -284,6 +286,7 @@ impl HostSession {
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
+            reordered: None,
             guests: BTreeMap::new(),
             waiting: None,
             rng: Rng::new(config.seed),
@@ -904,6 +907,7 @@ impl HostSession {
             | Action::Remove { .. }
             | Action::Clear
             | Action::Shuffle
+            | Action::Balance
             | Action::Repeat { .. } => self.permissions.queue,
             Action::Play
             | Action::Pause
@@ -1155,6 +1159,11 @@ impl HostSession {
             Action::Shuffle => {
                 let rng = &mut self.rng;
                 let edit = self.queue.shuffle(&mut |n| rng.below(n))?;
+                Ok(self.publish(now, by, op, edit, out))
+            }
+            Action::Balance => {
+                // The order comes from the host's own queue, so every side ends the same.
+                let edit = self.queue.balance()?;
                 Ok(self.publish(now, by, op, edit, out))
             }
             Action::Repeat { mode } => {
@@ -1657,6 +1666,11 @@ impl HostSession {
         }
     }
 
+    /// Who caused the last `reordered` event, and the queue revision it made.
+    pub const fn reordered(&self) -> Option<(u64, ParticipantId)> {
+        self.reordered
+    }
+
     /// Announce something that leaves the queue's order as it is.
     fn emit(
         &mut self,
@@ -1692,6 +1706,9 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) {
         self.seq += 1;
+        if let (Event::Reordered { .. }, Some(who)) = (&ev, by) {
+            self.reordered = Some((rev, who));
+        }
         if let Event::Offer { end: Some(end), .. } = &ev {
             self.offer_ends += 1;
             self.offer_end = Some(*end);

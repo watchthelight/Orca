@@ -60,8 +60,24 @@ covers the work at hand before changing anything, and quote it when a requiremen
   window of Orca's with a profile of its own, which is kept so the listener stays signed in;
   for a player that is a web page the connection also asks the browser to treat the page as
   one on show while a track is loaded or started, since a browser holds back the sound of a
-  hidden page (docs/decisions/0023-apple-music-through-its-page.md). The port is used for those
-  things and nothing else. No cookie, token or account
+  hidden page (docs/decisions/0023-apple-music-through-its-page.md). On his word of 2026-12-16
+  ("SoundCloud as a Pod service, attached to its web player like the others (no API)", repeated
+  2026-12-17) SoundCloud's web player is a sixth player, opened the same way in an Edge app
+  window of Orca's with a profile of its own that is kept, and no SoundCloud API or key is used.
+  On his word of 2026-12-17 ("SoundCloud make the best decision for user easement", and "It can
+  use any sort of debugging window for soundcloud it needs, as long as once someone is logged
+  in, they stay logged in") its page may also open pages of SoundCloud's own site in frames
+  nobody sees, in the same profile, for searches and to follow `on.soundcloud.com` share links;
+  only a track's address and public record are read, and the profile is never cleared or made
+  temporary (docs/decisions/0026-soundcloud-through-its-page.md). On the owner's word of
+  2026-12-17 Liminal (liminaldid.com) has a
+  window of its own in the same way: an Edge app window with a profile of Orca's, which the
+  listener signs in to once, in the window, and a debugging port on the loopback address. Orca
+  gives its page one small readable script (`TAP` in `crates/players/src/attach/liminal_window.rs`)
+  that keeps the answers to the page's own requests for the member list and for who is
+  fronting, and reads those back; no cookie, storage, header or token of the page is read, and
+  Orca never sees the password (docs/decisions/0027-liminal-profile-sync.md). The port is used
+  for those things and nothing else. No cookie, token or account
   detail is read through it, and Orca itself sends no request to a private address: the player
   asks its own service, as it does for its search field. A new use of the port needs the owner's word and a decision record first.
 - No audio is captured, sent or stored, ever.

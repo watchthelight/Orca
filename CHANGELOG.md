@@ -4,6 +4,57 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.0.0 - 2026-12-18
+
+This update includes the native window fixes and all the new Pod features in one release.
+
+### Added
+
+- SoundCloud as a sixth player, opened in an Edge app window of Orca's with a profile of its
+  own that is kept, so you stay signed in. Orca asks SoundCloud's own page to load, search and
+  control tracks, as for the other web players, and follows `on.soundcloud.com` share links.
+  No SoundCloud API or key is used (docs/decisions/0026-soundcloud-through-its-page.md). A peer
+  older than 3.0 reads the new service name as "other" and finds the track by its text, so the
+  protocol minor does not change for it.
+- Liminal profile sync: in Settings, Profile, give Orca the address of your public Liminal
+  profile, or sign in to Liminal in the window Orca opens for it, and who is fronting can
+  stand in for your name and picture. When several people front together, their pictures
+  share the circle and the first person supplies the name. Disconnecting puts your own back. It fails quietly if
+  Liminal changes (docs/decisions/0027-liminal-profile-sync.md).
+- A Sponsor button in Settings, Help and about, beside "Show licenses". It opens
+  watchthelight's GitHub Sponsors page.
+- A Balance button in the Pod's queue, beside Shuffle and Repeat, and on the phone page: it puts
+  the tracks to come in turns by who added them, so everybody gets equal turns. The track that
+  plays and the next one stay where they are, and each person's tracks keep their own order.
+  The host works the order out, so every side shows the same queue. It is off, with the reason
+  as its tooltip, when the host has locked the queue, when one person added everything, when the
+  queue is in turns already, and when the host's Orca is older than 3.0
+  (docs/decisions/0028-queue-balance.md).
+- Synced lyrics, like the ones Spotify shows: a panel of the Pod whose list scrolls with the
+  track and lights the line being sung, for every member of the Pod who turns it on. Off
+  until you turn it on. While it is on, Orca asks lrclib.net (no key, no account) for each
+  track's lyrics with its title, first artist, album and length, and shows nothing when the
+  service has none (docs/decisions/0029-synced-lyrics-from-lrclib.md). Nothing about lyrics
+  goes over the Pod's connection, so Pods with older versions are not affected. The privacy
+  policy says what is sent. For the native interface only: the lyrics button is in the Pod's
+  controls and the switch is in the panel.
+
+### Fixed
+
+- The dial follows display refreshes. Orca prepares the night sky ahead of time and draws
+  the stars together on the GPU. Golden Hour and Dawn blend when the dial crosses the horizon.
+- Nested Settings pages now fade and blur when opened or closed.
+- Late lyrics and Liminal replies no longer replace the current selection. Orca forgets the
+  cached profile when it stops being public and protects the original picture if backup fails.
+
+- The website, https://getorca.online, is dark whatever the browser's colour setting is.
+
+### Protocol
+
+- Minor 9 adds the action `balance`. The answer is the `reordered` event every version reads, so
+  older guests in a Pod with a 3.0 host see the new order. A guest of 3.0 asks only a host of
+  minor 9 or later.
+
 ## 2.6.0 - 2026-12-17
 
 ### Changed

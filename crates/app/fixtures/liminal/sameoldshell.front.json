@@ -1,0 +1,24 @@
+{
+  "looks": {},
+  "others": 0,
+  "enabled": true,
+  "profile": {
+    "username": "sameoldshell",
+    "avatar_url": "",
+    "banner_url": "",
+    "system_name": "Silly Goose Squad",
+    "accent_color": "#3D5A80",
+    "display_name": "Silly Goose Squad"
+  },
+  "fronters": [
+    {
+      "id": "00000000-0000-4000-8000-a30000000002",
+      "name": "Mihou",
+      "color": "#7f26ac",
+      "since": "2026-12-16T16:01:28.561+00:00",
+      "pronouns": "",
+      "avatar_url": "https://media.liminaldid.com/fixture-002.webp",
+      "presence_type": "fronting"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ pub mod keys {
     pub const NEXT: Key = key("controls.next");
     pub const MUTE: Key = key("controls.mute");
     pub const CHAT: Key = key("controls.chat");
+    pub const LYRICS: Key = key("controls.lyrics");
     pub const PHONE: Key = key("controls.phone");
     pub const QUEUE: Key = key("controls.queue");
     pub const COMPACT: Key = key("controls.compact");
@@ -280,6 +281,19 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     if unread > 0 {
         chat = chat.child(count(ui, &words::unread_label(unread)));
     }
+    let lyrics = p.lyrics.then(|| {
+        tool(
+            ui,
+            Tool::new(keys::LYRICS, "lyrics", Icon::Lyrics, words::LYRICS_OPEN)
+                .pressed(p.panel_open == Some(Panel::Lyrics))
+                .off(p.lyrics_none)
+                .titled(if p.lyrics_none {
+                    crate::strings::lyrics::NONE
+                } else {
+                    words::LYRICS_OPEN
+                }),
+        )
+    });
     let phone = tool(
         ui,
         Tool::new(keys::PHONE, "phone", Icon::Phone, words::WEB_CONTROL)
@@ -307,7 +321,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         ..Style::default()
     })
     .name("controls-right")
-    .children([volume_box, chat, phone, queue, compact]);
+    .children([volume_box, chat].into_iter().chain(lyrics).chain([phone, queue, compact]));
 
     let row = Node::new(Style {
         display: Display::Grid,
