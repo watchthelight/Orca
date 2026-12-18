@@ -6,9 +6,13 @@ Last updated: 2026-12-18.
 ## Audit handoff (2026-12-18)
 
 audit-3.1 combines v3.1, audit-v3 (the live fixes and stale response checks), and
-audit-2.6.1 (the window fixes). The manifests name 3.1.0. The live SoundCloud input
-needs private Orca-attach soundcloud-live d77fd84 at build time. The public tree
-contains placeholders. No release or deployment. The co-front check remains Passed
+audit-2.6.1 (the window fixes). The manifests name 3.1.0. The release workflow takes the SoundCloud scripts
+from private d77fd84 when the private default branch lacks them. Keep the newer
+Apple Music catalog from the private default branch. The public tree holds placeholders.
+scripts/probes/embedded-scripts.mjs passed on a local fixture with all 20 obfuscated
+scripts. That was a fixture, not a signed executable. The test did not call the players.
+The Liminal picture workers check the request before writing and before applying a
+reply. Tests use made-up members. No release or deployment. The co-front check remains Passed
 simulation. The web lockfile update is on this branch only.
 
 ## Earlier handoff (2026-12-18)

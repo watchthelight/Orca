@@ -43,9 +43,9 @@ pub enum Pic {
     DiscordOut(Result<(), String>),
     /// The picture of the member who is fronting in Liminal was taken from `address`
     /// (more_liminal.rs).
-    Liminal { address: String, result: Result<Kept, String> },
+    Liminal { job: crate::more_liminal::PictureJob, address: String, result: Result<Kept, String> },
     /// The listener's own picture was put back in place of a member's.
-    Restored(Option<Kept>),
+    Restored(crate::more_liminal::PictureJob, Option<Kept>),
 }
 
 /// The name a source goes by.
@@ -267,8 +267,16 @@ impl Shell {
     /// What a picture call came back with.
     pub fn picture_reply(&mut self, pic: Pic) {
         match pic {
-            Pic::Liminal { address, result } => self.liminal_picture_reply(&address, result),
-            Pic::Restored(kept) => self.liminal_restored(kept),
+            Pic::Liminal { job, address, result } => {
+                if job.current() {
+                    self.liminal_picture_reply(&address, result);
+                }
+            }
+            Pic::Restored(job, kept) => {
+                if job.current() {
+                    self.liminal_restored(kept);
+                }
+            }
             Pic::Loaded(kept) => {
                 let view = &mut self.more.beyond.picture;
                 view.ready = true;

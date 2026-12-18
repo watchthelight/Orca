@@ -24,7 +24,6 @@ use crate::inbox::Msg;
 use crate::more_pages::Reply;
 use crate::more_picture::{Kept, Pic};
 use crate::picture;
-use crate::pictures;
 use crate::shell::Shell;
 
 /// The fetched pictures of members, by address, shared with the task that composes.
@@ -84,15 +83,17 @@ fn pixels_of(original: &[u8]) -> Result<Picture, String> {
 
 /// Makes the merged picture of `slices`, shrinks it to the WebP Orca keeps and keeps it as the
 /// listener's picture from Liminal. CPU and disk work: off the window's thread.
-pub fn compose_kept(core: &App, slices: &[Slice]) -> Result<Kept, String> {
+fn compose_kept(
+    core: &App,
+    job: &crate::more_liminal::PictureJob,
+    slices: &[Slice],
+) -> Result<Kept, String> {
     let fonts = Fonts::new().map_err(|error| error.to_string())?;
     let size = picture::SIZE;
     let composed = cofront::compose(slices, size, cofront::seam_width(cofront::SENT_SCALE), &fonts)
         .ok_or_else(|| "the pictures could not be put together".to_owned())?;
     let bytes = picture::keep_pixels(&composed.rgba)?;
-    core.avatar_save("liminal", &bytes)?;
-    let (width, height, rgba) = pictures::decode(&bytes).ok_or("the picture reads back wrong")?;
-    Ok(Kept { from: Some("Liminal".to_owned()), bytes, width, height, rgba })
+    job.keep(core, bytes)
 }
 
 /// The slices of `members`, taking the pictures from `have` (by address).
@@ -118,16 +119,18 @@ impl Shell {
         }
         self.more.followed.asked = Some(key.clone());
         self.more.followed.composed += 1;
+        let job = self.more.followed.job.next();
         let sources = Arc::clone(&self.more.followed.sources);
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 // Pictures of members who are no longer fronting are let go.
                 let wanted: HashSet<&str> =
                     members.iter().filter_map(|member| member.picture.as_deref()).collect();
-                if let Ok(mut held) = sources.lock() {
+                if let Ok(mut held) = sources.lock() && job.current() {
                     held.retain(|address, _| wanted.contains(address.as_str()));
                 }
                 for address in &wanted {
+                    if !job.current() { return; }
                     let known = sources.lock().is_ok_and(|held| held.contains_key(*address));
                     if known {
                         continue;
@@ -140,7 +143,7 @@ impl Shell {
                     if let Ok(read) = tokio::task::spawn_blocking(move || pixels_of(&original))
                         .await
                         .unwrap_or_else(|error| Err(error.to_string()))
-                        && let Ok(mut held) = sources.lock()
+                        && let Ok(mut held) = sources.lock() && job.current()
                     {
                         held.insert((*address).to_owned(), read);
                     }
@@ -149,11 +152,14 @@ impl Shell {
                     Ok(held) => slices_of(&members, &held),
                     Err(_) => slices_of(&members, &HashMap::new()),
                 };
-                let c = core.clone();
-                let result = tokio::task::spawn_blocking(move || compose_kept(&c, &slices))
+                let write = job.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    compose_kept(&core, &write, &slices)
+                })
                     .await
                     .unwrap_or_else(|error| Err(error.to_string()));
                 inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Liminal {
+                    job,
                     address: key,
                     result,
                 }))));

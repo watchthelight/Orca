@@ -159,7 +159,8 @@ async fn the_merged_picture_is_kept_as_the_listeners_picture_and_is_a_circle_und
         .enumerate()
         .map(|(at, name)| Slice { name: (*name).into(), hue: 120.0 * at as f64, picture: None })
         .collect();
-    let kept = compose_kept(&shell.core, &list).expect("it is composed and kept");
+    let kept = compose_kept(&shell.core, &shell.more.followed.job, &list)
+        .expect("it is composed and kept");
     let saved = shell.core.avatar_get().expect("a picture is kept");
     assert_eq!(saved.source, Some(Source::Liminal));
     assert_eq!(saved.bytes, kept.bytes, "what is kept is what is told");
@@ -187,7 +188,7 @@ async fn six_fronting_still_fit_the_limit_with_the_badge() {
     let list: Vec<Slice> = (0..6)
         .map(|at| Slice { name: format!("M{at}"), hue: 60.0 * at as f64, picture: None })
         .collect();
-    let kept = compose_kept(&shell.core, &list).expect("composed");
+    let kept = compose_kept(&shell.core, &shell.more.followed.job, &list).expect("composed");
     assert!(kept.bytes.len() <= orca_app::avatar::MAX_AVATAR_BYTES);
     let _ = std::fs::remove_dir_all(&folder);
 }

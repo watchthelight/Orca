@@ -18,10 +18,49 @@ use crate::more_pages::Reply;
 use crate::more_picture::{Kept, Pic};
 use crate::shell::Shell;
 use crate::store::{self, Store};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+/// A change of front retires earlier fetches, even when the same front comes
+/// back. Only workers take the disk lock. The window never waits for a write.
+#[derive(Debug, Default, Clone)]
+pub struct PictureJob {
+    serial: Arc<Mutex<()>>,
+    latest: Arc<AtomicU64>,
+    id: u64,
+}
+
+impl PictureJob {
+    pub fn next(&mut self) -> Self {
+        self.id = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+        self.clone()
+    }
+
+    pub fn current(&self) -> bool {
+        self.latest.load(Ordering::SeqCst) == self.id
+    }
+
+    /// Decode before touching the saved picture. A retired request can finish
+    /// processing pixels but cannot replace the new front on disk.
+    pub fn keep(&self, core: &orca_app::App, bytes: Vec<u8>) -> Result<Kept, String> {
+        let (width, height, rgba) =
+            crate::pictures::decode(&bytes).ok_or("the picture reads back wrong")?;
+        self.write(|| core.avatar_save("liminal", &bytes)).ok_or("picture superseded")??;
+        Ok(Kept { from: Some("Liminal".to_owned()), bytes, width, height, rgba })
+    }
+
+    fn write<T>(&self, save: impl FnOnce() -> T) -> Option<T> {
+        let _guard = self.serial.lock().ok()?;
+        self.current().then(save)
+    }
+}
 
 /// What the shell keeps of the sync between frames.
 #[derive(Debug, Default)]
 pub struct Followed {
+    pub job: PictureJob,
     /// The name of the member who is fronting, while the listener follows the front.
     pub name: Option<String>,
     /// The address of the picture that was asked for last, so that it is taken once.
@@ -173,31 +212,40 @@ impl Shell {
         if self.more.followed.asked.as_deref() == Some(address.as_str()) {
             return;
         }
+        self.more.followed.sources = Default::default();
         self.more.followed.asked = Some(address.clone());
+        let job = self.more.followed.job.next();
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = match core.liminal_picture(&address).await {
                     Ok(original) => {
-                        let c = core.clone();
+                        let write = job.clone();
                         tokio::task::spawn_blocking(move || {
-                            crate::more_picture::keep(&c, "Liminal", original)
+                            write.keep(&core, crate::picture::shrink(&original)?)
                         })
                         .await
                         .unwrap_or_else(|error| Err(error.to_string()))
                     }
                     Err(why) => Err(why),
                 };
-                inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Liminal { address, result }))));
+                inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Liminal {
+                    job,
+                    address,
+                    result,
+                }))));
             })
         });
     }
 
     /// The listener's own picture is put back where a member's was, off the window's thread.
     pub fn restore_own_picture(&mut self) {
-        self.spawn(|core, inbox| {
+        self.more.followed.sources = Default::default();
+        let job = self.more.followed.job.next();
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
+                let write = job.clone();
                 let kept = tokio::task::spawn_blocking(move || {
-                    let changed = core.avatar_restore_own().ok()?;
+                    let changed = write.write(|| core.avatar_restore_own())?.ok()?;
                     changed.then(|| {
                         core.avatar_get().and_then(|saved| {
                             let (width, height, rgba) = crate::pictures::decode(&saved.bytes)?;
@@ -216,7 +264,7 @@ impl Shell {
                 .ok()
                 .flatten();
                 if let Some(kept) = kept {
-                    inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Restored(kept)))));
+                    inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Restored(job, kept)))));
                 }
             })
         });
@@ -245,6 +293,7 @@ impl Shell {
                 log::info!(target: "orca::liminal", "a member's picture could not be taken");
                 if self.more.followed.asked.as_deref() == Some(address) {
                     self.more.followed.asked = None;
+                    self.restore_own_picture();
                 }
             }
         }

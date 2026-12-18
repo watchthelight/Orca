@@ -181,3 +181,19 @@ async fn settings_opens_with_the_connected_profile_in_the_field() {
     shell.more.reset(&shell.store);
     assert_eq!(shell.more.beyond.liminal_url.text, "sameoldshell");
 }
+
+#[test]
+fn only_the_latest_front_or_restore_can_write_and_reply() {
+    let mut jobs = super::PictureJob::default();
+    let first = jobs.next();
+    let restore = jobs.next();
+    let again = jobs.next();
+    let mut saved = Vec::new();
+    again.write(|| saved.push("current"));
+    restore.write(|| saved.push("restored"));
+    first.write(|| saved.push("old"));
+    assert_eq!(saved, ["current"]);
+    assert!(!first.current());
+    assert!(!restore.current());
+    assert!(again.current());
+}
