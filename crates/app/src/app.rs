@@ -975,12 +975,30 @@ impl App {
     pub fn avatar_save(&self, source: &str, bytes: &[u8]) -> Result<(), String> {
         let source = avatar::Source::parse(source)
             .ok_or_else(|| "the source is spotify, tidal or discord".to_owned())?;
-        avatar::save(self, source, bytes)
+        avatar::save(self, source, bytes)?;
+        if source != avatar::Source::Liminal {
+            self.0.liminal.clear_window_picture();
+        }
+        Ok(())
     }
 
     /// `avatar_get`: the kept picture and the service it came from, or nothing.
     pub fn avatar_get(&self) -> Option<avatar::Saved> {
+        if let Some(bytes) = self.0.liminal.window_picture() {
+            return Some(avatar::Saved {
+                source: Some(avatar::Source::Liminal),
+                bytes: bytes.to_vec(),
+            });
+        }
         avatar::get(self)
+    }
+
+    /// A private picture lasts only for the signed-in window that supplied it.
+    pub fn liminal_window_picture(&self, session: u64, picture: Option<&[u8]>) -> bool {
+        if picture.is_some_and(|bytes| avatar::check(bytes).is_err()) {
+            return false;
+        }
+        self.0.liminal.set_window_picture(session, picture)
     }
 
     /// `avatar_restore_own`: a Liminal member's picture was kept for the listener; their own
@@ -991,7 +1009,9 @@ impl App {
 
     /// `avatar_clear`: removes the kept picture.
     pub fn avatar_clear(&self) -> Result<(), String> {
-        avatar::clear(self)
+        avatar::clear(self)?;
+        self.0.liminal.clear_window_picture();
+        Ok(())
     }
 
     /// `log_page`: a line from the page for Orca's log: an error the page caught, mostly. Cut to

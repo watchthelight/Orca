@@ -245,6 +245,30 @@ async fn signed_in_follow_needs_no_public_name_and_ends_on_account_change() {
 }
 
 #[tokio::test]
+async fn returning_to_a_public_profile_needs_a_new_choice() {
+    let mut shell = shell();
+    shell.name = "Listener".into();
+    shell.liminal_key(keys::SIGN_IN);
+    let mut signed = system(Some("Sage"), true);
+    signed.from_window = true;
+    signed.username.clear();
+    shell.core.liminal_hold(signed);
+    shell.liminal_changed();
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Sage");
+    typed(&mut shell, "geministarlights");
+    shell.liminal_key(keys::CONNECT);
+    assert_eq!(shell.core.liminal_state().sign, Sign::Off);
+    assert!(!shell.store.flag(store::LIMINAL_SIGN, true));
+    shell.core.liminal_hold(system(Some("Alex"), true));
+    shell.liminal_changed();
+    assert!(!shell.liminal_follows());
+    assert_eq!(shell.pod_name(), "Listener");
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Alex");
+}
+
+#[tokio::test]
 async fn a_public_follow_does_not_authorize_private_sharing() {
     let mut shell = shell();
     shell.name = "Own".into();

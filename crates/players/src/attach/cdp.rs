@@ -314,7 +314,11 @@ impl Page {
     /// Has the page run `source` before its own scripts, at every load from now on (Liminal's
     /// window, liminal_window.rs).
     pub(super) async fn add_on_new_document(&mut self, source: &str) -> Result<(), AttachError> {
-        let asked = self.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": source }));
+        // Edge accepts the registration without enabling Page but then skips the script.
+        let asked = async {
+            self.call("Page.enable", json!({})).await?;
+            self.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": source })).await
+        };
         timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
     }
 

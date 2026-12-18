@@ -177,18 +177,10 @@ async fn a_page_without_the_script_is_given_it_and_loaded_once_more() {
     assert_eq!(members.as_array().expect("list").len(), 2);
     assert_eq!(front.as_array().expect("list").len(), 1);
     let calls = mock.lock().expect("lock").calls.clone();
-    assert_eq!(calls.iter().filter(|c| *c == "Page.addScriptToEvaluateOnNewDocument").count(), 1);
-    assert_eq!(calls.iter().filter(|c| *c == "Page.reload").count(), 1);
-    // Nothing but those and Runtime.evaluate was asked: no cookies, no storage, no network log.
-    for call in &calls {
-        assert!(
-            matches!(
-                call.as_str(),
-                "Runtime.evaluate" | "Page.reload" | "Page.addScriptToEvaluateOnNewDocument"
-            ),
-            "{call}"
-        );
-    }
+    // Edge needs Page enabled before registration. No other commands besides evaluation.
+    let setup: Vec<_> =
+        calls.iter().map(String::as_str).filter(|c| *c != "Runtime.evaluate").collect();
+    assert_eq!(setup, ["Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Page.reload"]);
 }
 
 #[tokio::test]

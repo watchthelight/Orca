@@ -34,7 +34,6 @@ struct Settings {
     on: bool,
     show_online: bool,
     list_pod: bool,
-    name: String,
     hue: u16,
     /// "Keep our time together" (2.1), off until turned on.
     share_stats: bool,
@@ -360,7 +359,6 @@ impl Friends {
             on,
             show_online: on && show_online,
             list_pod: on && list_pod,
-            name: name.trim().chars().take(40).collect(),
             hue: hue % 360,
             share_stats,
         };
@@ -369,12 +367,10 @@ impl Friends {
             self.lock().settings.on = true;
             let told = async {
                 let service = self.service()?;
+                // A signed-in Liminal name belongs only in the outgoing profile.
+                let name: String = name.trim().chars().take(40).collect();
                 let me = Me {
-                    name: if settings.name.is_empty() {
-                        "Orca listener".into()
-                    } else {
-                        settings.name.clone()
-                    },
+                    name: if name.is_empty() { "Orca listener".into() } else { name },
                     hue: settings.hue,
                     picture: crate::avatar::saved_avatar(app),
                     show_online: settings.show_online,
@@ -777,6 +773,17 @@ pub async fn run(app: App) {
 #[cfg(test)]
 mod tests {
     use super::{day_of, month_of};
+
+    #[test]
+    fn a_display_name_is_not_a_saved_friend_preference() {
+        let settings: super::Settings =
+            serde_json::from_str(r#"{"on":true,"name":"Temporary","show_online":true}"#)
+                .expect("older preferences");
+        let saved = serde_json::to_value(settings).expect("save");
+        assert_eq!(saved["on"], true);
+        assert_eq!(saved["show_online"], true);
+        assert!(saved.get("name").is_none());
+    }
 
     #[test]
     fn a_time_reads_as_its_utc_month() {

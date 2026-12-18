@@ -237,6 +237,66 @@ async fn the_sent_picture_is_the_merged_one_while_the_switch_is_on_and_the_own_o
 }
 
 #[tokio::test]
+async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
+    let folder = scratch("signed");
+    let mut shell = shell_in(&folder);
+    shell.name = "Listener".into();
+    let own = own_webp();
+    shell.core.avatar_save("spotify", &own).expect("own");
+    shell.more.beyond.liminal_url = Field::new("geministarlights");
+    shell.liminal_key(keys::CONNECT);
+    shell.core.liminal_hold(system(&["Public"]));
+    shell.liminal_changed();
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Public");
+
+    let mut private = system(&["First", "Second"]);
+    private.username.clear();
+    private.from_window = true;
+    shell.core.liminal_hold(private);
+    shell.liminal_changed();
+    assert!(!shell.liminal_follows());
+    assert_eq!(shell.pod_name(), "Listener");
+    shell.liminal_key(keys::FOLLOW);
+    until("signed-in picture", || {
+        shell.drain();
+        shell.more.beyond.picture.from.as_deref() == Some("Liminal")
+    })
+    .await;
+    assert_eq!(shell.pod_name(), "First");
+    let shared = orca_app::avatar::saved_avatar(&shell.core).expect("shared");
+    assert_ne!(shared, own);
+    assert!(std::fs::read(folder.join("avatar.webp")).expect("on disk") == own);
+    assert!(!folder.join("avatar-own.webp").exists());
+
+    // A Settings read started before disconnect must not put the private picture back.
+    let old = shell.more.followed.job.clone();
+    let (width, height, rgba) = decode(&shared).expect("shared picture");
+    let stale = Kept { from: Some("Liminal".into()), bytes: shared, width, height, rgba };
+    shell.liminal_key(keys::DISCONNECT);
+    assert_eq!(shell.pod_name(), "Listener");
+    assert!(!shell.liminal_follows());
+    assert_eq!(shell.core.liminal_state().sign, orca_app::liminal::Sign::Off);
+    assert!(shell.core.liminal_state().snapshot.is_none());
+    assert!(shell.store.liminal_user().is_none());
+    assert_eq!(orca_app::avatar::saved_avatar(&shell.core), Some(own));
+    until("own picture in Settings", || {
+        shell.drain();
+        shell.more.beyond.picture.from.as_deref() == Some("Spotify")
+    })
+    .await;
+    shell.picture_reply(Pic::Loaded(old, Some(stale)));
+    assert_eq!(shell.more.beyond.picture.from.as_deref(), Some("Spotify"));
+    until("fresh read", || {
+        shell.drain();
+        shell.more.beyond.picture.ready
+    })
+    .await;
+    assert_eq!(shell.more.beyond.picture.from.as_deref(), Some("Spotify"));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
 async fn it_is_made_again_only_when_the_front_changes() {
     let folder = scratch("again");
     let mut shell = shell_in(&folder);

@@ -34,7 +34,7 @@ pub struct Kept {
 #[derive(Debug)]
 pub enum Pic {
     /// The kept picture as it was read when Settings opened.
-    Loaded(Option<Kept>),
+    Loaded(crate::more_liminal::PictureJob, Option<Kept>),
     /// A picture was asked for, from `discord` or from the service called `service`.
     Chosen { discord: bool, service: String, result: Result<Kept, String> },
     /// The color was put back.
@@ -89,7 +89,8 @@ impl Shell {
     /// Reads the kept picture, as Settings opens.
     pub fn read_picture(&mut self) {
         self.more.beyond.picture.ready = false;
-        self.spawn(|core, inbox| {
+        let job = self.more.followed.job.clone();
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let kept = tokio::task::spawn_blocking(move || {
                     let saved = core.avatar_get()?;
@@ -100,7 +101,7 @@ impl Shell {
                 .await
                 .ok()
                 .flatten();
-                inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Loaded(kept)))));
+                inbox.post(Msg::More(Reply::Picture(Box::new(Pic::Loaded(job, kept)))));
             })
         });
     }
@@ -277,7 +278,12 @@ impl Shell {
                     self.liminal_restored(kept);
                 }
             }
-            Pic::Loaded(kept) => {
+            Pic::Loaded(job, kept) => {
+                if !job.current() {
+                    // A source change overtook this Settings read.
+                    self.read_picture();
+                    return;
+                }
                 let view = &mut self.more.beyond.picture;
                 view.ready = true;
                 match kept {

@@ -728,6 +728,8 @@ pub struct State {
     pub sign: Sign,
     /// A new consent boundary when the window opens or switches systems.
     pub window_session: u64,
+    // Only the current window may supply a private avatar. Never part of the cache.
+    window_picture: Option<Arc<[u8]>>,
 }
 
 impl State {
@@ -739,6 +741,7 @@ impl State {
             old.from_window && next.members.iter().any(|m| ids.contains(&m.id))
         });
         if !same {
+            self.window_picture = None;
             self.window_session += 1;
         }
     }
@@ -870,6 +873,7 @@ impl Liminal {
                 version: 0,
                 sign: Sign::Off,
                 window_session: 0,
+                window_picture: None,
             }),
             wake: Notify::new(),
             changed: Box::new(changed),
@@ -897,6 +901,23 @@ impl Liminal {
 
     pub fn state(&self) -> State {
         self.lock().clone()
+    }
+
+    pub(crate) fn window_picture(&self) -> Option<Arc<[u8]>> {
+        self.lock().window_picture.clone()
+    }
+
+    pub(crate) fn clear_window_picture(&self) {
+        self.lock().window_picture = None;
+    }
+
+    pub(crate) fn set_window_picture(&self, session: u64, picture: Option<&[u8]>) -> bool {
+        let mut state = self.lock();
+        if state.sign != Sign::On || state.window_session != session {
+            return false;
+        }
+        state.window_picture = picture.map(Arc::from);
+        true
     }
 
     /// Starts the worker on `runtime`, reading with `reader` and keeping what it learns in
@@ -933,6 +954,7 @@ impl Liminal {
         {
             let mut state = self.lock();
             state.sign = Sign::Off;
+            state.window_picture = None;
             if state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window) {
                 state.snapshot = None;
                 state.status = if state.username.is_some() { Status::Waiting } else { Status::Off };
@@ -951,6 +973,7 @@ impl Liminal {
             return;
         }
         state.sign = sign;
+        state.window_picture = None;
         if sign != Sign::On && state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window)
         {
             state.snapshot = None;
@@ -1036,6 +1059,7 @@ impl Liminal {
         let folder = folder.as_deref();
         {
             let mut state = self.lock();
+            state.window_picture = None;
             state.username = username.map(str::to_owned);
             match username {
                 None => {

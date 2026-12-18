@@ -36,6 +36,19 @@ Only the public snapshot goes through the disk cache. Public failures
 mark that snapshot as cached. Checking for a closed window has its own
 timer and cannot shorten the public polling interval.
 
+## Sign-in audit (3.1.7, open)
+
+Edge needs `Page.enable` before it will run the reader registered by
+`Page.addScriptToEvaluateOnNewDocument`. The reader still asks for only
+the members and the current front. A timeout loading the reader now
+counts as a failed window read.
+
+Only a public profile uses the avatar file described below. A signed-in
+picture, including a merged one, stays in memory with its window session.
+The Pod and Friends use that picture until sharing stops. A new session
+cannot accept a late picture from an earlier one. Friends sends the display
+name with the profile and leaves it out of local preferences.
+
 ## The tool
 
 reverse-api-engineer was read (MIT license) and not run: every way to run it needs a language
@@ -231,8 +244,8 @@ reads back is, for each member, the id, name, nicknames, picture address, color 
 member is fronting, and for who is fronting the start times. The page is loaded once more when
 the script is first given to it, so that it is there before the page's own. A test checks that
 the script contains no word for storage, cookie, header or token and that Orca asks the port for
-nothing but `Runtime.evaluate`, `Page.reload` and
-`Page.addScriptToEvaluateOnNewDocument`.
+nothing during reader setup and refresh except `Runtime.evaluate`,
+`Page.enable`, `Page.addScriptToEvaluateOnNewDocument` and `Page.reload`.
 
 Where the script lives, decided 2026-12-17: it stays public, as a Rust constant in
 `crates/players/src/attach/liminal_window.rs`, and is not moved to the private Orca-attach

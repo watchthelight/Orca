@@ -184,7 +184,7 @@ pub fn restore_own(app: &App) -> Result<bool, String> {
 
 /// The kept picture alone, for a Pod to show as its person. `None` when none is kept.
 pub fn saved_avatar(app: &App) -> Option<Vec<u8>> {
-    picture_in(&cache_folder(app)?)
+    app.avatar_get().map(|saved| saved.bytes)
 }
 
 #[cfg(test)]

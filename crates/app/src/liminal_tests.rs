@@ -732,6 +732,63 @@ fn an_active_member_on_a_later_page_is_seen() {
 }
 
 #[tokio::test]
+async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_return() {
+    let liminal = Liminal::new(|| {});
+    liminal.connect(Some("public"));
+    liminal.sign_in();
+    let signed = WindowAnswer::Signed { members: own_members(), front: own_front() };
+    let window = Made::new(vec![signed.clone(), WindowAnswer::NotYet, signed]);
+    liminal.window_step(&window, liminal.state().version).await;
+    let session = liminal.state().window_session;
+    assert!(liminal.set_window_picture(session, Some(b"temporary")));
+    assert!(liminal.window_picture().is_some());
+
+    liminal.window_step(&window, liminal.state().version).await;
+    let expired = liminal.state();
+    assert_eq!(expired.sign, Sign::Waiting);
+    assert_eq!(expired.username.as_deref(), Some("public"));
+    assert!(expired.snapshot.is_none());
+    assert!(liminal.window_picture().is_none());
+    assert!(!liminal.set_window_picture(session, Some(b"late")));
+
+    liminal.window_step(&window, expired.version).await;
+    let renewed = liminal.state();
+    assert_eq!(renewed.sign, Sign::On);
+    assert_ne!(renewed.window_session, session);
+    assert!(!liminal.set_window_picture(session, Some(b"late")));
+    assert!(liminal.window_picture().is_none());
+}
+
+/// Only the dedicated Orca window. No member data in the output or on disk.
+#[tokio::test]
+#[ignore = "opens the Liminal window and needs an existing test sign-in"]
+async fn live_liminal_window_sign_in() {
+    use orca_players::attach::liminal_window;
+    let already_open = liminal_window::reachable().await;
+    if !already_open {
+        orca_players::open_liminal_window().await.expect("open Liminal");
+        for _ in 0..40 {
+            if liminal_window::reachable().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+    let liminal = Liminal::new(|| {});
+    liminal.sign_in();
+    liminal.window_step(&OrcaWindow, liminal.state().version).await;
+    if !already_open && liminal_window::reachable().await {
+        liminal_window::close().await.expect("close the test window");
+    }
+    let state = liminal.state();
+    assert_eq!(state.sign, Sign::On, "no signed-in system available");
+    assert!(state.snapshot.is_some_and(|s| s.from_window && !s.members.is_empty()));
+    liminal.sign_out();
+    assert!(liminal.state().snapshot.is_none());
+    assert_eq!(liminal.state().sign, Sign::Off);
+}
+
+#[tokio::test]
 async fn a_bad_window_read_drops_the_signed_in_identity() {
     let liminal = Liminal::new(|| {});
     liminal.connect(Some("public"));

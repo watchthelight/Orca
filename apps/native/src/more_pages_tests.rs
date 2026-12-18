@@ -148,7 +148,7 @@ async fn a_picture_that_was_read_is_shown_and_a_failed_one_is_said() {
     let mut shell = shell();
     let rgba = vec![200u8; 4 * 4 * 4];
     let kept = Kept { from: Some("Discord".into()), bytes: vec![], width: 4, height: 4, rgba };
-    shell.picture_reply(Pic::Loaded(Some(kept)));
+    shell.picture_reply(Pic::Loaded(shell.more.followed.job.clone(), Some(kept)));
     let view = &shell.more.beyond.picture;
     assert!(view.ready && view.image.is_some());
     assert_eq!(view.from.as_deref(), Some("Discord"));

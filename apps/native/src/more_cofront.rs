@@ -4,8 +4,8 @@
 //!
 //! With two or more fronting, the picture that stands for the listener is one made here from
 //! their pictures, in Liminal's order, by `orca_interface::cofront`. It goes through the same
-//! path as any picture of Orca: shrunk to a 96 pixel WebP under 32 KiB, kept as `avatar.webp`
-//! with the source `liminal`, and told to the Pod and to friends. Nothing is sent that is not
+//! path as any picture of Orca: shrunk to a 96 pixel WebP under 32 KiB and told to the Pod
+//! and to friends. A signed-in picture stays in memory. Nothing is sent that is not
 //! a picture, and the protocol is as it was.
 //!
 //! It is made again only when the key of the front changes: who, in which order, and each

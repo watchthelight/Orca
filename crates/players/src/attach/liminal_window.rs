@@ -184,13 +184,16 @@ pub(super) async fn read_at(port: u16) -> Result<Reading, AttachError> {
         let id = wait_for_page(port).await?;
         page = Page::open(port, &id).await?;
         let mut waited = Duration::ZERO;
-        while waited < LOAD {
+        loop {
             if page
                 .evaluate("!!window.__orcaLiminal && window.__orcaLiminal.version === 2", ASK)
                 .await?
                 == Value::Bool(true)
             {
                 break;
+            }
+            if waited >= LOAD {
+                return Err(AttachError::Timeout);
             }
             tokio::time::sleep(STEP).await;
             waited += STEP;

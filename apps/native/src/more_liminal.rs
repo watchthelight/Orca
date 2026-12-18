@@ -30,6 +30,8 @@ pub struct PictureJob {
     serial: Arc<Mutex<()>>,
     latest: Arc<AtomicU64>,
     id: u64,
+    /// A signed-in job must never write member bytes to the saved avatar.
+    window_session: Option<u64>,
 }
 
 impl PictureJob {
@@ -47,7 +49,16 @@ impl PictureJob {
     pub fn keep(&self, core: &orca_app::App, bytes: Vec<u8>) -> Result<Kept, String> {
         let (width, height, rgba) =
             crate::pictures::decode(&bytes).ok_or("the picture reads back wrong")?;
-        self.write(|| core.avatar_save("liminal", &bytes)).ok_or("picture superseded")??;
+        // The shell applies a window picture in memory after checking the session.
+        self.write(|| {
+            if self.window_session.is_some() {
+                // A fast opt-in may have superseded the public picture's restore.
+                core.avatar_restore_own().map(|_| ())
+            } else {
+                core.avatar_save("liminal", &bytes)
+            }
+        })
+        .ok_or("picture superseded")??;
         Ok(Kept { from: Some("Liminal".to_owned()), bytes, width, height, rgba })
     }
 
@@ -61,8 +72,6 @@ impl PictureJob {
 #[derive(Debug, Default)]
 pub struct Followed {
     pub job: PictureJob,
-    /// Consent for a signed-in source is limited to the window shown in Settings.
-    window_session: Option<u64>,
     /// The name of the member who is fronting, while the listener follows the front.
     pub name: Option<String>,
     /// The address of the picture that was asked for last, so that it is taken once.
@@ -97,7 +106,7 @@ mod tests;
 impl Shell {
     /// Whether the fronting member stands for the listener now.
     pub fn liminal_follows(&self) -> bool {
-        if self.more.followed.window_session.is_some() {
+        if self.more.followed.job.window_session.is_some() {
             self.more.beyond.liminal.follow
         } else {
             self.store.flag(store::LIMINAL_FOLLOW, false) && self.store.liminal_user().is_some()
@@ -143,11 +152,11 @@ impl Shell {
     pub fn liminal_changed(&mut self) {
         let state = self.core.liminal_state();
         let session = (state.sign == Sign::On).then_some(state.window_session);
-        if session != self.more.followed.window_session {
+        if session != self.more.followed.job.window_session {
             if self.liminal_follows() {
                 self.stop_following();
             }
-            self.more.followed.window_session = session;
+            self.more.followed.job.window_session = session;
         }
         let follow = self.liminal_follows();
         let view = &mut self.more.beyond.liminal;
@@ -258,13 +267,22 @@ impl Shell {
     /// The listener's own picture is put back where a member's was, off the window's thread.
     pub fn restore_own_picture(&mut self) {
         self.more.followed.sources = Default::default();
+        if let Some(session) = self.more.followed.job.window_session {
+            self.core.liminal_window_picture(session, None);
+        }
+        // A private picture changes no file, but the Pod still needs a replacement.
+        let displayed = self.more.beyond.picture.from.as_deref() == Some("Liminal");
         let job = self.more.followed.job.next();
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let write = job.clone();
                 let kept = tokio::task::spawn_blocking(move || {
-                    let changed = write.write(|| core.avatar_restore_own())?.ok()?;
-                    changed.then(|| {
+                    let restored = write.write(|| core.avatar_restore_own())?;
+                    let Ok(changed) = restored else {
+                        log::warn!(target: "orca::liminal", "the saved picture could not be restored");
+                        return displayed.then_some(None);
+                    };
+                    (changed || displayed).then(|| {
                         core.avatar_get().and_then(|saved| {
                             let (width, height, rgba) = crate::pictures::decode(&saved.bytes)?;
                             let from = saved.source.map(crate::more_picture::source_name);
@@ -300,6 +318,11 @@ impl Shell {
                 }
                 if self.more.followed.asked.as_deref() != Some(address) {
                     // The front moved on while this one was on its way.
+                    return;
+                }
+                if let Some(session) = self.more.followed.job.window_session
+                    && !self.core.liminal_window_picture(session, Some(&kept.bytes))
+                {
                     return;
                 }
                 let view = &mut self.more.beyond.picture;
@@ -407,7 +430,8 @@ impl Shell {
     /// Follow the front, or stop and put the listener's own name and picture back.
     fn liminal_set_follow(&mut self, on: bool) {
         if on {
-            self.store.set_flag(store::LIMINAL_FOLLOW, self.more.followed.window_session.is_none());
+            self.store
+                .set_flag(store::LIMINAL_FOLLOW, self.more.followed.job.window_session.is_none());
             self.more.beyond.liminal.follow = true;
         } else {
             self.stop_following();
@@ -420,12 +444,12 @@ impl Shell {
         self.more.beyond.liminal.follow = false;
         let had = self.more.followed.name.take().is_some();
         self.more.followed.asked = None;
+        self.restore_own_picture();
         if had {
             self.tell_friends();
             if self.in_live_pod() {
                 self.send(serde_json::json!({"do": "rename", "name": self.name}));
             }
         }
-        self.restore_own_picture();
     }
 }
