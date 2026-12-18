@@ -462,6 +462,7 @@ impl Shell {
         {
             return root;
         }
+        self.covers.begin_frame();
         self.want_covers();
         let sky = self.horizon.draw(frame.tweens, sky_at(elevation), self.gaps.dial.hand.is_some());
         let ground = painted(&sky, bearing);
@@ -1394,8 +1395,7 @@ impl Shell {
         } else {
             for (index, player) in Player::ALL.iter().enumerate() {
                 if pressed == sub(home::keys::MENU, index as u64) {
-                    self.picked = Some(*player);
-                    self.store.set(store::PLAYER, store::player_id(*player));
+                    self.remember_player(*player);
                     self.menu_open = false;
                 }
             }
@@ -1512,8 +1512,7 @@ impl Shell {
             let at = at as u64;
             if pressed == sub(panes::keys::PLAYER, at) {
                 let changed = self.picked != Some(player);
-                self.picked = Some(player);
-                self.store.set(store::PLAYER, store::player_id(player));
+                self.remember_player(player);
                 if changed {
                     self.felt_at("player", "Saved");
                 }

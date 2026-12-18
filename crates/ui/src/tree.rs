@@ -1286,6 +1286,18 @@ impl Tree {
             canvas.scale((look.scale, look.scale));
             canvas.translate(-about);
         }
+        // The box itself is on whole pixels as the browser paints it; what is in it moves with
+        // the layer's whole-pixel origin (`snap`), so the box is put back by what the layer moved.
+        let mut boxed = snap_rect(rect);
+        if look.snap {
+            boxed.offset((rect.left - rect.left.round(), rect.top - rect.top.round()));
+        }
+        // An opacity layer starts transparent. Sample the parent before
+        // opening it, fading the filtered pixels along with the panel.
+        let separate = backdrop && look.backdrop > 0.0 && (layered || look.blur > 0.0);
+        if separate {
+            paint_backdrop(canvas, look, boxed);
+        }
         if look.blur > 0.0 {
             let mut paint = sk::Paint::default();
             paint.set_alpha_f(look.opacity);
@@ -1299,13 +1311,7 @@ impl Tree {
         } else if layered {
             canvas.save_layer_alpha_f(None, look.opacity);
         }
-        // The box itself is on whole pixels as the browser paints it; what is in it moves with
-        // the layer's whole-pixel origin (`snap`), so the box is put back by what the layer moved.
-        let mut boxed = snap_rect(rect);
-        if look.snap {
-            boxed.offset((rect.left - rect.left.round(), rect.top - rect.top.round()));
-        }
-        paint_box(canvas, look, boxed, backdrop);
+        paint_box(canvas, look, boxed, backdrop && !separate);
         match &item.content {
             Content::Nothing => {}
             Content::Text { shaped, colour } => {
@@ -1633,7 +1639,9 @@ fn paint_backdrop(canvas: &sk::Canvas, look: &Look, rect: sk::Rect) {
     if let Some(filter) =
         sk::image_filters::blur((blur, blur), sk::TileMode::Mirror, None, Some(rect.into()))
     {
-        canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter));
+        let mut paint = sk::Paint::default();
+        paint.set_alpha_f(look.opacity);
+        canvas.save_layer(&sk::canvas::SaveLayerRec::default().backdrop(&filter).paint(&paint));
         canvas.restore();
     }
     canvas.restore();
@@ -1737,6 +1745,46 @@ pub fn solid(colour: sk::Color4f) -> sk::Paint {
 #[cfg(test)]
 mod round_tests {
     use super::*;
+
+    #[test]
+    fn guest_menu_backdrop_fades_with_the_menu() {
+        let fonts = Fonts::new().expect("shipped fonts");
+        let sample = |opacity| {
+            let mut surface = sk::surfaces::raster_n32_premul((40, 40)).expect("test surface");
+            let canvas = surface.canvas();
+            canvas.clear(sk::Color::BLACK);
+            canvas.draw_rect(
+                sk::Rect::new(20.0, 0.0, 40.0, 40.0),
+                &sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None),
+            );
+            let node = Node::new(Style {
+                size: Size {
+                    width: taffy::prelude::length(40.0),
+                    height: taffy::prelude::length(40.0),
+                },
+                ..Style::default()
+            })
+            .look(Look {
+                backdrop: 4.0,
+                opacity,
+                scale: 0.96 + 0.04 * opacity,
+                ..Look::default()
+            });
+            let mut tree = Tree::new(node).expect("menu tree");
+            tree.layout(&fonts, 40.0, 40.0).expect("menu layout");
+            tree.paint(canvas).expect("menu paint");
+            let mut bytes = [0u8; 4];
+            assert!(surface.read_pixels(
+                &sk::ImageInfo::new_n32_premul((1, 1), None),
+                &mut bytes,
+                4,
+                (19, 20)
+            ));
+            bytes[0]
+        };
+        let levels = [0.0, 0.25, 0.5, 0.75, 1.0].map(sample);
+        assert!(levels.windows(2).all(|pair| pair[0] < pair[1]), "{levels:?}");
+    }
 
     #[test]
     fn a_round_fill_is_solid_inside_clear_outside_and_smoothed_by_coverage_at_the_edge() {

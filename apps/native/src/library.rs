@@ -130,16 +130,13 @@ struct Held {
     image: Option<orca_ui::sk::Image>,
 }
 
-/// How long a body or a row takes to come in (`DURATION.state`), and how long the panel may be
-/// undrawn before what is on show is taken as new.
+/// How long a body or a row takes to come in (`DURATION.state`).
 const FADE_MS: f32 = 150.0;
-const IDLE: Duration = Duration::from_millis(250);
 
 /// The body that crosses with another, and the rows that came in.
 #[derive(Default)]
 struct Cross {
     key: u64,
-    seen: Option<Instant>,
     started: Option<Instant>,
     reduced: bool,
     arriving: bool,
@@ -221,19 +218,19 @@ impl Shell {
     pub fn body_begin(&mut self, now: Instant, reduced: bool) {
         let key = self.body_key();
         let cross = &mut self.stock.cross;
-        let idle = cross.seen.is_none_or(|at| now.saturating_duration_since(at) > IDLE);
-        if idle || cross.key != key {
+        // open_add resets Stock. A pause in drawing can simply be the
+        // listener reading the results, so only a new body resets the rows.
+        if cross.key != key {
             cross.rows.get_mut().clear();
             cross.arriving = false;
             cross.old = None;
-            if !idle && !reduced {
+            if !reduced {
                 cross.old = cross.parts.take().map(|parts| (parts, cross.offset.unwrap_or(0.0)));
                 cross.arriving = cross.old.is_some();
                 cross.started = Some(now);
             }
             cross.key = key;
         }
-        cross.seen = Some(now);
         cross.reduced = reduced;
         cross.fading.set(false);
         let elapsed = cross

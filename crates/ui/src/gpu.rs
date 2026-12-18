@@ -102,6 +102,15 @@ impl Card {
         Ok(Self { factory, adapter, device, queue, context, name })
     }
 
+    /// Include the driver's removal reason when the device was lost.
+    pub(crate) fn failure(&self, detail: &str) -> NoCard {
+        // SAFETY: a plain query on this card's live device.
+        match unsafe { self.device.GetDeviceRemovedReason() } {
+            Ok(()) => NoCard(format!("{}: {detail}", self.name)),
+            Err(reason) => NoCard(format!("{}: {detail}, device removed: {reason}", self.name)),
+        }
+    }
+
     /// Draws a picture of `width` by `height` pixels on the card and gives back its pixels,
     /// four bytes each in red, green, blue and alpha order.
     /// `samples` is how many samples each pixel has: 4 is what WebView2 draws its pages with,

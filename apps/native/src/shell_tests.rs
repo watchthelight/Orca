@@ -896,3 +896,40 @@ async fn the_pictures_of_a_pod_are_decoded_from_webp_and_handed_to_the_screens_a
     shell.take_view(view);
     assert!(shell.view.as_ref().expect("the Pod").faces.of(0).is_none());
 }
+
+#[tokio::test]
+async fn only_a_join_that_opens_remembers_the_local_service() {
+    for player in Player::ALL {
+        let mut shell = shell();
+        shell.open = true;
+        let mut view = fixture("playing");
+        view.role = "guest".into();
+        view.stage = "connecting".into();
+        view.player.provider = crate::store::player_id(player).into();
+        shell.take_view(view.clone());
+        assert_eq!(shell.store.player(), None);
+        view.stage = "open".into();
+        shell.take_view(view.clone());
+        assert_eq!(shell.store.player().and_then(super::player_named), Some(player));
+        assert_eq!(shell.selected(), player);
+        shell.remember_player(Player::Tidal);
+        shell.take_view(view);
+        assert_eq!(shell.selected(), Player::Tidal);
+    }
+}
+
+#[tokio::test]
+async fn a_pause_in_typing_does_not_restart_the_search_row_fade() {
+    let mut shell = spotify_shell();
+    let view = fixture("playing");
+    let hits = [made_hit("a", "Blue hour")];
+    let start = Instant::now();
+    let mut row = |ms| {
+        let now = start + std::time::Duration::from_millis(ms);
+        shell.body_begin(now, false);
+        shell.track_rows(&hits, &view, now).rows[0].fade
+    };
+    assert_eq!(row(0), 0.4);
+    assert_eq!(row(150), 1.0);
+    assert_eq!(row(500), 1.0);
+}

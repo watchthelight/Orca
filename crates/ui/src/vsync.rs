@@ -10,7 +10,7 @@
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_gpu::Win32::Graphics::Dxgi::IDXGIOutput;
 
@@ -82,10 +82,12 @@ impl Drop for Vsync {
 }
 
 fn run(shared: &Shared, beat: &dyn Fn()) {
+    let mut immediate = false;
     loop {
         let output = {
             let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
             while !state.wanted && !state.quit {
+                immediate = false;
                 state = shared.wake.wait(state).unwrap_or_else(PoisonError::into_inner);
             }
             if state.quit {
@@ -93,11 +95,16 @@ fn run(shared: &Shared, beat: &dyn Fn()) {
             }
             state.output.as_ref().map(|o| o.0.clone())
         };
+        let start = Instant::now();
         // SAFETY: a plain COM call on a live output; it returns at the display's next refresh.
         let waited = output.is_some_and(|o| unsafe { o.WaitForVBlank() }.is_ok());
-        if !waited {
+        // One call can land just before a refresh. Consecutive returns
+        // this fast would spin a core and flood the window with beats.
+        let quick = start.elapsed() < Duration::from_millis(1);
+        if !waited || (immediate && quick) {
             thread::sleep(FALLBACK);
         }
+        immediate = quick;
         beat();
     }
 }

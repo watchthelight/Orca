@@ -14,6 +14,7 @@ publish.workspace = true
 description = "Text, shapes and layout for Orca's interface, drawn with Skia."
 
 [dependencies]
+log.workspace = true
 skia-safe = { workspace = true }
 taffy = { workspace = true }
 windows-gpu = { workspace = true }

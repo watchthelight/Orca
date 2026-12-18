@@ -46,6 +46,7 @@ pub fn fill_cover(image: sk::Image) -> Cover {
 pub struct Covers {
     images: HashMap<String, Option<sk::Image>>,
     asked: HashSet<String>,
+    visible: HashSet<String>,
     prepared: HashMap<String, Option<Prepared>>,
     /// How many times a cover that did not come has been waited for again.
     tries: HashMap<String, usize>,
@@ -58,8 +59,14 @@ pub struct Covers {
 }
 
 impl Covers {
+    /// The queue and Add panel name their covers again on every frame.
+    pub fn begin_frame(&mut self) {
+        self.visible.clear();
+    }
+
     /// Asks for a cover that is neither here nor asked for yet.
     pub fn want(&mut self, core: &App, inbox: &Arc<Inbox>, key: &str, player: Option<Player>) {
+        self.visible.insert(key.to_owned());
         if self.images.contains_key(key) {
             return;
         }
@@ -93,15 +100,6 @@ impl Covers {
     /// (1.5 s, then 4 s after); bytes that cannot be drawn are asked for once more at once
     /// (ui/Cover.svelte). A cover that still does not come is missing for good.
     pub fn put(&mut self, key: String, bytes: Option<Vec<u8>>) {
-        if self.images.len() >= MOST {
-            self.images.clear();
-            self.prepared.clear();
-            self.asked.clear();
-            self.tries.clear();
-            self.retry.clear();
-            self.redone.clear();
-            self.unmade.clear();
-        }
         let came = bytes.is_some();
         // The picture carries its mipmaps, which the page's draw of a shrunken `<img>` uses.
         let image = bytes
@@ -130,6 +128,18 @@ impl Covers {
                     self.images.insert(key, None);
                 }
             }
+        }
+        // Late search replies must never clear the pictures on screen or
+        // forget outstanding requests. The visible set fits within MOST.
+        if self.images.len() > MOST
+            && let Some(old) = self.images.keys().find(|key| !self.visible.contains(*key)).cloned()
+        {
+            self.images.remove(&old);
+            self.prepared.remove(&old);
+            self.asked.remove(&old);
+            self.tries.remove(&old);
+            self.redone.remove(&old);
+            self.unmade.remove(&old);
         }
     }
 
@@ -196,6 +206,23 @@ mod tests {
     use orca_interface::pod::{Item, Track};
 
     use super::{Covers, key_of};
+
+    #[test]
+    fn late_search_results_keep_visible_art_and_pending_requests() {
+        let mut covers = Covers::default();
+        let mut surface = super::sk::surfaces::raster_n32_premul((2, 2)).expect("test cover");
+        covers.images.insert("shown".into(), Some(surface.image_snapshot()));
+        covers.visible.insert("shown".into());
+        covers.asked.insert("pending".into());
+        for i in 0..super::MOST * 2 {
+            let key = i.to_string();
+            covers.tries.insert(key.clone(), super::AGAIN.len());
+            covers.put(key, None);
+            assert!(covers.cover("shown").is_some());
+            assert!(covers.asked.contains("pending"));
+            assert!(covers.images.len() <= super::MOST);
+        }
+    }
 
     fn item(title: &str, artwork: Option<&str>) -> Item {
         Item {

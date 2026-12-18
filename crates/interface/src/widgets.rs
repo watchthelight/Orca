@@ -416,7 +416,7 @@ pub fn avatar_with(
     away: bool,
     lcd: bool,
 ) -> Node {
-    avatar_filtered(ui, name, hue, size, away, lcd, false)
+    avatar_filtered(ui, name, hue, size, away, lcd, 0.0)
 }
 
 /// `filter: grayscale(1)` of a colour: every channel becomes the luma of the three, as the
@@ -436,7 +436,7 @@ pub fn avatar_filtered(
     size: f32,
     away: bool,
     lcd: bool,
-    grey: bool,
+    grey: f32,
 ) -> Node {
     let theme = ui.theme;
     let base = Style {
@@ -485,7 +485,12 @@ pub fn avatar_filtered(
     let ground = crate::sky::oklch(0.73, 0.045, hue);
     let ink = crate::sky::oklch(0.3, 0.03, hue);
     let rgb = |c: [u8; 3]| {
-        let c = if grey { grayscale(c) } else { c };
+        let c = if grey > 0.0 {
+            let [v, ..] = grayscale(c);
+            c.map(|channel| (f32::from(channel) * (1.0 - grey) + f32::from(v) * grey).round() as u8)
+        } else {
+            c
+        };
         orca_ui::tree::rgba(c[0], c[1], c[2], 1.0)
     };
     let style = TextStyle::new(orca_ui::text::Face::Sans, 600.0, size * 0.4, size * 0.4);

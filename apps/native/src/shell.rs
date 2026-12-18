@@ -454,6 +454,13 @@ impl Shell {
 
     // What derives from the state.
 
+    pub fn remember_player(&mut self, player: Player) {
+        if self.picked != Some(player) {
+            self.picked = Some(player);
+            self.store.set(store::PLAYER, store::player_id(player));
+        }
+    }
+
     /// The player in use: the one chosen, or else the first connected, then the first running,
     /// then Spotify (lib/players.ts, `choose`).
     pub fn selected(&self) -> Player {
@@ -1593,6 +1600,14 @@ impl Shell {
         let first = self.view.is_none();
         self.row_takes(&view);
         self.view_at = Instant::now();
+        // An automatic choice counts once the Pod opens. A failed join does
+        // not count, and later updates must respect edits made in Settings.
+        if view.stage == "open"
+            && (first || !self.reached)
+            && let Some(player) = player_named(&view.player.provider)
+        {
+            self.remember_player(player);
+        }
         if view.stage == "open" || view.stage == "away" {
             self.reached = true;
         }

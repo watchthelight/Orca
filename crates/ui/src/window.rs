@@ -682,7 +682,9 @@ impl Screen {
         self.buffers.clear();
         self.sampled = None;
         // A failure here leaves the old frame on screen; the resize goes on all the same.
-        let _ = card.context.flush_submit_and_sync_cpu();
+        if card.context.flush_submit_and_sync_cpu().is_err() {
+            log_error(&card.failure("could not finish drawing before resize").to_string());
+        }
         // SAFETY: no reference to the old buffers is left.
         unsafe {
             self.swap_chain.ResizeBuffers(
@@ -739,6 +741,7 @@ impl<A: App> Runner<A> {
         let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         let mut card = Card::new().map_err(RunError::Card)?;
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
+        log::info!(target: "orca::graphics", "{} at {}x{}", card.name, screen.width, screen.height);
         self.open = Some(Open { window, card, screen, access });
         let proxy = self.proxy.clone();
         self.vsync = Vsync::start(move || {
@@ -749,7 +752,7 @@ impl<A: App> Runner<A> {
             .map(|monitor| (monitor.size().width, monitor.size().height))
             .collect();
         self.app.created(&displays);
-        self.draw();
+        self.draw().map_err(RunError::Card)?;
         if let Some(open) = &self.open {
             open.window.set_visible(true);
         }
@@ -913,7 +916,19 @@ impl<A: App> Runner<A> {
     }
 
     /// Builds the frame, lays it out and draws it.
-    fn draw(&mut self) {
+    fn redraw(&mut self) {
+        if let Err(error) = self.draw() {
+            self.dirty = false;
+            self.beat_pending = false;
+            self.beat_at = None;
+            if let Some(vsync) = &self.vsync {
+                vsync.want(false, || None);
+            }
+            log_error(&error.to_string());
+        }
+    }
+
+    fn draw(&mut self) -> Result<(), NoCard> {
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
         self.step_glide();
         // The buffers follow the window's real size before anything is drawn: a window that
@@ -946,13 +961,11 @@ impl<A: App> Runner<A> {
                     tree
                 }
                 Err(error) => {
-                    log_error(&format!("layout: {error}"));
-                    return;
+                    return Err(NoCard(format!("layout: {error}")));
                 }
             },
             Err(error) => {
-                log_error(&format!("tree: {error}"));
-                return;
+                return Err(NoCard(format!("tree: {error}")));
             }
         };
         let laid = began.map(|_| frame_log::now());
@@ -969,41 +982,64 @@ impl<A: App> Runner<A> {
             }
         }
         let samples = self.options.samples;
-        let Some(open) = &mut self.open else { return };
+        let Some(open) = &mut self.open else { return Ok(()) };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
         if open.screen.sampled.is_none() {
             let info =
                 sk::ImageInfo::new((w, h), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
-            open.screen.sampled = sk::gpu::surfaces::render_target(
-                &mut open.card.context,
-                sk::gpu::Budgeted::Yes,
-                &info,
-                samples,
-                sk::gpu::SurfaceOrigin::TopLeft,
-                Some(&surface_props()),
-                false,
-                None,
-            );
+            let mut target = |samples| {
+                sk::gpu::surfaces::render_target(
+                    &mut open.card.context,
+                    sk::gpu::Budgeted::Yes,
+                    &info,
+                    samples,
+                    sk::gpu::SurfaceOrigin::TopLeft,
+                    Some(&surface_props()),
+                    false,
+                    None,
+                )
+            };
+            open.screen.sampled = target(samples).or_else(|| {
+                if samples <= 1 {
+                    return None;
+                }
+                log_error("retrying the drawing surface with one sample");
+                target(1)
+            });
         }
-        let Some(sampled) = &mut open.screen.sampled else { return };
+        let sampled = open.screen.sampled.as_mut().ok_or_else(|| {
+            NoCard(format!("{} could not allocate a {w}x{h} drawing surface", open.card.name))
+        })?;
         {
             let canvas = sampled.canvas();
             canvas.clear(sk::Color::TRANSPARENT);
             canvas.save();
             canvas.scale((scale, scale));
-            if let Err(error) = tree.paint(canvas) {
-                log_error(&format!("paint: {error}"));
-            }
+            let painted = tree.paint(canvas);
             canvas.restore();
+            painted.map_err(|error| NoCard(format!("paint: {error}")))?;
         }
         let painted = began.map(|_| frame_log::now());
         let image = sampled.image_snapshot();
         // SAFETY: a plain COM call.
         let index = unsafe { open.screen.swap_chain.GetCurrentBackBufferIndex() } as usize;
-        let Some(buffer) = open.screen.buffers.get_mut(index) else { return };
+        let buffer = open
+            .screen
+            .buffers
+            .get_mut(index)
+            .ok_or_else(|| NoCard(format!("missing buffer {index}")))?;
         buffer.canvas().draw_image(&image, (0.0, 0.0), None);
-        if open.card.context.flush_and_submit_surface(buffer, None).is_err() {
-            return;
+        // The default Skia flush uses NoAccess. Only Present asks the D3D
+        // backend to transition this swap chain resource out of RENDER_TARGET.
+        let flushed = open.card.context.flush_surface_with_access(
+            buffer,
+            sk::surfaces::BackendSurfaceAccess::Present,
+            &sk::gpu::FlushInfo::default(),
+        );
+        let submitted = open.card.context.submit(sk::gpu::SyncCpu::No);
+        flushed.map_err(|error| open.card.failure(&format!("flush: {error:?}")))?;
+        if !submitted {
+            return Err(open.card.failure("could not submit the frame"));
         }
         let submitted = began.map(|_| frame_log::now());
         // SAFETY: a plain COM call. Zero: hand the frame over without waiting for a refresh;
@@ -1020,7 +1056,9 @@ impl<A: App> Runner<A> {
                 std::thread::sleep(hold);
             }
         }
-        let _ = unsafe { open.screen.swap_chain.Present(interval, DXGI_PRESENT::default()) };
+        unsafe { open.screen.swap_chain.Present(interval, DXGI_PRESENT::default()) }
+            .ok()
+            .map_err(|error| open.card.failure(&format!("Present: {error}")))?;
         let returned = began.map(|_| frame_log::now());
         self.presented.push(Instant::now());
         let first = !self.shown;
@@ -1070,6 +1108,7 @@ impl<A: App> Runner<A> {
             self.stats_due = Some(Instant::now() + Duration::from_millis(60));
         }
         self.follow_typing();
+        Ok(())
     }
 
     /// Builds on the card, between frames and out of sight, what the first screen change would
@@ -1129,7 +1168,12 @@ impl<A: App> Runner<A> {
                 let _ = tree.paint(canvas);
             }
             canvas.restore();
-            let _ = open.card.context.flush_and_submit_surface(sampled, None);
+            if open.card.context.flush_and_submit_surface(sampled, None).is_err() {
+                log_error(&open.card.failure("could not submit the warm-up frame").to_string());
+                self.warm = None;
+                self.warming.clear();
+                return;
+            }
         }
         if let (Some(log), Some(began)) = (&mut self.frame_log, began) {
             log.warm(step, began, frame_log::now());
@@ -1909,6 +1953,7 @@ fn within(rect: sk::Rect, point: sk::Point) -> bool {
 }
 
 fn log_error(message: &str) {
+    log::warn!(target: "orca::graphics", "{message}");
     eprintln!("orca-ui: {message}");
 }
 
@@ -2050,7 +2095,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 }
                 self.dirty = true;
                 // Drawn at once, so the window never shows stretched buffers while it is sized.
-                self.draw();
+                self.redraw();
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.dirty = true;
@@ -2092,7 +2137,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 winit::event::Ime::Commit(text) => self.send(Event::Compose(Compose::Commit(text))),
                 winit::event::Ime::Enabled | winit::event::Ime::Disabled => {}
             },
-            WindowEvent::RedrawRequested => self.draw(),
+            WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }
         if self.closing {

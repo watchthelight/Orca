@@ -17,6 +17,7 @@ use orca_ui::tree::{Corners, Look, Node, Shadow, solid};
 use super::art::{Cover, framed, snapped};
 use super::panel::scrolling;
 use crate::controls::{Ui, mix};
+use crate::motion::{curve, duration};
 use crate::theme::{radius, space, text};
 use crate::transition::Effect;
 use crate::widgets::{Button, CLEAR, Kind, avatar_filtered, button, note};
@@ -652,7 +653,7 @@ fn menu(ui: &mut Ui, items: Key, names: &[String], above: bool) -> Node {
 
 /// A person's picture in a disc (`ui/Avatar.svelte`): the disc in their colour under it, the
 /// picture filling it, both in gray (`filter: grayscale(1)`) when `grey`.
-fn picture_disc(picture: Cover, hue: f64, size: f32, grey: bool) -> Node {
+fn picture_disc(picture: Cover, hue: f64, size: f32, grey: f32) -> Node {
     let ground = crate::sky::oklch(0.73, 0.045, hue);
     let ground = orca_ui::tree::rgba(ground[0], ground[1], ground[2], 1.0);
     Node::drawing(
@@ -661,14 +662,9 @@ fn picture_disc(picture: Cover, hue: f64, size: f32, grey: bool) -> Node {
         Box::new(move |canvas, rect| {
             let rect = snapped(rect);
             let circle = sk::Path::circle(rect.center(), rect.width() / 2.0, None);
-            if grey {
-                #[rustfmt::skip]
-                let matrix = sk::ColorMatrix::new(
-                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
-                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
-                    0.2126, 0.7152, 0.0722, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 1.0, 0.0,
-                );
+            if grey > 0.0 {
+                let mut matrix = sk::ColorMatrix::default();
+                matrix.set_saturation(1.0 - grey);
                 let mut paint = sk::Paint::default();
                 paint.set_color_filter(sk::color_filters::matrix(&matrix, None));
                 canvas.save_layer(&sk::canvas::SaveLayerRec::default().paint(&paint));
@@ -686,17 +682,31 @@ fn picture_disc(picture: Cover, hue: f64, size: f32, grey: bool) -> Node {
     .name("picture")
 }
 
+fn fade_mark(tweens: &mut orca_ui::anim::Tweens, key: Key, opacity: f32, grey: f32) -> (f32, f32) {
+    let ms = duration::STATE as f32;
+    (
+        tweens.to(sub(key, 0), opacity, ms, curve::standard),
+        tweens.to(sub(key, 1), grey, ms, curve::standard),
+    )
+}
+
 /// The marks of who in the Pod has the track (`.hit__has`): a disc for each person, the first
 /// of them this side. `said` is the same in words, for a screen reader.
 pub fn marks(ui: &mut Ui, index: u32, list: &[Mark], said: &str, record: bool) -> Node {
     let theme = ui.theme;
     let mut discs = Vec::new();
-    for mark in list {
-        let (opacity, grey) = match mark.has {
-            Has::Yes | Has::Other => (1.0, false),
-            Has::Unknown => (0.28, false),
-            Has::No => (0.55, true),
+    for (seat, mark) in list.iter().enumerate() {
+        let (mut opacity, mut grey) = match mark.has {
+            Has::Yes | Has::Other => (1.0, 0.0),
+            Has::Unknown => (0.28, 0.0),
+            Has::No => (0.55, 1.0),
         };
+        // TrackRow.svelte fades the answer as it comes in. A departing
+        // list must not drive the same tweens as the new rows.
+        if record {
+            let key = sub(sub(orca_ui::anim::key("hit.who"), u64::from(index)), seat as u64);
+            (opacity, grey) = fade_mark(ui.frame.tweens, key, opacity, grey);
+        }
         // A disc that fades is drawn in a layer of its own, and its letter in gray.
         let lcd = opacity >= 1.0;
         let mut parts = vec![match &mark.picture {
@@ -855,6 +865,21 @@ const NO_PLAYLISTS: &str = "You have no playlists Orca can add to.";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_answer_fades_the_small_disc() {
+        let mut motion = orca_ui::anim::Tweens::default();
+        let start = std::time::Instant::now();
+        motion.frame(start);
+        assert_eq!(super::fade_mark(&mut motion, 42, 0.28, 0.0), (0.28, 0.0));
+        assert_eq!(super::fade_mark(&mut motion, 42, 0.55, 1.0), (0.28, 0.0));
+        let span = std::time::Duration::from_millis(crate::motion::duration::STATE as u64);
+        motion.frame(start + span / 2);
+        let (alpha, grey) = super::fade_mark(&mut motion, 42, 0.55, 1.0);
+        assert!(alpha > 0.28 && alpha < 0.55 && grey > 0.0 && grey < 1.0);
+        motion.frame(start + span * 2);
+        assert_eq!(super::fade_mark(&mut motion, 42, 0.55, 1.0), (0.55, 1.0));
+    }
 
     fn mark(name: &str, has: Has, you: bool) -> Mark {
         Mark { name: name.into(), hue: 0.0, has, you, picture: None }
