@@ -789,6 +789,28 @@ async fn live_liminal_window_sign_in() {
 }
 
 #[tokio::test]
+async fn a_window_with_only_deleted_members_is_no_longer_signed_in() {
+    let liminal = Liminal::new(|| {});
+    liminal.sign_in();
+    let window = Made::new(vec![
+        WindowAnswer::Signed { members: own_members(), front: own_front() },
+        WindowAnswer::Signed {
+            members: json!([{"id":"m1", "name":"Removed", "deleted_at":"2026-12-01"}]),
+            front: own_front(),
+        },
+    ]);
+    liminal.window_step(&window, liminal.state().version).await;
+    let session = liminal.state().window_session;
+    assert!(liminal.set_window_picture(session, Some(b"temporary")));
+    liminal.window_step(&window, liminal.state().version).await;
+    let state = liminal.state();
+    assert_eq!(state.sign, Sign::Waiting);
+    assert!(state.snapshot.is_none());
+    assert!(liminal.window_picture().is_none());
+    assert!(!liminal.set_window_picture(session, Some(b"late")));
+}
+
+#[tokio::test]
 async fn a_bad_window_read_drops_the_signed_in_identity() {
     let liminal = Liminal::new(|| {});
     liminal.connect(Some("public"));

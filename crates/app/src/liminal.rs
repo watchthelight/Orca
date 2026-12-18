@@ -997,6 +997,11 @@ impl Liminal {
             }
             WindowAnswer::Signed { members, front } => {
                 match snapshot_from_window(&members, &front, "") {
+                    // The page can return rows but no members after filtering deletions.
+                    Ok(snapshot) if snapshot.members.is_empty() => {
+                        self.set_sign(version, Sign::Waiting);
+                        WINDOW_WAITING_WAIT
+                    }
                     Ok(snapshot) => {
                         let (changed, first) = {
                             let mut state = self.lock();

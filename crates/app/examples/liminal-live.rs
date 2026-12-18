@@ -1,6 +1,8 @@
 // <wtl> project: orca | file: crates/app/examples/liminal-live.rs | author: watchthelight </wtl>
 //! Reads one public Liminal profile for real, with Orca's own reader, and prints what it got.
-//! No window. Run by hand, with network:
+//! To prepare a signed-in test, pass `--open-window` alone. It opens Orca's Liminal
+//! window and leaves sign-in to the listener. It reads and prints no private data.
+//! For a public profile, run by hand with network:
 //!
 //! `cargo run -p orca-app --example liminal-live -- <url or name> [picture folder]`
 //!
@@ -13,9 +15,13 @@ use orca_app::liminal::{Reader, parse_profile_url};
 async fn main() {
     let mut args = std::env::args().skip(1);
     let Some(text) = args.next() else {
-        eprintln!("usage: liminal-live <url or name> [picture folder]");
+        eprintln!("usage: liminal-live --open-window | <url or name> [picture folder]");
         std::process::exit(2);
     };
+    if text == "--open-window" {
+        orca_players::open_liminal_window().await.expect("open Liminal");
+        return;
+    }
     let folder = args.next().map(std::path::PathBuf::from);
     let Some(name) = parse_profile_url(&text) else {
         eprintln!("not a profile address");

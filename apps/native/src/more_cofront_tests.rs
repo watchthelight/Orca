@@ -296,6 +296,94 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Run with Orca's Liminal window open and signed out. Both the public profile and
+/// the signed-out response are live. Only the intervening private identity is made up.
+/// No Pod or Friends service is started. Keep private data out of assertion messages.
+#[tokio::test]
+#[ignore = "requires network and a signed-out Liminal window"]
+async fn live_liminal_public_recovery_after_a_simulated_private_front() {
+    use orca_app::liminal::{Sign, Status};
+    use orca_interface::screens::settings::liminal::SignView;
+
+    async fn wait_for_picture(shell: &mut Shell, source: &str, own: &[u8]) {
+        until("picture in Settings", || {
+            shell.drain();
+            shell.more.beyond.picture.from.as_deref() == Some(source)
+        })
+        .await;
+        let shared = orca_app::avatar::saved_avatar(&shell.core).expect("picture for peers");
+        assert_eq!(shared == own, source == "Spotify");
+    }
+
+    assert!(std::env::var_os("ORCA_DEV_DATA_DIR").is_none(), "use isolated test data");
+    let folder = scratch("public-recovery");
+    let mut shell = shell_in(&folder);
+    let inbox = Arc::clone(&shell.inbox);
+    shell.core.on_event(move |event| inbox.post(Msg::Event(event.clone())));
+    shell.name = "Listener".into();
+    let own = own_webp();
+    shell.core.avatar_save("spotify", &own).expect("saved picture");
+    shell.core.start_liminal();
+    shell.more.beyond.liminal_url = Field::new("geministarlights");
+    shell.sync_liminal();
+    shell.liminal_key(keys::CONNECT);
+    until("public profile", || {
+        shell.drain();
+        !shell.more.beyond.liminal.fronting.is_empty()
+    })
+    .await;
+    shell.liminal_key(keys::FOLLOW);
+    wait_for_picture(&mut shell, "Liminal", &own).await;
+    assert!(shell.pod_name() == shell.more.beyond.liminal.fronting[0]);
+    println!("Public name and picture applied");
+
+    let mut private = system(&["First", "Second"]);
+    private.username.clear();
+    private.from_window = true;
+    shell.core.liminal_hold(private);
+    shell.drain();
+    assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
+    wait_for_picture(&mut shell, "Spotify", &own).await;
+    shell.liminal_key(keys::FOLLOW);
+    wait_for_picture(&mut shell, "Liminal", &own).await;
+    assert!(shell.pod_name() == "First");
+    assert!(std::fs::read(folder.join("avatar.webp")).expect("on disk") == own);
+    println!("Simulated private front required separate consent");
+
+    // Wake the real worker now. The quiet test shell never opens a browser.
+    shell.liminal_key(keys::SIGN_IN);
+    tokio::time::timeout(Duration::from_secs(75), async {
+        loop {
+            shell.drain();
+            let state = shell.core.liminal_state();
+            if state.sign == Sign::Waiting
+                && state.status == Status::Synced
+                && state.snapshot.is_some_and(|s| !s.from_window)
+                && shell.more.beyond.liminal.sign == SignView::Waiting
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("signed-out window and refreshed public profile");
+    assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
+    wait_for_picture(&mut shell, "Spotify", &own).await;
+    println!("Signed-out window restored the listener without resuming public sharing");
+
+    shell.liminal_key(keys::FOLLOW);
+    wait_for_picture(&mut shell, "Liminal", &own).await;
+    shell.liminal_key(keys::DISCONNECT);
+    wait_for_picture(&mut shell, "Spotify", &own).await;
+    assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
+    let state = shell.core.liminal_state();
+    assert_eq!(state.sign, Sign::Off);
+    assert!(state.snapshot.is_none() && state.username.is_none());
+    assert!(!folder.join("liminal/snapshot.json").exists());
+    std::fs::remove_dir_all(folder).expect("remove test data");
+}
+
 #[tokio::test]
 async fn it_is_made_again_only_when_the_front_changes() {
     let folder = scratch("again");
