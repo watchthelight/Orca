@@ -3,7 +3,24 @@
 
 Last updated: 2026-12-18.
 
-## 3.0.3 release candidate (2026-12-18)
+## Published 3.0.3 (2026-12-18 19:50 UTC)
+
+gh release view confirmed v3.0.3 latest, tag on 37e4b6e. Release run
+50373092668 passed build, verification and draft. scripts/precommit.py
+passed 1203 Rust tests (16 ignored), 379 desktop tests and one expected
+failure. Get-AuthenticodeSignature found a valid timestamped signature
+with the same signer as 3.0.2. Get-FileHash and gh attestation verify
+checked the program, notices and update list against the sums and tag.
+scripts/probes/embedded-scripts.mjs checked all 20 scripts.
+
+The VM check verify303.ps1 installed the signed 3.0.2 and replaced it
+with 3.0.3. Both hashes matched, both windows responded and the test
+profile survived. scripts/probes/net-surface.ps1 saw no listening TCP
+ports during a 12 second sample on Home. The VM test install was removed
+and the original profile restored. The crates/update example verified
+the draft and then fetched 3.0.3 from the public feed as 3.0.2.
+Get-FileHash matched the public download to the draft. No site deploy
+or merge to main. Radeon and live Spotify removal remain unverified.
 
 Branch release-3.0.3 includes the dial work and opt-in Spotify queue
 capture (decision 0030). The release workflow takes only Spotify controls
