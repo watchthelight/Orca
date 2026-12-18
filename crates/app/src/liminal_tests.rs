@@ -628,3 +628,72 @@ async fn a_picture_over_the_limit_is_not_taken() {
     let real = Reader::at(ORIGIN, None, None).expect("reader");
     assert!(matches!(real.picture(&address).await, Err(Failure::Shape("picture host"))));
 }
+
+/// A front answer shaped like the site's, for the members of the first fixture by number.
+fn front_of(members: &[(u8, &str)]) -> String {
+    let each: Vec<Value> = members
+        .iter()
+        .map(|(n, name)| {
+            json!({
+                "id": format!("00000000-0000-4000-8000-a3000000000{n}"),
+                "name": name,
+                "color": "#7f26ac",
+                "since": "2026-12-16T16:01:28.561+00:00",
+                "avatar_url": format!("https://media.liminaldid.com/fixture-00{n}.webp"),
+                "presence_type": "fronting",
+            })
+        })
+        .collect();
+    json!({"enabled": true, "fronters": each}).to_string()
+}
+
+#[tokio::test]
+async fn the_worker_follows_a_front_that_changes_in_one_reading_each() {
+    let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
+    let first = front_of(&[(2, "Mihou"), (1, "Colt")]);
+    site.lock()
+        .expect("lock")
+        .answers
+        .insert("POST /rest/v1/rpc/get_public_fronting".to_owned(), (200, first));
+    let liminal = Liminal::new(|| {});
+    *liminal.0.every.lock().expect("lock") = Some(Duration::from_millis(150));
+    liminal.start(
+        &tokio::runtime::Handle::current(),
+        reader_of(&origin),
+        None,
+        Arc::new(Made::new(Vec::new())),
+    );
+    liminal.connect(Some("sameoldshell"));
+    let names = |state: &State| -> Vec<String> {
+        state
+            .snapshot
+            .as_ref()
+            .map(|s| s.fronting.iter().map(|f| f.member.name.clone()).collect())
+            .unwrap_or_default()
+    };
+    until(&liminal, |state| names(state) == ["Mihou", "Colt"]).await;
+    let version = liminal.state().version;
+    // The same answer again and again: nothing changes for the listener.
+    let reads = count(&site, "get_public_fronting");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(count(&site, "get_public_fronting") > reads, "the front was read again");
+    assert_eq!(liminal.state().version, version, "an unchanged reading is not a change");
+
+    // Somebody leaves, then somebody joins: each is seen by the next reading of the front, and
+    // that reading asks for the front only (no members, no profile).
+    let others = |site: &Shared| count(site, "get_shared_members") + count(site, "profiles");
+    let others_before = others(&site);
+    for (answer, expected) in [
+        (front_of(&[(2, "Mihou")]), vec!["Mihou"]),
+        (front_of(&[(2, "Mihou"), (3, "Simon")]), vec!["Mihou", "Simon"]),
+        (front_of(&[(3, "Simon"), (2, "Mihou"), (4, "Six")]), vec!["Simon", "Mihou", "Six"]),
+    ] {
+        site.lock()
+            .expect("lock")
+            .answers
+            .insert("POST /rest/v1/rpc/get_public_fronting".to_owned(), (200, answer));
+        until(&liminal, |state| names(state) == expected).await;
+        assert!(liminal.state().version > version);
+    }
+    assert_eq!(others(&site), others_before, "a change of front is one call");
+}

@@ -797,6 +797,9 @@ struct Shared {
     reader: Mutex<Option<Reader>>,
     /// A fault of each kind is written to the log once per run.
     logged: [AtomicBool; 3],
+    /// A test's own interval between readings of the front, so that it need not wait five minutes.
+    #[cfg(test)]
+    every: Mutex<Option<Duration>>,
 }
 
 /// The Liminal sync: a handle to a worker that reads a public profile now and then.
@@ -857,7 +860,19 @@ impl Liminal {
             folder: Mutex::new(None),
             reader: Mutex::new(None),
             logged: [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)],
+            #[cfg(test)]
+            every: Mutex::new(None),
         }))
+    }
+
+    /// How long to wait before the next reading of the front: five minutes, and in a test whatever
+    /// the test asked for.
+    fn front_every(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(every) = *self.0.every.lock().unwrap_or_else(PoisonError::into_inner) {
+            return every;
+        }
+        FRONT_EVERY
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -1134,7 +1149,7 @@ impl Liminal {
                 if full {
                     full_at = Some(now + FULL_EVERY);
                 }
-                wait = FRONT_EVERY.min(next);
+                wait = self.front_every().min(next);
             } else {
                 misses = misses.saturating_add(1);
                 let doubled = BACKOFF_FIRST.saturating_mul(1 << (misses - 1).min(4));
