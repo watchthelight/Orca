@@ -1,63 +1,98 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
-## Handoff: 2.6.0 and 3.0.0 in progress (2026-12-17)
+## Audit handoff (2026-12-18)
 
-Written so another session or another tool can pick the work up. Branches are pushed often;
-the newest state of each line of work is its branch tip and the commit messages.
+audit-3.1 combines v3.1, audit-v3 (the live fixes and stale response checks), and
+audit-2.6.1 (the window fixes). The manifests name 3.1.0. The live SoundCloud input
+needs private Orca-attach soundcloud-live d77fd84 at build time. The public tree
+contains placeholders. No release or deployment. The co-front check remains Passed
+simulation. The web lockfile update is on this branch only.
 
-Owner's standing words: 2.6.0 and 3.0.0 are NOT published until he has seen the visual (A/B)
-and performance reports and said yes. "No visual changes, and keep 2.6 at or better than
-2.5.6 on every perf metric." 3.0 goes out after 2.6.
+## Earlier handoff (2026-12-18)
 
-### 2.6.0, branch `native-ui-window` (PR #50)
+All Claude agents were stopped on the owner's word ("Stop all agents. I will have Codex do
+these things."). The newest state of each line of work is its branch tip.
 
-The interface is native Rust (crates/ui, crates/interface, crates/app, apps/native); plan in
-docs/plans/native-app-2.6.md. Feature parity with 2.5.6 is merged. Done and merged on
-2026-12-17: installer replaces an older Orca and says so once on Home (crates/install),
-accessibility leftovers (dial closes on focus out, pressed states, live status lines), opacity
-0 keeps a control in the tree (only inert removes it, as in Chromium), final A/B fixes.
+### 2.6.0: published 2026-12-18 00:33 UTC
 
-Visual A/B: 128 views of 2.5.6 captured in VM `orca-test` (scripts/vm/vm-reference.ps1 with
-the patched lab build target/ref256p, entries in scripts/ab/extra) and compared with
-scripts/ab/compare.py. Median 1358 px differing per 1100x740 frame; only dial-moved differs
-more (night star field). Deliberate differences to put to the owner: who-has marks inside
-opened lists answered (2.5.6 left them grey), a stalled or failed start shows a Windows
-message box instead of the splash.
+Tag v2.6.0 on main 70282c9 (PR #50 then PR #54). Release run 50191537966 green; draft
+checked (sums, Authenticode same signer as 2.5.6, version 2.6.0, attestation from the tag,
+scripts/probes/embedded-scripts.mjs 17 of 17). latest.json reads 2.6.0.
 
-Left for 2.6:
-1. The VM pacing driver (scripts/probes/pace-drive.ps1) cannot find the found row's "Add"
-   button in the live native window, so row-drag and next-track pacing are not measured yet;
-   the native drag case also recorded 0 presents. Being fixed.
-2. Then pacing 3 runs per case (2.5.6 vs 2.6, PresentMon), System Informer profile and
-   scripts/vm/vm-perf.ps1 startup and memory, all in the VM. Fix anything worse than 2.5.6.
-3. Full workspace tests and clippy on the final tip; a VM run of a real replace of an older
-   NSIS install and a real start.
-4. Update the visual and performance reports, ask the owner, release only on his yes.
+Not done: getorca.online still links v2.5.6. web/app/release.ts reads the latest release at
+build time, so a rebuild and deploy is all it needs (cd web; npm ci; npm run build; npx
+wrangler@4 deploy, vault entry cloudflare-orca). Deploying is an internet-facing step: it
+needs the owner's yes.
 
-### 3.0.0, one branch per item, all off `native-ui-window`
+Gotcha: never give the window a shadow with winit's with_undecorated_shadow (it moves the
+client area a pixel and blurs the whole window); crates/ui/src/window.rs `shadow` uses
+DwmExtendFrameIntoClientArea instead.
 
-| Item | Branch | State |
-| --- | --- | --- |
-| Site forced dark | merged | Live on getorca.online (Worker orca-web). |
-| Sponsor button in Help and about | `v3-sponsor` | Done, f141acb. GitHub Sponsors enrolment is the owner's own step. |
-| SoundCloud as a Pod player | `v3-soundcloud`; private Orca-attach branch `soundcloud` | Built, decision 0026. Owner 2026-12-17: "make the best decision for user easement" and "It can use any sort of debugging window for soundcloud it needs, as long as once someone is logged in, they stay logged in." Short links followed, kept profile. Needs a live run. |
-| Liminal profile sync | `v3-liminal` | Research and decision 0027. Owner's Liminal is signed in in his Chrome; reading the site's requests. |
-| Synced lyrics (LRCLIB) | `v3-lyrics` | Being moved onto the native app (was started on main). |
-| Queue Balance button | `v3-balance` | Round-robin order done; Pod-wide command and button in progress, decision 0028. |
+### 2.6.1: audit-2.6.1, awaiting review
 
-Integration (2026-12-17): the five finished branches are merged into `v3-integration` (off
-`native-ui-window`) in the order sponsor, balance, lyrics, liminal, soundcloud, and the version
-is 3.0.0 in `Cargo.toml`, `Cargo.lock` and `apps/desktop/package.json`. Nothing is tagged,
-drafted or published. SoundCloud needed the native interface's player tables (marks, names,
-store keys, lab rows); the protocol minor stays 9 for Balance alone, since the new service name
-reads as "other" on older sides. A 7th item, co-fronting (`v3-cofront`), is to be merged last.
+Commit a7300ec batches GPU stars with the square fallback, prepares the maps and effects
+during warmup, requests display frames while the dial moves, blends across the horizon
+and crosses nested Settings pages. The blur durations are unchanged. The nested Settings
+test in apps/native/src/shell_tests.rs checks the blur and the inert departing page both ways.
 
-Build notes for these: `env -u CC cargo`, shared `CARGO_TARGET_DIR=target/v3` (a build script
-from another worktree can leak in; touch the sources to force a rebuild). Real attach scripts
-never go into this repository.
+On the RTX 5070 Laptop, crates/interface/examples/still.rs dial --night 0 --bench 25
+measured a median 7.629 ms at v2.6.0 and 3.317 ms with batching. These are off-screen
+draws with readback. The VM comparison used a local frames.ps1 adaptation of
+scripts/vm/vm-pace-native.ps1 with CopyFromScreen during Home to Settings. Incoming
+text softened then sharpened on both builds. This is not a full performance sign-off.
+
+Original request:
+
+His words: "the transitions are too fast i dont even see the blur and it feels like an
+instant jump again". Approved plan ("Go ahead"), same look, star density and dial physics:
+1. Draw the stars in one GPU pass (crates/interface/src/nightsky.rs `paint_stars` draws one
+   per star, about 2,020 at midnight). His bench (crates/interface/examples/still.rs --bench
+   25, 1100x740, RTX 5070 Laptop): day 2.97 ms, deep twilight 6.13 ms, full night 8.96 ms.
+2. Get the night sky ready before dark (2.5.6 Stars.svelte `prepare`, lib/livesky.ts
+   `watchDarkAhead`); native loads it lazily in apps/native/src/scenes.rs `fn night`.
+3. Drive the dial from display refreshes, not an 8 ms timer then vsync.
+His later findings, in his order:
+A. mix_sky() (crates/interface/src/sky.rs) is never called: Golden Hour to Dawn switches
+   palettes at once; 2.5.6 blends over 150 ms when crossing the horizon.
+B. Screen transitions: durations match 2.5.6, but the blur falls below one pixel within
+   about 33 ms; compare actual frames with 2.5.6 before changing any duration.
+C. Some nested Settings pages skip the transition entirely.
+A started, uncommitted attempt at step 1 is in the stopped agent's worktree
+.claude/worktrees/agent-ae22b35a973b06c79 (crates/interface/src/nightsky.rs staged). Nothing
+was pushed. Check that the quick blur is visible again before 2.6.1 ships.
+
+### 3.0.0: branch `v3-integration` (5aa3704), not published, needs the owner's yes
+
+Holds Sponsor, Balance (0028), synced lyrics (0029), Liminal sync (0027) and SoundCloud
+(0026). Not yet merged into it, all pushed:
+- `v3-live-pc` (a08aa6f): Balance and lyrics Passed live on the owner's PC. Its
+  8324715 (off icon buttons disabled) is superseded by main's 954f277 (said off, keeps the tab
+  stop): take its docs, not that commit.
+- `v3-liminal-live` (d9a45dc): the data service is now found on /app, Liminal's WebP
+  pictures decode. Branched before co-fronting moved to 3.1: take the two fixes only.
+- `v3-soundcloud-live` (91bdf23) plus private Orca-attach `soundcloud-live`: presses go
+  through Input.dispatchMouseEvent, volume fix, ad detection; 290e252 (text cut panic) is
+  already on main.
+Then merge main (2.6.0, and 2.6.1 when out) into it, run the full checks, ask the owner.
+
+### 3.1: co-fronting picture, branch `v3.1` (a2498c8)
+
+v3.1 is v3-integration with the co-fronting revert reverted, v3-cofront-live merged and
+main (2.6.0) merged. The owner said "Now the 3.1 work: expedite" and that sameoldshell was
+probably co-fronting at 00:22 UTC; the live check of a real co-front did not finish. Status
+in docs/decisions/0027 stays Passed simulation until a real co-front is seen.
+
+### Rules that bind any tool
+
+Commits as watchthelight <admin@watchthelight.org>, lowercase `area: what changed`, no
+trailers of any kind. ASCII, wtl headers, slop_lint, check_headers, pre-commit gate. `env -u
+CC cargo`. Never publish without the owner's yes; never move a tag. Small fixes do not wait
+on the PR's Rust tests (owner, 2026-12-17). No test makes a player play. No windows on the
+owner's desktop except when he asks; the VM `orca-test` is for that. Delete each build
+output once checked.
 
 ## State on 2026-12-14
 
@@ -120,29 +155,6 @@ that time. What holds today:
   licenses. The plan is docs/plans/native-interface-2.6.md, the A/B tools are in `scripts/ab`.
   The WebView interface keeps shipping until every screen has been laid over
   2.5.6. 2.6.0 is not published without the owner's word.
-- Balance button for 3.0.0 (branch `v3-balance`, 2026-12-17), on the owner's word "a balance
-  button that balances everybody's songs so it gives everybody equal turns when pressed"
-  (docs/decisions/0028-queue-balance.md). Protocol minor 9 adds the action `balance`; the host
-  works the order out (`orca_balance::order`) and answers with `reordered`. Built: the pure
-  rule (`crates/balance`), the host's action and its lock, the guest's refusal against a host
-  before minor 9, the footer button with its reasons, the screen reader lines, the phone page
-  button, and the lab states `queue-balance`, `queue-balanced` and `queue-balance-old-host`.
-  Tested by `cargo test` (crates balance, queue, protocol, session, engine, interface, app,
-  native) and `apps/desktop/src/webcontrol-page.test.js`, and drawn off screen
-  (`still queue-balance`). Not tried: a Pod of two computers, one of them on 2.5.6.
-- Synced lyrics for 3.0.0, on the owner's word of 2026-12-16 and 2026-12-17, on branch
-  `v3-lyrics` off `native-ui-window` (docs/decisions/0029-synced-lyrics-from-lrclib.md, status
-  proposed): `crates/lyrics` (LRC parsing, the line at a position, the LRCLIB query and its
-  reading), the lookup in `crates/app/src/lyrics.rs` (off by default, nothing sent while off,
-  `get` then `search`, memory cache, Retry-After honoured, `Event::Lyrics`), the panel in
-  `crates/interface/src/screens/pod/lyrics.rs` with the button in the Pod's controls and four
-  laboratory states for the `still` example (`lyrics-on`, `lyrics-loading`, `lyrics-none`,
-  `lyrics-off`), and its wiring in `apps/native/src/lyrics.rs`. Passed simulation: the Rust
-  tests (a stand-in service that counts requests; the layout of the lit line; the names, the
-  live region and the tooltips in the laid-out tree). Not tested: a lookup from the program
-  itself (only three public lookups with `curl`, 2026-12-17), a real Pod, a window (none was
-  opened). The network records must be taken again before release
-  (docs/evidence/network/README.md, "Not measured").
 - `v2.5.6` is the latest published release: published 2026-12-16 13:53 UTC on the owner's word
   ("merge both PRs, release as 2.5.5, and bring the website online at getorca.online"; 2.5.5
   was already published, so the next number). The tag is at `d5a3e36`, run 49810556156

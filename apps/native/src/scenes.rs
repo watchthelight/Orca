@@ -94,6 +94,37 @@ fn presence_word(presence: Option<Presence>) -> &'static str {
     }
 }
 
+/// Keep the last drawn sky so a reversal can start midway through a turn.
+#[derive(Default)]
+pub struct Horizon {
+    shown: Option<Sky>,
+    from: Option<Sky>,
+}
+
+impl Horizon {
+    fn draw(&mut self, tweens: &mut orca_ui::anim::Tweens, target: Sky, hand: bool) -> Sky {
+        const TURN: Key = key("sky.horizon");
+        if tweens.reduced {
+            self.from = None;
+        } else if self.shown.as_ref().is_some_and(|last| last.pale() != target.pale()) {
+            self.from = if hand { self.shown.take() } else { None };
+            tweens.set(TURN, 0.0);
+        }
+        let mut sky = target;
+        if let Some(from) = &self.from {
+            let ms = orca_interface::motion::duration::STATE;
+            let part = tweens.to(TURN, 1.0, ms as f32, orca_ui::anim::linear);
+            if part < 1.0 {
+                sky = orca_interface::sky::mix_sky(from, &sky, part.into());
+            } else {
+                self.from = None;
+            }
+        }
+        self.shown = Some(sky.clone());
+        sky
+    }
+}
+
 impl Shell {
     fn presence_of(&self, player: Player) -> Option<Presence> {
         self.statuses.as_ref()?.iter().find(|status| status.player == player).map(|s| s.presence)
@@ -392,25 +423,28 @@ impl Shell {
     /// fade over the time of a state change).
     fn cross_pages(&mut self, ui: &mut Ui, root: &mut Node) {
         let pane = self.settings_pane;
-        let id = Pane::ALL.iter().position(|each| *each == pane).unwrap_or(0) as u64;
+        let inner = self.more.beyond.inner;
+        let id = inner.map_or(pane as u64, |page| Pane::ALL.len() as u64 + page as u64);
         let shown = self.pages.show(
             ui.frame.tweens,
             transition::keys::PAGE,
             id,
-            pane,
+            (pane, inner),
             ways::LABEL_IN,
             ways::LABEL_OUT,
         );
         let mut leaving = Vec::new();
         let mut now = 1.0;
-        for (shown_pane, t) in shown {
-            if shown_pane == pane {
+        for ((shown_pane, shown_inner), t) in shown {
+            if (shown_pane, shown_inner) == (pane, inner) {
                 now = t;
                 continue;
             }
             // The page that leaves is built as it was, from the same state with its pane.
             let was = std::mem::replace(&mut self.settings_pane, shown_pane);
+            self.more.beyond.inner = shown_inner;
             let mut old = self.settings_node(ui);
+            self.more.beyond.inner = inner;
             self.settings_pane = was;
             if let Some(page) = router::find_mut(&mut old, "settings-page") {
                 leaving.push((std::mem::take(page), t));
@@ -429,7 +463,7 @@ impl Shell {
             return root;
         }
         self.want_covers();
-        let sky: Sky = sky_at(elevation);
+        let sky = self.horizon.draw(frame.tweens, sky_at(elevation), self.gaps.dial.hand.is_some());
         let ground = painted(&sky, bearing);
 
         // The artwork of what plays is the environment while a Pod shows it.
@@ -1030,8 +1064,7 @@ impl Shell {
             soonest(now + Duration::from_millis(8));
         }
         if self.gaps.dial.running() {
-            // The panel is opening or the sun is under way: the next frame is asked for.
-            soonest(now + Duration::from_millis(8));
+            frame.tweens.request_frame();
         }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
@@ -2838,6 +2871,10 @@ impl App for Shell {
         let fonts = frame.fonts;
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        orca_interface::nightsky::prepare(
+            (ui.frame.size.0 * ui.frame.scale).into(),
+            (ui.frame.size.1 * ui.frame.scale).into(),
+        );
         let mut screens = Vec::new();
         let was = self.settings_pane;
         for pane in Pane::ALL {
@@ -3010,6 +3047,28 @@ pub fn date_text_utc(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn horizon_turn_follows_the_hand_and_finishes_after_release() {
+        use super::{Duration, Horizon, Instant, sky_at};
+        let mut clock = orca_ui::anim::Tweens::default();
+        let mut turn = Horizon::default();
+        let start = Instant::now();
+        let day = sky_at(1.0);
+        let dark = sky_at(-1.0);
+        clock.frame(start);
+        turn.draw(&mut clock, day.clone(), false);
+        assert_eq!(turn.draw(&mut clock, dark.clone(), true).stops, day.stops);
+        clock.frame(start + Duration::from_millis(75));
+        let mid = turn.draw(&mut clock, dark.clone(), true);
+        assert_eq!(mid, orca_interface::sky::mix_sky(&day, &dark, 0.5));
+        assert_eq!(turn.draw(&mut clock, day.clone(), true).stops, mid.stops);
+        clock.frame(start + Duration::from_millis(225));
+        assert_eq!(turn.draw(&mut clock, day, false), sky_at(1.0));
+        assert!(!clock.moving());
+        clock.reduced = true;
+        assert_eq!(turn.draw(&mut clock, dark.clone(), true), dark);
+    }
+
     use super::{date_text_utc as date_text, day_text_utc as day_text, iso_text};
 
     #[test]
