@@ -34,6 +34,13 @@ const friends = `(command) =>
       : undefined`;
 
 export const EXTRA = {
+  // The people row with pictures (the lab wish `faces=1`: every seat's but the third): two people,
+  // three people with the third on its initial, and a crowded row of six, which shows the
+  // pictures alone. The names are those the native laboratory gives the same views.
+  "playing&faces=1": { lab: "playing&faces=1" },
+  "playing&three=1&faces=1": { lab: "playing&three=1&faces=1" },
+  "playing&people=6&faces=1": { lab: "playing&people=6&faces=1" },
+  "playing-guest&faces=1": { lab: "playing-guest&faces=1" },
   // The guest's menu: what guests may do, the offer of the Pod, taking the guest out.
   "guest-menu": { lab: "playing", steps: [guest, blur] },
   "guest-menu-remove": { lab: "playing", steps: [guest, remove, blur] },

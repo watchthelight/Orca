@@ -4274,6 +4274,8 @@ name = "orca-native"
 version = "3.0.0"
 dependencies = [
  "accesskit",
+ "data-encoding",
+ "ico",
  "image-webp",
  "log",
  "orca-app",
@@ -4284,6 +4286,7 @@ dependencies = [
  "orca-protocol",
  "orca-ui",
  "serde_json",
+ "tauri-winres",
  "tokio",
  "tray-icon",
  "windows 0.62.2",

@@ -36,7 +36,7 @@ use crate::motion::{curve, duration};
 use crate::pod::{Item, PodView};
 use crate::theme::{radius, space, text};
 use crate::transition::{Drawn, Reflow};
-use crate::widgets::{Button, CLEAR, Kind, avatar, button};
+use crate::widgets::{Button, CLEAR, Kind, avatar_face, button};
 
 /// The height of a row, which is the room a neighbour makes for a carried one.
 pub const ROW: f32 = 56.0;
@@ -440,7 +440,16 @@ fn row(ui: &mut Ui, shown: Shown) -> Node {
             .look(Look { opacity: stepped_back, ..Look::default() })
             .title(words::added_by(&adder.name))
             .access(accesskit::Role::Label, words::added_by(&adder.name))
-            .child(avatar(ui, Some(&adder.name), adder.avatar.hue, 18.0, false)),
+            .child(avatar_face(
+                ui,
+                &format!("seat-{}", adder.id),
+                &adder.name,
+                adder.avatar.hue,
+                18.0,
+                view.faces.of(adder.id),
+                false,
+                true,
+            )),
         );
     }
     let handle = Style {

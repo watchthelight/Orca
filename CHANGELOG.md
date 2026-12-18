@@ -49,6 +49,39 @@ real players or in a Pod of two computers (PROJECT_STATE.md says what was not tr
   older guests in a Pod with a 3.0 host see the new order. A guest of 3.0 asks only a host of
   minor 9 or later.
 
+## 2.6.0 - 2026-12-17
+
+### Changed
+
+- The interface is native Rust: Skia drawing on Direct3D 12, in one program, in place of
+  WebView2 pages. The pictures are meant to stay as they were: 128 screens of 2.5.6 and 2.6 were
+  taken the same way in the test machine and compared (median 1343 pixels apart of 814,000).
+  Measured in the test machine, 10 runs each (`scripts/vm/vm-perf.ps1`): the main window with
+  its content is there after 679 ms against 1550 ms (the first window on screen, 2.5.6's small
+  loading window and 2.6's main window, is at 468 ms and 463 ms); idle private memory is 136 MB
+  against 274 MB; idle processor use is 0.1 percent against 18.9 percent of one core. System
+  Informer over 6 runs (`scripts/probes/si-profile.mjs`): one process against seven.
+- The program is built from `apps/native` and carries its own installer and updater. Copies of
+  2.5.6 are offered it through "Check for updates", signed with the same update key.
+- Help and about shows Renderer and Graphics rows where it showed WebView2.
+
+### Added
+
+- The installer (a copy named `Orca-Install.exe`) replaces an older Orca installed by a setup
+  program: it runs that one's uninstaller, keeps your data, and Home says once that it did.
+- A start that stalls or fails shows a Windows message box that says why, in place of the
+  loading window staying up.
+
+### Fixed
+
+- Who has a track: the marks of friends who have it now show inside opened playlists and lists.
+  2.5.6 left them grey.
+- Discord status: Orca now tries each of Discord's local connections until one answers, and its
+  log says whether it is connected or why not. When Discord stopped answering, 2.5.6 gave up
+  without a word.
+- An installer takeover, when the older Orca's own uninstaller is missing or fails, removes the
+  old program file and uninstaller it left behind (never any data).
+
 ## 2.5.6 - 2026-12-16
 
 ### Added

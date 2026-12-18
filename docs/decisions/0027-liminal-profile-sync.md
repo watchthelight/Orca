@@ -151,8 +151,10 @@ of the invitation, the people row of a Pod and Pod Chat drew the letter's disc o
 2.5.6's do not take the picture either, apart from the invitation's seats). On the owner's
 words "everywhere that member's picture appears: seats, Friends and Pod Chat", the picture of
 a person who keeps one is now drawn in those three, as it is in Friends. A person with no
-picture looks as before. The small marks of the queue (18 pixels) are not crossfaded: they
-take a drawn cover without an identity to fade from, and are not named in the owner's list.
+picture looks as before. The small marks of who has a track (18 pixels) are not crossfaded:
+they take a drawn cover without an identity to fade from, and are not named in the owner's
+list. On `v3.1`, after 2.6.0 was merged in (2026-12-18), the queue's marks of who added a
+track are drawn by the same `avatar_face` and so show the picture and cross-fade with it.
 
 ## Consent
 

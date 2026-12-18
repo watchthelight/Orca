@@ -117,7 +117,14 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .child(Node::icon(t.icon, t.icon_size, ink));
+    .child(Node::icon(t.icon, t.icon_size, ink))
+    // As 2.5.6's `aria-disabled` with a `title`: a reader hears the button is off and why,
+    // and it keeps its place in the Tab order.
+    .said_off(t.off);
+    let node = match (&t.title, t.off) {
+        (Some(reason), true) => node.description(reason.clone()),
+        _ => node,
+    };
     match t.toggle {
         Some(on) => node.toggled(on),
         None => node,

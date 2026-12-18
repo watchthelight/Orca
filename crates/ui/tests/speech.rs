@@ -91,3 +91,20 @@ fn a_box_at_opacity_nought_is_a_control_and_an_inert_one_is_not() {
         tree.controls().into_iter().filter_map(|c| c.access.map(|(_, name)| name)).collect();
     assert_eq!(names, ["Add"]);
 }
+
+#[test]
+fn a_control_said_off_stays_a_control_and_is_not_disabled() {
+    let off = small("off").key(key("speech.off")).access(Role::Button, "Balance").said_off(true);
+    let root = Node::new(Style {
+        size: Size { width: length(200.0), height: length(200.0) },
+        ..Style::default()
+    })
+    .child(off);
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tree = Tree::new(root).expect("the tree is built");
+    tree.layout(&fonts, 200.0, 200.0).expect("the tree is laid out");
+    let controls = tree.controls();
+    assert_eq!(controls.len(), 1, "it is still a control a press and Tab reach");
+    assert!(!controls[0].disabled, "only the reader is told it is off");
+    assert!(controls[0].speech.off);
+}

@@ -262,7 +262,8 @@ pub enum Live {
 
 /// What a screen reader is told of a box beyond its role and name: the states and words that
 /// the page gives with `aria-describedby`, `aria-live`, `aria-pressed` and `aria-checked`,
-/// `aria-valuetext` and `aria-expanded`. Nothing here changes how the box looks or works.
+/// `aria-valuetext`, `aria-expanded` and `aria-disabled`. Nothing here changes how the box
+/// looks or works.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Speech {
     /// A longer account of the box, said after its name (`aria-describedby`).
@@ -275,6 +276,9 @@ pub struct Speech {
     pub value_text: Option<String>,
     /// Open or shut, for what opens a menu or a panel (`aria-expanded`).
     pub expanded: Option<bool>,
+    /// Said to be off while it keeps its place in the Tab order and still takes a press
+    /// (`aria-disabled="true"`, which 2.5.6 used where a button explains itself in a title).
+    pub off: bool,
 }
 
 /// A scrolling region as the window moves it.
@@ -507,6 +511,13 @@ impl Node {
     /// Tells a screen reader the box is open or shut (`aria-expanded`).
     pub fn expanded(mut self, open: bool) -> Self {
         self.item.speech.expanded = Some(open);
+        self
+    }
+
+    /// Tells a screen reader the control is off now (`aria-disabled="true"`), while it stays in
+    /// the Tab order and still takes a press, unlike [`Node::disabled`].
+    pub fn said_off(mut self, off: bool) -> Self {
+        self.item.speech.off = off;
         self
     }
 

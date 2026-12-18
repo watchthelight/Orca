@@ -81,3 +81,26 @@ fn a_clamped_block_keeps_its_lines_and_cuts_the_last_with_an_ellipsis() {
     assert_eq!(fits.len(), 1);
     assert!(none.is_none());
 }
+
+#[test]
+fn a_line_that_all_but_its_last_character_fits_is_cut_without_a_panic() {
+    // The cut is searched among the counts of characters up to all of them. A text whose last
+    // character is the only one that does not fit asks for the one before the last, and the
+    // search once ran past the end (seen in a Pod with a title of 19 characters, 2026-12-17).
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let style = Style::new(Face::Sans, 400.0, 14.0, 20.0);
+    let tail = fonts.shape("\u{2026}", &style).width;
+    let mut cut = 0;
+    let cyrillic =
+        "\u{412}\u{438}\u{440}\u{442}\u{443}\u{430}\u{43b}\u{44c}\u{43d}\u{430}\u{44f} WW";
+    for text in ["Piano jazz WWW", "Tanin Jazz MMMMM", cyrillic, "ab"] {
+        let last = text.char_indices().last().map_or(0, |(at, _)| at);
+        let room = fonts.shape(&text[..last], &style).width + tail;
+        if let Some((head, ellipsis)) = fonts.fit(text, &style, room) {
+            cut += 1;
+            assert!(head.width + ellipsis.width <= room + 1.0 / 128.0);
+        }
+        let _ = fonts.elide(text, &style, room);
+    }
+    assert!(cut >= 1, "at least one of the lines is cut");
+}

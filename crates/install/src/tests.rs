@@ -148,7 +148,9 @@ fn an_older_install_that_cannot_be_uninstalled_is_taken_over() -> Result<()> {
     assert!(native::points_to(&now.shortcut, &now.program)?, "the old link now points here");
     let shown = sandbox.user.open(ENTRY)?.get_string("DisplayVersion")?;
     assert_eq!(shown, env!("CARGO_PKG_VERSION"));
-    assert!(older.uninstaller.exists(), "what could not be uninstalled is not deleted by force");
+    assert!(!older.uninstaller.exists(), "the leftover old program is removed");
+    assert!(!older.dir.join("Orca.exe").exists());
+    assert!(!older.dir.exists(), "an empty old folder is removed");
     assert_eq!(fs::read(older.data.join("profile.json"))?, b"user settings");
     Ok(())
 }
@@ -163,6 +165,42 @@ fn an_older_install_whose_uninstaller_is_gone_is_taken_over_without_running_anyt
     fs::write(&source, b"new")?;
     sandbox.install().install(&source, &no_legacy, |_| Ok(()))?;
     assert!(sandbox.install().owns_entry());
+    Ok(())
+}
+
+#[test]
+fn a_takeover_removes_only_the_old_program_files_and_keeps_anything_else() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let older = Older::make(&sandbox, "0.1.0")?;
+    fs::write(older.dir.join("uninstall-2.exe"), b"x")?;
+    fs::write(older.dir.join("notes.txt"), b"mine")?;
+    let source = sandbox.root.path().join(SETUP);
+    fs::write(&source, b"new")?;
+    let refuses = |_: &Path, _: &Path| Err(io::Error::other("in use"));
+    sandbox.install().install(&source, &refuses, |_| Ok(()))?;
+    assert!(!older.uninstaller.exists());
+    assert!(!older.dir.join("Orca.exe").exists());
+    assert!(!older.dir.join("uninstall-2.exe").exists());
+    assert_eq!(fs::read(older.dir.join("notes.txt"))?, b"mine");
+    assert_eq!(fs::read(older.data.join("profile.json"))?, b"user settings");
+    Ok(())
+}
+
+#[test]
+fn a_takeover_never_cleans_our_own_folder_or_a_data_folder() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    let own = install.program.parent().expect("folder").to_path_buf();
+    fs::create_dir_all(&own)?;
+    fs::write(&install.program, b"ours")?;
+    install.remove_leftovers(&own);
+    assert!(install.program.exists());
+    let data = sandbox.root.path().join(DATA_FOLDER);
+    fs::create_dir_all(&data)?;
+    fs::write(data.join("Orca.exe"), b"kept")?;
+    fs::write(data.join("uninstall.exe"), b"kept")?;
+    install.remove_leftovers(&data);
+    assert!(data.join("Orca.exe").exists() && data.join("uninstall.exe").exists());
     Ok(())
 }
 

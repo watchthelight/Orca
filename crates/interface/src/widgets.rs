@@ -290,6 +290,12 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+/// Lets go of what every avatar showed last frame, so that the next frame has nothing to fade
+/// from. For a test that draws one view after another on one thread; the program never needs it.
+pub fn forget_shown() {
+    SHOWN.with(|all| all.borrow_mut().clear());
+}
+
 /// The circle a picture fills: cropped about its middle (`object-fit: cover`).
 fn face_node(image: sk::Image, size: f32) -> Node {
     let mut face = Node::drawing(

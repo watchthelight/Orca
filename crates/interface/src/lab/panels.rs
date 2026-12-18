@@ -25,7 +25,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
         "add" | "add-results" => Some(Panel::Add),
         state if super::library::wanted(state) => Some(Panel::Add),
         "sync" | "sync-guest" => Some(Panel::Sync),
-        "playing&panel=chat" | "chat-kept" => Some(Panel::Chat),
+        "playing&panel=chat" | "chat-kept" | "chat-faces" => Some(Panel::Chat),
         "lyrics-none" => None,
         state if lyrics_state(state) => Some(Panel::Lyrics),
         state if super::cofront::is_chat(state) => Some(Panel::Chat),
@@ -37,8 +37,8 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "phone"
-        | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
+        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "chat-faces"
+        | "phone" | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
         state if super::library::wanted(state) => ("playing", "telemetry-host"),
         state if lyrics_state(state) => ("playing", "telemetry-host"),
         state if super::cofront::is_chat(state) => ("playing", "telemetry-host"),

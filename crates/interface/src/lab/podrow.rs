@@ -12,7 +12,7 @@ use orca_ui::window::Frame;
 
 use crate::chrome::{title_bar, window};
 use crate::controls::Ui;
-use crate::pod::{Avatar, Participant, PodView, Reacted};
+use crate::pod::{Avatar, Faces, Participant, PodView, Reacted};
 use crate::screens::pod::people::{GuestMenu, Row};
 use crate::screens::pod::recap;
 use crate::screens::standby;
@@ -77,6 +77,19 @@ fn split(wishes: &str) -> Vec<(String, String)> {
             (key.to_owned(), value.to_owned())
         })
         .collect()
+}
+
+/// The pictures of `faces=1` (and of `chat-faces`): the made-by portrait for every seat but the
+/// third, which keeps the initial on its color. 2.5.6's laboratory gives the same seats the same
+/// picture in the same wish (lab/Lab.svelte); the portrait is the artist's, from the intro.
+pub fn lab_faces() -> Faces {
+    thread_local! {
+        static PORTRAIT: Option<orca_ui::sk::Image> = orca_ui::sk::Image::from_encoded(
+            orca_ui::sk::Data::new_copy(include_bytes!("../../assets/made-by.png")),
+        );
+    }
+    let Some(image) = PORTRAIT.with(Clone::clone) else { return Faces::default() };
+    Faces((0..8u8).filter(|seat| *seat != 2).map(|seat| (seat, image.clone())).collect())
 }
 
 /// A person added by `three=1` or `people=n` (lab/Lab.svelte): the first guest's copy under
@@ -149,6 +162,9 @@ impl Resolved {
         }
         if let Some(seats) = self.wish("ad") {
             view.adverts = seats.split(',').filter_map(|seat| seat.parse().ok()).collect();
+        }
+        if self.wish("faces").is_some() {
+            view.faces = lab_faces();
         }
         if self.wish("longtitle").is_some()
             && let Some(current) = &mut view.queue.current

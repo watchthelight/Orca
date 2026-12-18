@@ -296,6 +296,15 @@
     if (wishes.get("picture") !== null && pod !== null) {
       pod.view = { ...pod.view, pictures: [{ of: 0, webp_base64: madeBy.slice(madeBy.indexOf(",") + 1) }] };
     }
+    // Everybody's picture but the third seat's, which keeps its initial: `faces=1` in the address
+    // (the native laboratory's `faces=1` gives the same seats the same picture).
+    if (wishes.get("faces") !== null && pod !== null) {
+      const webp = madeBy.slice(madeBy.indexOf(",") + 1);
+      pod.view = {
+        ...pod.view,
+        pictures: ([0, 1, 3, 4, 5, 6, 7] as ParticipantId[]).map((of) => ({ of, webp_base64: webp })),
+      };
+    }
     // Made-up people on real services, for pictures of Orca shown outside the project:
     // `sample=1` in the address. Nobody real, and no account, is in them.
     if (wishes.get("sample") !== null && pod !== null) {

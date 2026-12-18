@@ -40,8 +40,9 @@ fn the_seats_of_the_invitation_draw_the_pictures() {
 #[test]
 fn the_people_row_and_pod_chat_draw_the_pictures() {
     for n in [2, 3, 4, 6] {
-        // The row's two seats, and the two groups of lines in the chat.
-        assert_eq!(count(&format!("cofront-{n}-chat")), 4, "{n} fronting");
+        // The row's two seats, the two groups of lines in the chat, and the five rows of the
+        // queue that the same person added (the queue draws the adder's picture since 2.6.0).
+        assert_eq!(count(&format!("cofront-{n}-chat")), 9, "{n} fronting");
     }
 }
 

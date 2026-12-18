@@ -15,6 +15,10 @@ path = "src/main.rs"
 
 [dev-dependencies]
 orca-protocol.workspace = true
+data-encoding.workspace = true
+
+[build-dependencies]
+tauri-winres = "0.3.7"
 
 [dependencies]
 orca-app.workspace = true
@@ -24,6 +28,7 @@ orca-install.workspace = true
 orca-ui.workspace = true
 accesskit.workspace = true
 image-webp.workspace = true
+ico = "0.6"
 winit.workspace = true
 orca-interface = { path = "../../crates/interface" }
 log.workspace = true

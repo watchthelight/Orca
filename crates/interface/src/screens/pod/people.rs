@@ -165,7 +165,9 @@ fn who(ui: &mut Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<
         !away,
     );
     // The initial stands on an opaque disc, where the browser draws its text with ClearType.
-    disc.item.look.lcd = true;
+    if view.faces.of(person.id).is_none() {
+        disc.item.look.lcd = true;
+    }
     let mut parts = vec![disc];
     if !crowded {
         parts.push(
@@ -645,20 +647,25 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
         }
     }
     if hosting && !view.full() {
-        let inside = vec![
-            avatar(ui, None, 0.0, 32.0, false),
-            Node::new(Style {
-                display: Display::Flex,
-                flex_direction: FlexDirection::Column,
-                min_size: Size { width: zero(), height: auto() },
-                ..Style::default()
-            })
-            .child(Node::text(
-                ui.fonts.shape(words::INVITE_SOMEONE, &text::META),
-                text::META.line,
-                theme.fg_soft,
-            )),
-        ];
+        // A crowded row shows the invite seat's circle alone, as it shows the people's
+        // pictures alone (2.5.6 People.svelte: `.people--crowded .person__text`); the
+        // button keeps its name for a screen reader.
+        let mut inside = vec![avatar(ui, None, 0.0, 32.0, false)];
+        if !crowded {
+            inside.push(
+                Node::new(Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    min_size: Size { width: zero(), height: auto() },
+                    ..Style::default()
+                })
+                .child(Node::text(
+                    ui.fonts.shape(words::INVITE_SOMEONE, &text::META),
+                    text::META.line,
+                    theme.fg_soft,
+                )),
+            );
+        }
         let button =
             menu_button(ui, keys::INVITE_SEAT, "invite-seat", words::INVITE, false, inside)
                 .title(words::INVITE);

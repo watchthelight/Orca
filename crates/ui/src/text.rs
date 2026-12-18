@@ -284,8 +284,10 @@ impl Fonts {
         if whole.width <= width + 1.0 / 128.0 {
             return whole;
         }
-        let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
-        let (mut low, mut high) = (0, ends.len());
+        // Where each count of characters ends, up to all of them (the text's own end).
+        let ends: Vec<usize> =
+            text.char_indices().map(|(at, _)| at).chain(Some(text.len())).collect();
+        let (mut low, mut high) = (0, ends.len() - 1);
         // The most letters that fit with the mark after them.
         while low < high {
             let middle = (low + high).div_ceil(2);
@@ -316,9 +318,12 @@ impl Fonts {
             return None;
         }
         let tail = self.shape("\u{2026}", style);
-        let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        // Where each count of characters ends, up to all of them (the text's own end): a text
+        // that all but one character of fits with the ellipsis asks for the last of these.
+        let ends: Vec<usize> =
+            text.char_indices().map(|(at, _)| at).chain(Some(text.len())).collect();
         // The largest count of characters kept for which the text and the ellipsis fit.
-        let (mut low, mut high) = (0, ends.len());
+        let (mut low, mut high) = (0, ends.len() - 1);
         let mut best = (self.shape("", style), 0);
         while low < high {
             let middle = (low + high).div_ceil(2);
