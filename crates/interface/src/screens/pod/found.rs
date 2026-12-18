@@ -497,8 +497,7 @@ pub fn plus(
         Plus::Menu { names, open } => (names, *open),
     };
     let s = ui.state(button_key);
-    let pointed = ui.frame.hovered == Some(button_key);
-    let ink = if pointed { theme.fg } else { theme.fg_soft };
+    let ink = mix(theme.fg_soft, theme.fg, s.hover);
     let button = Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,

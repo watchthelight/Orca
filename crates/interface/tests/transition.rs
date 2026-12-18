@@ -381,3 +381,18 @@ fn rows_that_leave_are_reported_where_they_were_drawn_and_rows_out_of_view_only_
     assert_eq!((out[2].id, out[2].opacity), (4, 1.0));
     assert_eq!(out[2].dy, 4888.0);
 }
+
+#[test]
+fn a_finished_departure_between_frames_keeps_the_next_screen_delay() {
+    let mut tweens = Tweens::default();
+    let start = std::time::Instant::now();
+    let mut show = |ms, here| {
+        tweens.frame(start + std::time::Duration::from_millis(ms));
+        tweens.presence(17, here, ways::SCREEN_IN, ways::SCREEN_OUT)
+    };
+    show(0, true);
+    show(10, false);
+    show(200, true);
+    assert_eq!(show(240, true), 0.0);
+    assert!(show(260, true) > 0.0);
+}

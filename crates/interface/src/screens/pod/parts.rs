@@ -2,7 +2,7 @@
 //! The small controls the Pod screen is made of that styles/ui.css does not give whole: an
 //! icon control of another size or colour, held down or off, and the slider (ui/Slider.svelte).
 
-use orca_ui::anim::Key;
+use orca_ui::anim::{Key, sub};
 use orca_ui::icon::Icon;
 use orca_ui::layer;
 use orca_ui::sk;
@@ -11,6 +11,7 @@ use orca_ui::tree::{Corners, Look, Node, solid};
 
 use super::art::snapped;
 use crate::controls::{Ui, mix};
+use crate::motion::duration;
 use crate::theme::radius;
 use crate::widgets::CLEAR;
 
@@ -95,7 +96,13 @@ pub fn tool(ui: &mut Ui, t: Tool) -> Node {
     let theme = ui.theme;
     let state = ui.state(t.key);
     let pointed = ui.frame.hovered == Some(t.key) && !t.off;
-    let ink = if pointed || t.pressed || t.strong { theme.fg } else { theme.fg_soft };
+    let ink = if t.strong || t.pressed {
+        theme.fg
+    } else if t.toggle.is_some() || t.off {
+        if pointed { theme.fg } else { theme.fg_soft }
+    } else {
+        mix(theme.fg_soft, theme.fg, state.hover)
+    };
     let (hover, press) = if t.off { (0.0, 0.0) } else { (state.hover, state.press) };
     let node = Node::new(Style {
         display: Display::Grid,
@@ -141,7 +148,7 @@ pub struct Slider {
     /// The value moves on its own: the part played and the knob are drawn over the line, each
     /// in a layer of its own.
     pub glide: bool,
-    /// The knob shows only while the line is pointed at.
+    /// The knob shows on hover or keyboard focus.
     pub quiet: bool,
     /// The value cannot be changed now.
     pub off: bool,
@@ -150,7 +157,11 @@ pub struct Slider {
 /// A slider as a box: a line 2 pixels thick in a control 20 pixels high.
 pub fn slider(ui: &mut Ui, label: &str, s: Slider) -> Node {
     let theme = ui.theme;
-    let pointed = ui.frame.hovered == Some(s.key);
+    let focus = !s.off && ui.frame.focus_visible && ui.frame.focused == Some(s.key);
+    let held = !s.off && ui.frame.pressed == Some(s.key);
+    let visible = !s.off && (!s.quiet || focus || held || ui.frame.hovered == Some(s.key));
+    let opacity = ui.feedback(sub(s.key, 1), visible, duration::STATE);
+    let radius = 6.0 + 1.2 * ui.feedback(sub(s.key, 2), held, duration::PRESS);
     let (fg, rule) = (theme.fg, theme.rule);
     Node::new(Style {
         flex_grow: 1.0,
@@ -165,15 +176,17 @@ pub fn slider(ui: &mut Ui, label: &str, s: Slider) -> Node {
     .key(s.key)
     .disabled(s.off)
     .slider()
+    .look(Look { outline: focus.then_some((2.0, 4.0, fg)), ..Look::default() })
     .access(accesskit::Role::Slider, label)
-    .with(Box::new(move |canvas, rect| paint_slider(canvas, rect, s, pointed, fg, rule)))
+    .with(Box::new(move |canvas, rect| paint_slider(canvas, rect, s, opacity, radius, fg, rule)))
 }
 
 fn paint_slider(
     canvas: &sk::Canvas,
     rect: sk::Rect,
     s: Slider,
-    pointed: bool,
+    opacity: f32,
+    radius: f32,
     fg: sk::Color4f,
     rule: sk::Color4f,
 ) {
@@ -201,8 +214,10 @@ fn paint_slider(
             canvas.draw_rrect(line, &played);
             canvas.restore();
         });
-        if !s.off && (!s.quiet || pointed) {
-            layer::coverage(canvas, rect, |canvas| knob(canvas, rect, at, fg));
+        if !s.off && opacity > 0.0 {
+            layer::coverage(canvas, rect.with_outset((radius - 6.0, 0.0)), |canvas| {
+                knob(canvas, rect, at, radius, faded(fg, opacity))
+            });
         }
         return;
     }
@@ -221,16 +236,61 @@ fn paint_slider(
     canvas.clip_rect(sk::Rect::new(to, rect.top, rect.right, rect.bottom), None, false);
     canvas.draw_rrect(line, &paint);
     canvas.restore();
-    if !s.off && (!s.quiet || pointed) {
-        knob(canvas, rect, at, fg);
+    if !s.off && opacity > 0.0 {
+        knob(canvas, rect, at, radius, faded(fg, opacity));
     }
 }
 
 /// The knob: 12 pixels, its middle where the control's own knob is, which travels the width
 /// less the knob's own.
-fn knob(canvas: &sk::Canvas, rect: sk::Rect, at: f32, colour: sk::Color4f) {
+fn knob(canvas: &sk::Canvas, rect: sk::Rect, at: f32, radius: f32, colour: sk::Color4f) {
     let middle = (rect.left + (rect.width() - 12.0) * at).round() + 6.0;
     let mut paint = sk::Paint::new(colour, None);
     paint.set_anti_alias(true);
-    canvas.draw_circle((middle, rect.top + 10.0), 6.0, &paint);
+    canvas.draw_circle((middle, rect.top + 10.0), radius, &paint);
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+    use orca_ui::{anim::Tweens, text::Fonts, window::Frame};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn quiet_slider_and_play_follow_the_control_clock() {
+        let fonts = Fonts::new().unwrap();
+        let theme = crate::theme::Theme::of(&crate::sky::sky_at(30.0));
+        let mut tweens = Tweens::default();
+        let mut commands = vec![];
+        let mut frame = Frame::still(&fonts, &mut tweens, (320.0, 200.0), 1.0, &mut commands);
+        let mut ui = Ui { fonts: &fonts, theme, frame: &mut frame };
+        let start = Instant::now();
+        let s = Slider { key: 7, name: "seek", at: 0.5, quiet: true, glide: true, off: false };
+        let mut sample = |ms, focus, down, reduced, off| {
+            ui.frame.tweens.frame(start + Duration::from_millis(ms));
+            ui.frame.tweens.reduced = reduced;
+            ui.frame.focus_visible = focus;
+            ui.frame.focused = Some(s.key);
+            ui.frame.pressed = if down { Some(s.key) } else { None };
+            let node = slider(&mut ui, "Seek", Slider { off, ..s });
+            assert_eq!(node.item.look.outline.is_some(), focus && !off);
+            ui.frame.hovered = Some(9);
+            ui.frame.pressed = if down { Some(9) } else { None };
+            let play = ui.play_state(9);
+            ui.frame.hovered = None;
+            let get = |part| ui.frame.tweens.get(sub(s.key, part)).unwrap();
+            (get(1), get(2), play.scale)
+        };
+        assert_eq!(sample(0, false, false, false, false), (0.0, 0.0, 1.0));
+        sample(10, true, true, false, false);
+        let (fade, grow, scale) = sample(60, true, true, false, false);
+        assert!(fade > 0.0 && fade < grow && grow < 1.0);
+        assert!((scale - (1.0 - 0.03 * grow)).abs() < 0.00001);
+        assert_eq!(sample(110, true, true, false, false).1, 1.0);
+        assert_eq!(sample(160, true, false, false, false).0, 1.0);
+        assert_eq!(sample(260, true, false, false, false), (1.0, 0.0, 1.0));
+        sample(270, false, false, false, false);
+        assert_eq!(sample(280, false, false, true, false).0, 0.0);
+        assert_eq!(sample(290, true, true, true, true).0, 0.0);
+    }
 }

@@ -151,9 +151,20 @@ pub fn button(ui: &mut Ui, b: Button) -> Node {
 
 /// A control that is only an icon (`.icon-button`): 32 pixels, its name for a screen reader.
 pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str) -> Node {
+    sized_icon_button(ui, key, name, icon, label, 20.0)
+}
+
+pub(crate) fn sized_icon_button(
+    ui: &mut Ui,
+    key: Key,
+    name: &'static str,
+    icon: Icon,
+    label: &str,
+    size: f32,
+) -> Node {
     let theme = ui.theme;
     let state = ui.state(key);
-    let ink = if ui.frame.hovered == Some(key) { theme.fg } else { theme.fg_soft };
+    let ink = mix(theme.fg_soft, theme.fg, state.hover);
     Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,
@@ -177,7 +188,7 @@ pub fn icon_button(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label:
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .child(Node::icon(icon, 20.0, ink))
+    .child(Node::icon(icon, size, ink))
 }
 
 /// The hidden line that says a Pod is connecting (`<p class="sr" role="status">`): no size, and

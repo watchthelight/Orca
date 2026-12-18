@@ -199,7 +199,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     };
     let previous = step(ui, keys::PREVIOUS, "previous", Icon::Previous, words::PREVIOUS);
     let next = step(ui, keys::NEXT, "next", Icon::Next, words::NEXT);
-    let state = ui.state(keys::PLAY);
+    let state = ui.play_state(keys::PLAY);
     let ground = if off.is_some() {
         theme.solid
     } else {

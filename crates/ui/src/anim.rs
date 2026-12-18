@@ -141,7 +141,10 @@ impl Tweens {
     fn drive(&mut self, key: Key, target: f32, way: Way, scaled: bool) -> f32 {
         let now = self.now;
         let Way { ms, delay_ms, curve } = way;
-        let (ms, delay_ms) = if self.reduced { (0.0, 0.0) } else { (ms, delay_ms) };
+        if self.reduced {
+            self.set(key, target);
+            return target;
+        }
         let mut turned = false;
         let current = match self.running.get(&key) {
             Some(tween) => {
@@ -155,8 +158,9 @@ impl Tweens {
                     }
                     return value;
                 }
-                turned = true;
-                tween.at(now).0
+                let (value, going) = tween.at(now);
+                turned = going;
+                value
             }
             None => match self.settled.get(&key) {
                 Some(&value) if value == target => return value,

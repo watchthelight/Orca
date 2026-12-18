@@ -377,7 +377,7 @@ fn disc(canvas: &sk::Canvas, rect: sk::Rect, colour: sk::Color4f) {
 fn play(ui: &mut Ui, going: bool, off_why: Option<&str>) -> Node {
     let theme = ui.theme;
     let off = off_why.is_some();
-    let state = ui.state(keys::PLAY);
+    let state = ui.play_state(keys::PLAY);
     let ground = if off {
         theme.solid
     } else {
@@ -412,7 +412,11 @@ fn play(ui: &mut Ui, going: bool, off_why: Option<&str>) -> Node {
 fn cap(ui: &mut Ui, key: Key, name: &'static str, icon: Icon, label: &str, on: bool) -> Node {
     let theme = ui.theme;
     let state = ui.state(key);
-    let ink = if on || ui.frame.hovered == Some(key) { theme.fg } else { theme.fg_soft };
+    let ink = if key == keys::PIN {
+        if on || ui.frame.hovered == Some(key) { theme.fg } else { theme.fg_soft }
+    } else {
+        mix(theme.fg_soft, theme.fg, state.hover)
+    };
     let node = Node::new(Style {
         display: Display::Grid,
         align_items: AlignItems::CENTER,

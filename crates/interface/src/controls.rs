@@ -3,7 +3,7 @@
 //! colour for a pointer over it in 100 ms, it gives a little under a press and settles back,
 //! and the keyboard's focus is drawn as a 2 pixel outline 2 pixels out, in the foreground.
 
-use orca_ui::anim::{Key, sub};
+use orca_ui::anim::{Key, Way, sub};
 use orca_ui::sk;
 use orca_ui::text::Fonts;
 use orca_ui::window::Frame;
@@ -50,28 +50,29 @@ pub fn mix(a: sk::Color4f, b: sk::Color4f, part: f32) -> sk::Color4f {
 impl Ui<'_, '_> {
     /// The state of the control with this key, its transitions moved on to this frame.
     pub fn state(&mut self, key: Key) -> State {
-        let frame = &mut *self.frame;
-        let hovered = frame.hovered == Some(key) || frame.pressed == Some(key);
-        let pressed = frame.pressed == Some(key) && frame.hovered == Some(key);
-        let hover = frame.tweens.to(
-            sub(key, 1),
-            f32::from(u8::from(hovered)),
-            duration::PRESS as f32,
-            curve::standard,
-        );
-        let press = frame.tweens.to(
-            sub(key, 2),
-            f32::from(u8::from(pressed)),
-            duration::PRESS as f32,
-            curve::standard,
-        );
-        // The scale goes in quickly under the press and back a little slower (ui.css, "Press").
-        let give = if pressed { duration::PRESS } else { duration::STATE } as f32;
-        let scale = 1.0
-            - 0.03
-                * frame.tweens.to(sub(key, 3), f32::from(u8::from(pressed)), give, curve::standard);
-        let focus = frame.focus_visible && frame.focused == Some(key);
+        self.button_state(key, duration::STATE)
+    }
+
+    /// Play settles as quickly as it presses in both player sizes.
+    pub(crate) fn play_state(&mut self, key: Key) -> State {
+        self.button_state(key, duration::PRESS)
+    }
+
+    fn button_state(&mut self, key: Key, release: u32) -> State {
+        let held = self.frame.pressed == Some(key);
+        let over = self.frame.hovered == Some(key);
+        let hover = self.feedback(sub(key, 1), over || held, duration::PRESS);
+        let press = self.feedback(sub(key, 2), over && held, duration::PRESS);
+        let give = if over && held { duration::PRESS } else { release };
+        let scale = 1.0 - 0.03 * self.feedback(sub(key, 3), over && held, give);
+        let focus = self.frame.focus_visible && self.frame.focused == Some(key);
         State { hover, press, scale, focus }
+    }
+
+    /// Binary CSS transitions shorten a reversal by the distance already covered.
+    pub(crate) fn feedback(&mut self, key: Key, on: bool, ms: u32) -> f32 {
+        let way = Way { ms: ms as f32, delay_ms: 0.0, curve: curve::standard };
+        self.frame.tweens.presence(key, on, way, way)
     }
 
     /// Whether a box is pointed at or holds the focus in one of its parts (`:hover` and
