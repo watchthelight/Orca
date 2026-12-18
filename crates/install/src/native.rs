@@ -88,14 +88,49 @@ pub fn shortcut(path: &Path, program: &Path, directory: &Path) -> Result<()> {
 }
 
 pub fn points_to(path: &Path, program: &Path) -> Result<bool> {
+    Ok(same_file(&link_target(path)?, program))
+}
+
+/// What a shortcut points at, as it is written in the link.
+pub fn link_target(path: &Path) -> Result<PathBuf> {
     // SAFETY: GetPath takes the buffer length from the slice. No find data requested.
     with_link(|link, file| unsafe {
         file.Load(&HSTRING::from(path), STGM_READ)?;
         let mut target = vec![0u16; 32768];
         link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
         let end = target.iter().position(|c| *c == 0).unwrap_or(target.len());
-        Ok(same_file(&PathBuf::from(OsString::from_wide(&target[..end])), program))
+        Ok(PathBuf::from(OsString::from_wide(&target[..end])))
     })
+}
+
+/// Runs an older NSIS uninstaller silently and waits for it: `/S` for no window, and `_?=` so
+/// that it runs in place and does not hand over to a copy of itself that ends at once. It is
+/// given no flag that deletes the data folder, so the profile stays. At most 90 seconds. The
+/// uninstaller file and its folder are removed afterwards, since `_?=` leaves them.
+pub fn run_uninstaller(uninstaller: &Path, dir: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::time::{Duration, Instant};
+    let mut child = std::process::Command::new(uninstaller)
+        .arg("/S")
+        .raw_arg(format!("_?={}", dir.display()))
+        .spawn()?;
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > Duration::from_secs(90) {
+            let _ = child.kill();
+            return Err(io::Error::other("the older uninstaller did not end in time"));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    if !status.success() {
+        return Err(io::Error::other(format!("the older uninstaller ended with {status}")));
+    }
+    let _ = std::fs::remove_file(uninstaller);
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
 }
 
 /// A link keeps the long name of its target. The program can be known by a short (8.3) name

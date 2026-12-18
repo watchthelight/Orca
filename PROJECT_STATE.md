@@ -1,7 +1,77 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-18.
+
+## Handoff to Codex (2026-12-18)
+
+All Claude agents were stopped on the owner's word ("Stop all agents. I will have Codex do
+these things."). The newest state of each line of work is its branch tip.
+
+### 2.6.0: published 2026-12-18 00:33 UTC
+
+Tag v2.6.0 on main 70282c9 (PR #50 then PR #54). Release run 50191537966 green; draft
+checked (sums, Authenticode same signer as 2.5.6, version 2.6.0, attestation from the tag,
+scripts/probes/embedded-scripts.mjs 17 of 17). latest.json reads 2.6.0.
+
+Not done: getorca.online still links v2.5.6. web/app/release.ts reads the latest release at
+build time, so a rebuild and deploy is all it needs (cd web; npm ci; npm run build; npx
+wrangler@4 deploy, vault entry cloudflare-orca). Deploying is an internet-facing step: it
+needs the owner's yes.
+
+Gotcha: never give the window a shadow with winit's with_undecorated_shadow (it moves the
+client area a pixel and blurs the whole window); crates/ui/src/window.rs `shadow` uses
+DwmExtendFrameIntoClientArea instead.
+
+### 2.6.1: approved by the owner, not started on a branch
+
+His words: "the transitions are too fast i dont even see the blur and it feels like an
+instant jump again". Approved plan ("Go ahead"), same look, star density and dial physics:
+1. Draw the stars in one GPU pass (crates/interface/src/nightsky.rs `paint_stars` draws one
+   per star, about 2,020 at midnight). His bench (crates/interface/examples/still.rs --bench
+   25, 1100x740, RTX 5070 Laptop): day 2.97 ms, deep twilight 6.13 ms, full night 8.96 ms.
+2. Get the night sky ready before dark (2.5.6 Stars.svelte `prepare`, lib/livesky.ts
+   `watchDarkAhead`); native loads it lazily in apps/native/src/scenes.rs `fn night`.
+3. Drive the dial from display refreshes, not an 8 ms timer then vsync.
+His later findings, in his order:
+A. mix_sky() (crates/interface/src/sky.rs) is never called: Golden Hour to Dawn switches
+   palettes at once; 2.5.6 blends over 150 ms when crossing the horizon.
+B. Screen transitions: durations match 2.5.6, but the blur falls below one pixel within
+   about 33 ms; compare actual frames with 2.5.6 before changing any duration.
+C. Some nested Settings pages skip the transition entirely.
+A started, uncommitted attempt at step 1 is in the stopped agent's worktree
+.claude/worktrees/agent-ae22b35a973b06c79 (crates/interface/src/nightsky.rs staged). Nothing
+was pushed. Check that the quick blur is visible again before 2.6.1 ships.
+
+### 3.0.0: branch `v3-integration` (5aa3704), not published, needs the owner's yes
+
+Holds Sponsor, Balance (0028), synced lyrics (0029), Liminal sync (0027) and SoundCloud
+(0026). Not yet merged into it, all pushed:
+- `v3-live-pc` (a08aa6f): Balance and lyrics Passed live on the owner's PC. Its
+  8324715 (off icon buttons disabled) is superseded by main's 954f277 (said off, keeps the tab
+  stop): take its docs, not that commit.
+- `v3-liminal-live` (d9a45dc): the data service is now found on /app, Liminal's WebP
+  pictures decode. Branched before co-fronting moved to 3.1: take the two fixes only.
+- `v3-soundcloud-live` (91bdf23) plus private Orca-attach `soundcloud-live`: presses go
+  through Input.dispatchMouseEvent, volume fix, ad detection; 290e252 (text cut panic) is
+  already on main.
+Then merge main (2.6.0, and 2.6.1 when out) into it, run the full checks, ask the owner.
+
+### 3.1: co-fronting picture, branch `v3.1` (a2498c8)
+
+v3.1 is v3-integration with the co-fronting revert reverted, v3-cofront-live merged and
+main (2.6.0) merged. The owner said "Now the 3.1 work: expedite" and that sameoldshell was
+probably co-fronting at 00:22 UTC; the live check of a real co-front did not finish. Status
+in docs/decisions/0027 stays Passed simulation until a real co-front is seen.
+
+### Rules that bind any tool
+
+Commits as watchthelight <admin@watchthelight.org>, lowercase `area: what changed`, no
+trailers of any kind. ASCII, wtl headers, slop_lint, check_headers, pre-commit gate. `env -u
+CC cargo`. Never publish without the owner's yes; never move a tag. Small fixes do not wait
+on the PR's Rust tests (owner, 2026-12-17). No test makes a player play. No windows on the
+owner's desktop except when he asks; the VM `orca-test` is for that. Delete each build
+output once checked.
 
 ## State on 2026-12-14
 

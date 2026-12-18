@@ -11,6 +11,7 @@
      the screen, close=1 the one about closing the window. ad=1 (or ad=0,1) has those seats
      play an advertisement, as YouTube Music without Premium does. -->
 <script lang="ts">
+  import { emit } from "@tauri-apps/api/event";
   import { onMount, untrack } from "svelte";
   import Frame from "../chrome/Frame.svelte";
   import type { ArtSource } from "../lib/art";
@@ -20,7 +21,7 @@
   import { startLiveSky, stopLiveSky } from "../lib/livesky";
   import type { Player, PlayerStatus } from "../lib/players";
   import { PANES, type Pane } from "../lib/settings";
-  import { friend, SEATS, type Item, type ParticipantId } from "../lib/pod";
+  import { friend, SEATS, type Item, type LoadFailure, type ParticipantId } from "../lib/pod";
   import * as shell from "../lib/shell";
   import { Surroundings } from "../lib/surroundings.svelte";
   import Backdrop from "../pod/Backdrop.svelte";
@@ -295,6 +296,15 @@
     if (wishes.get("picture") !== null && pod !== null) {
       pod.view = { ...pod.view, pictures: [{ of: 0, webp_base64: madeBy.slice(madeBy.indexOf(",") + 1) }] };
     }
+    // Everybody's picture but the third seat's, which keeps its initial: `faces=1` in the address
+    // (the native laboratory's `faces=1` gives the same seats the same picture).
+    if (wishes.get("faces") !== null && pod !== null) {
+      const webp = madeBy.slice(madeBy.indexOf(",") + 1);
+      pod.view = {
+        ...pod.view,
+        pictures: ([0, 1, 3, 4, 5, 6, 7] as ParticipantId[]).map((of) => ({ of, webp_base64: webp })),
+      };
+    }
     // Made-up people on real services, for pictures of Orca shown outside the project:
     // `sample=1` in the address. Nobody real, and no account, is in them.
     if (wishes.get("sample") !== null && pod !== null) {
@@ -343,8 +353,60 @@
       else if (offer === "you") pod.view = { ...view, offer: view.you, can_host: true };
       else if (/^[1-7]$/.test(offer)) pod.view = { ...view, offer: Number(offer) as ParticipantId };
     }
+    // `recap=1`: the end of the Pod, for the card on the standby screen (lib/recap.ts). The
+    // laboratory's End Pod leaves nothing to end, so the page is given `window.__end()`, which
+    // does to the view what the program's leave does: the Pod over, by the host's end. A press
+    // in the picture script calls it once the Pod has stood open, as the card is built from
+    // that last open view.
+    if (wishes.get("recap") !== null && pod !== null) {
+      (window as unknown as { __end?: () => void }).__end = () => {
+        const view = pod.view;
+        pod.view = {
+          ...view,
+          stage: "over",
+          over: view.role === "host" ? { kind: "ended", reason: "host_ended" } : { kind: "left" },
+        };
+      };
+    }
+    // `orcaid=1`: everybody in the Pod has an Orca id, for the people row's Add friend (with
+    // friends on, which a stub of the program's answers gives the page).
+    if (wishes.get("orcaid") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = {
+        ...view,
+        host: view.host === null ? null : { ...view.host, orca_id: `orca-seat-${view.host.id}` },
+        guests: view.guests.map((guest) => ({ ...guest, orca_id: `orca-seat-${guest.id}` })),
+      };
+    }
+    // What is wrong with playback on this side, for the line under the stage's names:
+    // `fail=<kind>` (unavailable, player, timeout, mismatch, other) is a track the player did
+    // not load, `absent=1` a player that is not running, `independent=1` a side that does not
+    // follow the Pod.
+    // `longtitle=1`: the track that plays has a title of many words, for the stage's two lines
+    // and the clamp that cuts the second (`-webkit-line-clamp`).
+    if (wishes.get("longtitle") !== null && pod !== null) {
+      const view = pod.view;
+      const current = view.queue.current;
+      if (current !== null) {
+        const title = "A very long title that goes on and on, past the width of the stage and well beyond a second line of the title, so that it has to be cut";
+        pod.view = { ...view, queue: { ...view.queue, current: { ...current, track: { ...current.track, title } } } };
+      }
+    }
+    const fail = wishes.get("fail");
+    if (fail !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, playback: { ...view.playback, failure: fail as LoadFailure } };
+    }
+    if (wishes.get("absent") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, player: { ...view.player, state: "absent" } };
+    }
+    if (wishes.get("independent") !== null && pod !== null) {
+      const view = pod.view;
+      pod.view = { ...view, player: { ...view.player, follow: "independent" } };
+    }
     if (wishes.get("long") !== null && pod !== null) {
-      const long = (stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
+      const long =(stem: string): string => `${stem}${"x".repeat(40)}`.slice(0, 40);
       const view = pod.view;
       pod.view = {
         ...view,
@@ -420,6 +482,53 @@
       surroundings.stop();
     };
   });
+
+  // --- Settings wishes: licenses=1 and install=pending ------------------------------------
+  // `licenses=1` has the license reader answer with a made-up text (the MIT text, as
+  // scripts/notices/build.mjs prints it), so the licenses view shows without a notices file.
+  // `install=pending` has the update check find version 2.6.0 that can be installed, and the
+  // install never end; a download 40 percent through (3.2 of 8.0 MB) is told once it has begun.
+  const LAB_LICENSES = [
+    "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    'of this software and associated documentation files (the "Software"), to deal',
+    "in the Software without restriction, including without limitation the rights",
+    "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+    "copies of the Software, and to permit persons to whom the Software is",
+    "furnished to do so, subject to the following conditions:",
+    "",
+    "The above copyright notice and this permission notice shall be included in all",
+    "copies or substantial portions of the Software.",
+    "",
+    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+    "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+    "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+    "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+    "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+    "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+    "SOFTWARE.",
+  ].join("\n");
+  const labLicenses: () => Promise<string> =
+    wishes.get("licenses") !== null
+      ? () => Promise.resolve(LAB_LICENSES)
+      : () => Promise.reject(new Error("missing"));
+  const labUpdates: {
+    check: () => Promise<shell.UpdateState>;
+    install: (endPod?: boolean) => Promise<void>;
+  } =
+    wishes.get("install") === "pending"
+      ? {
+          check: () => Promise.resolve({ current: build.version, latest: "2.6.0", installable: true }),
+          install: () => {
+            window.setTimeout(() => {
+              void emit("update-progress", { step: "downloading", received: 3355443, total: 8388608 });
+            }, 400);
+            return new Promise<void>(() => {});
+          },
+        }
+      : {
+          check: () => Promise.resolve({ current: build.version, latest: "9.9.9", installable: false }),
+          install: () => Promise.reject(new Error("debug_build")),
+        };
 </script>
 
 {#snippet backdrop()}
@@ -490,11 +599,8 @@
         signOut: () => Promise.resolve(),
       }}
       onclear={() => Promise.resolve(2)}
-      updates={{
-        check: () => Promise.resolve({ current: build.version, latest: "9.9.9", installable: false }),
-        install: () => Promise.reject(new Error("debug_build")),
-      }}
-      onlicenses={() => Promise.reject(new Error("missing"))}
+      updates={labUpdates}
+      onlicenses={labLicenses}
       onlogs={nothing}
       onintro={nothing}
       onback={() => (screen = "home")}
