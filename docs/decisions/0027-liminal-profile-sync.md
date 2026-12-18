@@ -446,11 +446,17 @@ Co-fronting picture, built on `v3-cofront`:
   They were looked at, with made-up heads on flat colors: no member's picture is in the
   repository.
 
-Not tested for the co-fronting picture: a real Liminal member's picture through the window or
-the public profile (fetched and composed only against made-up data), a peer on a real Pod seeing
-the picture (the avatar path is the one every picture takes, and the protocol is as it was), the
-crossfade drawn in a live window (it is tested on the tree and by the numbers, and not captured
-in motion), and the 150 percent display (stills were drawn at scale 2).
+On 2026-12-18 UTC, after the stale picture write fix, the public profile test
+`real_liminal_front_is_followed_by_the_worker_and_recomposed_once` in
+`apps/native/src/more_cofront_tests.rs` ran for one minute. Its log reported one
+composition and the test kept one WebP. No change of front occurred during that run.
+
+The 3.1 audit also rendered the twelve simulated states above with
+`crates/interface/examples/still.rs --cpu --scale 1.5`. Each place produced a distinct
+image at each count. This checks the off-screen output only.
+
+Still untested are a signed-in window with a real co-front, a peer seeing the picture
+in a real Pod, and a live capture of the crossfade.
 
 Next:
 - the owner signs in once in the window (press "Sign in to Liminal" in Settings > Profile), and

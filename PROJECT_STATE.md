@@ -12,8 +12,11 @@ Apple Music catalog from the private default branch. The public tree holds place
 scripts/probes/embedded-scripts.mjs passed on a local fixture with all 20 obfuscated
 scripts. That was a fixture, not a signed executable. The test did not call the players.
 The Liminal picture workers check the request before writing and before applying a
-reply. Tests use made-up members. No release or deployment. The co-front check remains Passed
-simulation. The web lockfile update is on this branch only.
+reply. The public co-front check passed live for composition. The worker test
+real_liminal_front_is_followed_by_the_worker_and_recomposed_once ran for one minute
+on 2026-12-18 UTC, composed once and kept one WebP. A change of front passed simulation
+only. No peer check in a real Pod. See decision 0027. No release or deployment.
+The web lockfile update is on this branch only.
 
 ## Earlier handoff (2026-12-18)
 
@@ -86,8 +89,8 @@ Then merge main (2.6.0, and 2.6.1 when out) into it, run the full checks, ask th
 
 v3.1 is v3-integration with the co-fronting revert reverted, v3-cofront-live merged and
 main (2.6.0) merged. The owner said "Now the 3.1 work: expedite" and that sameoldshell was
-probably co-fronting at 00:22 UTC; the live check of a real co-front did not finish. Status
-in docs/decisions/0027 stays Passed simulation until a real co-front is seen.
+probably co-fronting at 00:22 UTC. Decision 0027 and the audit above supersede the
+initial handoff for the live check.
 
 ### Rules that bind any tool
 
