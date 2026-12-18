@@ -680,6 +680,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    /// A real lookup at lrclib.net through Orca's own client and lookup code. Needs the
+    /// network, so it is ignored: `cargo test -p orca-app lyrics::tests::live -- --ignored`.
+    #[tokio::test]
+    #[ignore = "asks lrclib.net"]
+    async fn live_lookup_of_a_well_known_song_has_synced_lines_and_the_right_one_at_60_s() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&told);
+        let lyrics = Lyrics::new(Arc::new(Http::default()), move |update| {
+            sink.lock().unwrap_or_else(PoisonError::into_inner).push(update);
+        });
+        lyrics.set_on(true, None, &Handle::current());
+        let query = Query::new(
+            "Never Gonna Give You Up",
+            &["Rick Astley".to_owned()],
+            Some("Whenever You Need Somebody"),
+            213_000,
+        );
+        lyrics.on_track(query, &Handle::current());
+        for _ in 0..400 {
+            if !matches!(lyrics.update().shown, Shown::Loading) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let Shown::Found { lines } = lyrics.update().shown else {
+            panic!("no synced lyrics: {:?}", lyrics.update().shown);
+        };
+        assert!(lines.len() > 20, "only {} lines", lines.len());
+        let at = lines.current(60_000).expect("a line at 60 s");
+        let line = &lines.as_slice()[at];
+        println!("{} lines; at 60 s: [{} ms] {:?}", lines.len(), line.at_ms, line.text);
+        assert!(line.at_ms <= 60_000 && at + 1 < lines.len());
+        assert!(lines.as_slice()[at + 1].at_ms > 60_000);
+        assert!(!line.text.is_empty());
+    }
+
     #[test]
     fn the_user_agent_names_orca_and_its_repository_and_nothing_of_the_listener() {
         assert!(AGENT.starts_with("Orca/"));
