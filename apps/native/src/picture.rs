@@ -21,7 +21,14 @@ pub const QUALITIES: [u8; 3] = [86, 70, 50];
 /// Draws the middle square of `original` (any picture Skia can read) into 96 by 96 pixels, as
 /// unpremultiplied RGBA.
 fn square(original: &[u8]) -> Result<Vec<u8>, String> {
+    // Skia here has no WebP decoder, and the pictures of Liminal (and of PluralKit) are WebP
+    // files, often with an alpha plane and a colour profile (found live on 2026-12-17): those
+    // go through `image-webp`, the crate that reads the program's own kept picture.
     let image = sk::Image::from_encoded(sk::Data::new_copy(original))
+        .or_else(|| {
+            let (w, h, rgba) = crate::pictures::decode(original)?;
+            crate::pictures::image(w, h, &rgba)
+        })
         .ok_or_else(|| "the picture is not one this program can read".to_owned())?;
     let side = image.width().min(image.height()) as f32;
     let from = sk::Rect::from_xywh(
@@ -148,6 +155,31 @@ mod tests {
         let (w, h, rgba) = decode(&webp).expect("it reads back");
         assert_eq!((w, h), (SIZE as i32, SIZE as i32));
         assert!(image(w, h, &rgba).is_some());
+    }
+
+    /// Liminal's own pictures are WebP files, some with an alpha plane (read live on
+    /// 2026-12-17): the shape is made up here, a gradient with a transparent corner.
+    #[test]
+    fn a_webp_picture_with_alpha_is_read_though_skia_has_no_webp_decoder() {
+        let rgba: Vec<u8> = (0..SIZE * SIZE)
+            .flat_map(|at| {
+                let (x, y) = (at % SIZE, at / SIZE);
+                [(x * 2) as u8, (y * 2) as u8, 90, if x < 10 && y < 10 { 0 } else { 255 }]
+            })
+            .collect();
+        let webp = encode(&rgba, 86).expect("encodes");
+        assert!(decode(&webp).is_some(), "the crate reads what it wrote");
+        let pixels = super::pixels(&webp).expect("the program reads a WebP");
+        assert_eq!(pixels.len(), (SIZE * SIZE * 4) as usize);
+        // The middle of the picture is its own colours, not blank.
+        let middle = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+        assert_eq!(pixels[middle + 3], 255);
+        assert!(
+            pixels[middle] > 60 && pixels[middle + 1] > 60,
+            "{:?}",
+            &pixels[middle..middle + 4]
+        );
+        assert!(shrink(&webp).is_ok());
     }
 
     #[test]

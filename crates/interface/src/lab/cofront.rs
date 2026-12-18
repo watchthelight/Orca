@@ -102,8 +102,53 @@ fn image_of(width: i32, height: i32, rgba: &[u8]) -> Option<sk::Image> {
     sk::images::raster_from_data(&info, sk::Data::new_copy(rgba), width as usize * 4)
 }
 
+/// A picture file decoded to straight RGBA, or `None` when it is not a picture.
+fn decoded(bytes: &[u8]) -> Option<Picture> {
+    let image = sk::Image::from_encoded(sk::Data::new_copy(bytes))?;
+    let (width, height) = (image.width(), image.height());
+    let mut surface = sk::surfaces::raster_n32_premul((width, height))?;
+    surface.canvas().draw_image(&image, (0, 0), None);
+    let info =
+        sk::ImageInfo::new((width, height), sk::ColorType::RGBA8888, sk::AlphaType::Unpremul, None);
+    let mut rgba = vec![0u8; width as usize * height as usize * 4];
+    surface.read_pixels(&info, &mut rgba, width as usize * 4, (0, 0)).then_some(Picture {
+        width,
+        height,
+        rgba,
+    })
+}
+
+/// Development only: `ORCA_DEV_COFRONT_DIR` names a folder (outside the repository) with
+/// `names.txt`, one member's name a line, and `<n>.png`, the picture of member n (a member
+/// with no file has the initial on a color). The states then draw those members instead of the
+/// made-up heads, for a look at real pictures. The `liminal-live` example of orca-app saves
+/// the pictures as `<n>.webp`; this build of Skia has no WebP decoder, so convert them to PNG
+/// first. `None` when the variable is unset or the folder has fewer than `count` names.
+fn real_slices(count: usize) -> Option<Vec<Slice>> {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORCA_DEV_COFRONT_DIR")?);
+    let names = std::fs::read_to_string(dir.join("names.txt")).ok()?;
+    let names: Vec<&str> = names.lines().collect();
+    if names.len() < count {
+        return None;
+    }
+    Some(
+        (0..count)
+            .map(|at| Slice {
+                name: names[at].into(),
+                hue: 50.0 * at as f64 + 20.0,
+                picture: std::fs::read(dir.join(format!("{at}.png")))
+                    .ok()
+                    .and_then(|bytes| decoded(&bytes)),
+            })
+            .collect(),
+    )
+}
+
 /// The slices of `count` made-up members in order; the sixth has no picture.
 pub fn slices(count: usize) -> Vec<Slice> {
+    if let Some(real) = real_slices(count) {
+        return real;
+    }
     (0..count)
         .map(|at| Slice {
             name: MEMBERS[at % MEMBERS.len()].name.into(),

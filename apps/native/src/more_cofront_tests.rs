@@ -332,3 +332,141 @@ async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
     assert_eq!(id_of(&shell), Some(second), "a failed read does not take the picture away");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// By hand, with network pictures saved by `cargo run -p orca-app --example liminal-live -- <name>
+/// <folder>`: `ORCA_DEV_COFRONT_DIR=<folder> cargo test -p orca-native real_liminal -- --ignored`.
+/// Real pictures go through the program's own reading (`picture::pixels`), are put together as
+/// 2, 3 and 4 slices and shrunk to the WebP Orca keeps, which must stay under the limit.
+#[test]
+#[ignore = "needs real pictures saved by hand, outside the repository"]
+fn real_liminal_pictures_read_compose_and_fit() {
+    let dir =
+        PathBuf::from(std::env::var_os("ORCA_DEV_COFRONT_DIR").expect("ORCA_DEV_COFRONT_DIR"));
+    let names = std::fs::read_to_string(dir.join("names.txt")).expect("names.txt");
+    let mut slices = Vec::new();
+    for (at, name) in names.lines().enumerate() {
+        let picture = std::fs::read(dir.join(format!("{at}.webp")))
+            .ok()
+            .map(|bytes| pixels_of(&bytes).expect("the program reads the real picture"));
+        slices.push(orca_interface::cofront::Slice {
+            name: name.into(),
+            hue: 40.0 * at as f64,
+            picture,
+        });
+    }
+    let fonts = orca_ui::text::Fonts::new().expect("fonts");
+    for count in 2..=slices.len() {
+        let composed = orca_interface::cofront::compose(
+            &slices[..count],
+            picture::SIZE,
+            orca_interface::cofront::seam_width(orca_interface::cofront::SENT_SCALE),
+            &fonts,
+        )
+        .expect("composed");
+        let kept = picture::keep_pixels(&composed.rgba).expect("kept");
+        assert!(kept.len() <= orca_app::avatar::MAX_AVATAR_BYTES, "{count}: {} bytes", kept.len());
+        println!("{count} slices: {} bytes", kept.len());
+    }
+}
+
+/// By hand, against the real site, with network and no window: the shell's own path for a
+/// followed profile. `ORCA_DEV_COFRONT_PROFILE=<name> ORCA_DEV_COFRONT_OUT=<folder>
+/// ORCA_DEV_COFRONT_MINUTES=<n> cargo test -p orca-native real_liminal_front -- --ignored
+/// --nocapture`. The worker of orca-app reads the profile on its own schedule (the front every
+/// five minutes); each time its answer changes the shell is told, as the program is, and the
+/// merged picture is made when the key of the front changed. The shell is told again every few
+/// seconds with nothing new, which must not make a picture. The kept pictures are written to the
+/// folder (outside the repository: they are real members'). Ends at the time, or when a file
+/// named `stop` appears in the folder.
+#[tokio::test]
+#[ignore = "needs the network and a profile with a real co-front, run by hand"]
+async fn real_liminal_front_is_followed_by_the_worker_and_recomposed_once() {
+    let profile = std::env::var("ORCA_DEV_COFRONT_PROFILE").expect("ORCA_DEV_COFRONT_PROFILE");
+    let out =
+        PathBuf::from(std::env::var_os("ORCA_DEV_COFRONT_OUT").expect("ORCA_DEV_COFRONT_OUT"));
+    let minutes: u64 =
+        std::env::var("ORCA_DEV_COFRONT_MINUTES").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+    std::fs::create_dir_all(&out).expect("out");
+    let folder = scratch("live");
+    let mut shell = shell_in(&folder);
+    shell.name = "Bash".to_owned();
+    shell.core.start_liminal();
+    shell.more.beyond.liminal_url = Field::new(&profile);
+    shell.sync_liminal();
+    assert!(shell.liminal_key(keys::CONNECT));
+    assert!(shell.liminal_key(keys::FOLLOW));
+    let log = |line: String| {
+        use std::io::Write;
+        println!("{line}");
+        if let Ok(mut file) =
+            std::fs::OpenOptions::new().create(true).append(true).open(out.join("sync.log"))
+        {
+            let _ = writeln!(file, "{line}");
+        }
+    };
+    let stamp = || {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        format!("{:02}:{:02}:{:02}Z", (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
+    };
+    let end = Instant::now() + Duration::from_secs(minutes * 60);
+    let mut version = u64::MAX;
+    let mut last_front: Vec<String> = Vec::new();
+    let mut kept_before: Option<Vec<u8>> = None;
+    let mut kept_count = 0;
+    while Instant::now() < end && !out.join("stop").exists() {
+        let state = shell.core.liminal_state();
+        let changed = state.version != version;
+        let composed_before = shell.more.followed.composed;
+        // The program calls this when the sync says it changed; here it is also called on every
+        // tick, which has to be harmless.
+        shell.liminal_changed();
+        let composed_now = shell.more.followed.composed;
+        let members: Vec<Member> = state
+            .snapshot
+            .as_ref()
+            .map(|s| s.fronting.iter().map(|f| f.member.clone()).collect())
+            .unwrap_or_default();
+        let front: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+        if changed {
+            version = state.version;
+            log(format!(
+                "{} sync-changed version={} status={:?} fronting={:?} composed={}",
+                stamp(),
+                state.version,
+                state.status,
+                front,
+                composed_now
+            ));
+        }
+        if front != last_front {
+            log(format!("{} FRONT CHANGED {:?} -> {:?}", stamp(), last_front, front));
+            last_front = front.clone();
+        }
+        if composed_now != composed_before {
+            let refs: Vec<&Member> = members.iter().collect();
+            log(format!("{} COMPOSED #{composed_now} for {:?}", stamp(), front));
+            let key = key_of(&refs);
+            assert_eq!(shell.more.followed.asked.as_deref(), Some(key.as_str()));
+            // Wait for the kept picture to change, then keep a copy to look at.
+            for _ in 0..600 {
+                if let Some(kept) = shell.core.avatar_get()
+                    && kept.source == Some(Source::Liminal)
+                    && Some(&kept.bytes) != kept_before.as_ref()
+                {
+                    kept_count += 1;
+                    std::fs::write(out.join(format!("kept-{kept_count}.webp")), &kept.bytes)
+                        .expect("write");
+                    log(format!("{} kept-{kept_count}.webp {} bytes", stamp(), kept.bytes.len()));
+                    kept_before = Some(kept.bytes);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+    log(format!("{} ended, composed {} times", stamp(), shell.more.followed.composed));
+    let _ = std::fs::remove_dir_all(&folder);
+}

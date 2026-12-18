@@ -433,6 +433,32 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[tokio::test]
+async fn the_service_is_found_through_the_application_page_when_the_front_page_is_plain() {
+    let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
+    {
+        let mut site = site.lock().expect("lock");
+        let mut put = |key: &str, body: &str| {
+            site.answers.insert(key.to_owned(), (200, body.to_owned()));
+        };
+        // Shaped like the live site on 2026-12-17: a landing page with no application script
+        // at `/`, the script on `/app`. Names, address and key are made up.
+        put("GET /", "<html><script src=\"/site.js\"></script></html>");
+        put(
+            "GET /app",
+            "<html><script type=\"module\" crossorigin src=\"/assets/index-Made1.js\"></script>",
+        );
+        put(
+            "GET /assets/index-Made1.js",
+            "var a=\"https://madeupproject.supabase.co\",k=\"sb_publishable_MadeUpKey_123456789\";",
+        );
+    }
+    let reader = Reader::at(&origin, None, None).expect("reader");
+    let found = reader.discover().await.expect("found");
+    assert_eq!(found.api, "https://madeupproject.supabase.co");
+    assert_eq!(found.key, "sb_publishable_MadeUpKey_123456789");
+}
+
 /// A window that answers from a list, the last answer for ever.
 struct Made(Mutex<Vec<WindowAnswer>>, Arc<AtomicUsize>);
 

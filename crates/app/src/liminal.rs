@@ -551,8 +551,19 @@ impl Reader {
 
     /// Reads the front page and its script for the data service, and keeps what it finds.
     async fn discover(&self) -> Result<Service, Failure> {
-        let page = self.page("/").await?;
-        let script = script_in(&page).ok_or(Failure::Shape("no script in the front page"))?;
+        // The front page is a plain landing page since 2026-12-17 (checked live); the
+        // application's own page carries the script. `/` stays as the second try, for a site
+        // that serves the application there.
+        let mut script = None;
+        for path in ["/app", "/"] {
+            if let Ok(page) = self.page(path).await {
+                script = script_in(&page);
+                if script.is_some() {
+                    break;
+                }
+            }
+        }
+        let script = script.ok_or(Failure::Shape("no script in the application page"))?;
         let body = self.page(&script).await?;
         let found = service_in(&body).ok_or(Failure::Shape("no data service in the script"))?;
         if let Some(folder) = &self.folder {
