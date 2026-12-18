@@ -69,7 +69,7 @@ async fn a_picture_of_the_system_shows_and_the_front_is_not_used_until_asked() {
     assert_eq!(view.link, Link::Held);
     assert_eq!(view.system, "A Stellar Constellation");
     assert_eq!(view.members, 2);
-    assert_eq!(view.fronting.as_deref(), Some("Sage"));
+    assert_eq!(view.fronting, ["Sage"]);
     assert!(!view.follow);
     // Not connected through the button: no user name is kept, so nothing stands in.
     assert_eq!(shell.pod_name(), "Bash");
@@ -96,7 +96,7 @@ async fn the_fronting_member_stands_for_the_listener_while_asked_and_not_after()
     shell.core.liminal_hold(system(None, true));
     shell.liminal_changed();
     assert_eq!(shell.pod_name(), "Bash");
-    assert_eq!(shell.more.beyond.liminal.fronting, None);
+    assert!(shell.more.beyond.liminal.fronting.is_empty());
 
     shell.core.liminal_hold(system(Some("Sage"), true));
     shell.liminal_changed();
@@ -196,4 +196,20 @@ fn only_the_latest_front_or_restore_can_write_and_reply() {
     assert!(!first.current());
     assert!(!restore.current());
     assert!(again.current());
+}
+
+#[tokio::test]
+async fn profile_includes_an_active_co_conscious_member_from_the_window() {
+    let mut shell = shell();
+    let members = serde_json::json!([
+        {"id": "a", "name": "A", "currently_fronting": true, "presence_type": "co-conscious"},
+        {"id": "b", "name": "B", "currently_fronting": true, "presence_type": "fronting"},
+        {"id": "c", "name": "C", "currently_fronting": false, "presence_type": "co-conscious"}
+    ]);
+    let snapshot =
+        orca_app::liminal::snapshot_from_window(&members, &serde_json::json!([]), "test")
+            .expect("window snapshot");
+    shell.core.liminal_hold(snapshot);
+    shell.liminal_changed();
+    assert_eq!(shell.more.beyond.liminal.fronting, ["B", "A"]);
 }

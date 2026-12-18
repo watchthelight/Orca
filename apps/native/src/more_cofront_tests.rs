@@ -210,6 +210,7 @@ async fn the_sent_picture_is_the_merged_one_while_the_switch_is_on_and_the_own_o
     assert_eq!(shell.core.avatar_get().expect("kept").bytes, own);
     assert_eq!(shell.pod_name(), "Bash");
 
+    assert_eq!(shell.more.beyond.liminal.fronting, ["Sage", "Alex"]);
     // On: the merged picture is made and kept, and the name is the first one's.
     assert!(shell.liminal_key(keys::FOLLOW));
     assert_eq!(shell.more.followed.composed, 1);
