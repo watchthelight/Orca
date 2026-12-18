@@ -370,6 +370,51 @@ Done:
   the script, the read, tests against a made-up port), the worker's window branch, Sign in and
   Sign out in Settings, lab states `settings-liminal-sign-*`.
 
+### Live check of the co-fronting picture, 2026-12-17 (branches `v3-cofront-live` and `v3.1`)
+
+Run without the owner, after he said one of the two public test systems would put two or more
+members in front. No window and no browser were used. Orca's own reader watched both profiles
+(`cargo run -p orca-app --example liminal-watch`, one read of the front of each every 180
+seconds, written to a log outside the repository).
+
+Passed live (a real co-front, `sameoldshell`, Silly Goose Squad, 2026-12-17):
+- From 22:50 UTC the reader found two fronting, in the site's order: Mihou, then a member named
+  `test` (no picture, color `#6A5C8A`; the system's seventh member). Mihou has a WebP picture on
+  `media.liminaldid.com`. `geministarlights` kept Sage alone throughout.
+- The merged picture was composed from the real picture by the program's own path (the
+  `real_liminal_front_is_followed_by_the_worker_and_recomposed_once` test of
+  `apps/native/src/more_cofront_tests.rs`, below) and as off-screen stills of a seat, Pod Chat and
+  Friends at scales 1 and 2 (`still` with `ORCA_DEV_COFRONT_DIR`, the picture converted to PNG
+  for the lab). They were looked at: two slices, one diagonal cut from top left to bottom
+  right, Mihou's picture in the upper right (slice 0) and `test` in the lower left (slice 1) as
+  the initial T on the soft color of its hue, a thin dark seam, the circle crop, Mihou's picture
+  centred in its half, the same picture in all three places. The picture the program kept and
+  would send (96 pixels, 4.5 KB WebP, source `liminal`) looked the same. The live run did not
+  read the Pod name back; that it is the first fronter's is asserted by the tests of
+  `more_cofront_tests.rs` with made-up fronters (`pod_name` is `Sage` for `Sage, Alex`).
+- Orca's own worker (`orca_app::liminal::Liminal` on the real site, five-minute schedule, the
+  shell's `liminal_changed` and composer behind it, no window) read the profile, found the two
+  fronting at its first read and composed once. The shell was told again every five seconds
+  with nothing new and composed nothing more: one composition for one key.
+
+Not seen live: a change of the front. For the whole watch, which ran until the report below was
+written, `sameoldshell` stayed at Mihou and `test`. What stands in for it: the worker follows a
+front that changes through one call each, tested against a made-up site
+(`the_worker_follows_a_front_that_changes_in_one_reading_each` in
+`crates/app/src/liminal_tests.rs`, with the interval shortened by a test-only setting), and the
+composer is made again once per key (`it_is_made_again_only_when_the_front_changes`, made-up
+members).
+
+Simulated checks on `v3.1`: the composer with 2, 3, 4 and 6 made-up fronters (6 has one member
+with no picture and the "+2" badge) as stills of the seat, Pod Chat and Friends at scales 1 and
+2, looked at: the cuts, the order (upper right and lower left; top, lower right and lower left;
+top, right, bottom and left), faces centred in their slices, the seams, the circle and the badge
+are as the table says, and legible at scale 1.
+
+Status of the co-fronting picture: Passed live for composing and showing a real co-front
+(`sameoldshell`, 2026-12-17); Passed simulation for the change of front (worker and composer);
+Not tested: a change of front on the real site, and a peer in a Pod seeing the picture.
+
 Co-fronting picture, built on `v3-cofront`:
 - the composer, `crates/interface/src/cofront.rs`: the cuts for 2 to 4 members, the "+N" badge
   for 5 or more, the seams, the circle, the initial for a member with no picture. Tests
