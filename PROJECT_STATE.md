@@ -24,7 +24,26 @@ GPU readback for opening, first midnight, and a later drag and reversal:
 | purge (eviction after opening) | 6.63 | 11.36 | 12.61 |
 
 These off-screen runs exclude Present and input during preparation.
-Live behavior after a long idle still needs confirmation.
+The idle check below uses real windows with the simulated player.
+
+scripts/probes/dial-idle.ps1, orca-test VM, RTX 5070 Laptop GPU,
+debug builds, local sky maps. Open after 10 seconds of startup plus
+65 seconds idle, then press midnight. Both builds saved midnight on
+both runs. Swap the executable names for the second run. Peaks in ms
+from ORCA_DEV_FRAME_LOG, measured with Get-DialTimes in the probe.
+
+| Order | Build | Opening draw | Night draw | Night Present return gap |
+| --- | --- | ---: | ---: | ---: |
+| First | fea5406 | 4.50 | 110.18 | 119.87 |
+| Second | db9a92a | 4.77 | 7.88 | 17.16 |
+| First | db9a92a | 4.48 | 8.11 | 18.05 |
+| Second | fea5406 | 4.42 | 92.53 | 102.11 |
+
+The earlier build spent 108.30 and 90.56 ms in paint on the slow frames.
+The VM reported zero sync timestamps. Present return gaps do not measure
+display time. This leaves input during startup and Radeon unverified.
+The longest individual warm step on db9a92a in these frame logs took
+676.72 ms, so early input could still wait for preparation.
 
 Branch dial-night-warm follows dial-smooth-302. The GPU now draws the
 dark dial, star mesh and Milky Way off screen during warm-up. Loading
