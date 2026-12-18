@@ -598,6 +598,15 @@ pub fn rehearsal(ui: &mut Ui, day: Day, elevation: f64) -> Vec<Node> {
 /// The GPU sees three different draws on the way into night. Compiling
 /// SkSL alone leaves pipeline creation and texture uploads for the first drag.
 pub fn night_rehearsal(ui: &mut Ui, day: Day) -> Vec<Node> {
+    // Dark acrylic, then the star mesh alone, then the Milky Way beneath it.
+    [-8.0, -17.0, -22.0]
+        .into_iter()
+        .map(|elevation| night_frame(ui, day.clone(), elevation))
+        .collect()
+}
+
+/// Paint a complete dial over the simulated sky at this elevation.
+pub fn night_frame(ui: &mut Ui, day: Day, elevation: f64) -> Node {
     use crate::nightsky::{self, Night};
     use crate::sky::{painted, sky_at};
     let saved = ui.theme;
@@ -605,32 +614,28 @@ pub fn night_rehearsal(ui: &mut Ui, day: Day) -> Vec<Node> {
     view.minutes = 0.0;
     view.light = words::phase(Phase::Night).into();
     view.back = Some(words::BACK_TO_SUNRISE);
-    let maps = nightsky::shared_maps(nightsky::default_sky_dir()).ok();
-    let mut frames = Vec::new();
-    // Dark acrylic, then the star mesh alone, then the Milky Way beneath it.
-    for elevation in [-8.0, -17.0, -22.0] {
-        let sky = sky_at(elevation);
-        ui.theme = Theme::of(&sky);
-        let night = (sky.stars > 0.0).then(|| match &maps {
-            Some(maps) => Night::at(
-                maps.clone(),
+    let sky = sky_at(elevation);
+    ui.theme = Theme::of(&sky);
+    let fg = ui.theme.fg;
+    let night = move |canvas: &sk::Canvas, rect| {
+        if sky.stars == 0.0 {
+            return;
+        }
+        let sky = match nightsky::shared_maps(nightsky::default_sky_dir()) {
+            Ok(maps) => Night::at(
+                maps,
                 nightsky::REFERENCE_DAY,
                 nightsky::REFERENCE_PLACE,
                 sky.stars,
                 elevation,
             ),
-            None => Night::seeded(sky.stars, ui.theme.fg),
-        });
-        let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
-        frames.push(crate::chrome::window_with_night(
-            painted(&sky, None),
-            Node::default(),
-            Some(bar),
-            night,
-        ));
-    }
+            Err(_) => Night::seeded(sky.stars, fg),
+        };
+        sky.paint(canvas, rect);
+    };
+    let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
     ui.theme = saved;
-    frames
+    crate::chrome::window_with_night(painted(&sky, None), Node::default(), Some(bar), night)
 }
 
 /// The sun dial's place in the title bar: the button alone while it is closed, and the panel

@@ -2953,19 +2953,18 @@ impl App for Shell {
     fn warm_first(&mut self, frame: &mut Frame) -> Vec<Node> {
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
-        orca_interface::sundial::rehearsal(&mut ui, (*self.sky_day()).clone(), elevation)
+        let day = (*self.sky_day()).clone();
+        let mut frames = orca_interface::sundial::rehearsal(&mut ui, day.clone(), elevation);
+        frames.extend(orca_interface::sundial::night_rehearsal(&mut ui, day));
+        frames
     }
 
     fn warm(&mut self, frame: &mut Frame) -> Vec<Node> {
         let fonts = frame.fonts;
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts, theme: Theme::of(&sky_at(elevation)), frame };
-        orca_interface::nightsky::prepare(
-            (ui.frame.size.0 * ui.frame.scale).into(),
-            (ui.frame.size.1 * ui.frame.scale).into(),
-        );
         let day = (*self.sky_day()).clone();
-        let mut screens = orca_interface::sundial::night_rehearsal(&mut ui, day.clone());
+        let mut screens = Vec::new();
         let was = self.settings_pane;
         for pane in Pane::ALL {
             self.settings_pane = pane;
@@ -3049,6 +3048,9 @@ impl App for Shell {
             screens.push(invite::invite(&mut ui, &view, None));
             screens.push(standby::standby(&mut ui, Some(&view), true, None));
         }
+        // Revisit the large sky textures after the screen layers have competed
+        // for Skia's cache. Keep the normal budget and allow later eviction.
+        screens.push(orca_interface::sundial::night_frame(&mut ui, day, -22.0));
         screens
     }
 
@@ -3133,6 +3135,10 @@ pub fn date_text_utc(ms: u64) -> String {
         (of_day % 3600) / 60
     )
 }
+
+#[cfg(test)]
+#[path = "dial_gpu_tests.rs"]
+mod dial_gpu_tests;
 
 #[cfg(test)]
 mod tests {

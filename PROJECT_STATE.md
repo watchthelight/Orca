@@ -5,6 +5,27 @@ Last updated: 2026-12-18.
 
 ## First night turn (2026-12-18)
 
+On fea5406 the live ORCA_DEV_FRAME_LOG trace after idle still showed a
+59.01 ms first turn frame (56.31 ms painting). The priority pass now
+draws night right after the panel, before other screen transitions.
+The last warm-up draw refreshes the sky textures within the same cache
+budget. Midnight rounding also wraps to the start of the day.
+
+apps/native/src/dial_gpu_tests.rs first_night_turn (ignored), simulated
+player, local maps, RTX 5070 Laptop GPU. One fresh process per
+ORCA_DEV_NIGHT_TEST mode, 60 Hz input. Peak milliseconds including
+GPU readback for opening, first midnight, and a later drag and reversal:
+
+| Mode | Open | First midnight | Reverse |
+| --- | ---: | ---: | ---: |
+| cold (preparation disabled) | 119.03 | 224.55 | 13.88 |
+| early (priority pass complete) | 3.91 | 10.22 | 13.08 |
+| full (both passes complete) | 4.39 | 9.61 | 12.43 |
+| purge (eviction after opening) | 6.63 | 11.36 | 12.61 |
+
+These off-screen runs exclude Present and input during preparation.
+Live behavior after a long idle still needs confirmation.
+
 Branch dial-night-warm follows dial-smooth-302. The GPU now draws the
 dark dial, star mesh and Milky Way off screen during warm-up. Loading
 the maps and compiling the Skia effects left work for the first turn.
