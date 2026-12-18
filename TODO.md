@@ -1,0 +1,60 @@
+<!-- <wtl> project: orca | file: TODO.md | author: watchthelight </wtl> -->
+# Orca audit checklist
+
+Start at **3.1.2**. Work from the top, one audit at a time. Each checkbox
+shows the version **after** that audit passes. Add 5 to the patch number
+for each completed audit. After 30 checks the version is **3.1.152**.
+
+Before checking a box, fix confirmed defects, rerun the relevant tests and
+record the test or script, environment, result and commit in PROJECT_STATE.md.
+Link that evidence beside the checked item. Keep a live check open if only
+simulation passed. Follow CLAUDE.md for player tests and private data.
+
+In the same change, update Cargo.toml, Cargo.lock, apps/desktop/package.json
+and apps/desktop/src/lab/fixtures.ts. Run the repository checks. A version
+bump does not authorize a tag or release.
+
+## Identity and privacy
+
+- [ ] **3.1.7 - Liminal sign-in.** Switch between public and signed-in systems, expire the session and disconnect. Check that sharing stops and the original name and picture return.
+- [ ] **3.1.12 - Liminal co-fronting.** Follow real changes from one to several fronters and back. Verify order, missing pictures, the extra-member count and what a peer sees in seats, Pod Chat and Friends.
+- [ ] **3.1.17 - Friends and presence.** Accept a friend request, go offline and remove the friend. Check that presence and picture updates reach only the intended people after reconnecting.
+- [ ] **3.1.22 - Discord.** Restart Discord during a Pod and toggle presence. Verify reconnection, the participant count and removal of the status when disabled.
+- [ ] **3.1.27 - Local data and diagnostics.** Inspect profile files, logs, crash reports and exported diagnostics after sign-out. Check for credentials, private member details and invitation links.
+
+## Windows rendering and interaction
+
+- [ ] **3.1.32 - Radeon startup.** Launch on the affected integrated GPU after an update and from a cold start. Verify visible content and measure idle CPU with the overlay on and off.
+- [ ] **3.1.37 - Multiple displays.** Move Orca between GPUs, refresh rates and DPI scales. Check sharpness, pointer alignment and frame pacing using real window captures.
+- [ ] **3.1.42 - Window placement.** Snap, drag, minimize, restore from the tray and unplug a display. Confirm the title bar stays reachable and the window can always be moved.
+- [ ] **3.1.47 - First interaction.** Press the dial during startup, enter night after idle and reverse across sunrise. Use scripts/probes/dial-idle.ps1 for opening and night timings and first_night_turn for reversal.
+- [ ] **3.1.52 - Transitions and glass.** Compare recorded frames with 2.5.6 for nested Settings, menu acrylic, blur and sky color changes. Check for jumps and late effects.
+- [ ] **3.1.57 - Search and scrolling.** Type rapidly while artwork loads, scroll a long library and switch services. Verify stable icons, selection, result order and last-used service.
+- [ ] **3.1.62 - Accessibility.** Navigate Home, Settings and a Pod by keyboard and screen reader. Check focus return, control names, larger text and reduced motion during an animation.
+
+## Players and catalog matching
+
+- [ ] **3.1.67 - Spotify queue capture.** Test host and guest additions, repeated songs, a locked queue and a dropped connection. Check that only the exact accepted entry leaves Spotify.
+- [ ] **3.1.72 - Spotify library.** Compare liked songs, playlists and albums across pages. Check reconnects, unavailable tracks and duplicate results.
+- [ ] **3.1.77 - TIDAL.** Verify album order, exact track selection, seeking and volume restoration after restarting the player.
+- [ ] **3.1.82 - YouTube Music.** Test sign-in persistence, background playback and recovery after closing the app window. Verify unrelated browser audio is untouched.
+- [ ] **3.1.87 - Qobuz.** Check link imports, recording selection, unavailable releases and recovery from a delayed load.
+- [ ] **3.1.92 - Apple Music.** Test signed-in and signed-out states, preview limits, catalog matching and mute restoration.
+- [ ] **3.1.97 - SoundCloud.** Check short links, private or removed tracks, sign-in persistence and volume after restarting.
+- [ ] **3.1.102 - Cross-service matching.** Compare studio, live, remastered, explicit and clean versions across providers. Verify manual corrections survive restart and can be cleared.
+
+## Pod behavior and reliability
+
+- [ ] **3.1.107 - Invitations and access.** Try valid, expired and revoked invitations. Verify admission, refusal and participant limits from both sides.
+- [ ] **3.1.112 - Playback timing.** Measure start, pause, seek and drift recovery across different providers under latency and packet loss. Compare host and guest timelines.
+- [ ] **3.1.117 - Queue consistency.** Race additions, moves, removals, Shuffle and Balance from multiple participants. Verify permissions, order and identical item IDs after reconnecting.
+- [ ] **3.1.122 - Host handoff.** Transfer control during playback and with pending edits. Test acceptance, refusal and a disconnect during the transfer.
+- [ ] **3.1.127 - Network recovery.** Switch networks, suspend Windows and resume with a peer offline. Check reconnection, stale controls and duplicate participants.
+- [ ] **3.1.132 - Pod Chat and reactions.** Check message ordering, limits, identity changes and disabled chat. Confirm a new Pod does not inherit old messages.
+- [ ] **3.1.137 - Synced lyrics.** Seek, change tracks and toggle lyrics across the Pod. Verify line timing, instrumental gaps and missing or mismatched lyrics.
+- [ ] **3.1.142 - Phone controls.** Pair, disconnect and revoke access. Verify queue and playback restrictions and that old links stop working when the Pod ends.
+
+## Long sessions and upgrades
+
+- [ ] **3.1.147 - Resource use.** Track CPU, GPU, memory, handles and network activity during idle, playback, repeated joins and tray use. Compare with 2.5.6 on the same machine.
+- [ ] **3.1.152 - Installation and updates.** Test portable and installed upgrades in orca-test, including a legacy install, interrupted downloads and invalid signatures. Verify profile retention, recovery and a clean restart.

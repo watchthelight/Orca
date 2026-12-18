@@ -10,6 +10,10 @@ below. git merge-base --is-ancestor confirmed v3.0.3, origin/v3.1 and
 origin/audit-3.1 are in its history. The owner asked to hold the release.
 No tag, release build or publication.
 
+[TODO.md](TODO.md) tracks the audit order and target versions. All checks
+start open at 3.1.2. Each completed audit advances the patch by five,
+ending at 3.1.152. Version changes do not grant permission to release.
+
 ## Liminal follow-up (2026-12-18)
 
 Branch liminal-sync-304 starts from release-3.0.3. Decision 0027 records
