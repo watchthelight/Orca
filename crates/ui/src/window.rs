@@ -715,13 +715,14 @@ impl<A: App> Runner<A> {
             // Shown once the first frame is drawn, so it never opens blank.
             .with_visible(false);
         // Without a Windows frame, Windows 11 draws square corners and no shadow. 2.5.6's
-        // window (WebView2 in a frameless Tauri window) had both: ask for them by name.
+        // window (WebView2 in a frameless Tauri window) had both: the corners are asked for by
+        // name, the shadow by `shadow` below. Not winit's `with_undecorated_shadow`: it moves
+        // the client area a pixel down, and Windows then shows 740 rows in 739, which blurs
+        // the whole window.
         #[cfg(windows)]
         {
             use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-            attributes = attributes
-                .with_undecorated_shadow(true)
-                .with_corner_preference(CornerPreference::Round);
+            attributes = attributes.with_corner_preference(CornerPreference::Round);
         }
         if let Some((x, y)) = self.options.at {
             attributes = attributes.with_position(LogicalPosition::new(x, y));
@@ -734,6 +735,7 @@ impl<A: App> Runner<A> {
         let window = event_loop
             .create_window(attributes)
             .map_err(|e| RunError::Card(NoCard(e.to_string())))?;
+        shadow(&window);
         let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         let mut card = Card::new().map_err(RunError::Card)?;
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
@@ -1856,6 +1858,18 @@ fn finish_glide(window: &Window, end: GlideEnd) {
             }
         }
     }
+}
+
+/// Gives the frameless window Windows' shadow: the frame is let one pixel into the bottom
+/// of the client area, which the window's own pictures cover. The client area stays where it
+/// is, so every pixel drawn is the pixel shown.
+fn shadow(window: &Window) {
+    use windows_gpu::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows_gpu::Win32::UI::Controls::MARGINS;
+    let Some(hwnd) = hwnd(window) else { return };
+    let margins = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 0, cyBottomHeight: 1 };
+    // SAFETY: a plain call on the live window's own handle, with margins that live for it.
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
 }
 
 /// Puts the window's outer box at a place and size in one call, so that one step of the glide
