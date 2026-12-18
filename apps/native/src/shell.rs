@@ -612,7 +612,7 @@ impl Shell {
         }
         self.spawn(|core, inbox| {
             Box::pin(async move {
-                let state = core.update_check().await;
+                let state = core.update_check(false).await;
                 inbox.post(Msg::Checked { state, asked: false });
             })
         });
@@ -758,7 +758,7 @@ impl Shell {
         self.update = Update::Checking;
         self.spawn(|core, inbox| {
             Box::pin(async move {
-                let state = core.update_check().await;
+                let state = core.update_check(false).await;
                 inbox.post(Msg::Checked { state, asked: true });
             })
         });
@@ -771,7 +771,7 @@ impl Shell {
         self.more.progress = None;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
-                let result = core.update_install(end_pod.then_some(true)).await;
+                let result = core.update_install(end_pod.then_some(true), false).await;
                 inbox.post(Msg::Installed(result));
             })
         });
