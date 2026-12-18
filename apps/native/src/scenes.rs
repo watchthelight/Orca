@@ -787,6 +787,7 @@ impl Shell {
             })
             .collect();
         PlayerPane {
+            spotify_queue: self.store.flag(store::SPOTIFY_QUEUE, false),
             selected: mark_of(self.selected()),
             rows,
             accounts,
@@ -1619,7 +1620,11 @@ impl Shell {
                 return;
             }
         }
-        if pressed == panes::keys::CLEAR {
+        if pressed == panes::keys::SPOTIFY_QUEUE {
+            let on = !self.store.flag(store::SPOTIFY_QUEUE, false);
+            self.store.set_flag(store::SPOTIFY_QUEUE, on);
+            self.core.set_spotify_queue(on);
+        } else if pressed == panes::keys::CLEAR {
             match self.core.clear_matches() {
                 Ok(0) => self.say("No matches were saved."),
                 Ok(_) => self.say("Matches cleared."),
@@ -3142,6 +3147,17 @@ mod dial_gpu_tests;
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn spotify_queue_is_opt_in_from_player_settings() {
+        let mut shell = crate::more::tests::shell();
+        shell.settings_pane = super::Pane::Player;
+        assert!(!shell.player_pane().spotify_queue);
+        shell.settings_keys(super::panes::keys::SPOTIFY_QUEUE);
+        assert!(shell.player_pane().spotify_queue);
+        shell.settings_keys(super::panes::keys::SPOTIFY_QUEUE);
+        assert!(!shell.player_pane().spotify_queue);
+    }
+
     #[tokio::test]
     async fn departing_pages_leave_the_glide_alone_and_pod_actions_leave_inert() {
         use super::*;

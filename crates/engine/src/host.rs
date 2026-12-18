@@ -827,7 +827,7 @@ impl Host {
         result.map(|_| ()).map_err(Refusal::rejected)
     }
 
-    fn request(&mut self, Request { command, reply }: Request) {
+    fn request(&mut self, Request { command, reply, addition }: Request) {
         let now = self.core.now();
         let Some((command, reply)) = self.core.shared(command, reply) else { return };
         let result = match command {
@@ -837,7 +837,7 @@ impl Host {
                     .into_iter()
                     .enumerate()
                     .map(|(at, track)| NewItem {
-                        id: ItemId::random(),
+                        id: addition.unwrap_or_else(ItemId::random),
                         track,
                         note: if at == 0 { note.clone() } else { None },
                     })

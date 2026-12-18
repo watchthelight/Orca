@@ -287,6 +287,10 @@ jobs:
             git -C "$RUNNER_TEMP/attach" restore --source="$live" --worktree -- \
               attach/soundcloud.js attach/soundcloud-catalog.js attach/soundcloud-control.js
           fi
+          # Pin the reviewed queue controls without replacing the other player scripts.
+          queue=1a7b34cb81d32a7ca4afa574d94ba6819f0649d3
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$queue"
+          git -C "$RUNNER_TEMP/attach" restore --source="$queue" --worktree -- attach/spotify-control.js
           for placeholder in crates/players/src/attach/*.js; do
             f=${placeholder##*/}
             src="$RUNNER_TEMP/attach/attach/$f"

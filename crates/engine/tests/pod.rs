@@ -627,14 +627,14 @@ async fn eight_people_hold_one_queue_in_time_and_a_free_seat_opens_again() {
     assert_eq!(closed.state.guests.len(), 7);
 
     // The last guest adds a track. It plays on all eight players, close together, for a minute.
-    let one = vec![track(&tracks, "blue-hour").await];
     let last = guests.last().expect("a last guest");
-    last.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
+    let added = last.append(track(&tracks, "blue-hour").await).await.expect("added");
     see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
     for guest in &guests {
         let mut view = guest.view();
         let shown = see(&mut view, "a guest playing", |view| playing(view, "Blue hour")).await;
         let current = shown.state.queue.current.expect("a current item");
+        assert_eq!(current.id, added);
         assert_eq!(current.added_by, ParticipantId::GUESTS[6]);
     }
     let mut widest = 0.0f64;

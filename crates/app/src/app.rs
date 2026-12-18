@@ -599,6 +599,11 @@ impl App {
         players::restart(player).await
     }
 
+    /// Allow manual Spotify queue entries to move into the current Pod.
+    pub fn set_spotify_queue(&self, enabled: bool) {
+        self.0.pods.spotify_queue.send_replace(enabled);
+    }
+
     /// `pod_create`.
     pub async fn pod_create(
         &self,

@@ -30,6 +30,7 @@
 
 mod cdp;
 pub mod liminal_window;
+pub mod spotify_queue;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

@@ -30,6 +30,7 @@ pub mod keys {
     pub const SKY_LON: Key = key("settings.sky.lon");
     pub const FRIEND_SETTINGS: Key = key("settings.friend-settings");
     pub const USAGE: Key = key("settings.usage");
+    pub const SPOTIFY_QUEUE: Key = key("settings.spotify_queue");
     pub const DISCORD: Key = key("settings.discord");
     pub const LYRICS: Key = key("settings.lyrics");
     pub const PRIVACY: Key = key("settings.privacy");
@@ -264,6 +265,7 @@ pub enum SignIn {
 /// What Music player knows.
 #[derive(Clone, Debug)]
 pub struct PlayerPane {
+    pub spotify_queue: bool,
     pub selected: Player,
     pub rows: Vec<PlayerRow>,
     /// The services that have a sign-in (not the ones Orca reaches through their app).
@@ -697,6 +699,12 @@ pub fn player(ui: &mut Ui, pane: &PlayerPane) -> Node {
     let list: Vec<Node> =
         pane.rows.iter().enumerate().map(|(at, each)| player_row(ui, pane, at, each)).collect();
     let mut groups = vec![quiet(vec![rows(ui, list)])];
+    if pane.selected == Player::Spotify {
+        groups.push(quiet(vec![
+            switch(ui, keys::SPOTIFY_QUEUE, "Move new Spotify queue additions to my Pod", pane.spotify_queue, false, false),
+            notice(ui, "While in a Pod, tracks you queue manually in Spotify are shared with the Pod. Orca removes each one from Spotify only after the Pod accepts it. Existing entries stay put."),
+        ]));
+    }
     if !pane.accounts.is_empty() {
         let accounts: Vec<Node> = pane
             .accounts

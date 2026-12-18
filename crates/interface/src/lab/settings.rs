@@ -191,6 +191,7 @@ pub(super) fn lab_beyond() -> Beyond {
 fn lab_players() -> PlayerPane {
     let row = |player, presence, open| PlayerRow { player, presence, open };
     PlayerPane {
+        spotify_queue: false,
         selected: Player::Spotify,
         rows: vec![
             row(Player::Spotify, Presence::Connected, false),

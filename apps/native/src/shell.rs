@@ -322,6 +322,7 @@ impl Shell {
         dev: Dev,
         marks: Arc<crate::marks::Marks>,
     ) -> Self {
+        core.set_spotify_queue(store.flag(store::SPOTIFY_QUEUE, false));
         let name = store.name();
         let picked = store.player().and_then(player_named);
         let hue = store.hue();

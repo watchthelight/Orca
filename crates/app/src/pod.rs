@@ -212,7 +212,7 @@ struct Running {
     resolver: Arc<Resolver>,
     search: Option<Arc<dyn Catalog>>,
     others: Vec<Arc<dyn Catalog>>,
-    pumps: [JoinHandle<()>; 3],
+    pumps: Vec<JoinHandle<()>>,
     /// For the usage counts, when they are on: when the Pod began and the drift readings.
     started: std::time::Instant,
     drift: Arc<std::sync::Mutex<Vec<f64>>>,
@@ -263,6 +263,7 @@ impl Drop for Running {
 /// The Pod of this window, if it is in one.
 #[derive(Debug, Default)]
 pub struct Pods {
+    pub(crate) spotify_queue: watch::Sender<bool>,
     slot: Mutex<Option<Running>>,
     /// A Pod is running. Read by the window's close handler, which cannot wait for the lock.
     live: Arc<AtomicBool>,
@@ -416,11 +417,20 @@ impl Pods {
         let number = bus.tray_begin();
         let drift = Arc::new(std::sync::Mutex::new(Vec::new()));
         let counting = orca_diag::usage::enabled().then(|| Arc::clone(&drift));
-        let pumps = [
+        let mut pumps = vec![
             tokio::spawn(pump_view(bus.clone(), pod.view(), Arc::clone(&self.live))),
             tokio::spawn(pump_telemetry(bus.clone(), pod.telemetry(), counting)),
             tokio::spawn(pump_tray(bus.clone(), number, pod.view(), pod.telemetry())),
         ];
+        if provider == ProviderKind::Spotify
+            && let Some(catalog) = shelf.search.as_ref().filter(|c| c.provider() == provider)
+        {
+            pumps.push(tokio::spawn(crate::spotify_queue::run(
+                pod.clone(),
+                catalog.clone(),
+                self.spotify_queue.subscribe(),
+            )));
+        }
         *slot = Some(Running {
             pod,
             provider,

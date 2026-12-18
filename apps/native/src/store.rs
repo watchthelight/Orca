@@ -29,6 +29,7 @@ pub const SKY_LAT: &str = "sky.lat";
 pub const SKY_LON: &str = "sky.lon";
 pub const SKY_HELD: &str = "sky.held";
 pub const COVER_LIGHT: &str = "cover.light";
+pub const SPOTIFY_QUEUE: &str = "spotify.queue";
 pub const DISCORD: &str = "discord.presence";
 /// The user name of the Liminal profile that is followed (docs/decisions/0027).
 pub const LIMINAL_USER: &str = "liminal.user";

@@ -32,6 +32,7 @@ pub mod pod;
 pub mod scheme;
 mod short_link;
 pub mod skymap;
+mod spotify_queue;
 pub mod startup;
 pub mod tray;
 pub mod update;
