@@ -344,6 +344,7 @@ pub struct Hit {
 pub struct Tree {
     taffy: TaffyTree<Item>,
     root: NodeId,
+    samples: usize,
 }
 
 /// A box under construction: its style and item, and its children.
@@ -686,7 +687,12 @@ impl Tree {
         // The browser keeps fractions of a pixel in layout and snaps only what it paints.
         taffy.disable_rounding();
         let root = add(&mut taffy, root)?;
-        Ok(Self { taffy, root })
+        Ok(Self { taffy, root, samples: 4 })
+    }
+
+    /// Opaque layers must use the same working sample count as the frame.
+    pub fn set_samples(&mut self, samples: usize) {
+        self.samples = samples;
     }
 
     /// Lays the tree out in a window of this size. Paragraphs are broken into lines here, at
@@ -1220,10 +1226,12 @@ impl Tree {
             && canvas.props().is_none_or(|p| p.pixel_geometry() == sk::PixelGeometry::Unknown)
         {
             let mut result = Ok(());
-            crate::layer::lcd(canvas, rect, 4, |inner| {
+            if crate::layer::lcd(canvas, rect, self.samples, |inner| {
                 result = self.paint_node(inner, parent, node, origin, top);
-            });
-            return result;
+            }) {
+                return result;
+            }
+            // No layer available. Paint directly without re-entering the LCD path.
         }
         if look.layer {
             let mut result = Ok(());

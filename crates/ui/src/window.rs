@@ -1054,7 +1054,7 @@ impl<A: App> Runner<A> {
         self.run_commands();
         let (width, height) = self.logical_size();
         let scale = self.scale();
-        let tree = match Tree::new(node) {
+        let mut tree = match Tree::new(node) {
             Ok(mut tree) => match tree.layout(&self.fonts, width, height) {
                 Ok(()) => {
                     let scrolls = &mut self.scrolls;
@@ -1112,6 +1112,7 @@ impl<A: App> Runner<A> {
             canvas.clear(sk::Color::TRANSPARENT);
             canvas.save();
             canvas.scale((scale, scale));
+            tree.set_samples(self.options.samples);
             let painted = tree.paint(canvas);
             canvas.restore();
             painted.map_err(|error| NoCard(format!("paint: {error}")))?;
@@ -1259,6 +1260,7 @@ impl<A: App> Runner<A> {
             canvas.clear(sk::Color::TRANSPARENT);
             canvas.save();
             canvas.scale((scale, scale));
+            tree.set_samples(self.options.samples);
             if opacity < 1.0 {
                 let _ = tree.paint_crossing(canvas, opacity, blur);
             } else {
