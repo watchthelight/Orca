@@ -7,10 +7,11 @@
 //! this file draws and never sends anything. The list moves by the lyrics panel's own
 //! arithmetic (`duration::MOVE` on the standard curve), one `ScrollTo` a frame while it moves.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orca_app::App;
-use orca_app::lyrics::Shown;
+use orca_app::lyrics::{Lines, Shown};
 use orca_interface::controls::Ui;
 use orca_interface::motion::{WAIT_MS, duration};
 use orca_interface::pod::PodView;
@@ -23,8 +24,8 @@ use orca_ui::window::Command;
 /// What the window remembers of the lyrics between frames.
 #[derive(Debug)]
 pub struct Follow {
-    /// The lines broken into rows, for the track (by the key the shell gave it) and the width.
-    plan: Option<(String, u32, Plan)>,
+    /// The lines broken into rows, for this set of words and width.
+    plan: Option<(Arc<Lines>, u32, Plan)>,
     current: Option<usize>,
     previous: Option<usize>,
     /// When `current` became the current line.
@@ -78,13 +79,15 @@ impl Follow {
             },
             Shown::NotFound => Show::NotFound,
             Shown::Found { lines } => {
-                let (track, wide) = (update.track.clone().unwrap_or_default(), width(ui));
+                let wide = width(ui);
                 let kept = self
                     .plan
                     .as_ref()
-                    .is_some_and(|(key, at, _)| *key == track && *at == wide.to_bits());
+                    .is_some_and(|(key, at, _)| Arc::ptr_eq(key, lines) && *at == wide.to_bits());
                 if !kept {
-                    self.plan = Some((track, wide.to_bits(), Plan::new(ui, lines, wide)));
+                    self.closed();
+                    self.plan =
+                        Some((Arc::clone(lines), wide.to_bits(), Plan::new(ui, lines, wide)));
                 }
                 match &self.plan {
                     Some((_, _, plan)) => Show::Found(plan),
@@ -138,6 +141,7 @@ impl Follow {
 
     /// The window's own list place is the shell's again: the next panel puts it afresh.
     pub fn closed(&mut self) {
+        self.plan = None;
         self.put = None;
         self.current = None;
         self.previous = None;

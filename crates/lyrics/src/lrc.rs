@@ -64,7 +64,9 @@ fn words(text: &str) -> String {
     let mut rest = text;
     while let Some(open) = rest.find('<') {
         let (before, after) = rest.split_at(open);
-        match after.find('>') {
+        // The longest valid mark is <999:59.999>. Do not scan the whole
+        // remaining line again for every unmatched opening bracket.
+        match after.as_bytes().iter().take(12).position(|b| *b == b'>') {
             Some(close) if time(&after[1..close]).is_some() => {
                 out.push_str(before);
                 rest = &after[close + 1..];
@@ -111,18 +113,22 @@ impl Lines {
             if times.is_empty() {
                 continue;
             }
-            let text = words(rest);
+            let text = std::rc::Rc::new(words(rest));
             for at in times {
-                lines.push(Line { at_ms: at, text: text.clone() });
+                lines.push((at, text.clone()));
             }
         }
         // A positive offset makes the words come sooner (the LRC convention).
-        for line in &mut lines {
-            let shifted = i64::from(line.at_ms) - offset;
-            line.at_ms = u32::try_from(shifted.max(0)).unwrap_or(u32::MAX);
+        for (at, _) in &mut lines {
+            let shifted = i64::from(*at) - offset;
+            *at = u32::try_from(shifted.max(0)).unwrap_or(u32::MAX);
         }
-        lines.sort_by_key(|line| line.at_ms);
-        lines.truncate(MAX_LINES);
+        lines.sort_by_key(|(at, _)| *at);
+        let lines: Vec<_> = lines
+            .into_iter()
+            .take(MAX_LINES)
+            .map(|(at_ms, text)| Line { at_ms, text: std::rc::Rc::unwrap_or_clone(text) })
+            .collect();
         lines.iter().any(|line| !line.text.is_empty()).then_some(Self { lines })
     }
 
@@ -160,6 +166,18 @@ pub fn carried(position_ms: u32, playing: bool, since_ms: u64, duration_ms: u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_marks_keep_the_earliest_lines_and_unmatched_brackets_are_literal() {
+        let raw = format!(
+            "{}late\n[00:00]{}<999:59.999>early",
+            "[00:50]".repeat(MAX_LINES + 1),
+            "<".repeat(20)
+        );
+        let lines = Lines::parse(&raw).expect("timed lyrics");
+        assert_eq!(lines.len(), MAX_LINES);
+        assert_eq!(lines.as_slice()[0].text, format!("{}early", "<".repeat(20)));
+    }
 
     const SAMPLE: &str = "[ar:Somebody]\r\n[ti:A song]\r\n[00:17.12] I feel your breath\r\n\
         [00:21.5] upon my neck\n[01:02] last words\n[01:05.250] ";

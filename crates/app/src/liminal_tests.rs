@@ -343,7 +343,7 @@ async fn a_site_that_changed_gives_a_failure_and_the_last_picture_stays() {
     liminal.connect(Some("geministarlights"));
     assert_eq!(liminal.state().status, Status::Waiting);
     let first = reader.read_all("geministarlights").await;
-    assert!(liminal.record("geministarlights", first));
+    assert!(liminal.record("geministarlights", liminal.state().version, first));
     let good = liminal.state();
     assert_eq!(good.status, Status::Synced);
     let told = calls.load(Ordering::Relaxed);
@@ -356,9 +356,9 @@ async fn a_site_that_changed_gives_a_failure_and_the_last_picture_stays() {
     let snapshot = good.snapshot.clone().expect("a picture");
     let second = reader.read_front(&snapshot).await;
     assert!(matches!(second, Err(Failure::Shape(_))));
-    assert!(!liminal.record("geministarlights", second.clone()));
+    assert!(!liminal.record("geministarlights", liminal.state().version, second.clone()));
     // Said again: the log has one line, and nothing is told to the interface.
-    assert!(!liminal.record("geministarlights", second));
+    assert!(!liminal.record("geministarlights", liminal.state().version, second));
     let after = liminal.state();
     assert_eq!(after.snapshot, good.snapshot);
     assert_eq!(after.status, Status::Synced);
@@ -367,7 +367,7 @@ async fn a_site_that_changed_gives_a_failure_and_the_last_picture_stays() {
     assert!(liminal.0.logged[1].load(Ordering::Relaxed));
 
     // The service goes away: the same.
-    assert!(!liminal.record("geministarlights", Err(Failure::Network)));
+    assert!(!liminal.record("geministarlights", liminal.state().version, Err(Failure::Network)));
     assert_eq!(liminal.state().snapshot, good.snapshot);
     assert_eq!(calls.load(Ordering::Relaxed), told);
 }
@@ -376,7 +376,7 @@ async fn a_site_that_changed_gives_a_failure_and_the_last_picture_stays() {
 async fn a_first_reading_that_fails_says_nothing_either() {
     let liminal = Liminal::new(|| {});
     liminal.connect(Some("sameoldshell"));
-    assert!(!liminal.record("sameoldshell", Err(Failure::Shape("x"))));
+    assert!(!liminal.record("sameoldshell", liminal.state().version, Err(Failure::Shape("x"))));
     let state = liminal.state();
     assert_eq!(state.status, Status::Quiet);
     assert!(state.snapshot.is_none());
@@ -388,7 +388,7 @@ async fn a_first_reading_that_fails_says_nothing_either() {
         Vec::new(),
         Front { shared: false, fronters: Vec::new() },
     );
-    assert!(!liminal.record("sameoldshell", Ok(snapshot)));
+    assert!(!liminal.record("sameoldshell", liminal.state().version, Ok(snapshot)));
     assert!(liminal.state().snapshot.is_none());
 }
 
@@ -423,6 +423,15 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
     again.connect(Some("sameoldshell"));
     assert_eq!(again.state().status, Status::Waiting);
     assert!(again.state().snapshot.is_some());
+    let previous = again.state().version;
+    again.connect(Some("sameoldshell"));
+    assert!(!again.record("sameoldshell", previous, Err(Failure::NotPublic)));
+    assert!(again.state().snapshot.is_some());
+    assert!(!again.record("sameoldshell", again.state().version, Err(Failure::NotPublic)));
+    assert!(read_cache(&folder).is_none());
+    again.connect(Some("sameoldshell"));
+    assert!(again.state().snapshot.is_none());
+    write_cache(&folder, liminal.state().snapshot.as_ref());
     // The cache of another profile does not show.
     again.connect(Some("geministarlights"));
     assert!(again.state().snapshot.is_none());

@@ -87,17 +87,20 @@ fn write_whole(place: &Path, contents: &[u8]) -> io::Result<()> {
 
 /// Puts the kept picture aside before a Liminal member's takes its place, unless what is kept is
 /// already a Liminal member's. With no picture kept, nothing is put aside and nothing stale stays.
-fn put_own_aside(folder: &Path) {
+fn put_own_aside(folder: &Path) -> io::Result<()> {
     let current = get_in(folder);
     if current.as_ref().is_some_and(|saved| saved.source == Some(Source::Liminal)) {
-        return;
+        return Ok(());
     }
     let _ = fs::remove_file(folder.join(OWN_PICTURE));
     let _ = fs::remove_file(folder.join(OWN_SOURCE));
     if current.is_some() {
-        let _ = fs::copy(folder.join(PICTURE), folder.join(OWN_PICTURE));
-        let _ = fs::copy(folder.join(SOURCE), folder.join(OWN_SOURCE));
+        fs::copy(folder.join(PICTURE), folder.join(OWN_PICTURE))?;
+        if folder.join(SOURCE).is_file() {
+            fs::copy(folder.join(SOURCE), folder.join(OWN_SOURCE))?;
+        }
     }
+    Ok(())
 }
 
 fn restore_in(folder: &Path) -> io::Result<bool> {
@@ -121,7 +124,7 @@ fn restore_in(folder: &Path) -> io::Result<bool> {
 fn save_in(folder: &Path, source: Source, bytes: &[u8]) -> Result<(), String> {
     check(bytes)?;
     if source == Source::Liminal {
-        put_own_aside(folder);
+        put_own_aside(folder).map_err(|error| error.to_string())?;
     }
     let note = serde_json::to_vec(&Note { source }).map_err(|error| error.to_string())?;
     write_whole(&folder.join(SOURCE), &note).map_err(|error| error.to_string())?;
@@ -263,6 +266,16 @@ mod tests {
         fs::write(folder.join(PICTURE), webp(MAX_AVATAR_BYTES + 10)).expect("planted");
         assert_eq!(picture_in(&folder), None);
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_failed_backup_does_not_replace_the_listeners_picture() {
+        let folder = scratch("blocked-backup");
+        save_in(&folder, Source::Spotify, &webp(300)).expect("own picture");
+        fs::create_dir(folder.join(OWN_PICTURE)).expect("blocked destination");
+        assert!(save_in(&folder, Source::Liminal, &webp(310)).is_err());
+        assert_eq!(get_in(&folder).expect("own picture").bytes, webp(300));
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]

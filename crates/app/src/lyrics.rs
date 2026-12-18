@@ -25,7 +25,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use orca_engine::PodView;
-use orca_lyrics::{Lines, Query, lrclib};
+pub use orca_lyrics::Lines;
+use orca_lyrics::{Query, lrclib};
 use serde::Serialize;
 use tokio::runtime::Handle;
 
@@ -174,6 +175,7 @@ struct Entry {
 struct State {
     /// The key of the track now asked for or shown.
     track: Option<String>,
+    generation: u64,
     shown: Shown,
     cache: HashMap<String, Entry>,
     /// No request before this, because the service said to wait.
@@ -219,6 +221,7 @@ impl Lyrics {
             on: AtomicBool::new(false),
             state: Mutex::new(State {
                 track: None,
+                generation: 0,
                 shown: Shown::Off,
                 cache: HashMap::new(),
                 wait_until: None,
@@ -285,7 +288,7 @@ impl Lyrics {
             self.keep_switch(&state, on);
             state.track = None;
             state.cache.clear();
-            state.wait_until = None;
+            state.generation += 1;
             state.shown = if on { Shown::Idle } else { Shown::Off };
         }
         self.tell(self.update());
@@ -315,9 +318,11 @@ impl Lyrics {
         let key = query.as_ref().map(Query::key);
         let update = {
             let mut state = self.state();
-            if state.track == key {
+            if !self.is_on() || state.track == key {
                 return;
             }
+            state.generation += 1;
+            let generation = state.generation;
             state.track.clone_from(&key);
             let (Some(query), Some(key)) = (query, key.as_ref()) else {
                 state.shown = Shown::Idle;
@@ -331,7 +336,7 @@ impl Lyrics {
                     state.shown = Shown::Loading;
                     let lyrics = self.clone();
                     let key = key.clone();
-                    runtime.spawn(async move { lyrics.look_up(query, key).await });
+                    runtime.spawn(async move { lyrics.look_up(query, key, generation).await });
                 }
             }
             Update { on: true, track: state.track.clone(), shown: state.shown.clone() }
@@ -346,10 +351,10 @@ impl Lyrics {
         self.tell(update);
     }
 
-    /// Whether `key` is still the track asked for and the lyrics are still on: checked before
+    /// Whether this lookup is still wanted and the lyrics are still on: checked before
     /// every request, so a lookup that was overtaken or switched off sends nothing more.
-    fn wanted(&self, key: &str) -> bool {
-        self.is_on() && self.state().track.as_deref() == Some(key)
+    fn wanted(&self, generation: u64) -> bool {
+        self.state().generation == generation && self.is_on()
     }
 
     /// How long to wait before a request may go out, if the service asked to wait.
@@ -359,8 +364,8 @@ impl Lyrics {
     }
 
     /// One request. `None` when it was not sent or not answered, which ends the lookup.
-    async fn ask(&self, key: &str, url: &str) -> Option<Reply> {
-        if !self.wanted(key) || self.must_wait().is_some() {
+    async fn ask(&self, generation: u64, url: &str) -> Option<Reply> {
+        if !self.wanted(generation) || self.must_wait().is_some() {
             return None;
         }
         let reply = self.0.fetch.get(url).await.ok()?;
@@ -373,12 +378,12 @@ impl Lyrics {
     }
 
     /// The lookup: `GET /api/get`, then `GET /api/search` when that found no usable record.
-    async fn look_up(&self, query: Query, key: String) {
+    async fn look_up(&self, query: Query, key: String, generation: u64) {
         let _turn = self.0.one_at_a_time.lock().await;
         // `Err` is a lookup that did not finish: it is not held for as long as an answer.
         let found: Result<Option<Lines>, ()> = async {
             let get = lrclib::url("/api/get", &query.get_params());
-            let reply = self.ask(&key, &get).await.ok_or(())?;
+            let reply = self.ask(generation, &get).await.ok_or(())?;
             match reply.status {
                 200 => {
                     if let Some(record) = lrclib::read_record(&reply.body) {
@@ -395,7 +400,7 @@ impl Lyrics {
             }
             tokio::time::sleep(self.0.between).await;
             let search = lrclib::url("/api/search", &query.search_params());
-            let reply = self.ask(&key, &search).await.ok_or(())?;
+            let reply = self.ask(generation, &search).await.ok_or(())?;
             if reply.status != 200 {
                 return Err(());
             }
@@ -422,7 +427,7 @@ impl Lyrics {
         let update = {
             let mut state = self.state();
             // Off, or another track by now: the answer is dropped, and nothing is kept.
-            if !self.is_on() || state.track.as_deref() != Some(key.as_str()) {
+            if !self.is_on() || state.generation != generation {
                 return;
             }
             if let Some(entry) = entry {
@@ -505,6 +510,19 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn returning_to_the_same_track_retires_the_first_request() {
+        let stand = Arc::new(Stand::default());
+        let (lyrics, _) = lyrics(&stand);
+        let runtime = Handle::current();
+        lyrics.set_on(true, None, &runtime);
+        lyrics.on_track(track("First"), &runtime);
+        let first = lyrics.state().generation;
+        lyrics.on_track(track("Second"), &runtime);
+        lyrics.on_track(track("First"), &runtime);
+        assert!(!lyrics.wanted(first));
     }
 
     #[tokio::test]
@@ -642,6 +660,8 @@ mod tests {
         settle(&lyrics).await;
         assert_eq!(lyrics.update().shown, Shown::NotFound);
         assert_eq!(stand.count(), 1);
+        lyrics.set_on(false, None, &Handle::current());
+        lyrics.set_on(true, None, &Handle::current());
         // Another track while the wait lasts: nothing is sent.
         lyrics.on_track(track("Another"), &Handle::current());
         settle(&lyrics).await;
