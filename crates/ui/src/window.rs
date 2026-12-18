@@ -332,9 +332,9 @@ pub trait App {
         true
     }
 
-    /// A small overlay worth preparing before the full set of screens.
-    fn warm_first(&mut self, _frame: &mut Frame) -> Option<Node> {
-        None
+    /// Overlay stages to paint once before the full screens and their crossings.
+    fn warm_first(&mut self, _frame: &mut Frame) -> Vec<Node> {
+        Vec::new()
     }
 
     /// Screens the app can build that are not on show, for the window to paint out of sight
@@ -474,6 +474,8 @@ struct Runner<A: App> {
     shown: bool,
     /// How far the card's warming has come (`warm_step`): none once it is done.
     warm: Option<usize>,
+    /// How many initial steps draw an overlay before the screen crossings.
+    overlays: usize,
     /// The screens the app asked to have warmed, laid out, still to be painted.
     warming: Vec<Tree>,
     /// The window is minimized (it reports a size of nothing).
@@ -590,6 +592,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         clicks: None,
         shown: false,
         warm: Some(0),
+        overlays: 0,
         warming: Vec::new(),
         minimized: false,
         full: None,
@@ -1219,10 +1222,21 @@ impl<A: App> Runner<A> {
     /// blur the crossing steps through. One step a turn of the loop, so that a press is never
     /// left waiting for more than one of them.
     fn warm_step(&mut self) {
-        /// The blurs of a screen crossing as it clears (`transition::Effect::soften`).
-        const BLURS: [f32; 7] = [2.0, 1.6, 1.2, 0.9, 0.6, 0.3, 0.1];
+        // Restore the visible screen off-screen after the overlays. Its first
+        // plain draw can still compile a pipeline. Then rehearse its crossing.
+        const SCREEN: [(f32, f32); 9] = [
+            (1.0, 0.0),
+            (0.6, 0.0),
+            (0.6, 2.0),
+            (0.6, 1.6),
+            (0.6, 1.2),
+            (0.6, 0.9),
+            (0.6, 0.6),
+            (0.6, 0.3),
+            (0.6, 0.1),
+        ];
         let Some(step) = self.warm else { return };
-        let build = BLURS.len() + 2;
+        let build = self.overlays + SCREEN.len();
         if step == 0 || step == build {
             // The screens the app has, laid out here at the size of the window.
             // Built with tweens of their own, so that nothing of them is left in the window's.
@@ -1231,11 +1245,7 @@ impl<A: App> Runner<A> {
             let nodes = {
                 let mut frame =
                     Frame::still(&self.fonts, &mut tweens, (width, height), scale, &mut commands);
-                if step == 0 {
-                    self.app.warm_first(&mut frame).into_iter().collect()
-                } else {
-                    self.app.warm(&mut frame)
-                }
+                if step == 0 { self.app.warm_first(&mut frame) } else { self.app.warm(&mut frame) }
             };
             self.warming.clear();
             for node in nodes {
@@ -1245,12 +1255,14 @@ impl<A: App> Runner<A> {
                     self.warming.push(tree);
                 }
             }
-            if step == build || self.warming.is_empty() {
+            if step == 0 {
+                self.overlays = self.warming.len();
+            } else {
                 self.warm = Some(step + 1);
                 return;
             }
         }
-        let first = build + 1;
+        let first = self.overlays + SCREEN.len() + 1;
         let Some(open) = &mut self.open else { return };
         if open.screen.sampled.is_none() || (step >= first + 2 * self.warming.len()) {
             self.warm = None;
@@ -1260,11 +1272,12 @@ impl<A: App> Runner<A> {
         let scale = open.window.scale_factor() as f32;
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
         // Each screen is painted as it is, then as it is while it fades and clears.
-        let (tree, opacity, blur) = if step == 0 {
-            (&mut self.warming[0], 1.0, 0.0)
-        } else if step < build {
+        let (tree, opacity, blur) = if step < self.overlays {
+            (&mut self.warming[step], 1.0, 0.0)
+        } else if step < first - 1 {
             let Some(tree) = &mut self.tree else { return };
-            (tree, 0.6, if step == 1 { 0.0 } else { BLURS[step - 2] })
+            let (opacity, blur) = SCREEN[step - self.overlays];
+            (tree, opacity, blur)
         } else {
             let at = (step - first) / 2;
             let Some(tree) = self.warming.get_mut(at) else { return };

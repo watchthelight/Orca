@@ -2950,12 +2950,10 @@ impl App for Shell {
         self.take_moved()
     }
 
-    fn warm_first(&mut self, frame: &mut Frame) -> Option<Node> {
+    fn warm_first(&mut self, frame: &mut Frame) -> Vec<Node> {
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
-        let mut dial = orca_interface::sundial::DialView::at_rest((*self.sky_day()).clone());
-        dial.p = 0.68;
-        Some(title_bar_with(&mut ui, elevation, Vec::new(), Some(&dial), false))
+        orca_interface::sundial::rehearsal(&mut ui, (*self.sky_day()).clone(), elevation)
     }
 
     fn warm(&mut self, frame: &mut Frame) -> Vec<Node> {

@@ -3,6 +3,43 @@
 
 Last updated: 2026-12-18.
 
+## Dial follow-up after 3.0.2 (2026-12-18)
+
+Branch dial-smooth-302 starts from the release tag. The spring uses
+elapsed time from the press. Opening stages are prepared first and
+preparation pauses for live motion. The dial and sky ease together on
+a reversal. Sunrise and sunset marks stay clear of the controls.
+
+crates/interface/examples/dial_frames.rs on the RTX 5070 Laptop GPU.
+Run target/debug/examples/dial_frames.exe --hz=N in separate processes
+with and without --prepare, then again with --dark. Slowest frame of
+the first opening in ms, including readback, on this branch.
+
+| Simulated Hz | Light cold | Light prepared | Dark cold | Dark prepared |
+| --- | --- | --- | --- | --- |
+| 60 | 120.966 | 3.338 | 109.482 | 4.734 |
+| 120 | 128.120 | 3.564 | 104.164 | 8.185 |
+| 165 | 128.306 | 3.689 | 102.543 | 7.312 |
+
+The same probe measured 409 to 559 ms total preparation rounded to ms,
+including a readback per picture. The app splits this over idle turns
+without readback. The probe uses a simulated day, no star map and no
+visible window. A press before preparation finishes, actual display
+pacing and Radeon still need live checks. No new tag.
+
+## Published 3.0.2 (2026-12-18 12:39 UTC)
+
+gh release view reports v3.0.2 as latest. The tag points at 34ba509 on
+release-3.0.2. scripts/precommit.py passed (1196 Rust tests passed,
+15 ignored, 379 desktop tests passed and one expected failure).
+Release run 50294739117 passed build, second-machine verification and
+draft. Get-AuthenticodeSignature confirmed a valid timestamped signature.
+The executable versions, Get-FileHash against SHA256SUMS, gh attestation
+verify for all three files and the crates/update example verify passed.
+After publication the same example's fetch from 3.0.1 downloaded 3.0.2
+into scratch and Get-FileHash matched the draft. No site deployment or
+merge to main. The Radeon follow-up below remains open for live testing.
+
 ## 3.0.2 motion audit (2026-12-18)
 
 Branch release-3.0.2 includes the Radeon probe and Liminal list. An opaque

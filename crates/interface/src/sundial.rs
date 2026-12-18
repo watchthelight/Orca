@@ -579,6 +579,22 @@ pub fn button(
     node
 }
 
+/// Opening times in ms covering the slow frames seen in examples/dial_frames
+/// as the shadow, blur, ring, text and sun appear, plus the settled panel.
+/// Use the real window geometry so the scaled clips match a visible frame.
+pub fn rehearsal(ui: &mut Ui, day: Day, elevation: f64) -> Vec<Node> {
+    let mut view = DialView::at_rest(day);
+    let ground = crate::sky::painted(&crate::sky::sky_at(elevation), None);
+    [6, 8, 17, 25, 42, 58, 67, 75, 92, 133, 142, 225, 258, 750]
+        .into_iter()
+        .map(|ms| {
+            view.p = Opening::after(true, f64::from(ms));
+            let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
+            crate::chrome::window(ground.clone(), Node::default(), Some(bar))
+        })
+        .collect()
+}
+
 /// The sun dial's place in the title bar: the button alone while it is closed, and the panel
 /// hung from the button's corner, under it, while it is open or on its way.
 pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node) -> Node {
