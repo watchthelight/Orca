@@ -126,6 +126,51 @@ impl Shell {
         (SUNRISE_ELEVATION, None)
     }
 
+    /// The night sky the window shows now, as Stars.svelte's `frameNow`: the real sky over the
+    /// place that is set, or the sky of a time held on the dial, today. None at Sunrise (no
+    /// place and no time held), under a cover, and while the sky is light.
+    fn night(
+        &mut self,
+        elevation: f64,
+        base: &Theme,
+        covered: bool,
+    ) -> Option<orca_interface::nightsky::Night> {
+        use orca_interface::{heavens, nightsky};
+        if covered {
+            return None;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_secs_f64());
+        let local = crate::localtime::minutes_now();
+        let held = self.sky_minutes();
+        let live = self.store.flag(store::SKY_LIVE, false) && self.store.sky_place().is_some();
+        let when = match held {
+            // `instantOf`: that time today, on the local clock.
+            Some(minutes) => now + (minutes - local) * 60.0,
+            None if live => now,
+            None => return None,
+        };
+        let stars = sky_at(elevation).stars;
+        if stars <= 0.0 && heavens::glow_of(elevation) <= 0.0 {
+            return None;
+        }
+        // `placeOrDefault`: the place that is set, else one on the listener's own meridian.
+        let place = self.store.sky_place().unwrap_or_else(|| {
+            let utc = (now / 60.0).rem_euclid(1_440.0);
+            let east = (local - utc + 720.0).rem_euclid(1_440.0) - 720.0;
+            heavens::default_place(east)
+        });
+        let mut night = match nightsky::shared_maps(nightsky::default_sky_dir()) {
+            Ok(maps) => nightsky::Night::at(maps, when, place, stars, elevation),
+            Err(_) => nightsky::Night::seeded(stars, base.fg),
+        };
+        night.angle = held.map(|minutes| {
+            orca_interface::sky::gradient_angle(orca_interface::dial::angle_of(minutes))
+        });
+        Some(night)
+    }
+
     /// What the Pod's player is called in the shell, for covers.
     pub(crate) fn pod_player(&self) -> Option<Player> {
         crate::shell::player_named(&self.view.as_ref()?.player.provider)
@@ -399,6 +444,9 @@ impl Shell {
                 .and_then(|key| self.covers.backdrop(&key))
                 .is_some();
         let base = Theme::of(&sky);
+        // The night sky behind the screen (Stars.svelte in Frame.svelte): out as the sky goes
+        // dark, not while a cover lights the window over it.
+        orca_interface::nightsky::set_current(self.night(elevation, &base, artwork.is_some()));
         let theme = if artwork.is_some() {
             luminous(&base)
         } else if self.compact_on {
@@ -912,7 +960,18 @@ impl Shell {
             soonest(now + POSITION_EVERY);
         }
         if self.store.flag(store::SKY_LIVE, false) {
-            soonest(now + SKY_EVERY);
+            // A night sky that turns with the Earth is drawn again before any star in it lags
+            // a third of a pixel (Stars.svelte, `redrawMs`); the light alone once a minute.
+            let turning = self.sky_minutes().is_none()
+                && orca_interface::nightsky::current().is_some_and(|night| night.is_lit());
+            let every = if turning && !frame.tweens.reduced {
+                let (w, h) = (frame.size.0 * frame.scale, frame.size.1 * frame.scale);
+                let ms = orca_interface::heavens::redraw_ms(f64::from(w), f64::from(h), 0.35);
+                Duration::from_millis(ms)
+            } else {
+                SKY_EVERY
+            };
+            soonest(now + every);
         }
         if let Some(late) = crate::reorder::next_late(&self.moves, now) {
             soonest(late);
