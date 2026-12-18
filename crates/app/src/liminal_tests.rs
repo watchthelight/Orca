@@ -357,19 +357,19 @@ async fn a_site_that_changed_gives_a_failure_and_the_last_picture_stays() {
     let second = reader.read_front(&snapshot).await;
     assert!(matches!(second, Err(Failure::Shape(_))));
     assert!(!liminal.record("geministarlights", liminal.state().version, second.clone()));
-    // Said again: the log has one line, and nothing is told to the interface.
+    // The first failure marks the snapshot as cached. Repeats do not notify again.
     assert!(!liminal.record("geministarlights", liminal.state().version, second));
     let after = liminal.state();
     assert_eq!(after.snapshot, good.snapshot);
-    assert_eq!(after.status, Status::Synced);
-    assert_eq!(after.version, good.version);
-    assert_eq!(calls.load(Ordering::Relaxed), told);
+    assert_eq!(after.status, Status::Quiet);
+    assert_eq!(after.version, good.version + 1);
+    assert_eq!(calls.load(Ordering::Relaxed), told + 1);
     assert!(liminal.0.logged[1].load(Ordering::Relaxed));
 
     // The service goes away: the same.
     assert!(!liminal.record("geministarlights", liminal.state().version, Err(Failure::Network)));
     assert_eq!(liminal.state().snapshot, good.snapshot);
-    assert_eq!(calls.load(Ordering::Relaxed), told);
+    assert_eq!(calls.load(Ordering::Relaxed), told + 1);
 }
 
 #[tokio::test]
@@ -705,4 +705,63 @@ async fn the_worker_follows_a_front_that_changes_in_one_reading_each() {
         assert!(liminal.state().version > version);
     }
     assert_eq!(others(&site), others_before, "a change of front is one call");
+}
+
+#[test]
+fn a_live_front_log_includes_members_with_stale_flags_once() {
+    let mut rows = own_members();
+    rows[1]["currently_fronting"] = json!(false);
+    let front = json!([
+        {"member_id":"m1","started_at":"2026-12-17T10:00:00Z"},
+        {"member_id":"m1","started_at":"2026-12-17T10:00:00Z"},
+        {"member_id":"m2"},
+        {"member_id":"m3"},
+        {"member_id":"unknown"}
+    ]);
+    let held = snapshot_from_window(&rows, &front, "").expect("snapshot");
+    let ids: Vec<_> = held.fronting.iter().map(|f| f.member.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2"]);
+}
+
+#[test]
+fn an_active_member_on_a_later_page_is_seen() {
+    let rows: Vec<_> = (0..=1000).map(|i| json!({"id":i.to_string(),"name":"Test"})).collect();
+    let held =
+        snapshot_from_window(&json!(rows), &json!([{"member_id":"1000"}]), "").expect("snapshot");
+    assert_eq!(held.first_fronter().expect("active").member.id, "1000");
+}
+
+#[tokio::test]
+async fn a_bad_window_read_drops_the_signed_in_identity() {
+    let liminal = Liminal::new(|| {});
+    liminal.connect(Some("public"));
+    liminal.sign_in();
+    let window = Made::new(vec![
+        WindowAnswer::Signed { members: own_members(), front: own_front() },
+        WindowAnswer::Signed { members: json!([{}]), front: json!([]) },
+    ]);
+    liminal.window_step(&window, liminal.state().version).await;
+    let state = liminal.state();
+    assert_eq!(state.sign, Sign::On);
+    assert_eq!(state.snapshot.expect("signed in").username, "");
+    liminal.window_step(&window, state.version).await;
+    assert!(liminal.state().snapshot.is_none());
+    assert_ne!(liminal.state().sign, Sign::On);
+}
+
+#[tokio::test]
+async fn a_closed_window_does_not_accelerate_public_polling() {
+    let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
+    let liminal = Liminal::new(|| {});
+    liminal.connect(Some("sameoldshell"));
+    liminal.sign_in();
+    liminal.start(
+        &tokio::runtime::Handle::current(),
+        reader_of(&origin),
+        None,
+        Arc::new(Made::new(vec![WindowAnswer::Closed, WindowAnswer::NotYet])),
+    );
+    until(&liminal, |s| s.status == Status::Synced && s.sign == Sign::Waiting).await;
+    tokio::time::sleep(WINDOW_WAITING_WAIT * 2).await;
+    assert_eq!(count(&site, "get_public_fronting"), 1);
 }

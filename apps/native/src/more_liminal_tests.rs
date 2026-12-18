@@ -213,3 +213,51 @@ async fn profile_includes_an_active_co_conscious_member_from_the_window() {
     shell.liminal_changed();
     assert_eq!(shell.more.beyond.liminal.fronting, ["B", "A"]);
 }
+
+#[tokio::test]
+async fn signed_in_follow_needs_no_public_name_and_ends_on_account_change() {
+    let mut shell = shell();
+    shell.name = "Own".into();
+    let mut signed = system(Some("Sage"), true);
+    signed.username.clear();
+    signed.from_window = true;
+    shell.core.liminal_hold(signed.clone());
+    shell.liminal_changed();
+    assert!(!shell.liminal_follows());
+    assert!(shell.liminal_key(keys::FOLLOW));
+    assert_eq!(shell.pod_name(), "Sage");
+    assert!(!shell.store.flag(store::LIMINAL_FOLLOW, false));
+    signed.fronting[0].member = member("Alex");
+    shell.core.liminal_hold(signed.clone());
+    shell.liminal_changed();
+    assert_eq!(shell.pod_name(), "Alex");
+    signed.members = vec![member("Other")];
+    signed.fronting[0].member = member("Other");
+    shell.core.liminal_hold(signed);
+    shell.liminal_changed();
+    assert_eq!(shell.pod_name(), "Own");
+    assert!(!shell.liminal_follows());
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Other");
+    shell.liminal_key(keys::SIGN_OUT);
+    assert_eq!(shell.pod_name(), "Own");
+    assert!(!shell.liminal_follows());
+}
+
+#[tokio::test]
+async fn a_public_follow_does_not_authorize_private_sharing() {
+    let mut shell = shell();
+    shell.name = "Own".into();
+    typed(&mut shell, "geministarlights");
+    shell.liminal_key(keys::CONNECT);
+    shell.core.liminal_hold(system(Some("Alex"), true));
+    shell.liminal_changed();
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Alex");
+    let mut signed = system(Some("Sage"), true);
+    signed.from_window = true;
+    shell.core.liminal_hold(signed);
+    shell.liminal_changed();
+    assert!(!shell.liminal_follows());
+    assert_eq!(shell.pod_name(), "Own");
+}

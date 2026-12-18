@@ -7,7 +7,7 @@
 //! What Orca does through the port, on the listener's word of 2026-12-17: it gives the page one
 //! small script before the page's own scripts run ([`TAP`]) and asks that script for what it
 //! kept. The script watches the page's own requests for the member list and for who is
-//! fronting, and keeps the answers to those two and nothing else. It never reads a cookie,
+//! fronting, and refreshes those lists together. It never reads a cookie,
 //! the page's storage or a token, never looks at a request's headers, and sends nothing
 //! anywhere. To ask again later it has the page repeat its own request, in the page, with what
 //! the page itself sent; the repeat and its answer stay inside the page. Orca gets back the
@@ -33,9 +33,11 @@ const FOLDER: &str = "liminal";
 
 /// The script. Run before the page's own, by `Page.addScriptToEvaluateOnNewDocument`.
 pub const TAP: &str = r#"(function () {
-  if (window.__orcaLiminal) { return; }
-  var kept = { members: {}, front: [], at: 0, calls: {} };
-  var real = window.fetch;
+  if (window.__orcaLiminal?.version === 2) { return; }
+  const pages = new Map();
+  let front = null;
+  let revision = 0;
+  const real = window.fetch;
   function pick(m) {
     return {
       id: m.id, name: m.name, aka: m.aka, avatar_url: m.avatar_url, color: m.color,
@@ -43,52 +45,57 @@ pub const TAP: &str = r#"(function () {
       deleted_at: m.deleted_at
     };
   }
-  function take(kind, rows) {
-    if (!Array.isArray(rows)) { return; }
-    if (kind === "members") {
-      rows.forEach(function (m) { if (m && m.id) { kept.members[m.id] = pick(m); } });
-    } else {
-      kept.front = rows.map(function (r) { return { member_id: r.member_id, started_at: r.started_at }; });
-    }
-    kept.at = Date.now();
-  }
-  function kindOf(url) {
-    if (/\/rest\/v1\/rpc\/members_slim(\?|$)/.test(url)) { return "members"; }
-    if (/\/rest\/v1\/front_log\?/.test(url) && /ended_at=is\.null/.test(url)) { return "front"; }
-    return "";
-  }
+  // Keep only the page's own read calls in this closure. A new first
+  // page starts a new list. Never return a partially refreshed snapshot.
   window.fetch = function (input, init) {
-    var done = real.apply(this, arguments);
+    const done = real.apply(this, arguments);
     try {
-      var url = typeof input === "string" ? input : (input && input.url) || "";
-      var kind = kindOf(url);
-      if (kind) {
-        kept.calls[kind] = [input, init];
-        done.then(function (r) { return r.clone().json(); })
-          .then(function (rows) { take(kind, rows); }).catch(function () {});
+      const url = new URL(input.url || input, location.href);
+      if (url.pathname === "/rest/v1/rpc/members_slim") {
+        const offset = Number(url.searchParams.get("offset") || 0);
+        if (offset === 0) pages.clear();
+        if (Number.isSafeInteger(offset) && offset >= 0) {
+          pages.set(offset, [input, init]);
+          revision++;
+        }
+      } else if (url.pathname === "/rest/v1/front_log" &&
+                 url.searchParams.get("ended_at") === "is.null" &&
+                 (init?.method || input.method || "GET").toUpperCase() === "GET") {
+        front = [input, init];
+        revision++;
       }
-    } catch (e) {}
+    } catch (_) {}
     return done;
   };
-  kept.refresh = function () {
-    var again = Object.keys(kept.calls).map(function (kind) {
-      var call = kept.calls[kind];
-      return real.call(window, call[0], call[1])
-        .then(function (r) { if (!r.ok) { throw new Error("refused"); } return r.json(); })
-        .then(function (rows) { take(kind, rows); });
-    });
-    return Promise.all(again).then(function () { return kept.view(); });
+  async function rows(call) {
+    const response = await real.call(window, call[0], call[1]);
+    if (!response.ok) throw new Error("refused");
+    const data = await response.json();
+    if (!Array.isArray(data)) throw new Error("invalid list");
+    return data;
+  }
+  window.__orcaLiminal = {
+    version: 2,
+    view: () => ({ ready: pages.has(0) }),
+    async refresh() {
+      if (!pages.has(0)) return null;
+      const start = revision;
+      const active = front ? await rows(front) : [];
+      const members = new Map();
+      for (const [offset, call] of [...pages].sort((a, b) => a[0] - b[0])) {
+        if (offset !== members.size) return null;
+        for (const m of await rows(call)) {
+          if (!m?.id || members.has(m.id)) return null;
+          members.set(m.id, pick(m));
+        }
+      }
+      if (revision !== start || !members.size) return null;
+      return {
+        members: [...members.values()],
+        front: active.map(r => ({ member_id: r.member_id, started_at: r.started_at }))
+      };
+    }
   };
-  kept.view = function () {
-    var ids = Object.keys(kept.members);
-    return {
-      ready: ids.length > 0,
-      at: kept.at,
-      members: ids.map(function (id) { return kept.members[id]; }),
-      front: kept.front
-    };
-  };
-  window.__orcaLiminal = kept;
 })();"#;
 
 /// The arguments that start the window.
@@ -162,7 +169,8 @@ pub async fn read() -> Result<Reading, AttachError> {
 pub(super) async fn read_at(port: u16) -> Result<Reading, AttachError> {
     let id = page_id(port).await?;
     let mut page = Page::open(port, &id).await?;
-    let there = page.evaluate("!!window.__orcaLiminal", ASK).await?;
+    let there =
+        page.evaluate("!!window.__orcaLiminal && window.__orcaLiminal.version === 2", ASK).await?;
     if there != Value::Bool(true) {
         page.add_on_new_document(TAP).await?;
         page.reload().await?;
@@ -172,7 +180,11 @@ pub(super) async fn read_at(port: u16) -> Result<Reading, AttachError> {
         page = Page::open(port, &id).await?;
         let mut waited = Duration::ZERO;
         while waited < LOAD {
-            if page.evaluate("!!window.__orcaLiminal", ASK).await? == Value::Bool(true) {
+            if page
+                .evaluate("!!window.__orcaLiminal && window.__orcaLiminal.version === 2", ASK)
+                .await?
+                == Value::Bool(true)
+            {
                 break;
             }
             tokio::time::sleep(STEP).await;
@@ -182,15 +194,16 @@ pub(super) async fn read_at(port: u16) -> Result<Reading, AttachError> {
     // The page's own requests, since it loaded: wait a little for the first ones.
     let mut waited = Duration::ZERO;
     loop {
-        let view =
-            page.evaluate("window.__orcaLiminal ? window.__orcaLiminal.view() : null", ASK).await?;
+        let view = page
+            .evaluate(
+                "window.__orcaLiminal?.version === 2 ? window.__orcaLiminal.view() : null",
+                ASK,
+            )
+            .await?;
         if view.get("ready").and_then(Value::as_bool) == Some(true) {
             // Ask again, the page's own way, for what is there now.
             let fresh = page
-                .evaluate(
-                    "window.__orcaLiminal.refresh().catch(function () { return window.__orcaLiminal.view(); })",
-                    ASK,
-                )
+                .evaluate("window.__orcaLiminal.refresh().catch(function () { return null; })", ASK)
                 .await?;
             return Ok(split(&fresh).unwrap_or(Reading::NotYet));
         }

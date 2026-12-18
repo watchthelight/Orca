@@ -15,10 +15,10 @@
 //! at any time, and it has no published interface. So every answer is read by what it holds and
 //! nothing else is assumed: when an answer does not have the shape this file knows, the last
 //! good picture of the system stays, the fault is written to the log once, and nothing is shown
-//! to the listener. The only thing said aloud is that a profile address names no public profile,
+//! The only thing said aloud is that a profile address names no public profile,
 //! because the listener typed it and can mend it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -52,7 +52,7 @@ const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 /// The most a picture may be before it is not taken.
 pub const MAX_PICTURE_BYTES: usize = 2 * 1024 * 1024;
-/// The most members of one system that are read.
+/// The most public members kept in the profile cache.
 const MAX_MEMBERS: usize = 500;
 /// The longest name or nickname that is kept, in characters.
 const MAX_TEXT: usize = 80;
@@ -221,7 +221,7 @@ pub fn nicknames(aka: &str) -> Vec<String> {
 }
 
 fn member_of(value: &Value) -> Option<Member> {
-    let id = value.get("id")?.as_str()?.to_owned();
+    let id = value.get("id")?.as_str().filter(|id| !id.trim().is_empty())?.to_owned();
     let name = text_of(value, "name")?;
     let nicknames = value.get("aka").and_then(Value::as_str).map(nicknames).unwrap_or_default();
     Some(Member { id, name, nicknames, picture: picture_of(value), color: color_of(value) })
@@ -357,7 +357,7 @@ pub fn join(profile: &ProfileRow, username: &str, members: Vec<Member>, front: F
 }
 
 /// The listener's own system, as their window's page gave it: every member that is not deleted,
-/// whatever it is shared as, and those whose `currently_fronting` is set as the fronting ones,
+/// whatever it is shared as. Either an active front row or a current member flag counts,
 /// those that front before those near it, and in the order they began.
 pub fn snapshot_from_window(
     members: &Value,
@@ -365,36 +365,38 @@ pub fn snapshot_from_window(
     username: &str,
 ) -> Result<Snapshot, Failure> {
     let rows = members.as_array().ok_or(Failure::Shape("window members is not a list"))?;
-    let started: HashMap<&str, &str> = front
+    let started: HashMap<&str, Option<&str>> = front
         .as_array()
         .map(|rows| {
             rows.iter()
                 .filter_map(|row| {
-                    Some((row.get("member_id")?.as_str()?, row.get("started_at")?.as_str()?))
+                    Some((
+                        row.get("member_id")?.as_str()?,
+                        row.get("started_at").and_then(Value::as_str),
+                    ))
                 })
                 .collect()
         })
         .unwrap_or_default();
     let mut all = Vec::new();
     let mut fronting = Vec::new();
-    for row in rows.iter().take(MAX_MEMBERS) {
+    for row in rows {
         if !row.get("deleted_at").is_none_or(Value::is_null) {
             continue;
         }
-        let Some(member) = member_of(row) else { continue };
-        if row.get("currently_fronting").and_then(Value::as_bool) == Some(true) {
+        let member = member_of(row).ok_or(Failure::Shape("window member has no id or name"))?;
+        let active = started.get(member.id.as_str());
+        if active.is_some() || row.get("currently_fronting").and_then(Value::as_bool) == Some(true)
+        {
             let kind = row.get("presence_type").and_then(Value::as_str).unwrap_or("fronting");
-            let since = started.get(member.id.as_str()).map(|text| (*text).to_owned());
+            let since = active.copied().flatten().map(str::to_owned);
             fronting.push((
                 kind != "fronting",
-                since.clone(),
+                (since.is_none(), since.clone()),
                 Fronter { member: member.clone(), since },
             ));
         }
         all.push(member);
-    }
-    if all.is_empty() && !rows.is_empty() {
-        return Err(Failure::Shape("window members have no id or name"));
     }
     // Stable: the page's order among those that began together.
     fronting.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
@@ -727,6 +729,22 @@ pub struct State {
     pub version: u64,
     /// How the listener's own window stands.
     pub sign: Sign,
+    /// A new consent boundary when the window opens or switches systems.
+    pub window_session: u64,
+}
+
+impl State {
+    // The page exposes member ids, not a verified public username. Do not
+    // carry consent across a sign-in or a completely different membership.
+    fn observe_window(&mut self, next: &Snapshot) {
+        let same = self.snapshot.as_ref().is_some_and(|old| {
+            let ids: HashSet<_> = old.members.iter().map(|m| &m.id).collect();
+            old.from_window && next.members.iter().any(|m| ids.contains(&m.id))
+        });
+        if !same {
+            self.window_session += 1;
+        }
+    }
 }
 
 /// How Liminal's own window stands (liminal_window.rs in the players crate).
@@ -854,6 +872,7 @@ impl Liminal {
                 snapshot: None,
                 version: 0,
                 sign: Sign::Off,
+                window_session: 0,
             }),
             wake: Notify::new(),
             changed: Box::new(changed),
@@ -946,7 +965,7 @@ impl Liminal {
     }
 
     /// One reading of the window. Says how long to wait before the next.
-    async fn window_step(&self, window: &dyn Window, name: Option<&str>, version: u64) -> Duration {
+    async fn window_step(&self, window: &dyn Window, version: u64) -> Duration {
         match window.read().await {
             WindowAnswer::Closed => {
                 self.set_sign(version, Sign::Closed);
@@ -957,7 +976,7 @@ impl Liminal {
                 WINDOW_WAITING_WAIT
             }
             WindowAnswer::Signed { members, front } => {
-                match snapshot_from_window(&members, &front, name.unwrap_or("")) {
+                match snapshot_from_window(&members, &front, "") {
                     Ok(snapshot) => {
                         let (changed, first) = {
                             let mut state = self.lock();
@@ -966,6 +985,7 @@ impl Liminal {
                             }
                             let before = (state.sign, state.snapshot.clone());
                             let first = state.sign != Sign::On;
+                            state.observe_window(&snapshot);
                             state.sign = Sign::On;
                             state.snapshot = Some(snapshot);
                             state.status = Status::Synced;
@@ -985,13 +1005,17 @@ impl Liminal {
                         FRONT_EVERY
                     }
                     Err(Failure::Shape(what)) => {
+                        self.set_sign(version, Sign::Waiting);
                         self.log_once(
                             2,
                             &format!("the Liminal window answered with a shape not known: {what}"),
                         );
                         BACKOFF_FIRST
                     }
-                    Err(_) => BACKOFF_FIRST,
+                    Err(_) => {
+                        self.set_sign(version, Sign::Waiting);
+                        BACKOFF_FIRST
+                    }
                 }
             }
         }
@@ -1041,7 +1065,12 @@ impl Liminal {
     pub fn hold(&self, snapshot: Snapshot) {
         {
             let mut state = self.lock();
-            state.username = Some(snapshot.username.clone());
+            if snapshot.from_window {
+                state.observe_window(&snapshot);
+                state.sign = Sign::On;
+            } else {
+                state.username = Some(snapshot.username.clone());
+            }
             state.snapshot = Some(snapshot);
             state.status = Status::Synced;
             state.version += 1;
@@ -1083,14 +1112,14 @@ impl Liminal {
             }
             Err(Failure::Network) => {
                 self.log_once(0, "Liminal did not answer; the last picture stays");
-                if state.status == Status::Waiting {
+                if matches!(state.status, Status::Waiting | Status::Synced) {
                     state.status = Status::Quiet;
                 }
                 false
             }
             Err(Failure::Shape(what)) => {
                 self.log_once(1, &format!("Liminal answered with a shape not known: {what}"));
-                if state.status == Status::Waiting {
+                if matches!(state.status, Status::Waiting | Status::Synced) {
                     state.status = Status::Quiet;
                 }
                 false
@@ -1107,6 +1136,7 @@ impl Liminal {
     /// The worker: reads when asked and when its time comes, for as long as the program runs.
     async fn run(self, reader: Reader, window: Arc<dyn Window>) {
         let mut full_at: Option<tokio::time::Instant> = None;
+        let mut public_at = tokio::time::Instant::now();
         let mut misses: u32 = 0;
         let mut wait = Duration::from_secs(3600);
         loop {
@@ -1114,17 +1144,31 @@ impl Liminal {
                 () = self.0.wake.notified() => true,
                 () = tokio::time::sleep(wait) => false,
             };
-            let (name, sign, version) = {
+            let (sign, version) = {
                 let state = self.lock();
-                (state.username.clone(), state.sign, state.version)
+                (state.sign, state.version)
             };
             if asked {
+                public_at = tokio::time::Instant::now();
                 full_at = None;
                 misses = 0;
             }
             let mut next = Duration::from_secs(3600);
             if sign != Sign::Off {
-                next = next.min(self.window_step(window.as_ref(), name.as_deref(), version).await);
+                next = next.min(self.window_step(window.as_ref(), version).await);
+            }
+            if self.lock().sign == Sign::On {
+                // Resume with a complete public read when the window closes.
+                public_at = tokio::time::Instant::now();
+                full_at = None;
+                misses = 0;
+                wait = next;
+                continue;
+            }
+            let remaining = public_at.saturating_duration_since(tokio::time::Instant::now());
+            if !remaining.is_zero() {
+                wait = next.min(remaining);
+                continue;
             }
             // The window's answer is the picture while it is signed in: the site is not asked
             // for the public one besides.
@@ -1148,12 +1192,14 @@ impl Liminal {
                 if full {
                     full_at = Some(now + FULL_EVERY);
                 }
-                wait = self.front_every().min(next);
+                wait = self.front_every();
             } else {
                 misses = misses.saturating_add(1);
                 let doubled = BACKOFF_FIRST.saturating_mul(1 << (misses - 1).min(4));
-                wait = doubled.min(BACKOFF_MOST).min(next);
+                wait = doubled.min(BACKOFF_MOST);
             }
+            public_at = tokio::time::Instant::now() + wait;
+            wait = wait.min(next);
         }
     }
 }

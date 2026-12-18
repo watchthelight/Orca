@@ -48,13 +48,13 @@ pub mod words {
     pub const NOBODY: &str = "Nobody is shown as fronting.";
     pub const FOLLOW: &str = "Use who is fronting as my name and picture";
     pub const FOLLOW_LINE: &str = "When several members front together, Orca uses the first member's name and combines their pictures. Turn this off to use your own name and picture.";
-    pub const FOLLOW_NEEDS: &str = "Connect a profile first.";
+    pub const FOLLOW_NEEDS: &str = "Connect a public profile or sign in first.";
     pub const SIGN_IN: &str = "Sign in to Liminal";
     pub const OPEN_WINDOW: &str = "Open the Liminal window";
     pub const SIGN_OUT: &str = "Sign out";
     pub const SIGN_WHAT: &str = "Signing in opens a Liminal window of Orca's own. You sign in there, once, as in any browser, and stay signed in. Orca never sees your password and reads nothing from the window but your members and who is fronting. With it, members you do not share publicly are seen too.";
     pub const SIGN_CLOSED: &str =
-        "The Liminal window is closed. Open it to include members missing from the public profile.";
+        "The Liminal window is closed. Open it to use your signed-in system.";
     pub const SIGN_WAITING: &str = "Sign in in the Liminal window. Orca is waiting for it.";
     pub const SIGN_OUT_WHAT: &str = "Sign out stops Orca reading the window. It does not sign you out of the window: do that in the window itself.";
 
@@ -94,6 +94,8 @@ pub enum Link {
     Reading,
     /// A picture of the system is held.
     Held,
+    /// Last public reading, while waiting for fresh data.
+    Cached,
     /// The address names no public profile.
     NotPublic,
 }
@@ -148,6 +150,9 @@ fn status(ui: &Ui, view: &LiminalView) -> Vec<Node> {
         Link::Off => {}
         Link::Reading => lines.push(said(ui, words::READING)),
         Link::NotPublic => lines.push(said(ui, words::NOT_PUBLIC)),
+        Link::Cached => {
+            lines.push(said(ui, "The last profile is saved. Waiting for a fresh reading."))
+        }
         Link::Held => {
             let signed_in = view.sign == SignView::On;
             let connection = if signed_in {
@@ -215,7 +220,9 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         false,
     ));
     rows.push(said(ui, words::FOLLOW_LINE));
-    if !connected {
+    if view.sign == SignView::On {
+        rows.push(said(ui, "Following uses this signed-in system, including private members. Turn it on again after changing systems or reopening the window."));
+    } else if !connected {
         rows.push(said(ui, words::FOLLOW_NEEDS));
     }
     rows.push(said(ui, words::SHOWN));

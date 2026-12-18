@@ -61,6 +61,8 @@ impl PictureJob {
 #[derive(Debug, Default)]
 pub struct Followed {
     pub job: PictureJob,
+    /// Consent for a signed-in source is limited to the window shown in Settings.
+    window_session: Option<u64>,
     /// The name of the member who is fronting, while the listener follows the front.
     pub name: Option<String>,
     /// The address of the picture that was asked for last, so that it is taken once.
@@ -95,7 +97,11 @@ mod tests;
 impl Shell {
     /// Whether the fronting member stands for the listener now.
     pub fn liminal_follows(&self) -> bool {
-        self.store.flag(store::LIMINAL_FOLLOW, false) && self.store.liminal_user().is_some()
+        if self.more.followed.window_session.is_some() {
+            self.more.beyond.liminal.follow
+        } else {
+            self.store.flag(store::LIMINAL_FOLLOW, false) && self.store.liminal_user().is_some()
+        }
     }
 
     /// The name this side goes by in a Pod and with friends: the fronting member's when the
@@ -115,6 +121,10 @@ impl Shell {
             self.core.liminal_connect(Some(&user));
         }
         if self.store.flag(store::LIMINAL_SIGN, false) {
+            // Older builds saved one flag for both sources. Never resume
+            // sharing a private identity before the window is recognized.
+            self.store.set_flag(store::LIMINAL_FOLLOW, false);
+            self.restore_own_picture();
             self.core.liminal_sign_in();
         }
         self.liminal_changed();
@@ -132,6 +142,13 @@ impl Shell {
     /// when the listener follows the front, the name and the picture are put where they go.
     pub fn liminal_changed(&mut self) {
         let state = self.core.liminal_state();
+        let session = (state.sign == Sign::On).then_some(state.window_session);
+        if session != self.more.followed.window_session {
+            if self.liminal_follows() {
+                self.stop_following();
+            }
+            self.more.followed.window_session = session;
+        }
         let follow = self.liminal_follows();
         let view = &mut self.more.beyond.liminal;
         view.connected = state.username.clone();
@@ -140,14 +157,14 @@ impl Shell {
             Status::NotPublic => Link::NotPublic,
             Status::Waiting | Status::Quiet => {
                 if state.snapshot.is_some() {
-                    Link::Held
+                    Link::Cached
                 } else {
                     Link::Reading
                 }
             }
             Status::Synced => Link::Held,
         };
-        view.follow = self.store.flag(store::LIMINAL_FOLLOW, false);
+        view.follow = follow;
         view.sign = match state.sign {
             Sign::Off => SignView::Off,
             Sign::Closed => SignView::Closed,
@@ -326,7 +343,7 @@ impl Shell {
             self.liminal_disconnect();
             true
         } else if pressed == keys::FOLLOW {
-            let on = !self.store.flag(store::LIMINAL_FOLLOW, false);
+            let on = !self.liminal_follows();
             self.liminal_set_follow(on);
             true
         } else if pressed == keys::SIGN_IN {
@@ -366,6 +383,10 @@ impl Shell {
     fn liminal_connect(&mut self) {
         let typed = self.more.beyond.liminal_url.text.clone();
         let Some(user) = liminal::parse_profile_url(&typed) else { return };
+        if self.store.flag(store::LIMINAL_SIGN, false) {
+            self.store.set_flag(store::LIMINAL_SIGN, false);
+            self.core.liminal_sign_out();
+        }
         self.store.set(store::LIMINAL_USER, user.clone());
         self.more.beyond.liminal_url = orca_interface::field::Field::new(user.clone());
         self.core.liminal_connect(Some(&user));
@@ -374,7 +395,9 @@ impl Shell {
     }
 
     fn liminal_disconnect(&mut self) {
-        self.liminal_set_follow(false);
+        self.stop_following();
+        self.store.set_flag(store::LIMINAL_SIGN, false);
+        self.core.liminal_sign_out();
         self.store.remove(store::LIMINAL_USER);
         self.core.liminal_connect(None);
         self.more.beyond.liminal_url = orca_interface::field::Field::new("");
@@ -383,12 +406,18 @@ impl Shell {
 
     /// Follow the front, or stop and put the listener's own name and picture back.
     fn liminal_set_follow(&mut self, on: bool) {
-        self.store.set_flag(store::LIMINAL_FOLLOW, on);
-        self.more.beyond.liminal.follow = on;
         if on {
-            self.liminal_changed();
-            return;
+            self.store.set_flag(store::LIMINAL_FOLLOW, self.more.followed.window_session.is_none());
+            self.more.beyond.liminal.follow = true;
+        } else {
+            self.stop_following();
         }
+        self.liminal_changed();
+    }
+
+    fn stop_following(&mut self) {
+        self.store.set_flag(store::LIMINAL_FOLLOW, false);
+        self.more.beyond.liminal.follow = false;
         let had = self.more.followed.name.take().is_some();
         self.more.followed.asked = None;
         if had {
@@ -398,6 +427,5 @@ impl Shell {
             }
         }
         self.restore_own_picture();
-        self.liminal_changed();
     }
 }
