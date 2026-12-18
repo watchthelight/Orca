@@ -3,6 +3,19 @@
 
 Last updated: 2026-12-18.
 
+## Published 3.0.2 (2026-12-18 12:39 UTC)
+
+gh release view reports v3.0.2 as latest. The tag points at 34ba509 on
+release-3.0.2. scripts/precommit.py passed (1196 Rust tests passed,
+15 ignored, 379 desktop tests passed and one expected failure).
+Release run 50294739117 passed build, second-machine verification and
+draft. Get-AuthenticodeSignature confirmed a valid timestamped signature.
+The executable versions, Get-FileHash against SHA256SUMS, gh attestation
+verify for all three files and the crates/update example verify passed.
+After publication the same example's fetch from 3.0.1 downloaded 3.0.2
+into scratch and Get-FileHash matched the draft. No site deployment or
+merge to main. The Radeon follow-up below remains open for live testing.
+
 ## 3.0.2 motion audit (2026-12-18)
 
 Branch release-3.0.2 includes the Radeon probe and Liminal list. An opaque
