@@ -163,13 +163,14 @@ impl Shell {
                 };
                 view.members = snapshot.members.len();
                 view.shares_front = snapshot.shares_front;
-                view.fronting = snapshot.first_fronter().map(|each| each.member.name.clone());
+                view.fronting =
+                    snapshot.fronting.iter().map(|each| each.member.name.clone()).collect();
             }
             None => {
                 view.system.clear();
                 view.members = 0;
                 view.shares_front = false;
-                view.fronting = None;
+                view.fronting.clear();
             }
         }
         if !follow {

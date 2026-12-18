@@ -47,13 +47,14 @@ pub mod words {
     pub const NOT_SHARED: &str = "This system does not share who is fronting.";
     pub const NOBODY: &str = "Nobody is shown as fronting.";
     pub const FOLLOW: &str = "Use who is fronting as my name and picture";
-    pub const FOLLOW_LINE: &str = "The people in your Pod see the name and picture of the member who is fronting, and they change when the front does. Your own name and picture come back when this is off.";
+    pub const FOLLOW_LINE: &str = "When several members front together, Orca uses the first member's name and combines their pictures. Turn this off to use your own name and picture.";
     pub const FOLLOW_NEEDS: &str = "Connect a profile first.";
     pub const SIGN_IN: &str = "Sign in to Liminal";
     pub const OPEN_WINDOW: &str = "Open the Liminal window";
     pub const SIGN_OUT: &str = "Sign out";
     pub const SIGN_WHAT: &str = "Signing in opens a Liminal window of Orca's own. You sign in there, once, as in any browser, and stay signed in. Orca never sees your password and reads nothing from the window but your members and who is fronting. With it, members you do not share publicly are seen too.";
-    pub const SIGN_CLOSED: &str = "The Liminal window is not open.";
+    pub const SIGN_CLOSED: &str =
+        "The Liminal window is closed. Open it to include members missing from the public profile.";
     pub const SIGN_WAITING: &str = "Sign in in the Liminal window. Orca is waiting for it.";
     pub const SIGN_OUT_WHAT: &str = "Sign out stops Orca reading the window. It does not sign you out of the window: do that in the window itself.";
 
@@ -63,7 +64,7 @@ pub mod words {
             n => format!("Signed in through the Liminal window. {n} members."),
         }
     }
-    pub const SHOWN: &str = "What leaves this computer: the name and picture of the member who is fronting, shown to the people in your Pod. Orca asks Liminal for your public page about every five minutes.";
+    pub const SHOWN: &str = "People in your Pod and your friends can see the name and picture you use. Orca asks Liminal for your public page about every five minutes.";
 
     pub fn connected(system: &str, members: usize) -> String {
         let system = if system.is_empty() { "your system" } else { system };
@@ -73,8 +74,12 @@ pub mod words {
         }
     }
 
-    pub fn fronting(name: &str) -> String {
-        format!("{name} is fronting.")
+    pub fn fronting(names: &[String]) -> String {
+        match names {
+            [] => NOBODY.to_owned(),
+            [one] => format!("{one} is fronting."),
+            _ => format!("{} are fronting.", crate::screens::pod::words::together(names)),
+        }
     }
 }
 
@@ -103,8 +108,8 @@ pub struct LiminalView {
     pub members: usize,
     /// The system shares who is fronting.
     pub shares_front: bool,
-    /// The name of who is fronting first, if anybody.
-    pub fronting: Option<String>,
+    /// Everyone fronting, in Liminal's order.
+    pub fronting: Vec<String>,
     /// The fronting member stands for the listener in a Pod.
     pub follow: bool,
     /// What is typed is an address Orca can read.
@@ -143,26 +148,19 @@ fn status(ui: &Ui, view: &LiminalView) -> Vec<Node> {
         Link::Off => {}
         Link::Reading => lines.push(said(ui, words::READING)),
         Link::NotPublic => lines.push(said(ui, words::NOT_PUBLIC)),
-        Link::Held if view.sign == SignView::On => {
-            lines.push(said(ui, &words::signed_in(view.members)));
-            lines.push(said(
-                ui,
-                &match &view.fronting {
-                    Some(name) => words::fronting(name),
-                    None => words::NOBODY.to_owned(),
-                },
-            ));
-        }
         Link::Held => {
-            lines.push(said(ui, &words::connected(&view.system, view.members)));
-            lines.push(said(
-                ui,
-                &match (&view.fronting, view.shares_front) {
-                    (Some(name), _) => words::fronting(name),
-                    (None, true) => words::NOBODY.to_owned(),
-                    (None, false) => words::NOT_SHARED.to_owned(),
-                },
-            ));
+            let signed_in = view.sign == SignView::On;
+            let connection = if signed_in {
+                words::signed_in(view.members)
+            } else {
+                words::connected(&view.system, view.members)
+            };
+            lines.push(said(ui, &connection));
+            if signed_in || view.shares_front {
+                lines.push(said(ui, &words::fronting(&view.fronting)));
+            } else {
+                lines.push(said(ui, words::NOT_SHARED));
+            }
         }
     }
     lines
@@ -207,7 +205,7 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         row,
     ];
     rows.extend(status(ui, view));
-    let can_follow = view.link == Link::Held && view.fronting.is_some();
+    let can_follow = view.link == Link::Held && !view.fronting.is_empty();
     rows.push(switch(
         ui,
         keys::FOLLOW,
@@ -244,4 +242,12 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         }
     }
     group(rows)
+}
+
+#[test]
+fn profile_names_everyone_fronting_in_order() {
+    assert_eq!(words::fronting(&[]), words::NOBODY);
+    assert_eq!(words::fronting(&["A".into()]), "A is fronting.");
+    assert_eq!(words::fronting(&["B".into(), "A".into()]), "B and A are fronting.");
+    assert_eq!(words::fronting(&["B".into(), "A".into(), "C".into()]), "B, A and C are fronting.");
 }

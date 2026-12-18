@@ -79,7 +79,7 @@ fn held_view(follow: bool) -> LiminalView {
         system: "A Stellar Constellation".into(),
         members: 4,
         shares_front: true,
-        fronting: Some("Sage".into()),
+        fronting: vec!["Sage".into()],
         follow,
         typed_ok: true,
         typed_any: true,
@@ -230,7 +230,7 @@ pub fn build<'a>(
         "settings-liminal-no-front" => {
             beyond.liminal_url = Field::new("geministarlights");
             beyond.liminal =
-                LiminalView { fronting: None, shares_front: false, ..held_view(false) };
+                LiminalView { fronting: Vec::new(), shares_front: false, ..held_view(false) };
         }
         // The address names no public profile.
         "settings-liminal-not-public" => {
