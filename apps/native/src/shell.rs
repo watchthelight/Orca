@@ -174,7 +174,8 @@ pub struct Shell {
     /// The screens on show, the one that is there and the ones that are leaving.
     pub screens: Crossing<u64>,
     /// The pages of Settings, the same.
-    pub pages: Crossing<Pane>,
+    pub pages: Crossing<(Pane, Option<orca_interface::screens::settings_panes::Inner>)>,
+    pub horizon: crate::scenes::Horizon,
     /// The compact player's side: the face on show and the ones leaving.
     pub compact_faces: Crossing<orca_interface::screens::compact::Which>,
 
@@ -350,6 +351,7 @@ impl Shell {
             last_dialog: None,
             screens: Crossing::default(),
             pages: Crossing::default(),
+            horizon: Default::default(),
             compact_faces: Crossing::default(),
             version: None,
             statuses: None,
