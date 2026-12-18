@@ -1,0 +1,334 @@
+// <wtl> project: orca | file: apps/native/src/more_cofront_tests.rs | author: watchthelight </wtl>
+//! The rules of more_cofront.rs, driven without a window or a network. The members and their
+//! pictures are made up.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use orca_app::avatar::Source;
+use orca_app::liminal::{Fronter, Member, Snapshot};
+use orca_app::{App, Config, Host};
+use orca_interface::field::Field;
+use orca_interface::screens::settings::liminal::keys;
+use tokio::runtime::Handle;
+
+use super::*;
+use crate::dev::Dev;
+use crate::inbox::Inbox;
+use crate::marks::Marks;
+use crate::pictures::decode;
+use crate::store::Store;
+
+#[derive(Debug)]
+struct Here(PathBuf);
+
+impl Host for Here {
+    fn data_dir(&self) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+
+    fn resource_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn exit(&self, _code: i32) {}
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("orca-cofront-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a scratch folder");
+    folder
+}
+
+fn shell_in(folder: &std::path::Path) -> Shell {
+    let config = Config { launched: Instant::now(), quiet_accounts: true };
+    let core = App::new(Arc::new(Here(folder.to_owned())), Handle::current(), config);
+    let marks = Arc::new(Marks::new(Instant::now()));
+    Shell::new(core, Arc::new(Inbox::default()), Store::memory(), Dev::default(), marks)
+}
+
+fn member(name: &str, color: Option<&str>) -> Member {
+    Member {
+        id: format!("id-{name}"),
+        name: name.to_owned(),
+        nicknames: Vec::new(),
+        picture: None,
+        color: color.map(str::to_owned),
+    }
+}
+
+fn system(names: &[&str]) -> Snapshot {
+    Snapshot {
+        username: "geministarlights".to_owned(),
+        system_name: "A Stellar Constellation".to_owned(),
+        display_name: "Gemini".to_owned(),
+        members: names.iter().map(|name| member(name, None)).collect(),
+        fronting: names
+            .iter()
+            .map(|name| Fronter { member: member(name, None), since: None })
+            .collect(),
+        shares_front: true,
+        from_window: false,
+    }
+}
+
+/// A plain 96 by 96 picture of one color, as the WebP the program keeps.
+fn own_webp() -> Vec<u8> {
+    let rgba: Vec<u8> = (0..96 * 96).flat_map(|_| [200, 120, 60, 255]).collect();
+    picture::keep_pixels(&rgba).expect("a WebP")
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{what}");
+}
+
+fn pixel(rgba: &[u8], width: i32, x: i32, y: i32) -> [u8; 4] {
+    let i = ((y * width + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+}
+
+#[test]
+fn a_front_has_one_key_and_any_change_of_it_has_another() {
+    let (a, b, c) = (member("Sage", None), member("Alex", Some("#aa3355")), member("Kit", None));
+    let key = key_of(&[&a, &b]);
+    assert_eq!(key, key_of(&[&a, &b]));
+    assert_ne!(key, key_of(&[&b, &a]), "the order is part of it");
+    assert_ne!(key, key_of(&[&a, &b, &c]), "who is in it");
+    assert_ne!(key, key_of(&[&a]));
+    let mut renamed = b.clone();
+    renamed.name = "Alexis".into();
+    assert_ne!(key, key_of(&[&a, &renamed]));
+    let mut recolored = b.clone();
+    recolored.color = Some("#33aa55".into());
+    assert_ne!(key, key_of(&[&a, &recolored]));
+    let mut new_face = b.clone();
+    new_face.picture = Some("https://liminaldid.com/x.png".into());
+    assert_ne!(key, key_of(&[&a, &new_face]), "a picture that changed");
+    // What the picture does not depend on is not in the key.
+    let mut talked = b.clone();
+    talked.nicknames = vec!["Lex".into()];
+    assert_eq!(key, key_of(&[&a, &talked]));
+}
+
+#[test]
+fn a_member_color_gives_the_hue_of_the_avatar_and_a_gray_gives_one_of_the_name() {
+    let red = hue_of(&member("A", Some("#ff0000")));
+    assert!((red - 29.2).abs() < 1.0, "oklch red is at 29 degrees: {red}");
+    let green = hue_of(&member("A", Some("#00ff00")));
+    assert!((green - 142.5).abs() < 1.0, "{green}");
+    let gray = member("Sage", Some("#808080"));
+    assert_eq!(hue_of(&gray), hue_of(&member("Sage", None)));
+    assert_ne!(hue_of(&member("Sage", None)), hue_of(&member("Alex", None)));
+    assert!((0.0..360.0).contains(&hue_of(&member("Sage", Some("nonsense")))));
+}
+
+#[test]
+fn slices_follow_the_order_and_take_the_pictures_that_were_fetched() {
+    let mut a = member("Sage", None);
+    a.picture = Some("https://liminaldid.com/a.png".into());
+    let b = member("Alex", None);
+    let mut have = HashMap::new();
+    let one = Picture { width: 1, height: 1, rgba: vec![1, 2, 3, 255] };
+    have.insert("https://liminaldid.com/a.png".to_owned(), one.clone());
+    let list = slices_of(&[a.clone(), b.clone()], &have);
+    assert_eq!(list[0].name, "Sage");
+    assert_eq!(list[0].picture, Some(one));
+    assert_eq!(list[1].name, "Alex");
+    assert_eq!(list[1].picture, None, "no picture: the initial on the color");
+    let flipped = slices_of(&[b, a], &have);
+    assert_eq!(flipped[0].name, "Alex");
+    assert_eq!(flipped[1].name, "Sage");
+    // A picture that could not be fetched is no picture, not a failure.
+    assert_eq!(slices_of(&[member("Kit", None)], &HashMap::new())[0].picture, None);
+}
+
+#[tokio::test]
+async fn the_merged_picture_is_kept_as_the_listeners_picture_and_is_a_circle_under_the_limit() {
+    let folder = scratch("kept");
+    let shell = shell_in(&folder);
+    let list: Vec<Slice> = ["Sage", "Alex", "Kit"]
+        .iter()
+        .enumerate()
+        .map(|(at, name)| Slice { name: (*name).into(), hue: 120.0 * at as f64, picture: None })
+        .collect();
+    let kept = compose_kept(&shell.core, &list).expect("it is composed and kept");
+    let saved = shell.core.avatar_get().expect("a picture is kept");
+    assert_eq!(saved.source, Some(Source::Liminal));
+    assert_eq!(saved.bytes, kept.bytes, "what is kept is what is told");
+    assert!(saved.bytes.len() <= orca_app::avatar::MAX_AVATAR_BYTES);
+    orca_app::avatar::check(&saved.bytes).expect("the check of the avatar path passes");
+    let (width, height, rgba) = decode(&saved.bytes).expect("it reads back");
+    assert_eq!((width, height), (96, 96));
+    // Round: the corners are clear. Cut in three: the slices differ.
+    assert_eq!(pixel(&rgba, width, 1, 1)[3], 0);
+    assert_eq!(pixel(&rgba, width, 94, 94)[3], 0);
+    let top = pixel(&rgba, width, 48, 14);
+    let lower_right = pixel(&rgba, width, 78, 66);
+    let lower_left = pixel(&rgba, width, 18, 66);
+    assert!(top[3] > 200 && lower_right[3] > 200 && lower_left[3] > 200);
+    assert_ne!(top[..3], lower_right[..3]);
+    assert_ne!(lower_right[..3], lower_left[..3]);
+    assert_eq!(kept.from.as_deref(), Some("Liminal"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn six_fronting_still_fit_the_limit_with_the_badge() {
+    let folder = scratch("six");
+    let shell = shell_in(&folder);
+    let list: Vec<Slice> = (0..6)
+        .map(|at| Slice { name: format!("M{at}"), hue: 60.0 * at as f64, picture: None })
+        .collect();
+    let kept = compose_kept(&shell.core, &list).expect("composed");
+    assert!(kept.bytes.len() <= orca_app::avatar::MAX_AVATAR_BYTES);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn the_sent_picture_is_the_merged_one_while_the_switch_is_on_and_the_own_one_when_off() {
+    let folder = scratch("switch");
+    let mut shell = shell_in(&folder);
+    shell.name = "Bash".to_owned();
+    let own = own_webp();
+    shell.core.avatar_save("spotify", &own).expect("the listener's own picture");
+    shell.more.beyond.liminal_url = Field::new("geministarlights");
+    shell.sync_liminal();
+    assert!(shell.liminal_key(keys::CONNECT));
+    // The switch is off: two are fronting and nothing changes.
+    shell.core.liminal_hold(system(&["Sage", "Alex"]));
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 0);
+    assert_eq!(shell.core.avatar_get().expect("kept").bytes, own);
+    assert_eq!(shell.pod_name(), "Bash");
+
+    // On: the merged picture is made and kept, and the name is the first one's.
+    assert!(shell.liminal_key(keys::FOLLOW));
+    assert_eq!(shell.more.followed.composed, 1);
+    assert_eq!(shell.pod_name(), "Sage");
+    until("the merged picture is kept", || {
+        shell.core.avatar_get().is_some_and(|saved| saved.source == Some(Source::Liminal))
+    })
+    .await;
+    let merged = shell.core.avatar_get().expect("kept");
+    assert_ne!(merged.bytes, own);
+    let (w, _, rgba) = decode(&merged.bytes).expect("it reads back");
+    // The first is the upper right and the second the lower left, in colors of their own.
+    assert_ne!(pixel(&rgba, w, 70, 26)[..3], pixel(&rgba, w, 26, 70)[..3]);
+
+    // Off again: the listener's own picture is what is kept and sent.
+    assert!(shell.liminal_key(keys::FOLLOW));
+    until("the own picture is back", || {
+        shell.core.avatar_get().is_some_and(|saved| saved.source == Some(Source::Spotify))
+    })
+    .await;
+    assert_eq!(shell.core.avatar_get().expect("kept").bytes, own);
+    assert_eq!(shell.pod_name(), "Bash");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn it_is_made_again_only_when_the_front_changes() {
+    let folder = scratch("again");
+    let mut shell = shell_in(&folder);
+    shell.more.beyond.liminal_url = Field::new("geministarlights");
+    shell.sync_liminal();
+    shell.liminal_key(keys::CONNECT);
+    shell.liminal_key(keys::FOLLOW);
+
+    shell.core.liminal_hold(system(&["Sage", "Alex"]));
+    shell.liminal_changed();
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 1, "the same front is not made twice");
+    // Who else is a member, or who is near the front, does not change the picture.
+    let mut other = system(&["Sage", "Alex"]);
+    other.members.push(member("Kit", None));
+    shell.core.liminal_hold(other);
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 1);
+
+    shell.core.liminal_hold(system(&["Alex", "Sage"]));
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 2, "the order is part of the picture");
+    shell.core.liminal_hold(system(&["Alex", "Sage", "Kit"]));
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 3, "somebody switched in");
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 3);
+    shell.core.liminal_hold(system(&["Alex", "Kit"]));
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 4, "somebody switched out");
+    // One is fronting: that member's own picture, not a merged one.
+    shell.core.liminal_hold(system(&["Alex"]));
+    shell.liminal_changed();
+    assert_eq!(shell.more.followed.composed, 4);
+    assert_eq!(shell.pod_name(), "Alex");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Standard base64, for a picture in the Pod's view.
+fn base64(bytes: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n =
+            chunk.iter().enumerate().fold(0u32, |n, (at, b)| n | (u32::from(*b) << (16 - 8 * at)));
+        for at in 0..4 {
+            if at <= chunk.len() {
+                out.push(SET[((n >> (18 - 6 * at)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn the_pictures_of_the_pod_reach_the_seats_chat_and_invitation_as_images() {
+    let folder = scratch("faces");
+    let mut shell = shell_in(&folder);
+    let mut view = orca_interface::pod::PodView::default();
+    view.pictures
+        .push(orca_interface::pod::PersonPicture { of: 0, webp_base64: base64(&own_webp()) });
+    shell.take_pictures(&mut view);
+    let first = view.faces.of(0).expect("the merged or own picture is an image").unique_id();
+    assert!(view.faces.of(1).is_none(), "nobody else keeps one");
+    // The same picture again is the same image, so no fade is begun for it.
+    let mut again = view.clone();
+    shell.take_pictures(&mut again);
+    assert_eq!(again.faces.of(0).map(orca_ui::sk::Image::unique_id), Some(first));
+    // A picture that is gone from the Pod is gone from the faces.
+    let mut none = orca_interface::pod::PodView::default();
+    shell.take_pictures(&mut none);
+    assert!(none.faces.of(0).is_none());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
+    let folder = scratch("again-friend");
+    let mut shell = shell_in(&folder);
+    let pixels = |shade: u8| Some((2, 2, vec![shade; 16]));
+    let id_of = |shell: &Shell| {
+        shell.gaps.pictures.get("friend").cloned().flatten().map(|image| image.unique_id())
+    };
+    shell.picture_came("friend".into(), pixels(10));
+    let first = id_of(&shell).expect("an image");
+    shell.picture_came("friend".into(), pixels(10));
+    assert_eq!(id_of(&shell), Some(first), "the same pixels: the same image, no fade");
+    shell.picture_came("friend".into(), pixels(200));
+    let second = id_of(&shell).expect("an image");
+    assert_ne!(second, first, "the front changed: a new image");
+    shell.picture_came("friend".into(), None);
+    assert_eq!(id_of(&shell), Some(second), "a failed read does not take the picture away");
+    let _ = std::fs::remove_dir_all(&folder);
+}

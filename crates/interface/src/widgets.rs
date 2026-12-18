@@ -270,20 +270,28 @@ pub fn avatar_picture(
     size: f32,
     picture: Option<&sk::Image>,
 ) -> Node {
-    // A picture that comes after the disc is on show fades in over it, in its place; one that
-    // is there from the start is simply there (`in:body`, linear over the state time).
-    let at = id
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    let fade = orca_ui::anim::sub(orca_ui::anim::key("avatar.picture"), at);
-    let shown = ui.frame.tweens.to(
-        fade,
-        f32::from(u8::from(picture.is_some())),
-        crate::motion::duration::STATE as f32,
-        |t| t,
-    );
-    let disc = avatar_with(ui, Some(name), hue, size, false, false);
-    let Some(image) = picture.cloned() else { return disc };
+    avatar_face(ui, id, name, hue, size, picture, false, false)
+}
+
+/// What one avatar showed last frame, for the change to cross-fade from.
+struct Shown {
+    /// The picture that is on show now (or is fading in).
+    now: Option<sk::Image>,
+    /// The picture it replaced, kept whole under the new one until that has come in.
+    before: Option<sk::Image>,
+}
+
+thread_local! {
+    /// What each avatar of the window showed last, by the hash of its id. The picture of an
+    /// avatar changes with a person's choice and, for somebody who keeps Liminal's front as
+    /// their picture, as the front changes: the change is a cross-fade of the old into the new
+    /// (`motion::duration::STATE`, linear, no movement), where it used to be a cut.
+    static SHOWN: std::cell::RefCell<std::collections::HashMap<u64, Shown>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// The circle a picture fills: cropped about its middle (`object-fit: cover`).
+fn face_node(image: sk::Image, size: f32) -> Node {
     let mut face = Node::drawing(
         size,
         size,
@@ -308,16 +316,90 @@ pub fn avatar_picture(
     .name("avatar-picture");
     face.style.position = Position::Absolute;
     face.style.inset = Rect { left: zero(), top: zero(), right: auto(), bottom: auto() };
-    face.item.look.opacity = shown;
-    // Under the picture the disc stays until the picture has covered it.
-    Node::new(Style {
+    face
+}
+
+/// The pictures an avatar has this frame once `picture` is taken in: the one it had before,
+/// while that is still under the new one, the one it has now, and whether `picture` is not the
+/// one of last frame. `faded_in` lets the old one go.
+type Taken = (Option<sk::Image>, Option<sk::Image>, bool);
+
+fn shown_now(at: u64, picture: Option<&sk::Image>, faded_in: bool) -> Taken {
+    SHOWN.with(|all| {
+        let mut all = all.borrow_mut();
+        let entry = all.entry(at).or_insert_with(|| Shown { now: picture.cloned(), before: None });
+        let same =
+            entry.now.as_ref().map(sk::Image::unique_id) == picture.map(sk::Image::unique_id);
+        if !same {
+            entry.before = entry.now.take();
+            entry.now = picture.cloned();
+        } else if faded_in {
+            entry.before = None;
+        }
+        (entry.before.clone(), entry.now.clone(), !same)
+    })
+}
+
+/// A person's avatar with a picture that cross-fades when it changes: `away` dims it as a
+/// person whose connection is down, `lcd` is the letter's smoothing of [`avatar_with`]. With
+/// no picture on show, and none that was, it is the letter's disc itself.
+///
+/// A picture that comes after the disc fades in over it; one that is there from the start is
+/// simply there; one that is replaced stays whole under the new one while that fades in; one
+/// that is taken away fades out over the disc. `id` names the avatar from one frame to the next,
+/// and the pictures must be the same images from one frame to the next while they are the same
+/// pictures.
+#[allow(clippy::too_many_arguments)]
+pub fn avatar_face(
+    ui: &mut Ui,
+    id: &str,
+    name: &str,
+    hue: f64,
+    size: f32,
+    picture: Option<&sk::Image>,
+    away: bool,
+    lcd: bool,
+) -> Node {
+    let at = id
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let fade = orca_ui::anim::sub(orca_ui::anim::key("avatar.picture"), at);
+    let (.., changed) = shown_now(at, picture, false);
+    if changed {
+        ui.frame.tweens.set(fade, 0.0);
+    }
+    let t = ui.frame.tweens.to(fade, 1.0, crate::motion::duration::STATE as f32, |t| t);
+    let (before, now, _) = shown_now(at, picture, t >= 1.0);
+    let bare = before.is_none() && now.is_none();
+    let disc = avatar_with(ui, Some(name), hue, size, away && bare, lcd);
+    if bare {
+        return disc;
+    }
+    // The old picture is whole while the new one comes in over it, and fades out over the disc
+    // when there is no new one.
+    let mut layers = vec![disc];
+    if let Some(old) = before {
+        let mut face = face_node(old, size);
+        face.item.look.opacity = if now.is_some() { 1.0 } else { 1.0 - t };
+        layers.push(face);
+    }
+    if let Some(new) = now {
+        let mut face = face_node(new, size);
+        face.item.look.opacity = t;
+        layers.push(face);
+    }
+    let mut node = Node::new(Style {
         position: Position::Relative,
         size: Size { width: length(size), height: length(size) },
         flex_shrink: 0.0,
         ..Style::default()
     })
     .name("avatar")
-    .children([disc, face])
+    .children(layers);
+    if away {
+        node.item.look.opacity = 0.45;
+    }
+    node
 }
 
 pub fn avatar_with(
