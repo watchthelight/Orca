@@ -279,7 +279,16 @@ jobs:
           chmod 600 ~/.ssh/orca_attach
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/orca_attach -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           git clone --depth 1 git@github.com:watchthelight/Orca-attach.git "$RUNNER_TEMP/attach"
-          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js qobuz.js qobuz-catalog.js qobuz-control.js qobuz-modules.js apple-music.js apple-music-catalog.js apple-music-control.js soundcloud.js soundcloud-catalog.js soundcloud-control.js; do
+          # Keep the current Apple Music catalog. Until SoundCloud lands on the
+          # private default branch, take only its three scripts from the live check.
+          if [ ! -f "$RUNNER_TEMP/attach/attach/soundcloud.js" ]; then
+            live=d77fd8407bff9efe7e29360e2a18bc8cf72f06c3
+            git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$live"
+            git -C "$RUNNER_TEMP/attach" restore --source="$live" --worktree -- \
+              attach/soundcloud.js attach/soundcloud-catalog.js attach/soundcloud-control.js
+          fi
+          for placeholder in crates/players/src/attach/*.js; do
+            f=${placeholder##*/}
             src="$RUNNER_TEMP/attach/attach/$f"
             [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
             cp "$src" "crates/players/src/attach/$f"
@@ -309,7 +318,7 @@ jobs:
           ORCA_DISCORD_CLIENT_ID: ${{ vars.ORCA_DISCORD_CLIENT_ID }}
         run: cargo build --release --locked -p orca-native
 
-      # The scripts inside the program that was just built: all seventeen are there, and each is
+      # The scripts inside the program that was just built: all the scripts are there, and each is
       # one expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
       # statements, and every call into the players failed in a released program.
       - name: the embedded player scripts can be called
