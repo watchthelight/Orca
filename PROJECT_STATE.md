@@ -3,6 +3,24 @@
 
 Last updated: 2026-12-18.
 
+## Radeon follow-up (2026-12-18)
+
+Branch fix-radeon-msaa, bf4b76e, after the 3.0.1 release. The affected
+machine still showed black after the Present change. The owner's forwarded
+report (Skia readback probe and local build with ORCA_SAMPLES=1) found
+visible content with one sample. The report also found a busy thread in
+amdxc64.dll with either sample count. That remains open.
+
+The window now checks a known drawing on the actual off-screen target at
+startup. Failed readback or wrong colours select one sample for this run,
+including resizes. ORCA_SAMPLES=1 forces that path on this branch only.
+scripts/precommit.py passed (1190 Rust tests passed, 15 ignored).
+scripts/vm/vm-perf.ps1 in the NVIDIA VM found content with automatic selection
+(four samples) and with the override (one sample). The black readback and
+resize case passed simulation in window::sample_tests. Check automatic
+selection and idle CPU on the affected Radeon before calling it verified.
+No new release. The Liminal list change is on its own branch.
+
 ## Published 3.0.1 (2026-12-18 03:00 UTC)
 
 Tag v3.0.1 points at a39da47 on release-3.0.1. The owner requested release
