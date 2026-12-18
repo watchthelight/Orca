@@ -3,6 +3,20 @@
 
 Last updated: 2026-12-18.
 
+## First night turn (2026-12-18)
+
+Branch dial-night-warm follows dial-smooth-302. The GPU now draws the
+dark dial, star mesh and Milky Way off screen during warm-up. Loading
+the maps and compiling the Skia effects left work for the first turn.
+
+crates/interface/examples/dial_frames.rs --stars, then --stars --prepare
+in a fresh process on the RTX 5070 Laptop GPU with the local sky maps.
+The slowest sampled frame of the first simulated turn fell from 240.157
+to 5.933 ms. Sky preparation including readbacks took 200.638 and
+498.317 ms respectively. Both runs prepared the opening. The probe
+steps through sky elevations with the dial at midnight. It measures
+off-screen drawing with readback, not presentation or a live drag.
+
 ## Dial follow-up after 3.0.2 (2026-12-18)
 
 Branch dial-smooth-302 starts from the release tag. The spring uses

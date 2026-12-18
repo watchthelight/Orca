@@ -2964,7 +2964,8 @@ impl App for Shell {
             (ui.frame.size.0 * ui.frame.scale).into(),
             (ui.frame.size.1 * ui.frame.scale).into(),
         );
-        let mut screens = Vec::new();
+        let day = (*self.sky_day()).clone();
+        let mut screens = orca_interface::sundial::night_rehearsal(&mut ui, day.clone());
         let was = self.settings_pane;
         for pane in Pane::ALL {
             self.settings_pane = pane;
@@ -3009,7 +3010,6 @@ impl App for Shell {
         // The sun dial's panel, which the browser rehearses in a second dial nobody sees
         // (`Sundial.svelte`, "The rehearsal"): both grounds, open half way and wide, with and
         // without a cover, a pointer on it and the sun moved, the sun at four hours.
-        let day = (*self.sky_day()).clone();
         let ground = ui.theme;
         for elevation in [elevation, -30.0] {
             ui.theme = Theme::of(&sky_at(elevation));

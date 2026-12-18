@@ -1,17 +1,24 @@
 // <wtl> project: orca | file: crates/interface/examples/dial_frames.rs | author: watchthelight </wtl>
 //! Off-screen opening cost including layout, GPU submission and pixel readback.
 //! Run with and without --prepare in separate processes. --dark uses a dark sky.
-//! --hz=120 selects the simulated refresh rate. No stars or live player.
+//! --hz=120 selects the simulated refresh rate. --stars measures a first
+//! turn into night after the dial opens. No live player.
 //! This measures work per frame, not display latency or compositor pacing.
 
 use orca_interface::{
-    controls::Ui, dial::even_day, lab, sky::sky_at, sundial::rehearsal, theme::Theme,
+    controls::Ui,
+    dial::even_day,
+    lab, nightsky,
+    sky::sky_at,
+    sundial::{night_rehearsal, rehearsal},
+    theme::Theme,
 };
 use orca_ui::{anim::Tweens, gpu::Card, text::Fonts, tree::Tree, window::Frame};
 use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let prepare = std::env::args().any(|arg| arg == "--prepare");
+    let stars = std::env::args().any(|arg| arg == "--stars");
     let elevation = if std::env::args().any(|arg| arg == "--dark") { -20.0 } else { 30.0 };
     let hz =
         std::env::args().find_map(|s| s.strip_prefix("--hz=")?.parse::<u32>().ok()).unwrap_or(120);
@@ -33,13 +40,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tweens.frame(start);
         let mut commands = vec![];
         let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
-        if state == "prepare" {
+        if state == "sky" {
+            nightsky::prepare(1100.0, 740.0);
+            if prepare {
+                let mut ui =
+                    Ui { fonts: &fonts, frame: &mut frame, theme: Theme::of(&sky_at(elevation)) };
+                for node in night_rehearsal(&mut ui, even_day()) {
+                    paint(node)?;
+                }
+            }
+        } else if state == "prepare" {
             let mut ui =
                 Ui { fonts: &fonts, frame: &mut frame, theme: Theme::of(&sky_at(elevation)) };
             for node in rehearsal(&mut ui, even_day(), elevation) {
                 paint(node)?;
             }
         } else {
+            let (state, elevation) = if state == "turn" {
+                let stars = sky_at(ms).stars;
+                let night = if stars > 0.0 {
+                    Some(nightsky::Night::at(
+                        nightsky::shared_maps(nightsky::default_sky_dir())?,
+                        nightsky::REFERENCE_DAY,
+                        nightsky::REFERENCE_PLACE,
+                        stars,
+                        ms,
+                    ))
+                } else {
+                    None
+                };
+                nightsky::set_current(night);
+                ("dial-moved", ms)
+            } else {
+                (state, elevation)
+            };
             let enter = (state == "dial").then(|| lab::Enter {
                 what: "dial".into(),
                 from: None,
@@ -55,8 +89,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for _ in 0..3 {
         draw("home", 0.0)?;
     }
-    if prepare {
+    if prepare || stars {
         println!("preparation {:.3} ms", draw("prepare", 0.0)? + draw("home", 0.0)?);
+    }
+    if stars {
+        println!("sky preparation {:.3} ms", draw("sky", 0.0)?);
+        draw("dial", 750.0)?;
+        for run in 1..=3 {
+            for sun in [2.0, -2.0, -12.0, -16.0, -17.0, -18.5, -22.0] {
+                println!("turn {run} elevation {sun} {:.3} ms", draw("turn", sun)?);
+            }
+        }
+        return Ok(());
     }
     for run in 1..=3 {
         let mut times = vec![];

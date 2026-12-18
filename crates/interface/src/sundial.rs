@@ -595,6 +595,44 @@ pub fn rehearsal(ui: &mut Ui, day: Day, elevation: f64) -> Vec<Node> {
         .collect()
 }
 
+/// The GPU sees three different draws on the way into night. Compiling
+/// SkSL alone leaves pipeline creation and texture uploads for the first drag.
+pub fn night_rehearsal(ui: &mut Ui, day: Day) -> Vec<Node> {
+    use crate::nightsky::{self, Night};
+    use crate::sky::{painted, sky_at};
+    let saved = ui.theme;
+    let mut view = DialView::at_rest(day);
+    view.minutes = 0.0;
+    view.light = words::phase(Phase::Night).into();
+    view.back = Some(words::BACK_TO_SUNRISE);
+    let maps = nightsky::shared_maps(nightsky::default_sky_dir()).ok();
+    let mut frames = Vec::new();
+    // Dark acrylic, then the star mesh alone, then the Milky Way beneath it.
+    for elevation in [-8.0, -17.0, -22.0] {
+        let sky = sky_at(elevation);
+        ui.theme = Theme::of(&sky);
+        let night = (sky.stars > 0.0).then(|| match &maps {
+            Some(maps) => Night::at(
+                maps.clone(),
+                nightsky::REFERENCE_DAY,
+                nightsky::REFERENCE_PLACE,
+                sky.stars,
+                elevation,
+            ),
+            None => Night::seeded(sky.stars, ui.theme.fg),
+        });
+        let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
+        frames.push(crate::chrome::window_with_night(
+            painted(&sky, None),
+            Node::default(),
+            Some(bar),
+            night,
+        ));
+    }
+    ui.theme = saved;
+    frames
+}
+
 /// The sun dial's place in the title bar: the button alone while it is closed, and the panel
 /// hung from the button's corner, under it, while it is open or on its way.
 pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node) -> Node {
