@@ -54,6 +54,15 @@ pub const PALE: u32 = 0x00ec_e7df;
 
 impl Theme {
     /// The soft ink, or the full one while pointed at.
+    /// Plate colour before blending between two skies.
+    pub fn panel_for(ink: Ink) -> sk::Color4f {
+        match ink {
+            Ink::Warm => hex(0xfff8e4),
+            Ink::Blue => hex(0xf5faff),
+            Ink::Pale => rgba(20, 20, 40, 0.5),
+        }
+    }
+
     /// The blur of what lies behind a panel (`--panel-blur`): a panel that is see-through is
     /// glass, blurred by 16 pixels; one that is solid blurs nothing.
     pub fn panel_blur(&self) -> f32 {
@@ -95,7 +104,7 @@ impl Theme {
                     wash_strong: rgba(73, 55, 45, 0.11 * hold),
                     lift: rgba(255, 255, 255, 0.24),
                     lift_hover: rgba(255, 255, 255, 0.42),
-                    panel: hex(0xfff8e4),
+                    panel: Self::panel_for(ink),
                     menu: hex(0xfff8e4),
                     shadow: rgba(73, 55, 45, 0.18),
                     spotify: hex(0x2f4a3a),
@@ -125,7 +134,7 @@ impl Theme {
                     wash_strong: rgba(22, 46, 78, 0.13 * hold),
                     lift: rgba(255, 255, 255, 0.3),
                     lift_hover: rgba(255, 255, 255, 0.48),
-                    panel: hex(0xf5faff),
+                    panel: Self::panel_for(ink),
                     menu: hex(0xf5faff),
                     shadow: rgba(22, 46, 78, 0.2),
                     spotify: hex(0x1e4034),
@@ -156,7 +165,7 @@ impl Theme {
                     wash_strong: rgba(255, 255, 255, 0.14 * hold),
                     lift: rgba(255, 255, 255, 0.06),
                     lift_hover: rgba(255, 255, 255, 0.12),
-                    panel: rgba(20, 20, 40, 0.5),
+                    panel: Self::panel_for(ink),
                     menu: rgba(20, 20, 40, 1.0),
                     shadow: rgba(0, 0, 0, 0.32),
                     spotify: pale,
