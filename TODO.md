@@ -16,7 +16,7 @@ bump does not authorize a tag or release.
 
 ## Identity and privacy
 
-- [ ] **3.1.7 - Liminal sign-in.** Switch between public and signed-in systems, expire the session and disconnect. Check that sharing stops and the original name and picture return.
+- [ ] **3.1.7 - Liminal sign-in.** Switch between public and signed-in systems, expire the session and disconnect. Check that sharing stops and the original name and picture return. [Live check still open](PROJECT_STATE.md#liminal-sign-in-audit).
 - [ ] **3.1.12 - Liminal co-fronting.** Follow real changes from one to several fronters and back. Verify order, missing pictures, the extra-member count and what a peer sees in seats, Pod Chat and Friends.
 - [ ] **3.1.17 - Friends and presence.** Accept a friend request, go offline and remove the friend. Check that presence and picture updates reach only the intended people after reconnecting.
 - [ ] **3.1.22 - Discord.** Restart Discord during a Pod and toggle presence. Verify reconnection, the participant count and removal of the status when disabled.

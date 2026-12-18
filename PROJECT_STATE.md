@@ -3,6 +3,32 @@
 
 Last updated: 2026-12-18.
 
+## Liminal sign-in audit
+
+2026-12-18, release-3.1.2, commit `ec712af`. Windows 11 build 26200,
+Microsoft Edge 159.0.4402.55. Target 3.1.7 stays open.
+
+- Passed live. `cargo run -p orca-app --example liminal-live -- <profile>`
+  read both public test profiles from decision 0027.
+- Failed. `cargo test -p orca-app live_liminal_window_sign_in -- --ignored`
+  expected a signed-in system and got `Waiting`. Edge skipped the reader
+  before the fix. With Page enabled, the reader ran and the member request
+  returned an empty list. The probe closed the window it opened.
+- Passed simulation. `node scripts/probes/liminal-window.mjs` checked page
+  replay. `cargo test -p orca-app -p orca-native -p orca-players liminal`
+  covered switching sources, losing the session and refusing a late picture
+  after the same members returned. `cargo test -p orca-native more_cofront`
+  checked the saved picture, the bytes used for sharing and the Settings
+  view on disconnect. The signed-in picture now stays in memory. The
+  Friends preferences test `a_display_name_is_not_a_saved_friend_preference`
+  checks that the display name stays out of new saves.
+- `scripts/precommit.py` passed. Rust reported 1213 passed and 17 ignored.
+  Desktop reported 379 passed and one expected failure.
+- Not tested. With a real signed-in system that has a fronting member,
+  switch from public to signed-in and back. Expire the session, then
+  reconnect and disconnect. Verify that sharing stops and the listener's
+  name and picture return each time. No version change, tag or release.
+
 ## 3.1.2 in preparation (2026-12-18)
 
 Branch release-3.1.2 starts at 7522bb0 and includes the Liminal changes
