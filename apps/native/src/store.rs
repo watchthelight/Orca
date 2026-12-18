@@ -172,6 +172,10 @@ impl Store {
     /// The time of day the sun was set to by hand, in minutes after midnight.
     pub fn sky_held(&self) -> Option<f64> {
         let minutes = self.get(SKY_HELD)?.trim().parse::<f64>().ok()?;
+        // Older native builds could round a held midnight up to 1440.
+        if minutes == 1440.0 {
+            return Some(0.0);
+        }
         (minutes.is_finite() && (0.0..1440.0).contains(&minutes)).then_some(minutes)
     }
 }

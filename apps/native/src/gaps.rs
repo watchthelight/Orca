@@ -739,7 +739,10 @@ impl Shell {
     /// Keeps what the dial asked to keep: the time the sun stopped at, or the sky given back.
     pub fn dial_apply(&mut self, effects: Effects) {
         if let Some(minutes) = effects.hold {
-            let kept = (minutes * 100.0).round() / 100.0;
+            // Rounding the last fraction of a minute can produce 1440.
+            // Store midnight as zero so the next frame keeps the same sky.
+            let kept =
+                (minutes * 100.0).round().rem_euclid(orca_interface::dial::DAY_MIN * 100.0) / 100.0;
             self.store.set(crate::store::SKY_HELD, format!("{kept}"));
         } else if effects.release {
             self.store.set(crate::store::SKY_HELD, "");
@@ -858,6 +861,18 @@ impl Shell {
 mod tests {
     use super::{Chat, Request, cancel_of, listed_pods};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn rounding_into_midnight_keeps_the_night_sky() {
+        let mut shell = crate::more::tests::shell();
+        shell.store.set(crate::store::SKY_HELD, "1440");
+        assert_eq!(shell.sky_minutes(), Some(0.0));
+        shell.dial_apply(super::Effects { hold: Some(1439.9999), release: false });
+        assert_eq!(shell.store.get(crate::store::SKY_HELD), Some("0"));
+        assert_eq!(shell.sky_minutes(), Some(0.0));
+        shell.dial_apply(super::Effects { hold: Some(1439.994), release: false });
+        assert_eq!(shell.sky_minutes(), Some(1439.99));
+    }
 
     #[test]
     fn a_request_is_taken_back_only_while_it_is_still_out() {
