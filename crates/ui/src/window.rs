@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/ui/src/window.rs | author: watchthelight </wtl>
-//! The window: one frameless window of Orca's own, drawn by Skia on Direct3D 12 with four
+//! The window: one frameless window of Orca's own, drawn by Skia on Direct3D 12 with up to four
 //! samples a pixel, as WebView2 draws its pages (docs/decisions/0025). It turns the pointer,
 //! the keyboard and a screen reader's requests into what the screen asked for, and draws a
 //! frame whenever something changed or a transition is on its way, and not otherwise.
@@ -399,7 +399,7 @@ impl std::error::Error for RunError {}
 struct Screen {
     swap_chain: IDXGISwapChain3,
     buffers: Vec<sk::Surface>,
-    /// The four-sample surface every frame is drawn into first.
+    /// The off-screen surface every frame is drawn into first.
     sampled: Option<sk::Surface>,
     width: u32,
     height: u32,
@@ -667,6 +667,48 @@ fn drag_coordinates_keep_both_signs_on_secondary_displays() {
     }
 }
 
+/// Some Radeon drivers accept a multisampled target and submit its frames
+/// successfully but resolve them to black. Draw a known shape before the
+/// first window frame so a dark theme never counts as a graphics failure.
+fn resolves_colour(surface: &mut sk::Surface) -> bool {
+    let canvas = surface.canvas();
+    canvas.clear(sk::Color::RED);
+    let mut paint = sk::Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(sk::Color::GREEN);
+    canvas.draw_circle((4.0, 4.0), 3.5, &paint);
+    let info = sk::ImageInfo::new((8, 1), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
+    // Check the centre and a point outside the circle, away from its edge.
+    let mut row = [0u8; 32];
+    surface.read_pixels(&info, &mut row, 32, (1, 4))
+        && row[12..16] == [0, 255, 0, 255]
+        && row[28..32] == [255, 0, 0, 255]
+}
+
+/// Keep the working count for later resizes. Never repeat a failed probe
+/// on every frame or expose the test colours to the swap chain.
+fn drawing_surface(
+    samples: &mut usize,
+    first: bool,
+    mut allocate: impl FnMut(usize) -> Option<sk::Surface>,
+) -> Option<sk::Surface> {
+    if *samples <= 1 {
+        return allocate(*samples);
+    }
+    match allocate(*samples) {
+        Some(surface) if !first => return Some(surface),
+        Some(mut surface) => {
+            if resolves_colour(&mut surface) {
+                return Some(surface);
+            }
+            log_error("multisample colour check failed, retrying with one sample");
+        }
+        None => log_error("could not allocate a multisample surface, retrying with one sample"),
+    }
+    *samples = 1;
+    allocate(1)
+}
+
 impl Screen {
     fn new(card: &mut Card, window: &Window) -> Result<Self, NoCard> {
         let size = window.inner_size();
@@ -796,6 +838,9 @@ impl<A: App> Runner<A> {
         shadow(&window);
         let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         let mut card = Card::new().map_err(RunError::Card)?;
+        if std::env::var("ORCA_SAMPLES").as_deref() == Ok("1") {
+            self.options.samples = 1;
+        }
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
         log::info!(target: "orca::graphics", "{} at {}x{}", card.name, screen.width, screen.height);
         self.open = Some(Open { window, card, screen, access });
@@ -1037,31 +1082,27 @@ impl<A: App> Runner<A> {
                 rehovered = true;
             }
         }
-        let samples = self.options.samples;
         let Some(open) = &mut self.open else { return Ok(()) };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
         if open.screen.sampled.is_none() {
             let info =
                 sk::ImageInfo::new((w, h), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
-            let mut target = |samples| {
-                sk::gpu::surfaces::render_target(
-                    &mut open.card.context,
-                    sk::gpu::Budgeted::Yes,
-                    &info,
-                    samples,
-                    sk::gpu::SurfaceOrigin::TopLeft,
-                    Some(&surface_props()),
-                    false,
-                    None,
-                )
-            };
-            open.screen.sampled = target(samples).or_else(|| {
-                if samples <= 1 {
-                    return None;
-                }
-                log_error("retrying the drawing surface with one sample");
-                target(1)
-            });
+            open.screen.sampled =
+                drawing_surface(&mut self.options.samples, !self.shown, |samples| {
+                    sk::gpu::surfaces::render_target(
+                        &mut open.card.context,
+                        sk::gpu::Budgeted::Yes,
+                        &info,
+                        samples,
+                        sk::gpu::SurfaceOrigin::TopLeft,
+                        Some(&surface_props()),
+                        false,
+                        None,
+                    )
+                });
+            if !self.shown {
+                log::info!(target: "orca::graphics", "samples per pixel: {}", self.options.samples);
+            }
         }
         let sampled = open.screen.sampled.as_mut().ok_or_else(|| {
             NoCard(format!("{} could not allocate a {w}x{h} drawing surface", open.card.name))
@@ -2199,5 +2240,53 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         if self.closing {
             event_loop.exit();
         }
+    }
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    #[test]
+    fn a_working_target_retains_multisampling() {
+        let mut samples = 4;
+        let mut surface =
+            drawing_surface(&mut samples, true, |_| sk::surfaces::raster_n32_premul((32, 32)))
+                .expect("drawing surface");
+        assert_eq!(samples, 4);
+        assert!(resolves_colour(&mut surface));
+    }
+
+    #[test]
+    fn black_pixels_fall_back_once_and_stay_at_one_after_resize() {
+        let mut samples = 4;
+        let mut calls = Vec::new();
+        let mut allocate = |count| {
+            calls.push(count);
+            let mut surface = sk::surfaces::raster_n32_premul((32, 32))?;
+            if count == 4 {
+                // Simulate a successful readback of black pixels despite drawing.
+                surface.canvas().clear(sk::Color::BLACK);
+                surface.canvas().clip_rect(sk::Rect::default(), sk::ClipOp::Intersect, false);
+            }
+            Some(surface)
+        };
+        assert!(drawing_surface(&mut samples, true, &mut allocate).is_some());
+        assert!(drawing_surface(&mut samples, false, &mut allocate).is_some());
+        assert_eq!(calls, [4, 1, 1]);
+    }
+
+    #[test]
+    fn allocation_failure_retries_only_the_multisample_target() {
+        let mut samples = 4;
+        let mut calls = Vec::new();
+        assert!(
+            drawing_surface(&mut samples, false, |count| {
+                calls.push(count);
+                None
+            })
+            .is_none()
+        );
+        assert_eq!(calls, [4, 1]);
     }
 }
