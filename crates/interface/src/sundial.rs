@@ -189,17 +189,34 @@ fn rgb(c: Rgb) -> sk::Color4f {
     sk::Color4f::new(f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0)
 }
 
-fn point(angle: f64, radius: f64) -> String {
-    let a = angle.to_radians();
-    format!("{:.2} {:.2}", MIDDLE + radius * a.sin(), MIDDLE - radius * a.cos())
+// A day's ring never changes during a drag. Keep one shader on the UI thread,
+// in dial coordinates so it also works at another scale or window position.
+fn ring_shader(day: &Day) -> Option<sk::Shader> {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(Day, sk::Shader)>> = const { std::cell::RefCell::new(None) };
+    }
+    LAST.with_borrow_mut(|last| {
+        if let Some((saved, shader)) = last
+            && saved == day
+        {
+            return Some(shader.clone());
+        }
+        let shader = make_ring(&ring_colours(day))?;
+        *last = Some((day.clone(), shader.clone()));
+        Some(shader)
+    })
 }
 
-/// The ring: every time of day in the colour its sky has, from the top clockwise, in a band
-/// 16 pixels wide, drawn into a layer smoothed by coverage as a canvas is.
-fn paint_ring(canvas: &sk::Canvas, rect: sk::Rect, colours: &[Rgb]) {
-    if colours.len() < 2 {
-        return;
-    }
+fn make_ring(colours: &[Rgb]) -> Option<sk::Shader> {
+    // Round the two steep changes around sunrise and sunset. The last stop
+    // repeats the first, so the same filter crosses midnight without a seam.
+    let n = colours.len() - 1;
+    let colours: Vec<_> = (0..=n)
+        .map(|i| {
+            let neighbours = mix_colour(colours[(i + n - 1) % n], colours[(i + 1) % n], 0.5);
+            mix_colour(colours[i], neighbours, 0.25)
+        })
+        .collect();
     let steps = (colours.len() - 1) * RING_BETWEEN;
     let mut stops: Vec<sk::Color4f> = Vec::with_capacity(steps + 1);
     let mut places: Vec<f32> = Vec::with_capacity(steps + 1);
@@ -209,27 +226,28 @@ fn paint_ring(canvas: &sk::Canvas, rect: sk::Rect, colours: &[Rgb]) {
         stops.push(rgb(mix_colour(colours[at], colours[at + 1], part)));
         places.push(step as f32 / steps as f32);
     }
-    let middle = rect.center();
-    let outer = rect.width() / 2.0;
     let gradient = sk::gradient::Gradient::new(
         sk::gradient::Colors::new(&stops, Some(&places), sk::TileMode::Clamp, None),
         sk::gradient::Interpolation::default(),
     );
-    let Some(shader) = sk::gradient::shaders::sweep_gradient(middle, (0.0, 360.0), &gradient, None)
-    else {
-        return;
-    };
+    sk::gradient::shaders::sweep_gradient((0.0, 0.0), (0.0, 360.0), &gradient, None)
+}
+
+fn paint_ring(canvas: &sk::Canvas, rect: sk::Rect, shader: &sk::Shader) {
+    let middle = sk::Point::new(0.0, 0.0);
+    let outer = rect.width() / 2.0;
     let mut ring = sk::PathBuilder::new();
     ring.add_circle(middle, outer, None);
     ring.add_circle(middle, outer - RING_BAND, None);
     ring.set_fill_type(sk::PathFillType::EvenOdd);
     let mut paint = sk::Paint::default();
     paint.set_anti_alias(true);
-    paint.set_shader(shader);
+    paint.set_shader(shader.clone());
     orca_ui::layer::coverage(canvas, rect, |canvas| {
         canvas.save();
         // A conic gradient on a canvas starts at three o'clock; the ring starts at the top.
-        canvas.rotate(-90.0, Some(middle));
+        canvas.translate(rect.center());
+        canvas.rotate(-90.0, None);
         canvas.draw_path(&ring.detach(), &paint);
         canvas.restore();
     });
@@ -244,47 +262,32 @@ fn stroke(colour: sk::Color4f, width: f32) -> sk::Paint {
     paint
 }
 
-/// The marks over the ring (the SVG of the panel): the shade of the night and the two edges,
-/// the 24 hours with the quarters longer and heavier, and the horizon's two ends.
+/// Keep the horizon on the band so it never cuts across the clock or its buttons.
 fn paint_marks(canvas: &sk::Canvas, rect: sk::Rect, day: &Day, theme: Theme) {
     canvas.save();
     canvas.translate((rect.left, rect.top));
-    let night = day.real().then_some(()).and(day.rise.zip(day.set));
-    if let Some((rise, set)) = night {
-        let (from, to) = (angle_of(set), angle_of(rise));
-        let span = (to - from + 360.0).rem_euclid(360.0);
-        let shade = format!(
-            "M{}A98 98 0 {} 1 {}Z",
-            point(from, 98.0),
-            u8::from(span > 180.0),
-            point(to, 98.0)
-        );
-        if let Some(path) = sk::Path::from_svg(&shade) {
-            let mut paint = sk::Paint::new(theme.wash_strong, None);
-            paint.set_anti_alias(true);
-            canvas.draw_path(&path, &paint);
-        }
-    }
+    let point = |angle: f64, radius: f64| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        ((MIDDLE + radius * sin) as f32, (MIDDLE - radius * cos) as f32)
+    };
     let rule = stroke(theme.rule, 1.0);
     canvas.draw_circle((MIDDLE as f32, MIDDLE as f32), 114.0, &rule);
     canvas.draw_circle((MIDDLE as f32, MIDDLE as f32), 98.0, &rule);
+    let major = stroke(theme.fg_soft, 1.5);
     for hour in 0..24 {
         let quarter = hour % 6 == 0;
         let angle = f64::from(hour) * 15.0;
-        let line =
-            format!("M{}L{}", point(angle, if quarter { 80.0 } else { 83.0 }), point(angle, 87.0));
-        let paint = if quarter { stroke(theme.fg_soft, 1.5) } else { stroke(theme.rule, 1.0) };
-        if let Some(path) = sk::Path::from_svg(&line) {
-            canvas.draw_path(&path, &paint);
-        }
+        canvas.draw_line(
+            point(angle, if quarter { 80.0 } else { 83.0 }),
+            point(angle, 87.0),
+            if quarter { &major } else { &rule },
+        );
     }
-    if let Some((rise, set)) = night {
-        let marks: String = [angle_of(set), angle_of(rise)]
-            .iter()
-            .map(|angle| format!("M{}L{}", point(*angle, 95.0), point(*angle, 117.0)))
-            .collect();
-        if let Some(path) = sk::Path::from_svg(&marks) {
-            canvas.draw_path(&path, &stroke(theme.fg, 1.5));
+    if day.real() {
+        let marker = stroke(theme.fg, 1.5);
+        for minutes in [day.rise, day.set].into_iter().flatten() {
+            let angle = angle_of(minutes);
+            canvas.draw_line(point(angle, 101.0), point(angle, 111.0), &marker);
         }
     }
     canvas.restore();
@@ -365,7 +368,8 @@ fn read_rows(ui: &mut Ui, view: &DialView) -> Vec<Node> {
     }
     if let Some(words) = view.back {
         let margin = if view.toggle.is_some() { 2.0 } else { space::S1 };
-        put(ui, words, "dial-back", keys::BACK, Kind::Quiet, text::META, margin);
+        let kind = if view.toggle.is_none() { Kind::Line } else { Kind::Quiet };
+        put(ui, words, "dial-back", keys::BACK, kind, text::META, margin);
     }
     rows
 }
@@ -413,12 +417,16 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
         pivot: (1.0, 0.0),
         ..Look::default()
     });
-    let colours = ring_colours(&view.day);
+    let shader = ring_shader(&view.day);
     let standing = if view.covered { 0.45 } else { 1.0 };
     let ring = Node::drawing(
         SIZE - 2.0 * RING_INSET,
         SIZE - 2.0 * RING_INSET,
-        Box::new(move |canvas, rect| paint_ring(canvas, rect, &colours)),
+        Box::new(move |canvas, rect| {
+            if let Some(shader) = &shader {
+                paint_ring(canvas, rect, shader);
+            }
+        }),
     )
     .look(Look { opacity: standing, ..Look::default() });
     let mut ring = ring;
@@ -536,7 +544,7 @@ pub fn button(
     let edge = r * (1.0 - p);
     let shared = 8.0 + 4.0 * p;
     let mut node = if p > 0.0 {
-        let mut icon = Node::icon(Icon::X, 20.0, theme.fg_soft);
+        let mut icon = Node::icon(Icon::X, 18.0, mix(theme.fg_soft, theme.fg, dial.hover));
         icon.item.look.opacity = clamp01((p - 0.6) * 2.5);
         let mut node = Node::new(Style {
             display: Display::Grid,
@@ -584,7 +592,7 @@ pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node) -> Node {
             ..Style::default()
         })
         .name("sundial-slot")
-        .children([panel(ui, view), button]),
+        .children([panel(ui, view), if view.open { button.top() } else { button }]),
         None => button,
     }
 }

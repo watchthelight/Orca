@@ -540,7 +540,7 @@ impl Shell {
                 .and_then(|item| key_of(item, player))
                 .and_then(|key| self.covers.backdrop(&key))
                 .is_some();
-        let base = Theme::of(&sky);
+        let base = Theme::painted(sky.ink, &ground);
         // The night sky behind the screen (Stars.svelte in Frame.svelte): out as the sky goes
         // dark, not while a cover lights the window over it.
         orca_interface::nightsky::set_current(self.night(elevation, &base, artwork.is_some()));
@@ -2924,6 +2924,14 @@ impl App for Shell {
 
     fn changed(&mut self) -> bool {
         self.take_moved()
+    }
+
+    fn warm_first(&mut self, frame: &mut Frame) -> Option<Node> {
+        let (elevation, _) = self.sun();
+        let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        let mut dial = orca_interface::sundial::DialView::at_rest((*self.sky_day()).clone());
+        dial.p = 0.68;
+        Some(title_bar_with(&mut ui, elevation, Vec::new(), Some(&dial), false))
     }
 
     fn warm(&mut self, frame: &mut Frame) -> Vec<Node> {

@@ -55,3 +55,22 @@ fn the_panel_opens_on_the_smooth_spring_without_overshoot() {
     assert!(Opening::after(false, 150.0) < 1.0 - Opening::after(true, 150.0));
     assert_eq!(Opening::after(false, 1200.0), 0.0);
 }
+
+#[test]
+fn the_close_button_is_above_the_open_plate_at_every_scale() {
+    use orca_ui::{anim::Tweens, text::Fonts, tree::Tree, window::Frame};
+    let fonts = Fonts::new().expect("fonts");
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut tweens = Tweens::default();
+        let mut commands = vec![];
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), scale, &mut commands);
+        let root =
+            orca_interface::lab::build(&mut frame, &fonts, "dial-moved", -15.0).expect("dial");
+        let mut tree = Tree::new(root).expect("tree");
+        tree.layout(&fonts, 1100.0, 740.0).expect("layout");
+        let corner = tree.find("sundial").expect("button");
+        assert_eq!(tree.hit(corner.center()).key, Some(orca_interface::chrome::keys::SUNDIAL));
+        let sun = tree.find("dial-sun").expect("sun");
+        assert_eq!(tree.hit(sun.center()).key, Some(orca_interface::sundial::keys::SUN));
+    }
+}

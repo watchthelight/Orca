@@ -332,6 +332,11 @@ pub trait App {
         true
     }
 
+    /// A small overlay worth preparing before the full set of screens.
+    fn warm_first(&mut self, _frame: &mut Frame) -> Option<Node> {
+        None
+    }
+
     /// Screens the app can build that are not on show, for the window to paint out of sight
     /// once, so that the card has built what they need before one is on show.
     fn warm(&mut self, _frame: &mut Frame) -> Vec<Node> {
@@ -1217,7 +1222,8 @@ impl<A: App> Runner<A> {
         /// The blurs of a screen crossing as it clears (`transition::Effect::soften`).
         const BLURS: [f32; 7] = [2.0, 1.6, 1.2, 0.9, 0.6, 0.3, 0.1];
         let Some(step) = self.warm else { return };
-        if step == BLURS.len() + 1 {
+        let build = BLURS.len() + 2;
+        if step == 0 || step == build {
             // The screens the app has, laid out here at the size of the window.
             // Built with tweens of their own, so that nothing of them is left in the window's.
             let (width, height) = self.logical_size();
@@ -1225,8 +1231,13 @@ impl<A: App> Runner<A> {
             let nodes = {
                 let mut frame =
                     Frame::still(&self.fonts, &mut tweens, (width, height), scale, &mut commands);
-                self.app.warm(&mut frame)
+                if step == 0 {
+                    self.app.warm_first(&mut frame).into_iter().collect()
+                } else {
+                    self.app.warm(&mut frame)
+                }
             };
+            self.warming.clear();
             for node in nodes {
                 if let Ok(mut tree) = Tree::new(node)
                     && tree.layout(&self.fonts, width, height).is_ok()
@@ -1234,10 +1245,12 @@ impl<A: App> Runner<A> {
                     self.warming.push(tree);
                 }
             }
-            self.warm = Some(step + 1);
-            return;
+            if step == build || self.warming.is_empty() {
+                self.warm = Some(step + 1);
+                return;
+            }
         }
-        let first = BLURS.len() + 2;
+        let first = build + 1;
         let Some(open) = &mut self.open else { return };
         if open.screen.sampled.is_none() || (step >= first + 2 * self.warming.len()) {
             self.warm = None;
@@ -1247,9 +1260,11 @@ impl<A: App> Runner<A> {
         let scale = open.window.scale_factor() as f32;
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
         // Each screen is painted as it is, then as it is while it fades and clears.
-        let (tree, opacity, blur) = if step < first - 1 {
+        let (tree, opacity, blur) = if step == 0 {
+            (&mut self.warming[0], 1.0, 0.0)
+        } else if step < build {
             let Some(tree) = &mut self.tree else { return };
-            (tree, 0.6, if step == 0 { 0.0 } else { BLURS[step - 1] })
+            (tree, 0.6, if step == 1 { 0.0 } else { BLURS[step - 2] })
         } else {
             let at = (step - first) / 2;
             let Some(tree) = self.warming.get_mut(at) else { return };
@@ -2081,7 +2096,16 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.shown && !self.dirty && self.warm.is_some() {
+        // A submitted frame clears dirty even when the next beat is already due.
+        // Leave that interval to live motion instead of queuing off-screen GPU work.
+        if self.shown
+            && !self.dirty
+            && self.warm.is_some()
+            && !self.beat_pending
+            && !self.tweens.moving()
+            && !self.scrolls.moving()
+            && self.glide.is_none()
+        {
             self.warm_step();
             if self.warm.is_some() {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now()));
