@@ -3,6 +3,32 @@
 
 Last updated: 2026-12-18.
 
+## 3.0.2 motion audit (2026-12-18)
+
+Branch release-3.0.2 includes the Radeon probe and Liminal list. An opaque
+artwork layer still requested four samples after fallback. It now uses the
+window's selection, including during warm-up. The orca-interface still
+example rendered playing with --samples 1 and --samples 4 on the RTX 5070
+Laptop GPU. Both produced visible content. The affected Radeon and its
+driver CPU use remain unverified. Hyper-V denied access in this session.
+
+scripts/motion/screen-progress.py projects the Settings rail's RGB change
+on the final change. With saved pace-drive.ps1 screen archives, the first
+sample past halfway was 178 to 215 ms in 2.5.6 and 130 to 145 ms in the
+native 2.6.1 daytime test build. Those times include input and capture
+latency. They do not isolate the easing curve. With the still executable,
+the first samples at 2, 50, 90 and 99 percent were 65, 100, 175 and 225 ms
+from the animation start at all four scales in both themes. This measures
+off-screen output, not display latency. Keep the screen durations from
+enter.ts. The transition tests check the curve at simulated refresh rates.
+
+The old Settings page rebuilt the sidebar and reset the glide target on
+each frame. Only its page content now leaves. The test
+departing_pages_leave_the_glide_alone_and_pod_actions_leave_inert checks
+tab travel and the Pod title bar fade. quiet_slider_and_play_follow_the_control_clock
+checks focus, presses and reduced motion. One iroh_loopback run reported
+Direct instead of Local. The isolated test and full rerun passed unchanged.
+
 ## Radeon follow-up (2026-12-18)
 
 Branch fix-radeon-msaa, bf4b76e, after the 3.0.1 release. The affected

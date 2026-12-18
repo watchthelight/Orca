@@ -396,3 +396,27 @@ fn a_finished_departure_between_frames_keeps_the_next_screen_delay() {
     assert_eq!(show(240, true), 0.0);
     assert!(show(260, true) > 0.0);
 }
+
+#[test]
+fn screen_blur_and_fade_follow_elapsed_time_across_refresh_rates() {
+    for hz in [30, 60, 90, 120, 144, 165, 240] {
+        let mut tweens = Tweens::default();
+        let start = Instant::now();
+        tweens.set(1, 0.0);
+        let mut soft = false;
+        for frame in 0..=hz / 3 {
+            let elapsed = Duration::from_secs_f64(f64::from(frame) / f64::from(hz));
+            tweens.frame(start + elapsed);
+            let t = tweens.presence(1, true, ways::SCREEN_IN, ways::SCREEN_OUT);
+            let age = ((elapsed.as_secs_f64() - 0.05) / 0.2).clamp(0.0, 1.0);
+            // The enter curve in enter.ts has x = u^3 and y = 3u^2 - 2u^3.
+            let expected = (3.0 * age.cbrt().powi(2) - 2.0 * age) as f32;
+            let effect = Effect::cross(t);
+            assert!((effect.opacity - expected).abs() < 0.0001, "{hz} Hz at {elapsed:?}");
+            assert!((effect.blur - 2.0 * (1.0 - expected)).abs() < 0.0002);
+            soft |= effect.opacity > 0.0 && effect.blur > 1.0;
+        }
+        assert!(soft, "{hz} Hz skipped the visible blur");
+        assert!(!tweens.moving());
+    }
+}
