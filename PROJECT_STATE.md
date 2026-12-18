@@ -3,7 +3,49 @@
 
 Last updated: 2026-12-18.
 
-## Release handoff (2026-12-18)
+## Native fixes after 3.0.0 (2026-12-18)
+
+Branch fix-icon-flicker starts at the published tag. No new release or tag.
+653c747 requests Present access from Skia before submitting a swap chain
+buffer, checks the result before showing the window, logs graphics failures
+and limits repeated immediate refresh waits. The Windows 11 Radeon black
+window and busy core still need a check on affected hardware. No software
+renderer was added. The VM uses NVIDIA.
+
+The same change remembers the local service when a Pod opens, keeps visible
+covers through cache turnover, ends the replay of row fades after an idle
+pause, fades service answers and samples the guest menu backdrop during its
+transition. Switching players in a live Pod is unchanged. Search and Add
+passed simulation in scripts/vm/vm-pace-native.ps1 (row-drag). On this debug
+build scripts/vm/vm-perf.ps1 saw content and reported 0 percent of one core
+over 15.04 seconds idle in one run. This is not a release comparison.
+
+7f62af9 makes compact artwork and text drag the window and passes packed
+screen coordinates for Windows moves and resizes. scripts/vm/vm-pace-native.ps1
+(drag) moved both the full window and the compact lab player. Local variants
+of scripts/probes/pace-drive.ps1 also dragged the full window from 32 pixels
+down after minimize, restore and maximize, and after left snap, minimize and
+restore. scripts/precommit.py passed with 1187 Rust tests passed, 15 ignored
+and none failed on the window change.
+
+## Published 3.0.0 (2026-12-18 02:06 UTC)
+
+The owner approved publication after reviewing the trial comparison. Tag v3.0.0
+points at 208a2cb on release-3.0.0. Trial 50202450956 and tagged run 50204495681
+passed. The signed file, update list and notices passed gh attestation verify.
+The update example in crates/update (fetch 2.6.0) offered 3.0.0 after publication,
+verified the download and placed a byte-for-byte match of the release in scratch.
+No site deployment. The release branch still needs integration into main.
+
+scripts/vm/vm-perf.ps1 (three runs, 15 seconds idle) measured median first content
+of 664.8 ms and private memory of 184.5 MB for the signed trial, against 680.2 ms
+and 139.8 MB for 2.6.0 and 1459.2 ms and 278.2 MB for 2.5.6. The last captured
+1100x740 window in the trial and 2.6.0 matched in a NumPy RGB comparison.
+The network recheck with scripts/probes/net-surface.ps1 in the VM saw LRCLIB over
+HTTPS only with lyrics on in a simulated Pod. An unidentified port 80 connection
+in the first run did not recur.
+
+## Pre-release handoff (2026-12-18)
 
 The next version after 2.6.0 is 3.0.0. Use release-3.0.0. The owner combined the
 window, SoundCloud, Liminal including co-fronting, Sponsor, Balance and lyrics work
