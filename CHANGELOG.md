@@ -4,6 +4,12 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.2 - Unreleased
+
+- You can follow your signed-in Liminal system without a public profile address. Turn on sharing separately for the signed-in window. If the window closes, the signed-in reading fails or Orca detects a different system, sharing stops until you turn it on again.
+- Orca checks all member pages seen by the Liminal window and uses active front log entries alongside member flags. This helps include co-fronters whose flags have not updated yet.
+- Settings distinguishes a saved public profile from a fresh reading. Checking for a closed Liminal window no longer speeds up public profile requests.
+
 ## 3.0.3 - 2026-12-18
 
 - The sky dial now prepares its opening, stars and Milky Way ahead of time. Colors ease together as you turn or reverse the dial. Midnight stays selected. A click during startup can still wait for graphics preparation.

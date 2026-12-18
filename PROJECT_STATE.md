@@ -3,6 +3,13 @@
 
 Last updated: 2026-12-18.
 
+## 3.1.2 in preparation (2026-12-18)
+
+Branch release-3.1.2 starts at 7522bb0 and includes the Liminal changes
+below. git merge-base --is-ancestor confirmed v3.0.3, origin/v3.1 and
+origin/audit-3.1 are in its history. The owner asked to hold the release.
+No tag, release build or publication.
+
 ## Liminal follow-up (2026-12-18)
 
 Branch liminal-sync-304 starts from release-3.0.3. Decision 0027 records
