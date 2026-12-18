@@ -333,8 +333,8 @@ fn name_group(ui: &mut Ui, profile: &Profile, typed: &mut Field) -> Node {
     ])
 }
 
-/// The pane of one category: its name, then what it holds.
-fn pane(
+/// The content alone. A departing page must not move the live sidebar.
+pub fn page(
     ui: &mut Ui,
     view: &Settings,
     typed: &mut Field,
@@ -369,7 +369,7 @@ fn pane(
         (Some(Inner::FriendSettings), _) => None,
         (other, _) => other,
     };
-    let page = if let Some(which) = inner {
+    if let Some(which) = inner {
         settings_panes::inner_page(ui, which, beyond)
     } else {
         let body = match view.pane {
@@ -393,7 +393,18 @@ fn pane(
             Pane::Help => settings_panes::help(ui, &view.help),
         };
         grid(space::S6, vec![head, body]).name("settings-page")
-    };
+    }
+}
+
+fn pane(
+    ui: &mut Ui,
+    view: &Settings,
+    typed: &mut Field,
+    code: &mut Field,
+    beyond: &mut Beyond,
+) -> Node {
+    let title = words::PANES[view.pane.index()];
+    let page = page(ui, view, typed, code, beyond);
     let column = Node::new(Style {
         display: Display::Grid,
         align_content: AlignContent::START,

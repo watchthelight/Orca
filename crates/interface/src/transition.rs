@@ -335,9 +335,8 @@ impl<T: Clone> Crossing<T> {
                 self.shown.push((id, now));
             }
             None => {
-                if !self.shown.is_empty() {
-                    tweens.set(sub(base, id), 0.0);
-                }
+                // A newly mounted group may reuse keys from a previous visit.
+                tweens.set(sub(base, id), if self.shown.is_empty() { 1.0 } else { 0.0 });
                 self.shown.push((id, now));
             }
         }

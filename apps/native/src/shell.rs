@@ -173,6 +173,7 @@ pub struct Shell {
     pub last_dialog: Option<(Overlay, Option<Words>)>,
     /// The screens on show, the one that is there and the ones that are leaving.
     pub screens: Crossing<u64>,
+    pub pod_bar: crate::scenes::PodBar,
     /// The pages of Settings, the same.
     pub pages: Crossing<(Pane, Option<orca_interface::screens::settings_panes::Inner>)>,
     pub horizon: crate::scenes::Horizon,
@@ -352,6 +353,7 @@ impl Shell {
             last_panel: None,
             last_dialog: None,
             screens: Crossing::default(),
+            pod_bar: Default::default(),
             pages: Crossing::default(),
             horizon: Default::default(),
             compact_faces: Crossing::default(),

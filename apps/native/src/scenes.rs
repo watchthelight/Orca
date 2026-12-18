@@ -66,6 +66,62 @@ const UPDATE: Key = key("app.update");
 /// The key the compact player's faces cross under.
 const COMPACT_FACES: Key = key("compact.faces");
 
+/// Only the Pod actions fade. Keep their labels during exit without retaining the Pod.
+#[derive(Default)]
+pub struct PodBar {
+    action: Option<(Button<'static>, &'static str)>,
+    settings: bool,
+}
+
+impl PodBar {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        view: Option<&PodView>,
+        face: Face,
+        settings: bool,
+    ) -> Option<Node> {
+        use orca_interface::strings::invite as words;
+        use orca_ui::tree::taffy::prelude::*;
+        let t = ui.frame.tweens.presence(
+            key("app.pod-bar"),
+            view.is_some(),
+            ways::SCREEN_IN,
+            ways::SCREEN_OUT,
+        );
+        if let Some(view) = view {
+            self.settings = settings;
+            self.action = if !view.is_host() || view.stage == "over" || settings {
+                None
+            } else if face == Face::Invite {
+                Some((invite::queue_button(), ""))
+            } else {
+                Some((
+                    Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
+                    if view.full() { words::FULL } else { "" },
+                ))
+            };
+        } else if t == 0.0 {
+            return None;
+        }
+        let mut group = Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(orca_interface::theme::space::S1), height: zero() },
+            ..Style::default()
+        })
+        .name("bar-group");
+        if let Some((action, title)) = &self.action {
+            group = group.child(button(ui, action.clone()).title(*title));
+        }
+        group = group.child(
+            icon_button(ui, GEAR, "settings", Icon::Settings, "Settings").toggled(self.settings),
+        );
+        group.item.inert = view.is_none();
+        Some(Effect::fade(t).apply(group))
+    }
+}
+
 /// How often the position of a playing track is drawn anew.
 const POSITION_EVERY: Duration = Duration::from_millis(250);
 /// How long the page waits for its window to arrive at the other size before it draws anyway
@@ -441,14 +497,18 @@ impl Shell {
                 continue;
             }
             // The page that leaves is built as it was, from the same state with its pane.
-            let was = std::mem::replace(&mut self.settings_pane, shown_pane);
+            let mut view = self.settings_view();
+            view.pane = shown_pane;
             self.more.beyond.inner = shown_inner;
-            let mut old = self.settings_node(ui);
+            let page = settings::page(
+                ui,
+                &view,
+                &mut self.settings_name,
+                &mut self.code_field,
+                &mut self.more.beyond,
+            );
             self.more.beyond.inner = inner;
-            self.settings_pane = was;
-            if let Some(page) = router::find_mut(&mut old, "settings-page") {
-                leaving.push((std::mem::take(page), t));
-            }
+            leaving.push((page, t));
         }
         router::cross_pages(root, now, leaving);
     }
@@ -561,25 +621,18 @@ impl Shell {
             }
             return root;
         }
-        let id = if self.in_pod_screen() {
+        let in_pod = self.in_pod_screen();
+        if let Some(group) = self.pod_bar.draw(
+            &mut ui,
+            self.view.as_ref().filter(|_| in_pod),
+            self.face,
+            self.pod_settings,
+        ) {
+            actions.push(group);
+        }
+        let id = if in_pod {
             let view = self.view.clone().unwrap_or_default();
             let hosting = view.role == "host";
-            if hosting && view.stage != "over" && !self.pod_settings {
-                if self.face == Face::Invite {
-                    actions.extend(invite::bar_actions(&mut ui, &view));
-                } else {
-                    // The way to the invitation says why when every seat is taken.
-                    let full = if view.full() { orca_interface::strings::invite::FULL } else { "" };
-                    actions.push(
-                        button(
-                            &mut ui,
-                            Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
-                        )
-                        .title(full),
-                    );
-                }
-            }
-            actions.push(icon_button(&mut ui, GEAR, "settings", Icon::Settings, "Settings"));
             if self.pod_settings {
                 ids::SETTINGS
             } else if view.stage == "over"
@@ -640,6 +693,9 @@ impl Shell {
         router::cross_screens(&mut root, now, leaving);
         if id == ids::SETTINGS {
             self.cross_pages(&mut ui, &mut root);
+        } else {
+            self.pages = Default::default();
+            ui.frame.tweens.forget(settings::keys::GLIDE);
         }
         if let Some((behind, front, t)) = artwork {
             let seen = painted(&sky, bearing).ground;
@@ -741,9 +797,9 @@ impl Shell {
         }
     }
 
-    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+    fn settings_view(&mut self) -> Settings {
         let profile = self.picture_profile();
-        let view = Settings {
+        Settings {
             pane: self.settings_pane,
             profile,
             player: self.player_pane(),
@@ -780,7 +836,11 @@ impl Shell {
                 in_pod: self.view.is_some(),
                 license_notice: self.more.license_notice.clone(),
             },
-        };
+        }
+    }
+
+    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        let view = self.settings_view();
         self.place_focus(ui.frame.focused);
         self.sync_liminal();
         settings::settings_with(
@@ -3046,6 +3106,48 @@ pub fn date_text_utc(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn departing_pages_leave_the_glide_alone_and_pod_actions_leave_inert() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        let fonts = Fonts::new().expect("fonts");
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let mut ui = Ui { frame: &mut frame, fonts: &fonts, theme: Theme::of(&sky_at(30.0)) };
+        let start = Instant::now();
+        let mut visit = |ms, pane| {
+            ui.frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.settings_pane = pane;
+            let mut root = shell.settings_node(&mut ui);
+            shell.cross_pages(&mut ui, &mut root);
+            ui.frame.tweens.get(settings::keys::GLIDE).expect("highlight")
+        };
+        assert_eq!(visit(0, Pane::Profile), 0.0);
+        visit(10, Pane::Player);
+        let midway = visit(60, Pane::Player);
+        assert!(midway > 0.0 && midway < 38.0);
+        assert!(visit(100, Pane::Player) > midway);
+        assert_eq!(visit(250, Pane::Player), 38.0);
+
+        let view = PodView { role: "host".into(), ..Default::default() };
+        let mut bar = |ms, shown: bool| {
+            ui.frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.pod_bar.draw(&mut ui, shown.then_some(&view), Face::Invite, false)
+        };
+        assert!(bar(300, false).is_none());
+        assert_eq!(bar(310, true).expect("Pod actions").item.look.opacity, 0.0);
+        let arriving = bar(410, true).expect("Pod actions");
+        assert!(!arriving.item.inert && arriving.item.look.opacity > 0.0);
+        assert_eq!(bar(560, true).expect("Pod actions").item.look.opacity, 1.0);
+        bar(570, false);
+        let leaving = bar(640, false).expect("Pod actions");
+        assert!(leaving.item.inert && leaving.item.look.opacity < 1.0);
+        assert_eq!(leaving.children.len(), 2);
+        assert!(bar(720, false).is_none());
+    }
+
     #[test]
     fn horizon_turn_follows_the_hand_and_finishes_after_release() {
         use super::{Duration, Horizon, Instant, sky_at};

@@ -433,5 +433,10 @@ pub fn bar_actions(ui: &mut Ui, view: &PodView) -> Vec<Node> {
     if !view.is_host() || view.stage == "over" {
         return Vec::new();
     }
-    vec![button(ui, Button::new(keys::QUEUE, "queue", Kind::Quiet, words::QUEUE))]
+    vec![button(ui, queue_button())]
+}
+
+/// The bar keeps this button while the invitation fades out.
+pub fn queue_button() -> Button<'static> {
+    Button::new(keys::QUEUE, "queue", Kind::Quiet, words::QUEUE)
 }

@@ -196,6 +196,12 @@ impl Tweens {
         value
     }
 
+    /// Drop both the transition and its last value when a control goes away.
+    pub fn forget(&mut self, key: Key) {
+        self.running.remove(&key);
+        self.settled.remove(&key);
+    }
+
     /// Puts a value where it is told, with no transition.
     pub fn set(&mut self, key: Key, value: f32) {
         self.running.remove(&key);
