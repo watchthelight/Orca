@@ -37,6 +37,7 @@ pub const TAP: &str = r#"(function () {
   const pages = new Map();
   let front = null;
   let revision = 0;
+  let pending = 0;
   const real = window.fetch;
   function pick(m) {
     return {
@@ -51,19 +52,23 @@ pub const TAP: &str = r#"(function () {
     const done = real.apply(this, arguments);
     try {
       const url = new URL(input.url || input, location.href);
-      if (url.pathname === "/rest/v1/rpc/members_slim") {
+      const method = (init?.method || input.method || "GET").toUpperCase();
+      if (url.pathname === "/rest/v1/rpc/members_slim" && method === "POST") {
         const offset = Number(url.searchParams.get("offset") || 0);
+        if (!Number.isSafeInteger(offset) || offset < 0) return done;
         if (offset === 0) pages.clear();
-        if (Number.isSafeInteger(offset) && offset >= 0) {
-          pages.set(offset, [input, init]);
-          revision++;
-        }
+        pages.set(offset, [input, init]);
       } else if (url.pathname === "/rest/v1/front_log" &&
                  url.searchParams.get("ended_at") === "is.null" &&
-                 (init?.method || input.method || "GET").toUpperCase() === "GET") {
+                 method === "GET") {
         front = [input, init];
-        revision++;
+      } else {
+        return done;
       }
+      revision++;
+      pending++;
+      const settled = () => { pending--; };
+      done.then(settled, settled);
     } catch (_) {}
     return done;
   };
@@ -76,9 +81,9 @@ pub const TAP: &str = r#"(function () {
   }
   window.__orcaLiminal = {
     version: 2,
-    view: () => ({ ready: pages.has(0) }),
+    view: () => ({ ready: pending === 0 && pages.has(0) }),
     async refresh() {
-      if (!pages.has(0)) return null;
+      if (pending || !pages.has(0)) return null;
       const start = revision;
       const active = front ? await rows(front) : [];
       const members = new Map();

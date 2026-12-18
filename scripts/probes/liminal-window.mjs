@@ -23,7 +23,9 @@ const window = {
 runInNewContext(tap, { window, URL, location: { href: "https://example.invalid/" } });
 const read = () => window.__orcaLiminal.refresh().catch(() => null);
 const members = url => window.fetch(url, { method: "POST" });
-await members(first);
+const loading = members(first);
+assert.equal(window.__orcaLiminal.view().ready, false);
+await loading;
 await members(second);
 await window.fetch(active);
 const both = await read();

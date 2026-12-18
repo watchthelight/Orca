@@ -10,13 +10,10 @@
 //!   all four on connecting and every six hours;
 //! - who is fronting alone, every five minutes after that.
 //!
-//! Nothing here signs in, reads a password, a cookie or a token, or sends anything about the
-//! listener. A system that is not public is not seen. Liminal can change what its pages answer
-//! at any time, and it has no published interface. So every answer is read by what it holds and
-//! nothing else is assumed: when an answer does not have the shape this file knows, the last
-//! good picture of the system stays, the fault is written to the log once, and nothing is shown
-//! The only thing said aloud is that a profile address names no public profile,
-//! because the listener typed it and can mend it.
+//! Public reads need no sign-in. If a public request fails the last good
+//! snapshot stays marked as cached. A private snapshot is valid only while
+//! the separate Liminal window keeps answering. A failed window refresh
+//! drops it, even when the page held a previous successful answer.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

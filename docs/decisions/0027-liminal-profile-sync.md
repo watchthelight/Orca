@@ -12,6 +12,30 @@ window) are built. The owner's words of 2026-12-16, repeated 2026-12-17:
 Liminal is a tracker for plural and dissociative systems. What its pages and data calls look
 like is in docs/research/liminal-api.md. Nothing there is published by Liminal as an interface.
 
+## Signed-in source isolation (2026-12-18)
+
+The public username does not identify the account in the separate window.
+Orca leaves the signed-in snapshot's username empty. It can follow that
+window without a public URL, only when the listener turns on sharing for
+that source. Public consent does not authorize private sharing. A public
+address entered while signed in switches back to the public reader.
+Disconnect stops both readers. Liminal's own sign-in stays in its window.
+
+Window consent lasts in memory while the reader sees a continuous set
+of members. Loss of the window, a failed refresh or a new set with no
+member ids in common ends it. This checks continuity of the membership
+only. Orca does not ask for an account identifier. The older shared
+preference is cleared on startup when window sync was enabled.
+
+The window refreshes the member pages it observed, in offset order, and
+the open front log if the page asked for it. It waits for the page's
+requests to settle. A changed request set, missing page, duplicate id,
+empty membership or failed read produces no signed-in snapshot. A member
+flag or an open front entry counts. Deleted or unknown members do not.
+Only the public snapshot goes through the disk cache. Public failures
+mark that snapshot as cached. Checking for a closed window has its own
+timer and cannot shorten the public polling interval.
+
 ## The tool
 
 reverse-api-engineer was read (MIT license) and not run: every way to run it needs a language

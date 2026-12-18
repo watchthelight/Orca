@@ -3,6 +3,20 @@
 
 Last updated: 2026-12-18.
 
+## Liminal follow-up (2026-12-18)
+
+Branch liminal-sync-304 starts from release-3.0.3. Decision 0027 records
+how signed-in follow works without a public username, source changes,
+pagination, stale reads and independent public polling. Window sharing
+needs a fresh opt-in. No release or tag.
+
+scripts/probes/liminal-window.mjs runs the embedded reader with simulated
+page requests. scripts/precommit.py at d1f6212 passed 1209 Rust tests
+and 379 desktop tests with one expected failure. The liminal-live example
+read both public test profiles. The signed-in account switch and active
+co-front were tested in simulation only. A signed-in live reading and
+a peer seeing a real front change remain unverified.
+
 ## Published 3.0.3 (2026-12-18 19:50 UTC)
 
 gh release view confirmed v3.0.3 latest, tag on 37e4b6e. Release run
