@@ -17,7 +17,7 @@ description = "Text, shapes and layout for Orca's interface, drawn with Skia."
 log.workspace = true
 skia-safe = { workspace = true }
 taffy = { workspace = true }
-windows-gpu = { workspace = true }
+windows-gpu = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
 winit = { workspace = true }
 accesskit = { workspace = true }
 accesskit_winit = { workspace = true }

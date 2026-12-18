@@ -611,6 +611,62 @@ fn hwnd(window: &Window) -> Option<HWND> {
     }
 }
 
+/// WM_NCLBUTTONDOWN takes two signed screen coordinates packed into LPARAM.
+/// In particular, a monitor to the left of the primary has negative x.
+fn screen_point(x: i32, y: i32) -> isize {
+    (u32::from(x as u16) | (u32::from(y as u16) << 16)) as isize
+}
+
+/// Hand caption and border drags to Windows. winit 0.30.13 posts the address
+/// of a local POINTS instead of its value and ignores further drags until
+/// WM_EXITSIZEMOVE, which never comes if the move did not start.
+fn start_drag(window: &Window, edge: Option<ResizeDirection>) {
+    use windows_gpu::Win32::Foundation::{LPARAM, POINT, WPARAM};
+    use windows_gpu::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows_gpu::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
+        HTTOPLEFT, HTTOPRIGHT, PostMessageW, WM_NCLBUTTONDOWN,
+    };
+    let Some(handle) = hwnd(window) else { return };
+    let part = match edge {
+        None => HTCAPTION,
+        Some(ResizeDirection::North) => HTTOP,
+        Some(ResizeDirection::NorthEast) => HTTOPRIGHT,
+        Some(ResizeDirection::East) => HTRIGHT,
+        Some(ResizeDirection::SouthEast) => HTBOTTOMRIGHT,
+        Some(ResizeDirection::South) => HTBOTTOM,
+        Some(ResizeDirection::SouthWest) => HTBOTTOMLEFT,
+        Some(ResizeDirection::West) => HTLEFT,
+        Some(ResizeDirection::NorthWest) => HTTOPLEFT,
+    };
+    let mut point = POINT::default();
+    // SAFETY: on the window thread, with a live window and writable POINT.
+    // The posted message carries only values and outlives no borrowed data.
+    unsafe {
+        if let Err(error) = GetCursorPos(&mut point) {
+            log_error(&format!("cursor position: {error}"));
+            return;
+        }
+        let _ = ReleaseCapture();
+        if let Err(error) = PostMessageW(
+            Some(handle),
+            WM_NCLBUTTONDOWN,
+            WPARAM(part as usize),
+            LPARAM(screen_point(point.x, point.y)),
+        ) {
+            log_error(&format!("window drag: {error}"));
+        }
+    }
+}
+
+#[test]
+fn drag_coordinates_keep_both_signs_on_secondary_displays() {
+    for (x, y) in [(-1234, 32), (1120, -575), (-1920, -1080), (0, 0)] {
+        let packed = screen_point(x, y);
+        assert_eq!((i32::from(packed as i16), i32::from((packed >> 16) as i16)), (x, y));
+    }
+}
+
 impl Screen {
     fn new(card: &mut Card, window: &Window) -> Result<Self, NoCard> {
         let size = window.inner_size();
@@ -1317,7 +1373,7 @@ impl<A: App> Runner<A> {
     /// The edge of the window a press would resize from, within 6 pixels of it.
     fn edge(&self, point: sk::Point) -> Option<ResizeDirection> {
         let open = self.open.as_ref()?;
-        if !self.options.resizable || open.window.is_maximized() {
+        if !self.options.resizable || self.full.is_some() || open.window.is_maximized() {
             return None;
         }
         let (width, height) = self.logical_size();
@@ -1346,7 +1402,7 @@ impl<A: App> Runner<A> {
             ElementState::Pressed => {
                 if let Some(direction) = self.edge(point) {
                     if let Some(open) = &self.open {
-                        let _ = open.window.drag_resize_window(direction);
+                        start_drag(&open.window, Some(direction));
                     }
                     return;
                 }
@@ -1406,11 +1462,11 @@ impl<A: App> Runner<A> {
                     });
                     self.last_press = Some((now, point));
                     if let Some(open) = &self.open {
-                        if double {
+                        if double && self.full.is_none() && self.options.resizable {
                             open.window.set_maximized(!open.window.is_maximized());
                             self.last_press = None;
                         } else {
-                            let _ = open.window.drag_window();
+                            start_drag(&open.window, None);
                         }
                     }
                 }

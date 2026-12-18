@@ -933,6 +933,7 @@ pub fn compact(
         ..Style::default()
     })
     .name("compact")
+    .drag()
     .access(accesskit::Role::Group, words::COMPACT_PLAYER)
     .children([art, side]);
 
