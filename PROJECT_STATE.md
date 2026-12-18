@@ -3,9 +3,25 @@
 
 Last updated: 2026-12-18.
 
+## Published 3.0.1 (2026-12-18 03:00 UTC)
+
+Tag v3.0.1 points at a39da47 on release-3.0.1. The owner requested release
+without a trial. Release run 50212001129 passed build, second-machine checks
+and draft. Get-AuthenticodeSignature, the file and product versions, SHA256SUMS,
+gh attestation verify and the crates/update example (verify) passed. After
+publication the same example (fetch 3.0.0) offered 3.0.1, verified the download
+and placed a file matching the draft SHA256 in scratch. Radeon verification
+is pending. No site deployment or merge to main.
+
+Separate from the tag, fix-liminal-front-list at 1faa5d4 shows all names
+reported in Profile. The Pod still uses the first name and combined picture.
+Passed simulation in profile_includes_an_active_co_conscious_member_from_the_window.
+A closed Liminal window only leaves the public profile available. An active
+member missing from that response cannot be identified from the public list.
+
 ## Native fixes after 3.0.0 (2026-12-18)
 
-Branch fix-icon-flicker starts at the published tag. No new release or tag.
+Branch fix-icon-flicker started at v3.0.0. The following fixes shipped in 3.0.1.
 653c747 requests Present access from Skia before submitting a swap chain
 buffer, checks the result before showing the window, logs graphics failures
 and limits repeated immediate refresh waits. The Windows 11 Radeon black
