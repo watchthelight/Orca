@@ -17,4 +17,8 @@ requests, changes to playback or extra uses of the debugging port.
 
 ## Status
 
-Approved. Verification pending.
+Off by default. Enable in Settings under Music player with Spotify selected.
+Passed live for reading the queue shape through the Spotify control script.
+Passed simulation for entry matching and removal (queue-test.mjs in the
+private repository), queue baselines, settings and Pod entry identity
+(scripts/precommit.py). Live transfer and removal: Not tested.

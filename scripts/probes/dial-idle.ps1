@@ -4,7 +4,8 @@
 # Run with Windows PowerShell in the interactive guest at 100 percent scale.
 # Times in milliseconds. Draw ends at submission. Present measures the call.
 # Gap measures consecutive Present returns within a gesture, not display time.
-param([ValidateRange(0, 3600)][int]$Idle = 65)
+# -WarmStep 15 posts the opening press as the first Milky Way draw starts.
+param([ValidateRange(0, 3600)][int]$Idle = 65, [int]$WarmStep = -1)
 $ErrorActionPreference = 'Stop'
 if ($env:COMPUTERNAME -ne 'ORCA-TEST') { throw 'Run only in orca-test' }
 Set-Location $PSScriptRoot
@@ -40,9 +41,11 @@ function Send-DialPress($process, $x, $y) {
     $window = $process.MainWindowHandle
     if (!$window -or [Dial.Input]::GetDpiForWindow($window) -ne 96) { throw 'Expected a 96 DPI window' }
     $point = $x + ($y -shl 16)
+    $sent = [Diagnostics.Stopwatch]::GetTimestamp()
     foreach ($message in 512,513,514) {
         if (![Dial.Input]::PostMessage($window, $message, [int]($message -eq 513), $point)) { throw 'Input failed' }
     }
+    "$x $y sent=$sent" | Add-Content result.txt
 }
 $env:ORCA_DEV_PLAYER = 'sim'
 $env:ORCA_DEV_ACCOUNTS = 'off'
@@ -60,9 +63,18 @@ try {
         '{"orca.carried-over":"1","orca.intro-seen":"2.0.0","orca.name":"Test","sky.held":"397"}' | Set-Content "$dir\profile.json" -Encoding ascii
         $p = Start-Process "$PSScriptRoot\$name.exe" -PassThru
         try {
-            Start-Sleep -Seconds 10
-            if (!(Test-Path $env:ORCA_DEV_FRAME_LOG)) { throw 'Missing debug trace' }
-            Start-Sleep -Seconds $Idle
+            if ($WarmStep -ge 0) {
+                $until = (Get-Date).AddSeconds(15)
+                while (!(Test-Path $env:ORCA_DEV_FRAME_LOG) -or
+                       !(Select-String -Path $env:ORCA_DEV_FRAME_LOG -Pattern "^warm step=$WarmStep " -Quiet)) {
+                    if ((Get-Date) -gt $until) { throw 'Missing warm step' }
+                    Start-Sleep -Milliseconds 5
+                }
+            } else {
+                Start-Sleep -Seconds 10
+                if (!(Test-Path $env:ORCA_DEV_FRAME_LOG)) { throw 'Missing debug trace' }
+                Start-Sleep -Seconds $Idle
+            }
             Send-DialPress $p 968 20
             Start-Sleep -Milliseconds 1400
             Send-DialPress $p 844 250

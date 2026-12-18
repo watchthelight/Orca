@@ -2956,6 +2956,10 @@ impl App for Shell {
     }
 
     fn warm_first(&mut self, frame: &mut Frame) -> Vec<Node> {
+        orca_interface::nightsky::preload(
+            (frame.size.0 * frame.scale).into(),
+            (frame.size.1 * frame.scale).into(),
+        );
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
         let day = (*self.sky_day()).clone();

@@ -4,6 +4,12 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.0.3 - 2026-12-18
+
+- The sky dial now prepares its opening, stars and Milky Way ahead of time. Colors ease together as you turn or reverse the dial. Midnight stays selected. A click during startup can still wait for graphics preparation.
+- Spotify listeners can turn on "Move new Spotify queue additions to my Pod" in Settings under Music player. The switch starts off. Once connected, queue a track manually in Spotify to share it with the Pod. Existing entries and recommendations stay in Spotify.
+- Orca checks that the Pod accepted the track before asking Spotify to remove that exact entry. If the entry is ambiguous or Spotify is unavailable, check both queues. Queue reading was checked live. Transfer and removal were tested in simulation.
+
 ## 3.0.0 - 2026-12-18
 
 This update includes the native window fixes and all the new Pod features in one release.

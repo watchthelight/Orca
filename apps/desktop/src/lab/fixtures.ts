@@ -15,7 +15,7 @@ export const connected: PlayerStatus[] = [
 
 export const build: BuildFacts = {
   name: "Orca",
-  version: "3.0.2",
+  version: "3.0.3",
   debug_build: true,
   protocol: "orca/pod/1",
   protocol_minor: 0,

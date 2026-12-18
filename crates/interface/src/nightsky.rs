@@ -312,21 +312,51 @@ impl Maps {
     }
 }
 
-thread_local! {
-    static SHARED: RefCell<Option<(Option<PathBuf>, Rc<Maps>)>> = const { RefCell::new(None) };
+enum MapState {
+    Loading(std::thread::JoinHandle<Result<Maps, String>>),
+    Ready(Rc<Maps>),
 }
 
-/// The maps, built on the first call (per thread, as Skia's images are) and kept.
+thread_local! {
+    static SHARED: RefCell<Option<(Option<PathBuf>, MapState)>> = const { RefCell::new(None) };
+}
+
+/// Inflate the maps while the card rehearses the opening. Only raster images
+/// cross threads. Upload and all drawing stay on the window thread.
+pub fn preload(width: f64, height: f64) {
+    let dir = default_sky_dir();
+    SHARED.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|(have, _)| *have == dir) {
+            return;
+        }
+        let folder = dir.clone();
+        let task = std::thread::Builder::new().name("orca-sky".into()).spawn(move || {
+            let maps = Maps::shipped(folder)?;
+            let _ = maps.finer_for(width, height);
+            Ok(maps)
+        });
+        if let Ok(task) = task {
+            *slot = Some((dir, MapState::Loading(task)));
+        }
+    });
+}
+
+/// Share the same maps across the first visible frame and all rehearsals.
 pub fn shared_maps(dir: Option<PathBuf>) -> Result<Rc<Maps>, String> {
-    SHARED.with(|shared| {
-        let mut shared = shared.borrow_mut();
-        if let Some((have, maps)) = shared.as_ref()
+    SHARED.with_borrow_mut(|slot| {
+        if let Some((have, MapState::Ready(maps))) = slot.as_ref()
             && *have == dir
         {
             return Ok(maps.clone());
         }
-        let maps = Rc::new(Maps::shipped(dir.clone())?);
-        *shared = Some((dir, maps.clone()));
+        let maps = match slot.take() {
+            Some((have, MapState::Loading(task))) if have == dir => {
+                task.join().map_err(|_| "sky preparation stopped")??
+            }
+            _ => Maps::shipped(dir.clone())?,
+        };
+        let maps = Rc::new(maps);
+        *slot = Some((dir, MapState::Ready(maps.clone())));
         Ok(maps)
     })
 }
@@ -959,6 +989,15 @@ pub fn describe_dir(dir: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rehearsal_and_visible_sky_share_the_preloaded_maps() {
+        preload(1100.0, 740.0);
+        let first = shared_maps(default_sky_dir()).expect("shipped sky");
+        preload(1100.0, 740.0);
+        let second = shared_maps(default_sky_dir()).expect("same sky");
+        assert!(Rc::ptr_eq(&first, &second));
+    }
 
     #[test]
     fn star_mesh_shaders_compile() {

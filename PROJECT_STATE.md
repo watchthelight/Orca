@@ -3,6 +3,19 @@
 
 Last updated: 2026-12-18.
 
+## 3.0.3 release candidate (2026-12-18)
+
+Branch release-3.0.3 includes the dial work and opt-in Spotify queue
+capture (decision 0030). The release workflow takes only Spotify controls
+from the private spotify-queue commit. No real playback or removal tests.
+
+scripts/probes/dial-idle.ps1 -WarmStep 15 in orca-test with local maps
+and debug builds. With db9a92a and then with background map decoding,
+the opening press to MouseInput in ORCA_DEV_FRAME_LOG took 247.73
+and 141.83 ms respectively. Peak opening draw was 20.07 and 23.37 ms,
+night draw 13.75 and 18.70 ms. Both selected midnight. One run each.
+Preparation still occupies the window thread during GPU uploads.
+
 ## First night turn (2026-12-18)
 
 On fea5406 the live ORCA_DEV_FRAME_LOG trace after idle still showed a
