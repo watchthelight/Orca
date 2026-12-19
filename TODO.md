@@ -14,7 +14,16 @@ In the same change, update Cargo.toml, Cargo.lock, apps/desktop/package.json
 and apps/desktop/src/lab/fixtures.ts. Run the repository checks. A version
 bump does not authorize a tag or release.
 
-## Next feature - Use an existing Chrome profile during onboarding
+## Next feature - Show the installed version in Settings > Updates
+
+Show the running Orca version even before the first update check or
+while offline. Include the last check time, the latest version found
+and a link to its release notes when available. Show whether Orca is
+up to date, downloading an update or ready to restart. If a check
+fails, show the reason and offer a retry. Verify each state, including
+a failed check after a successful one.
+
+## Use an existing Chrome profile during onboarding
 
 Check whether Google Chrome is installed and read its version before
 showing the onboarding step. Only ask listeners with a supported version
