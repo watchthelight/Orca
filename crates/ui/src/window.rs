@@ -16,7 +16,7 @@ use windows_gpu::Win32::Graphics::Dxgi::Common::{
 };
 use windows_gpu::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGISwapChain3,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIOutput, IDXGISwapChain3,
 };
 use windows_gpu::core::Interface;
 use winit::application::ApplicationHandler;
@@ -24,6 +24,7 @@ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as Pressed, NamedKey};
+use winit::platform::windows::MonitorHandleExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, WindowId};
 
@@ -45,6 +46,28 @@ const BUFFERS: u32 = 3;
 /// measured (5.1 ms at p95, row drag, 2026-12-17) and well before the next refresh. A frame
 /// that takes longer is presented as soon as it is done.
 const PRESENT_AFTER_BEAT: Duration = Duration::from_millis(6);
+
+// At 165 Hz a whole refresh takes 6.06 ms. Sleeping for six plus the timer's
+// rounding cost a frame every few beats. Leave at least half a refresh free.
+fn present_delay(millihertz: Option<u32>) -> Duration {
+    let half = millihertz.and_then(|rate| Duration::from_millis(500_000).checked_div(rate));
+    half.map_or(PRESENT_AFTER_BEAT, |time| time.min(PRESENT_AFTER_BEAT))
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    #[test]
+    fn leave_half_a_refresh_for_the_compositor_on_fast_displays() {
+        for rate in [None, Some(0), Some(60_000)] {
+            assert_eq!(present_delay(rate), Duration::from_millis(6));
+        }
+        for rate in [120_000, 165_000, 240_000] {
+            assert!(present_delay(Some(rate)) * 2 <= Duration::from_secs(1000) / rate);
+        }
+    }
+}
 
 /// What a window asks of the program around it.
 #[derive(Clone, Debug)]
@@ -422,9 +445,50 @@ struct Carried {
 /// The window while it is open.
 struct Open {
     window: Window,
+    monitor: isize,
+    present_delay: Duration,
     card: Card,
     screen: Screen,
     access: Adapter,
+}
+
+impl Open {
+    fn follow_monitor(&mut self) {
+        if let Some(monitor) = self.window.current_monitor()
+            && self.monitor != monitor.hmonitor()
+        {
+            self.monitor = monitor.hmonitor();
+            self.present_delay = present_delay(monitor.refresh_rate_millihertz());
+        }
+    }
+
+    fn beats(&self, vsync: &Vsync) {
+        vsync.want(self.monitor, || self.output());
+    }
+
+    fn output(&self) -> Option<IDXGIOutput> {
+        // On hybrid machines the swap chain can miss a display driven by the other card.
+        let matches = |output: &IDXGIOutput| {
+            // SAFETY: the description is copied from a live output.
+            unsafe { output.GetDesc() }.is_ok_and(|desc| desc.Monitor.0 as isize == self.monitor)
+        };
+        // SAFETY: plain queries on live DXGI objects. Enumeration ends at the first error.
+        unsafe {
+            if let Ok(output) = self.screen.swap_chain.GetContainingOutput()
+                && matches(&output)
+            {
+                return Some(output);
+            }
+            let adapters = (0..).map_while(|i| self.card.factory.EnumAdapters1(i).ok());
+            for adapter in adapters {
+                let mut outputs = (0..).map_while(|i| adapter.EnumOutputs(i).ok());
+                if let Some(output) = outputs.find(&matches) {
+                    return Some(output);
+                }
+            }
+        }
+        None
+    }
 }
 
 struct Runner<A: App> {
@@ -778,10 +842,20 @@ impl Screen {
         Ok(())
     }
 
-    fn resize(&mut self, card: &mut Card, width: u32, height: u32) -> Result<(), NoCard> {
+    fn resize(
+        &mut self,
+        card: &mut Card,
+        width: u32,
+        height: u32,
+        mut log: Option<&mut FrameLog>,
+    ) -> Result<(), NoCard> {
         let (width, height) = (width.max(1), height.max(1));
         if (width, height) == (self.width, self.height) {
             return Ok(());
+        }
+        // Resize can run between frames. Keep its cost visible in the same trace as Present.
+        if let Some(log) = &mut log {
+            log.note("resize-start");
         }
         // The buffers are given back before the chain can be resized, and the card has to be
         // done with them.
@@ -790,6 +864,9 @@ impl Screen {
         // A failure here leaves the old frame on screen; the resize goes on all the same.
         if card.context.flush_submit_and_sync_cpu().is_err() {
             log_error(&card.failure("could not finish drawing before resize").to_string());
+        }
+        if let Some(log) = &mut log {
+            log.note("resize-buffers");
         }
         // SAFETY: no reference to the old buffers is left.
         unsafe {
@@ -802,6 +879,9 @@ impl Screen {
             )
         }
         .map_err(|e| NoCard(format!("the buffers could not be resized: {e}")))?;
+        if let Some(log) = log {
+            log.note("resize-wrap");
+        }
         self.width = width;
         self.height = height;
         self.wrap(card)
@@ -851,7 +931,10 @@ impl<A: App> Runner<A> {
         }
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
         log::info!(target: "orca::graphics", "{} at {}x{}", card.name, screen.width, screen.height);
-        self.open = Some(Open { window, card, screen, access });
+        let mut open =
+            Open { window, monitor: 0, present_delay: PRESENT_AFTER_BEAT, card, screen, access };
+        open.follow_monitor();
+        self.open = Some(open);
         let proxy = self.proxy.clone();
         self.vsync = Vsync::start(move || {
             let _ = proxy.send_event(UserEvent::Beat);
@@ -1016,9 +1099,7 @@ impl<A: App> Runner<A> {
         match &self.vsync {
             Some(vsync) => {
                 self.beat_pending = true;
-                let chain = &open.screen.swap_chain;
-                // SAFETY: a plain COM call on the live swap chain.
-                vsync.want(true, || unsafe { chain.GetContainingOutput() }.ok());
+                open.beats(vsync);
             }
             None => open.window.request_redraw(),
         }
@@ -1031,7 +1112,7 @@ impl<A: App> Runner<A> {
             self.beat_pending = false;
             self.beat_at = None;
             if let Some(vsync) = &self.vsync {
-                vsync.want(false, || None);
+                vsync.stop();
             }
             log_error(&error.to_string());
         }
@@ -1046,7 +1127,12 @@ impl<A: App> Runner<A> {
         if let Some(open) = &mut self.open {
             let size = open.window.inner_size();
             if (size.width.max(1), size.height.max(1)) != (open.screen.width, open.screen.height)
-                && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+                && let Err(error) = open.screen.resize(
+                    &mut open.card,
+                    size.width,
+                    size.height,
+                    self.frame_log.as_mut(),
+                )
             {
                 log_error(&error.to_string());
             }
@@ -1157,7 +1243,7 @@ impl<A: App> Runner<A> {
         // the compositor receives one frame a refresh, evenly, however long this one took to
         // draw. It takes the frame at its next refresh either way, so nothing shows later.
         if let Some(at) = self.beat_at.take() {
-            let hold = (at + PRESENT_AFTER_BEAT).saturating_duration_since(Instant::now());
+            let hold = (at + open.present_delay).saturating_duration_since(Instant::now());
             if !hold.is_zero() {
                 std::thread::sleep(hold);
             }
@@ -1185,13 +1271,8 @@ impl<A: App> Runner<A> {
         let more =
             self.tweens.moving() || self.scrolls.moving() || rehovered || self.glide.is_some();
         match &self.vsync {
-            Some(vsync) => {
-                let chain = &open.screen.swap_chain;
-                // SAFETY: a plain COM call on the live swap chain.
-                vsync.want(more || self.beat_pending, || {
-                    unsafe { chain.GetContainingOutput() }.ok()
-                });
-            }
+            Some(vsync) if more || self.beat_pending => open.beats(vsync),
+            Some(vsync) => vsync.stop(),
             None if more => open.window.request_redraw(),
             None => {}
         }
@@ -2165,7 +2246,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                         open.window.request_redraw();
                     }
                 } else if let Some(vsync) = &self.vsync {
-                    vsync.want(false, || None);
+                    vsync.stop();
                 }
             }
             UserEvent::Wake => {
@@ -2212,6 +2293,14 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         }
         if let Some(open) = &mut self.open {
             open.access.process_event(&open.window, &event);
+            if matches!(
+                event,
+                WindowEvent::Moved(_)
+                    | WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+            ) {
+                open.follow_monitor();
+            }
         }
         match event {
             WindowEvent::CloseRequested => self.send(Event::CloseRequested),
@@ -2225,7 +2314,12 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                     return;
                 }
                 if let Some(open) = &mut self.open
-                    && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+                    && let Err(error) = open.screen.resize(
+                        &mut open.card,
+                        size.width,
+                        size.height,
+                        self.frame_log.as_mut(),
+                    )
                 {
                     log_error(&error.to_string());
                 }

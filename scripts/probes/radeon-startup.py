@@ -49,12 +49,16 @@ def capture(exe, dest, env, idle, previous=None):
     return run
 
 
-def debug_copy(source, target):
+def check_debug(source):
     # Release builds ignore the isolated player and account switches.
     binary = source.read_bytes()
     if not all(key in binary for key in (b"ORCA_DEV_DATA_DIR", b"ORCA_DEV_PLAYER", b"ORCA_DEV_ACCOUNTS")):
         raise ValueError("use a native Orca debug build")
-    target.write_bytes(binary)
+    return binary
+
+
+def debug_copy(source, target):
+    target.write_bytes(check_debug(source))
 
 
 def idle_frames(trace, idle):
@@ -63,6 +67,27 @@ def idle_frames(trace, idle):
     if not starts:
         raise RuntimeError("missing frame trace")
     return sum(idle["start_qpc"] <= int(t) < idle["end_qpc"] for t in starts)
+
+
+def debug_env(root, sky=None):
+    profile = root / "data"
+    profile.mkdir()
+    (profile / "profile.json").write_text(json.dumps({
+        "orca.carried-over": "1", "orca.intro-seen": "2.0.0", "orca.name": "Test",
+        "orca.updateChecks": "0", "sky.held": "720",
+    }), encoding="ascii")
+    sky = sky or profile / "sky"
+    sky.mkdir(exist_ok=True)
+    for name in ("glow-8k.bin", "glow-16k.bin"):
+        cached = Path(os.environ["LOCALAPPDATA"]) / "org.watchthelight.orca" / "sky" / name
+        if cached.is_file() and not (sky / name).exists():
+            shutil.copyfile(cached, sky / name)
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_")}
+    env.update(LOCALAPPDATA=str(root / "local"), ORCA_DEV_PLAYER="sim", ORCA_DEV_ACCOUNTS="off",
+               ORCA_DEV_DATA_DIR=str(profile), ORCA_DEV_FRIENDS_DIR=str(profile / "friends"),
+               ORCA_DEV_SKY_DIR=str(sky), ORCA_DEV_MANY="1", ORCA_DEV_SIZE="900x640", ORCA_DEV_AT="40,40")
+    return env
 
 
 def main():
@@ -79,23 +104,7 @@ def main():
         parser.error("idle must be at least one second")
     root = args.out.resolve()
     root.mkdir(parents=True)
-    profile = root / "data"
-    profile.mkdir()
-    (profile / "profile.json").write_text(json.dumps({
-        "orca.carried-over": "1", "orca.intro-seen": "2.0.0", "orca.name": "Test",
-        "orca.updateChecks": "0", "sky.held": "720",
-    }), encoding="ascii")
-    sky = profile / "sky"
-    sky.mkdir()
-    for name in ("glow-8k.bin", "glow-16k.bin"):
-        cached = Path(os.environ["LOCALAPPDATA"]) / "org.watchthelight.orca" / "sky" / name
-        if cached.is_file():
-            shutil.copyfile(cached, sky / name)
-
-    env = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_")}
-    env.update(LOCALAPPDATA=str(root / "local"), ORCA_DEV_PLAYER="sim", ORCA_DEV_ACCOUNTS="off",
-               ORCA_DEV_DATA_DIR=str(profile), ORCA_DEV_FRIENDS_DIR=str(profile / "friends"),
-               ORCA_DEV_MANY="1", ORCA_DEV_SIZE="900x640", ORCA_DEV_AT="40,40")
+    env = debug_env(root)
     exe = root / "orca-native.exe"
     previous = None
     if args.before:

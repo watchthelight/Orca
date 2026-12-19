@@ -22,7 +22,8 @@ unsafe impl Send for Output {}
 
 #[derive(Default)]
 struct State {
-    wanted: bool,
+    /// Identity only. The window thread owns the monitor handle.
+    monitor: Option<isize>,
     output: Option<Output>,
     quit: bool,
 }
@@ -53,17 +54,19 @@ impl Vsync {
         Some(Self { shared, thread: Some(thread) })
     }
 
-    /// Asks for beats or stops them. `output` is asked for the display only when beats start,
-    /// so a window moved to another display follows it at its next movement.
-    pub fn want(&self, on: bool, output: impl FnOnce() -> Option<IDXGIOutput>) {
+    /// Resolve the output once when motion begins and again if the window crosses displays.
+    pub fn want(&self, monitor: isize, output: impl FnOnce() -> Option<IDXGIOutput>) {
         let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if on && !state.wanted {
+        if state.monitor != Some(monitor) {
             state.output = output().map(Output);
-            state.wanted = true;
+            state.monitor = Some(monitor);
             self.shared.wake.notify_one();
-        } else if !on {
-            state.wanted = false;
         }
+    }
+
+    pub fn stop(&self) {
+        let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.monitor = None;
     }
 }
 
@@ -72,7 +75,6 @@ impl Drop for Vsync {
         {
             let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.quit = true;
-            state.wanted = false;
         }
         self.shared.wake.notify_one();
         if let Some(thread) = self.thread.take() {
@@ -86,7 +88,7 @@ fn run(shared: &Shared, beat: &dyn Fn()) {
     loop {
         let output = {
             let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-            while !state.wanted && !state.quit {
+            while state.monitor.is_none() && !state.quit {
                 immediate = false;
                 state = shared.wake.wait(state).unwrap_or_else(PoisonError::into_inner);
             }
@@ -106,5 +108,28 @@ fn run(shared: &Shared, beat: &dyn Fn()) {
         }
         immediate = quick;
         beat();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, Shared, Vsync};
+
+    #[test]
+    fn active_motion_follows_the_display_without_querying_every_frame() {
+        let vsync = Vsync { shared: Arc::new(Shared::default()), thread: None };
+        let mut queries = Vec::new();
+        for monitor in [2, 2, 1, 1, 5, 2] {
+            vsync.want(monitor, || {
+                queries.push(monitor);
+                None
+            });
+        }
+        vsync.stop();
+        vsync.want(2, || {
+            queries.push(2);
+            None
+        });
+        assert_eq!(queries, [2, 1, 5, 2, 2]);
     }
 }
