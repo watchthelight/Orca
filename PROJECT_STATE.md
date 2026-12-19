@@ -3,6 +3,22 @@
 
 Last updated: 2026-12-19.
 
+## Network recovery audit (2026-12-19)
+
+Passed simulation at f89c770 with late reply checks at aa382ff.
+Windows 11 build 26200, Cargo 1.99.1. Keep 3.1.127 open for switching
+physical networks and suspending Windows with a peer offline.
+
+`cargo test --locked -p orca-session -p orca-engine -- a_dropped_link
+a_missed_event a_closed_player resync_moves appended_copies
+concurrent_queue_changes a_dropped_offer a_pod_from_its_code`
+passed eight tests. These covered missed events repaired from a
+snapshot, a returning player, a guest returning to one seat, queue
+IDs and permissions, and refusal of a late handoff acceptance.
+The in-memory link test also left a guest offline until the seat
+was freed. The native shell now checks the Pod generation on startup
+views and command refusals. See the Pod Chat tests for late replies.
+
 ## Host handoff audit (2026-12-19)
 
 Passed simulation at f89c770. Windows 11 build 26200, Cargo 1.99.1,
