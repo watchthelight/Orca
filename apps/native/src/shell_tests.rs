@@ -688,6 +688,97 @@ async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_
 }
 
 #[tokio::test]
+async fn removing_one_of_two_friends_with_the_same_name_uses_the_selected_id() {
+    use orca_interface::screens::friends::keys;
+    use orca_interface::screens::settings::Pane;
+    use orca_interface::screens::settings_panes::{PageState, page_keys};
+    use orca_ui::anim::sub;
+    let mut shell = shell();
+    shell.settings_pane = Pane::Friends;
+    let read = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        read,
+        Ok(serde_json::json!({"friends": [
+            {"id": "first", "name": "Kai"}, {"id": "second", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.more_keys(sub(keys::OPEN, 1)));
+    shell.more_reply(crate::more_pages::Reply::Stats {
+        id: "first".into(),
+        result: Box::new(Err("network".into())),
+    });
+    assert!(matches!(shell.more.beyond.friend.as_ref().expect("page").state, PageState::Loading));
+    assert!(shell.more_keys(page_keys::FRIEND_RETRY));
+    assert!(shell.more_keys(page_keys::FRIEND_REMOVE));
+    assert_eq!(shell.removing, Some(("second".into(), "Kai".into())));
+    shell.removing = None;
+    let refresh = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        refresh,
+        Ok(serde_json::json!({"friends": [
+            {"id": "second", "name": "Ren"}, {"id": "first", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.more_keys(page_keys::FRIEND_REMOVE));
+    assert_eq!(shell.removing, Some(("second".into(), "Ren".into())));
+    let removed = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        removed,
+        Ok(serde_json::json!({"friends": [
+            {"id": "first", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.removing.is_none() && shell.more.beyond.friend.is_none());
+}
+
+#[tokio::test]
+async fn an_old_friends_list_cannot_restore_a_removed_friend_after_reconnecting() {
+    let mut shell = shell();
+    let page = serde_json::json!({"friends": [
+        {"id": "peer", "name": "Ren", "online": true, "has_picture": true}
+    ]});
+    let asked = Instant::now();
+    shell.gaps.pictures_asked.insert("peer".into(), asked);
+    let first = shell.friends_begin_load();
+    shell.handle(Msg::Friends(first, Ok(page.clone())));
+    let photo = || Msg::Picture { id: "peer".into(), asked, pixels: Some((1, 1, vec![255; 4])) };
+    shell.handle(photo());
+    assert!(shell.friends.friends[0].person.picture.is_some());
+    let delayed = shell.friends_begin_load();
+    let fresh = shell.friends_begin_load();
+    shell.handle(Msg::Friends(fresh, Ok(serde_json::json!({"friends": []}))));
+    shell.handle(Msg::Friends(delayed, Ok(page)));
+    shell.handle(photo());
+    assert!(shell.friends.on && shell.friends.friends.is_empty());
+    assert!(shell.friend_ctx().known.is_empty());
+    assert!(shell.gaps.pictures.is_empty() && shell.gaps.picture_pixels.is_empty());
+}
+
+#[tokio::test]
+async fn turning_friends_off_retires_pending_presence_and_picture_reads() {
+    let mut shell = shell();
+    let asked = Instant::now();
+    shell.gaps.pictures_asked.insert("peer".into(), asked);
+    let page = serde_json::json!({"friends": [
+        {"id": "peer", "name": "Ren", "online": true, "has_picture": true}
+    ]});
+    let initial = shell.friends_begin_load();
+    shell.handle(Msg::Friends(initial, Ok(page.clone())));
+    assert!(shell.friends.friends[0].online);
+    let pending = shell.friends_begin_load();
+    let listed = shell.gaps.listed_read_id;
+    shell.load_friends(); // The test app has Friends off.
+    assert!(!shell.friends.on);
+    shell.handle(Msg::Friends(pending, Ok(page)));
+    shell.handle(Msg::Listed(listed, Ok(serde_json::json!([{"host": {"id": "peer"}}]))));
+    assert!(shell.gaps.listed.is_none());
+    shell.handle(Msg::Picture { id: "peer".into(), asked, pixels: Some((1, 1, vec![255; 4])) });
+    assert!(!shell.friends.on && shell.friends.friends.is_empty());
+    assert!(shell.friend_ctx().known.is_empty());
+    assert!(shell.gaps.pictures.is_empty() && shell.gaps.picture_pixels.is_empty());
+}
+
+#[tokio::test]
 async fn what_came_of_asking_to_be_friends_is_said_for_six_seconds_and_the_icon_goes() {
     let mut shell = hosting();
     shell.befriended("orca-1".into(), "Friend", Ok(false));

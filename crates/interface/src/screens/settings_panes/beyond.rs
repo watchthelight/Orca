@@ -134,6 +134,8 @@ pub enum PageState {
 /// One friend's own page.
 #[derive(Clone, Debug)]
 pub struct FriendPage {
+    /// The selected Orca id stays the same across renames and list refreshes.
+    pub id: String,
     pub name: String,
     pub hue: f64,
     pub state: PageState,

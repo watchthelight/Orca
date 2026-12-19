@@ -43,7 +43,7 @@ pub enum Msg {
     /// An invitation link opened outside Orca, handed out by the shell.
     Link(Option<String>),
     /// The friends page, as the shell serializes it, or why not.
-    Friends(Result<Value, String>),
+    Friends(u64, Result<Value, String>),
     /// A new friend code, or why not.
     Code(Result<String, String>),
     /// A friend call changed something and the list has to be read again.
@@ -95,7 +95,7 @@ pub enum Msg {
     /// The Pod answered the chat line that was sent: whether it took it.
     ChatDone { ok: bool },
     /// The Pods hosts listed, as the service serializes them, or why not.
-    Listed(Result<serde_json::Value, String>),
+    Listed(u64, Result<serde_json::Value, String>),
     /// The service's answer to a friend request: whether the two are friends now.
     Asked(Result<bool, String>),
     /// Where this computer is, asked for by the intro's button, or why not.

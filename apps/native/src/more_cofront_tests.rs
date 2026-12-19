@@ -670,9 +670,13 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
             // Stand in for a pending Friends request without contacting the service.
             peer.gaps.pictures_asked.insert("friend".into(), asked);
         }
-        peer.handle(Msg::Friends(Ok(serde_json::json!({
-            "friends": [{"id": "friend", "name": names[0], "has_picture": merged}]
-        }))));
+        let read = peer.friends_begin_load();
+        peer.handle(Msg::Friends(
+            read,
+            Ok(serde_json::json!({
+                "friends": [{"id": "friend", "name": names[0], "has_picture": merged}]
+            })),
+        ));
         if let Some(bytes) = &previous {
             peer.handle(Msg::Picture { id: "friend".into(), asked, pixels: decode(bytes) });
         }
@@ -696,9 +700,13 @@ async fn a_late_picture_cannot_restore_a_previous_front() {
     peer.gaps.pictures_asked.insert("friend".into(), old);
     peer.take_listed(Ok(serde_json::json!([{"host": {"id": "friend", "has_picture": true}}])));
     peer.handle(reply(old));
-    peer.handle(Msg::Friends(Ok(serde_json::json!({
-        "friends": [{"id": "friend", "has_picture": false}]
-    }))));
+    let read = peer.friends_begin_load();
+    peer.handle(Msg::Friends(
+        read,
+        Ok(serde_json::json!({
+            "friends": [{"id": "friend", "has_picture": false}]
+        })),
+    ));
     assert!(peer.friends.friends[0].person.picture.is_none());
     assert!(peer.gaps.listed.as_ref().expect("listed")[0].picture.is_some());
     peer.take_listed(Ok(serde_json::json!([])));
@@ -706,9 +714,13 @@ async fn a_late_picture_cannot_restore_a_previous_front() {
     assert!(!peer.gaps.pictures.contains_key("friend"));
     let new = Instant::now();
     peer.gaps.pictures_asked.insert("friend".into(), new);
-    peer.handle(Msg::Friends(Ok(serde_json::json!({
-        "friends": [{"id": "friend", "has_picture": true}]
-    }))));
+    let read = peer.friends_begin_load();
+    peer.handle(Msg::Friends(
+        read,
+        Ok(serde_json::json!({
+            "friends": [{"id": "friend", "has_picture": true}]
+        })),
+    ));
     peer.handle(reply(old));
     assert!(peer.friends.friends[0].person.picture.is_none());
     peer.handle(reply(new));

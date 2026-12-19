@@ -921,22 +921,49 @@ impl Shell {
         self.load_friends();
     }
 
-    /// Reads the friends and the requests, when friends are on.
-    pub fn load_friends(&mut self) {
-        self.friends_begin_load();
-        self.friends_on = Some(self.core.friends_state().on);
-        if self.friends_on != Some(true) {
-            self.friends = Friends { on: false, ..Friends::default() };
+    /// Retire both lists and their picture requests when the listener turns
+    /// Friends off or forgets their id. A late reply cannot turn it back on.
+    pub(crate) fn set_friends_enabled(&mut self, on: bool) {
+        self.friends_on = Some(on);
+        self.friends.on = on;
+        if on {
             return;
         }
-        self.friends.on = true;
-        self.spawn(|core, inbox| {
+        self.gaps.friends_read_id += 1;
+        self.gaps.listed_read_id += 1;
+        self.friends = Friends::default();
+        self.friend_ids.clear();
+        self.incoming_ids.clear();
+        self.outgoing_ids.clear();
+        self.extras.clear();
+        self.gaps.friend_lines.clear();
+        self.gaps.changed_until = None;
+        self.gaps.reading_after = false;
+        self.gaps.listed = None;
+        self.gaps.listed_ids.clear();
+        self.gaps.list_notice = None;
+        self.more.beyond.friend = None;
+        self.removing = None;
+        self.row.my_id = None;
+        self.row.asked.clear();
+        self.row.friend_notice = None;
+        self.pictures_wanted();
+    }
+
+    /// Reads the friends and the requests, when friends are on.
+    pub fn load_friends(&mut self) {
+        self.set_friends_enabled(self.core.friends_state().on);
+        if !self.friends.on {
+            return;
+        }
+        let read = self.friends_begin_load();
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let page = core
                     .friends_list()
                     .await
                     .and_then(|page| serde_json::to_value(page).map_err(|e| e.to_string()));
-                inbox.post(Msg::Friends(page));
+                inbox.post(Msg::Friends(read, page));
             })
         });
     }
@@ -1402,13 +1429,21 @@ impl Shell {
                     self.opened = Some(link);
                 }
             }
-            Msg::Friends(page) => self.take_friends(page),
+            Msg::Friends(read, page) => {
+                if read == self.gaps.friends_read_id {
+                    self.take_friends(page);
+                }
+            }
             Msg::Code(code) => match code {
                 Ok(code) => self.friends.code = Some(code),
                 Err(error) => log::info!(target: "orca::shell", "friend code: {error}"),
             },
             Msg::FriendsChanged(result) => self.friends_changed(result, None),
-            Msg::Listed(list) => self.take_listed(list),
+            Msg::Listed(read, list) => {
+                if read == self.gaps.listed_read_id {
+                    self.take_listed(list);
+                }
+            }
             Msg::IntroPlace(place) => self.intro_placed(place),
             Msg::IntroFriends(done) => self.intro_friends_done(done),
             Msg::Asked(result) => self.friend_asked(result),
@@ -1752,6 +1787,17 @@ impl Shell {
                 })
                 .collect(),
         };
+        if let Some(page) = &mut self.more.beyond.friend {
+            if let Some(friend) = self.friends.friends.iter().find(|f| f.person.id == page.id) {
+                page.name.clone_from(&friend.person.name);
+                page.hue = friend.person.hue;
+            } else {
+                self.more.beyond.friend = None;
+            }
+        }
+        if self.removing.as_ref().is_some_and(|(id, _)| !self.friend_ids.contains(id)) {
+            self.removing = None;
+        }
         self.pictures_wanted();
     }
 

@@ -153,6 +153,9 @@ pub struct Gaps {
     /// when the rows marked for a change stop being marked.
     pub friend_lines: std::collections::HashMap<String, String>,
     pub changed_until: Option<Instant>,
+    /// Only the latest read of each list may supply presence and pictures.
+    pub friends_read_id: u64,
+    pub listed_read_id: u64,
     /// The Pod as it stood when Let in was pressed, and when: the invitation keeps that face,
     /// inert, until the player comes, the Pod refuses or 2500 ms have gone (`Invite.svelte`).
     pub admitted: Option<(orca_interface::pod::PodView, Instant)>,
@@ -336,7 +339,7 @@ impl Shell {
         self.gaps.friends_busy = false;
         match done {
             Ok(()) => {
-                self.friends_on = Some(self.core.friends_state().on);
+                self.set_friends_enabled(self.core.friends_state().on);
                 self.intro_felt(orca_interface::screens::intro::Saved::Friends);
             }
             Err(reason) => {
@@ -370,17 +373,19 @@ impl Shell {
     pub fn load_listed(&mut self) {
         self.gaps.list_notice = None;
         let on = self.core.friends_state().on;
-        self.friends_on = Some(on);
+        self.set_friends_enabled(on);
         if !on {
             return;
         }
-        self.spawn(|core, inbox| {
+        self.gaps.listed_read_id += 1;
+        let read = self.gaps.listed_read_id;
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let list = core
                     .listed_pods()
                     .await
                     .and_then(|list| serde_json::to_value(list).map_err(|e| e.to_string()));
-                inbox.post(Msg::Listed(list));
+                inbox.post(Msg::Listed(read, list));
             })
         });
     }
@@ -403,9 +408,11 @@ impl Shell {
     }
 
     /// The friends are read again by a press of Refresh or on opening: what was said goes.
-    pub fn friends_begin_load(&mut self) {
+    pub fn friends_begin_load(&mut self) -> u64 {
         self.friends.notice = None;
         self.gaps.reading_after = false;
+        self.gaps.friends_read_id += 1;
+        self.gaps.friends_read_id
     }
 
     /// A reading of the list came in (Friends.svelte, `load` and `act`).
@@ -478,7 +485,7 @@ impl Shell {
             return;
         }
         self.friends.busy = true;
-        self.friends.notice = None;
+        let read = self.friends_begin_load();
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let page = core
@@ -486,11 +493,11 @@ impl Shell {
                     .await
                     .and_then(|page| serde_json::to_value(page).map_err(|e| e.to_string()));
                 let Ok(now) = &page else {
-                    inbox.post(Msg::Friends(page));
+                    inbox.post(Msg::Friends(read, page));
                     return;
                 };
                 let what = cancel_of(now, &id);
-                inbox.post(Msg::Friends(page.clone()));
+                inbox.post(Msg::Friends(read, page));
                 match what {
                     Request::Out => {
                         let result = core.friends_remove(id).await;

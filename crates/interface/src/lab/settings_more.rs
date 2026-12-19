@@ -253,6 +253,7 @@ pub fn build<'a>(
         "settings-friend-page" => {
             view.pane = Pane::Friends;
             beyond.friend = Some(FriendPage {
+                id: "kai".into(),
                 name: "Kai".into(),
                 hue: 200.0,
                 state: PageState::Ready(lab_facts()),

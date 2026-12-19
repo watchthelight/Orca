@@ -186,13 +186,11 @@ impl Shell {
         } else if pressed == page_keys::FRIEND_BACK {
             self.more.beyond.friend = None;
         } else if pressed == page_keys::FRIEND_REMOVE {
-            if let Some(page) = self.more.beyond.friend.clone()
-                && let Some(at) =
-                    self.friends.friends.iter().position(|f| f.person.name == page.name)
-                && let Some(id) = self.friend_ids.get(at).cloned()
+            if let Some(page) = &self.more.beyond.friend
+                && self.friend_ids.contains(&page.id)
                 && !page.busy
             {
-                self.removing = Some((id, page.name));
+                self.removing = Some((page.id.clone(), page.name.clone()));
             }
         } else if pressed == page_keys::FRIEND_RETRY {
             if let Some(at) = self.friend_at_page() {
@@ -219,8 +217,8 @@ impl Shell {
     }
 
     fn friend_at_page(&self) -> Option<usize> {
-        let name = &self.more.beyond.friend.as_ref()?.name;
-        self.friends.friends.iter().position(|f| &f.person.name == name)
+        let id = &self.more.beyond.friend.as_ref()?.id;
+        self.friend_ids.iter().position(|each| each == id)
     }
 
     fn open_inner(&mut self, which: Inner, opener: Key) {
@@ -236,6 +234,7 @@ impl Shell {
             return;
         };
         self.more.beyond.friend = Some(FriendPage {
+            id: id.clone(),
             name: friend.person.name.clone(),
             hue: friend.person.hue,
             state: PageState::Loading,
@@ -328,6 +327,7 @@ impl Shell {
             }
             Reply::FriendsSet(Ok(state)) => {
                 self.friends_busy_off();
+                self.set_friends_enabled(state.on);
                 self.more.beyond.friend_settings.choices = Some(choices_of(&state));
                 self.felt_at("friends", "Saved");
             }
@@ -338,6 +338,9 @@ impl Shell {
             }
             Reply::Forgot(result) => {
                 self.friends_busy_off();
+                if result.is_ok() {
+                    self.set_friends_enabled(false);
+                }
                 self.more.beyond.friend_settings.notice = Some(match result {
                     Ok(()) => page_words::FORGOTTEN.to_owned(),
                     Err(reason) => words::friends_failed(&reason),
@@ -345,9 +348,8 @@ impl Shell {
                 self.read_friend_choices();
             }
             Reply::Stats { id, result } => {
-                let Some(at) = self.friend_ids.iter().position(|each| *each == id) else { return };
                 let Some(page) = self.more.beyond.friend.as_mut() else { return };
-                if self.friends.friends.get(at).is_none_or(|f| f.person.name != page.name) {
+                if page.id != id || !self.friend_ids.contains(&id) {
                     return;
                 }
                 page.state = match *result {
