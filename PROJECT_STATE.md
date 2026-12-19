@@ -5,6 +5,39 @@ Last updated: 2026-12-19.
 
 ## Liminal co-fronting audit (2026-12-19)
 
+### Public profiles and guest checks (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1. Public reader at
+`c4d37cb`, guest and Friends tests at `a3a03e9`. Version 3.1.7.
+
+- Passed live for two steady public profiles. `cargo run --locked -p orca-app --example liminal-watch -- 180 0.19 <folder> sameoldshell geministarlights`
+  read each profile three times from 13:04 to 13:10 UTC. The first kept
+  the same two members in order, both with pictures. The second stayed
+  at one member. These were separate systems.
+- Passed simulation with public pictures. With `ORCA_DEV_COFRONT_DIR`
+  set to the first watch snapshot, `cargo test --locked -p orca-native real_liminal_pictures_read_compose_and_fit -- --ignored --nocapture`
+  composed a 6114-byte WebP. A guest connected through `MemoryNet`
+  received the first member's name and the same bytes and decoded them.
+- Passed simulation. `cargo test --locked -p orca-native more_cofront`
+  passed 12 tests. The guest now reads the engine's view after each
+  change from one to two, reversed order, three, six and back to one.
+  The seat and an existing Pod Chat line lost the picture together.
+  `cargo test --locked -p orca-interface --lib cofront` passed 14 tests.
+  `cargo test --locked -p orca-interface --test cofront_places --test avatar_fade`
+  passed 12 tests.
+- Passed simulation. `node services/reports/test/friends.mjs http://127.0.0.1:18799`
+  passed 69 checks against the local Worker and D1 with Wrangler 4.176.0.
+  Test accounts saw the picture disappear and return with the new name.
+  A former friend could no longer read it or see presence. Wrangler
+  4.98.0 could not load the configured compatibility date.
+- `scripts/precommit.py` passed. Rust reported 1225 passed and 22 ignored.
+  Desktop reported 379 passed and one expected failure.
+- Not tested live. A single system changing from one to several and
+  back, with a peer checking order, missing pictures and the extra
+  count in seats, Pod Chat and Friends. Keep 3.1.12 open. No release.
+
+### Initial co-fronting checks (2026-12-19)
+
 Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1. Version 3.1.7
 at `d732c50`, Friends fix at `84a0f4c`. Target 3.1.12 remains open.
 
