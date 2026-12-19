@@ -3,6 +3,43 @@
 
 Last updated: 2026-12-19.
 
+## Window placement audit (2026-12-19)
+
+Partially supported. Keep 3.1.42 open at version 3.1.12. Fix and probe
+`1522aed`. Windows 11 build 26200, NVIDIA GeForce RTX 5070 Laptop GPU,
+Cargo 1.99.1, Python 3.11.9 and Pillow 12.2.0. Built with
+`cargo build --locked -p orca-native`. The debug window used an isolated
+profile, simulated player and accounts off.
+
+- Failed at `c4dedc8`. In the first tray checks of
+  `python scripts/probes/window-placement.py OUT`, a 900x640 window
+  stayed at (40, -100) with the title bar above the desktop. A second
+  placement at (2020, 40) left the entire window beyond the right edge.
+  On minimize, Windows reported 146x28 and the frame trace showed a
+  buffer resize and a draw at that size.
+- Passed live for minimize and tray restore. The probe clicked Minimize
+  and sent the tray icon's left button release to the test process.
+  Both 960x1032 halves of the primary work area, the maximized window
+  and both secondary window positions survived. The secondary windows
+  measured 1350x960 at 144 DPI on display 1 and 900x640 at 96 DPI on
+  display 5. The trace showed no resize of the buffers or draw between
+  the minimized size event and the tray callback in all five cases.
+- Passed simulation for stranded positions. The tray callback returned
+  the window to (40, 0) and (1020, 40). Repeating the placements
+  and posting WM_EXITSIZEMOVE and WM_DISPLAYCHANGE to the test window
+  gave the same results. Double-clicking the recovered bar maximized
+  and restored it. Local traces and captures are under
+  `target/audits/placement` in `before3` and `probe2`.
+- `python scripts/probes/multiple-displays.py OUT 2 1 5 2` passed the
+  DPI, control, panel and pacing checks. `cargo test --locked -p orca-ui --lib`
+  passed 35 tests including four placement regressions.
+  `scripts/precommit.py` passed with 1248 Rust tests passed and 23 ignored.
+- Not tested live with Windows Snap, a held pointer drag or a physical
+  disconnect. SetWindowPos supplied the half-screen bounds. Repeat with
+  Snap, drag across the gap between displays, then unplug the display
+  holding Orca. Check that the bar can move the window again both
+  immediately and after tray restore. No tag or release.
+
 ## Multiple displays audit (2026-12-19)
 
 Passed live for the multiple displays check listed at 3.1.37. Fix and

@@ -44,7 +44,7 @@ Chrome. The onboarding step and the three music services remain to build.
 
 - [ ] **3.1.32 - Radeon startup.** Launch on the affected integrated GPU after an update and from a cold start. Verify visible content and measure idle CPU with the overlay on and off. [Intel and NVIDIA controls and Radeon probe](PROJECT_STATE.md#radeon-startup-audit-2026-12-19).
 - [x] **3.1.37 - Multiple displays.** Move Orca between GPUs, refresh rates and DPI scales. Check sharpness, pointer alignment and frame pacing using real window captures. [Passed at 3.1.12 with a first-resize pause](PROJECT_STATE.md#multiple-displays-audit-2026-12-19).
-- [ ] **3.1.42 - Window placement.** Snap, drag, minimize, restore from the tray and unplug a display. Confirm the title bar stays reachable and the window can always be moved.
+- [ ] **3.1.42 - Window placement.** Snap, drag, minimize, restore from the tray and unplug a display. Confirm the title bar stays reachable and the window can always be moved. [Tray restore and simulated display loss](PROJECT_STATE.md#window-placement-audit-2026-12-19).
 - [ ] **3.1.47 - First interaction.** Press the dial during startup, enter night after idle and reverse across sunrise. Use scripts/probes/dial-idle.ps1 for opening and night timings and first_night_turn for reversal.
 - [ ] **3.1.52 - Transitions and glass.** Compare recorded frames with 2.5.6 for nested Settings, menu acrylic, blur and sky color changes. Check for jumps and late effects.
 - [ ] **3.1.57 - Search and scrolling.** Type rapidly while artwork loads, scroll a long library and switch services. Verify stable icons, selection, result order and last-used service.
