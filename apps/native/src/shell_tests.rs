@@ -871,6 +871,20 @@ async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
 }
 
 #[tokio::test]
+async fn a_phone_link_is_forgotten_on_leave_even_if_start_answers_late() {
+    use crate::phone::Answer;
+    let mut shell = shell();
+    let opened = || Answer::Started(Ok("fixture".into()));
+    let late = Msg::Phone(shell.turn, opened());
+    shell.phone.answer(opened());
+    assert!(shell.phone.opened.is_some());
+    shell.session_close();
+    assert!(shell.phone.opened.is_none());
+    shell.handle(late);
+    assert!(shell.phone.opened.is_none());
+}
+
+#[tokio::test]
 async fn a_late_send_answer_cannot_consume_the_new_pods_draft() {
     let mut shell = shell();
     shell.chat_field.text = "old message".into();

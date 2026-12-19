@@ -17,7 +17,7 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Semaphore};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Duration, sleep, timeout};
 
 use crate::players::Player;
@@ -53,7 +53,7 @@ const NONCE_MARK: &str = "__orca_nonce__";
 /// Web Control's state: the running server, when it is on.
 #[derive(Default)]
 pub struct WebControl {
-    slot: Mutex<Option<Live>>,
+    slot: Mutex<Slot>,
     /// The app's look as the page last told it (`web_control_theme`), handed to the phone with
     /// every state so the phone wears the same sky. Null until the page told one.
     theme: std::sync::Mutex<Value>,
@@ -63,6 +63,12 @@ impl std::fmt::Debug for WebControl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebControl").finish_non_exhaustive()
     }
+}
+
+#[derive(Default)]
+struct Slot {
+    turn: u64,
+    live: Option<Live>,
 }
 
 struct Live {
@@ -121,19 +127,40 @@ impl WebControl {
     /// Turns Web Control on: binds the listener on the home network, makes a fresh token, and
     /// starts serving. Turning it on again replaces the old listener and token.
     pub async fn start(&self, app: App, mode: Mode) -> Result<Opened, String> {
+        let turn = self.begin().await;
+        if !app.in_pod() {
+            return Err("Pod ended".into());
+        }
         let (token, url, server) = match mode {
             Mode::Local => start_local(app).await?,
             Mode::Relay => start_relay(app).await?,
         };
-        let opened = Opened { url: url.clone(), token: token.clone() };
+        self.finish(turn, Live { token, url, server }).await
+    }
+
+    // Opening the relay can outlast a stop or a replacement. Never hold the
+    // lock across the network call, so Stop can retire that request at once.
+    async fn begin(&self) -> u64 {
         let mut slot = self.slot.lock().await;
-        *slot = Some(Live { token, url, server });
+        slot.turn += 1;
+        slot.turn
+    }
+
+    async fn finish(&self, turn: u64, live: Live) -> Result<Opened, String> {
+        let mut slot = self.slot.lock().await;
+        if turn != slot.turn {
+            return Err("Web Control stopped".into());
+        }
+        let opened = Opened { url: live.url.clone(), token: live.token.clone() };
+        slot.live = Some(live);
         Ok(opened)
     }
 
     /// Turns Web Control off: the listener stops and the token stops working.
     pub async fn stop(&self) {
-        self.slot.lock().await.take();
+        let mut slot = self.slot.lock().await;
+        slot.turn += 1;
+        slot.live = None;
     }
 
     /// What is being served now, if Web Control is on.
@@ -141,6 +168,7 @@ impl WebControl {
         self.slot
             .lock()
             .await
+            .live
             .as_ref()
             .map(|live| Opened { url: live.url.clone(), token: live.token.clone() })
     }
@@ -217,6 +245,7 @@ async fn run_relay(app: App, client: reqwest::Client, room: String, host_key: St
     let pull = format!("{RELAY_BASE}/v1/control/{room}/pull");
     let reply = format!("{RELAY_BASE}/v1/control/{room}/reply");
     let turns = Arc::new(Semaphore::new(RELAY_AT_ONCE));
+    let mut requests = JoinSet::new();
     loop {
         let answer = client.post(&pull).header("x-orca-host-key", &host_key).send().await;
         let call = match answer {
@@ -241,7 +270,8 @@ async fn run_relay(app: App, client: reqwest::Client, room: String, host_key: St
         };
         let (app, client, reply, host_key) =
             (app.clone(), client.clone(), reply.clone(), host_key.clone());
-        tokio::spawn(async move {
+        while requests.try_join_next().is_some() {}
+        requests.spawn(async move {
             let result = relay_value(&app, &kind, &payload).await;
             let _ = client
                 .post(&reply)
@@ -273,13 +303,16 @@ async fn relay_value(app: &App, kind: &str, payload: &Value) -> Value {
 /// The accept loop. It ends when the task is aborted (on stop or drop).
 async fn serve(listener: TcpListener, token: String, app: App) {
     let token = Arc::new(token);
+    // Dropping the listener task cancels its remaining requests too.
+    let mut requests = JoinSet::new();
     loop {
         let Ok((sock, _peer)) = listener.accept().await else {
             continue;
         };
         let token = Arc::clone(&token);
         let app = app.clone();
-        tokio::spawn(async move {
+        while requests.try_join_next().is_some() {}
+        requests.spawn(async move {
             let _ = timeout(REQUEST_LIMIT, handle(sock, &token, &app)).await;
         });
     }
@@ -919,6 +952,33 @@ const PAGE: &str = include_str!("webcontrol.html");
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stop_and_replacement_retire_pending_phone_starts() {
+        let control = WebControl::new();
+        let server = |url: &str| Live {
+            token: fresh_token(),
+            url: url.to_owned(),
+            server: tokio::spawn(std::future::pending()),
+        };
+        let first = control.begin().await;
+        let active = server("first");
+        let handle = active.server.abort_handle();
+        control.finish(first, active).await.expect("opened");
+        let pending = control.begin().await;
+        control.stop().await;
+        tokio::task::yield_now().await;
+        assert!(handle.is_finished());
+        assert!(control.finish(pending, server("late")).await.is_err());
+        assert!(control.opened().await.is_none());
+        let old = control.begin().await;
+        let new = control.begin().await;
+        control.finish(new, server("new")).await.expect("replacement");
+        assert!(control.finish(old, server("old")).await.is_err());
+        assert_eq!(control.opened().await.expect("still open").url, "new");
+        control.stop().await;
+        assert!(control.opened().await.is_none());
+    }
 
     #[test]
     fn the_phone_is_told_what_this_side_may_do_in_the_pod() {

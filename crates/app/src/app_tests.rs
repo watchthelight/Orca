@@ -39,6 +39,13 @@ fn app() -> (App, Arc<Quiet>) {
 }
 
 #[tokio::test]
+async fn phone_controls_require_an_active_pod() {
+    let (app, _) = app();
+    assert!(app.webcontrol_start(crate::webcontrol::Mode::Local).await.is_err());
+    assert!(app.webcontrol_opened().await.is_none());
+}
+
+#[tokio::test]
 async fn a_link_opened_outside_is_kept_once_and_announced() {
     let (app, _) = app();
     let seen = Arc::new(Mutex::new(Vec::new()));

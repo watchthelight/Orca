@@ -109,10 +109,11 @@ impl Shell {
     /// The phone's panel has just opened: asks whether Web Control runs.
     pub fn phone_opened(&mut self) {
         self.phone.reopen();
-        self.spawn(|core, inbox| {
+        let turn = self.turn;
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let url = core.webcontrol_opened().await.map(|opened| opened.url);
-                inbox.post(Msg::Phone(Answer::Opened(url)));
+                inbox.post(Msg::Phone(turn, Answer::Opened(url)));
             })
         });
     }
@@ -136,10 +137,11 @@ impl Shell {
             return true;
         }
         if pressed == keys::STOP {
-            self.spawn(|core, inbox| {
+            let turn = self.turn;
+            self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     core.webcontrol_stop().await;
-                    inbox.post(Msg::Phone(Answer::Stopped));
+                    inbox.post(Msg::Phone(turn, Answer::Stopped));
                 })
             });
             return true;
@@ -150,10 +152,11 @@ impl Shell {
     fn phone_start(&mut self, mode: Mode) {
         self.phone.busy = true;
         self.phone.error = None;
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let started = core.webcontrol_start(mode).await.map(|opened| opened.url);
-                inbox.post(Msg::Phone(Answer::Started(started)));
+                inbox.post(Msg::Phone(turn, Answer::Started(started)));
             })
         });
     }

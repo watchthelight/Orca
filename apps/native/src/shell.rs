@@ -847,6 +847,7 @@ impl Shell {
         self.attaching = None;
         self.gaps.chat.reset();
         self.reacting.clear();
+        self.phone = crate::phone::Phone::default();
     }
 
     /// How each service's sign-in stands.
@@ -1389,6 +1390,7 @@ impl Shell {
     pub fn handle(&mut self, message: Msg) {
         match &message {
             Msg::Pod(turn, _)
+            | Msg::Phone(turn, _)
             | Msg::Declined(turn, _)
             | Msg::Reacted(turn, _)
             | Msg::ChatDone { turn, .. }
@@ -1601,7 +1603,7 @@ impl Shell {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
             }
-            Msg::Phone(answer) => self.phone.answer(answer),
+            Msg::Phone(_, answer) => self.phone.answer(answer),
             Msg::Moved { key, ok } => {
                 if ok {
                     for each in self.moves.iter_mut().filter(|each| each.key == key) {
