@@ -219,7 +219,7 @@ impl fmt::Debug for PodListener {
 impl PodListener {
     /// Binds the Pod endpoint with a fresh key and starts accepting connections.
     pub async fn bind(config: &Config) -> Result<Self, TransportError> {
-        let allow = RelayAllow::new(&config.relays)?;
+        let allow = RelayAllow::for_host(&config.relays).await?;
         let endpoint = net::bind(Spec {
             config,
             allow: &allow,

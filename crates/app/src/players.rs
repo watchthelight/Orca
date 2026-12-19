@@ -165,6 +165,9 @@ pub fn status() -> Result<Vec<PlayerStatus>, String> {
 
 /// The same, with the reading of each running player's debugging port.
 pub async fn status_with_ports() -> Result<Vec<PlayerStatus>, String> {
+    if crate::pod::dev_sim() {
+        return Ok(simulated_statuses());
+    }
     let mut statuses = tokio::task::spawn_blocking(status)
         .await
         .map_err(|error| format!("the reading stopped: {error}"))??;
@@ -183,20 +186,54 @@ pub async fn status_with_ports() -> Result<Vec<PlayerStatus>, String> {
     Ok(statuses)
 }
 
+// The simulated Pod can use any selection without starting a desktop application.
+// Keep the Home and Settings controls independent of the listener's running players.
+fn simulated_statuses() -> Vec<PlayerStatus> {
+    Player::ALL
+        .into_iter()
+        .map(|player| PlayerStatus { player, presence: Presence::Connected, direct: true })
+        .collect()
+}
+
+// A stale button press can still reach here, including from an isolated test desktop.
+async fn run_action(
+    simulated: bool,
+    action: impl Future<Output = Result<(), orca_players::LaunchError>>,
+) -> Result<(), String> {
+    if simulated {
+        return Err("Player simulation is on. Desktop players are left alone.".into());
+    }
+    action.await.map_err(|error| error.to_string())
+}
+
 /// Start the player. Where its program is found it is started with its debugging port on the
 /// loopback address (`orca_players::attach`), otherwise through its link scheme.
 pub async fn open(player: Player) -> Result<(), String> {
-    orca_players::launch(player.kind()).await.map_err(|error| error.to_string())
+    run_action(crate::pod::dev_sim(), orca_players::launch(player.kind())).await
 }
 
 /// Close the player and start it again with its debugging port. This stops what it plays.
 pub async fn restart(player: Player) -> Result<(), String> {
-    orca_players::restart(player.kind()).await.map_err(|error| error.to_string())
+    run_action(crate::pod::dev_sim(), orca_players::restart(player.kind())).await
 }
 
 #[cfg(test)]
 mod name_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn simulation_never_runs_a_desktop_player_action() {
+        let statuses = simulated_statuses();
+        assert_eq!(statuses.len(), Player::ALL.len());
+        for (status, player) in statuses.iter().zip(Player::ALL) {
+            assert_eq!(status.player, player);
+            assert_eq!(status.presence, Presence::Connected);
+            assert!(status.direct);
+        }
+        let action = async { panic!("a simulated press reached the desktop player") };
+        assert!(run_action(true, action).await.is_err());
+        assert!(run_action(false, async { Ok(()) }).await.is_ok());
+    }
 
     #[test]
     fn every_player_has_the_name_the_interface_reads() {

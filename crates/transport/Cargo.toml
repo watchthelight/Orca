@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 orca-protocol.workspace = true
 iroh.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 bytes.workspace = true

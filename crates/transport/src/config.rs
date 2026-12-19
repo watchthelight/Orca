@@ -43,6 +43,56 @@ pub(crate) struct RelayAllow {
 }
 
 impl RelayAllow {
+    /// A public relay may answer QUIC discovery but fail its HTTPS handshake.
+    /// Check iroh's existing ping route in parallel before the Pod and its
+    /// doorbell choose a home. Keep the guest's ticket allow-list intact.
+    pub(crate) async fn for_host(relays: &Relays) -> Result<Self, TransportError> {
+        let mut allow = Self::new(relays)?;
+        if *relays != Relays::Public || allow.allowed.len() < 2 {
+            return Ok(allow);
+        }
+        // Use the same TLS provider as the catalog and updater.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+        let Ok(client) = reqwest::Client::builder()
+            .no_proxy()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_millis(1500))
+            .build()
+        else {
+            return Ok(allow);
+        };
+        let mut checks = tokio::task::JoinSet::new();
+        for relay in allow.allowed.iter() {
+            let Ok(url) = relay.join("ping") else { continue };
+            let request = client.get(url);
+            let relay = relay.clone();
+            checks.spawn(async move {
+                let response = request.send().await.ok()?;
+                response.status().is_success().then_some(relay)
+            });
+        }
+        let mut online = Vec::new();
+        while let Some(result) = checks.join_next().await {
+            if let Ok(Some(relay)) = result {
+                online.push(relay);
+            }
+        }
+        allow.prefer_online(&online);
+        Ok(allow)
+    }
+
+    fn prefer_online(&mut self, online: &[RelayUrl]) {
+        let usable: Vec<_> =
+            self.allowed.iter().filter(|url| online.contains(url)).cloned().collect();
+        // With no conclusive answer, leave discovery and retries to iroh.
+        if !usable.is_empty() && usable.len() < self.allowed.len() {
+            self.mode = RelayMode::custom(usable);
+        }
+    }
+
     pub(crate) fn new(relays: &Relays) -> Result<Self, TransportError> {
         let mode = match relays {
             Relays::Public => iroh::endpoint::default_relay_mode(),
@@ -120,6 +170,19 @@ pub(crate) fn canonical(url: &RelayUrl) -> (String, String, Option<u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_prefers_reachable_relays_without_trusting_new_addresses() {
+        let mut allow = RelayAllow::new(&Relays::Public).expect("public map");
+        let all = allow.allowed();
+        let other = "https://relay.example.org".parse::<RelayUrl>().expect("URL");
+        allow.prefer_online(&[]);
+        assert_eq!(allow.mode().relay_map().urls::<Vec<_>>(), *all);
+        allow.prefer_online(&[other.clone(), all[0].clone()]);
+        assert_eq!(allow.mode().relay_map().urls::<Vec<_>>(), [all[0].clone()]);
+        assert!(!allow.allows(&other));
+        assert!(all.iter().all(|url| allow.allows(url)));
+    }
 
     #[test]
     fn a_listed_relay_is_allowed_whatever_the_slash_or_dot() {

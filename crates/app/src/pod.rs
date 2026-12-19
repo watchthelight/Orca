@@ -55,7 +55,7 @@ use crate::{
 
 /// How long the host's endpoint is given to become reachable from outside before the first
 /// invitation is made. An invitation made earlier works inside the local network only.
-const REACHABLE: Duration = Duration::from_secs(4);
+const REACHABLE: Duration = orca_transport::HOST_RELAY_WAIT;
 /// How long a Pod is given to say goodbye when the page closes it.
 const GOODBYE: Duration = Duration::from_secs(4);
 /// The most search results that are handed to the page.
