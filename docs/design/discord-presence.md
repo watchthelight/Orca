@@ -30,7 +30,10 @@ nothing over the network for it and nothing to Orca's services.
 - Discord not running: the pipe is missing, the open fails at once, and the worker tries again
   every 10 seconds in the background (`RETRY`). Nothing waits on it and nothing is shown as an
   error. When Discord starts, the next try sets the activity.
-- Discord quits or closes the pipe: the worker drops it and goes back to trying.
+- If Discord quits or closes the pipe, the worker reconnects. It also drops a pipe if
+  Discord does not answer the latest activity request within five seconds. A ping or
+  an earlier reply does not extend the wait. On reconnect the worker sends the current
+  count and the original start time, even if the Pod has not changed again.
 - Discord refuses the handshake (an unknown application id): logged at info, tried again later.
 - Settings shows "Discord shows Orca now." or "Discord isn't running, or hasn't answered yet"
   from `discord_state`, read every 2 seconds while Settings is open.
@@ -96,5 +99,22 @@ Off until picked.
 
 ## Checks
 
-Results are filled in from the test machine runs in docs/design/settings-2.0.md, section
-"Discord".
+Run `cargo test --locked -p orca-app -p orca-native discord` for the local checks.
+The Windows tests use their own named pipes. They do not publish an activity.
+
+For a live check, use a test profile with Discord running and no call in progress.
+The following test shows a temporary Pod to people who can see that profile.
+Set `ORCA_DISCORD_CLIENT_ID` for the test process and opt in with
+`ORCA_DEV_DISCORD_PRESENCE=on`. Run
+`cargo test --locked -p orca-app --lib live_discord_presence_across_restart -- --ignored --nocapture`.
+
+1. Check that Discord shows 2 of 8. When the test reports the acknowledgement,
+   quit and reopen Discord within 90 seconds.
+2. The worker resends 2 of 8, then asks for 3 of 8. Check the profile during the
+   15 seconds before the test turns the switch off.
+3. Check that Orca disappears from the profile. The worker can also report that
+   it stopped showing the activity if the pipe broke. Record the visible result
+   separately from the test result.
+
+See the [Discord presence audit](../../PROJECT_STATE.md#discord-presence-audit-2026-12-19)
+for the measured results.

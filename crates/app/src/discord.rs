@@ -286,18 +286,25 @@ where
     if write.write_all(&frame(FRAME, &latest)).await.is_err() {
         return Served::Ended;
     }
-    let mut clear_by = None;
+    // Discord can keep the pipe open and send pings but stop acknowledging
+    // activity. In that case reconnect and send the current Pod again.
+    let mut reply_by = Some(tokio::time::Instant::now() + ANSWER);
     loop {
         // read_exact can already have taken part of a frame when the Pod changes.
         // Keep that read alive across writes, including the final clear.
         let mut incoming = std::pin::pin!(read_frame(&mut read));
         let got = loop {
-            if let Some(deadline) = clear_by {
-                break tokio::time::timeout_at(deadline, &mut incoming).await.unwrap_or(None);
-            }
+            let read_next = async {
+                match reply_by {
+                    Some(deadline) => {
+                        tokio::time::timeout_at(deadline, &mut incoming).await.unwrap_or(None)
+                    }
+                    None => (&mut incoming).await,
+                }
+            };
             tokio::select! {
-                got = &mut incoming => break got,
-                changed = wanted.changed() => {
+                got = read_next => break got,
+                changed = wanted.changed(), if now.on => {
                     if changed.is_err() { return Served::Ended; }
                     now = *wanted.borrow_and_update();
                     nonce += 1;
@@ -305,9 +312,7 @@ where
                     if write.write_all(&frame(FRAME, &latest)).await.is_err() {
                         return Served::Ended;
                     }
-                    if !now.on {
-                        clear_by = Some(tokio::time::Instant::now() + ANSWER);
-                    }
+                    reply_by = Some(tokio::time::Instant::now() + ANSWER);
                 }
             }
         };
@@ -321,6 +326,7 @@ where
             Some((FRAME, body))
                 if body["cmd"] == "SET_ACTIVITY" && body["nonce"] == latest["nonce"] =>
             {
+                reply_by = None;
                 let ok = body["evt"] != "ERROR";
                 shown.send_replace(ok && now.on);
                 // Counts only, as Discord was given them.
@@ -524,6 +530,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_count_reply_retires_the_pipe_even_if_discord_pings() {
+        let (mut peer, tx, mut shown) = connected().await;
+        peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1" })))
+            .await
+            .expect("initial reply");
+        shown.changed().await.expect("initial activity");
+        assert!(*shown.borrow());
+        tx.send_replace(Wanted { on: true, pod: Some((3, 8)) });
+        assert_eq!(receive(&mut peer).await.1["nonce"], "2");
+        peer.write_all(&frame(PING, &json!(4))).await.expect("ping");
+        assert_eq!(receive(&mut peer).await, (PONG, json!(4)));
+        assert!(
+            tokio::time::timeout(ANSWER + Duration::from_secs(1), read_frame(&mut peer))
+                .await
+                .expect("unanswered activity should close the stale connection")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn a_count_change_keeps_a_partly_read_frame() {
         let (mut peer, tx, _) = connected().await;
         let ping = frame(PING, &json!("two pieces"));
@@ -583,11 +609,52 @@ mod tests {
             panic!("no Discord pipe answered READY");
         }
 
+        /// Manual only. Shows a test Pod on the user's Discord profile until the check ends.
+        /// Restart Discord when prompted. The worker must recover without a change to the Pod.
+        #[tokio::test]
+        #[ignore = "publishes a temporary Discord activity and needs a manual Discord restart"]
+        async fn live_discord_presence_across_restart() {
+            assert_eq!(std::env::var("ORCA_DEV_DISCORD_PRESENCE").as_deref(), Ok("on"));
+            let discord = Discord::default();
+            assert!(discord.state().available, "Discord application id required");
+            let mut replies = discord.shown.subscribe();
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            discord.start(&tokio::runtime::Handle::current());
+
+            async fn wait(rx: &mut watch::Receiver<bool>, shown: bool) {
+                tokio::time::timeout(Duration::from_secs(90), rx.wait_for(|value| *value == shown))
+                    .await
+                    .expect("timed out waiting for Discord")
+                    .expect("worker stopped");
+            }
+
+            eprintln!("Waiting for Discord to acknowledge 2 of 8.");
+            wait(&mut replies, true).await;
+            eprintln!("Acknowledged 2 of 8. Restart Discord now.");
+            wait(&mut replies, false).await;
+            eprintln!("Disconnected. Waiting for the same Pod to return.");
+            wait(&mut replies, true).await;
+            eprintln!("Reconnected at 2 of 8. Changing the count to 3 of 8.");
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            tokio::time::timeout(ANSWER, replies.changed())
+                .await
+                .expect("count reply")
+                .expect("worker");
+            assert!(*replies.borrow_and_update(), "count refused or disconnected");
+            eprintln!("Acknowledged 3 of 8. Check the profile before the switch goes off.");
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            discord.set(Wanted::default());
+            wait(&mut replies, false).await;
+            eprintln!("Worker stopped showing the activity. Check that the profile cleared.");
+        }
+
         /// What the made-up Discord on a pipe does with the one who connects.
         #[derive(Clone, Copy)]
         enum Kind {
             /// Answers the handshake with READY and takes every activity.
             Answers,
+            /// Accepts the first activity but never replies to a count change.
+            Stalls,
             /// Takes the connection and drops it at once.
             Drops,
         }
@@ -618,6 +685,9 @@ mod tests {
                 let (mut read, mut write) = tokio::io::split(server);
                 while let Some((op, body)) = listening_read(&mut read).await {
                     let _ = seen.send((op, body.clone()));
+                    if matches!(kind, Kind::Stalls) && body["nonce"] == "2" {
+                        continue;
+                    }
                     let answer = if op == HANDSHAKE {
                         json!({ "cmd": "DISPATCH", "evt": "READY" })
                     } else {
@@ -712,6 +782,42 @@ mod tests {
             discord.set(Wanted { on: false, pod: None });
             let (_, set) = next(&mut seen).await;
             assert_eq!(set["args"]["activity"], Value::Null, "cleared");
+            shown(&discord, false).await;
+        }
+
+        #[tokio::test]
+        async fn a_stalled_pipe_is_replaced_with_the_latest_count() {
+            let pipes = prefix("stall");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let first = fake(&pipes, 0, Kind::Stalls, tx.clone());
+            let discord = Discord::on_pipes(Some("123".into()), pipes.clone());
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            discord.start(&tokio::runtime::Handle::current());
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            let initial = next(&mut seen).await.1["args"]["activity"].clone();
+            shown(&discord, true).await;
+
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            let current = next(&mut seen).await.1["args"]["activity"].clone();
+            assert_eq!(current["party"]["size"], json!([3, 8]));
+            assert_eq!(current["timestamps"], initial["timestamps"]);
+            tokio::time::timeout(ANSWER + Duration::from_secs(2), first)
+                .await
+                .expect("closed the stalled pipe")
+                .expect("server");
+            shown(&discord, false).await;
+
+            let second = fake(&pipes, 1, Kind::Answers, tx);
+            let hello = tokio::time::timeout(RETRY + ANSWER, seen.recv())
+                .await
+                .expect("retried")
+                .expect("reconnected");
+            assert_eq!(hello.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], current);
+            shown(&discord, true).await;
+            discord.set(Wanted::default());
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], Value::Null);
+            tokio::time::timeout(ANSWER, second).await.expect("closed").expect("server");
             shown(&discord, false).await;
         }
 
