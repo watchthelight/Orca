@@ -147,11 +147,11 @@ impl TidalCatalog {
     /// The play order of one album: `(volume, track number, track id)` for every item.
     async fn album_items(&self, album_id: &str) -> Result<Vec<(u32, u32, String)>, CatalogError> {
         let Some(album_id) = safe_id(album_id) else { return Ok(Vec::new()) };
-        let mut url = Some(self.url(&format!("/albums/{album_id}/relationships/items"), &[])?);
+        let mut url = self.url(&format!("/albums/{album_id}/relationships/items"), &[])?;
         let mut items = Vec::new();
+        let mut positions = std::collections::HashSet::new();
         for _ in 0..ALBUM_PAGES {
-            let Some(page) = url.take() else { break };
-            let Some(doc) = self.get_doc(&page).await? else { break };
+            let Some(doc) = self.get_doc(&url).await? else { return Ok(Vec::new()) };
             for entry in as_list(&doc.data) {
                 let meta = entry.get("meta");
                 let number = |name: &str| {
@@ -160,15 +160,23 @@ impl TidalCatalog {
                         .and_then(|n| u32::try_from(n).ok())
                 };
                 let id = entry.get("id").and_then(Value::as_str);
-                if let (Some(id), Some(volume), Some(track)) =
+                let (Some(id), Some(volume), Some(track)) =
                     (id, number("volumeNumber"), number("trackNumber"))
-                {
-                    items.push((volume, track, id.to_owned()));
+                else {
+                    return Ok(Vec::new());
+                };
+                // A missing item or overlapping pages can shift every later skip.
+                if !positions.insert((volume, track)) {
+                    return Ok(Vec::new());
                 }
+                items.push((volume, track, id.to_owned()));
             }
-            url = doc.links.and_then(|l| l.next).and_then(|n| self.next_page(&n));
+            let Some(next) = doc.links.and_then(|l| l.next) else { return Ok(items) };
+            let Some(page) = self.next_page(&next) else { return Ok(Vec::new()) };
+            url = page;
         }
-        Ok(items)
+        // The page limit was reached with more of the album still missing.
+        Ok(Vec::new())
     }
 
     /// Fills in `steps` from the album's play order. Errors leave `steps` empty, since the track
@@ -1007,6 +1015,39 @@ mod tests {
         let calls = server.requests().len();
         assert!(tidal.by_isrc("not an isrc").await.expect("lookup").is_empty());
         assert_eq!(server.requests().len(), calls);
+    }
+
+    #[tokio::test]
+    async fn album_positions_must_be_complete_and_unambiguous() {
+        for body in [
+            album_items(&[("1", 1, 1), ("1", 1, 1), ("500", 1, 2)], None),
+            album_items(&[("1", 1, 1), ("500", 1, 1)], None),
+            album_items(&[("1", 1, 1), ("500", 1, 2)], None)
+                .replace("\"trackNumber\":1", "\"trackNumber\":null"),
+            album_items(&[("500", 1, 2)], Some("/albums/b1/relationships/items?page[cursor]=lost")),
+        ] {
+            let server = MockServer::start(move |request| match request.path() {
+                "/v2/tracks" => MockReply::json(
+                    200,
+                    &tracks_doc(&[track_json(
+                        "500",
+                        "Song",
+                        "TCAAW1157071",
+                        "PT3M29S",
+                        "b1",
+                        &["a1"],
+                    )]),
+                ),
+                "/v2/albums/b1/relationships/items" if request.query("page[cursor]").is_none() => {
+                    MockReply::json(200, &body)
+                }
+                _ => MockReply::json(404, "{}"),
+            })
+            .await;
+            let found = catalog(&server).by_id("500").await.expect("lookup").expect("track");
+            assert_eq!(found.id_in(ProviderKind::Tidal), Some("500"));
+            assert_eq!(found.steps, None);
+        }
     }
 
     #[tokio::test]
