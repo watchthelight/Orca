@@ -16,7 +16,9 @@ RULES = {
     "credential": re.compile(
         r"""(?ix)
         (?: \b(?:bearer|basic)\s+
-          | \b(?:access_token|refresh_token|id_token|client_secret|password|code_verifier|api_key|x-api-key|cookie|authorization)["']?\s*[:=]\s*["']?
+          | \b(?:(?:access|refresh|id)[_-]?token|token|client[_-]?secret|password
+                | code[_-]?verifier|api[_-]?key|x-api-key|cookie|authorization)
+            ["']?\s*[:=]\s*["']?
           | [?&]code=
         ) (?!\[removed\]) [a-z0-9_./+-]
         """

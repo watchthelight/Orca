@@ -186,6 +186,17 @@ async fn made_up_port(view: Value, url: &'static str) -> (u16, Shared) {
     (port, mock)
 }
 
+#[test]
+fn signed_readings_never_format_member_or_front_rows() {
+    let reading = split(&signed_view()).expect("signed view");
+    for description in [format!("{reading:?}"), format!("{reading:#?}")] {
+        assert!(description.contains("Signed"));
+        for field in ["Sage", "Kitty", "m1", "started_at", "member_id"] {
+            assert!(!description.contains(field), "private window details in Debug");
+        }
+    }
+}
+
 fn signed_view() -> Value {
     json!({
         "ready": true,

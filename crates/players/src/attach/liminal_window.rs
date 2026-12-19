@@ -265,13 +265,23 @@ pub fn program() -> Option<PathBuf> {
 }
 
 /// What a reading of the window found.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Reading {
     /// The window shows no page of the site yet, or the page has not made its requests: the
     /// listener has not signed in, or the page is loading.
     NotYet,
     /// The members and who is fronting, as the page's own answers gave them.
     Signed { members: Value, front: Value },
+}
+
+// The page's private rows can still be in a delayed response after sign-out.
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotYet => "NotYet",
+            Self::Signed { .. } => "Signed { .. }",
+        })
+    }
 }
 
 /// How long the page may take to make its requests after it was loaded again.
