@@ -351,6 +351,8 @@ pub struct PodState {
     pub can_balance: bool,
     pub voices: Option<orca_protocol::Voices>,
     pub voice_delay_ms: u16,
+    pub voice_synced: Option<bool>,
+    pub voice_error_ms: Option<i32>,
     /// This side's open question about tracks that are not queued, and the answers so far.
     pub who_has: Option<crate::asked::WhoHas>,
     /// Whether this side can offer the Pod to a guest, and what stands in the way (Orca 2.5.5).
@@ -421,6 +423,8 @@ impl PodView {
                 can_balance: false,
                 voices: None,
                 voice_delay_ms: 0,
+                voice_synced: None,
+                voice_error_ms: None,
                 who_has: None,
                 can_offer: CanOffer::No,
                 can_host: false,

@@ -33,6 +33,7 @@ windows = { workspace = true, features = [
     "System",
     "System_Diagnostics",
     "Win32_Foundation",
+    "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Storage_FileSystem",

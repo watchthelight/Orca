@@ -1413,7 +1413,8 @@ impl Shell {
         }
         match message {
             Msg::Event(event) => self.event(event),
-            Msg::Call(serial, reading) => self.call_reading(serial, reading),
+            Msg::Call(serial, reading, routes) => self.call_reading(serial, reading, routes),
+            Msg::CueFailed(serial) => self.call.cue_failed(serial),
             Msg::Started { turn, player, invitation, result } => {
                 self.started(turn, player, invitation, result);
             }

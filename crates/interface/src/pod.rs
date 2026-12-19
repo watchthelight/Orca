@@ -255,6 +255,8 @@ pub struct PodView {
     pub can_balance: bool,
     pub voices: Option<Voices>,
     pub voice_delay_ms: u16,
+    pub voice_synced: Option<bool>,
+    pub voice_error_ms: Option<i32>,
     /// What this side's own open question about tracks came to so far (`who_has`).
     pub who_has: Option<WhoHas>,
     /// The pictures of the people who chose one, as WebP files in base64.

@@ -997,7 +997,14 @@ impl Shell {
                     let interval = if ui.frame.tweens.reduced { 1000 } else { 250 };
                     ui.frame.command(Command::WakeAt(now + Duration::from_millis(interval)));
                 }
-                Some(voice::menu(ui, view, &self.call.timeline, now, &self.call.details()))
+                Some(voice::menu(
+                    ui,
+                    view,
+                    &self.call.timeline,
+                    now,
+                    &self.call.details(),
+                    self.call.audible,
+                ))
             }
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             Some(Panel::Lyrics) => {
@@ -1955,6 +1962,11 @@ impl Shell {
             |now: Option<Panel>, panel| if now == Some(panel) { None } else { Some(panel) };
         if pressed == voice::OPEN {
             self.panel = toggle(self.panel, Panel::Voice);
+            self.watch_call();
+            return true;
+        }
+        if self.panel == Some(Panel::Voice) && pressed == voice::CUE {
+            self.call.toggle_cue();
             self.watch_call();
             return true;
         }

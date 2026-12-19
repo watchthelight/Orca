@@ -1,6 +1,8 @@
 // <wtl> project: orca | file: apps/native/src/discord_call.rs | author: watchthelight </wtl>
 //! Read Discord's displayed connection statistics. No input, audio, chat or account access.
 
+mod tone;
+use orca_players::{Output, Outputs, Transport};
 use windows::System::Diagnostics::ProcessDiagnosticInfo;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -183,6 +185,11 @@ pub struct Monitor {
     turn: u64,
     serial: u64,
     opted: bool,
+    outputs: Outputs,
+    candidate: Option<Outputs>,
+    pub audible: bool,
+    played: bool,
+    failed: bool,
     current: Option<Reading>,
     pub timeline: voice::Timeline,
     history: std::collections::VecDeque<Reading>,
@@ -214,9 +221,58 @@ impl Monitor {
         (ping, buffer)
     }
 
+    pub fn cue_failed(&mut self, serial: u64) {
+        if self.serial == serial {
+            self.audible = false;
+            self.failed = true;
+        }
+    }
+
+    pub fn toggle_cue(&mut self) {
+        self.audible = !self.audible;
+        self.failed = false;
+    }
+
+    fn start_cue(&mut self, pending: bool) -> bool {
+        if !self.opted || !self.audible || !pending || self.played {
+            return false;
+        }
+        self.played = true;
+        true
+    }
+
+    fn observe_outputs(&mut self, outputs: Outputs) {
+        // Require a second matching scan before adopting a new profile.
+        // A missing or ambiguous route clears its correction immediately.
+        if self.candidate == Some(outputs) {
+            self.outputs = outputs;
+        } else {
+            if outputs.music != self.outputs.music {
+                self.outputs.music = None;
+            }
+            if outputs.discord != self.outputs.discord {
+                self.outputs.discord = None;
+            }
+            self.outputs.shared =
+                outputs.shared && self.outputs.music.is_some() && self.outputs.discord.is_some();
+        }
+        self.candidate = Some(outputs);
+    }
+
     pub fn details(&self) -> String {
-        let Some(r) = self.current else { return String::new() };
         let mut details = Vec::new();
+        if self.failed {
+            details.push("Cue unavailable".to_owned());
+        }
+        if self.candidate.is_some() {
+            if self.outputs.shared {
+                details.push(format!("Shared {}", route(self.outputs.music)));
+            } else {
+                details.push(format!("Music {}", route(self.outputs.music)));
+                details.push(format!("Discord {}", route(self.outputs.discord)));
+            }
+        }
+        let Some(r) = self.current else { return details.join("  /  ") };
         if let Some(v) = r.loss {
             details.push(format!("Loss {v}%"));
         }
@@ -234,6 +290,26 @@ impl Monitor {
         }
         details.join("  /  ")
     }
+}
+
+fn route(out: Option<Output>) -> String {
+    let Some(out) = out else { return "N/A".into() };
+    let mut label = match out.transport {
+        Transport::Stereo => "Bluetooth A2DP",
+        Transport::HandsFree => "Bluetooth HFP",
+        Transport::Bluetooth => "Bluetooth",
+        Transport::Usb => "USB",
+        Transport::HdAudio => "HD Audio",
+        Transport::Unknown => "N/A",
+    }
+    .to_owned();
+    if let Some(ms) = out.bluetooth_ms().filter(|ms| *ms > 0) {
+        label.push_str(&format!(" ~{ms} ms"));
+    }
+    if let Some(us) = out.period_us {
+        label.push_str(&format!("  /  Engine {:.1} ms", f64::from(us) / 1000.0));
+    }
+    label
 }
 
 impl Shell {
@@ -255,6 +331,19 @@ impl Shell {
             || (self.call.opted && self.view.as_ref().and_then(voice::mine).is_some());
         if needed && let Some(view) = &self.view {
             self.call.timeline.delay(Instant::now(), view);
+            if self.call.start_cue(
+                view.voice_synced == Some(false)
+                    && view.player.follow == "following"
+                    && view.player.state == "playing",
+            ) {
+                let inbox = self.inbox.clone();
+                let serial = self.call.serial;
+                self.core.spawn(async move {
+                    if !tokio::task::spawn_blocking(tone::play).await.unwrap_or(false) {
+                        inbox.post(Msg::CueFailed(serial));
+                    }
+                });
+            }
         }
         if needed == self.call.task.is_some() {
             return;
@@ -265,16 +354,28 @@ impl Shell {
             if let Some(task) = self.call.task.take() {
                 task.abort();
             }
+            self.call.outputs = Outputs::default();
+            self.call.candidate = None;
             self.call.current = None;
             self.call.history.clear();
             self.call.timeline = voice::Timeline::default();
             return;
         }
         let inbox = self.inbox.clone();
+        let provider = self.view.as_ref().and_then(|v| {
+            serde_json::from_value::<orca_protocol::ProviderKind>(serde_json::Value::String(
+                v.player.provider.clone(),
+            ))
+            .ok()
+        });
         self.call.task = Some(self.core.spawn(async move {
             loop {
-                let sample = tokio::task::spawn_blocking(read).await.unwrap_or_default();
-                inbox.post(Msg::Call(serial, sample));
+                let (sample, outputs) = tokio::task::spawn_blocking(move || {
+                    (read(), provider.map(orca_players::render_outputs).unwrap_or_default())
+                })
+                .await
+                .unwrap_or_default();
+                inbox.post(Msg::Call(serial, sample, outputs));
                 tokio::time::sleep(Duration::from_secs(3)).await;
             }
         }));
@@ -282,7 +383,15 @@ impl Shell {
 
     pub fn choose_voice(&mut self, mode: &str) {
         self.call.opted = mode != "off";
+        self.call.played = false;
+        self.send_output();
         self.send_voice(Some(mode));
+    }
+
+    fn send_output(&self) {
+        let outputs = if self.call.opted { self.call.outputs } else { Outputs::default() };
+        let singer = outputs.music.and_then(Output::bluetooth_ms).unwrap_or(0);
+        self.send(serde_json::json!({"do":"voice_output","singer_ms":singer,"listener_ms":outputs.listener_ms()}));
     }
 
     fn send_voice(&mut self, mode: Option<&str>) {
@@ -291,10 +400,11 @@ impl Shell {
         self.send(serde_json::json!({"do":"voice","mode":mode,"ping_ms":ping,"buffer_ms":buffer}));
     }
 
-    pub fn call_reading(&mut self, serial: u64, sample: Option<Reading>) {
+    pub fn call_reading(&mut self, serial: u64, sample: Option<Reading>, outputs: Outputs) {
         if self.call.serial != serial || self.call.turn != self.turn || self.call.task.is_none() {
             return;
         }
+        self.call.observe_outputs(outputs);
         self.call.current = sample;
         self.call.timeline.ping(Instant::now(), sample.map(|r| r.ping));
         if let Some(v) = sample {
@@ -308,6 +418,7 @@ impl Shell {
         if !self.call.opted || self.view.as_ref().and_then(voice::mine).is_none() {
             return;
         }
+        self.send_output();
         let (ping, buffer) = self.call.timing();
         if let Some((old, previous, at)) = self.call.last {
             let same = ping == old && buffer.unwrap_or(40).abs_diff(previous.unwrap_or(40)) < 15;
@@ -322,6 +433,26 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_stable_route_counts_and_the_cue_never_repeats_on_drift() {
+        let mut monitor = Monitor::default();
+        let headset = Output { transport: Transport::Stereo, period_us: Some(10000) };
+        let active = Outputs { music: Some(headset), discord: Some(headset), shared: true };
+        monitor.observe_outputs(active);
+        assert!(monitor.outputs.music.is_none());
+        monitor.observe_outputs(active);
+        assert!(monitor.details().contains("Shared Bluetooth A2DP ~125 ms"));
+        monitor.observe_outputs(Outputs::default());
+        assert_eq!(monitor.outputs, Outputs::default());
+        monitor.opted = true;
+        assert!(!monitor.start_cue(true));
+        monitor.toggle_cue();
+        assert!(!monitor.start_cue(false));
+        assert!(monitor.start_cue(true));
+        assert!(!monitor.start_cue(false));
+        assert!(!monitor.start_cue(true));
+    }
 
     #[test]
     fn a_ping_spike_does_not_move_the_music() {

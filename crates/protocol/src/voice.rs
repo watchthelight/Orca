@@ -27,6 +27,15 @@ pub struct Voices {
     pub seats: Vec<VoiceSeat>,
 }
 
+/// A guest reports its own alignment. The host returns the group result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceTiming {
+    /// Additional playback allowance for the singer or the pair, in ms.
+    pub output_ms: u16,
+    /// Player timestamps agree with their respective targets.
+    pub synced: bool,
+}
+
 impl Validate for Voices {
     fn validate(&self) -> Result<(), Invalid> {
         ensure(self.seats.len() <= SEATS, "voices", "too many seats")?;

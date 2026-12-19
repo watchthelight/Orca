@@ -15,14 +15,14 @@ path = "src/main.rs"
 
 [dev-dependencies]
 orca-catalog.workspace = true
-orca-players.workspace = true
-orca-protocol.workspace = true
 data-encoding.workspace = true
 
 [build-dependencies]
 tauri-winres = "0.3.7"
 
 [dependencies]
+orca-players.workspace = true
+orca-protocol.workspace = true
 orca-app.workspace = true
 orca-diag.workspace = true
 orca-engine.workspace = true
@@ -43,6 +43,7 @@ tray-icon = { version = "0.27", default-features = false }
 # the shell library's, with the Win32 parts it needs.
 windows = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Media_Audio",
     "Win32_System_Com",
     "Win32_System_Ole",
     "Win32_System_Variant",

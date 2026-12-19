@@ -143,6 +143,8 @@ pub enum GuestEffect {
 struct Local {
     follower: Follower,
     voice_buffer: u16,
+    voice_target: u16,
+    output: crate::voice::Output,
     alignment: crate::voice::Alignment,
     observed: Observed,
     /// The number of the track that the last load that worked left in the player.
@@ -158,6 +160,8 @@ impl Local {
         Self {
             follower: Follower::new(tuning),
             voice_buffer: 40,
+            voice_target: 0,
+            output: crate::voice::Output::default(),
             alignment: crate::voice::Alignment::default(),
             observed: Observed::ABSENT,
             held: None,
@@ -267,6 +271,7 @@ impl Local {
             position_at: position.map(|(_, at)| at),
             error_ms: status.error_ms,
             singer_lead_ms: None,
+            voice_timing: None,
             lock: status.lock,
             corrections: status.corrections,
             offset_us: clock.map(|clock| clock.offset_us),
@@ -352,6 +357,25 @@ impl HostSide {
         self.local.voice_buffer = ms.unwrap_or(40).min(200);
     }
 
+    /// Local estimate only. Stale output samples expire independently of the call.
+    pub fn set_voice_output(&mut self, now: u64, singer_ms: u16, listener_ms: i16) {
+        self.local.output = crate::voice::Output::new(now, singer_ms, listener_ms);
+    }
+
+    pub fn voice_synced(&self, now: u64) -> Option<bool> {
+        let turns = self.session.voices();
+        if turns.seats.len() < 2 || !turns.seats.iter().any(|s| s.who == ParticipantId::HOST) {
+            return None;
+        }
+        if turns.seats.iter().any(|s| {
+            s.who != ParticipantId::HOST
+                && self.session.minor(s.who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING)
+        }) {
+            return None;
+        }
+        self.local.alignment.aggregate(now).map(|t| t.synced)
+    }
+
     /// The numbers about the host's own player.
     pub fn status(&self, now: HostMicros) -> FollowStatus {
         self.local.follower.status(now)
@@ -420,7 +444,11 @@ impl HostSide {
             && self.session.here(who)
             && let Some(status) = self.session.status_of(who)
         {
-            self.local.alignment.observe(now, who, status);
+            let mut report = *status;
+            if self.session.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING) {
+                report.voice_timing = None;
+            }
+            self.local.alignment.observe(now, who, &report);
         }
         self.after(now, out)
     }
@@ -588,7 +616,15 @@ impl HostSide {
         if now >= self.local.next_status {
             self.local.next_status = now.saturating_add(STATUS_EVERY_US);
             let mut status = self.local.status(now, self.session.seq(), Some, None);
+            status.voice_timing = self.local.alignment.local(
+                ParticipantId::HOST,
+                &status,
+                self.local.output.fresh(now),
+                self.local.follower.voice_delay_ms(),
+                self.local.voice_target,
+            );
             self.local.alignment.observe(now, ParticipantId::HOST, &status);
+            status.voice_timing = self.local.alignment.aggregate(now);
             status.singer_lead_ms = self.local.alignment.lead(now);
             effects.extend(self.session.report(status).into_iter().map(HostEffect::Session));
         }
@@ -628,7 +664,9 @@ impl HostSide {
             ParticipantId::HOST,
             self.local.voice_buffer,
         );
-        self.local.follower.set_voice_delay(now, self.local.alignment.adjust(now, delay));
+        self.local.voice_target =
+            self.local.alignment.adjust(now, delay, self.local.output.fresh(now));
+        self.local.follower.set_voice_delay(now, self.local.voice_target);
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {
@@ -749,6 +787,19 @@ impl GuestSide {
         self.local.voice_buffer = ms.unwrap_or(40).min(200);
     }
 
+    /// Local estimate only. Stale output samples expire independently of the call.
+    pub fn set_voice_output(&mut self, now: u64, singer_ms: u16, listener_ms: i16) {
+        self.local.output = crate::voice::Output::new(now, singer_ms, listener_ms);
+    }
+
+    pub fn voice_synced(&self, now: u64) -> Option<bool> {
+        let turns = self.session.voices();
+        if turns.seats.len() < 2 || !turns.seats.iter().any(|s| s.who == self.session.you()) {
+            return None;
+        }
+        self.local.alignment.received(now).map(|t| t.synced)
+    }
+
     /// The numbers about the guest's own player.
     pub fn status(&self, now: u64) -> FollowStatus {
         self.local.follower.status(now)
@@ -781,10 +832,15 @@ impl GuestSide {
             && self.session.voice_enabled()
             && let HostMessage::Status(status) = &message
         {
-            if self.session.seat().is_some_and(|s| s.minor >= orca_protocol::MINOR_VOICE_LEAD) {
-                self.local.alignment.receive(now, status);
+            let minor = self.session.seat().map_or(0, |s| s.minor);
+            let mut report = *status;
+            if minor < orca_protocol::MINOR_VOICE_TIMING {
+                report.voice_timing = None;
+            }
+            if minor >= orca_protocol::MINOR_VOICE_LEAD {
+                self.local.alignment.receive(now, &report);
             } else {
-                self.local.alignment.observe(now, ParticipantId::HOST, status);
+                self.local.alignment.observe(now, ParticipantId::HOST, &report);
             }
         }
         let out = self.session.receive(now, message);
@@ -928,12 +984,25 @@ impl GuestSide {
         if self.joined() && now >= self.local.next_status {
             self.local.next_status = now.saturating_add(STATUS_EVERY_US);
             let session = &self.session;
-            let status = self.local.status(
+            let mut status = self.local.status(
                 now,
                 session.seq(),
                 |local| session.host_time(local),
                 session.clock_report(now),
             );
+            if session.voice_enabled()
+                && session
+                    .seat()
+                    .is_some_and(|seat| seat.minor >= orca_protocol::MINOR_VOICE_TIMING)
+            {
+                status.voice_timing = self.local.alignment.local(
+                    session.you(),
+                    &status,
+                    self.local.output.fresh(now),
+                    self.local.follower.voice_delay_ms(),
+                    self.local.voice_target,
+                );
+            }
             effects.extend(self.session.report(status).into_iter().map(GuestEffect::Session));
         }
         effects
@@ -1004,7 +1073,9 @@ impl GuestSide {
         } else {
             0
         };
-        self.local.follower.set_voice_delay(now, self.local.alignment.adjust(now, delay));
+        self.local.voice_target =
+            self.local.alignment.adjust(now, delay, self.local.output.fresh(now));
+        self.local.follower.set_voice_delay(now, self.local.voice_target);
         todo.extend(self.local.follower.set_clock(now, clock));
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;

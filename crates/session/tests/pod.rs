@@ -78,6 +78,39 @@ fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
     assert_eq!(world.host.session().voices().active, 0);
 }
 
+#[test]
+fn discord_output_estimates_and_confirmation_follow_the_active_singer() {
+    use orca_protocol::VoiceMode::*;
+    for host_sings in [false, true] {
+        let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+        world.join();
+        world.add(&[(A, LONG)]);
+        world.run(8000);
+        let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+        world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+        world.guest_act(mode(if host_sings { Listen } else { Sing }));
+        assert_ne!(world.host.voice_synced(world.now), Some(true));
+        for _ in 0..8 {
+            world.host.set_voice_output(world.now, if host_sings { 125 } else { 0 }, 0);
+            world.guest.set_voice_output(world.guest_now(), if host_sings { 0 } else { 125 }, 0);
+            world.run(3000);
+        }
+        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+        let synced =
+            (world.host.voice_synced(world.now), world.guest.voice_synced(world.guest_now()));
+        println!("host sings {host_sings}, target 285, gap {gap}, confirmed {synced:?}");
+        assert!(gap.abs_diff(285) <= 40);
+        assert_eq!(synced, (Some(true), Some(true)));
+        world.run(26000);
+        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+        assert!(gap.abs_diff(160) <= 40, "expired gap {gap}");
+        world.guest_act(mode(Off));
+        world.run(1000);
+        assert_eq!(world.host.voice_synced(world.now), None);
+        assert_eq!(world.guest.voice_synced(world.guest_now()), None);
+    }
+}
+
 fn error_summary(mut v: Vec<i64>) -> (usize, i64, i64, i64) {
     v.sort_unstable();
     let n = v.len();
@@ -207,6 +240,7 @@ fn discord_lead_is_sent_only_to_capable_listeners() {
     assert!(world.host.session().voices().seats.iter().any(|s| s.who == legacy));
     let mut status = *world.guest.session().host_status().expect("report");
     status.singer_lead_ms = Some(-55);
+    status.voice_timing = Some(orca_protocol::VoiceTiming { output_ms: 125, synced: true });
     let recipients = |world: &World| {
         world
             .host
@@ -214,10 +248,9 @@ fn discord_lead_is_sent_only_to_capable_listeners() {
             .report(status)
             .into_iter()
             .filter_map(|out| match out {
-                HostOutput::Send(To::One(id), HostMessage::Status(s))
-                    if s.singer_lead_ms.is_some() =>
-                {
-                    Some(id)
+                HostOutput::Send(To::One(id), HostMessage::Status(s)) => {
+                    assert_eq!(s.voice_timing.is_some(), s.singer_lead_ms.is_some());
+                    s.singer_lead_ms.map(|_| id)
                 }
                 _ => None,
             })

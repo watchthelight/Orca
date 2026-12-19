@@ -165,7 +165,7 @@ pub fn panel(
                 data.delay(at, &sample);
                 data.ping(at, Some(ms));
             }
-            voice::menu(ui, view, &data, start + Duration::from_secs(48), "")
+            voice::menu(ui, view, &data, start + Duration::from_secs(48), "", false)
         }
         Panel::Control => {
             phone::phone(ui, &[(phone_face(state), 1.0)], width, &mut Selectable::default())

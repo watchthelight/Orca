@@ -975,6 +975,11 @@ impl HostSession {
                 .into_iter()
                 .map(|who| {
                     let mut report = status;
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING)
+                        || !self.voices.seats.iter().any(|s| s.who == who)
+                    {
+                        report.voice_timing = None;
+                    }
                     if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_LEAD)
                         || !self
                             .voices
@@ -984,6 +989,9 @@ impl HostSession {
                             .any(|s| s.who == who)
                     {
                         report.singer_lead_ms = None;
+                        if let Some(t) = &mut report.voice_timing {
+                            t.output_ms = 0;
+                        }
                     }
                     HostOutput::Send(To::One(who), HostMessage::Status(report))
                 })

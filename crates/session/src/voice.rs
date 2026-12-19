@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: crates/session/src/voice.rs | author: watchthelight </wtl>
 //! The host orders simultaneous choices. An unmatched duet waits without blocking solos.
-use orca_protocol::{ParticipantId, VoiceMode, VoiceSeat, Voices};
+use orca_protocol::{ParticipantId, VoiceMode, VoiceSeat, VoiceTiming, Voices};
 
 pub(crate) fn choose(
     turns: &mut Voices,
@@ -85,6 +85,36 @@ pub(crate) struct Alignment {
     turn: Option<(orca_protocol::Timeline, [Option<ParticipantId>; 2])>,
     sources: [Lead; 2],
     from_host: Option<(u64, i16)>,
+    group: Option<(u64, VoiceTiming)>,
+    members: Vec<ParticipantId>,
+    reports: std::collections::HashMap<ParticipantId, Confirmation>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Confirmation {
+    at: u64,
+    since: Option<u64>,
+    error: i32,
+    output: u16,
+}
+
+const CONFIRM_US: u64 = 3_000_000;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Output {
+    at: u64,
+    singer: u16,
+    listener: i16,
+}
+
+impl Output {
+    pub(crate) fn new(at: u64, singer: u16, listener: i16) -> Self {
+        Self { at, singer: singer.min(200), listener: listener.clamp(-200, 200) }
+    }
+
+    pub(crate) fn fresh(self, now: u64) -> Self {
+        if now.saturating_sub(self.at) > 9_000_000 { Self::default() } else { self }
+    }
 }
 
 const FRESH_US: u64 = 5_000_000;
@@ -117,6 +147,16 @@ impl Lead {
     }
 }
 
+fn usable(t: orca_protocol::Timeline, s: &orca_protocol::PeerStatus) -> bool {
+    s.generation == t.generation
+        && s.follow == orca_protocol::FollowMode::Following
+        && s.player == orca_protocol::PlayerState::Playing
+        && s.lock == orca_protocol::LockState::Locked
+        && s.position_at.is_some_and(|at| at >= t.at)
+        && s.uncertainty_us.is_none_or(|us| us <= 40_000)
+        && s.error_ms.is_some_and(|ms| ms.unsigned_abs() <= 120)
+}
+
 impl Alignment {
     pub(crate) fn track(&mut self, timeline: Option<orca_protocol::Timeline>, turns: &Voices) {
         let turn = timeline
@@ -128,6 +168,61 @@ impl Alignment {
         if self.turn != turn {
             *self = Self { turn, ..Self::default() };
         }
+        if turn.is_some() && !self.members.iter().copied().eq(turns.seats.iter().map(|s| s.who)) {
+            self.members = turns.seats.iter().map(|s| s.who).collect();
+            self.group = None;
+            self.reports.clear();
+        }
+    }
+
+    pub(crate) fn local(
+        &self,
+        who: ParticipantId,
+        status: &orca_protocol::PeerStatus,
+        output: Output,
+        delay: u16,
+        target: u16,
+    ) -> Option<VoiceTiming> {
+        let (timeline, singers) = self.turn?;
+        if !self.members.contains(&who) {
+            return None;
+        }
+        let singing = singers.contains(&Some(who));
+        let synced = singing == (delay == 0)
+            && delay.abs_diff(target) < 25
+            && usable(timeline, status)
+            && (singing
+                || status.error_ms.is_some_and(|e| {
+                    (e + i32::from(target) - i32::from(delay)).unsigned_abs() <= 40
+                }));
+        Some(VoiceTiming { output_ms: if singing { output.singer } else { 0 }, synced })
+    }
+
+    pub(crate) fn aggregate(&self, now: u64) -> Option<VoiceTiming> {
+        let (_, singers) = self.turn?;
+        let fresh = |id| self.reports.get(&id).filter(|r| now.saturating_sub(r.at) <= CONFIRM_US);
+        let output = |id| fresh(id).map_or(0, |r| r.output);
+        let first = output(singers[0]?);
+        let output_ms = singers[1].map_or(first, |id| u16::midpoint(first, output(id)));
+        // A stable singer lead has already been subtracted from listener targets.
+        // Compare the remaining error across the group, including the ideal zero.
+        let lead = i32::from(self.lead(now).unwrap_or_default());
+        let (mut low, mut high) = (0, 0);
+        let synced = self.members.len() >= 2
+            && self.members.iter().all(|id| {
+                fresh(*id).is_some_and(|r| {
+                    let gap = r.error - if singers.contains(&Some(*id)) { lead } else { 0 };
+                    low = low.min(gap);
+                    high = high.max(gap);
+                    high - low <= 40
+                        && r.since.is_some_and(|start| r.at.saturating_sub(start) >= 750_000)
+                })
+            });
+        Some(VoiceTiming { output_ms, synced })
+    }
+
+    pub(crate) fn received(&self, now: u64) -> Option<VoiceTiming> {
+        self.group.filter(|(at, _)| now.saturating_sub(*at) <= CONFIRM_US).map(|(_, t)| t)
     }
 
     pub(crate) fn observe(
@@ -137,6 +232,33 @@ impl Alignment {
         status: &orca_protocol::PeerStatus,
     ) {
         let Some((timeline, singers)) = self.turn else { return };
+        if self.members.contains(&who) {
+            if let Some(info) = status
+                .voice_timing
+                .filter(|t| t.output_ms <= 200 && status.generation == timeline.generation)
+            {
+                let since = (info.synced && usable(timeline, status)).then(|| {
+                    self.reports
+                        .get(&who)
+                        .filter(|r| {
+                            now.saturating_sub(r.at) <= CONFIRM_US && r.output == info.output_ms
+                        })
+                        .and_then(|r| r.since)
+                        .unwrap_or(now)
+                });
+                self.reports.insert(
+                    who,
+                    Confirmation {
+                        at: now,
+                        since,
+                        error: status.error_ms.unwrap_or_default().clamp(-120, 120),
+                        output: info.output_ms,
+                    },
+                );
+            } else {
+                self.reports.remove(&who);
+            }
+        }
         let Some(i) = singers.iter().position(|s| *s == Some(who)) else { return };
         if status.generation != timeline.generation
             || status.follow != orca_protocol::FollowMode::Following
@@ -155,9 +277,11 @@ impl Alignment {
     }
 
     pub(crate) fn receive(&mut self, now: u64, status: &orca_protocol::PeerStatus) {
-        if self.turn.is_some_and(|(t, _)| t.generation == status.generation)
-            && let Some(ms) = status.singer_lead_ms.filter(|ms| ms.unsigned_abs() <= 120)
-        {
+        if !self.turn.is_some_and(|(t, _)| t.generation == status.generation) {
+            return;
+        }
+        self.group = status.voice_timing.filter(|t| t.output_ms <= 200).map(|info| (now, info));
+        if let Some(ms) = status.singer_lead_ms.filter(|ms| ms.unsigned_abs() <= 120) {
             self.from_host = Some((now, ms));
         }
     }
@@ -177,13 +301,15 @@ impl Alignment {
         }
     }
 
-    pub(crate) fn adjust(&self, now: u64, delay: u16) -> u16 {
+    pub(crate) fn adjust(&self, now: u64, delay: u16, output: Output) -> u16 {
         if delay == 0 {
             return 0;
         }
         // A singer already ahead needs less delay. Keep zero reserved for
         // releasing the follower when the local listener starts singing.
-        delay.saturating_add_signed(-self.lead(now).unwrap_or_default()).clamp(25, 400)
+        let singer = self.received(now).or_else(|| self.aggregate(now)).map_or(0, |t| t.output_ms);
+        let delta = singer as i16 + output.listener - self.lead(now).unwrap_or_default();
+        delay.saturating_add_signed(delta).clamp(25, 400)
     }
 }
 
@@ -218,6 +344,7 @@ mod tests {
             rtt_us: None,
             drift_ppb: None,
             singer_lead_ms: None,
+            voice_timing: None,
         }
     }
 
@@ -236,8 +363,8 @@ mod tests {
         for i in 2..=4 {
             timing.observe(i * 1_000_000, b, &report(-10));
         }
-        assert_eq!(timing.adjust(4_000_000, 150), 125);
-        assert_eq!(timing.adjust(4_000_000, 0), 0);
+        assert_eq!(timing.adjust(4_000_000, 150, Output::default()), 125);
+        assert_eq!(timing.adjust(4_000_000, 0, Output::default()), 0);
         assert_eq!(timing.lead(8_000_000), None);
         choose(&mut v, b, Some(Sing), None);
         timing.track(Some(playing()), &v);
@@ -273,10 +400,41 @@ mod tests {
         assert_eq!(timing.lead(9_000_000), None);
         status.singer_lead_ms = Some(-90);
         timing.receive(10_000_000, &status);
-        assert_eq!(timing.adjust(11_000_000, 350), 400);
-        assert_eq!(timing.adjust(16_000_000, 350), 350);
+        assert_eq!(timing.adjust(11_000_000, 350, Output::default()), 400);
+        assert_eq!(timing.adjust(16_000_000, 350, Output::default()), 350);
         timing.track(Some(orca_protocol::Timeline { at: 12_000_000, ..playing() }), &v);
         assert_eq!(timing.lead(12_000_000), None);
+    }
+
+    #[test]
+    fn confirmations_require_fresh_matching_reports_and_reset_with_the_turn() {
+        let [a, b, ..] = ParticipantId::ALL;
+        let mut v = Voices::default();
+        choose(&mut v, a, Some(Sing), None);
+        choose(&mut v, b, Some(Listen), None);
+        let mut timing = Alignment::default();
+        timing.track(Some(playing()), &v);
+        let mut s = report(0);
+        s.voice_timing = Some(VoiceTiming { output_ms: 201, synced: true });
+        assert!(s.validate().is_err());
+        for i in 2..=3 {
+            for (id, delay) in [(a, 0), (b, 160)] {
+                s.voice_timing = timing.local(id, &s, Output::new(0, 125, 0), delay, delay);
+                timing.observe(i * 1_000_000, id, &s);
+            }
+            assert_eq!(timing.aggregate(i * 1_000_000).expect("timing").synced, i == 3);
+        }
+        assert_eq!(timing.adjust(3_000_000, 160, Output::new(0, 0, -125)), 160);
+        assert_eq!(timing.adjust(3_000_000, 160, Output::new(0, 0, 125)), 400);
+        assert_eq!(timing.adjust(3_000_000, 0, Output::new(0, 0, 125)), 0);
+        assert_eq!(timing.aggregate(7_000_000), Some(VoiceTiming::default()));
+        s.error_ms = Some(-41);
+        timing.observe(4_000_000, b, &s);
+        assert!(!timing.aggregate(4_000_000).expect("timing").synced);
+        choose(&mut v, a, Some(Listen), None);
+        choose(&mut v, b, Some(Sing), None);
+        timing.track(Some(playing()), &v);
+        assert_eq!(timing.aggregate(4_000_000), Some(VoiceTiming::default()));
     }
 
     #[test]

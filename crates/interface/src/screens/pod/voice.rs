@@ -21,6 +21,7 @@ use crate::widgets::{CLEAR, avatar_picture};
 
 pub const OPEN: Key = key("pod.discord-sync");
 pub const BACK: Key = key("discord-sync.back");
+pub const CUE: Key = key("discord-sync.cue");
 pub const SING: Key = key("discord-sync.sing");
 pub const LISTEN: Key = key("discord-sync.listen");
 pub const DUET: Key = key("discord-sync.duet");
@@ -205,7 +206,7 @@ fn option(ui: &mut Ui, view: &PodView, k: Key, label: &'static str, icon: Icon, 
     } else if selected {
         "Turn off Discord Sync".into()
     } else {
-        format!("{tip} Shares your part and rounded ping with this Pod.")
+        format!("{tip} Shares your part, rounded ping and player timing with this Pod.")
     })
     .look(Look {
         corners: Corners::orca(radius::CONTROL),
@@ -223,12 +224,60 @@ fn option(ui: &mut Ui, view: &PodView, k: Key, label: &'static str, icon: Icon, 
     ])
 }
 
+fn confirmation(ui: &mut Ui, view: &PodView, audible: bool) -> Node {
+    use super::parts::{Tool, tool};
+    let t = ui.theme;
+    let ready = view.voice_synced == Some(true)
+        && view.voice_error_ms.is_some()
+        && view.player.follow != "independent";
+    let state = match () {
+        _ if mine(view).is_none() => "Sync cue",
+        _ if view.player.follow == "independent" => "Independent",
+        _ if singers(view).is_empty() => "Waiting for singer",
+        _ if view.voices.as_ref().is_none_or(|v| v.seats.len() < 2) => "Waiting for listener",
+        _ if view.playback.timeline.state != "playing" => "Waiting for playback",
+        _ if ready => "Players synced",
+        _ if view.voice_synced.is_some() => "Syncing",
+        _ => "Unconfirmed",
+    };
+    let on = ui.feedback(key("voice.confirmed"), ready, duration::ENTER);
+    let ink = mix(t.fg_soft, tint(ui, "listen"), on);
+    let mut row_parts = vec![
+        Node::icon(if ready { Icon::Check } else { Icon::Bars }, 16.0, ink),
+        line(ui, state, text::META.weight(600.0), ink)
+            .access(accesskit::Role::Status, state)
+            .live(Live::Polite)
+            .title("Player positions relative to their targets. Voice arrival is estimated."),
+    ];
+    if let Some(ms) = view.voice_error_ms {
+        let label = format!("Drift {ms:+} ms");
+        row_parts.push(
+            Node::ellipsis(&label, ui.fonts, text::INSTRUMENT, t.fg_soft)
+                .title("Local player position relative to target. Positive means ahead."),
+        );
+    }
+    row_parts.push(Node::new(Style { flex_grow: 1.0, ..Style::default() }));
+    row_parts.push(tool(
+        ui,
+        Tool::new(
+            CUE,
+            "voice-cue",
+            if audible { Icon::Volume } else { Icon::Muted },
+            "Dial-up sync cue",
+        )
+        .toggled(audible)
+        .titled(if audible { "Mute sync cue" } else { "Enable dial-up cue for this Pod" }),
+    ));
+    Node::new(row(space::S2)).name("voice-confirmation").children(row_parts)
+}
+
 pub fn menu(
     ui: &mut Ui,
     view: &PodView,
     timeline: &Timeline,
     at: Instant,
     diagnostics: &str,
+    audible: bool,
 ) -> Node {
     let t = ui.theme;
     let head = panel::head(ui, BACK, "Close", "Discord Sync", Vec::new());
@@ -291,7 +340,7 @@ pub fn menu(
         option(ui, view, LISTEN, "Listen", Icon::Volume, "Line up your music with the singers."),
         option(ui, view, DUET, "Duet", Icon::People, "Pair with someone else who chooses Duet."),
     ]);
-    let mut parts = vec![status, choices.name("voice-options")];
+    let mut parts = vec![status, choices.name("voice-options"), confirmation(ui, view, audible)];
     let waiting = view
         .voices
         .as_ref()
@@ -369,7 +418,7 @@ pub fn menu(
                 top: length(space::S4),
                 bottom: length(space::S4),
             },
-            ..column(space::S6)
+            ..column(space::S4)
         })
         .name("voice-body")
         .children(parts),

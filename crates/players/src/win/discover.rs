@@ -401,9 +401,10 @@ async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> 
         .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
     let arguments = attach::arguments(provider)
         .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
-    raw::start_program(&path, &arguments)
-        .map(Some)
-        .map_err(|error| LaunchError::Failed(error.to_string()))
+    let pid = raw::start_program(&path, &arguments)
+        .map_err(|error| LaunchError::Failed(error.to_string()))?;
+    raw::web_started(provider, pid);
+    Ok(Some(pid))
 }
 
 /// Opens Liminal's window (attach/liminal_window.rs): Edge in app mode, in a profile of Orca's

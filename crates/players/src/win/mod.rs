@@ -12,6 +12,7 @@ mod qobuz;
 #[allow(unsafe_code)]
 mod raw;
 pub(crate) use raw::file_major;
+pub use raw::{Output, Outputs, Transport, render_outputs};
 mod watch;
 mod web;
 

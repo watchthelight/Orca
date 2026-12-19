@@ -8,9 +8,11 @@
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use crate::discord_call::Reading;
 use orca_app::Event;
 use orca_app::players::{Player, PlayerStatus};
 use orca_app::pod::StartFailure;
+use orca_players::Outputs;
 use orca_ui::window::Waker;
 use serde_json::Value;
 
@@ -18,11 +20,17 @@ use serde_json::Value;
 #[derive(Debug)]
 pub enum Msg {
     /// A local Discord timing sample for the current monitor.
-    Call(u64, Option<crate::discord_call::Reading>),
+    Call(u64, Option<Reading>, Outputs),
+    CueFailed(u64),
     /// The shell raised an event.
     Event(Event),
     /// A Pod was asked for and the shell answered.
-    Started { turn: u64, player: Player, invitation: bool, result: Result<(), StartFailure> },
+    Started {
+        turn: u64,
+        player: Player,
+        invitation: bool,
+        result: Result<(), StartFailure>,
+    },
     /// The Pod the window let go of is closed in the shell.
     Closed,
     /// The Pod as the shell holds it, read after a start.
@@ -39,7 +47,11 @@ pub enum Msg {
     /// view as it stands when it is read (a lock is named only when the view confirms it).
     Declined(u64, serde_json::Value),
     /// Somebody in the Pod was asked to be friends: whether the two are friends now, or why not.
-    Befriended { id: String, name: String, result: Result<bool, String> },
+    Befriended {
+        id: String,
+        name: String,
+        result: Result<bool, String>,
+    },
     /// A crash note the last run left, if any.
     Crash(Option<Box<orca_diag::crash::Note>>),
     /// An invitation link opened outside Orca, handed out by the shell.
@@ -51,13 +63,23 @@ pub enum Msg {
     /// A friend call changed something and the list has to be read again.
     FriendsChanged(Result<(), String>),
     /// The bytes of a cover, or none.
-    Cover { key: String, bytes: Option<Vec<u8>> },
+    Cover {
+        key: String,
+        bytes: Option<Vec<u8>>,
+    },
     /// A friend's or a host's picture, decoded: width, height and RGBA pixels, or none.
-    Picture { id: String, asked: std::time::Instant, pixels: Option<(i32, i32, Vec<u8>)> },
+    Picture {
+        id: String,
+        asked: std::time::Instant,
+        pixels: Option<(i32, i32, Vec<u8>)>,
+    },
     /// How each service's sign-in stands.
     Accounts(Vec<orca_app::accounts::Account>),
     /// What an update check found, or why it failed. `asked` is whether the person asked.
-    Checked { state: Result<orca_app::update::UpdateState, String>, asked: bool },
+    Checked {
+        state: Result<orca_app::update::UpdateState, String>,
+        asked: bool,
+    },
     /// An update was installed (this program ends) or why not.
     Installed(Result<(), String>),
     /// This month's Pod time, as the shell serializes it.
@@ -96,17 +118,31 @@ pub enum Msg {
     /// A reaction's press was answered (its place among the four), refused or not.
     Reacted(u64, usize),
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
-    Added { generation: u64, keys: Vec<String>, ok: bool, note_used: bool },
+    Added {
+        generation: u64,
+        keys: Vec<String>,
+        ok: bool,
+        note_used: bool,
+    },
     /// The report the person sent has gone, or why not.
     Sent(Result<String, String>),
     /// The shell's answer to the phone's panel: whether Web Control runs, a start, a stop.
     Phone(u64, crate::phone::Answer),
     /// The Pod answered a move of a queue row asked for as `key`: whether it agreed.
-    Moved { key: u64, ok: bool },
+    Moved {
+        key: u64,
+        ok: bool,
+    },
     /// A link pasted for a queue row was taken, or why not, in words.
-    Attached { item: String, result: Result<(), String> },
+    Attached {
+        item: String,
+        result: Result<(), String>,
+    },
     /// The Pod answered the chat line that was sent: whether it took it.
-    ChatDone { turn: u64, ok: bool },
+    ChatDone {
+        turn: u64,
+        ok: bool,
+    },
     /// The Pods hosts listed, as the service serializes them, or why not.
     Listed(u64, Result<serde_json::Value, String>),
     /// The service's answer to a friend request: whether the two are friends now.

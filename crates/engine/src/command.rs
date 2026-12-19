@@ -14,6 +14,8 @@ use thiserror::Error;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Command {
+    /// Local Windows output estimates. No device information crosses the link.
+    VoiceOutput { singer_ms: u16, listener_ms: i16 },
     /// A missing mode updates timing only. Playout buffer stays on this device.
     Voice { mode: Option<orca_protocol::VoiceMode>, ping_ms: Option<u16>, buffer_ms: Option<u16> },
     /// Put tracks into the queue. At most `orca_protocol::validate::MAX_ADD_ITEMS` at once.

@@ -477,6 +477,7 @@ impl Guest {
                 .filter(|s| s.minor >= orca_protocol::MINOR_VOICE)
                 .map(|_| session.voices().clone()),
             voice_delay_ms: self.side.follower().voice_delay_ms(),
+            voice_synced: self.side.voice_synced(now),
             can_balance: session
                 .seat()
                 .is_some_and(|seat| orca_protocol::knows_balance(seat.minor)),
@@ -806,6 +807,11 @@ impl Guest {
                     return;
                 }
                 Action::Ask { n: self.core.library.asked.next(), tracks }
+            }
+            Command::VoiceOutput { singer_ms, listener_ms } => {
+                self.side.set_voice_output(now, singer_ms, listener_ms);
+                let _ = reply.send(Ok(()));
+                return;
             }
             Command::Voice { mode, ping_ms, buffer_ms } => {
                 if self.side.session().seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE) {

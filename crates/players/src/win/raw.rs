@@ -6,12 +6,16 @@
 //! and offers no Windows Runtime route to them. Everything here is a small safe function over
 //! them; no pointer or COM object leaves the module.
 //!
-//! Only session volume and mute are read or written. No audio is captured.
+//! Only volume and mute can be changed. Route checks read metadata. No audio is captured.
 //!
 //! One more call starts a player's program with an argument, in a way that hands it none of
 //! this process's open files, and asks it to show its window without taking the keyboard.
 //! Where a player takes it anyway, its window is put behind the one that had it
 //! (`place_behind`, `focus_window`).
+
+mod routes;
+pub(super) use routes::web_started;
+pub use routes::{Output, Outputs, Transport, render_outputs};
 
 use std::collections::HashMap;
 use std::ffi::c_void;

@@ -22,6 +22,11 @@ fn discord_sync_guides_the_turn_with_three_distinct_buttons() {
         assert!(rect("voice-turn").bottom < rect("sing").top);
         assert!(tree.find("voice-hint").is_none());
         assert!(rect("duet").bottom < rect("voice-waiting").top);
+        assert!(rect("voice-confirmation").top >= rect("duet").bottom);
+        assert_eq!(
+            buttons.iter().find(|c| c.key == voice::CUE).expect("cue").speech.toggled,
+            Some(false)
+        );
         assert!(rect("voice-legend").bottom < rect("voice-graph").top);
         assert!(rect("voice-graph").width() > 200.0);
         assert!(rect("voice-graph").height() > 100.0);

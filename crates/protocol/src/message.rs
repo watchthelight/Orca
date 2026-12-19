@@ -1225,6 +1225,9 @@ pub struct PeerStatus {
     /// Host to opted-in listeners. Positive when the current singers are ahead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub singer_lead_ms: Option<i16>,
+    /// Only exchanged with participating clients on minor 12.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_timing: Option<crate::VoiceTiming>,
     /// What the drift controller is doing.
     pub lock: LockState,
     /// Corrections made since the sender joined.
@@ -1563,6 +1566,11 @@ impl Validate for PeerStatus {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         safe_integer(self.generation, "generation")?;
+        ensure(
+            self.voice_timing.is_none_or(|t| t.output_ms <= 200),
+            "voice_timing.output_ms",
+            "outside the output range",
+        )?;
         ensure(
             self.singer_lead_ms.is_none_or(|ms| ms.unsigned_abs() <= 120),
             "singer_lead_ms",
