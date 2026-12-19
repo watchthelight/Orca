@@ -3,7 +3,42 @@
 
 Last updated: 2026-12-19.
 
+## Friends and presence audit (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Wrangler 4.176.0.
+Native fix `ecf5382`, local service test `7852cfc`. Version 3.1.7.
+
+- Failed before the fix. `removing_one_of_two_friends_with_the_same_name_uses_the_selected_id`
+  selected the second friend but the confirmation targeted the first.
+  The details page now uses the Orca id for removal, retries and stats.
+  A refresh updates the name or closes the page if the friend is gone.
+- Failed before the fix. `turning_friends_off_retires_pending_presence_and_picture_reads`
+  found a late reply could turn Friends back on in the window. Turning
+  it off clears the lists and cached pictures. Old replies no longer
+  replace a newer Friends list or list of hosted Pods.
+- Passed simulation. `cargo test --locked -p orca-native friend` passed
+  six tests, including both regressions and a delayed list and picture
+  arriving after removal.
+- Passed simulation. `node services/reports/test/friends.mjs http://127.0.0.1:18817 --presence`
+  passed 31 checks with temporary identities and local D1. After acceptance
+  the test stopped heartbeats for 151 seconds. The friend went offline,
+  came back without a picture, then hid presence and restored the picture.
+  After removal and another heartbeat neither side saw the other in the
+  list or could fetch the other's picture. A stranger had no access.
+- The same command without `--presence` first stopped on a response
+  without a friends list. The status was not recorded. All 69 checks
+  passed on rerun. `scripts/precommit.py` passed with 1228 Rust tests
+  passed and 22 ignored, 379 desktop tests passed and one expected failure.
+- Not tested live. Repeat acceptance, offline expiry, reconnect and removal
+  with two running clients and verify presence and picture access from
+  both sides. Keep 3.1.17 open. No tag, deployment or release.
+
 ## Liminal co-fronting audit (2026-12-19)
+
+At `41aafce` with the Friends changes, a further public check at 13:46 UTC
+with `cargo run --locked -p orca-app --example liminal-live -- <profile>`
+found two fronting on `sameoldshell` and one on `geministarlights`.
+The change within one system remains unverified.
 
 ### Public profiles and guest checks (2026-12-19)
 
