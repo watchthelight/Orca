@@ -3,6 +3,23 @@
 
 Last updated: 2026-12-19.
 
+## Phone controls audit (2026-12-19)
+
+Passed simulation at 76a8668. Windows 11 build 26200, Cargo 1.99.1.
+Keep 3.1.142 open for pairing a phone, testing remote queue and
+playback permissions, disconnecting and retrying revoked links.
+
+- Closing a Pod left the old link in the native window. Closing now
+  clears it and late replies from the previous Pod are ignored.
+  Starting requires an active Pod. Stopping or replacing a pending
+  start cancels it. Request tasks now belong to the server and end
+  with it.
+- `cargo test --locked -p orca-native -p orca-app -- webcontrol::tests
+  phone_controls_require phone::tests a_phone_link_is_forgotten`
+  passed 20 tests. The lifecycle cases used synthetic tasks. No phone
+  connected. Pre-commit passed 1276 Rust tests with 23 ignored and
+  379 desktop tests with one expected failure.
+
 ## Synced lyrics audit (2026-12-19)
 
 Partially supported at aa382ff. Windows 11 build 26200, Cargo 1.99.1.

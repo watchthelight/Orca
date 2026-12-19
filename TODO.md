@@ -70,7 +70,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [ ] **3.1.127 - Network recovery.** Switch networks, suspend Windows and resume with a peer offline. Check reconnection, stale controls and duplicate participants. [Offline guest, snapshots and stale controls](PROJECT_STATE.md#network-recovery-audit-2026-12-19).
 - [ ] **3.1.132 - Pod Chat and reactions.** Check message ordering, limits, identity changes and disabled chat. Confirm a new Pod does not inherit old messages. [Late replies and pending reaction fixes](PROJECT_STATE.md#pod-chat-and-reactions-audit-2026-12-19).
 - [ ] **3.1.137 - Synced lyrics.** Seek, change tracks and toggle lyrics across the Pod. Verify line timing, instrumental gaps and missing or mismatched lyrics. [Live public lookup and offline timing tests](PROJECT_STATE.md#synced-lyrics-audit-2026-12-19).
-- [ ] **3.1.142 - Phone controls.** Pair, disconnect and revoke access. Verify queue and playback restrictions and that old links stop working when the Pod ends.
+- [ ] **3.1.142 - Phone controls.** Pair, disconnect and revoke access. Verify queue and playback restrictions and that old links stop working when the Pod ends. [Pairing lifecycle and late replies](PROJECT_STATE.md#phone-controls-audit-2026-12-19).
 
 ## Long sessions and upgrades
 
