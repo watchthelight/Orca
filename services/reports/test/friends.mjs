@@ -2,7 +2,8 @@
 // End-to-end check of friends, online status and listed Pods against a running copy of the
 // service, normally `wrangler dev` on this computer with its local database:
 //   node test/friends.mjs http://127.0.0.1:8799
-// Two made-up people with fresh keys; nothing real is touched. Exits 1 on the first failure.
+// Add --presence to run only the offline and reconnect checks after acceptance.
+// The test uses fresh keys and lets the service's 150 second heartbeat expire.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8799";
@@ -66,6 +67,53 @@ let kaiList = await call(kai, "GET", "/v1/friends");
 check("Kai sees Ren's request", kaiList.data.incoming?.length === 1 && kaiList.data.incoming[0].name === "Ren", kaiList.data);
 const accepted = await call(kai, "POST", "/v1/friends/answer", { id: ren.id, accept: true });
 check("Kai accepts", accepted.data.friends === true, accepted);
+
+if (process.argv.includes("--presence")) {
+  const list = async (who) => {
+    const result = await call(who, "GET", "/v1/friends");
+    if (result.status !== 200) throw new Error(`friends list returned ${result.status}`);
+    return result.data.friends;
+  };
+  const renFor = async (who) => (await list(who)).find((friend) => friend.id === ren.id);
+  const pictureFor = (who) => call(who, "GET", `/v1/people/${ren.id}/picture`);
+  const here = async () => {
+    check("Ren checks in", (await call(ren, "POST", "/v1/me/here", {})).status === 200);
+  };
+  const update = async (picture, show) => {
+    const body = { name: ren.name, hue: ren.hue, picture, show_online: show };
+    check("Ren updates the profile", (await call(ren, "PUT", "/v1/me", body)).status === 200);
+  };
+  try {
+    await here();
+    check("Kai sees Ren online", (await renFor(kai))?.online === true);
+    check("Sam has no presence or picture access", !(await renFor(sam)) && (await pictureFor(sam)).status === 404);
+    // Stop heartbeats just as a disconnected copy would. Do not advance the server clock.
+    await new Promise((done) => setTimeout(done, 151000));
+    const offline = await renFor(kai);
+    check("the missed heartbeat leaves Ren offline and still a friend", offline?.online === false);
+    await update(null, true);
+    await here();
+    const back = await renFor(kai);
+    check("Kai sees the reconnect without the old picture", back?.online === true && back.has_picture === false);
+    check("the cleared picture is unavailable", (await pictureFor(kai)).status === 404);
+    await update(webp, false);
+    await here();
+    const hidden = await renFor(kai);
+    check("the next heartbeat respects hidden presence", hidden?.online === false && hidden.has_picture);
+    const image = await pictureFor(kai);
+    check("the current friend receives Ren's picture", image.status === 200 && Buffer.from(image.data).toString("base64") === webp);
+    check("Kai removes Ren", (await call(kai, "DELETE", `/v1/friends/${ren.id}`)).status === 200);
+    await update(webp, true);
+    await here();
+    check("neither side sees the other after removal", !(await renFor(kai)) && !(await list(ren)).some((f) => f.id === kai.id));
+    check("no later picture reaches Kai or Sam", (await pictureFor(kai)).status === 404 && (await pictureFor(sam)).status === 404);
+    check("Ren cannot see Kai's picture", (await call(ren, "GET", `/v1/people/${kai.id}/picture`)).status === 404);
+  } finally {
+    for (const who of [kai, ren, sam]) await call(who, "DELETE", "/v1/me");
+  }
+  console.log(failures === 0 ? "all passed" : `${failures} failed`);
+  process.exit(failures === 0 ? 0 : 1);
+}
 
 // Sam and Kai ask each other: friends at once.
 await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
