@@ -38,15 +38,17 @@ pub struct Config {
 pub(crate) struct RelayAllow {
     mode: RelayMode,
     allowed: Arc<Vec<RelayUrl>>,
+    /// Public relays that answered HTTPS, fastest first. None for custom
+    /// configurations or when the check could not find a working route.
+    online: Vec<RelayUrl>,
     /// How many relay addresses were dropped because they were not on the list.
     ignored: Arc<AtomicU64>,
 }
 
 impl RelayAllow {
     /// A public relay may answer QUIC discovery but fail its HTTPS handshake.
-    /// Check iroh's existing ping route in parallel before the Pod and its
-    /// doorbell choose a home. Keep the guest's ticket allow-list intact.
-    pub(crate) async fn for_host(relays: &Relays) -> Result<Self, TransportError> {
+    /// Check iroh's existing ping route on both sides before choosing a route.
+    pub(crate) async fn checked(relays: &Relays) -> Result<Self, TransportError> {
         let mut allow = Self::new(relays)?;
         if *relays != Relays::Public || allow.allowed.len() < 2 {
             return Ok(allow);
@@ -84,12 +86,22 @@ impl RelayAllow {
         Ok(allow)
     }
 
-    fn prefer_online(&mut self, online: &[RelayUrl]) {
-        let usable: Vec<_> =
-            self.allowed.iter().filter(|url| online.contains(url)).cloned().collect();
-        // With no conclusive answer, leave discovery and retries to iroh.
-        if !usable.is_empty() && usable.len() < self.allowed.len() {
-            self.mode = RelayMode::custom(usable);
+    pub(crate) fn prefer_online(&mut self, online: &[RelayUrl]) {
+        self.online = online.iter().filter(|url| self.allowed.contains(url)).cloned().collect();
+    }
+
+    /// Each route has its own iroh home. Keep ticket trust separate from
+    /// the narrower set of addresses allowed on any one connection.
+    pub(crate) fn routes(&self) -> impl Iterator<Item = Option<RelayUrl>> + '_ {
+        self.online.iter().cloned().map(Some).chain(self.online.is_empty().then_some(None))
+    }
+
+    pub(crate) fn pinned(&self, relay: &RelayUrl) -> Self {
+        Self {
+            mode: RelayMode::custom([relay.clone()]),
+            allowed: Arc::new(vec![relay.clone()]),
+            online: Vec::new(),
+            ignored: self.ignored.clone(),
         }
     }
 
@@ -114,7 +126,12 @@ impl RelayAllow {
             }
         };
         let allowed: Vec<RelayUrl> = mode.relay_map().urls::<Vec<RelayUrl>>();
-        Ok(Self { mode, allowed: Arc::new(allowed), ignored: Arc::new(AtomicU64::new(0)) })
+        Ok(Self {
+            mode,
+            allowed: Arc::new(allowed),
+            online: Vec::new(),
+            ignored: Arc::new(AtomicU64::new(0)),
+        })
     }
 
     pub(crate) fn mode(&self) -> RelayMode {
@@ -177,9 +194,13 @@ mod tests {
         let all = allow.allowed();
         let other = "https://relay.example.org".parse::<RelayUrl>().expect("URL");
         allow.prefer_online(&[]);
+        assert_eq!(allow.routes().collect::<Vec<_>>(), [None]);
         assert_eq!(allow.mode().relay_map().urls::<Vec<_>>(), *all);
         allow.prefer_online(&[other.clone(), all[0].clone()]);
-        assert_eq!(allow.mode().relay_map().urls::<Vec<_>>(), [all[0].clone()]);
+        assert_eq!(allow.routes().collect::<Vec<_>>(), [Some(all[0].clone())]);
+        let route = allow.pinned(&all[0]);
+        assert_eq!(route.mode().relay_map().urls::<Vec<_>>(), [all[0].clone()]);
+        assert!(!route.allows(&all[1]));
         assert!(!allow.allows(&other));
         assert!(all.iter().all(|url| allow.allows(url)));
     }

@@ -20,15 +20,20 @@ in [spikes/link](../../spikes/link/README.md).
 ## Establishing a connection
 
 1. The host binds its Pod endpoint when the listener presses `Create a Pod`, before any
-   invitation exists, and waits up to 4 s until the endpoint has chosen a home relay. On a cold
+   invitation exists, and waits up to 8 s for a relay connection (`HOST_RELAY_WAIT`). On a cold
    start that took 3.1 s in the spike. Nothing is bound earlier: at the home screen the program
    holds no socket at all, and the endpoint is closed again when the Pod ends (measured,
    [docs/evidence/network](../evidence/network/README.md)). From the press to the code on the
    screen took 6.7 to 7.3 s in the end-to-end runs (step 2 in
    [docs/evidence/e2e](../evidence/e2e/README.md)), which includes the doorbell coming online.
-2. The guest binds its own endpoint with a fresh key.
-3. The guest dials the host's key. With an invitation link the relay is named in the ticket. With
-   only a key, the lookup service supplies it.
+2. Both ends check the configured public relays over HTTPS. Each side binds one iroh endpoint
+   per responding relay under its own fresh key. The host does this for the Pod and separately
+   for the code's doorbell. Only the first endpoint for each key publishes a lookup record.
+   Private relay lists and inconclusive checks keep iroh's usual single endpoint and discovery.
+3. The guest dials the host's key. A reachable relay named in a ticket gets first try. Otherwise
+   the guest starts with the first relay to answer its own check. It starts another attempt every
+   1.5 s while waiting (`Routes::connect`). Only the first authenticated connection carries the
+   proof. Host admission, invitation limits and seats are shared across all routes.
 4. The first packets travel through the relay. Both sides then try direct UDP paths (their local
    addresses, and the public addresses the relay observed) and move to the best one that works.
    In the spike this took 152 to 175 ms. If none works, the link stays on the relay.

@@ -58,7 +58,13 @@ export type RefuseReason =
   | "closed"
   | "expired"
   | "other";
-export type DialFailure = "unreachable" | "timeout" | "code_rejected" | "refused" | "local";
+export type DialFailure =
+  | "unreachable"
+  | "no_shared_relay"
+  | "timeout"
+  | "code_rejected"
+  | "refused"
+  | "local";
 export type RejectReason =
   | "not_allowed"
   | "gone"

@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{EndpointAddr, SecretKey};
 use orca_protocol::{
     ALPN_DOORBELL, ALPN_POD, Proof, close,
     frame::FrameReader,
@@ -30,7 +30,7 @@ use crate::{
     error::{DialError, TransportError},
     iroh_link::{IrohLink, Role, lock},
     link::Link,
-    net::{self, Spec},
+    net::{self, Routes},
 };
 
 /// How long one connection attempt to a Pod may take.
@@ -75,7 +75,7 @@ pub struct Dialed {
 
 /// The guest's endpoint.
 pub struct GuestEndpoint {
-    endpoint: Endpoint,
+    endpoint: Routes,
     allow: RelayAllow,
     hints: Mutex<HashMap<[u8; 32], Vec<SocketAddr>>>,
     patience: Mutex<Duration>,
@@ -91,15 +91,8 @@ impl fmt::Debug for GuestEndpoint {
 impl GuestEndpoint {
     /// Binds an endpoint that only dials. It publishes nothing.
     pub async fn bind(config: &Config) -> Result<Self, TransportError> {
-        let allow = RelayAllow::new(&config.relays)?;
-        let endpoint = net::bind(Spec {
-            config,
-            allow: &allow,
-            secret: SecretKey::generate(),
-            alpn: None,
-            publish: false,
-        })
-        .await?;
+        let allow = RelayAllow::checked(&config.relays).await?;
+        let endpoint = Routes::bind(config, &allow, SecretKey::generate(), None).await?;
         Ok(Self {
             endpoint,
             allow,
@@ -213,8 +206,7 @@ impl GuestEndpoint {
         let addr = self.address(key, relay)?;
         let conn = timeout(CONNECT_WAIT, self.endpoint.connect(addr, ALPN_POD))
             .await
-            .map_err(|_| DialError::Timeout)?
-            .map_err(|e| DialError::Unreachable(e.to_string()))?;
+            .map_err(|_| DialError::Timeout)??;
         let exported_admission =
             net::exported(&conn, EXPORT_ADMISSION_PROOF).map_err(DialError::Local)?;
         let exported_match = net::exported(&conn, EXPORT_MATCH).map_err(DialError::Local)?;
@@ -286,7 +278,7 @@ enum Attempt {
 }
 
 async fn ring_one(
-    endpoint: Endpoint,
+    endpoint: Routes,
     addr: EndpointAddr,
     code_key: [u8; 32],
     deadline: Instant,

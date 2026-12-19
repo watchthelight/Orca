@@ -15,7 +15,7 @@ use std::{
 };
 
 use iroh::{
-    Endpoint, SecretKey,
+    SecretKey,
     endpoint::{Connection, Incoming as QuicIncoming, RecvStream, SendStream},
 };
 use orca_protocol::{
@@ -41,7 +41,7 @@ use crate::{
     invites::{Attempt, Invites, SeatTaken},
     iroh_link::{IrohLink, Role, lock},
     link::Link,
-    net::{self, Spec},
+    net::{self, Routes},
 };
 
 pub use crate::invites::{Admission, Notice};
@@ -87,7 +87,7 @@ impl State {
 }
 
 pub(crate) struct Shared {
-    pub(crate) endpoint: Endpoint,
+    pub(crate) endpoint: Routes,
     pub(crate) allow: RelayAllow,
     pub(crate) config: Config,
     pub(crate) key: [u8; 32],
@@ -122,7 +122,7 @@ impl Shared {
 
     /// The ticket bytes for a secret: this Pod's key, the secret, and the home relay if known.
     pub(crate) fn ticket(&self, secret: [u8; 16]) -> Result<Ticket, TransportError> {
-        let relay = self.endpoint.addr().relay_urls().next().map(ToString::to_string);
+        let relay = self.endpoint.relay();
         let mut ticket = Ticket { host: self.key, secret, relay };
         if ticket.to_bytes().is_err() {
             // A relay address that does not fit the ticket format is left out: the guest then
@@ -182,7 +182,7 @@ pub struct PodListener {
 struct Drawn {
     code: Code,
     code_key: [u8; 32],
-    bell: Endpoint,
+    bell: Routes,
     at: Instant,
 }
 
@@ -195,13 +195,12 @@ async fn draw(shared: Arc<Shared>) -> Result<Drawn, TransportError> {
         .await
         .map_err(|e| TransportError::Stretch(e.to_string()))?
         .map_err(|e| TransportError::Stretch(e.to_string()))?;
-    let bell = net::bind(Spec {
-        config: &shared.config,
-        allow: &shared.allow,
-        secret: SecretKey::from_bytes(&stretched.doorbell_secret),
-        alpn: Some(ALPN_DOORBELL),
-        publish: true,
-    })
+    let bell = Routes::bind(
+        &shared.config,
+        &shared.allow,
+        SecretKey::from_bytes(&stretched.doorbell_secret),
+        Some(ALPN_DOORBELL),
+    )
     .await?;
     if !shared.allow.is_disabled() {
         // Give the doorbell a moment to reach its relay and publish itself.
@@ -219,15 +218,8 @@ impl fmt::Debug for PodListener {
 impl PodListener {
     /// Binds the Pod endpoint with a fresh key and starts accepting connections.
     pub async fn bind(config: &Config) -> Result<Self, TransportError> {
-        let allow = RelayAllow::for_host(&config.relays).await?;
-        let endpoint = net::bind(Spec {
-            config,
-            allow: &allow,
-            secret: SecretKey::generate(),
-            alpn: Some(ALPN_POD),
-            publish: true,
-        })
-        .await?;
+        let allow = RelayAllow::checked(&config.relays).await?;
+        let endpoint = Routes::bind(config, &allow, SecretKey::generate(), Some(ALPN_POD)).await?;
         let key = net::key_bytes(&endpoint.id());
         let (queue_tx, queue_rx) = mpsc::channel(MAX_UNADMITTED + 2);
         let (shutdown, _) = watch::channel(false);
@@ -267,13 +259,7 @@ impl PodListener {
     /// address fits an invitation. A guest who has a seat is told it together with the key
     /// when the Pod moves here (protocol minor 8).
     pub fn relay(&self) -> Option<String> {
-        self.shared
-            .endpoint
-            .addr()
-            .relay_urls()
-            .next()
-            .map(ToString::to_string)
-            .filter(|url| url.len() <= orca_protocol::invite::MAX_RELAY_URL)
+        self.shared.endpoint.relay().filter(|url| url.len() <= orca_protocol::invite::MAX_RELAY_URL)
     }
 
     /// Waits until the endpoint can be reached from outside (its home relay is known), or the
@@ -340,12 +326,8 @@ impl PodListener {
         let id = lock(&self.shared.state).fresh_id();
 
         let (stop_tx, stop_rx) = oneshot::channel();
-        let handle = doorbell::Handle::new(
-            id,
-            stop_tx,
-            net::key_bytes(&bell.id()),
-            net::loopback_addrs(&bell),
-        );
+        let handle =
+            doorbell::Handle::new(id, stop_tx, net::key_bytes(&bell.id()), bell.direct_addrs());
         let installed = {
             let mut state = lock(&self.shared.state);
             if state.closed {
@@ -431,7 +413,7 @@ impl PodListener {
     /// The sockets of the Pod endpoint on this machine, with loopback in place of wildcard
     /// addresses. For tests that run without a relay and for diagnostics.
     pub fn direct_addrs(&self) -> Vec<SocketAddr> {
-        net::loopback_addrs(&self.shared.endpoint)
+        self.shared.endpoint.direct_addrs()
     }
 
     /// The key and sockets of the doorbell, while a code is open. For tests that run without a

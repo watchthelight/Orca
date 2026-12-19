@@ -70,6 +70,10 @@ pub enum TransportError {
 /// A guest could not reach the Pod.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum DialError {
+    /// The public relay in the invitation failed the HTTPS check and no
+    /// other route reached that Pod.
+    #[error("could not reach the Pod through a shared relay")]
+    NoSharedRelay,
     /// Nothing answered at the host's address: it is offline, or the network blocks the way.
     #[error("the Pod could not be reached: {0}")]
     Unreachable(String),

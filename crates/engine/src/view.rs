@@ -46,6 +46,8 @@ pub enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DialFailure {
+    /// The invitation's relay failed HTTPS and the other routes failed too.
+    NoSharedRelay,
     /// The host could not be found or reached.
     Unreachable,
     /// The host did not answer in time.
@@ -61,6 +63,7 @@ pub enum DialFailure {
 impl From<&DialError> for DialFailure {
     fn from(error: &DialError) -> Self {
         match error {
+            DialError::NoSharedRelay => Self::NoSharedRelay,
             DialError::Unreachable(_) => Self::Unreachable,
             DialError::Timeout => Self::Timeout,
             DialError::CodeRejected => Self::CodeRejected,

@@ -62,6 +62,37 @@ async fn a_new_host_can_issue_a_reachable_link_within_the_app_wait() {
     guest.close().await;
 }
 
+/// A link can outlive the route it named. The host listens on a working
+/// public relay and the invitation names a different, trusted one.
+#[tokio::test]
+#[ignore = "needs outbound internet: public relays"]
+async fn an_old_relay_hint_does_not_strand_an_invitation() {
+    let config = Config { relay_only: true, ..Config::default() };
+    let listener = PodListener::bind(&config).await.expect("host");
+    assert!(listener.ready(orca_transport::HOST_RELAY_WAIT).await);
+    let link = listener.open_link().expect("link");
+    let Invitation::Ticket(mut ticket) = Invitation::parse(&link).expect("parse") else {
+        panic!("expected a ticket");
+    };
+    let home =
+        ticket.relay.as_deref().expect("online relay").parse::<iroh::RelayUrl>().expect("url");
+    let other = iroh::defaults::prod::default_relay_map()
+        .urls::<Vec<iroh::RelayUrl>>()
+        .into_iter()
+        .find(|url| url != &home)
+        .expect("second relay");
+    ticket.relay = Some(other.to_string());
+    let guest = GuestEndpoint::bind(&config).await.expect("guest");
+    let dialed = guest.dial(&Invitation::Ticket(ticket)).await.expect("fallback");
+    let host = check_link(&listener, &dialed, Admission::Link).await;
+    assert_eq!(host.remote_key(), guest.key());
+    assert_eq!(dialed.link.remote_key(), listener.key());
+    assert_eq!(dialed.link.path().kind, orca_transport::PathKind::Relayed);
+    assert!(!dialed.relay_ignored);
+    listener.close().await;
+    guest.close().await;
+}
+
 async fn check_link(
     listener: &PodListener,
     dialed: &orca_transport::Dialed,

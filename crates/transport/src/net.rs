@@ -3,24 +3,27 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use iroh::{
-    Endpoint, EndpointId, RelayMode, SecretKey,
+    Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey, Watcher,
     address_lookup::{DnsAddressLookup, PkarrPublisher, PkarrResolver},
-    endpoint::{Connection, IdleTimeout, NetReportConfig, QuicTransportConfig, VarInt, presets},
+    endpoint::{
+        Connection, IdleTimeout, Incoming, NetReportConfig, QuicTransportConfig, VarInt, presets,
+    },
 };
+use n0_future::{FuturesUnordered, StreamExt, join_all};
 
 use crate::{
     IDLE_TIMEOUT, KEEP_ALIVE,
-    config::{Config, RelayAllow},
-    error::TransportError,
+    config::{Config, RelayAllow, canonical},
+    error::{DialError, TransportError},
     lookup::AllowListed,
 };
 
 /// What one endpoint is for.
-pub(crate) struct Spec<'a> {
+struct Spec<'a> {
     pub config: &'a Config,
     pub allow: &'a RelayAllow,
     pub secret: SecretKey,
@@ -28,6 +31,118 @@ pub(crate) struct Spec<'a> {
     pub alpn: Option<&'static [u8]>,
     /// Whether the endpoint publishes its home relay to the lookup service.
     pub publish: bool,
+}
+
+/// iroh keeps one home relay per endpoint. Each public route therefore
+/// needs its own socket, all with the same per-Pod or per-guest identity.
+/// A single socket handles private maps, disabled relays and inconclusive checks.
+#[derive(Clone)]
+pub(crate) struct Routes(Vec<(Option<RelayUrl>, Endpoint)>);
+
+impl Routes {
+    pub(crate) async fn bind(
+        config: &Config,
+        allow: &RelayAllow,
+        secret: SecretKey,
+        alpn: Option<&'static [u8]>,
+    ) -> Result<Self, TransportError> {
+        let mut routes = Vec::new();
+        for relay in allow.routes() {
+            let pinned = relay.as_ref().map(|url| allow.pinned(url));
+            let result = bind(Spec {
+                config,
+                allow: pinned.as_ref().unwrap_or(allow),
+                secret: secret.clone(),
+                alpn,
+                // Only one publisher may write the lookup record for a key.
+                publish: alpn.is_some() && routes.is_empty(),
+            })
+            .await;
+            match result {
+                Ok(endpoint) => routes.push((relay, endpoint)),
+                Err(e) if routes.is_empty() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        Ok(Self(routes))
+    }
+
+    pub(crate) fn id(&self) -> EndpointId {
+        self.0[0].1.id()
+    }
+
+    pub(crate) fn direct_addrs(&self) -> Vec<SocketAddr> {
+        loopback_addrs(&self.0[0].1)
+    }
+
+    pub(crate) fn relay(&self) -> Option<String> {
+        self.0.iter().find_map(|(_, endpoint)| {
+            endpoint
+                .home_relay_status()
+                .get()
+                .iter()
+                .find(|s| s.is_connected())
+                .map(|s| s.url().to_string())
+        })
+    }
+
+    pub(crate) async fn online(&self) {
+        let mut pending: FuturesUnordered<_> = self.0.iter().map(|(_, ep)| ep.online()).collect();
+        pending.next().await;
+    }
+
+    pub(crate) async fn accept(&self) -> Option<Incoming> {
+        let mut pending: FuturesUnordered<_> = self.0.iter().map(|(_, ep)| ep.accept()).collect();
+        while let Some(incoming) = pending.next().await {
+            if incoming.is_some() {
+                return incoming;
+            }
+        }
+        None
+    }
+
+    pub(crate) async fn close(&self) {
+        join_all(self.0.iter().map(|(_, ep)| ep.close())).await;
+    }
+
+    /// Give the advertised relay a head start. If it failed HTTPS or was
+    /// absent, start with the fastest responding local relay. Only a completed
+    /// TLS connection wins, before any invitation proof is written.
+    pub(crate) async fn connect(
+        &self,
+        addr: EndpointAddr,
+        alpn: &'static [u8],
+    ) -> Result<Connection, DialError> {
+        let hint = addr.relay_urls().next().map(canonical);
+        let mut routes: Vec<_> = self.0.iter().collect();
+        routes.sort_by_key(|(url, _)| url.as_ref().map(canonical) != hint);
+        let missed_hint = hint.is_some()
+            && routes.iter().all(|(url, _)| url.is_some() && url.as_ref().map(canonical) != hint);
+        let mut pending = FuturesUnordered::new();
+        for (index, (url, endpoint)) in routes.into_iter().enumerate() {
+            let target = match url {
+                None => addr.clone(),
+                Some(url) => addr.ip_addrs().copied().fold(
+                    EndpointAddr::new(addr.id).with_relay_url(url.clone()),
+                    EndpointAddr::with_ip_addr,
+                ),
+            };
+            pending.push(async move {
+                if index > 0 {
+                    tokio::time::sleep(Duration::from_millis(1500 * index as u64)).await;
+                }
+                endpoint.connect(target, alpn).await
+            });
+        }
+        let mut error = DialError::Timeout;
+        while let Some(result) = pending.next().await {
+            match result {
+                Ok(connection) => return Ok(connection),
+                Err(e) => error = DialError::Unreachable(e.to_string()),
+            }
+        }
+        Err(if missed_hint { DialError::NoSharedRelay } else { error })
+    }
 }
 
 /// The QUIC settings of every link: keep-alive 2 s, idle timeout 12 s, one stream the peer may
@@ -57,7 +172,7 @@ fn report_config() -> NetReportConfig {
 
 /// Binds an endpoint. iroh is built without its port mapper (see the root manifest), so nothing
 /// here asks a router for anything.
-pub(crate) async fn bind(spec: Spec<'_>) -> Result<Endpoint, TransportError> {
+async fn bind(spec: Spec<'_>) -> Result<Endpoint, TransportError> {
     if spec.config.relay_only && spec.allow.is_disabled() {
         return Err(TransportError::Config("relay_only needs relays".into()));
     }
@@ -123,4 +238,48 @@ pub(crate) fn loopback_addrs(endpoint: &Endpoint) -> Vec<SocketAddr> {
             addr
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Relays;
+    use orca_protocol::ALPN_POD;
+    use tokio::time::timeout;
+
+    /// Model two different HTTPS results. Both peers have a different first
+    /// choice. Only their second relay is shared. Neither peer has UDP.
+    #[tokio::test]
+    #[ignore = "needs outbound internet: public relays"]
+    async fn different_first_choices_connect_over_the_shared_backup() {
+        let config = Config { relay_only: true, ..Config::default() };
+        let mut host = RelayAllow::checked(&Relays::Public).await.expect("public map");
+        let common = host.routes().flatten().next().expect("one reachable relay");
+        let all = host.allowed();
+        let mut others = all.iter().filter(|url| **url != common);
+        let advertised = others.next().expect("host preference").clone();
+        let mut guest = host.clone();
+        host.prefer_online(&[advertised.clone(), common.clone()]);
+        guest.prefer_online(&[others.next().expect("guest preference").clone(), common]);
+        let host = Routes::bind(&config, &host, SecretKey::generate(), Some(ALPN_POD))
+            .await
+            .expect("host");
+        let guest =
+            Routes::bind(&config, &guest, SecretKey::generate(), None).await.expect("guest");
+        assert_eq!((host.0.len(), guest.0.len()), (2, 2));
+        let addr = EndpointAddr::new(host.id()).with_relay_url(advertised);
+        timeout(Duration::from_secs(25), async {
+            host.0[1].1.online().await;
+            let accept = async { host.accept().await.expect("incoming").await.expect("accept") };
+            let (client, server) = tokio::join!(guest.connect(addr, ALPN_POD), accept);
+            let client = client.expect("shared relay");
+            assert_eq!(client.remote_id(), host.id());
+            assert_eq!(server.remote_id(), guest.id());
+            client.send_datagram(bytes::Bytes::from_static(b"test")).expect("send");
+            assert_eq!(&server.read_datagram().await.expect("receive")[..], b"test");
+        })
+        .await
+        .expect("shared route in time");
+        tokio::join!(guest.close(), host.close());
+    }
 }

@@ -194,16 +194,11 @@ attempts. That code is no longer valid.") and offers a new code. Nothing is retr
 
 ## When a code cannot be resolved
 
-A code depends on the public lookup service: the guest derives the doorbell's key from the code
-and asks that service which relay the doorbell sits on. If the service is down, slow or blocked
-on the guest's network, no doorbell answers and the guest is told "The host could not be
-reached. Check the code and both internet connections." Nothing is retried in the background.
-
-The invitation link is the way around it. Its ticket names the Pod endpoint's key and the relay
-it sits on, so the guest dials without asking the lookup service anything. The waiting screen
-offers "Copy link" next to "Copy code" for that reason. A link needs the relay to be reachable,
-and if the relays are down as well, no Pod can be joined from another network until they are
-back.
+The guest derives the doorbell's key from the code. It tries the public relays that answered
+its HTTPS check. When the check finds none, the guest falls back to the lookup service.
+The invitation link skips the doorbell and gives the guest the Pod key and a preferred relay.
+Ask to join uses the same ticket. Both routes require a relay the host and guest can reach
+for the initial connection. Older hosts may listen only on the relay in the ticket.
 
 ## The HTTPS page
 

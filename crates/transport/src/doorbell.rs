@@ -9,7 +9,7 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use iroh::{Endpoint, endpoint::Connection};
+use iroh::endpoint::Connection;
 use orca_protocol::{
     close,
     invite::{
@@ -56,7 +56,7 @@ impl Drop for Handle {
 /// Answers at the doorbell of code `id` until told to stop.
 pub(crate) async fn run(
     shared: Arc<Shared>,
-    bell: Endpoint,
+    bell: net::Routes,
     id: u64,
     code_key: [u8; 32],
     mut stop: oneshot::Receiver<()>,
