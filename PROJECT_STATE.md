@@ -3,6 +3,47 @@
 
 Last updated: 2026-12-19.
 
+## Co-fronting confirmation (2026-12-19)
+
+The owner confirmed Liminal co-fronting was resolved. This closes the
+3.1.12 checklist item after the display and first interaction checks
+and moves the working version from 3.1.17 to 3.1.22.
+
+Windows build 26200, Cargo 1.99.1, Node 26.15.1, source at 9cb5aaf.
+
+- Passed simulation. `node scripts/probes/liminal-window.mjs` passed.
+  `cargo test --locked -p orca-native more_cofront` passed 12 tests and
+  ignored five. `cargo test --locked -p orca-app -p orca-native -p orca-players liminal`
+  passed 59 tests and ignored eight. No new live front change was observed.
+
+## Pod invitations and test player isolation (2026-12-19)
+
+Windows build 26200, Cargo 1.99.1. At 9cb5aaf the public host checks the
+existing HTTPS ping route on iroh's configured relays in parallel. It
+keeps the original map if none answer. Guest ticket filtering is unchanged.
+
+- Failed before the fix. The public code check timed out waiting 30 seconds
+  for a relay. The link check also missed the app's four second wait.
+- Passed live. `cargo test --locked -p orca-transport --test live_relay -- --ignored --nocapture`
+  passed three tests. The host for a new link was online after 4.31 seconds.
+  A guest with direct routes disabled connected and passed admission.
+  The code test reached a local path. Both peers ran on this machine.
+  The original remote Pod and the Friends request were not tested.
+- Windows EnumDesktopWindows found Spotify on a hidden test desktop.
+  The simulated player had left Open and Restart connected to real apps.
+  `simulation_never_runs_a_desktop_player_action` passed. The glass probe
+  with the fix left Spotify on the normal desktop with the same processes.
+
+## Pod menu and dismissal retest (2026-12-19)
+
+Windows build 26200, RTX 5070 Laptop GPU, 1100x740 at 96 DPI, cee91b4.
+`python scripts/probes/glass-frames.py OUT LAB --pod` compared the simulated
+guest menu with the 2.5.6 lab. In isolated-pod the artwork edge contrast
+fell from 32 to 10 at 25 ms and reached zero at 150 ms in the off-screen
+native samples. Edge fell from 30 to 6 at 141 ms and reached zero at 221 ms.
+The live window still had a 28.37 ms peak gap closing the dial at night.
+The transition and sky suites passed 29 tests. Keep the timing check open.
+
 ## Installation and updates audit (2026-12-19)
 
 Passed simulation at f43470c. Windows 11 build 26200, Cargo 1.99.1.

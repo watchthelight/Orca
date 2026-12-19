@@ -642,6 +642,42 @@ jobs:
           $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
           "program, Start menu link, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
 
+      - name: upgrade a signed 3.0.3 installation on the Windows runner
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . (Join-Path $env:RUNNER_TEMP 'windows-of.ps1')
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Orca\Orca.exe'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
+          $marker = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca\upgrade-check.txt'
+          $old = Join-Path $env:RUNNER_TEMP 'previous-orca.exe'
+          Invoke-WebRequest -Uri 'https://github.com/watchthelight/Orca/releases/download/v3.0.3/Orca.exe' -OutFile $old -MaximumRetryCount 2
+          $expected = 'd6c3d52af54aa10a363932b7acecba7d3aa3ab4b18a76177659dcbbc3d109ce4'
+          if ((Get-FileHash -LiteralPath $old).Hash -ne $expected) { throw 'unexpected 3.0.3 download' }
+          if ((Get-AuthenticodeSignature $old).Status -ne 'Valid') { throw 'invalid 3.0.3 signature' }
+          foreach ($source in @($old, (Resolve-Path 'out/Orca.exe').Path)) {
+            $version = (Get-Item -LiteralPath $source).VersionInfo.ProductVersion
+            $folder = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))
+            $setup = Join-Path $folder.FullName 'Orca-Install.exe'
+            Copy-Item -LiteralPath $source -Destination $setup
+            $run = Start-Process -FilePath $setup -PassThru
+            if (!$run.WaitForExit(60000) -or $run.ExitCode -ne 0) { throw "setup failed for $version" }
+            Start-Sleep -Seconds 20
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash $source).Hash) { throw 'installed bytes differ' }
+            if ((Get-ItemProperty $entry).DisplayVersion -ne $version) { throw 'installed version differs' }
+            $apps = @(Get-Process Orca | Where-Object Path -eq $installed)
+            if ($apps.Count -ne 1 -or (Get-ShownTitles $apps[0].Id) -notcontains 'Orca') { throw "no window for $version" }
+            if ($source -eq $old) {
+              Set-Content -LiteralPath $marker -Value 'keep'
+            } elseif ((Get-Content -LiteralPath $marker) -ne 'keep') {
+              throw 'upgrade lost the profile marker'
+            }
+            "Verified installed $version and its window"
+            Stop-Process -InputObject $apps[0] -Force
+            [void]$apps[0].WaitForExit(10000)
+          }
+
   draft:
     needs: [build, verify]
     if: needs.build.outputs.tag != ''

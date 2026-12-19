@@ -4,11 +4,14 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
-## 3.1.2 - Unreleased
+## 3.1.22 - 2026-12-19
 
-- You can follow your signed-in Liminal system without a public profile address. Turn on sharing separately for the signed-in window. If the window closes, the signed-in reading fails or Orca detects a different system, sharing stops until you turn it on again.
-- Orca checks all member pages seen by the Liminal window and uses active front log entries alongside member flags. This helps include co-fronters whose flags have not updated yet.
-- Settings distinguishes a saved public profile from a fresh reading. Checking for a closed Liminal window no longer speeds up public profile requests.
+- If Ask to join or a Pod link times out, update the host first and create a new Pod. Orca now checks which public relays answer over HTTPS before it picks one for invitations. Guests can still connect directly.
+- In Settings > Profile, follow your signed-in Liminal system without a public profile address. You can use Orca's separate window or choose Chrome 144 or later. Sharing needs your permission. It stops when the window closes, the reading fails or the system changes.
+- Orca checks all member pages seen by the Liminal window and reads active front entries alongside member flags. Friends clears an old group picture when the current front has no picture.
+- The window follows display changes more closely. Settings and the sky dial prepare more of their first animation in advance. This can add time at startup. A short pause can still occur when closing the dial at night.
+- Search ignores late results after a service switch. Orca remembers manual matches across restarts and distinguishes clean and explicit versions. Spotify artwork follows the visible rows. TIDAL skips unreliable album positions.
+- Signing out discards late account replies. Diagnostics omit more private data. Leaving a Pod clears pending chat, reaction and phone control requests.
 
 ## 3.0.3 - 2026-12-18
 
