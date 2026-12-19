@@ -36,7 +36,9 @@ Private messages, identities, channel names, server addresses and debug
 reports are never sent to the Pod. Sharing begins with a part selection.
 The Discord data shared with the Pod is the part and rounded ping.
 The host can also send an aggregate of existing player drift reports
-to listeners on protocol minor 11.
+to listeners on protocol minor 11. Minor 12 adds a confirmation flag
+and an estimated output allowance. Device IDs, process names and Windows
+timing details stay on this computer.
 Discord's separate activity switch keeps its existing behavior.
 
 ## Timing
@@ -67,11 +69,34 @@ saved manual offset stay unchanged. Independent playback stays independent.
 Singers use the common backing track without extra delay. They still hear
 each other through Discord with the call's own latency.
 
-The graph shows the last minute of local changes to the follower's extra
-music delay. A step marks a change, and dots mark individual Discord ping
-readings. Independent playback leaves a gap in the delay line. While a
-part is selected, the history continues with the panel closed. The history
-stays in memory and clears when monitoring stops or the Pod changes.
+The graph shows the last minute on a five-second grid. A step marks a
+change to local music delay. Signed labels give the adjustment in ms.
+Dots mark Discord ping and actual jitter buffer readings. The lines break
+at missing readings and after five seconds between samples. A preferred
+buffer is never drawn as an observation. Independent playback leaves a
+gap in the delay line. While a part is selected, the history continues
+with the panel closed. The history stays in memory and clears when
+monitoring stops or the Pod changes.
+
+## What to expect
+
+Selecting Sing from Off keeps your music in place. The listener chooses
+Listen and follows the Pod. Their Music delay shows the requested shift,
+and Drift shows their reported player position relative to its local
+target. A positive value means ahead. Moving from Listen to an active solo
+removes the extra delay on your player.
+
+The speaker icon enables a short dial-up cue for this Pod. It starts off.
+When enabled, the cue plays locally once during alignment after selecting
+a part. It uses the Windows default sound output. Its sound does not
+contribute to the estimate. Players synced requires recent timing reports
+from all participating players. It says nothing about when a syllable
+arrives. An older host may leave the result unconfirmed.
+
+The panel identifies shared or separate Windows render routes. Engine
+shows the processing interval. A tilde marks an estimated Bluetooth
+allowance. [Output timing](discord-alignment.md#output-timing) explains
+the assumptions and limits.
 
 ## Verification
 

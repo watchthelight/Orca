@@ -3,6 +3,25 @@
 
 Last updated: 2026-12-19.
 
+## Discord output timing and live adjustments (2026-12-19)
+
+Commits 6429c0e and af3e008 on discord-listener-offset. Unreleased.
+[Discord Sync](docs/design/discord-sync.md) covers Sing and Listen, the
+optional cue, the live graph and the meaning of Players synced. The
+[output timing notes](docs/design/discord-alignment.md#output-timing)
+give the sources, limits and test commands.
+
+- Passed live for local route identification. The read-only Windows
+  render probe found active Spotify and Discord sessions sharing USB.
+- Passed simulation. The Pod test discord_output_estimates_and_confirmation_follow_the_active_singer
+  confirmed both host directions and checked expiry. The interface tests
+  cover missing observations and breaks in the graph. The full pre-commit
+  run passed with 1303 Rust tests, 30 ignored, 379 desktop tests and one
+  expected failure. Svelte reported no warnings or errors. The protocol
+  change passed 216 fixtures.
+- Not tested live for audible alignment, a Bluetooth device switch or
+  cue playback. The cue test checks the generated samples silently.
+
 ## Automatic Discord alignment (2026-12-19)
 
 Commit 884e73a on discord-listener-offset, after 3.1.24. Unreleased.
