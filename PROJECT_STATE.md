@@ -828,6 +828,37 @@ Fix and tests `ac0c8b7`. Version 3.1.7.
 
 ## Friends and presence audit (2026-12-19)
 
+### Friends reconnect check (2026-12-19)
+
+Passed live at `f8cfd11` on Windows 11 build 26200, Cargo 1.99.1. This
+closes checklist item 3.1.17 and advances the working version from
+3.1.24 to 3.1.29. No tag, deployment or release.
+
+With `ORCA_DEV_ACCOUNTS=off`, `ORCA_DEV_FRIENDS_AT=https://api.orca.watchthelight.org`
+and both `ORCA_DEV_FRIENDS_DIR` and `ORCA_DEV_DATA_DIR` unset, run
+`cargo test --locked -p orca-app --lib friends_reconnect -- --ignored --nocapture`.
+The test ran three headless Orca App instances in one process with
+separate data folders. It used the deployed service and a test WebP.
+It did not exercise the desktop controls.
+
+- Both friends saw each other online and read the expected picture
+  after accepting a request by code. A stranger saw no presence
+  or picture for the requester.
+- One client kept sending heartbeats. It saw the other offline after
+  151 seconds without a heartbeat. Reopening the second client kept
+  its id. The first saw it online with the picture cleared, then
+  offline with the picture restored when it hid its presence.
+- With the second client closed again, the first removed the friend.
+  After reconnecting with presence on, both lists and request queues
+  were empty. Neither former friend could read the other's picture.
+  The stranger still had no access. The test deleted all three
+  service profiles and their temporary folders.
+- `scripts/precommit.py` passed at `f8cfd11`. The workspace run
+  passed 1292 Rust tests and ignored 30, including the live check
+  run separately above.
+
+### Earlier local checks (2026-12-19)
+
 Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Wrangler 4.176.0.
 Native fix `ecf5382`, local service test `7852cfc`. Version 3.1.7.
 
@@ -852,9 +883,8 @@ Native fix `ecf5382`, local service test `7852cfc`. Version 3.1.7.
   without a friends list. The status was not recorded. All 69 checks
   passed on rerun. `scripts/precommit.py` passed with 1228 Rust tests
   passed and 22 ignored, 379 desktop tests passed and one expected failure.
-- Not tested live. Repeat acceptance, offline expiry, reconnect and removal
-  with two running clients and verify presence and picture access from
-  both sides. Keep 3.1.17 open. No tag, deployment or release.
+- Not tested live during the local run. The reconnect check above
+  covers the remaining two-client test.
 
 ## Liminal co-fronting audit (2026-12-19)
 
