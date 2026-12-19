@@ -41,6 +41,33 @@ fn shell() -> Shell {
 }
 
 #[tokio::test]
+async fn discord_counts_seats_while_open_or_away_and_drops_the_count_on_leave() {
+    let mut shell = shell();
+    shell.set_discord(true);
+    assert_eq!(shell.last_discord, Some((true, None)));
+    shell.open = true;
+    shell.take_view(fixture("host-asking"));
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((1, 8)))), "a request is not a seat");
+    let mut view = fixture("playing");
+    let mut second = view.guests[0].clone();
+    second.id = 2;
+    view.guests.push(second);
+    shell.take_view(view);
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((3, 8)))));
+    shell.take_view(fixture("away-guest"));
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((2, 8)))));
+    shell.set_discord(false);
+    assert_eq!(shell.last_discord, Some((false, Some((2, 8)))));
+    shell.set_discord(true);
+    shell.leave(Screen::Home, false);
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, None)));
+}
+
+#[tokio::test]
 async fn a_new_pod_opens_on_the_player_and_somebody_asking_brings_the_invitation_back() {
     let mut shell = shell();
     shell.open = true;

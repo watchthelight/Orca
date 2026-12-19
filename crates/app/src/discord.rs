@@ -278,50 +278,72 @@ where
     log::info!("discord: connected");
     let mut nonce = 1u64;
     let mut now = *wanted.borrow_and_update();
-    if write.write_all(&frame(FRAME, &set_activity(activity(now, started), nonce))).await.is_err() {
+    if !now.on {
+        // Switched off during the handshake. Nothing was set on this connection.
         return Served::Ended;
     }
+    let mut latest = set_activity(activity(now, started), nonce);
+    if write.write_all(&frame(FRAME, &latest)).await.is_err() {
+        return Served::Ended;
+    }
+    let mut clear_by = None;
     loop {
-        tokio::select! {
-            got = read_frame(&mut read) => match got {
-                Some((PING, body)) => {
-                    if write.write_all(&frame(PONG, &body)).await.is_err() { return Served::Ended; }
-                }
-                Some((CLOSE, _)) | None => return Served::Ended,
-                Some((FRAME, body)) => {
-                    if body["cmd"] == "SET_ACTIVITY" {
-                        let ok = body["evt"] != "ERROR";
-                        shown.send_replace(ok && now.on);
-                        // Counts only, as Discord was given them.
-                        log::info!(
-                            "discord: activity {}: {}",
-                            if ok { "taken" } else { "refused" },
-                            match (now.on, now.pod) {
-                                (false, _) => "cleared".to_owned(),
-                                (true, None) => "orca".to_owned(),
-                                (true, Some((people, seats))) => format!("in a pod, {people} of {seats}"),
-                            }
-                        );
-                        if !ok {
-                            log::info!("discord: activity refused: {}", body["data"]["message"].as_str().unwrap_or("no reason"));
-                        }
+        // read_exact can already have taken part of a frame when the Pod changes.
+        // Keep that read alive across writes, including the final clear.
+        let mut incoming = std::pin::pin!(read_frame(&mut read));
+        let got = loop {
+            if let Some(deadline) = clear_by {
+                break tokio::time::timeout_at(deadline, &mut incoming).await.unwrap_or(None);
+            }
+            tokio::select! {
+                got = &mut incoming => break got,
+                changed = wanted.changed() => {
+                    if changed.is_err() { return Served::Ended; }
+                    now = *wanted.borrow_and_update();
+                    nonce += 1;
+                    latest = set_activity(activity(now, started), nonce);
+                    if write.write_all(&frame(FRAME, &latest)).await.is_err() {
+                        return Served::Ended;
+                    }
+                    if !now.on {
+                        clear_by = Some(tokio::time::Instant::now() + ANSWER);
                     }
                 }
-                Some(_) => {}
-            },
-            changed = wanted.changed() => {
-                if changed.is_err() { return Served::Ended; }
-                now = *wanted.borrow_and_update();
-                nonce += 1;
-                if write.write_all(&frame(FRAME, &set_activity(activity(now, started), nonce))).await.is_err() {
-                    return Served::Ended;
-                }
-                if !now.on {
-                    // Cleared; let Discord take it, then let the pipe go.
-                    let _ = tokio::time::timeout(ANSWER, read_frame(&mut read)).await;
+            }
+        };
+        match got {
+            Some((PING, body)) => {
+                if write.write_all(&frame(PONG, &body)).await.is_err() {
                     return Served::Ended;
                 }
             }
+            Some((CLOSE, _)) | None => return Served::Ended,
+            Some((FRAME, body))
+                if body["cmd"] == "SET_ACTIVITY" && body["nonce"] == latest["nonce"] =>
+            {
+                let ok = body["evt"] != "ERROR";
+                shown.send_replace(ok && now.on);
+                // Counts only, as Discord was given them.
+                log::info!(
+                    "discord: activity {}: {}",
+                    if ok { "taken" } else { "refused" },
+                    match (now.on, now.pod) {
+                        (false, _) => "cleared".to_owned(),
+                        (true, None) => "orca".to_owned(),
+                        (true, Some((people, seats))) => format!("in a pod, {people} of {seats}"),
+                    }
+                );
+                if !ok {
+                    log::info!(
+                        "discord: activity refused: {}",
+                        body["data"]["message"].as_str().unwrap_or("no reason")
+                    );
+                }
+                if !now.on {
+                    return Served::Ended;
+                }
+            }
+            Some(_) => {}
         }
     }
 }
@@ -365,7 +387,7 @@ mod tests {
     async fn a_made_up_discord_gets_the_activity_and_its_clear() {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (wanted_tx, mut wanted) = watch::channel(Wanted { on: true, pod: None });
-        let (shown, shown_rx) = watch::channel(false);
+        let (shown, mut shown_rx) = watch::channel(false);
         let server = tokio::spawn(async move {
             let (mut read, mut write) = tokio::io::split(theirs);
             let (op, hello) = read_frame(&mut read).await.expect("handshake");
@@ -379,7 +401,10 @@ mod tests {
                 assert_eq!(op, FRAME);
                 seen.push(body["args"]["activity"].clone());
                 write
-                    .write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "evt": null })))
+                    .write_all(&frame(
+                        FRAME,
+                        &json!({ "cmd": "SET_ACTIVITY", "nonce": body["nonce"] }),
+                    ))
                     .await
                     .expect("the made-up Discord writes");
             }
@@ -388,14 +413,18 @@ mod tests {
         let client = tokio::spawn(async move {
             serve(ours, "123", 9, &mut wanted, &shown).await;
         });
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(*shown_rx.borrow());
-        for people in [2, 3, 2] {
-            wanted_tx.send_replace(Wanted { on: true, pod: Some((people, 8)) });
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        for (i, pod) in
+            [None, Some((2, 8)), Some((3, 8)), Some((2, 8)), None].into_iter().enumerate()
+        {
+            if i != 0 {
+                wanted_tx.send_replace(Wanted { on: true, pod });
+            }
+            tokio::time::timeout(ANSWER, shown_rx.changed())
+                .await
+                .expect("reply in time")
+                .expect("reply");
+            assert!(*shown_rx.borrow());
         }
-        wanted_tx.send_replace(Wanted { on: true, pod: None });
-        tokio::time::sleep(Duration::from_millis(50)).await;
         wanted_tx.send_replace(Wanted { on: false, pod: None });
         client.await.expect("the made-up Discord writes");
         let seen = server.await.expect("the made-up Discord writes");
@@ -416,6 +445,95 @@ mod tests {
         assert_eq!(seen[5], Value::Null, "cleared when the switch goes off");
     }
 
+    async fn receive(pipe: &mut tokio::io::DuplexStream) -> (u32, Value) {
+        tokio::time::timeout(Duration::from_secs(2), read_frame(pipe))
+            .await
+            .expect("a reply in time")
+            .expect("the pipe stayed open")
+    }
+
+    async fn connected() -> (tokio::io::DuplexStream, watch::Sender<Wanted>, watch::Receiver<bool>)
+    {
+        // A write of more than a header only finishes once the reader has taken some bytes.
+        let (ours, mut peer) = tokio::io::duplex(8);
+        let (tx, mut wanted) = watch::channel(Wanted { on: true, pod: None });
+        let (shown, rx) = watch::channel(false);
+        tokio::spawn(async move {
+            serve(ours, "123", 9, &mut wanted, &shown).await;
+        });
+        assert_eq!(receive(&mut peer).await.0, HANDSHAKE);
+        peer.write_all(&frame(FRAME, &json!({ "evt": "READY" }))).await.expect("READY");
+        assert_eq!(receive(&mut peer).await.1["nonce"], "1");
+        (peer, tx, rx)
+    }
+
+    #[tokio::test]
+    async fn switching_off_before_ready_closes_without_sending_activity() {
+        let (ours, mut peer) = tokio::io::duplex(1024);
+        let (tx, mut wanted) = watch::channel(Wanted { on: true, pod: Some((2, 8)) });
+        let (shown, _) = watch::channel(false);
+        let client = tokio::spawn(async move {
+            serve(ours, "123", 9, &mut wanted, &shown).await;
+        });
+        assert_eq!(receive(&mut peer).await.0, HANDSHAKE);
+        tx.send_replace(Wanted::default());
+        peer.write_all(&frame(FRAME, &json!({ "evt": "READY" }))).await.expect("READY");
+        tokio::time::timeout(ANSWER, client).await.expect("closed on READY").expect("worker");
+        assert!(read_frame(&mut peer).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_latest_activity_reply_updates_shown() {
+        let (mut peer, tx, shown) = connected().await;
+        tx.send_replace(Wanted { on: true, pod: Some((2, 8)) });
+        assert_eq!(receive(&mut peer).await.1["nonce"], "2");
+        peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1" })))
+            .await
+            .expect("late reply");
+        peer.write_all(&frame(PING, &json!(1))).await.expect("ping");
+        assert_eq!(receive(&mut peer).await, (PONG, json!(1)));
+        assert!(!*shown.borrow(), "the Pod count has no answer yet");
+        peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "2" })))
+            .await
+            .expect("current reply");
+        peer.write_all(&frame(PING, &json!(2))).await.expect("ping");
+        assert_eq!(receive(&mut peer).await, (PONG, json!(2)));
+        assert!(*shown.borrow());
+    }
+
+    #[tokio::test]
+    async fn a_ping_does_not_acknowledge_a_clear() {
+        let (mut peer, tx, _) = connected().await;
+        tx.send_replace(Wanted::default());
+        let (_, clear) = receive(&mut peer).await;
+        assert_eq!(clear["args"]["activity"], Value::Null);
+        peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1" })))
+            .await
+            .expect("late reply");
+        peer.write_all(&frame(PING, &json!(3))).await.expect("ping");
+        assert_eq!(receive(&mut peer).await, (PONG, json!(3)));
+        peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": clear["nonce"] })))
+            .await
+            .expect("clear reply");
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                .await
+                .expect("closed after the clear")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_count_change_keeps_a_partly_read_frame() {
+        let (mut peer, tx, _) = connected().await;
+        let ping = frame(PING, &json!("two pieces"));
+        peer.write_all(&ping[..9]).await.expect("header and one byte");
+        tx.send_replace(Wanted { on: true, pod: Some((3, 8)) });
+        assert_eq!(receive(&mut peer).await.1["args"]["activity"]["party"]["size"], json!([3, 8]));
+        peer.write_all(&ping[9..]).await.expect("rest of the ping");
+        assert_eq!(receive(&mut peer).await, (PONG, json!("two pieces")));
+    }
+
     #[test]
     fn a_copy_without_an_application_id_says_so() {
         let discord = Discord::new(None);
@@ -428,6 +546,42 @@ mod tests {
     mod on_pipes {
         use super::*;
         use tokio::{net::windows::named_pipe::ServerOptions, sync::mpsc};
+
+        /// Check Discord's own reply format without publishing a test Pod or reading user data.
+        #[tokio::test]
+        #[ignore = "needs the Discord app and ORCA_DISCORD_CLIENT_ID"]
+        async fn live_discord_acknowledges_a_clear() {
+            let id = client_id().expect("Discord application id");
+            let hello = frame(HANDSHAKE, &json!({ "v": 1, "client_id": id }));
+            for n in 0..PIPE_COUNT {
+                let Some(mut pipe) = open(PIPES, n) else { continue };
+                if let Err(error) = pipe.write_all(&hello).await {
+                    eprintln!("pipe {n} closed at handshake ({error})");
+                    continue;
+                }
+                let Ok(Some((FRAME, ready))) =
+                    tokio::time::timeout(ANSWER, read_frame(&mut pipe)).await
+                else {
+                    eprintln!("pipe {n} did not return a handshake frame");
+                    continue;
+                };
+                if ready["evt"] != "READY" {
+                    eprintln!("pipe {n} refused the handshake");
+                    continue;
+                }
+                let clear = set_activity(activity(Wanted::default(), 0), 1);
+                pipe.write_all(&frame(FRAME, &clear)).await.expect("clear");
+                let (op, reply) = tokio::time::timeout(ANSWER, read_frame(&mut pipe))
+                    .await
+                    .expect("answer in time")
+                    .expect("reply");
+                assert_eq!(op, FRAME);
+                assert!(reply["cmd"] == "SET_ACTIVITY" && reply["nonce"] == clear["nonce"]);
+                assert!(reply["evt"].is_null(), "Discord refused the clear");
+                return;
+            }
+            panic!("no Discord pipe answered READY");
+        }
 
         /// What the made-up Discord on a pipe does with the one who connects.
         #[derive(Clone, Copy)]
@@ -467,7 +621,7 @@ mod tests {
                     let answer = if op == HANDSHAKE {
                         json!({ "cmd": "DISPATCH", "evt": "READY" })
                     } else {
-                        json!({ "cmd": "SET_ACTIVITY", "evt": null })
+                        json!({ "cmd": "SET_ACTIVITY", "nonce": body["nonce"] })
                     };
                     if write.write_all(&frame(FRAME, &answer)).await.is_err() {
                         return;
@@ -559,6 +713,47 @@ mod tests {
             let (_, set) = next(&mut seen).await;
             assert_eq!(set["args"]["activity"], Value::Null, "cleared");
             shown(&discord, false).await;
+        }
+
+        #[tokio::test]
+        async fn discord_restarts_during_a_pod_and_the_switch_still_clears_it() {
+            let pipes = prefix("restart");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let first = fake(&pipes, 0, Kind::Answers, tx.clone());
+            let discord = Discord::on_pipes(Some("123".into()), pipes.clone());
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            discord.start(&tokio::runtime::Handle::current());
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            let before = next(&mut seen).await.1["args"]["activity"].clone();
+            assert_eq!(before["party"]["size"], json!([2, 8]));
+            shown(&discord, true).await;
+
+            first.abort();
+            assert!(first.await.expect_err("server stopped").is_cancelled());
+            shown(&discord, false).await;
+            let second = fake(&pipes, 1, Kind::Answers, tx.clone());
+            // The worker must reconnect without another change from the page.
+            let hello = tokio::time::timeout(RETRY + ANSWER, seen.recv())
+                .await
+                .expect("retried")
+                .expect("reconnected");
+            assert_eq!(hello.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], before);
+            shown(&discord, true).await;
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            assert_eq!(next(&mut seen).await.1["args"]["activity"]["party"]["size"], json!([3, 8]));
+            discord.set(Wanted { on: false, pod: Some((3, 8)) });
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], Value::Null);
+            tokio::time::timeout(ANSWER, second).await.expect("closed").expect("server");
+            shown(&discord, false).await;
+
+            let _third = fake(&pipes, 0, Kind::Answers, tx);
+            discord.set(Wanted { on: false, pod: Some((2, 8)) });
+            assert!(tokio::time::timeout(Duration::from_millis(300), seen.recv()).await.is_err());
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], before);
+            shown(&discord, true).await;
         }
 
         #[tokio::test]
