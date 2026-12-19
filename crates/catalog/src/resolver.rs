@@ -1,7 +1,7 @@
 // <wtl> project: orca | file: crates/catalog/src/resolver.rs | author: watchthelight </wtl>
 //! Finding this side's version of a wanted track.
 //!
-//! Order: the provider's own id in `wanted.refs`, then a verified earlier mapping, then the ISRC,
+//! Order: the listener's choice, the provider's own id, a verified earlier mapping, then the ISRC,
 //! then a text search. The best candidate wins by state first (`Matched` before `Alternative`)
 //! and confidence second. Nothing here retries in a loop: a lookup that failed or found nothing is
 //! remembered for [`FAILURE_TTL`], and the cause stays available through
@@ -61,6 +61,8 @@ impl Resolution {
 /// Where an answer came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
+    /// The listener chose this entry by hand for this exact track.
+    Manual,
     /// The wanted track already carried this provider's id.
     OwnId,
     /// A mapping verified earlier.
@@ -200,6 +202,12 @@ impl Resolver {
         let keys = keys_of(wanted);
         let ready = self.catalog.as_ref().is_some_and(|c| c.ready());
 
+        if let Some(choice) = choice_key(wanted)
+            && let Some(hit) = self.cached(&[choice], ready).await
+        {
+            return report(hit, Source::Manual, None);
+        }
+
         // 1. The provider's own id.
         if let Some(own) = wanted.refs.iter().find(|r| r.provider == self.provider)
             && let Some(found) = self.enrich_own(own, wanted, ready).await
@@ -302,6 +310,11 @@ impl Resolver {
     /// from an earlier answer, `Pending` when there is no catalog to ask. `None`: the catalog
     /// has to be asked.
     pub fn known(&self, wanted: &Track) -> Option<AvailabilityState> {
+        if let Some(choice) = choice_key(wanted)
+            && let Some((mapping, _)) = self.state.lock().ok()?.mappings.get(&choice)
+        {
+            return mapping.state();
+        }
         if wanted.refs.iter().any(|r| r.provider == self.provider) {
             return Some(AvailabilityState::Matched);
         }
@@ -466,6 +479,25 @@ impl Resolver {
         }
     }
 
+    /// Keep a listener's selection only after the service returns its catalog entry.
+    /// An in-flight automatic lookup writes different keys and cannot undo the selection.
+    pub fn remember_choice(
+        &self,
+        wanted: &Track,
+        chosen: &CatalogTrack,
+        availability: Availability,
+    ) {
+        let Some(key) = choice_key(wanted) else { return };
+        self.remember(
+            &[key],
+            &Scored {
+                track: chosen.clone(),
+                state: availability.state,
+                confidence: availability.confidence.unwrap_or_default(),
+            },
+        );
+    }
+
     fn remember(&self, keys: &[String], found: &Scored) {
         let Some(id) = found.track.id_in(self.provider).map(str::to_owned) else { return };
         let state = match found.state {
@@ -554,6 +586,25 @@ fn search_text(wanted: &Track) -> String {
     }
 }
 
+/// Scope a manual choice to the source recording. Artwork can change between Pods.
+/// Keep source links and the literal metadata out of the saved key.
+fn choice_key(track: &Track) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(&(
+        &track.refs,
+        &track.isrc,
+        &track.title,
+        &track.artists,
+        &track.album,
+        &track.version,
+        track.duration_ms,
+        track.explicit,
+        track.year,
+    ))
+    .ok()?;
+    Some(format!("choice:{}", data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))))
+}
+
 /// Cache keys: the ISRC when there is one, and always the normalized text key.
 fn keys_of(wanted: &Track) -> Vec<String> {
     let mut keys = Vec::new();
@@ -565,6 +616,11 @@ fn keys_of(wanted: &Track) -> Vec<String> {
     let title =
         normalize_text(&format!("{} {}", wanted.title, wanted.version.as_deref().unwrap_or("")));
     keys.push(format!("t:{title}|{}|{}", artists.join(","), wanted.duration_ms / 1000));
+    if let Some(explicit) = wanted.explicit {
+        for key in &mut keys {
+            key.push_str(if explicit { "|explicit" } else { "|clean" });
+        }
+    }
     keys
 }
 
@@ -593,7 +649,14 @@ fn load_file(path: &Path, provider: ProviderKind) -> BTreeMap<String, Mapping> {
     let mut body = read_body(path);
     let mut entries = body.entries.remove(provider_name(provider)).unwrap_or_default();
     // A hand-edited or damaged file must not feed odd ids into the catalog.
-    entries.retain(|_, m| m.state().is_some() && crate::sanitize::safe_id(&m.id).is_some());
+    entries.retain(|_, m| {
+        m.state().is_some()
+            && if provider == ProviderKind::SoundCloud {
+                crate::is_soundcloud_id(&m.id)
+            } else {
+                crate::sanitize::safe_id(&m.id).is_some()
+            }
+    });
     entries
 }
 
@@ -837,6 +900,44 @@ mod tests {
         let got = resolver.resolve(&wanted("Wet Hands", "C418", 90_000)).await;
         assert_eq!(got.availability.state, AvailabilityState::Matched);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_soundcloud_choice_keeps_its_compound_id_but_rejects_a_bad_path() {
+        let path = std::env::temp_dir()
+            .join(format!("orca-matches-{}.json", orca_protocol::ItemId::random()));
+        let json = serde_json::json!({"version":FILE_VERSION,"entries":{"soundcloud":{
+            "choice:one":{"id":"2302601423.c418:minecraft","state":"alternative","confidence":70},
+            "choice:two":{"id":"123../wrong","state":"matched","confidence":90}
+        }}});
+        std::fs::write(&path, json.to_string()).expect("write");
+        let mappings = load_file(&path, ProviderKind::SoundCloud);
+        std::fs::remove_file(path).expect("remove fixture");
+        assert_eq!(mappings.len(), 1);
+        assert_eq!(mappings["choice:one"].id, "2302601423.c418:minecraft");
+    }
+
+    #[test]
+    fn a_choice_follows_new_art_but_not_a_different_source_or_version() {
+        let mut track = wanted("Song", "Artist", 180_000);
+        track.refs.push(ProviderRef { provider: ProviderKind::Tidal, id: "123".into() });
+        let key = choice_key(&track).expect("choice");
+        track.artwork = Some("https://example.org/new.jpg".into());
+        assert_eq!(choice_key(&track).as_ref(), Some(&key));
+        track.refs[0].id = "456".into();
+        assert_ne!(choice_key(&track).as_ref(), Some(&key));
+        track.refs[0].id = "123".into();
+        track.version = Some("Live".into());
+        assert_ne!(choice_key(&track).as_ref(), Some(&key));
+    }
+
+    #[test]
+    fn clean_and_explicit_versions_do_not_share_a_text_mapping() {
+        let mut track = wanted("Song", "Artist", 180_000);
+        track.explicit = Some(true);
+        let explicit = keys_of(&track);
+        track.explicit = Some(false);
+        assert_ne!(keys_of(&track), explicit);
     }
 
     #[test]

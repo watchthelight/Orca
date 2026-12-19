@@ -396,7 +396,7 @@ impl Library {
         entry.found = Some(Found {
             availability: report.resolution.availability,
             track: report.resolution.found,
-            by_hand: false,
+            by_hand: report.source == Source::Manual,
             loose: false,
         });
     }
@@ -475,6 +475,7 @@ impl Library {
                         confidence: Some(verdict.confidence),
                     },
                 };
+                self.resolver.remember_choice(&entry.wanted, &track, availability);
                 Found { availability, track: Some(*track), by_hand: true, loose: false }
             }
             Looked::NoCatalog => {

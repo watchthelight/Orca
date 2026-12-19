@@ -332,6 +332,53 @@ async fn a_code_nobody_gave_out_reaches_no_pod() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_verified_manual_choice_survives_a_restart_until_the_match_file_is_cleared() {
+    let path =
+        std::env::temp_dir().join(format!("orca-choice-{}.json", orca_protocol::ItemId::random()));
+    let mut wanted = track(&catalog(), "blue-hour").await;
+    wanted.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: "4711".into() }];
+    for round in 0..3 {
+        let net = net();
+        let (a, b) = (SimPlayer::default(), SimPlayer::default());
+        let resolver = Resolver::new(catalog()).with_cache_file(&path);
+        let (host, guest) = open_pod(&net, &a, &b, resolver).await;
+        let mut view = guest.view();
+        let item = host.append(wanted.clone()).await.expect("add");
+        let ready = |v: &PodView| {
+            v.state
+                .queue
+                .current
+                .as_ref()
+                .is_some_and(|i| i.id == item && i.mine.lookup == Lookup::Ready)
+        };
+        let shown = see(&mut view, "track resolved", ready).await;
+        let mine = shown.state.queue.current.expect("current").mine;
+        if round == 1 {
+            assert_eq!(mine.id.as_deref(), Some("weightless"));
+            assert!(mine.by_hand);
+            std::fs::remove_file(&path).expect("clear");
+        } else {
+            assert_eq!(mine.id.as_deref(), Some("blue-hour"));
+            assert!(!mine.by_hand);
+        }
+        if round == 0 {
+            let link = ProviderRef { provider: ProviderKind::Simulated, id: "weightless".into() };
+            guest.command(Command::Attach { item, link }).await.expect("choose");
+            see(&mut view, "chosen track", |v| {
+                v.state
+                    .queue
+                    .current
+                    .as_ref()
+                    .is_some_and(|i| i.mine.by_hand && i.mine.id.as_deref() == Some("weightless"))
+            })
+            .await;
+        }
+        guest.command(Command::Leave).await.expect("leave");
+    }
+    std::fs::remove_file(path).expect("remove fixture");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_side_without_a_catalog_names_its_track_by_hand() {
     let net = net();
     let tracks = catalog();
