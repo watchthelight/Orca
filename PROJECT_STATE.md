@@ -3,6 +3,73 @@
 
 Last updated: 2026-12-19.
 
+## Multiple displays audit (2026-12-19)
+
+Passed live for the multiple displays check listed at 3.1.37. Fix and
+probe `e55e70c`. This is the second completed audit, so the version
+advances five patches from 3.1.7 to 3.1.12. Co-fronting through Radeon
+startup remain open. No tag or release.
+
+Windows 11 build 26200, Cargo 1.99.1, Python 3.11.9, Pillow 12.2.0.
+Windows reported these outputs through EnumDisplayDevices and
+EnumDisplaySettings. GetDpiForWindow supplied the DPI at each stop.
+Driver versions came from Win32_VideoController.
+
+| Display | Adapter | Driver | Pixels | Hz | DPI |
+| --- | --- | --- | --- | ---: | ---: |
+| 2 (primary) | NVIDIA GeForce RTX 5070 Laptop GPU | 32.0.16.1771 | 1920x1080 | 60 | 96 |
+| 1 | Same NVIDIA | 32.0.16.1771 | 2560x1600 | 165 | 144 |
+| 5 | Intel(R) Graphics | 32.0.101.9150 | 1920x1080 | 60 | 96 |
+
+- Failed before the fix at `189bc04`. With NVIDIA drawing, moving the
+  opening dial from 2 to 1 kept the median interval at 16.7 ms. Moving
+  from 1 to 5 kept it at 6.9 ms. With Intel drawing, even a fresh
+  opening on 1 took 17.0 ms per frame at the median. The beat thread
+  kept the old output during motion and the swap chain missed displays
+  on the other adapter. Orca now matches the window's monitor across
+  adapters and caps its wait before Present at half a refresh.
+- Retested the native debug build with `cargo build --locked -p orca-native`
+  and `python scripts/probes/multiple-displays.py OUT 2 1 5 1 2 5 2`.
+  Run once with the default NVIDIA renderer and once with
+  `--adapter "Intel(R) Graphics"`. Each run kept its rendering device,
+  moved one real window with SetWindowPos during animation and used
+  an isolated profile with the simulated player and accounts off.
+- All 12 crossings preserved a 900x640 logical window. PrintWindow
+  captured 900x640 and 1350x960 pixels. The dial text and ticks stayed
+  sharp. The panel crop after each move matched a fresh opening on the
+  destination pixel for pixel. At all 14 stops, DPI-scaled mouse messages
+  to the test window hit Settings, Back and the dial. The physical
+  pointer did not move as part of the test.
+
+The probe uses `scripts/motion/pace-native.py` on performance counter
+traces. Ranges below cover individual moves after SetWindowPos returned.
+Only intervals where the earlier frame requested another count. DXGI
+reported too few displayed frames on some outputs to measure scanout.
+These times measure returns from Present.
+
+| Renderer | Destination | Median (ms) | p95 (ms) |
+| --- | --- | ---: | ---: |
+| NVIDIA | 60 Hz | 16.6-16.7 | 17.0-17.1 |
+| NVIDIA | 165 Hz | 6.0-6.1 | 6.6 |
+| Intel | 60 Hz | 16.6-16.7 | 17.0-17.1 |
+| Intel | 165 Hz | 6.0 | 6.4-7.1 |
+
+One pause remains during the first DPI resize from 1 to 5 with NVIDIA
+drawing. Including the move itself, the longest interval was 78.9 ms.
+Repeating with `OUT 2 1 5 1 5 2` and the resize markers in `motion.frames`
+gave 83.3 ms on that crossing and 17.1 ms on its repeat. The time
+between `resize-buffers` and `resize-wrap` inside the DXGI resize was
+65.9 ms and 4.6 ms respectively. Intel's longest interval across any
+move on the original route was 24.6 ms. Local PNGs and traces are in
+`target/audits/displays` under `final-nv`, `final-intel` and `resize-nv`.
+
+`cargo test --locked -p orca-ui --lib` passed 31 tests, including the
+output change and fast display regressions. The wait test failed with
+the old six millisecond delay. `python scripts/probes/test_radeon_startup.py`
+passed both tests. `scripts/precommit.py` passed at `e55e70c` with
+1244 Rust tests passed and 23 ignored. Rebuilding at 3.1.12 and running
+the same probe with `OUT 2 1 5 2` passed on NVIDIA.
+
 ## Radeon startup audit (2026-12-19)
 
 Probe and tests `4733d0a`. Windows 11 build 26200, Intel(R) Graphics
