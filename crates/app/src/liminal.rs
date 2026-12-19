@@ -728,11 +728,24 @@ pub struct State {
     pub sign: Sign,
     /// A new consent boundary when the window opens or switches systems.
     pub window_session: u64,
+    // Only the current source may stand in for the listener. Never cached.
+    shared_name: Option<String>,
     // Only the current window may supply a private avatar. Never part of the cache.
     window_picture: Option<Arc<[u8]>>,
 }
 
 impl State {
+    fn leave_window(&mut self, sign: Sign) {
+        self.sign = sign;
+        self.window_picture = None;
+        if self.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window) {
+            self.shared_name = None;
+            self.snapshot = None;
+            self.status = if self.username.is_some() { Status::Waiting } else { Status::Off };
+        }
+        self.version += 1;
+    }
+
     // The page exposes member ids, not a verified public username. Do not
     // carry consent across a sign-in or a completely different membership.
     fn observe_window(&mut self, next: &Snapshot) {
@@ -741,6 +754,7 @@ impl State {
             old.from_window && next.members.iter().any(|m| ids.contains(&m.id))
         });
         if !same {
+            self.shared_name = None;
             self.window_picture = None;
             self.window_session += 1;
         }
@@ -873,6 +887,7 @@ impl Liminal {
                 version: 0,
                 sign: Sign::Off,
                 window_session: 0,
+                shared_name: None,
                 window_picture: None,
             }),
             wake: Notify::new(),
@@ -901,6 +916,36 @@ impl Liminal {
 
     pub fn state(&self) -> State {
         self.lock().clone()
+    }
+
+    pub(crate) fn shared_name(&self) -> Option<String> {
+        self.lock().shared_name.clone()
+    }
+
+    /// A delayed update cannot grant consent for a different reading.
+    pub(crate) fn set_shared_name(&self, version: Option<u64>) -> bool {
+        let mut state = self.lock();
+        if version.is_some_and(|v| v != state.version) {
+            return false;
+        }
+        let name = version
+            .and(state.snapshot.as_ref())
+            .and_then(Snapshot::first_fronter)
+            .map(|front| {
+                front
+                    .member
+                    .name
+                    .trim()
+                    .chars()
+                    .take(orca_protocol::validate::MAX_NAME_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|name| !name.is_empty());
+        if state.shared_name == name {
+            return false;
+        }
+        state.shared_name = name;
+        true
     }
 
     pub(crate) fn window_picture(&self) -> Option<Arc<[u8]>> {
@@ -951,16 +996,7 @@ impl Liminal {
     /// Sign out: Orca stops reading the window and lets go of what it took from it. The window,
     /// its profile and the listener's sign-in in it are not touched.
     pub fn sign_out(&self) {
-        {
-            let mut state = self.lock();
-            state.sign = Sign::Off;
-            state.window_picture = None;
-            if state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window) {
-                state.snapshot = None;
-                state.status = if state.username.is_some() { Status::Waiting } else { Status::Off };
-            }
-            state.version += 1;
-        }
+        self.lock().leave_window(Sign::Off);
         (self.0.changed)();
         self.0.wake.notify_one();
     }
@@ -972,14 +1008,7 @@ impl Liminal {
         if state.version != version || state.sign == Sign::Off || state.sign == sign {
             return;
         }
-        state.sign = sign;
-        state.window_picture = None;
-        if sign != Sign::On && state.snapshot.as_ref().is_some_and(|snapshot| snapshot.from_window)
-        {
-            state.snapshot = None;
-            state.status = if state.username.is_some() { Status::Waiting } else { Status::Off };
-        }
-        state.version += 1;
+        state.leave_window(sign);
         drop(state);
         (self.0.changed)();
     }
@@ -1065,6 +1094,7 @@ impl Liminal {
         {
             let mut state = self.lock();
             state.window_picture = None;
+            state.shared_name = None;
             state.username = username.map(str::to_owned);
             match username {
                 None => {

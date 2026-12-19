@@ -740,6 +740,9 @@ async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_ret
     let window = Made::new(vec![signed.clone(), WindowAnswer::NotYet, signed]);
     liminal.window_step(&window, liminal.state().version).await;
     let session = liminal.state().window_session;
+    let version = liminal.state().version;
+    assert!(liminal.set_shared_name(Some(version)));
+    assert_eq!(liminal.shared_name().as_deref(), Some("Sage"));
     assert!(liminal.set_window_picture(session, Some(b"temporary")));
     assert!(liminal.window_picture().is_some());
 
@@ -748,6 +751,7 @@ async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_ret
     assert_eq!(expired.sign, Sign::Waiting);
     assert_eq!(expired.username.as_deref(), Some("public"));
     assert!(expired.snapshot.is_none());
+    assert!(liminal.shared_name().is_none());
     assert!(liminal.window_picture().is_none());
     assert!(!liminal.set_window_picture(session, Some(b"late")));
 
@@ -755,6 +759,8 @@ async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_ret
     let renewed = liminal.state();
     assert_eq!(renewed.sign, Sign::On);
     assert_ne!(renewed.window_session, session);
+    assert!(!liminal.set_shared_name(Some(version)));
+    assert!(liminal.shared_name().is_none());
     assert!(!liminal.set_window_picture(session, Some(b"late")));
     assert!(liminal.window_picture().is_none());
 }

@@ -72,8 +72,6 @@ impl PictureJob {
 #[derive(Debug, Default)]
 pub struct Followed {
     pub job: PictureJob,
-    /// The name of the member who is fronting, while the listener follows the front.
-    pub name: Option<String>,
     /// The address of the picture that was asked for last, so that it is taken once.
     pub asked: Option<String>,
     /// The pictures of the members fronting together, fetched, by address (more_cofront.rs).
@@ -115,11 +113,9 @@ impl Shell {
 
     /// The name this side goes by in a Pod and with friends: the fronting member's when the
     /// listener asked for that and somebody is fronting, otherwise the listener's own.
+    #[cfg(test)]
     pub fn pod_name(&self) -> String {
-        match (&self.more.followed.name, self.liminal_follows()) {
-            (Some(name), true) => name.clone(),
-            _ => self.name.clone(),
-        }
+        self.core.profile_name(&self.name)
     }
 
     /// Starts: the profile that was connected is asked for again. What was read last time shows
@@ -208,15 +204,8 @@ impl Shell {
             .as_ref()
             .map(|snapshot| snapshot.fronting.iter().map(|each| each.member.clone()).collect())
             .unwrap_or_default();
-        let wanted = front
-            .map(|each| each.member.name.trim().chars().take(store::MAX_NAME).collect::<String>())
-            .filter(|name| store::name_fits(name));
-        if wanted != self.more.followed.name {
-            self.more.followed.name = wanted;
-            self.tell_friends();
-            if self.in_live_pod() {
-                self.send(serde_json::json!({"do": "rename", "name": self.pod_name()}));
-            }
+        if self.core.liminal_share_name(Some(state.version)) {
+            self.tell_name();
         }
         if together.len() > 1 {
             // Two or more are fronting: one picture of them all, in the site's order. The name
@@ -325,6 +314,8 @@ impl Shell {
                 {
                     return;
                 }
+                // Retire Settings reads started while this picture was being prepared.
+                self.more.followed.job.next();
                 let view = &mut self.more.beyond.picture;
                 view.image = crate::pictures::image(kept.width, kept.height, &kept.rgba);
                 view.from = kept.from.clone();
@@ -342,6 +333,7 @@ impl Shell {
 
     /// The listener's own picture came back in place of a member's.
     pub fn liminal_restored(&mut self, kept: Option<Kept>) {
+        self.more.followed.job.next();
         let view = &mut self.more.beyond.picture;
         match kept {
             Some(kept) => {
@@ -440,16 +432,15 @@ impl Shell {
     }
 
     fn stop_following(&mut self) {
+        let was_following = self.liminal_follows();
         self.store.set_flag(store::LIMINAL_FOLLOW, false);
         self.more.beyond.liminal.follow = false;
-        let had = self.more.followed.name.take().is_some();
+        self.core.liminal_share_name(None);
         self.more.followed.asked = None;
         self.restore_own_picture();
-        if had {
-            self.tell_friends();
-            if self.in_live_pod() {
-                self.send(serde_json::json!({"do": "rename", "name": self.name}));
-            }
+        // The worker can already have revoked the name before this frame.
+        if was_following {
+            self.tell_name();
         }
     }
 }

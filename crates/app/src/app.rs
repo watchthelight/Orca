@@ -627,7 +627,10 @@ impl App {
 
     /// `pod_command`: everything the page asks of its Pod goes through here. The engine answers
     /// each request, and a refusal comes back with its reason.
-    pub async fn pod_command(&self, command: orca_engine::Command) -> Result<(), Refusal> {
+    pub async fn pod_command(&self, mut command: Command) -> Result<(), Refusal> {
+        if let Command::Rename { name } = &mut command {
+            *name = self.profile_name(name);
+        }
         self.0.pods.command(command).await
     }
 
@@ -1143,6 +1146,17 @@ impl App {
     /// `liminal_state`: what the Liminal sync knows now.
     pub fn liminal_state(&self) -> crate::liminal::State {
         self.0.liminal.state()
+    }
+
+    /// Resolve the name at the point of use. A join may have waited for an invitation.
+    pub fn profile_name(&self, own: &str) -> String {
+        self.0.liminal.shared_name().unwrap_or_else(|| own.to_owned())
+    }
+
+    /// Use a member's name from this reading, or None to stop sharing.
+    /// Returns whether the name changed.
+    pub fn liminal_share_name(&self, version: Option<u64>) -> bool {
+        self.0.liminal.set_shared_name(version)
     }
 
     /// `liminal_hold`: a picture of a system as if it had been read, for tests and the

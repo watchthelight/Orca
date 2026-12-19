@@ -1826,7 +1826,7 @@ impl Shell {
         }
         self.open_join();
         let (core, inbox) = (self.core.clone(), self.inbox.clone());
-        let (player, name, hue) = (self.selected(), self.pod_name(), self.store.hue());
+        let (player, name, hue) = (self.selected(), self.name.clone(), self.store.hue());
         self.starting = Some(Starting::Join);
         self.connecting_since = Some(Instant::now());
         self.open = true;

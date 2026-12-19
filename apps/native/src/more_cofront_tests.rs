@@ -258,6 +258,8 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
     assert!(!shell.liminal_follows());
     assert_eq!(shell.pod_name(), "Listener");
     shell.liminal_key(keys::FOLLOW);
+    // Settings can read the saved picture while the new one is being composed.
+    let reading = shell.more.followed.job.clone();
     until("signed-in picture", || {
         shell.drain();
         shell.more.beyond.picture.from.as_deref() == Some("Liminal")
@@ -268,6 +270,11 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
     assert_ne!(shared, own);
     assert!(std::fs::read(folder.join("avatar.webp")).expect("on disk") == own);
     assert!(!folder.join("avatar-own.webp").exists());
+
+    let (width, height, rgba) = decode(&own).expect("own picture");
+    let before = Kept { from: Some("Spotify".into()), bytes: own.clone(), width, height, rgba };
+    shell.picture_reply(Pic::Loaded(reading, Some(before)));
+    assert_eq!(shell.more.beyond.picture.from.as_deref(), Some("Liminal"));
 
     // A Settings read started before disconnect must not put the private picture back.
     let old = shell.more.followed.job.clone();
@@ -302,6 +309,16 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
 #[tokio::test]
 #[ignore = "requires network and a signed-out Liminal window"]
 async fn live_liminal_public_recovery_after_a_simulated_private_front() {
+    check_public_recovery(orca_app::liminal::Sign::Waiting).await;
+}
+
+#[tokio::test]
+#[ignore = "requires network and a closed Liminal window"]
+async fn live_liminal_closed_window_recovery() {
+    check_public_recovery(orca_app::liminal::Sign::Closed).await;
+}
+
+async fn check_public_recovery(expected: orca_app::liminal::Sign) {
     use orca_app::liminal::{Sign, Status};
     use orca_interface::screens::settings::liminal::SignView;
 
@@ -352,14 +369,15 @@ async fn live_liminal_public_recovery_after_a_simulated_private_front() {
 
     // Wake the real worker now. The quiet test shell never opens a browser.
     shell.liminal_key(keys::SIGN_IN);
+    let expected_view = if expected == Sign::Closed { SignView::Closed } else { SignView::Waiting };
     tokio::time::timeout(Duration::from_secs(75), async {
         loop {
             shell.drain();
             let state = shell.core.liminal_state();
-            if state.sign == Sign::Waiting
+            if state.sign == expected
                 && state.status == Status::Synced
                 && state.snapshot.is_some_and(|s| !s.from_window)
-                && shell.more.beyond.liminal.sign == SignView::Waiting
+                && shell.more.beyond.liminal.sign == expected_view
             {
                 break;
             }
@@ -367,10 +385,10 @@ async fn live_liminal_public_recovery_after_a_simulated_private_front() {
         }
     })
     .await
-    .expect("signed-out window and refreshed public profile");
+    .expect("expected window state and refreshed public profile");
     assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
     wait_for_picture(&mut shell, "Spotify", &own).await;
-    println!("Signed-out window restored the listener without resuming public sharing");
+    println!("Listener restored without resuming public sharing");
 
     shell.liminal_key(keys::FOLLOW);
     wait_for_picture(&mut shell, "Liminal", &own).await;

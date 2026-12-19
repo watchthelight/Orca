@@ -368,7 +368,7 @@ impl Friends {
             let told = async {
                 let service = self.service()?;
                 // A signed-in Liminal name belongs only in the outgoing profile.
-                let name: String = name.trim().chars().take(40).collect();
+                let name: String = app.profile_name(&name).trim().chars().take(40).collect();
                 let me = Me {
                     name: if name.is_empty() { "Orca listener".into() } else { name },
                     hue: settings.hue,

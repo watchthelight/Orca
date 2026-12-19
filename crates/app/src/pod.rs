@@ -316,9 +316,15 @@ impl Pods {
         let folder = cache_folder(app);
         let player = media_player(player, folder.clone()).await?;
         let provider = player.provider();
-        Profile { name: name.clone(), avatar, provider, caps: Vec::new(), orca_id: None }
-            .validate()
-            .map_err(|_| StartFailure::Name)?;
+        Profile {
+            name: app.profile_name(&name),
+            avatar,
+            provider,
+            caps: Vec::new(),
+            orca_id: None,
+        }
+        .validate()
+        .map_err(|_| StartFailure::Name)?;
         let shelf = Shelf::of(provider, folder.as_deref(), app.sign_ins());
         let tuning = Tuning::default();
         let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
@@ -361,7 +367,7 @@ impl Pods {
                 let listener = PodListener::bind(&config).await.map_err(network)?;
                 listener.ready(REACHABLE).await;
                 Pod::host(HostSetup {
-                    name,
+                    name: app.profile_name(&name),
                     avatar,
                     player,
                     resolver: Arc::clone(&shelf.resolver),
@@ -385,7 +391,7 @@ impl Pods {
                 let endpoint = GuestEndpoint::bind(&config).await.map_err(network)?;
                 Pod::join(
                     GuestSetup {
-                        name,
+                        name: app.profile_name(&name),
                         avatar,
                         app: build,
                         player,

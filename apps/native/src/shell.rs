@@ -641,10 +641,7 @@ impl Shell {
 
     /// Tells the friends service who this side is now, while friends are on.
     pub fn tell_friends(&mut self) {
-        let name = self.pod_name().trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
+        let name = self.name.clone();
         let hue = self.store.hue();
         let state = self.core.friends_state();
         if !state.on {
@@ -967,9 +964,13 @@ impl Shell {
         self.name = value.trim().to_owned();
         self.store.set(store::NAME, self.name.clone());
         self.felt_at("name", "Saved");
+        self.tell_name();
+    }
+
+    pub(crate) fn tell_name(&mut self) {
         self.tell_friends();
         if self.in_live_pod() {
-            self.send(json!({"do": "rename", "name": self.pod_name()}));
+            self.send(json!({"do": "rename", "name": self.name}));
         }
     }
 
@@ -982,7 +983,7 @@ impl Shell {
         }
         let player = self.selected();
         let hue = self.store.hue();
-        let name = self.pod_name();
+        let name = self.name.clone();
         self.starting = Some(if invitation.is_none() { Starting::Create } else { Starting::Join });
         self.connecting_since = Some(Instant::now());
         self.view = None;

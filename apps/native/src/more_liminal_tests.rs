@@ -234,6 +234,8 @@ async fn signed_in_follow_needs_no_public_name_and_ends_on_account_change() {
     signed.members = vec![member("Other")];
     signed.fronting[0].member = member("Other");
     shell.core.liminal_hold(signed);
+    // The worker has switched systems but the window has not drained its inbox.
+    assert_eq!(shell.pod_name(), "Own");
     shell.liminal_changed();
     assert_eq!(shell.pod_name(), "Own");
     assert!(!shell.liminal_follows());
