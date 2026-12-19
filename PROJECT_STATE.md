@@ -3,6 +3,25 @@
 
 Last updated: 2026-12-19.
 
+## Shared relay fallback (2026-12-19)
+
+After 3.1.22, a listed Pod's relay failed HTTPS from the guest network.
+The guest had another working public relay. The host needs to listen
+there too. Commit e85661b checks both sides and keeps one admission
+gate across the host's routes. No change to invitation bytes.
+
+- Windows build 26200. The pre-commit hook passed 1279 Rust tests with
+  27 ignored and 379 desktop tests with one expected failure.
+- `cargo test --locked -p orca-transport -- --ignored --nocapture`
+  passed five live checks on one machine. The test
+  `different_first_choices_connect_over_the_shared_backup` supplied
+  different relay choices and exchanged a datagram over the only
+  shared public relay with direct paths disabled. The test
+  `an_old_relay_hint_does_not_strand_an_invitation` admitted a link
+  guest with a different relay in the ticket.
+- Still open. Verify Ask to join and a link with two updated computers
+  on different networks. Both need at least one shared route.
+
 ## Published 3.1.22 (2026-12-19 20:00 UTC)
 
 Tag v3.1.22 at 62c8767. GitHub Actions trial 50530499090 and release
