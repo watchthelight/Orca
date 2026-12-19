@@ -46,7 +46,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [x] **3.1.37 - Multiple displays.** Move Orca between GPUs, refresh rates and DPI scales. Check sharpness, pointer alignment and frame pacing using real window captures. [Passed at 3.1.12 with a first-resize pause](PROJECT_STATE.md#multiple-displays-audit-2026-12-19).
 - [ ] **3.1.42 - Window placement.** Snap, drag, minimize, restore from the tray and unplug a display. Confirm the title bar stays reachable and the window can always be moved. [Tray restore and simulated display loss](PROJECT_STATE.md#window-placement-audit-2026-12-19).
 - [x] **3.1.47 - First interaction.** Press the dial during startup, enter night after idle and reverse across sunrise. Use scripts/probes/dial-idle.ps1 for opening and night timings and first_night_turn for reversal. [Passed at 3.1.17 with a longer launch](PROJECT_STATE.md#first-interaction-audit-2026-12-19).
-- [ ] **3.1.52 - Transitions and glass.** Compare recorded frames with 2.5.6 for nested Settings, menu acrylic, blur and sky color changes. Check for jumps and late effects.
+- [ ] **3.1.52 - Transitions and glass.** Compare recorded frames with 2.5.6 for nested Settings, menu acrylic, blur and sky color changes. Check for jumps and late effects. [Frame comparison and first Settings pause](PROJECT_STATE.md#transitions-and-glass-audit-2026-12-19).
 - [ ] **3.1.57 - Search and scrolling.** Type rapidly while artwork loads, scroll a long library and switch services. Verify stable icons, selection, result order and last-used service.
 - [ ] **3.1.62 - Accessibility.** Navigate Home, Settings and a Pod by keyboard and screen reader. Check focus return, control names, larger text and reduced motion during an animation.
 

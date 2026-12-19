@@ -3,6 +3,37 @@
 
 Last updated: 2026-12-19.
 
+## Transitions and glass audit (2026-12-19)
+
+Partially supported at 1ccc39f. Probe `aec7554`. Keep 3.1.52 open.
+Windows build 26200, RTX 5070 Laptop GPU, 1100x740 at 96 DPI, native
+debug build, isolated desktop, simulated player and accounts off.
+
+- `python scripts/probes/glass-frames.py OUT LAB` recorded PrintWindow
+  frames in `target/audits/glass/frames` and `repeat`. LAB was dist-lab
+  from `node build-lab.mjs` on v2.5.6 with local dependencies. Edge
+  159.0.4402.72 ran the reference pages headless with network access
+  blocked by the probe. Capture rates differ between the two programs.
+- `python scripts/motion/screen-progress.py` on the three 2.5.6 archives
+  in frames261/ref4 (Windows build 26300 per log.txt) put the first
+  sample at or above half the Settings rail change at 210, 178 and
+  215 ms. The two native screen.zip recordings gave 207 and 183 ms.
+- The probe projects each crop onto the final change. In the first
+  native recording Privacy to Terms reached 18, 83 and 98 percent at
+  60, 109 and 136 ms. The reference had one intermediate sample at
+  38 percent. The native sky and dial plate reached 56 and 42 percent
+  at 151 ms and both settled within two percent by 285 ms. The player
+  menu reached 65 percent at 70 ms and 99 percent at 166 ms. Both
+  versions use a solid player menu at night. The dial uses glass.
+- The first Settings transition still has a long gap. The probe found
+  78.24 and 74.18 ms between consecutive Present returns during motion.
+  The Terms peaks were 17.08 and 16.09 ms. Capture can stall the window.
+  Repeat without PrintWindow and compare with a recording of a Pod menu
+  over artwork. The sparse reference frames cannot rule out a late blur.
+- `cargo test --locked -p orca-interface --test transition --test sky`
+  passed 29 tests. The native tests filtered by `a_nested_settings` and
+  `horizon_turn` both passed. No animation durations changed.
+
 ## First interaction audit (2026-12-19)
 
 Passed live for the native window in 3.1.47. Fix and probes `5ad4225`.
