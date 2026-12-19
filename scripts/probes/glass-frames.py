@@ -1,0 +1,200 @@
+# <wtl> project: orca | file: scripts/probes/glass-frames.py | author: watchthelight </wtl>
+"""Record Settings, a nested page, the player menu and a sky change on Windows.
+
+python scripts/probes/glass-frames.py OUT PATH_TO_2_5_6_DIST_LAB
+Build the reference with node build-lab.mjs in apps/desktop of tag v2.5.6.
+Requires Pillow, NumPy, Playwright and Edge. Only the isolated test window gets
+mouse messages. Reference pages are served from disk by Playwright.
+Times mark completed captures, not scanout. Inspect the PNGs too.
+"""
+import argparse
+import ctypes as c
+import io
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import time
+import traceback
+from urllib.parse import urlsplit
+from zipfile import ZipFile
+
+from PIL import Image
+
+here = Path(__file__).resolve().parent
+probe = runpy.run_path(str(here / "multiple-displays.py"))
+
+
+def record(root, name, capture, press, x, y):
+    frames = [(0, capture())]
+    start = time.perf_counter()
+    press(x, y)
+    while frames[-1][0] < 550:
+        pic = capture()
+        frames.append((round((time.perf_counter() - start) * 1000), pic))
+        time.sleep(.006)
+    with ZipFile(root / (name + ".zip"), "w") as archive:
+        for index, (ms, pic) in enumerate(frames):
+            data = io.BytesIO()
+            pic.save(data, format="PNG")
+            archive.writestr(f"{index}-{ms}.png", data.getvalue())
+    frames[-1][1].save(root / (name + ".png"))
+
+
+def native(root):
+    if (os.environ.get("ORCA_DEV_DATA_DIR") != str(root / "data")
+            or os.environ.get("ORCA_DEV_PLAYER") != "sim" or os.environ.get("ORCA_DEV_ACCOUNTS") != "off"):
+        raise RuntimeError("expected an isolated debug profile")
+    exe = Path("target/debug/orca-native.exe").resolve()
+    probe["startup"]["check_debug"](exe)
+    user = c.windll.user32
+    user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
+    with (root / "trace.txt").open("wb") as log:
+        process = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=log)
+        try:
+            hwnd = probe["window"](process)
+
+            def press(x, y):
+                point = x | y << 16
+                for msg, pos in [(512, point - 1), (512, point), (513, point), (514, point)]:
+                    if not probe["owned"](hwnd, process) or not user.PostMessageW(
+                            hwnd, msg, int(msg == 513), pos):
+                        raise RuntimeError("lost the test window")
+
+            def capture():
+                if not probe["owned"](hwnd, process) or user.GetDpiForWindow(hwnd) != 96:
+                    raise RuntimeError("expected the 96 DPI test window")
+                return probe["print_window"](hwnd, (1100, 740))
+
+            time.sleep(5)
+            record(root, "screen", capture, press, 61, 712)
+            press(105, 282)
+            time.sleep(.6)
+            record(root, "terms", capture, press, 437, 146)
+            press(32, 80)
+            time.sleep(.7)
+            capture().save(root / "returned.png")
+            press(968, 20)
+            time.sleep(1)
+            record(root, "sky", capture, press, 844, 250)
+            time.sleep(.8)
+            press(150, 600)
+            time.sleep(.6)
+            record(root, "menu", capture, press, 700, 298)
+            if probe["owned"](hwnd, process):
+                user.PostMessageW(hwnd, 16, 0, 0)
+            process.wait(timeout=8)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+def reference(root, lab):
+    from playwright.sync_api import sync_playwright
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        path = (lab / (url.path.lstrip("/") or "index.html")).resolve()
+        if url.hostname == "orca.test" and path.is_relative_to(lab) and path.is_file():
+            route.fulfill(path=path)
+        else:
+            route.abort()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        print("Edge", browser.version)
+        page = browser.new_page(viewport=dict(width=1100, height=740))
+        page.route("**/*", serve)
+
+        def capture():
+            return Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+
+        for name, state, x, y in [("terms", "settings&pane=privacy", 437, 146),
+                                  ("menu", "home&sky=-20", 700, 298), ("sky", "home", 844, 250)]:
+            page.goto("http://orca.test/?lab=" + state)
+            page.wait_for_timeout(1100)
+            if name == "sky":
+                page.mouse.click(968, 20)
+                page.wait_for_timeout(1000)
+            record(root, "ref-" + name, capture, page.mouse.click, x, y)
+        browser.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("lab", type=Path)
+    parser.add_argument("--child", action="store_true")
+    args = parser.parse_args()
+    root = args.out.resolve()
+    if args.child:
+        try:
+            native(root)
+        except Exception:
+            (root / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            raise
+        return
+    root.mkdir(parents=True)
+    startup = probe["startup"]
+    startup["check_debug"](Path("target/debug/orca-native.exe"))
+    env = startup["debug_env"](root, root.parent / "sky")
+    env["ORCA_DEV_SIZE"] = "1100x740"
+    env["ORCA_DEV_FRAME_LOG"] = str(root / "motion.frames")
+    profile = root / "data/profile.json"
+    data = json.loads(profile.read_text())
+    data["sky.held"] = "397"
+    profile.write_text(json.dumps(data), encoding="ascii")
+    launch = runpy.run_path(str(here / "dial-desktop.py"))["launch"]
+    if launch([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--child"], env):
+        raise RuntimeError("check failure.txt in the output directory")
+    reference(root, args.lab.resolve())
+    for path in sorted(root.glob("*.zip")):
+        summarize(path)
+        if path.stem.endswith("sky"):
+            summarize(path, plate=True)
+    timing(root)
+
+
+def timing(root):
+    trace = (root / "motion.frames").read_text(encoding="ascii")
+    hz = int(re.search(r"qpc_hz=(\d+)", trace)[1])
+    actions = ["Settings", "Privacy", "Terms", "Home", "dial", "night", "dismiss", "menu"]
+    blocks = trace.split("what=MouseInput")[2::2]
+    for label, block in zip(actions, blocks, strict=True):
+        frames = [tuple(map(int, values)) for values in re.findall(
+            r"frame id=\d+ start=(\d+) end=(\d+) ret=(\d+) .*?more=(\d+)", block)]
+        peak = max(end - start for start, end, _, _ in frames)
+        gap = max(b[2] - a[2] for a, b in zip(frames, frames[1:]) if a[3])
+        print(f"{label}: peak draw {1000 * peak / hz:.2f} ms, peak gap {1000 * gap / hz:.2f} ms")
+
+
+def summarize(path, plate=False):
+    """Project each crop onto the final change, as screen-progress.py does for Settings."""
+    import numpy as np
+
+    region = {"sky": (40, 80, 140, 180), "terms": (230, 145, 790, 410),
+              "screen": (20, 60, 200, 399), "menu": (390, 320, 710, 540)}[path.stem.removeprefix("ref-")]
+    if plate:
+        region = (713, 42, 740, 80)
+    with ZipFile(path) as archive:
+        frames = [(int(Path(n).stem.split("-")[1]),
+                   np.asarray(Image.open(io.BytesIO(archive.read(n))).crop(region).convert("L"), float))
+                  for n in archive.namelist()]
+    start = frames[0][1]
+    delta = frames[-1][1] - start
+    total = np.sum(delta ** 2)
+    if np.abs(delta).mean() < 1:
+        raise ValueError(f"no change in {path.name}")
+    print(path.name, region, "ms:progress%:mean horizontal difference")
+    for ms, pic in frames:
+        print(f"{ms}:{100 * np.sum((pic - start) * delta) / total:.0f}:"
+              f"{np.abs(np.diff(pic)).mean():.1f}", end=" ")
+    print()
+
+
+if __name__ == "__main__":
+    main()
