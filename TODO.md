@@ -48,7 +48,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [x] **3.1.47 - First interaction.** Press the dial during startup, enter night after idle and reverse across sunrise. Use scripts/probes/dial-idle.ps1 for opening and night timings and first_night_turn for reversal. [Passed at 3.1.17 with a longer launch](PROJECT_STATE.md#first-interaction-audit-2026-12-19).
 - [ ] **3.1.52 - Transitions and glass.** Compare recorded frames with 2.5.6 for nested Settings, menu acrylic, blur and sky color changes. Check for jumps and late effects. [Settings fix and dial dismissal timing](PROJECT_STATE.md#transitions-and-glass-audit-2026-12-19).
 - [ ] **3.1.57 - Search and scrolling.** Type rapidly while artwork loads, scroll a long library and switch services. Verify stable icons, selection, result order and last-used service. [Late replies, service changes and long list tests](PROJECT_STATE.md#search-and-scrolling-audit-2026-12-19).
-- [ ] **3.1.62 - Accessibility.** Navigate Home, Settings and a Pod by keyboard and screen reader. Check focus return, control names, larger text and reduced motion during an animation.
+- [ ] **3.1.62 - Accessibility.** Navigate Home, Settings and a Pod by keyboard and screen reader. Check focus return, control names, larger text and reduced motion during an animation. [Keyboard probe and mid-animation fixes](PROJECT_STATE.md#accessibility-audit-2026-12-19).
 
 ## Players and catalog matching
 

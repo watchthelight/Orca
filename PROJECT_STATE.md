@@ -3,6 +3,32 @@
 
 Last updated: 2026-12-19.
 
+## Accessibility audit (2026-12-19)
+
+Partially supported at 42541c5. Windows 11 build 26200, 1100x740,
+RTX 5070 Laptop GPU, debug native window on an isolated desktop.
+Keep 3.1.62 open for a screen reader, larger Windows text, an actual
+Pod and changing Animation effects in Windows during a transition.
+
+- `python scripts/probes/keyboard.py target/audits/keyboard5` used
+  Windows UI Automation and window key messages with accounts off.
+  Tab reached Settings and Profile. Down focused Music player. Activating
+  Back returned focus to Settings. In the playing lab fixture, Down moved
+  from Blue hour to Weightless. Tab reached Add tracks, Next, Volume
+  and Pod chat. No focusable control inspected had an empty name.
+  Both processes exited with code zero and logged a tray icon removal
+  error on the separate desktop. No spoken output was tested.
+- `cargo test --locked -p orca-ui -p orca-native --no-fail-fast
+  reducing_motion_midway` reproduced continued scrolling and dial
+  movement after the in-process preference changed. Both now stop at
+  the next frame. Tests cover a held sun, a throw, keeping a time and
+  returning to the live sky.
+- Rerunning with filters `reducing_motion_midway more_focus::tests
+  dial::tests focus_scrolls reduced_motion_scrolls` passed 27 tests.
+  The interface suites `names` and `motion` and UI suite `speech`
+  passed ten more. `scripts/precommit.py` passed 1257 Rust tests with
+  23 ignored and 379 desktop tests with one expected failure.
+
 ## Search and scrolling audit (2026-12-19)
 
 Passed simulation at 80d0306. Windows 11 build 26200, Cargo 1.99.1,
