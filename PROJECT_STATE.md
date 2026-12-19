@@ -3,6 +3,17 @@
 
 Last updated: 2026-12-19.
 
+## Qobuz audit (2026-12-19)
+
+Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
+
+`cargo test --locked -p orca-catalog -p orca-players --
+qobuz the_wanted_track a_wrong_title a_wrong_artist another_length a_failed_load loading_shows a_load_takes` passed 14 tests.
+The tests covered link forms, player ID checks, title, artist and
+length mismatches, whole-second seeks, an unnamed track and a
+simulated slow or failed load. Keep 3.1.87 open for actual imports,
+recording choice, unavailable releases and delayed player recovery.
+
 ## YouTube Music audit (2026-12-19)
 
 Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
