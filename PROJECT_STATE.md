@@ -5,6 +5,32 @@ Last updated: 2026-12-19.
 
 ## Liminal sign-in audit
 
+### Separate Chrome launch and location fade (2026-12-19)
+
+Commit `3efac47`, Windows 11 build 26200, Chrome 159, Cargo 1.99.1,
+Node 26.15.1. Version 3.1.2. No release.
+
+- Passed live for launching Chrome and loading the reader. With regular
+  Chrome running and no advertised debugging address, launched Chrome
+  with the arguments in decision 0031. The separate profile published a
+  loopback port. `cargo test --locked -p orca-players live_liminal_separate_chrome_opens -- --ignored`
+  opened a Liminal tab there and found the page reader.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native -p orca-players liminal`
+  checked the profile path and launch arguments, refusal, session loss
+  and restoration. The first sign-in can take longer than one page read.
+- Not tested live. Follow the signed-in checks below. In the separate
+  Chrome profile, sign in on Liminal once. Only the regular profile needs
+  Chrome's connection approval. Keep 3.1.7 open.
+- Passed simulation. Before the fix, `sharing_location_eases_from_the_sky_already_on_screen`
+  found the transition complete halfway through the two-second sky fade.
+  `cargo test --locked -p orca-native scenes::tests` passed with the new
+  fade, reversal, shorter rotation, dial control and reduced motion.
+  `cargo test --locked -p orca-native first_night_turn -- --ignored`
+  passed on the local GPU with the off-screen shell.
+- `scripts/precommit.py` passed. Rust reported 1223 passed and 22 ignored.
+  Desktop reported 379 passed and one expected failure. The local debug
+  build opened with a fresh profile.
+
 ### Chrome sign-in and public recovery (2026-12-19)
 
 Commit `7fe8c79`, Windows 11 build 26200, Chrome 159, Edge 159,
