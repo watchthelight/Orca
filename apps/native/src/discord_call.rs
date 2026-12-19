@@ -187,7 +187,7 @@ pub struct Monitor {
     serial: u64,
     opted: bool,
     current: Option<Reading>,
-    checked: bool,
+    pub timeline: voice::Timeline,
     history: std::collections::VecDeque<u16>,
     last: Option<(Option<u16>, Option<u16>, Instant)>,
 }
@@ -209,11 +209,8 @@ impl Monitor {
     }
 
     pub fn details(&self) -> String {
-        let Some(r) = self.current else {
-            return if self.checked { "Discord ping unavailable" } else { "Checking Discord..." }
-                .into();
-        };
-        let mut details = vec![format!("Ping {} ms", r.ping)];
+        let Some(r) = self.current else { return String::new() };
+        let mut details = Vec::new();
         if let Some(v) = r.loss {
             details.push(format!("Loss {v}%"));
         }
@@ -250,6 +247,9 @@ impl Shell {
         }
         let needed = self.panel == Some(Panel::Voice)
             || (self.call.opted && self.view.as_ref().and_then(voice::mine).is_some());
+        if needed && let Some(view) = &self.view {
+            self.call.timeline.delay(Instant::now(), view);
+        }
         if needed == self.call.task.is_some() {
             return;
         }
@@ -261,7 +261,7 @@ impl Shell {
             }
             self.call.current = None;
             self.call.history.clear();
-            self.call.checked = false;
+            self.call.timeline = voice::Timeline::default();
             return;
         }
         let inbox = self.inbox.clone();
@@ -290,7 +290,7 @@ impl Shell {
             return;
         }
         self.call.current = sample;
-        self.call.checked = true;
+        self.call.timeline.ping(Instant::now(), sample.map(|r| r.ping));
         if let Some(v) = sample {
             self.call.history.push_back(v.ping);
             if self.call.history.len() > 3 {

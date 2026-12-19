@@ -324,6 +324,7 @@ pub fn build<'a>(
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
     view.voices = Some(crate::pod::Voices::default());
     if state == "discord-sync" {
+        view.voice_delay_ms = 125;
         use crate::pod::{VoiceSeat, Voices};
         view.voices = Some(Voices {
             active: 1,

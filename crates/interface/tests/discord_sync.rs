@@ -20,8 +20,11 @@ fn discord_sync_guides_the_turn_with_three_distinct_buttons() {
         assert_eq!(turn.speech.expanded, Some(true));
         assert!(turn.access.as_ref().expect("turn label").1.contains("sings"));
         assert!(rect("voice-turn").bottom < rect("sing").top);
-        assert!(rect("duet").bottom < rect("voice-hint").top);
-        assert!(rect("voice-hint").bottom < rect("voice-waiting").top);
+        assert!(tree.find("voice-hint").is_none());
+        assert!(rect("duet").bottom < rect("voice-waiting").top);
+        assert!(rect("voice-legend").bottom < rect("voice-graph").top);
+        assert!(rect("voice-graph").width() > 200.0);
+        assert!(rect("voice-graph").height() > 100.0);
         assert!(rect("voice-waiting").bottom < rect("voice-timing").top);
         assert!(rect("discord-sync").right < rect("previous").left);
         let mut x = 0.0;

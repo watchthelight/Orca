@@ -60,6 +60,12 @@ saved manual offset stay unchanged. Independent playback stays independent.
 Singers use the common backing track without extra delay. They still hear
 each other through Discord with the call's own latency.
 
+The graph shows the last minute of local changes to the follower's extra
+music delay. A step marks a change, and dots mark individual Discord ping
+readings. Independent playback leaves a gap in the delay line. While a
+part is selected, the history continues with the panel closed. The history
+stays in memory and clears when monitoring stops or the Pod changes.
+
 ## Verification
 
 - `cargo test --locked -p orca-engine --test pod discord` runs both ends with

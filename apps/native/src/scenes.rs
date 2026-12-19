@@ -992,7 +992,13 @@ impl Shell {
             Some(Panel::Chat) => {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
-            Some(Panel::Voice) => Some(voice::menu(ui, view, &self.call.details())),
+            Some(Panel::Voice) => {
+                if self.panel == which {
+                    let interval = if ui.frame.tweens.reduced { 1000 } else { 250 };
+                    ui.frame.command(Command::WakeAt(now + Duration::from_millis(interval)));
+                }
+                Some(voice::menu(ui, view, &self.call.timeline, now, &self.call.details()))
+            }
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             Some(Panel::Lyrics) => {
                 let elapsed = self.view_at.elapsed().as_millis() as u64;

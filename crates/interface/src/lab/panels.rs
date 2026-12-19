@@ -145,7 +145,28 @@ pub fn panel(
             let presets = Presets::from_json(&read("presets")).ok();
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
-        Panel::Voice => crate::screens::pod::voice::menu(ui, view, "No call timing available"),
+        Panel::Voice => {
+            use crate::screens::pod::voice;
+            use std::time::{Duration, Instant};
+            let mut data = voice::Timeline::default();
+            let start = Instant::now();
+            let mut sample = view.clone();
+            for (i, ms) in [31, 38, 34, 28, 32, 35, 38, 52, 49, 41, 39, 40, 43, 36, 52, 45, 47]
+                .into_iter()
+                .enumerate()
+            {
+                let at = start + Duration::from_secs(i as u64 * 3);
+                sample.voice_delay_ms = match i {
+                    0..=2 => 0,
+                    3..=7 => 120,
+                    8..=12 => 155,
+                    _ => view.voice_delay_ms,
+                };
+                data.delay(at, &sample);
+                data.ping(at, Some(ms));
+            }
+            voice::menu(ui, view, &data, start + Duration::from_secs(48), "")
+        }
         Panel::Control => {
             phone::phone(ui, &[(phone_face(state), 1.0)], width, &mut Selectable::default())
         }
