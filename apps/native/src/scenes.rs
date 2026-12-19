@@ -150,49 +150,77 @@ fn presence_word(presence: Option<Presence>) -> &'static str {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct Light {
+    sky: Sky,
+    panel: orca_ui::sk::Color4f,
+    elevation: f64,
+    bearing: f64,
+}
+
 /// Keep the last drawn sky so a reversal can start midway through a turn.
 #[derive(Default)]
 pub struct Horizon {
-    target: Option<Ink>,
-    shown: Option<(Sky, orca_ui::sk::Color4f)>,
-    from: Option<(Sky, orca_ui::sk::Color4f)>,
+    target: Option<(Ink, bool)>,
+    shown: Option<Light>,
+    from: Option<(Light, u32)>,
 }
 
 impl Horizon {
     fn draw(
         &mut self,
         tweens: &mut orca_ui::anim::Tweens,
-        target: Sky,
-    ) -> (Sky, orca_ui::sk::Color4f) {
+        elevation: f64,
+        bearing: Option<f64>,
+        held: bool,
+    ) -> Light {
+        use orca_interface::motion::duration;
         const TURN: Key = key("sky.horizon");
-        let previous = self.target.replace(target.ink);
+        let sky = sky_at(elevation);
+        let live = bearing.is_some();
+        let previous = self.target.replace((sky.ink, live));
+        // Switching to or from the real sun also moves the gradient when the
+        // foreground stays the same. Its bearing changes slightly every frame.
+        let changed = !held && previous.is_some_and(|(_, was_live)| was_live != live);
+        let crossed = previous.is_some_and(|(ink, _)| ink != sky.ink);
         if tweens.reduced {
             self.from = None;
-        } else if previous.is_some_and(|ink| ink != target.ink) {
-            // A release, a key press and a reversal can all cross the horizon.
-            // Compare destinations, since the visible foreground changes midway.
-            self.from = self.shown.take();
+        } else if changed || crossed {
+            let ms = if changed { duration::SKY } else { duration::ENTER };
+            self.from = self.shown.take().map(|light| (light, ms));
             tweens.set(TURN, 0.0);
+        } else if held && matches!(self.from, Some((_, duration::SKY))) {
+            // A hand on the dial takes over immediately.
+            self.from = None;
         }
-        let mut panel = Theme::panel_for(target.ink);
-        let mut sky = target;
-        if let Some((from, plate)) = &self.from {
-            let ms = orca_interface::motion::duration::ENTER;
-            let part = tweens.to(TURN, 1.0, ms as f32, |t| t * t * (3.0 - 2.0 * t));
+        let mut light = Light {
+            panel: Theme::panel_for(sky.ink),
+            sky,
+            elevation,
+            // The gradient points away from the sun.
+            bearing: bearing.unwrap_or(orca_interface::chrome::STILL_ANGLE + 180.0),
+        };
+        if let Some((from, ms)) = &self.from {
+            let part = tweens.to(TURN, 1.0, *ms as f32, |t| t * t * (3.0 - 2.0 * t));
             if part < 1.0 {
-                panel = orca_interface::theme::mix(panel, *plate, part);
-                let stars = from.stars + (sky.stars - from.stars) * f64::from(part);
-                sky = orca_interface::sky::mix_sky(from, &sky, part.into());
-                sky.stars = stars;
+                light.panel = orca_interface::theme::mix(light.panel, from.panel, part);
+                let t = f64::from(part);
+                light.sky = orca_interface::sky::mix_sky(&from.sky, &light.sky, t);
+                light.sky.stars = from.sky.stars + (light.sky.stars - from.sky.stars) * t;
                 if part < 0.5 {
-                    sky.ink = from.ink;
+                    light.sky.ink = from.sky.ink;
+                }
+                if *ms == duration::SKY {
+                    let arc = (light.bearing - from.bearing + 180.0).rem_euclid(360.0) - 180.0;
+                    light.bearing = (from.bearing + arc * t).rem_euclid(360.0);
+                    light.elevation = from.elevation + (elevation - from.elevation) * t;
                 }
             } else {
                 self.from = None;
             }
         }
-        self.shown = Some((sky.clone(), panel));
-        (sky, panel)
+        self.shown = Some(light.clone());
+        light
     }
 }
 
@@ -253,7 +281,8 @@ impl Shell {
         let when = match held {
             // `instantOf`: that time today, on the local clock.
             Some(minutes) => now + (minutes - local) * 60.0,
-            None if live => now,
+            // Stars still visible while returning to Sunrise fade at the saved place.
+            None if live || stars > 0.0 => now,
             None => return None,
         };
         if stars <= 0.0 && heavens::glow_of(elevation) <= 0.0 {
@@ -539,7 +568,10 @@ impl Shell {
         }
         self.covers.begin_frame();
         self.want_covers();
-        let (sky, dial_panel) = self.horizon.draw(frame.tweens, sky_at(elevation));
+        let held = self.sky_minutes().is_some();
+        let Light { sky, panel: dial_panel, elevation, bearing } =
+            self.horizon.draw(frame.tweens, elevation, bearing, held);
+        let bearing = Some(bearing);
         let ground = painted(&sky, bearing);
 
         // The artwork of what plays is the environment while a Pod shows it.
@@ -3204,6 +3236,63 @@ mod tests {
         assert!(bar(720, false).is_none());
     }
 
+    #[tokio::test]
+    async fn sharing_location_eases_from_the_sky_already_on_screen() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        shell.intro.at = 2;
+        let fonts = Fonts::new().expect("fonts");
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let start = Instant::now();
+        let mut draw = |shell: &mut Shell, ms| {
+            frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.build(&mut frame);
+            frame.tweens.get(key("sky.horizon"))
+        };
+        assert_eq!(draw(&mut shell, 0), None);
+        shell.intro_placed(Err("off".into()));
+        assert_eq!(draw(&mut shell, 10), None);
+        shell.store.set(store::SKY_HELD, "720".to_owned());
+        shell.intro_placed(Ok([0.0, 0.0]));
+        assert!(shell.store.sky_held().is_none());
+        let duration = u64::from(orca_interface::motion::duration::SKY);
+        assert_eq!(draw(&mut shell, 20), Some(0.0));
+        assert_eq!(draw(&mut shell, 20 + duration / 2), Some(0.5));
+        assert_eq!(draw(&mut shell, 20 + duration), Some(1.0));
+    }
+
+    #[test]
+    fn location_fades_the_colours_and_takes_the_short_way_around_north() {
+        use super::*;
+        let mut clock = orca_ui::anim::Tweens::default();
+        let mut horizon = Horizon::default();
+        let start = Instant::now();
+        clock.frame(start);
+        let initial = horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false);
+        let target = sky_at(3.0);
+        assert_eq!(target.ink, initial.sky.ink);
+        assert_eq!(horizon.draw(&mut clock, 3.0, Some(12.0), false), initial);
+        let half = Duration::from_millis(u64::from(orca_interface::motion::duration::SKY) / 2);
+        clock.frame(start + half);
+        let mid = horizon.draw(&mut clock, 3.0, Some(12.0), false);
+        assert_eq!(mid.sky, orca_interface::sky::mix_sky(&initial.sky, &target, 0.5));
+        assert_eq!(mid.bearing, 340.0);
+        assert!(clock.moving());
+        assert_eq!(horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false), mid);
+        clock.frame(start + half * 3);
+        assert_eq!(horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false), initial);
+        assert!(!clock.moving());
+        horizon.draw(&mut clock, -30.0, Some(30.0), false);
+        clock.frame(start + half * 4);
+        assert_eq!(horizon.draw(&mut clock, -30.0, Some(30.0), false).sky.stars, 0.5);
+        assert_eq!(horizon.draw(&mut clock, -25.0, None, true).sky, sky_at(-25.0));
+        clock.reduced = true;
+        assert_eq!(horizon.draw(&mut clock, 3.0, Some(12.0), false).sky, target);
+    }
+
     #[test]
     fn horizon_turn_keeps_the_plate_and_sky_together_across_reversals() {
         use super::{Duration, Horizon, Instant, sky_at};
@@ -3213,23 +3302,27 @@ mod tests {
         let day = sky_at(1.0);
         let dark = sky_at(-1.0);
         clock.frame(start);
-        let initial = turn.draw(&mut clock, day.clone());
-        assert_eq!(turn.draw(&mut clock, dark.clone()), initial);
+        let draw = |turn: &mut Horizon, clock: &mut orca_ui::anim::Tweens, elevation| {
+            let light = turn.draw(clock, elevation, None, true);
+            (light.sky, light.panel)
+        };
+        let initial = draw(&mut turn, &mut clock, 1.0);
+        assert_eq!(draw(&mut turn, &mut clock, -1.0), initial);
         clock.frame(start + Duration::from_millis(55));
-        let early = turn.draw(&mut clock, dark.clone());
+        let early = draw(&mut turn, &mut clock, -1.0);
         assert!(!early.0.pale());
         assert!(early.1.r < initial.1.r);
         clock.frame(start + Duration::from_millis(110));
-        let mid = turn.draw(&mut clock, dark.clone());
+        let mid = draw(&mut turn, &mut clock, -1.0);
         assert_eq!(mid.0, orca_interface::sky::mix_sky(&day, &dark, 0.5));
         assert!(mid.1.r < early.1.r);
-        assert_eq!(turn.draw(&mut clock, day.clone()), mid);
+        assert_eq!(draw(&mut turn, &mut clock, 1.0), mid);
         clock.frame(start + Duration::from_millis(330));
-        assert_eq!(turn.draw(&mut clock, day), initial);
+        assert_eq!(draw(&mut turn, &mut clock, 1.0), initial);
         assert!(!clock.moving());
-        turn.draw(&mut clock, dark.clone());
+        draw(&mut turn, &mut clock, -1.0);
         clock.reduced = true;
-        assert_eq!(turn.draw(&mut clock, dark.clone()).0, dark);
+        assert_eq!(draw(&mut turn, &mut clock, -1.0).0, dark);
     }
 
     use super::{date_text_utc as date_text, day_text_utc as day_text, iso_text};

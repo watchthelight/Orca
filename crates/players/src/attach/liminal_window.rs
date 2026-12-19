@@ -106,18 +106,21 @@ pub const TAP: &str = r#"(function () {
 
 /// Only a verified installation supports Chrome's per-connection permission prompt.
 pub fn chrome_supported() -> bool {
+    chrome_program().is_some()
+}
+
+fn chrome_program() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        let major = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
             .into_iter()
             .filter_map(std::env::var_os)
             .map(|root| PathBuf::from(root).join("Google/Chrome/Application/chrome.exe"))
             .find(|exe| exe.is_file())
-            .and_then(|exe| crate::win::file_major(&exe));
-        supported(major)
+            .filter(|exe| supported(crate::win::file_major(exe)))
     }
     #[cfg(not(windows))]
-    supported(None)
+    None
 }
 
 fn supported(major: Option<u32>) -> bool {
@@ -138,7 +141,31 @@ fn endpoint(text: &str) -> Option<(u16, &str)> {
     .then_some((port, id))
 }
 
-/// One explicit choice and one Chrome approval per connection (decision 0031).
+fn published(file: &std::path::Path) -> Option<(u16, String)> {
+    if std::fs::metadata(file).ok()?.len() > 512 {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let (port, id) = endpoint(&text)?;
+    Some((port, id.to_owned()))
+}
+
+/// Chrome ignores port switches on its regular profile. Give only Orca's
+/// separate directory those switches. Chrome chooses a free loopback port.
+fn chrome_arguments(local: &std::path::Path) -> (PathBuf, Vec<String>) {
+    let profile = local.join("org.watchthelight.orca").join("liminal-chrome");
+    let arguments = vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--remote-debugging-port=0".into(),
+        "--no-startup-window".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+    ];
+    (profile.join("DevToolsActivePort"), arguments)
+}
+
+/// One explicit choice per connection (decision 0031). Chrome asks for
+/// approval before allowing access to an existing regular browser profile.
 /// The only target here is the new tab. Dropping the socket leaves Chrome open.
 pub struct ChromeTab(Page);
 
@@ -150,17 +177,45 @@ impl std::fmt::Debug for ChromeTab {
 
 impl ChromeTab {
     pub async fn request() -> Result<Self, AttachError> {
-        if !chrome_supported() {
-            return Err(AttachError::Closed);
+        let chrome = chrome_program().ok_or(AttachError::Closed)?;
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(AttachError::Closed)?);
+        let regular = local.join("Google/Chrome/User Data/DevToolsActivePort");
+        if let Some((port, id)) = published(&regular) {
+            // A refusal ends this request. Never launch a second browser after denial.
+            return Self::request_at(port, &id).await;
         }
-        let file = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(AttachError::Closed)?)
-            .join("Google/Chrome/User Data/DevToolsActivePort");
-        if std::fs::metadata(&file).map_err(|_| AttachError::Closed)?.len() > 512 {
-            return Err(AttachError::Closed);
+        Self::launch(&chrome, &local).await
+    }
+
+    async fn launch(
+        chrome: &std::path::Path,
+        local: &std::path::Path,
+    ) -> Result<Self, AttachError> {
+        let (file, args) = chrome_arguments(local);
+        if let Some((port, id)) = published(&file) {
+            match Self::request_at(port, &id).await {
+                Err(AttachError::Closed) => {} // Stale file from the previous run.
+                other => return other,
+            }
         }
-        let text = std::fs::read_to_string(file).map_err(|_| AttachError::Closed)?;
-        let (port, id) = endpoint(&text).ok_or(AttachError::Closed)?;
-        Self::request_at(port, id).await
+        // Chrome owns the lifetime of its windows. Keep its output out of Orca's logs.
+        std::process::Command::new(chrome)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| AttachError::Closed)?;
+        for _ in 0..40 {
+            tokio::time::sleep(STEP).await;
+            if let Some((port, id)) = published(&file) {
+                match Self::request_at(port, &id).await {
+                    Err(AttachError::Closed) => continue,
+                    other => return other,
+                }
+            }
+        }
+        Err(AttachError::Timeout)
     }
 
     async fn request_at(port: u16, id: &str) -> Result<Self, AttachError> {

@@ -1068,7 +1068,16 @@ impl Liminal {
     async fn chrome_session(&self, mut version: u64) {
         use orca_players::attach::liminal_window::{ChromeTab, Reading};
         if let Ok(mut tab) = ChromeTab::request().await {
-            while let Ok(Reading::Signed { members, front }) = tab.read().await {
+            while let Ok(reading) = tab.read().await {
+                let Reading::Signed { members, front } = reading else {
+                    // Initial sign-in can take longer than a page load. Once
+                    // signed in, an empty response immediately ends sharing.
+                    if self.lock().sign != Sign::Waiting {
+                        break;
+                    }
+                    tokio::time::sleep(WINDOW_WAITING_WAIT).await;
+                    continue;
+                };
                 let Ok(snapshot) = snapshot_from_window(&members, &front, "") else { break };
                 if snapshot.members.is_empty() || self.accept_window(version, snapshot).is_none() {
                     break;

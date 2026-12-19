@@ -355,3 +355,33 @@ async fn closing_the_chrome_tab_ends_the_wait_before_the_next_read() {
 fn live_liminal_chrome_installation() {
     assert!(chrome_supported(), "no verified Chrome 144 or later");
 }
+
+#[test]
+fn chrome_launch_keeps_the_port_and_sign_in_in_orcas_own_profile() {
+    let local = PathBuf::from("Local Data");
+    let (file, args) = chrome_arguments(&local);
+    let profile = local.join("org.watchthelight.orca").join("liminal-chrome");
+    assert_eq!(file, profile.join("DevToolsActivePort"));
+    assert_eq!(args[0], format!("--user-data-dir={}", profile.display()));
+    assert!(args.iter().any(|arg| arg == "--remote-debugging-port=0"));
+    assert!(!args.iter().any(|arg| arg.contains("Google") || arg.contains("profile-directory")));
+}
+
+#[tokio::test]
+#[ignore = "opens the separate Chrome profile and leaves its Liminal tab open"]
+async fn live_liminal_separate_chrome_opens() {
+    let chrome = chrome_program().expect("Chrome 144 or later");
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("local data"));
+    let mut tab = ChromeTab::launch(&chrome, &local).await.expect("open Liminal in Chrome");
+    for _ in 0..30 {
+        let ready = tab.0.evaluate(
+            "location.origin === 'https://liminaldid.com' && window.__orcaLiminal?.version === 2",
+            ASK,
+        ).await;
+        if ready == Ok(Value::Bool(true)) {
+            return;
+        }
+        tokio::time::sleep(STEP).await;
+    }
+    panic!("Liminal reader missing in the new tab");
+}

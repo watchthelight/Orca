@@ -245,11 +245,14 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         return group(rows);
     }
     if view.chrome {
-        rows.push(said(ui, "Chrome is disconnected. Check your Liminal sign-in and Chrome permission, or use a separate window."));
+        rows.push(said(
+            ui,
+            "Chrome is disconnected. Try again or use the separate Liminal window.",
+        ));
     }
     if view.chrome_available && matches!(view.sign, SignView::Off | SignView::Closed) {
         rows.push(sign_button(ui, keys::CHROME, "liminal-chrome", "Use Google Chrome"));
-        rows.push(said(ui, "To use your existing sign-in, enable remote debugging at chrome://inspect/#remote-debugging and approve Orca in Chrome. Chrome grants browser access. Orca uses a new Liminal tab to read your members and who is fronting, including private members."));
+        rows.push(said(ui, "Chrome keeps your sign-in in a separate profile. If your regular browser accepts connection requests, Chrome asks for approval instead. Orca reads your Liminal members and who is fronting, including private members."));
     }
     // Sign-in in the separate window.
     match if view.chrome { SignView::Off } else { view.sign } {

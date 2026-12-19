@@ -151,10 +151,11 @@ It first reads the site's front page and script once to learn where its data ser
 sends nothing about you to Liminal. A member's picture is fetched once from Liminal's picture
 storage, or from PluralKit or PluralSpace where the member keeps it.
 
-You can sign in through Orca's separate window or use your existing Google Chrome sign-in.
-If you choose Chrome, Orca reads Chrome's local debugging address and requests permission.
-Chrome grants browser-wide access. Orca opens a new Liminal tab and uses only that tab.
-It leaves your other tabs alone. The choice lasts for this connection.
+You can sign in through Orca's separate window or choose Google Chrome. If Chrome already
+accepts debugging requests, Orca asks permission to use your regular browser. Chrome grants
+browser-wide access. If you decline, Orca stops. If Chrome has no local debugging address,
+Orca launches Chrome with a separate profile (liminal-chrome) and a local debugging port.
+Chrome keeps your sign-in in that profile. Orca uses only the new Liminal tab it opens.
 
 In either browser, Orca gives the Liminal page one small script
 that keeps the answers to the page's own requests for your members and who is fronting. Orca

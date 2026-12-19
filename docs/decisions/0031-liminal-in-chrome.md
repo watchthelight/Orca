@@ -12,6 +12,14 @@ DevToolsActivePort and request its
 Use one loopback connection for that choice. Do not retry a refused
 connection in the background or save the choice across launches.
 
+The owner also asked for a launch without changing Chrome settings.
+When regular Chrome advertises no endpoint, launch the verified Chrome
+executable with a separate, persistent liminal-chrome data directory
+and a browser-selected loopback port. Chrome
+[ignores debugging switches on the default data directory](https://developer.chrome.com/blog/remote-debugging-port).
+The listener signs in once there. Never copy the regular browser
+profile. A declined connection ends the attempt.
+
 Open one new tab for Liminal. Attach only to that tab. Use the reader
 from 0027 on the site's own top-level page. Never list the listener's
 tabs, look at browser credentials or page storage, or close, restart

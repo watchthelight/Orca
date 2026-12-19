@@ -300,7 +300,7 @@ impl Shell {
             Ok([lat, lon]) => {
                 self.store.set(crate::store::SKY_LAT, format!("{lat:.4}"));
                 self.store.set(crate::store::SKY_LON, format!("{lon:.4}"));
-                self.store.set_flag(crate::store::SKY_LIVE, true);
+                self.set_sun(true);
             }
             Err(reason) => {
                 self.gaps.sky_note = Some(if reason == "off" {
