@@ -11,9 +11,10 @@ Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1. Public reader at
 `c4d37cb`, guest and Friends tests at `a3a03e9`. Version 3.1.7.
 
 - Passed live for two steady public profiles. `cargo run --locked -p orca-app --example liminal-watch -- 180 0.19 <folder> sameoldshell geministarlights`
-  read each profile three times from 13:04 to 13:10 UTC. The first kept
+  read each profile four times from 13:04 to 13:13 UTC. The first kept
   the same two members in order, both with pictures. The second stayed
-  at one member. These were separate systems.
+  at one member. These were separate systems. The watcher was stopped
+  during its final sleep. The temporary pictures and watch log were removed.
 - Passed simulation with public pictures. With `ORCA_DEV_COFRONT_DIR`
   set to the first watch snapshot, `cargo test --locked -p orca-native real_liminal_pictures_read_compose_and_fit -- --ignored --nocapture`
   composed a 6114-byte WebP. A guest connected through `MemoryNet`
