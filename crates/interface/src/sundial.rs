@@ -607,10 +607,27 @@ pub fn night_rehearsal(ui: &mut Ui, day: Day) -> Vec<Node> {
 
 /// Paint a complete dial over the simulated sky at this elevation.
 pub fn night_frame(ui: &mut Ui, day: Day, elevation: f64) -> Node {
+    night_panel(ui, DialView::at_rest(day), elevation)
+}
+
+/// The dark plate shrinks over the stars, then the closed button replaces it.
+pub fn night_dismissal(ui: &mut Ui, day: Day) -> Vec<Node> {
+    // Sample the first scaled clips, fading face and settled corner button.
+    [12.0, 25.0, 33.0, 58.0, 100.0, 400.0]
+        .into_iter()
+        .map(|ms| {
+            let mut view = DialView::at_rest(day.clone());
+            view.open = false;
+            view.p = Opening::after(false, ms);
+            night_panel(ui, view, -22.0)
+        })
+        .collect()
+}
+
+fn night_panel(ui: &mut Ui, mut view: DialView, elevation: f64) -> Node {
     use crate::nightsky::{self, Night};
     use crate::sky::{painted, sky_at};
     let saved = ui.theme;
-    let mut view = DialView::at_rest(day);
     view.minutes = 0.0;
     view.light = words::phase(Phase::Night).into();
     view.back = Some(words::BACK_TO_SUNRISE);

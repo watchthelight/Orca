@@ -3,6 +3,9 @@
 
 python scripts/probes/glass-frames.py OUT PATH_TO_2_5_6_DIST_LAB
 python scripts/probes/glass-frames.py OUT --timing-only
+Add --pod to the first form for a guest menu over the playing fixture.
+Build it with cargo build --locked -p orca-interface --example still.
+Native guest frames sample the animation curve off-screen at fixed times.
 Build the reference with node build-lab.mjs in apps/desktop of tag v2.5.6.
 Requires Pillow, NumPy, Playwright and Edge. Only the isolated test window gets
 mouse messages. Reference pages are served from disk by Playwright.
@@ -90,8 +93,7 @@ def native(root, timing_only):
             time.sleep(1)
             gesture("sky", 844, 250)
             time.sleep(.8)
-            press(150, 600)
-            time.sleep(.6)
+            gesture("dismiss", 150, 600)
             gesture("menu", 700, 298)
             if probe["owned"](hwnd, process):
                 user.PostMessageW(hwnd, 16, 0, 0)
@@ -102,7 +104,7 @@ def native(root, timing_only):
                 process.wait()
 
 
-def reference(root, lab):
+def reference(root, lab, pod):
     from playwright.sync_api import sync_playwright
 
     def serve(route):
@@ -130,7 +132,23 @@ def reference(root, lab):
                 page.mouse.click(968, 20)
                 page.wait_for_timeout(1000)
             record(root, "ref-" + name, capture, page.mouse.click, x, y)
+        if pod:
+            page.goto("http://orca.test/?lab=playing")
+            page.wait_for_timeout(1500)
+            box = page.locator(".person--menu").first.bounding_box()
+            record(root, "ref-guest", capture, page.mouse.click,
+                   box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         browser.close()
+
+
+def guest_frames(root):
+    still = Path("target/debug/examples/still.exe").resolve()
+    path = root / "guest.png"
+    with ZipFile(root / "guest.zip", "w") as archive:
+        for index, ms in enumerate(range(0, 251, 25)):
+            subprocess.run([still, "guest-menu", path, "--enter", "menu", "--at", str(ms)],
+                           check=True, stdout=subprocess.DEVNULL)
+            archive.write(path, f"{index}-{ms}.png")
 
 
 def main():
@@ -138,8 +156,11 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("lab", type=Path, nargs="?")
     parser.add_argument("--timing-only", action="store_true")
+    parser.add_argument("--pod", action="store_true")
     parser.add_argument("--child", action="store_true")
     args = parser.parse_args()
+    if args.pod and args.timing_only:
+        parser.error("--pod requires the reference lab and captures")
     if not args.timing_only and not args.lab:
         parser.error("provide a lab directory or --timing-only")
     root = args.out.resolve()
@@ -164,7 +185,9 @@ def main():
     if launch([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--child"], env):
         raise RuntimeError("check failure.txt in the output directory")
     if not args.timing_only:
-        reference(root, args.lab.resolve())
+        reference(root, args.lab.resolve(), args.pod)
+        if args.pod:
+            guest_frames(root)
     for path in sorted(root.glob("*.zip")):
         summarize(path)
         if path.stem.endswith("sky"):
@@ -189,7 +212,8 @@ def summarize(path, plate=False):
     """Project each crop onto the final change, as screen-progress.py does for Settings."""
     import numpy as np
 
-    region = {"sky": (40, 80, 140, 180), "terms": (230, 145, 790, 410),
+    region = {"guest": (209, 94, 459, 277), "dismiss": (710, 40, 985, 300),
+              "sky": (40, 80, 140, 180), "terms": (230, 145, 790, 410),
               "screen": (20, 60, 200, 399), "menu": (390, 320, 710, 540)}[path.stem.removeprefix("ref-")]
     if plate:
         region = (713, 42, 740, 80)
@@ -202,6 +226,14 @@ def summarize(path, plate=False):
     total = np.sum(delta ** 2)
     if np.abs(delta).mean() < 1:
         raise ValueError(f"no change in {path.name}")
+    if path.stem.endswith("guest"):
+        # The cover changes colour at y=212. Avoid menu text and the plate border.
+        def edge(pic):
+            strip = pic[211 - region[1]:213 - region[1], 225 - region[0]:239 - region[0]]
+            return abs(strip[1].mean() - strip[0].mean())
+
+        print(path.name, "ms:artwork edge contrast", " ".join(
+            f"{ms}:{edge(pic):.1f}" for ms, pic in frames))
     print(path.name, region, "ms:progress%:mean horizontal difference")
     for ms, pic in frames:
         print(f"{ms}:{100 * np.sum((pic - start) * delta) / total:.0f}:"

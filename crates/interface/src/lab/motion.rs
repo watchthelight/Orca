@@ -12,7 +12,8 @@
 //!   settings-page   a page of Settings over the one before (`from`), and the tab's ground
 //!                   gliding, with the quick blur
 //!   dial            the sun dial opening from its button; `dial-close` closing again
-//!   menu            the player menu opening (state `home-menu`); `menu-close` closing
+//!   menu            the player or guest menu opening (`home-menu` or `guest-menu`)
+//!                   and `menu-close` closing
 //!   dialog          a dialog opening over the screen (state `crash` or `logs`);
 //!                   `dialog-close` closing
 //!   panel           a panel arriving beside the stage in place of the queue (a state with a
@@ -186,7 +187,8 @@ pub(super) fn build<'a>(
                 ways::MENU_OUT,
                 at,
             );
-            let menu = find_mut(&mut root, "player-menu")?;
+            let name = if state.starts_with("guest-menu") { "guest-menu" } else { "player-menu" };
+            let menu = find_mut(&mut root, name)?;
             modify(menu, |n| Effect::grow(t).apply(n));
         }
         "dialog" | "dialog-close" => {

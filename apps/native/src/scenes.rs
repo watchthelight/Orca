@@ -3112,6 +3112,7 @@ impl App for Shell {
         }
         // Revisit the large sky textures after the screen layers have competed
         // for Skia's cache. Keep the normal budget and allow later eviction.
+        screens.extend(orca_interface::sundial::night_dismissal(&mut ui, day.clone()));
         screens.push(orca_interface::sundial::night_frame(&mut ui, day, -22.0));
         screens
     }
