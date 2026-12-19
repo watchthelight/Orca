@@ -3,6 +3,21 @@
 
 Last updated: 2026-12-19.
 
+## Queue consistency audit (2026-12-19)
+
+Passed simulation at f5c54e4. Windows 11 build 26200, Cargo 1.99.1,
+simulated players on an in-memory Pod with a paused clock. Keep 3.1.117
+open for concurrent edits on live clients.
+
+`cargo test --locked -p orca-engine --test pod -- concurrent_queue
+appended_copies the_queue_is_balanced --nocapture` passed three tests.
+The host and guest added copies while moving and removing other items,
+then requested Shuffle and Balance together. Both views agreed on the
+current item, four upcoming IDs in order and the revision before and
+after losing the link. There were no unanswered edits or extra seats.
+Separate cases covered queue locks, ownership and balancing by listener.
+`scripts/precommit.py` passed 1270 Rust tests with 23 ignored.
+
 ## Playback timing audit (2026-12-19)
 
 Passed simulation at 68b6195. Windows 11 build 26200, Cargo 1.99.1.
