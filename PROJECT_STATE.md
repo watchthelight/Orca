@@ -3,6 +3,18 @@
 
 Last updated: 2026-12-19.
 
+## YouTube Music audit (2026-12-19)
+
+Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
+
+`cargo test --locked -p orca-catalog -p orca-players --
+youtube_music win::web::tests a_closed_page each_player_has_its_own_port` passed 11 tests.
+The web player tests checked a dedicated profile, link and ID forms,
+the page's track and position reports, ads, waiting after a closed
+page and leaving a listener's mute alone. Keep 3.1.82 open for real
+sign-in persistence, background playback, closing and reopening the
+window and checking unrelated browser audio.
+
 ## TIDAL audit (2026-12-19)
 
 Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
