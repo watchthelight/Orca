@@ -68,7 +68,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [ ] **3.1.117 - Queue consistency.** Race additions, moves, removals, Shuffle and Balance from multiple participants. Verify permissions, order and identical item IDs after reconnecting. [Concurrent changes and queue order on reconnect](PROJECT_STATE.md#queue-consistency-audit-2026-12-19).
 - [ ] **3.1.122 - Host handoff.** Transfer control during playback and with pending edits. Test acceptance, refusal and a disconnect during the transfer. [Disconnected offer and pending edit tests](PROJECT_STATE.md#host-handoff-audit-2026-12-19).
 - [ ] **3.1.127 - Network recovery.** Switch networks, suspend Windows and resume with a peer offline. Check reconnection, stale controls and duplicate participants. [Offline guest, snapshots and stale controls](PROJECT_STATE.md#network-recovery-audit-2026-12-19).
-- [ ] **3.1.132 - Pod Chat and reactions.** Check message ordering, limits, identity changes and disabled chat. Confirm a new Pod does not inherit old messages.
+- [ ] **3.1.132 - Pod Chat and reactions.** Check message ordering, limits, identity changes and disabled chat. Confirm a new Pod does not inherit old messages. [Late replies and pending reaction fixes](PROJECT_STATE.md#pod-chat-and-reactions-audit-2026-12-19).
 - [ ] **3.1.137 - Synced lyrics.** Seek, change tracks and toggle lyrics across the Pod. Verify line timing, instrumental gaps and missing or mismatched lyrics.
 - [ ] **3.1.142 - Phone controls.** Pair, disconnect and revoke access. Verify queue and playback restrictions and that old links stop working when the Pod ends.
 

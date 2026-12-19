@@ -3,6 +3,27 @@
 
 Last updated: 2026-12-19.
 
+## Pod Chat and reactions audit (2026-12-19)
+
+Passed simulation at aa382ff. Windows 11 build 26200, Cargo 1.99.1.
+Keep 3.1.132 open for a live disabled-chat Pod, identity changes in
+chat and switching Pods on two devices.
+
+- The old Pod's successful reply could clear the next Pod's draft.
+  An unanswered reaction also stayed pending across Pods. The new
+  native tests failed before the fix. Chat, reaction and refusal
+  replies now carry the Pod generation. Leaving clears the pending
+  reaction map and the sent draft.
+- `cargo test --locked -p orca-native -p orca-engine -- a_late_send
+  a_new_pod_has a_chat_line a_second_press a_refused_command
+  a_line_goes a_refused_line what_was_typed a_line_is_cut chat_reaches
+  a_note_travels a_new_name_shows` passed 12 tests. They covered order,
+  the 500-character limit, disabled submission, reaction removal,
+  changing the name during playback and draft retention. A first
+  Clippy pass caught a shadowed library turn. After separating the
+  two counters, `scripts/precommit.py` passed 1273 Rust tests with 23
+  ignored and 379 desktop tests with one expected failure.
+
 ## Network recovery audit (2026-12-19)
 
 Passed simulation at f89c770 with late reply checks at aa382ff.
