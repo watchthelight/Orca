@@ -1057,6 +1057,52 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_dropped_offer_expires_and_an_edit_in_flight_reaches_the_new_host() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let current = host.append(track(&catalog(), "blue-hour").await).await.expect("first");
+    see(&mut guests, "playing", |v| playing(v, "Blue hour")).await;
+    let offer = || Command::OfferHost { to: Some(ParticipantId::GUEST) };
+    host.command(offer()).await.expect("offer");
+    see(&mut guests, "offered", |v| v.state.offer.is_some()).await;
+    net.set_reachable(false);
+    net.last_link().expect("link").lose();
+    see(&mut guests, "away", |v| v.state.stage == Stage::Away).await;
+    see(&mut hosts, "offer cancelled", |v| {
+        v.state.offer.is_none()
+            && v.state.offer_past.as_ref().is_some_and(|o| o.outcome == OfferOutcome::Left)
+    })
+    .await;
+    net.set_reachable(true);
+    see(&mut guests, "back", |v| v.state.stage == Stage::Open && v.state.offer.is_none()).await;
+    assert_eq!(guest.command(Command::AnswerOffer { accept: true }).await, Err(Refusal::NoOffer));
+    host.command(offer()).await.expect("offer again");
+    see(&mut guests, "offered again", |v| v.state.offer.is_some()).await;
+    let song = track(&catalog(), "weightless").await;
+    let (addition, accepted) =
+        tokio::join!(guest.append(song), guest.command(Command::AnswerOffer { accept: true }));
+    let added = addition.expect("edit");
+    accepted.expect("handoff");
+    for (view, role) in [(&mut hosts, Role::Guest), (&mut guests, Role::Host)] {
+        let after = see(view, "both seats after handoff", |v| {
+            v.state.role == role
+                && v.state.stage == Stage::Open
+                && v.state.queue.unanswered == 0
+                && v.state.guests.len() == 1
+                && v.state.guests[0].presence == Presence::Here
+        })
+        .await;
+        let queue = after.state.queue;
+        assert_eq!(queue.current.expect("current").id, current);
+        assert_eq!(queue.upcoming.len(), 1);
+        assert_eq!(queue.upcoming[0].id, added);
+        assert_eq!(queue.upcoming[0].added_by, ParticipantId::HOST);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn concurrent_queue_changes_converge_and_survive_reconnection() {
     let net = net();
     let (a, b) = (SimPlayer::default(), SimPlayer::default());
