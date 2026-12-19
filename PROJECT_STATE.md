@@ -3,6 +3,29 @@
 
 Last updated: 2026-12-19.
 
+## Discord Sync (2026-12-19)
+
+Windows build 26200. Pod turns in 33a9b16, native controls, call timing
+and transition ordering in 93ef6b3. See [Discord Sync](docs/design/discord-sync.md).
+
+- Passed live for local ping. With Call Debug closed,
+  `cargo test --locked -p orca-native discord_call:: -- --include-ignored --nocapture`
+  read a 28 ms ping from the connected call in the final run. A separate
+  Windows UI Automation inspection while Call Debug was open found ping,
+  packet loss, late packets, jitter and both buffer values. The native
+  parser used sample fields in its test. No microphone or sign-in used.
+- Passed simulation. The engine and session Pod tests filtered by
+  `discord` covered simultaneous choices, track rotation, pairing,
+  listener delay on either side, a manual offset, a dropped singer
+  and a minor 9 guest. The interface test `discord_sync` checked three
+  sizes. Inspected the `still` example at 1100x740 and 860x560.
+- The pre-commit run passed 1290 Rust tests with 29 ignored. The desktop
+  passed 379 with one expected failure. Svelte reported no warnings
+  or errors. The protocol fixture check passed all 216 files.
+- Not tested live with singers on separate computers, non-English
+  Discord clients or the native reader against an open debug window.
+  The separate Discord presence audit stays open. No release.
+
 ## Add tracks and Pod reconnection (2026-12-19)
 
 Windows build 26200. Changes after 3.1.22 on the release branch.
