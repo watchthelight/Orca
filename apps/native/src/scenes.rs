@@ -3015,6 +3015,17 @@ impl App for Shell {
         for pane in Pane::ALL {
             self.settings_pane = pane;
             screens.push(self.settings_node(&mut ui));
+            if pane == Pane::Profile {
+                // The live crossing blurs the middle inside a separate opacity layer.
+                // A blur on the entire screen misses those pipelines.
+                let home = std::mem::take(&mut self.gaps.home);
+                let leaving = self.home_node(&mut ui);
+                self.gaps.home = home;
+                let mut root =
+                    window(painted(&sky_at(elevation), None), self.settings_node(&mut ui), None);
+                router::cross_screens(&mut root, 0.1, vec![(leaving, 0.7)]);
+                screens.push(root);
+            }
         }
         self.settings_pane = was;
         // The Pod, as it first shows: a playing one, with each panel that stands beside the

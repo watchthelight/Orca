@@ -704,6 +704,7 @@ impl Tree {
         if self.grow_gutters(self.root)? {
             self.compute(fonts, width, height)?;
         }
+        fonts.finish_layout();
         Ok(())
     }
 

@@ -2,6 +2,7 @@
 """Record Settings, a nested page, the player menu and a sky change on Windows.
 
 python scripts/probes/glass-frames.py OUT PATH_TO_2_5_6_DIST_LAB
+python scripts/probes/glass-frames.py OUT --timing-only
 Build the reference with node build-lab.mjs in apps/desktop of tag v2.5.6.
 Requires Pillow, NumPy, Playwright and Edge. Only the isolated test window gets
 mouse messages. Reference pages are served from disk by Playwright.
@@ -44,7 +45,7 @@ def record(root, name, capture, press, x, y):
     frames[-1][1].save(root / (name + ".png"))
 
 
-def native(root):
+def native(root, timing_only):
     if (os.environ.get("ORCA_DEV_DATA_DIR") != str(root / "data")
             or os.environ.get("ORCA_DEV_PLAYER") != "sim" or os.environ.get("ORCA_DEV_ACCOUNTS") != "off"):
         raise RuntimeError("expected an isolated debug profile")
@@ -69,21 +70,29 @@ def native(root):
                     raise RuntimeError("expected the 96 DPI test window")
                 return probe["print_window"](hwnd, (1100, 740))
 
+            def gesture(name, x, y):
+                if timing_only:
+                    press(x, y)
+                    time.sleep(.9)
+                else:
+                    record(root, name, capture, press, x, y)
+
             time.sleep(5)
-            record(root, "screen", capture, press, 61, 712)
+            gesture("screen", 61, 712)
             press(105, 282)
             time.sleep(.6)
-            record(root, "terms", capture, press, 437, 146)
+            gesture("terms", 437, 146)
             press(32, 80)
             time.sleep(.7)
-            capture().save(root / "returned.png")
+            if not timing_only:
+                capture().save(root / "returned.png")
             press(968, 20)
             time.sleep(1)
-            record(root, "sky", capture, press, 844, 250)
+            gesture("sky", 844, 250)
             time.sleep(.8)
             press(150, 600)
             time.sleep(.6)
-            record(root, "menu", capture, press, 700, 298)
+            gesture("menu", 700, 298)
             if probe["owned"](hwnd, process):
                 user.PostMessageW(hwnd, 16, 0, 0)
             process.wait(timeout=8)
@@ -127,13 +136,16 @@ def reference(root, lab):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("lab", type=Path)
+    parser.add_argument("lab", type=Path, nargs="?")
+    parser.add_argument("--timing-only", action="store_true")
     parser.add_argument("--child", action="store_true")
     args = parser.parse_args()
+    if not args.timing_only and not args.lab:
+        parser.error("provide a lab directory or --timing-only")
     root = args.out.resolve()
     if args.child:
         try:
-            native(root)
+            native(root, args.timing_only)
         except Exception:
             (root / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")
             raise
@@ -151,7 +163,8 @@ def main():
     launch = runpy.run_path(str(here / "dial-desktop.py"))["launch"]
     if launch([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--child"], env):
         raise RuntimeError("check failure.txt in the output directory")
-    reference(root, args.lab.resolve())
+    if not args.timing_only:
+        reference(root, args.lab.resolve())
     for path in sorted(root.glob("*.zip")):
         summarize(path)
         if path.stem.endswith("sky"):
