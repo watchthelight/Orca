@@ -3,6 +3,24 @@
 
 Last updated: 2026-12-19.
 
+## Spotify queue capture audit (2026-12-19)
+
+Passed simulation at 63c07d8. Windows 11 build 26200, Cargo 1.99.1,
+simulated catalogs and players, in-memory Pod and paused Tokio clock.
+Keep 3.1.67 open for live transfer and exact removal under decision 0030.
+
+- `cargo test --locked -p orca-app -p orca-engine -p orca-players --
+  spotify_queue::tests appended_copies` passed four tests. A starting
+  snapshot and repeated entry IDs were ignored. Two copies require
+  distinct Spotify entry IDs. Only the matching Pod item, listener
+  and service track in a confirmed current or upcoming queue qualified.
+  Optimistic or historical copies did not.
+- The host and guest appended the same song, lost the link and
+  reconnected after the host locked the queue and added another copy.
+  Both sides agreed on all three item IDs and owners. The guest's
+  next append was refused. No real Spotify queue was read or changed.
+- `scripts/precommit.py` passed 1259 Rust tests with 23 ignored.
+
 ## Accessibility audit (2026-12-19)
 
 Partially supported at 42541c5. Windows 11 build 26200, 1100x740,

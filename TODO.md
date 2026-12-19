@@ -52,7 +52,7 @@ Chrome. The onboarding step and the three music services remain to build.
 
 ## Players and catalog matching
 
-- [ ] **3.1.67 - Spotify queue capture.** Test host and guest additions, repeated songs, a locked queue and a dropped connection. Check that only the exact accepted entry leaves Spotify.
+- [ ] **3.1.67 - Spotify queue capture.** Test host and guest additions, repeated songs, a locked queue and a dropped connection. Check that only the exact accepted entry leaves Spotify. [Exact item, lock and reconnect simulations](PROJECT_STATE.md#spotify-queue-capture-audit-2026-12-19).
 - [ ] **3.1.72 - Spotify library.** Compare liked songs, playlists and albums across pages. Check reconnects, unavailable tracks and duplicate results.
 - [ ] **3.1.77 - TIDAL.** Verify album order, exact track selection, seeking and volume restoration after restarting the player.
 - [ ] **3.1.82 - YouTube Music.** Test sign-in persistence, background playback and recovery after closing the app window. Verify unrelated browser audio is untouched.
