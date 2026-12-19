@@ -34,7 +34,9 @@ uses the displayed values and has no access to measurements Discord keeps
 internal. It cannot verify that two Pod members joined the same channel.
 Private messages, identities, channel names, server addresses and debug
 reports are never sent to the Pod. Sharing begins with a part selection.
-Only the choice and rounded ping travel in the authenticated Pod protocol.
+The Discord data shared with the Pod is the part and rounded ping.
+The host can also send an aggregate of existing player drift reports
+to listeners on protocol minor 11.
 Discord's separate activity switch keeps its existing behavior.
 
 ## Timing
@@ -47,13 +49,18 @@ appear once. See `crates/protocol/src/voice.rs` and `crates/session/src/voice.rs
 
 The listener estimates one-way time from each endpoint to Discord as half
 its round trip. For two singers the estimate uses their mean. The receiver
-adds the larger of the available audio buffer readings across streams, capped
-at 200 ms, plus a 40 ms allowance for framing and output. Missing round trips
+uses the largest observed audio buffer across streams, or the preferred
+one if the observed value is missing. It adds up to 200 ms of buffering
+and a 40 ms allowance for framing and output. Missing round trips
 and missing buffers each default to 40 ms. The total is capped at 400 ms.
 The client takes the median of up to three recent pings, rounds to 10 ms
 and limits updates. The follower ignores nonzero delay changes below 25 ms.
 These are engineering estimates. Ping cannot measure microphone processing,
 headphone latency or the exact time a voice reaches a listener.
+
+The listener subtracts the stable lead of the current singer or pair.
+See [automatic alignment](discord-alignment.md) for the filter, limits,
+sources and measurements.
 
 Only the local follower and lyric position shift. The shared timeline and
 saved manual offset stay unchanged. Independent playback stays independent.

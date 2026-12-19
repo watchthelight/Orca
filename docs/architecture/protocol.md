@@ -77,6 +77,10 @@ A field that may be `null` may also be left out. The reference implementation al
   message to compatible guests after a change, on resync and on admission to a
   Pod with choices. It travels outside the queue event sequence. See
   [Discord Sync](../design/discord-sync.md).
+- Minor 11 adds an optional `singer_lead_ms` to host status. The host sends
+  it only to opted-in listeners that negotiated minor 11 or later. Older
+  peers keep their existing status format. The host derives it from ordinary
+  player reports and ignores any guest-supplied aggregate.
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -427,6 +431,7 @@ that is not known is `null`. A `status` is a report. It never changes session st
 | `follow` | `following`, or `independent` when the participant listens on their own |
 | `player` | `absent`, `idle`, `loading`, `playing`, `paused`, `error` |
 | `position_ms`, `position_at` | The position the player last reported and the host time of that reading |
+| `singer_lead_ms` | Optional signed lead of the current singer or duet, from -120 to 120 ms. A positive value reduces listener delay. |
 | `error_ms` | Reported position minus expected position. Positive is ahead. |
 | `lock` | Drift controller state: `idle`, `acquiring`, `locked`, `correcting`, `cooldown`, `stabilizing`, `holding` |
 | `corrections` | Corrections made since the sender joined |

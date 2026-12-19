@@ -3,6 +3,71 @@
 
 Last updated: 2026-12-19.
 
+## Automatic Discord alignment (2026-12-19)
+
+Commit 884e73a on discord-listener-offset, after 3.1.24. Unreleased.
+See [automatic alignment](docs/design/discord-alignment.md) for the
+source review and reproducible measurements. No new user controls.
+
+- Passed simulation. Windows build 26200, pre-commit reported 1297
+  Rust tests passed with 29 ignored, 216 protocol fixtures, 379 desktop
+  tests passed with one expected failure and no Svelte warnings or errors.
+  The session Pod tests filtered by discord_ compared both host directions
+  and checked the minor 11 player report against older participants.
+- Not tested live for the new alignment. The owner heard a singer behind
+  the music in the earlier version. No measurement of audible delay,
+  precise capture time or device output latency is available here.
+
+## Published 3.1.24 (2026-12-19 22:08 UTC)
+
+Tag v3.1.24 at 70e9bb7. GitHub Actions run 50544645458 passed the
+signed build, Windows verification including upgrade from 3.1.22,
+and draft. No separate trial. The 3.1.24 gate passed 1292 Rust tests
+with 29 ignored and 379 desktop tests with one expected failure.
+
+- Passed live for album lookup. Spotify search returned the correct
+  album, but its desktop snapshot omitted the module with the album
+  operation. Release packaging pins the private Spotify library fix
+  in 0995e95. Through the same page library request, Minecraft - Volume
+  Alpha returned 20 tracks then four, and the obfuscated script returned
+  24 distinct tracks in one request. Three private script tests passed
+  with node --test. No player or queue changes.
+- Checked draft hashes, publisher, timestamp, Authenticode, attestations,
+  update signature and 20 embedded scripts. The orca-update example
+  fetched 39763216 bytes as version 3.1.23 and the download matched the
+  draft. No website deployment or merge to main.
+
+## Published 3.1.23 (2026-12-19 21:55 UTC)
+
+Tag v3.1.23 at 48040e1. GitHub Actions run 50543099868 passed build,
+Windows verification and draft. Separate trial 50543080616 cancelled
+on request. Use a single tag build for future releases (92e3c8a).
+
+- Includes shared relay recovery, direct reconnection, Add tracks layout
+  and Discord Sync. Commit 4b9c825 adds selection and turn transitions
+  with a minute of follower changes and individual ping readings.
+  The interface tests checked the time window, independent playback gaps
+  and three panel sizes. Inspected the still renders at 1100x740 and
+  860x560. Short windows scroll.
+- The pre-commit gate passed 1292 Rust tests with 29 ignored, 379 desktop
+  tests with one expected failure and no Svelte warnings or errors.
+  The protocol check passed 216 fixtures.
+- Passed live on one computer. Four live_relay and two net::tests checks
+  passed with public relays. net-surface.ps1 saw five outgoing connections
+  and no TCP listeners over 30 seconds for live_relay. The older desktop
+  shell's webrtc-leave.mjs probe saw no packets. Spotify answered the
+  read-only attachment check. TIDAL was closed. No playback test.
+- Passed simulation. With two local servers, services/relay/check.py
+  measured 5.05 seconds to detect loss, then 3.38 ms to the first frame
+  on the backup. Direct redial took 2.51 ms with both servers down.
+  A second network and remote vocal alignment remain untested.
+- The Windows runner upgraded signed 3.1.22 and checked the profile marker.
+  No local VM or legacy NSIS upgrade. Checked SHA-256 sums, Authenticode,
+  publisher, timestamp, tag provenance for all three attested files, the
+  update signature and 20 embedded scripts. After publication, the
+  orca-update example fetched 39767824 bytes from 3.1.22 and the file
+  matched the draft. No website or relay deployment.
+
 ## Discord Sync (2026-12-19)
 
 Windows build 26200. Pod turns in 33a9b16, native controls, call timing
