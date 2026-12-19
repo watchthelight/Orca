@@ -3,6 +3,35 @@
 
 Last updated: 2026-12-19.
 
+## Resource use audit (2026-12-19)
+
+Partially supported at 76a8668 with probe 8d54507. Windows 11 build
+26200, native debug build, 1100x740, isolated desktop, accounts off,
+simulated player. Python 3.11.9 and psutil 7.2.2. Keep 3.1.147 open
+for playback, repeated joins, tray use, network traffic and the same
+measurements on 2.5.6.
+
+`python scripts/probes/resources.py OUT --seconds 20` took 20 samples
+per phase at about one second intervals. CPU is the mean percent of
+one core. Memory columns are means in MiB. Playing is a static lab
+scene in a separate process.
+
+| Phase | CPU | Working set | Private | Handles | TCP sockets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Home | 0.47 | 312.65 | 782.85 | 647-652 | 0-1 |
+| Minimized | 0.00 | 312.15 | 782.22 | 638-647 | 0 |
+| After three restores | 0.32 | 312.06 | 782.13 | 638-646 | 0-1 |
+| Playing fixture | 0.48 | 315.21 | 783.58 | 651-656 | 0-1 |
+
+- The busiest GPU engine for each process read 0 percent in every
+  PDH sample. No UDP sockets were observed. Socket counts do not
+  measure bytes transferred. The debug working set exceeded the
+  preferred 200 MB target in all four phases.
+- Two trial runs timed out on tray restore. The tray library ignores
+  clicks if Windows cannot read the cursor on the inactive desktop.
+  The measured run used the native minimize button and Windows
+  SC_RESTORE. Both processes exited cleanly.
+
 ## Phone controls audit (2026-12-19)
 
 Passed simulation at 76a8668. Windows 11 build 26200, Cargo 1.99.1.
