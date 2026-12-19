@@ -3,6 +3,29 @@
 
 Last updated: 2026-12-19.
 
+## Spotify library audit (2026-12-19)
+
+Passed simulation at 9d36295. Windows 11 build 26200, Cargo 1.99.1,
+mock HTTP responses and native shell fixtures. Keep 3.1.72 open
+for an account reconnect and comparison with the live library.
+
+- The catalog accepted a local entry and an explicitly unplayable
+  one and repeated one ID in search. The new tests failed before
+  the fix. Liked songs, playlists and album tracks now skip those
+  entries but advance by the raw page length. The second page in
+  each fixture started at offset four. Search keeps the first hit
+  per ID, distinct recordings with the same title and their order.
+  The playlist retained its repeated track.
+- The artwork test failed at track 115. Only the first 48 tracks
+  and 96 shelves were requested regardless of scroll. The request
+  range now follows the view. The test covered 500 tracks and 500
+  albums, including scrolling back. This also applies to 3.1.57.
+- `cargo test --locked -p orca-native -p orca-catalog --no-fail-fast
+  -- library_artwork scrolling_a_long an_opened_list a_failed_first
+  spotify::tests` passed 17 catalog and four shell tests, including
+  one token refresh on 401. `scripts/precommit.py` passed 1262 Rust
+  tests with 23 ignored and 379 desktop tests with one expected failure.
+
 ## Spotify queue capture audit (2026-12-19)
 
 Passed simulation at 63c07d8. Windows 11 build 26200, Cargo 1.99.1,
