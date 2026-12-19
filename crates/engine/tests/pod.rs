@@ -312,6 +312,66 @@ async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn two_clocks_recover_after_seeking_with_jitter_and_datagram_loss() {
+    let path = Direction {
+        delay: Duration::from_millis(55),
+        jitter: Duration::from_millis(25),
+        loss: 0.15,
+        ..Direction::default()
+    };
+    let net = MemoryNet::new(Conditions {
+        host_to_guest: path,
+        guest_to_host: path,
+        ..Conditions::default()
+    });
+    let a = SimPlayer::default();
+    let b = SimPlayer::new(SimConfig {
+        start_latency: Duration::from_millis(300),
+        load_time: Duration::from_millis(900),
+        rate_error_ppm: 1500,
+        seed: 2,
+        ..SimConfig::default()
+    });
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    host.append(track(&catalog(), "night-drive").await).await.expect("queued");
+    see(&mut guests, "start", |v| playing(v, "Night drive")).await;
+    sleep(Duration::from_secs(2)).await;
+    let start = apart(&a, &b);
+    sleep(Duration::from_secs(8)).await;
+    let settled = apart(&a, &b);
+    guest.command(Command::Pause).await.expect("pause");
+    see(&mut hosts, "paused", |v| v.state.playback.timeline.state == PlayState::Paused).await;
+    sleep(Duration::from_secs(2)).await;
+    assert!(!a.is_sounding() && !b.is_sounding());
+    let paused = apart(&a, &b);
+    host.command(Command::Play).await.expect("resume");
+    see(&mut guests, "resumed", |v| playing(v, "Night drive")).await;
+    sleep(Duration::from_secs(4)).await;
+    guest.command(Command::Seek { position_ms: 90_000 }).await.expect("seek");
+    sleep(Duration::from_secs(6)).await;
+    let after_seek = apart(&a, &b);
+    for player in [&a, &b] {
+        assert!((94_000.0..98_000.0).contains(&player.audible_position_ms().expect("position")));
+    }
+    let mut worst = 0.0f64;
+    let before = guest.telemetry().borrow().mine.corrections;
+    for _ in 0..480 {
+        sleep(Duration::from_millis(250)).await;
+        worst = worst.max(apart(&a, &b));
+    }
+    let corrections = guest.telemetry().borrow().mine.corrections - before;
+    let end = apart(&a, &b);
+    println!(
+        "Simulated gaps in ms: start {start:.1}, settled {settled:.1}, pause {paused:.1}, seek {after_seek:.1}, worst after seek {worst:.1}, end {end:.1}, corrections {corrections}"
+    );
+    assert!(corrections > 0);
+    assert!(
+        start < 300.0 && settled < 150.0 && paused < 150.0 && after_seek < 150.0 && worst < 150.0
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn replaced_cancelled_and_expired_invitations_never_seat_a_guest() {
     for action in ["replace", "cancel", "expire"] {
         let net = net();
