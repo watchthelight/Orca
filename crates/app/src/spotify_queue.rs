@@ -4,9 +4,9 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use orca_catalog::Catalog;
-use orca_engine::{Pod, PodView, Role, Stage};
+use orca_engine::{Pod, PodView, QueueView, Role, Stage};
 use orca_players::attach::spotify_queue::{self, Entry};
-use orca_protocol::{ProviderKind, Validate};
+use orca_protocol::{ItemId, ParticipantId, ProviderKind, Validate};
 use tokio::{
     sync::watch,
     time::{sleep, timeout},
@@ -102,18 +102,7 @@ async fn transfer(pod: &Pod, catalog: &dyn Catalog, entry: &Entry) -> bool {
             if !allowed(&current) {
                 return false;
             }
-            let queue = &current.state.queue;
-            if queue.unanswered == 0
-                && queue.current.iter().chain(&queue.upcoming).any(|item| {
-                    item.id == id
-                        && item.added_by == current.state.you
-                        && item
-                            .track
-                            .refs
-                            .iter()
-                            .any(|r| r.provider == ProviderKind::Spotify && r.id == entry.id())
-                })
-            {
+            if confirmed(&current.state.queue, current.state.you, id, entry.id()) {
                 break;
             }
         }
@@ -124,9 +113,64 @@ async fn transfer(pod: &Pod, catalog: &dyn Catalog, entry: &Entry) -> bool {
     entry.remove().await.is_ok()
 }
 
+fn confirmed(queue: &QueueView, you: ParticipantId, id: ItemId, song: &str) -> bool {
+    queue.unanswered == 0
+        && queue.current.iter().chain(&queue.upcoming).any(|item| {
+            item.id == id
+                && item.added_by == you
+                && item
+                    .track
+                    .refs
+                    .iter()
+                    .any(|r| r.provider == ProviderKind::Spotify && r.id == song)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_committed_copy_by_this_listener_confirms_a_transfer() {
+        use orca_engine::{ItemView, Lookup, Mine};
+        use orca_protocol::{Availability, PerPeer};
+        let song = "A".repeat(22);
+        let catalog = orca_catalog::SimCatalog::builder(ProviderKind::Spotify)
+            .entry(&song, "Blue hour", &["Stillwater"], 222_000, None)
+            .build();
+        let track = catalog.by_id(&song).await.expect("catalog").expect("track").track;
+        let you = ParticipantId::GUEST;
+        let id = ItemId::random();
+        let mut item = ItemView {
+            id: ItemId::random(),
+            added_by: you,
+            track,
+            availability: PerPeer::both(Availability::CERTAIN),
+            mine: Mine {
+                lookup: Lookup::Ready,
+                by_hand: false,
+                other: None,
+                artwork: None,
+                id: None,
+            },
+            note: None,
+            reactions: vec![],
+        };
+        let mut queue = QueueView { current: Some(item.clone()), ..QueueView::default() };
+        assert!(!confirmed(&queue, you, id, &song));
+        item.id = id;
+        queue.upcoming.push(item);
+        queue.unanswered = 1;
+        assert!(!confirmed(&queue, you, id, &song));
+        queue.unanswered = 0;
+        assert!(!confirmed(&queue, ParticipantId::HOST, id, &song));
+        assert!(!confirmed(&queue, you, id, &"B".repeat(22)));
+        assert!(confirmed(&queue, you, id, &song));
+        queue.current = queue.upcoming.pop();
+        assert!(confirmed(&queue, you, id, &song));
+        queue.history.extend(queue.current.take());
+        assert!(!confirmed(&queue, you, id, &song));
+    }
 
     #[test]
     fn only_new_manual_entries_in_order_once_per_pod() {

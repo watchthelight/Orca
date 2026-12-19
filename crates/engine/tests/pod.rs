@@ -898,6 +898,47 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
     drop(guest);
 }
 
+#[tokio::test(start_paused = true)]
+async fn appended_copies_keep_their_ids_and_owners_across_a_lost_link_and_a_lock() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let song = track(&catalog(), "blue-hour").await;
+    let first = host.append(song.clone()).await.expect("host copy");
+    see(&mut guests, "the host copy", |v| playing(v, "Blue hour")).await;
+    let second = guest.append(song.clone()).await.expect("guest copy");
+    assert_ne!(first, second);
+    let copies = |v: &PodView| {
+        let q = &v.state.queue;
+        q.current.iter().chain(&q.upcoming).map(|item| (item.id, item.added_by)).collect::<Vec<_>>()
+    };
+    let pair = [(first, ParticipantId::HOST), (second, ParticipantId::GUEST)];
+    see(&mut hosts, "the guest copy at the host", |v| copies(v) == pair).await;
+    see(&mut guests, "confirmed copies", |v| v.state.queue.unanswered == 0 && copies(v) == pair)
+        .await;
+    net.set_reachable(false);
+    net.last_link().expect("link").lose();
+    see(&mut guests, "guest away", |v| v.state.stage == Stage::Away).await;
+    let permissions = Permissions { queue: false, playback: true };
+    host.command(Command::Permissions { permissions }).await.expect("lock");
+    let third = host.append(song.clone()).await.expect("host can still add");
+    net.set_reachable(true);
+    let back = see(&mut guests, "the locked queue on return", |v| {
+        v.state.stage == Stage::Open
+            && !v.state.permissions.queue
+            && v.state.queue.upcoming.len() == 2
+    })
+    .await;
+    assert_eq!(copies(&back), [pair[0], pair[1], (third, ParticipantId::HOST)]);
+    let refused = guest.append(song).await;
+    assert!(
+        matches!(refused, Err(Refusal::Rejected { reason: RejectReason::NotAllowed })),
+        "{refused:?}"
+    );
+    assert_eq!(copies(&hosts.borrow()), copies(&guests.borrow()));
+}
+
 /// Balance (minor 9, docs/decisions/0028-queue-balance.md): either side asks, the host works the
 /// order out from its own queue, and both sides show the same turns. Balanced already is no
 /// error and moves nothing, and a locked queue refuses the guest.
