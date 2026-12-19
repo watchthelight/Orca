@@ -3,6 +3,23 @@
 
 Last updated: 2026-12-19.
 
+## TIDAL audit (2026-12-19)
+
+Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
+
+A repeated album position produced an incorrect skip count in
+`album_positions_must_be_complete_and_unambiguous` before the fix.
+The catalog now keeps the exact track without supplying a skip count
+when positions overlap, metadata is missing or a later page fails.
+
+`cargo test --locked -p orca-catalog -p orca-players -- tidal::tests
+tidal_is tidals_helper a_tidal_row by_id_takes_only seek_moves_the_position
+volume_is_kept a_volume_move a_first_play` passed 34 tests. Mock HTTP
+pages covered multiple volumes, order, ID selection and incomplete
+albums. Seek and volume checks used simulated players and local state.
+`scripts/precommit.py` passed 1263 Rust tests with 23 ignored. Keep
+3.1.77 open for playback, seeking and volume after a real restart.
+
 ## Spotify library audit (2026-12-19)
 
 Passed simulation at 9d36295. Windows 11 build 26200, Cargo 1.99.1,
