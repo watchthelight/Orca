@@ -14,6 +14,20 @@ In the same change, update Cargo.toml, Cargo.lock, apps/desktop/package.json
 and apps/desktop/src/lab/fixtures.ts. Run the repository checks. A version
 bump does not authorize a tag or release.
 
+## Next feature - Use an existing Chrome profile during onboarding
+
+Check whether Google Chrome is installed and read its version before
+showing the onboarding step. Only ask listeners with a supported version
+([Chrome 144 or later](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session) for direct attachment) whether they want
+to use their existing Chrome sign-ins for Apple Music, YouTube Music,
+SoundCloud and Liminal. Skip the entire step if Chrome is missing, too
+old or its version cannot be verified.
+
+Connect only after the listener opts in and approves access in Chrome. If they
+decline or skip the step, keep using Orca's separate browser windows.
+Never close or restart the listener's browser. Verify that the prompt
+appears only for eligible installations and test both choices.
+
 ## Identity and privacy
 
 - [ ] **3.1.7 - Liminal sign-in.** Switch between public and signed-in systems, expire the session and disconnect. Check that sharing stops and the original name and picture return. [Live check still open](PROJECT_STATE.md#liminal-sign-in-audit).
