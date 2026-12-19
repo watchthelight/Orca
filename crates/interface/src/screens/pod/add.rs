@@ -156,6 +156,8 @@ pub struct Leaving {
     pub parts: Rc<Vec<Part>>,
     /// How far from the top of the list it stands, in pixels: where it was seen.
     pub shift: f32,
+    /// Content width of the previous list, including its choice of scrollbar.
+    pub width: Option<f32>,
     /// How visible it still is, 1 to 0.
     pub opacity: f32,
 }
@@ -533,7 +535,7 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     if a.arriving < 1.0 {
         // The body arrives as one: its rows do not fade a second time inside it.
         body = vec![
-            Node::new(Style::default())
+            Node::new(Style { display: Display::Block, ..Style::default() })
                 .look(Look { opacity: a.arriving, ..Look::default() })
                 .children(body),
         ];
@@ -541,7 +543,11 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     lines.extend(body);
     if let Some(gone) = &a.leaving {
         let mut crossing = Node::new(Style {
+            display: Display::Block,
             position: Position::Absolute,
+            // Paint the old rows at their original width without letting a tall
+            // outgoing list add a scrollbar to the incoming one.
+            size: Size { width: gone.width.map_or_else(auto, length), height: zero() },
             inset: Rect {
                 top: length(gone.shift),
                 left: length(0.0),

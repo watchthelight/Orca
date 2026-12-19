@@ -142,8 +142,7 @@ struct Cross {
     arriving: bool,
     progress: f32,
     parts: Option<Rc<Vec<Part>>>,
-    offset: Option<f32>,
-    old: Option<(Rc<Vec<Part>>, f32)>,
+    old: Option<Leaving>,
     rows: std::cell::RefCell<HashMap<String, Instant>>,
     fading: std::cell::Cell<bool>,
 }
@@ -225,7 +224,15 @@ impl Shell {
             cross.arriving = false;
             cross.old = None;
             if !reduced {
-                cross.old = cross.parts.take().map(|parts| (parts, cross.offset.unwrap_or(0.0)));
+                cross.old = cross.parts.take().map(|parts| {
+                    let last = found::seen::last();
+                    Leaving {
+                        parts,
+                        shift: last.offset().unwrap_or(0.0),
+                        width: last.width,
+                        opacity: 1.0,
+                    }
+                });
                 cross.arriving = cross.old.is_some();
                 cross.started = Some(now);
             }
@@ -250,13 +257,12 @@ impl Shell {
         let cross = &mut self.stock.cross;
         let parts = Rc::new(parts);
         cross.parts = Some(parts.clone());
-        cross.offset = offset;
         let arriving = if cross.arriving { cross.progress } else { 1.0 };
         let new_offset = offset.unwrap_or(0.0);
-        let leaving = cross.old.as_ref().map(|(old, was)| Leaving {
-            parts: old.clone(),
-            shift: was - new_offset,
+        let leaving = cross.old.as_ref().map(|old| Leaving {
+            shift: old.shift - new_offset,
             opacity: 1.0 - cross.progress,
+            ..old.clone()
         });
         (parts, leaving, arriving)
     }

@@ -159,6 +159,8 @@ pub mod seen {
         pub list: Option<(f32, f32)>,
         /// Where the list's content begins: less than the list's top when it is scrolled.
         pub content: Option<f32>,
+        /// Width available to the rows after reserving any scrollbar.
+        pub width: Option<f32>,
         /// Where the list of tracks begins (its first row, built or not).
         pub tracks: Option<f32>,
         /// The top of the way-into-a-playlist button of each row that has one: its row and top.
@@ -178,6 +180,7 @@ pub mod seen {
     static LAST: Mutex<Geometry> = Mutex::new(Geometry {
         list: None,
         content: None,
+        width: None,
         tracks: None,
         pluses: Vec::new(),
         generation: 0,
@@ -205,8 +208,10 @@ pub mod seen {
         held().tracks = Some(top);
     }
 
-    pub(super) fn content(top: f32) {
-        held().content = Some(top);
+    pub(super) fn content(top: f32, width: f32) {
+        let mut at = held();
+        at.content = Some(top);
+        at.width = Some(width);
     }
 
     pub(super) fn row(index: u32, top: f32, bottom: f32) {
@@ -795,7 +800,7 @@ pub fn probe() -> Node {
     Node::new(Style { size: Size { width: auto(), height: length(0.0) }, ..Style::default() })
         .name("add-probe")
         .inert()
-        .with(Box::new(|_canvas, rect| seen::content(rect.top)))
+        .with(Box::new(|_canvas, rect| seen::content(rect.top, rect.width())))
 }
 
 /// What the panel's list records of where it stands, so the program can tell which rows are on
@@ -914,6 +919,7 @@ mod tests {
         let at = seen::Geometry {
             list: Some((100.0, 300.0)),
             content: Some(40.0),
+            width: Some(320.0),
             tracks: None,
             pluses: Vec::new(),
             generation: 0,
