@@ -3,6 +3,43 @@
 
 Last updated: 2026-12-19.
 
+## Local data and diagnostics audit (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Python 3.11.9.
+Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
+
+- Failed before the fix. Signing out while a browser reply or token
+  response was pending let the old sign-in store a refresh token again.
+  Orca checks for sign-out before the exchange and again under the lock
+  that protects both the token store and memory.
+- Passed simulation. `cargo test --locked -p orca-catalog token::tests`
+  passed 19 tests. Both late replies left the mock store empty and
+  a fresh sign-in worked.
+- Failed before the fix. Short credentials and Windows account names
+  survived log scrubbing. A thread name put an invitation in a panic
+  note. Liminal debug output included private member data. An older log
+  could pass an invitation straight to a report. Orca now scrubs the
+  whole panic note and rechecks older lines when building reports.
+  It leaves existing files in place.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-diag -p orca-native -- local_data_after_sign_out liminal signed_in_picture scrub:: logfile:: crash:: diag::`
+  passed 58 tests and skipped six live checks. In an isolated process,
+  `local_data_after_sign_out` used a made-up signed-in member, pressed
+  Sign out and reopened the profile. The profile, log, panic note,
+  report previews, crash report text and clipboard export contained
+  none of the test markers. The export kept the timing fields. The
+  worker left its cache folder empty, and the private picture test
+  kept the listener's own picture on disk. No report was sent.
+- Partially supported. `python -I scripts/probes/local-data.py` checked
+  one installed profile and two logs. No credential, invitation or
+  member patterns matched. No snapshot or crash file was present.
+  The scan prints counts only and cannot rule out unlabelled names.
+- `scripts/precommit.py` passed with 1241 Rust tests passed and 23
+  ignored. The desktop had 379 passed and one expected failure.
+  Svelte reported no errors or warnings.
+- Not tested live. Repeat the file and export checks after a real
+  signed-in session ends. The installed files alone do not establish
+  that sequence. Keep 3.1.27 open. No tag, deployment or release.
+
 ## Discord presence audit (2026-12-19)
 
 Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1, Node 26.15.1.
