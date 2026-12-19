@@ -1057,6 +1057,57 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn concurrent_queue_changes_converge_and_survive_reconnection() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let song = track(&catalog(), "night-drive").await;
+    let current = host.append(song.clone()).await.expect("current");
+    let gone = host.append(song.clone()).await.expect("remove this");
+    let kept = guest.append(song.clone()).await.expect("keep this");
+    let moved = host.append(song.clone()).await.expect("move this");
+    see(&mut guests, "initial queue", |v| {
+        v.state.queue.upcoming.len() == 3 && v.state.queue.unanswered == 0
+    })
+    .await;
+    let (added_a, added_b, movement, removal) = tokio::join!(
+        host.append(song.clone()),
+        guest.append(song.clone()),
+        host.command(Command::Move { item: moved, place: Place::Next }),
+        guest.command(Command::Remove { item: gone })
+    );
+    movement.expect("move");
+    removal.expect("remove");
+    let added_a = added_a.expect("added by host");
+    let added_b = added_b.expect("added by guest");
+    let (shuffle, balance) =
+        tokio::join!(host.command(Command::Shuffle), guest.command(Command::Balance));
+    shuffle.expect("shuffle");
+    balance.expect("balance");
+    let order = |v: &PodView| v.state.queue.upcoming.iter().map(|item| item.id).collect::<Vec<_>>();
+    let final_host =
+        see(&mut hosts, "edits committed", |v| v.state.queue.upcoming.len() == 4).await;
+    let ids = order(&final_host);
+    for expected in [kept, moved, added_a, added_b] {
+        assert!(ids.contains(&expected));
+    }
+    let agreed = |v: &PodView| {
+        v.state.stage == Stage::Open
+            && v.state.queue.unanswered == 0
+            && v.state.queue.rev == final_host.state.queue.rev
+            && order(v) == ids
+            && v.state.queue.current.as_ref().is_some_and(|i| i.id == current)
+    };
+    see(&mut guests, "same item IDs", agreed).await;
+    net.last_link().expect("link").lose();
+    see(&mut guests, "dropped", |v| v.state.stage == Stage::Away).await;
+    see(&mut guests, "same order after reconnect", agreed).await;
+    assert!(agreed(&hosts.borrow()));
+    assert_eq!(hosts.borrow().state.guests.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn appended_copies_keep_their_ids_and_owners_across_a_lost_link_and_a_lock() {
     let net = net();
     let (a, b) = (SimPlayer::default(), SimPlayer::default());
