@@ -1,9 +1,73 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-18.
+Last updated: 2026-12-19.
 
 ## Liminal sign-in audit
+
+### Chrome sign-in and public recovery (2026-12-19)
+
+Commit `7fe8c79`, Windows 11 build 26200, Chrome 159, Edge 159,
+Cargo 1.99.1, Node 26.15.1. Target 3.1.7 remains open at 3.1.2.
+
+- Passed live. `cargo run --locked -p orca-app --example liminal-live -- geministarlights`
+  found four public members and one fronting. The earlier network failure
+  below did not recur. `cargo test --locked -p orca-native live_liminal_closed_window_recovery -- --ignored --nocapture`
+  applied the public name and picture, restored the listener's name and
+  picture with sharing off and removed the public cache on disconnect.
+  The intervening private identity was simulated. No Pod or Friends
+  service was used.
+- Failed. `cargo test --locked -p orca-app live_liminal_window_sign_in -- --ignored`
+  got `Waiting` instead of `On` in the separate window.
+- Passed live for installation detection only.
+  `cargo test --locked -p orca-players live_liminal_chrome_installation -- --ignored`
+  verified a supported Chrome executable. The browser did not publish a
+  debugging endpoint. No Chrome session was read.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native -p orca-players liminal`,
+  `cargo test --locked -p orca-native more_cofront` and
+  `node scripts/probes/liminal-window.mjs` covered refusal, approval for a
+  new tab, tab closure, source changes, expired consent, late replies
+  and restoration. The private picture stayed off disk.
+- `scripts/precommit.py` passed. Rust reported 1220 passed and 21 ignored.
+  Desktop reported 379 passed and one expected failure.
+  `cargo build --locked -p orca-native` built the debug app.
+- Not tested live. With a signed-in system and a fronting picture,
+  enable remote debugging in Chrome and run
+  `cargo test --locked -p orca-native live_liminal_chrome_switch_and_disconnect -- --ignored --nocapture`.
+  Approve in Chrome. This checks public to signed-in and disconnect.
+  Also switch back to public, expire the signed-in session and reconnect.
+  Verify the original name and picture and a fresh choice to share after
+  each change. No version change, tag or release.
+
+### Public reader and sign-in retest (2026-12-19)
+
+Local changes against `dce4fa3`, Windows build 26200, Cargo 1.99.1,
+Node 26.15.1. The first audit stays open at 3.1.2.
+
+- Failed before the fix. `discovery_distinguishes_unavailable_pages_from_a_missing_script`
+  got a missing-script error when both pages returned HTTP 503. The reader
+  now reports the request error if neither page supplies a script.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-players liminal`
+  passed 38 tests and skipped the live check. The regression covers either
+  page failing, both failing and two pages without a script.
+  `node scripts/probes/liminal-window.mjs` passed.
+  `cargo test --locked -p orca-app -p orca-players --lib` passed 227 tests
+  and ignored four. Clippy passed for both crates with all targets and
+  warnings denied.
+- Failed live. `liminal-live geministarlights` now reports `Network` instead
+  of a missing script. The public profile could not be verified.
+- Failed. `live_liminal_window_sign_in` returned `Waiting` instead of `On`.
+  `curl.exe` could not resolve liminaldid.com. This run cannot establish
+  whether the window had a valid session.
+- Not tested live. With a fronting member in Orca's own window, switch
+  between public and signed-in systems, expire the session, reconnect and
+  disconnect. Check that sharing stops and the original name and picture
+  return after each change.
+- `python scripts/precommit.py` passed scans and formatting. Workspace
+  Clippy and the native test build stopped at skia-bindings. The download
+  failed with curl error 6 and the source build could not find LLVM.
+
+### Initial sign-in check (2026-12-18)
 
 2026-12-18, release-3.1.2, commit `ec712af`. Windows 11 build 26200,
 Microsoft Edge 159.0.4402.55. Target 3.1.7 stays open.
