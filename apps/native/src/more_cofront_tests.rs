@@ -544,6 +544,81 @@ async fn the_pictures_of_the_pod_reach_the_seats_chat_and_invitation_as_images()
 }
 
 #[tokio::test]
+async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remains() {
+    use orca_interface::pod::{PersonPicture, PodView};
+    let folder = scratch("changing-front");
+    let mut sender = shell_in(&folder);
+    let mut peer = shell_in(&folder.join("peer"));
+    sender.more.beyond.liminal_url = Field::new("geministarlights");
+    sender.liminal_key(keys::CONNECT);
+    sender.liminal_key(keys::FOLLOW);
+    let mut previous = None;
+    for names in [&["A"][..], &["A", "B"], &["B", "A"], &["B", "A", "C", "D", "E", "F"], &["B"]] {
+        sender.core.liminal_hold(system(names));
+        sender.liminal_changed();
+        assert_eq!(sender.pod_name(), names[0]);
+        assert_eq!(sender.more.beyond.liminal.fronting, names);
+        let merged = names.len() > 1;
+        until("front applied", || {
+            sender.drain();
+            let current = sender.core.avatar_get().map(|saved| saved.bytes);
+            current.is_some() == merged && (!merged || current != previous)
+        })
+        .await;
+        previous = orca_app::avatar::saved_avatar(&sender.core);
+        let mut view = PodView::default();
+        let asked = Instant::now();
+        if merged {
+            // Stand in for a pending Friends request without contacting the service.
+            peer.gaps.pictures_asked.insert("friend".into(), asked);
+        }
+        peer.handle(Msg::Friends(Ok(serde_json::json!({
+            "friends": [{"id": "friend", "name": names[0], "has_picture": merged}]
+        }))));
+        if let Some(bytes) = &previous {
+            view.pictures.push(PersonPicture { of: 0, webp_base64: base64(bytes) });
+            peer.handle(Msg::Picture { id: "friend".into(), asked, pixels: decode(bytes) });
+        }
+        peer.take_pictures(&mut view);
+        assert_eq!(view.faces.of(0).is_some(), merged, "seats and Pod Chat");
+        assert_eq!(peer.friends.friends[0].person.picture.is_some(), merged, "Friends");
+    }
+    assert!(!peer.gaps.picture_pixels.contains_key("friend"));
+    assert!(!peer.gaps.pictures_asked.contains_key("friend"));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_late_picture_cannot_restore_a_previous_front() {
+    let folder = scratch("late-front");
+    let mut peer = shell_in(&folder);
+    let old = Instant::now() - Duration::from_secs(1);
+    let reply =
+        |asked| Msg::Picture { id: "friend".into(), asked, pixels: Some((2, 2, vec![120; 16])) };
+    peer.gaps.pictures_asked.insert("friend".into(), old);
+    peer.take_listed(Ok(serde_json::json!([{"host": {"id": "friend", "has_picture": true}}])));
+    peer.handle(reply(old));
+    peer.handle(Msg::Friends(Ok(serde_json::json!({
+        "friends": [{"id": "friend", "has_picture": false}]
+    }))));
+    assert!(peer.friends.friends[0].person.picture.is_none());
+    assert!(peer.gaps.listed.as_ref().expect("listed")[0].picture.is_some());
+    peer.take_listed(Ok(serde_json::json!([])));
+    peer.handle(reply(old));
+    assert!(!peer.gaps.pictures.contains_key("friend"));
+    let new = Instant::now();
+    peer.gaps.pictures_asked.insert("friend".into(), new);
+    peer.handle(Msg::Friends(Ok(serde_json::json!({
+        "friends": [{"id": "friend", "has_picture": true}]
+    }))));
+    peer.handle(reply(old));
+    assert!(peer.friends.friends[0].person.picture.is_none());
+    peer.handle(reply(new));
+    assert!(peer.friends.friends[0].person.picture.is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
 async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
     let folder = scratch("again-friend");
     let mut shell = shell_in(&folder);

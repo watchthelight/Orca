@@ -1414,7 +1414,12 @@ impl Shell {
             Msg::Asked(result) => self.friend_asked(result),
             Msg::Note(note) => self.friends_note(note),
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
-            Msg::Picture { id, pixels } => self.picture_came(id, pixels),
+            Msg::Picture { id, asked, pixels } => {
+                // Ignore a request retired by a newer list or picture refresh.
+                if self.gaps.pictures_asked.get(&id) == Some(&asked) {
+                    self.picture_came(id, pixels);
+                }
+            }
             Msg::Reach { reach, reachable, why } => {
                 if self.panel == Some(Panel::Add) {
                     self.finds.reach = reach;

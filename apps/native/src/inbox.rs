@@ -51,7 +51,7 @@ pub enum Msg {
     /// The bytes of a cover, or none.
     Cover { key: String, bytes: Option<Vec<u8>> },
     /// A friend's or a host's picture, decoded: width, height and RGBA pixels, or none.
-    Picture { id: String, pixels: Option<(i32, i32, Vec<u8>)> },
+    Picture { id: String, asked: std::time::Instant, pixels: Option<(i32, i32, Vec<u8>)> },
     /// How each service's sign-in stands.
     Accounts(Vec<orca_app::accounts::Account>),
     /// What an update check found, or why it failed. `asked` is whether the person asked.

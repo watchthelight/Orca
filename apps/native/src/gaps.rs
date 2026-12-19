@@ -549,10 +549,10 @@ impl Shell {
     /// Asks for every picture the lists show that has not been asked for lately. The bytes are read
     /// and decoded off the window's thread.
     pub fn pictures_wanted(&mut self) {
-        let mut ids: Vec<String> = Vec::new();
+        let mut ids = std::collections::HashSet::new();
         let mut want = |id: &str, has: bool| {
             if has && !id.is_empty() {
-                ids.push(id.to_owned());
+                ids.insert(id.to_owned());
             }
         };
         for person in self.friends.incoming.iter().chain(self.friends.outgoing.iter()) {
@@ -564,6 +564,11 @@ impl Shell {
         for pod in self.gaps.listed.iter().flatten() {
             want(&pod.id, pod.has_picture);
         }
+        // A front can change from a merged picture to no picture. Forget the
+        // old pixels and allow a new request immediately if a picture returns.
+        self.gaps.pictures.retain(|id, _| ids.contains(id));
+        self.gaps.picture_pixels.retain(|id, _| ids.contains(id));
+        self.gaps.pictures_asked.retain(|id, _| ids.contains(id));
         for id in ids {
             let now = Instant::now();
             if self
@@ -581,7 +586,7 @@ impl Shell {
                         Ok(bytes) if !bytes.is_empty() => crate::pictures::decode(&bytes),
                         _ => None,
                     };
-                    inbox.post(Msg::Picture { id, pixels });
+                    inbox.post(Msg::Picture { id, asked: now, pixels });
                 })
             });
         }
@@ -610,15 +615,18 @@ impl Shell {
     /// Puts the pictures that are here on the people the lists show.
     fn pictures_put(&mut self) {
         let pictures = &self.gaps.pictures;
-        let find = |id: &str| pictures.get(id).cloned().flatten();
+        // The two lists can refresh at different times. Respect each row's flag.
+        let find = |id: &str, has: bool| {
+            if has { pictures.get(id).cloned().flatten() } else { None }
+        };
         for person in self.friends.incoming.iter_mut().chain(self.friends.outgoing.iter_mut()) {
-            person.picture = find(&person.id);
+            person.picture = find(&person.id, person.has_picture);
         }
         for friend in &mut self.friends.friends {
-            friend.person.picture = find(&friend.person.id);
+            friend.person.picture = find(&friend.person.id, friend.person.has_picture);
         }
         for pod in self.gaps.listed.iter_mut().flatten() {
-            pod.picture = find(&pod.id);
+            pod.picture = find(&pod.id, pod.has_picture);
         }
     }
 }
