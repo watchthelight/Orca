@@ -3,6 +3,7 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    sync::{Arc, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -14,6 +15,10 @@ use iroh::{
     },
 };
 use n0_future::{FuturesUnordered, StreamExt, join_all};
+use tokio::{
+    sync::Mutex,
+    time::{Instant, sleep},
+};
 
 use crate::{
     IDLE_TIMEOUT, KEEP_ALIVE,
@@ -37,7 +42,20 @@ struct Spec<'a> {
 /// needs its own socket, all with the same per-Pod or per-guest identity.
 /// A single socket handles private maps, disabled relays and inconclusive checks.
 #[derive(Clone)]
-pub(crate) struct Routes(Vec<(Option<RelayUrl>, Endpoint)>);
+pub(crate) struct Routes {
+    active: Vec<(Option<RelayUrl>, Endpoint)>,
+    recovery: Option<Arc<Recovery>>,
+}
+
+/// A public HTTPS failure may be temporary. Keep missing slots for the
+/// lifetime of this identity. Once bound, iroh handles ordinary reconnects.
+struct Recovery {
+    config: Config,
+    allow: RelayAllow,
+    alpn: Option<&'static [u8]>,
+    missing: Vec<(RelayUrl, OnceLock<Endpoint>)>,
+    next_check: Mutex<Instant>,
+}
 
 impl Routes {
     pub(crate) async fn bind(
@@ -47,6 +65,7 @@ impl Routes {
         alpn: Option<&'static [u8]>,
     ) -> Result<Self, TransportError> {
         let mut routes = Vec::new();
+        let mut last_error = None;
         for relay in allow.routes() {
             let pinned = relay.as_ref().map(|url| allow.pinned(url));
             let result = bind(Spec {
@@ -60,23 +79,89 @@ impl Routes {
             .await;
             match result {
                 Ok(endpoint) => routes.push((relay, endpoint)),
-                Err(e) if routes.is_empty() => return Err(e),
-                Err(_) => {}
+                Err(e) => last_error = Some(e),
             }
         }
-        Ok(Self(routes))
+        if routes.is_empty() {
+            return Err(last_error.expect("at least one route was tried"));
+        }
+        let missing: Vec<_> = allow.missing().cloned().map(|url| (url, OnceLock::new())).collect();
+        let recovery = (!missing.is_empty()).then(|| {
+            Arc::new(Recovery {
+                config: config.clone(),
+                allow: allow.clone(),
+                alpn,
+                missing,
+                next_check: Mutex::new(Instant::now() + IDLE_TIMEOUT),
+            })
+        });
+        Ok(Self { active: routes, recovery })
+    }
+
+    fn endpoints(&self) -> impl Iterator<Item = (Option<&RelayUrl>, &Endpoint)> {
+        let original = self.active.iter().map(|(url, ep)| (url.as_ref(), ep));
+        let extra = self
+            .recovery
+            .iter()
+            .flat_map(|r| &r.missing)
+            .filter_map(|(url, cell)| cell.get().map(|ep| (Some(url), ep)));
+        original.chain(extra)
+    }
+
+    /// Never replace a socket that might still carry a guest. The lock also
+    /// prevents a redial from adding sockets after close has begun.
+    pub(crate) async fn refresh(&self) {
+        let Some(recovery) = &self.recovery else { return };
+        let mut next = recovery.next_check.lock().await;
+        let primary = &self.active[0].1;
+        if primary.is_closed()
+            || Instant::now() < *next
+            || recovery.missing.iter().all(|(_, slot)| slot.get().is_some())
+        {
+            return;
+        }
+        *next = Instant::now() + IDLE_TIMEOUT;
+        let missing = recovery.missing.iter().filter(|(_, slot)| slot.get().is_none());
+        let online = RelayAllow::probe(missing.map(|(url, _)| url)).await;
+        for (url, slot) in &recovery.missing {
+            if online.contains(url)
+                && let Ok(endpoint) = bind(Spec {
+                    config: &recovery.config,
+                    allow: &recovery.allow.pinned(url),
+                    secret: primary.secret_key().clone(),
+                    alpn: recovery.alpn,
+                    publish: false,
+                })
+                .await
+            {
+                let _ = slot.set(endpoint);
+            }
+        }
+    }
+
+    async fn recover_listener(&self) {
+        if let Some(recovery) = &self.recovery {
+            while recovery.missing.iter().any(|(_, slot)| slot.get().is_none()) {
+                sleep(IDLE_TIMEOUT).await;
+                if self.relay().is_none() {
+                    self.refresh().await;
+                    return;
+                }
+            }
+        }
+        std::future::pending().await
     }
 
     pub(crate) fn id(&self) -> EndpointId {
-        self.0[0].1.id()
+        self.active[0].1.id()
     }
 
     pub(crate) fn direct_addrs(&self) -> Vec<SocketAddr> {
-        loopback_addrs(&self.0[0].1)
+        loopback_addrs(&self.active[0].1)
     }
 
     pub(crate) fn relay(&self) -> Option<String> {
-        self.0.iter().find_map(|(_, endpoint)| {
+        self.endpoints().find_map(|(_, endpoint)| {
             endpoint
                 .home_relay_status()
                 .get()
@@ -87,22 +172,36 @@ impl Routes {
     }
 
     pub(crate) async fn online(&self) {
-        let mut pending: FuturesUnordered<_> = self.0.iter().map(|(_, ep)| ep.online()).collect();
+        let mut pending: FuturesUnordered<_> =
+            self.endpoints().map(|(_, ep)| ep.online()).collect();
         pending.next().await;
     }
 
     pub(crate) async fn accept(&self) -> Option<Incoming> {
-        let mut pending: FuturesUnordered<_> = self.0.iter().map(|(_, ep)| ep.accept()).collect();
-        while let Some(incoming) = pending.next().await {
-            if incoming.is_some() {
-                return incoming;
+        loop {
+            let mut pending: FuturesUnordered<_> =
+                self.endpoints().map(|(_, ep)| ep.accept()).collect();
+            let incoming = async {
+                while let Some(attempt) = pending.next().await {
+                    if attempt.is_some() {
+                        return attempt;
+                    }
+                }
+                None
+            };
+            tokio::select! {
+                result = incoming => return result,
+                () = self.recover_listener() => continue,
             }
         }
-        None
     }
 
     pub(crate) async fn close(&self) {
-        join_all(self.0.iter().map(|(_, ep)| ep.close())).await;
+        let _guard = match &self.recovery {
+            Some(recovery) => Some(recovery.next_check.lock().await),
+            None => None,
+        };
+        join_all(self.endpoints().map(|(_, ep)| ep.close())).await;
     }
 
     /// Give the advertised relay a head start. If it failed HTTPS or was
@@ -114,10 +213,10 @@ impl Routes {
         alpn: &'static [u8],
     ) -> Result<Connection, DialError> {
         let hint = addr.relay_urls().next().map(canonical);
-        let mut routes: Vec<_> = self.0.iter().collect();
-        routes.sort_by_key(|(url, _)| url.as_ref().map(canonical) != hint);
+        let mut routes: Vec<_> = self.endpoints().collect();
+        routes.sort_by_key(|(url, _)| url.map(canonical) != hint);
         let missed_hint = hint.is_some()
-            && routes.iter().all(|(url, _)| url.is_some() && url.as_ref().map(canonical) != hint);
+            && routes.iter().all(|(url, _)| url.is_some() && url.map(canonical) != hint);
         let mut pending = FuturesUnordered::new();
         for (index, (url, endpoint)) in routes.into_iter().enumerate() {
             let target = match url {
@@ -247,6 +346,46 @@ mod tests {
     use orca_protocol::ALPN_POD;
     use tokio::time::timeout;
 
+    /// Both peers missed a working relay at startup. Their new sockets
+    /// must authenticate as the original host and guest, even on a clone.
+    #[tokio::test]
+    #[ignore = "needs outbound internet: public relays"]
+    async fn a_recovered_relay_keeps_both_identities() {
+        let config = Config { relay_only: true, ..Config::default() };
+        let mut initial = RelayAllow::checked(&Relays::Public).await.expect("public map");
+        let common = initial.routes().flatten().next().expect("one reachable relay");
+        let all = initial.allowed();
+        let other = all.iter().find(|url| **url != common).expect("other relay");
+        initial.prefer_online(std::slice::from_ref(other));
+        let host = Routes::bind(&config, &initial, SecretKey::generate(), Some(ALPN_POD))
+            .await
+            .expect("host");
+        let guest =
+            Routes::bind(&config, &initial, SecretKey::generate(), None).await.expect("guest");
+        let (host_id, guest_id) = (host.id(), guest.id());
+        for routes in [&host, &guest] {
+            assert_eq!(routes.endpoints().count(), 1);
+            let recovery = routes.recovery.as_ref().expect("missing routes");
+            *recovery.next_check.lock().await = Instant::now();
+            routes.clone().refresh().await;
+            assert!(routes.endpoints().any(|(url, _)| url == Some(&common)));
+        }
+        timeout(Duration::from_secs(25), async {
+            let (_, recovered) =
+                host.endpoints().find(|(url, _)| *url == Some(&common)).expect("host backup");
+            recovered.online().await;
+            let addr = EndpointAddr::new(host_id).with_relay_url(common);
+            let accept = async { host.accept().await.expect("incoming").await.expect("accept") };
+            let (client, server) = tokio::join!(guest.connect(addr, ALPN_POD), accept);
+            assert_eq!(client.expect("connect").remote_id(), host_id);
+            assert_eq!(server.remote_id(), guest_id);
+        })
+        .await
+        .expect("time for recovery");
+        tokio::join!(guest.close(), host.close());
+        assert!(guest.endpoints().chain(host.endpoints()).all(|(_, ep)| ep.is_closed()));
+    }
+
     /// Model two different HTTPS results. Both peers have a different first
     /// choice. Only their second relay is shared. Neither peer has UDP.
     #[tokio::test]
@@ -266,10 +405,10 @@ mod tests {
             .expect("host");
         let guest =
             Routes::bind(&config, &guest, SecretKey::generate(), None).await.expect("guest");
-        assert_eq!((host.0.len(), guest.0.len()), (2, 2));
+        assert_eq!((host.active.len(), guest.active.len()), (2, 2));
         let addr = EndpointAddr::new(host.id()).with_relay_url(advertised);
         timeout(Duration::from_secs(25), async {
-            host.0[1].1.online().await;
+            host.active[1].1.online().await;
             let accept = async { host.accept().await.expect("incoming").await.expect("accept") };
             let (client, server) = tokio::join!(guest.connect(addr, ALPN_POD), accept);
             let client = client.expect("shared relay");

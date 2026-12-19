@@ -80,9 +80,11 @@ When the link is lost:
 - When the grace period ends with no return, the host frees the seat and can invite again. The
   guest shows that the Pod is out of reach and offers to keep listening alone.
 
-If the host's machine changes network (Wi-Fi to cable, a new address), the endpoint is told about
-the change and re-registers with its relay. The guest's redial finds it through the relay named
-in the ticket.
+If the host changes networks, iroh reconnects the existing endpoints. When none of their relays
+is connected, the Pod and doorbell listeners recheck public relays that missed the initial HTTPS
+check. The guest rechecks on redial. Each endpoint group waits at least one idle timeout between
+checks. A recovered relay gets a socket with the same identity so the invitation and seat stay
+valid. It leaves established connections and the original lookup publisher alone.
 
 ## What the public services see
 

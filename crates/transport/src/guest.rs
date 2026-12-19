@@ -144,6 +144,7 @@ impl GuestEndpoint {
 
     /// Connects to a Pod this guest was in before, with no invitation.
     pub async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError> {
+        self.endpoint.refresh().await;
         let before = self.allow.ignored();
         let relay = host.relay.as_deref().and_then(|text| self.allow.check_text(text));
         let (link, _, number) = self.connect_pod(host.key, relay, None).await?;

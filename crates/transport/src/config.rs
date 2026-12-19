@@ -53,6 +53,13 @@ impl RelayAllow {
         if *relays != Relays::Public || allow.allowed.len() < 2 {
             return Ok(allow);
         }
+        let online = Self::probe(allow.allowed.iter()).await;
+        allow.prefer_online(&online);
+        Ok(allow)
+    }
+
+    /// Only called with URLs from the built-in public relay map.
+    pub(crate) async fn probe<'a>(relays: impl Iterator<Item = &'a RelayUrl>) -> Vec<RelayUrl> {
         // Use the same TLS provider as the catalog and updater.
         #[allow(deprecated)]
         let provider = rustls::crypto::ring::default_provider();
@@ -64,10 +71,10 @@ impl RelayAllow {
             .timeout(std::time::Duration::from_millis(1500))
             .build()
         else {
-            return Ok(allow);
+            return Vec::new();
         };
         let mut checks = tokio::task::JoinSet::new();
-        for relay in allow.allowed.iter() {
+        for relay in relays {
             let Ok(url) = relay.join("ping") else { continue };
             let request = client.get(url);
             let relay = relay.clone();
@@ -82,8 +89,7 @@ impl RelayAllow {
                 online.push(relay);
             }
         }
-        allow.prefer_online(&online);
-        Ok(allow)
+        online
     }
 
     pub(crate) fn prefer_online(&mut self, online: &[RelayUrl]) {
@@ -94,6 +100,11 @@ impl RelayAllow {
     /// the narrower set of addresses allowed on any one connection.
     pub(crate) fn routes(&self) -> impl Iterator<Item = Option<RelayUrl>> + '_ {
         self.online.iter().cloned().map(Some).chain(self.online.is_empty().then_some(None))
+    }
+
+    /// Unpinned endpoints already let iroh retry every configured relay.
+    pub(crate) fn missing(&self) -> impl Iterator<Item = &RelayUrl> {
+        self.allowed.iter().filter(|url| !self.online.is_empty() && !self.online.contains(url))
     }
 
     pub(crate) fn pinned(&self, relay: &RelayUrl) -> Self {
@@ -195,9 +206,11 @@ mod tests {
         let other = "https://relay.example.org".parse::<RelayUrl>().expect("URL");
         allow.prefer_online(&[]);
         assert_eq!(allow.routes().collect::<Vec<_>>(), [None]);
+        assert_eq!(allow.missing().count(), 0);
         assert_eq!(allow.mode().relay_map().urls::<Vec<_>>(), *all);
         allow.prefer_online(&[other.clone(), all[0].clone()]);
         assert_eq!(allow.routes().collect::<Vec<_>>(), [Some(all[0].clone())]);
+        assert_eq!(allow.missing().cloned().collect::<Vec<_>>(), all[1..]);
         let route = allow.pinned(&all[0]);
         assert_eq!(route.mode().relay_map().urls::<Vec<_>>(), [all[0].clone()]);
         assert!(!route.allows(&all[1]));
@@ -229,6 +242,7 @@ mod tests {
     fn disabled_relays_allow_nothing() {
         let allow = RelayAllow::new(&Relays::Disabled).expect("allow list");
         assert!(allow.is_disabled());
+        assert_eq!(allow.missing().count(), 0);
         assert!(allow.check_text("https://relay.example.org").is_none());
     }
 
