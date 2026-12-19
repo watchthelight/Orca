@@ -105,7 +105,7 @@ impl SpotifyCatalog {
         }
         let doc = parse(&response.body)?;
         let items = doc.pointer("/tracks/items").and_then(Value::as_array);
-        Ok(items.map(|list| list.iter().filter_map(convert_track).collect()).unwrap_or_default())
+        Ok(items.map(|list| search_tracks(list)).unwrap_or_default())
     }
 }
 
@@ -157,8 +157,21 @@ impl Catalog for SpotifyCatalog {
     }
 }
 
+// Search may return a recording twice. Playlists can intentionally repeat it.
+fn search_tracks(items: &[Value]) -> Vec<CatalogTrack> {
+    let mut seen = std::collections::HashSet::new();
+    items
+        .iter()
+        .filter_map(convert_track)
+        .filter(|t| t.id_in(ProviderKind::Spotify).is_some_and(|id| seen.insert(id.to_owned())))
+        .collect()
+}
+
 fn convert_track(item: &Value) -> Option<CatalogTrack> {
-    if item.is_null() {
+    if item.get("is_playable").and_then(Value::as_bool) == Some(false)
+        || item.get("is_local").and_then(Value::as_bool) == Some(true)
+        || item.pointer("/restrictions/reason").and_then(Value::as_str).is_some()
+    {
         return None;
     }
     let id = item.get("id")?.as_str()?;
@@ -267,7 +280,7 @@ fn offset_of(from: Option<&str>) -> Result<usize, CatalogError> {
 /// Where the page after this one starts, from a Spotify paging object.
 fn next_of(paging: &Value, offset: usize, got: usize) -> Option<String> {
     let total = paging.get("total").and_then(Value::as_u64)?;
-    let next = offset + got;
+    let next = offset.checked_add(got)?;
     (paging.get("next").is_some_and(|n| !n.is_null()) && (next as u64) < total && got > 0)
         .then(|| next.to_string())
 }
@@ -480,7 +493,7 @@ impl Library for SpotifyCatalog {
             doc.pointer(pointer).and_then(Value::as_array).cloned().unwrap_or_default()
         };
         Ok(Found {
-            tracks: list("/tracks/items").iter().filter_map(convert_track).collect(),
+            tracks: search_tracks(&list("/tracks/items")),
             albums: list("/albums/items").iter().filter_map(album_shelf).collect(),
             artists: list("/artists/items").iter().filter_map(artist_ref).collect(),
         })
@@ -769,6 +782,78 @@ mod tests {
 
     const LIST: &str = "37i9dQZF1DXcBWIGoYBM5M";
     const MINE: &str = "1A2B3C4D5E6F7G8H9I0J1K";
+
+    #[tokio::test]
+    async fn library_pages_skip_unavailable_tracks_but_count_their_offsets() {
+        use serde_json::json;
+        let server = MockServer::start(|request| {
+            let track = |id, name| {
+                serde_json::from_str::<Value>(&item(id, name, None, 211_000)).expect("fixture")
+            };
+            let first = track(LULLABY, "First");
+            let second = track(OTHER, "Second");
+            if request.path() == format!("/v1/albums/{LIST}") {
+                return MockReply::json(200, &json!({"id":LIST, "name":"Record"}).to_string());
+            }
+            let wrap = |song: Value| match request.path() {
+                "/v1/me/tracks" => json!({"track":song}),
+                path if path.ends_with("/items") => json!({"item":song}),
+                _ => song,
+            };
+            let mut blocked = second.clone();
+            blocked["is_playable"] = json!(false);
+            let mut local = first.clone();
+            local["is_local"] = json!(true);
+            let page = match request.query("offset").as_deref() {
+                Some("0") => {
+                    json!({"items":[wrap(first), wrap(blocked), wrap(local), wrap(Value::Null)],
+                    "total":5, "next":"more"})
+                }
+                Some("4") => json!({"items":[wrap(second)], "total":5, "next":null}),
+                _ => return MockReply::json(400, "{}"),
+            };
+            MockReply::json(200, &page.to_string())
+        })
+        .await;
+        let library = catalog(&server);
+        for kind in [ShelfKind::Liked, ShelfKind::Playlist, ShelfKind::Album] {
+            let a = library.tracks(kind, LIST, None).await.expect("first page");
+            assert_eq!(a.items.len(), 1);
+            assert_eq!(a.items[0].track.title, "First");
+            assert_eq!(a.next.as_deref(), Some("4"));
+            let b = library.tracks(kind, LIST, a.next.as_deref()).await.expect("second page");
+            assert_eq!(b.items.len(), 1);
+            assert_eq!(b.items[0].track.title, "Second");
+            if kind == ShelfKind::Album {
+                assert_eq!(b.items[0].track.album.as_deref(), Some("Record"));
+            }
+            assert_eq!(b.next, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn library_search_keeps_distinct_recordings_and_playlists_keep_repeats() {
+        let server = MockServer::start(|request| {
+            let one = item(LULLABY, "Same", None, 222_000);
+            let two = item(OTHER, "Same", None, 222_000);
+            if request.path() == "/v1/search" {
+                MockReply::json(200, &search_doc(&[one.clone(), one, two]))
+            } else {
+                MockReply::json(
+                    200,
+                    &format!(r#"{{"items":[{{"item":{one}}},{{"item":{one}}}],"next":null}}"#),
+                )
+            }
+        })
+        .await;
+        let library = catalog(&server);
+        let found = library.find("Same").await.expect("search");
+        let ids: Vec<_> =
+            found.tracks.iter().filter_map(|t| t.id_in(ProviderKind::Spotify)).collect();
+        assert_eq!(ids, [LULLABY, OTHER]);
+        let playlist = library.tracks(ShelfKind::Playlist, LIST, None).await.expect("playlist");
+        assert_eq!(playlist.items.len(), 2);
+    }
 
     fn library_router(request: &Recorded) -> MockReply {
         match request.path() {

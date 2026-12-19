@@ -1037,6 +1037,35 @@ async fn only_a_join_that_opens_remembers_the_local_service() {
 }
 
 #[tokio::test]
+async fn library_artwork_follows_the_scroll_past_the_first_page() {
+    use orca_interface::screens::pod::{add::Tab, library::Shelf};
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(
+        (0..500)
+            .map(|i| {
+                let mut hit = made_hit(&i.to_string(), "Track");
+                hit.artwork = Some(format!("track-{i}"));
+                hit
+            })
+            .collect(),
+    );
+    shell.stock.lib.albums = (0..500)
+        .map(|i| Shelf { artwork: Some(format!("album-{i}")), ..Shelf::default() })
+        .collect();
+    for first in [0, 115, 490, 12] {
+        shell.add_tab = Tab::Search;
+        let tracks = shell.library_artwork(Some((first, first + 10)), 0.0);
+        shell.add_tab = Tab::Library;
+        let shelves = shell.library_artwork(None, (first + 3) as f32 * 56.0);
+        assert!(tracks.len() <= 48 && shelves.len() <= 96);
+        for i in first..first + 10 {
+            assert!(tracks.contains(&format!("track-{i}")), "track {i}");
+            assert!(shelves.contains(&format!("album-{i}")), "album {i}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
     use orca_interface::screens::pod::{add::keys, found::Heart};
     use orca_ui::anim::sub;

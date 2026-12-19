@@ -782,7 +782,10 @@ impl Shell {
     /// old, so a margin of rows is built each side; a list that was not drawn yet, or is another
     /// one, begins at its top.
     fn seen_rows(&self) -> Option<(usize, usize)> {
-        let at = found::seen::last();
+        self.track_range(&found::seen::last())
+    }
+
+    fn track_range(&self, at: &found::seen::Geometry) -> Option<(usize, usize)> {
         if at.generation != self.results_id() {
             return None;
         }
@@ -956,23 +959,41 @@ impl Shell {
     /// Asks for the covers of what is on show: the tracks and the shelves.
     pub fn want_library_covers(&mut self) {
         let player = self.pod_player();
+        let geometry = found::seen::last();
+        let offset = if geometry.generation == self.results_id() {
+            geometry.offset().unwrap_or_default()
+        } else {
+            0.0
+        };
+        for address in self.library_artwork(self.track_range(&geometry), offset) {
+            self.covers.want(&self.core, &self.inbox, &address, player);
+        }
+    }
+
+    pub(crate) fn library_artwork(&self, seen: Option<(usize, usize)>, offset: f32) -> Vec<String> {
         let mut addresses: Vec<String> = Vec::new();
         let hits = self.shown_hits();
-        addresses.extend(hits.iter().take(48).filter_map(|hit| hit.artwork.clone()));
-        let shelves: Vec<&Shelf> = match &self.stock.open {
-            Some(Open { what: What::Artist { albums, .. }, .. }) => albums.iter().collect(),
-            Some(_) => Vec::new(),
-            None if self.add_tab == Tab::Search => self.finds.albums.iter().collect(),
-            None => self.stock.lib.playlists.iter().chain(&self.stock.lib.albums).collect(),
+        // Move the prefetch window with the list. Keep a margin above it on a reverse scroll.
+        let start = seen.map_or(0, |(first, _)| first.saturating_sub(MARGIN_ROWS));
+        addresses.extend(hits.iter().skip(start).take(48).filter_map(|hit| hit.artwork.clone()));
+        let (first, second, start): (&[Shelf], &[Shelf], usize) = match &self.stock.open {
+            Some(Open { what: What::Artist { albums, .. }, .. }) => (albums, &[], 0),
+            Some(_) => (&[], &[], 0),
+            None if self.add_tab == Tab::Search => (&self.finds.albums, &[], 0),
+            None => {
+                // The offset includes Liked Songs, headings and Show more between shelves.
+                let start = ((offset / ROW_HEIGHT) as usize).saturating_sub(16);
+                (&self.stock.lib.playlists, &self.stock.lib.albums, start)
+            }
         };
-        addresses.extend(shelves.iter().take(96).filter_map(|shelf| shelf.artwork.clone()));
+        addresses.extend(
+            first.iter().chain(second).skip(start).take(96).filter_map(|s| s.artwork.clone()),
+        );
         if self.stock.open.is_none() && self.add_tab == Tab::Search {
             addresses
                 .extend(self.finds.artists.iter().take(48).filter_map(|who| who.artwork.clone()));
         }
-        for address in addresses {
-            self.covers.want(&self.core, &self.inbox, &address, player);
-        }
+        addresses
     }
 
     /// A press anywhere else than on the open menu or its button closes the menu, as a popover
