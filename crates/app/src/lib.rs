@@ -130,3 +130,6 @@ mod tests {
         assert_eq!(link_in(&[]), None);
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+mod friends_live;

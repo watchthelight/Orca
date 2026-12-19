@@ -4,6 +4,13 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.29 - 2026-12-19
+
+- Update both computers for Discord Sync. Choose Sing on one and Listen on the other. Orca adjusts the listener's music as the singer's player drifts ahead or behind.
+- The live graph shows each delay adjustment, Discord ping and the jitter buffer when available. Players synced confirms reported player timing. Use the speaker icon to enable a short dial-up cue for this Pod.
+- Orca checks which outputs the players use and estimates extra delay for recognized Bluetooth profiles. Participating clients share a timing flag and an output allowance. Device names stay local. Voice arrival remains an estimate. No microphone access is needed.
+- The live Friends audit verified offline status, reconnects, picture visibility and removal across three isolated clients.
+
 ## 3.1.24 - 2026-12-19
 
 - Spotify albums open again on desktop builds that omit the usual album lookup. Verified all 24 tracks of C418's Minecraft - Volume Alpha, including the last page.
