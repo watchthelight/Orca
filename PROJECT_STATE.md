@@ -5,6 +5,21 @@ Last updated: 2026-12-19.
 
 ## Shared relay fallback (2026-12-19)
 
+Follow-up in 727cb85. The owner confirmed a remote guest joined a
+3.1.22 Pod in the reverse direction. Hosting worked on the network
+where joining failed. A Windows Packet Monitor trace of a separate
+TLS probe showed the invalid reply arriving over Wi-Fi. The specific
+filter is unconfirmed. No router or firewall settings changed.
+
+- The Pod and doorbell can add missing routes after losing their relay
+  connections. The guest rechecks on redial. Windows build 26200, 1279
+  Rust tests passed with 28 ignored in the pre-commit hook.
+- `cargo test --locked -p orca-transport -- --ignored --nocapture --test-threads=2`
+  passed six live checks on one computer. The test
+  `a_recovered_relay_keeps_both_identities` withheld a working public
+  relay at startup and refreshed both peers, then checked their keys
+  and socket shutdown. A physical network switch remains untested.
+
 After 3.1.22, a listed Pod's relay failed HTTPS from the guest network.
 The guest had another working public relay. The host needs to listen
 there too. Commit e85661b checks both sides and keeps one admission
