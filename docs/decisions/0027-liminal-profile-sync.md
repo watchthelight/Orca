@@ -277,6 +277,15 @@ of Liminal in the window, which the text beside the button says.
 This is a new use of the debugging port, on the owner's word above. It is recorded in
 CLAUDE.md's Providers section.
 
+### Testing another account
+
+Signing out of Liminal can leave Google signed in. For a test with another account,
+close Orca's Liminal window and run
+`cargo run --locked -p orca-app --example liminal-live -- --private-window`.
+This opens a separate test profile in Edge InPrivate or Chrome Incognito.
+The usual profile stays as it was. Close the private window when finished.
+The test uses the same Liminal reader. No Google account details are read by Orca.
+
 ## Fail quietly
 
 Liminal can change its pages, calls, fields, key or address at any time. Orca reads every

@@ -368,6 +368,19 @@ fn live_liminal_chrome_installation() {
 }
 
 #[test]
+fn private_liminal_window_keeps_the_saved_sign_in_separate() {
+    let local = PathBuf::from("Local Data");
+    let expected = local.join("org.watchthelight.orca").join("liminal-private");
+    for (exe, flag) in [("msedge.exe", "--inprivate"), ("chrome.exe", "--incognito")] {
+        let args = private_arguments(&local, &PathBuf::from(exe));
+        assert!(args.contains(&flag.to_owned()));
+        assert!(args.contains(&format!("--user-data-dir={}", expected.display())));
+        assert!(args.contains(&format!("--remote-debugging-port={PORT}")));
+        assert!(args.contains(&format!("--app={START}")));
+    }
+}
+
+#[test]
 fn chrome_launch_keeps_the_port_and_sign_in_in_orcas_own_profile() {
     let local = PathBuf::from("Local Data");
     let (file, args) = chrome_arguments(&local);
