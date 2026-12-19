@@ -883,6 +883,45 @@ Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
 
 ## Discord presence audit (2026-12-19)
 
+### Discord reconnect retest (2026-12-19)
+
+Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1. Base
+`585513f`, fix and tests `f99ae59`. Keep 3.1.22 open at version 3.1.29.
+
+- Failed before the fix. At `585513f` with the new test,
+  `a_missing_count_reply_retires_the_pipe_even_if_discord_pings` timed
+  out after six seconds. A pipe that accepted the initial activity but
+  never answered the new count could keep the worker waiting forever.
+  Orca now waits five seconds for the latest activity reply before
+  dropping the connection. A ping does not reset that deadline.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native discord`
+  passed 20 tests and ignored three. On Windows named pipes,
+  `a_stalled_pipe_is_replaced_with_the_latest_count` started at 2 of 8.
+  The server stopped answering when the count changed to 3 of 8.
+  Without a further Pod change the worker reconnected on another pipe,
+  sent 3 of 8 with the same start time and cleared on switch-off.
+  The native shell test covered open, away and leave.
+- Failed live. Ran the orca-app test binary with the application id
+  supplied at runtime, `--ignored --nocapture` and the test names below.
+  `live_discord_acknowledges_a_clear` got no READY on either pipe
+  before or after restarting Discord. Windows
+  `GetNamedPipeServerProcessId` identified Discord as the server of
+  both pipes. A separate `NamedPipeClientStream` check saw broken
+  pipes on write. The cause remains unknown.
+- With `ORCA_DEV_DISCORD_PRESENCE=on`,
+  `live_discord_presence_across_restart` requested 2 of 8. Discord
+  restarted while the worker was waiting for its first connection.
+  The check timed out after 90 seconds without an acknowledgement.
+  The handshake failed before the worker could send the activity.
+- Not tested live. Restart Discord with a Pod already showing, verify
+  the restored count, change the count and turn presence off. Confirm
+  the activity disappears from the profile. See the
+  [live check](docs/design/discord-presence.md#checks).
+- `scripts/precommit.py` passed at `f99ae59` with 1305 Rust tests
+  passed and 32 ignored. No tag, deployment or release.
+
+### Earlier pipe tests (2026-12-19)
+
 Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1, Node 26.15.1.
 Fix and tests `ac0c8b7`. Version 3.1.7.
 
