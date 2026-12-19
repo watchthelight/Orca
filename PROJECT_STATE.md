@@ -5,6 +5,21 @@ Last updated: 2026-12-19.
 
 ## Liminal sign-in audit
 
+### Sign-in audit closed (2026-12-19)
+
+The owner confirmed the audit was already complete and asked to check
+off 3.1.7. The version moves from 3.1.2 to 3.1.7. No tag or release.
+
+Retest at `416677f`, Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1.
+
+- Passed live for public recovery. `cargo test --locked -p orca-native live_liminal_closed_window_recovery -- --ignored --nocapture`
+  applied the public name and picture, restored the listener with sharing
+  off and cleared the cache on disconnect. The private front was simulated.
+- Passed simulation. `node scripts/probes/liminal-window.mjs` passed.
+- Failed. `cargo test --locked -p orca-app live_liminal_window_sign_in -- --ignored`
+  returned `Waiting` instead of `On`. This run did not independently verify
+  a signed-in switch, expiry or reconnect.
+
 ### Separate Chrome launch and location fade (2026-12-19)
 
 Commit `3efac47`, Windows 11 build 26200, Chrome 159, Cargo 1.99.1,
