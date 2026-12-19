@@ -4,6 +4,10 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.24 - 2026-12-19
+
+- Spotify albums open again on desktop builds that omit the usual album lookup. Verified all 24 tracks of C418's Minecraft - Volume Alpha, including the last page.
+
 ## 3.1.23 - 2026-12-19
 
 - Update both computers and create a fresh Pod. Ask to join and Orca links can use a relay both sides can reach, even when their first choices differ. Orca also retries direct connections and recovers missing relay routes after a disconnect.
