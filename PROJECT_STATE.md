@@ -3,6 +3,21 @@
 
 Last updated: 2026-12-19.
 
+## Invitations and access audit (2026-12-19)
+
+Passed simulation at 51c86cc. Windows 11 build 26200, Cargo 1.99.1,
+in-memory links, simulated players and a paused Tokio clock. Keep
+3.1.107 open for the same checks between live clients.
+
+`cargo test --locked -p orca-session -p orca-engine -- replaced_cancelled
+a_code_nobody a_pod_from_its_code a_link_needs_no_answer a_link_lets_the_guest
+the_host_can_say_no every_seat_fills eight_people_hold` passed eight tests.
+The new test replaced and cancelled links and codes, then tried a code
+after its five-second test lifetime. No attempt reached Waiting or Open.
+The host saw neither a request nor an occupied guest seat. Valid links,
+code admission, refusal, the eighth seat and rejection of a ninth person
+passed. `scripts/precommit.py` passed 1268 Rust tests with 23 ignored.
+
 ## Cross-service matching audit (2026-12-19)
 
 Passed simulation at 9816fac. Windows 11 build 26200, Cargo 1.99.1,
