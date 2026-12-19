@@ -25,14 +25,28 @@ debug build, isolated desktop, simulated player and accounts off.
   at 151 ms and both settled within two percent by 285 ms. The player
   menu reached 65 percent at 70 ms and 99 percent at 166 ms. Both
   versions use a solid player menu at night. The dial uses glass.
-- The first Settings transition still has a long gap. The probe found
+- The first Settings transition had a long gap. The probe found
   78.24 and 74.18 ms between consecutive Present returns during motion.
   The Terms peaks were 17.08 and 16.09 ms. Capture can stall the window.
-  Repeat without PrintWindow and compare with a recording of a Pod menu
-  over artwork. The sparse reference frames cannot rule out a late blur.
+  The sparse reference frames cannot rule out a late blur.
 - `cargo test --locked -p orca-interface --test transition --test sky`
   passed 29 tests. The native tests filtered by `a_nested_settings` and
   `horizon_turn` both passed. No animation durations changed.
+
+Retest at `ac94fa8` on the same machine. A local copy of the probe with
+captures disabled gave a 93.34 ms peak gap on Settings. The layout
+repeatedly shaped the same paragraphs and the GPU had only prepared
+the whole screen blur. The fix reuses matching lines across adjacent
+layouts and prepares the nested fade and blur together.
+
+- `python scripts/probes/glass-frames.py OUT --timing-only` gave 17.48 ms
+  for Settings. With captures and the same LAB the peak was 17.10 ms.
+  Pillow ImageChops.difference on the final Terms and returned Home
+  PNGs from frames and fixed found no different pixels.
+- The dial dismissal still took 36.07 ms between Present returns without
+  captures. Compare a Pod menu over artwork and retest dismissal before
+  closing this check. `scripts/precommit.py` passed 1249 Rust tests with
+  23 ignored and 379 desktop tests with one expected failure.
 
 ## First interaction audit (2026-12-19)
 
