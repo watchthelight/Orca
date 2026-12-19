@@ -867,7 +867,11 @@ impl Shell {
 
     /// What the dial does by itself, once a frame: the opening, and the sun that is under way.
     pub fn dial_tick(&mut self, now: Instant) {
-        let effects = self.gaps.dial.frame(now);
+        let effects = if self.gaps.reduced && self.gaps.dial.running() {
+            self.gaps.dial.finish_motion()
+        } else {
+            self.gaps.dial.frame(now)
+        };
         self.dial_apply(effects);
     }
 }
@@ -876,6 +880,25 @@ impl Shell {
 mod tests {
     use super::{Chat, Request, cancel_of, listed_pods};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn reducing_motion_midway_finishes_the_dial_and_keeps_its_destination() {
+        use std::time::{Duration, Instant};
+        let mut shell = crate::more::tests::shell();
+        shell.dial_show(true, false);
+        shell.gaps.dial.send(45.0, false, false);
+        let now = Instant::now() + Duration::from_millis(16);
+        shell.dial_tick(now);
+        assert!(shell.gaps.dial.running());
+        shell.gaps.reduced = true;
+        shell.dial_tick(now + Duration::from_millis(16));
+        assert!(!shell.gaps.dial.running());
+        assert_eq!(shell.gaps.dial.p, 1.0);
+        assert_eq!(shell.sky_minutes(), Some(45.0));
+        shell.gaps.dial.send(600.0, true, false);
+        shell.dial_tick(now + Duration::from_millis(32));
+        assert_eq!(shell.sky_minutes(), None);
+    }
 
     #[tokio::test]
     async fn rounding_into_midnight_keeps_the_night_sky() {

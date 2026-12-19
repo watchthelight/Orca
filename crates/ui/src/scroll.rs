@@ -314,7 +314,7 @@ impl Scrolls {
         let was = region.offset;
         if let Some((curve, start)) = &region.run {
             let t = now.saturating_duration_since(*start).as_secs_f64();
-            if curve.done(t) {
+            if self.reduced || curve.done(t) {
                 region.offset = curve.target();
                 region.run = None;
             } else {
@@ -500,6 +500,23 @@ mod tests {
     fn a_step_of_a_carry_counts_at_most_fifty_milliseconds() {
         let step = f64::from(EDGE_SPEED) * (0.2_f64).min(EDGE_STEP);
         assert_eq!(step, 36.0);
+    }
+
+    #[test]
+    fn reducing_motion_midway_finishes_the_scroll_without_another_frame() {
+        let mut scrolls = Scrolls::default();
+        let now = Instant::now();
+        scrolls.by(7, 100.0, How::Wheel, 1000.0, now);
+        let midway = now + std::time::Duration::from_millis(40);
+        scrolls.begin(midway);
+        assert!((0.0..100.0).contains(&scrolls.frame(7, 1000.0, midway)));
+        assert!(scrolls.moving());
+        scrolls.reduced = true;
+        scrolls.begin(midway);
+        assert_eq!(scrolls.frame(7, 1000.0, midway), 100.0);
+        assert!(!scrolls.moving());
+        scrolls.reduced = false;
+        assert_eq!(scrolls.frame(7, 1000.0, midway), 100.0);
     }
 
     #[test]

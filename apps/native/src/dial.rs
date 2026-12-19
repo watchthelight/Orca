@@ -197,6 +197,27 @@ impl Dial {
         }
     }
 
+    /// Animation effects were switched off during a turn. Keep a held sun under
+    /// the pointer and let a thrown sun stop where it is.
+    pub fn finish_motion(&mut self) -> Effects {
+        self.running = false;
+        self.last = None;
+        self.p = self.opening.jump(self.open);
+        match self.moving {
+            Moving::Travel => self.send(self.goal, self.then_release, true),
+            Moving::Coast => self.rest(),
+            Moving::Hand | Moving::Settle => {
+                self.turn(self.aim - self.way);
+                self.way = self.aim;
+                if self.moving == Moving::Settle {
+                    return self.rest();
+                }
+                Effects::default()
+            }
+            Moving::Rest => Effects::default(),
+        }
+    }
+
     /// One frame (`step`): the opening, then what moves the sun. Whether another is wanted,
     /// and what to keep.
     pub fn frame(&mut self, now: Instant) -> Effects {
@@ -508,6 +529,25 @@ mod tests {
             dial.frame(start + dt * 2);
             assert!(dial.p > expected);
         }
+    }
+
+    #[test]
+    fn reducing_motion_midway_keeps_the_grip_and_stops_a_throw() {
+        let mut dial = at(1430.0);
+        dial.moving = Moving::Hand;
+        dial.way = 1430.0;
+        dial.aim = 1450.0;
+        dial.run();
+        assert_eq!(dial.finish_motion(), Effects::default());
+        assert_eq!(dial.hand, Some(10.0));
+        assert_eq!(dial.moving, Moving::Hand);
+        assert_eq!(dial.let_go(true).hold, Some(10.0));
+        dial.moving = Moving::Coast;
+        dial.speed = 600.0;
+        dial.run();
+        assert_eq!(dial.finish_motion().hold, Some(10.0));
+        assert!(!dial.running());
+        assert_eq!(dial.speed, 0.0);
     }
 
     #[test]
