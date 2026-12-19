@@ -31,7 +31,7 @@ One program per listener. Inside it:
 Outside it:
 
 - The other listener's Orca.
-- The relays and the lookup service of the iroh project
+- The iroh relays and lookup service, and any Orca relays enabled in the build
   ([transport.md](transport.md)).
 - The catalog and image servers of Spotify and TIDAL.
 - The Spotify and TIDAL desktop players on the same machine. Orca drives them through the
@@ -122,7 +122,7 @@ Join (the commands `pod_create` and `pod_join`, which bind it in
 
 | Destination | When | What for | What the far end learns |
 | --- | --- | --- | --- |
-| `use1-1`, `usw1-1`, `euc1-1`, `aps1-1` under `relay.n0.iroh.link`, TCP 443 | From Create or Join until the Pod is left | Measuring which relay is nearest, staying reachable through it, carrying the link until a direct path works and for good when none does | Both endpoint keys of a connection, both public addresses, packet sizes and timing. No content. |
+| `use1-1`, `usw1-1`, `euc1-1`, `aps1-1` under `relay.n0.iroh.link` and up to two build-time regions under `relay.watchthelight.org`, TCP 443 | From Create or Join until the Pod is left | Measuring which relay is nearest, staying reachable through it, carrying the link until a direct path works and for good when none does | Both endpoint keys of a connection, both public addresses, packet sizes and timing. No content. |
 | The same hosts, UDP 7842 | The same | The relay tells the endpoint which public address its packets come from | The public address |
 | `dns.iroh.link`, TCP 443 | The same | The host publishes which relay its two endpoints sit on. A guest with a code asks where the doorbell's key sits. | A key, the relay it uses, the address of whoever publishes or asks |
 | The system's name servers | The same | Names of the hosts above and below | Those names |
@@ -399,7 +399,7 @@ interface offers and nothing more.
 | Reading or changing the Pod's traffic | QUIC with TLS 1.3 between the two endpoints. The guest dials a key, and the handshake completes only with its holder. A relay forwards ciphertext. | `a_guest_with_the_link_is_admitted_and_frames_and_datagrams_cross` on loopback, and `code_to_doorbell_to_ticket_to_admitted_link_over_the_public_relay` in `crates/transport/tests/live_relay.rs`, run by hand, once | Sizes, timing and both addresses are visible. The relay names in the name lookups and in the TLS greetings show that a program built on iroh is running. That it is Orca shows in the first packets of the link itself, which carry the protocol name `orca/pod/1`. QUIC protects those with keys that anyone can compute, and [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001.html#section-5) says they "are not considered to have confidentiality or integrity protection". A relay sees them, and so does anyone on a direct path. Read, not observed. |
 | Posing as a relay or as the lookup service | TLS to those hosts, checked against the Mozilla root certificates compiled into the transport library (read in iroh-relay 1.7.0). A false relay still cannot complete the handshake for an endpoint key it does not hold, so it would gain what a real relay sees. | Read | |
 | A lookup answer that names a hostile relay | Not on the list, not dialed. And a relay cannot complete the handshake for a key it does not hold. | `a_relay_that_is_not_on_the_list_is_ignored_and_said_so` | |
-| Relays or the lookup service refusing to work | Nothing. A link names its relay and needs no lookup. A code needs the lookup. | | Without the relays no Pod starts between two networks. They belong to the iroh project and Orca has no agreement with it (#22). |
+| Relays or the lookup service refusing to work | Both peers try reachable relays on the built-in list. A direct connection can survive relay loss. The guest can retry the last direct address for the same host key for two minutes. | `services/relay/check.py` | An initial join between networks still needs a shared reachable relay. The default build uses the iroh project relays (#22). |
 | Changing a catalog answer on the way | https to a fixed list of hosts, no redirects, no proxy, body limits, a bounded number of retries. Certificates are checked by Windows' own verifier (read in reqwest 0.13.5), so a root certificate that an administrator installed is trusted. | `production_client_refuses_other_hosts_and_schemes`, `redirects_are_not_followed`, `an_oversized_body_is_refused`, `a_second_429_is_an_error_without_more_retries` | A machine with such a root, a company's or an antivirus program's, lets its owner read and change catalog traffic. |
 | Anything sent in clear | Orca's own process sends nothing unencrypted except name lookups | Measured as far as ports go: `pod-sim.json` shows TCP 443 and UDP only. That the UDP is QUIC is read. | |
 

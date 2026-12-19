@@ -10,6 +10,33 @@ use iroh::{RelayMode, RelayUrl};
 
 use crate::error::TransportError;
 
+/// Only a build can opt in to additional operators. Never read a relay
+/// hostname from an invitation, an account or a runtime environment variable.
+fn public_mode(regions: &str) -> Result<RelayMode, TransportError> {
+    let defaults = iroh::endpoint::default_relay_mode();
+    if regions.is_empty() {
+        return Ok(defaults);
+    }
+    let mut urls = defaults.relay_map().urls::<Vec<RelayUrl>>();
+    for (index, region) in regions.split(',').enumerate() {
+        if index >= 2
+            || region.is_empty()
+            || region.len() > 16
+            || !region.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        {
+            return Err(TransportError::Config("invalid Orca relay region list".into()));
+        }
+        let url = format!("https://{region}.relay.watchthelight.org/")
+            .parse::<RelayUrl>()
+            .map_err(|_| TransportError::Config("invalid Orca relay hostname".into()))?;
+        if urls.contains(&url) {
+            return Err(TransportError::Config("duplicate Orca relay region".into()));
+        }
+        urls.push(url);
+    }
+    Ok(RelayMode::custom(urls))
+}
+
 /// Which relays an endpoint may use. A relay named by anything else (a ticket, a lookup answer)
 /// is ignored unless it is on this list.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -22,6 +49,8 @@ pub enum Relays {
     Disabled,
     /// These relays only, as `https://` addresses. The public lookup service is still used.
     List(Vec<String>),
+    #[cfg(all(test, feature = "relay-tests"))]
+    Loopback { urls: Vec<String>, root: Vec<u8> },
 }
 
 /// Settings of every endpoint this crate binds.
@@ -43,6 +72,8 @@ pub(crate) struct RelayAllow {
     online: Vec<RelayUrl>,
     /// How many relay addresses were dropped because they were not on the list.
     ignored: Arc<AtomicU64>,
+    #[cfg(all(test, feature = "relay-tests"))]
+    pub(crate) test_root: Option<Vec<u8>>,
 }
 
 impl RelayAllow {
@@ -50,27 +81,35 @@ impl RelayAllow {
     /// Check iroh's existing ping route on both sides before choosing a route.
     pub(crate) async fn checked(relays: &Relays) -> Result<Self, TransportError> {
         let mut allow = Self::new(relays)?;
-        if *relays != Relays::Public || allow.allowed.len() < 2 {
+        if matches!(relays, Relays::List(_) | Relays::Disabled) {
             return Ok(allow);
         }
-        let online = Self::probe(allow.allowed.iter()).await;
+        let online = allow.probe(allow.allowed.iter()).await;
         allow.prefer_online(&online);
         Ok(allow)
     }
 
     /// Only called with URLs from the built-in public relay map.
-    pub(crate) async fn probe<'a>(relays: impl Iterator<Item = &'a RelayUrl>) -> Vec<RelayUrl> {
+    pub(crate) async fn probe<'a>(
+        &self,
+        relays: impl Iterator<Item = &'a RelayUrl>,
+    ) -> Vec<RelayUrl> {
         // Use the same TLS provider as the catalog and updater.
         #[allow(deprecated)]
         let provider = rustls::crypto::ring::default_provider();
         let _ = provider.install_default();
-        let Ok(client) = reqwest::Client::builder()
+        let builder = reqwest::Client::builder()
             .no_proxy()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_millis(1500))
-            .build()
-        else {
+            .timeout(std::time::Duration::from_millis(1500));
+        #[cfg(all(test, feature = "relay-tests"))]
+        let builder = match &self.test_root {
+            Some(root) => builder
+                .tls_certs_only([reqwest::Certificate::from_der(root).expect("local test root")]),
+            None => builder,
+        };
+        let Ok(client) = builder.build() else {
             return Vec::new();
         };
         let mut checks = tokio::task::JoinSet::new();
@@ -113,13 +152,27 @@ impl RelayAllow {
             allowed: Arc::new(vec![relay.clone()]),
             online: Vec::new(),
             ignored: self.ignored.clone(),
+            #[cfg(all(test, feature = "relay-tests"))]
+            test_root: self.test_root.clone(),
         }
     }
 
     pub(crate) fn new(relays: &Relays) -> Result<Self, TransportError> {
         let mode = match relays {
-            Relays::Public => iroh::endpoint::default_relay_mode(),
+            Relays::Public => public_mode(option_env!("ORCA_RELAY_REGIONS").unwrap_or(""))?,
             Relays::Disabled => RelayMode::Disabled,
+            #[cfg(all(test, feature = "relay-tests"))]
+            Relays::Loopback { urls, root } => {
+                let mut local = Self::new(&Relays::List(urls.clone()))?;
+                assert!(
+                    local
+                        .allowed
+                        .iter()
+                        .all(|url| url.host_str() == Some("127.0.0.1") && url.scheme() == "https")
+                );
+                local.test_root = Some(root.clone());
+                return Ok(local);
+            }
             Relays::List(urls) => {
                 if urls.is_empty() {
                     return Err(TransportError::Config(
@@ -142,11 +195,22 @@ impl RelayAllow {
             allowed: Arc::new(allowed),
             online: Vec::new(),
             ignored: Arc::new(AtomicU64::new(0)),
+            #[cfg(all(test, feature = "relay-tests"))]
+            test_root: None,
         })
     }
 
     pub(crate) fn mode(&self) -> RelayMode {
         self.mode.clone()
+    }
+
+    pub(crate) fn independent(&self, url: Option<&RelayUrl>) -> bool {
+        #[cfg(all(test, feature = "relay-tests"))]
+        if self.test_root.is_some() {
+            return true;
+        }
+        url.and_then(|url| url.host_str())
+            .is_some_and(|host| host.trim_end_matches('.').ends_with(".relay.watchthelight.org"))
     }
 
     pub(crate) fn is_disabled(&self) -> bool {
@@ -198,6 +262,33 @@ pub(crate) fn canonical(url: &RelayUrl) -> (String, String, Option<u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_regions_only_extend_the_builtin_map_with_fixed_https_hosts() {
+        let public = public_mode("").expect("default map").relay_map().urls::<Vec<RelayUrl>>();
+        let extended =
+            public_mode("use1,euc1").expect("regional map").relay_map().urls::<Vec<RelayUrl>>();
+        assert_eq!(extended.len(), public.len() + 2);
+        assert!(public.iter().all(|url| extended.contains(url)));
+        assert!(
+            extended
+                .contains(&"https://use1.relay.watchthelight.org/".parse().expect("regional URL"))
+        );
+        for bad in [
+            "us,us",
+            "a,b,c",
+            "us,",
+            "foo.com",
+            "/h",
+            "u@x",
+            "x:443",
+            "a?b",
+            "a b",
+            "abcdefghijklmnopq",
+        ] {
+            assert!(public_mode(bad).is_err());
+        }
+    }
 
     #[test]
     fn host_prefers_reachable_relays_without_trusting_new_addresses() {

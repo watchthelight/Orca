@@ -36,6 +36,7 @@ struct Spec<'a> {
     pub alpn: Option<&'static [u8]>,
     /// Whether the endpoint publishes its home relay to the lookup service.
     pub publish: bool,
+    pub pinned: bool,
 }
 
 /// iroh keeps one home relay per endpoint. Each public route therefore
@@ -65,20 +66,26 @@ impl Routes {
         alpn: Option<&'static [u8]>,
     ) -> Result<Self, TransportError> {
         let mut routes = Vec::new();
+        let mut published = false;
         let mut last_error = None;
         for relay in allow.routes() {
             let pinned = relay.as_ref().map(|url| allow.pinned(url));
+            let publish = alpn.is_some() && !published && !allow.independent(relay.as_ref());
             let result = bind(Spec {
                 config,
                 allow: pinned.as_ref().unwrap_or(allow),
                 secret: secret.clone(),
                 alpn,
                 // Only one publisher may write the lookup record for a key.
-                publish: alpn.is_some() && routes.is_empty(),
+                publish,
+                pinned: pinned.is_some(),
             })
             .await;
             match result {
-                Ok(endpoint) => routes.push((relay, endpoint)),
+                Ok(endpoint) => {
+                    published |= publish;
+                    routes.push((relay, endpoint));
+                }
                 Err(e) => last_error = Some(e),
             }
         }
@@ -122,7 +129,7 @@ impl Routes {
         }
         *next = Instant::now() + IDLE_TIMEOUT;
         let missing = recovery.missing.iter().filter(|(_, slot)| slot.get().is_none());
-        let online = RelayAllow::probe(missing.map(|(url, _)| url)).await;
+        let online = recovery.allow.probe(missing.map(|(url, _)| url)).await;
         for (url, slot) in &recovery.missing {
             if online.contains(url)
                 && let Ok(endpoint) = bind(Spec {
@@ -131,6 +138,7 @@ impl Routes {
                     secret: primary.secret_key().clone(),
                     alpn: recovery.alpn,
                     publish: false,
+                    pinned: true,
                 })
                 .await
             {
@@ -169,6 +177,24 @@ impl Routes {
                 .find(|s| s.is_connected())
                 .map(|s| s.url().to_string())
         })
+    }
+
+    /// An established relay connection failed and another is already up.
+    /// Only use this for endpoints restricted to one relay.
+    pub(crate) fn has_backup_for(&self, used: &RelayUrl) -> bool {
+        let mut down = false;
+        let mut backup = false;
+        for (url, ep) in self.endpoints() {
+            let Some(url) = url else { continue };
+            let statuses = ep.home_relay_status().get();
+            if url == used {
+                // iroh also removes a failed relay from the status list.
+                down = !statuses.iter().any(|s| s.url() == used && s.is_connected());
+            } else {
+                backup |= statuses.iter().any(|s| s.is_connected());
+            }
+        }
+        down && backup
     }
 
     pub(crate) async fn online(&self) {
@@ -212,36 +238,72 @@ impl Routes {
         addr: EndpointAddr,
         alpn: &'static [u8],
     ) -> Result<Connection, DialError> {
+        self.dial(addr, alpn, false).await
+    }
+
+    /// On reconnect, race the established routes (including a recent
+    /// direct path) against discovery. Add recovered sockets exactly once.
+    pub(crate) async fn dial(
+        &self,
+        addr: EndpointAddr,
+        alpn: &'static [u8],
+        reconnect: bool,
+    ) -> Result<Connection, DialError> {
         let hint = addr.relay_urls().next().map(canonical);
         let mut routes: Vec<_> = self.endpoints().collect();
-        routes.sort_by_key(|(url, _)| url.map(canonical) != hint);
-        let missed_hint = hint.is_some()
-            && routes.iter().all(|(url, _)| url.is_some() && url.map(canonical) != hint);
+        routes.sort_by_key(|(url, ep)| {
+            let offline =
+                reconnect && !ep.home_relay_status().get().iter().any(|s| s.is_connected());
+            (offline, url.map(canonical) != hint)
+        });
         let mut pending = FuturesUnordered::new();
-        for (index, (url, endpoint)) in routes.into_iter().enumerate() {
-            let target = match url {
-                None => addr.clone(),
-                Some(url) => addr.ip_addrs().copied().fold(
-                    EndpointAddr::new(addr.id).with_relay_url(url.clone()),
-                    EndpointAddr::with_ip_addr,
-                ),
-            };
-            pending.push(async move {
-                if index > 0 {
-                    tokio::time::sleep(Duration::from_millis(1500 * index as u64)).await;
-                }
-                endpoint.connect(target, alpn).await
-            });
+        for (index, (url, endpoint)) in routes.iter().copied().enumerate() {
+            pending.push(attempt(endpoint, &addr, url, alpn, index));
         }
+        let mut refresh = std::pin::pin!(self.refresh());
+        let mut checking = reconnect && self.recovery.is_some();
         let mut error = DialError::Timeout;
-        while let Some(result) = pending.next().await {
-            match result {
-                Ok(connection) => return Ok(connection),
-                Err(e) => error = DialError::Unreachable(e.to_string()),
+        while checking || !pending.is_empty() {
+            tokio::select! {
+                biased;
+                Some(result) = pending.next(), if !pending.is_empty() => match result {
+                    Ok(conn) => return Ok(conn),
+                    Err(e) => error = DialError::Unreachable(e.to_string()),
+                },
+                () = &mut refresh, if checking => {
+                    checking = false;
+                    for (url, ep) in self.endpoints() {
+                        if !routes.iter().any(|(old, _)| *old == url) {
+                            pending.push(attempt(ep, &addr, url, alpn, 0));
+                        }
+                    }
+                }
             }
         }
+        let missed_hint = hint.is_some()
+            && self.endpoints().all(|(url, _)| url.is_some() && url.map(canonical) != hint);
         Err(if missed_hint { DialError::NoSharedRelay } else { error })
     }
+}
+
+async fn attempt(
+    endpoint: &Endpoint,
+    addr: &EndpointAddr,
+    url: Option<&RelayUrl>,
+    alpn: &'static [u8],
+    index: usize,
+) -> Result<Connection, String> {
+    let target = match url {
+        None => addr.clone(),
+        Some(url) => addr.ip_addrs().copied().fold(
+            EndpointAddr::new(addr.id).with_relay_url(url.clone()),
+            EndpointAddr::with_ip_addr,
+        ),
+    };
+    if index > 0 {
+        sleep(Duration::from_millis(350 * index as u64)).await;
+    }
+    endpoint.connect(target, alpn).await.map_err(|e| e.to_string())
 }
 
 /// The QUIC settings of every link: keep-alive 2 s, idle timeout 12 s, one stream the peer may
@@ -285,10 +347,19 @@ async fn bind(spec: Spec<'_>) -> Result<Endpoint, TransportError> {
     if spec.allow.is_disabled() {
         builder = builder.relay_mode(RelayMode::Disabled);
     } else {
-        builder = builder
-            .relay_mode(spec.allow.mode())
-            .address_lookup(AllowListed::new(PkarrResolver::n0_dns(), spec.allow.clone()))
-            .address_lookup(AllowListed::new(DnsAddressLookup::n0_dns(), spec.allow.clone()));
+        #[cfg(all(test, feature = "relay-tests"))]
+        if let Some(root) = &spec.allow.test_root {
+            builder =
+                builder.ca_tls_config(iroh::tls::CaTlsConfig::custom_roots([root.clone().into()]));
+        }
+        builder = builder.relay_mode(spec.allow.mode());
+        // Regional sockets already know their single rendezvous server.
+        // Public resolvers should never inject a second route into them.
+        if !spec.pinned {
+            builder = builder
+                .address_lookup(AllowListed::new(PkarrResolver::n0_dns(), spec.allow.clone()))
+                .address_lookup(AllowListed::new(DnsAddressLookup::n0_dns(), spec.allow.clone()));
+        }
         if spec.publish {
             // Publishes the home relay only. The default filter keeps IP addresses out.
             builder = builder.address_lookup(PkarrPublisher::n0_dns());

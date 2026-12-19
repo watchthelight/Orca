@@ -28,6 +28,9 @@ mod memory;
 mod net;
 mod path;
 
+#[cfg(all(test, feature = "relay-tests"))]
+mod private_relay;
+
 use std::time::Duration;
 
 pub use config::{Config, Relays};

@@ -9,6 +9,9 @@ authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+relay-tests = []
+
 [dependencies]
 orca-protocol.workspace = true
 iroh.workspace = true
