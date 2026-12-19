@@ -163,7 +163,8 @@ pub fn panel(
                     _ => view.voice_delay_ms,
                 };
                 data.delay(at, &sample);
-                data.ping(at, Some(ms));
+                let buffer = [68, 70, 65, 63, 66, 70, 81, 85, 76, 72, 73, 70, 68, 65, 64, 65, 62];
+                data.network(at, Some(ms), Some(buffer[i]));
             }
             voice::menu(ui, view, &data, start + Duration::from_secs(48), "", false)
         }

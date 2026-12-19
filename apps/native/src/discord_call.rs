@@ -279,9 +279,6 @@ impl Monitor {
         if let Some(v) = r.jitter {
             details.push(format!("Jitter {v:.1} ms"));
         }
-        if let Some(v) = r.buffer {
-            details.push(format!("Buffer {v:.1} ms"));
-        }
         if let Some(v) = r.preferred {
             details.push(format!("Target {v} ms"));
         }
@@ -406,7 +403,11 @@ impl Shell {
         }
         self.call.observe_outputs(outputs);
         self.call.current = sample;
-        self.call.timeline.ping(Instant::now(), sample.map(|r| r.ping));
+        self.call.timeline.network(
+            Instant::now(),
+            sample.map(|r| r.ping),
+            sample.and_then(|r| r.buffer).map(|ms| ms.round() as u16),
+        );
         if let Some(v) = sample {
             self.call.history.push_back(v);
             if self.call.history.len() > 3 {

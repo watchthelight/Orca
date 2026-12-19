@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/interface/src/screens/pod/voice/graph.rs | author: watchthelight </wtl>
-//! Follower changes are steps. Discord readings are individual samples.
+//! Scroll real follower steps and Discord observations on one time axis.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -15,9 +15,18 @@ const WINDOW: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub struct Timeline {
     changes: VecDeque<(Instant, Option<u16>)>,
-    pings: VecDeque<(Instant, u16)>,
-    latest: Option<Option<u16>>,
+    network: VecDeque<Sample>,
 }
+
+#[derive(Clone, Copy, Debug)]
+struct Sample {
+    at: Instant,
+    ping: Option<u16>,
+    buffer: Option<u16>,
+}
+
+// Allow one 3 s scan plus scheduling overhead. Never span a missing scan.
+const GAP: Duration = Duration::from_secs(5);
 
 impl Timeline {
     pub fn delay(&mut self, now: Instant, view: &PodView) {
@@ -33,19 +42,45 @@ impl Timeline {
         {
             self.changes.pop_front();
         }
-        while self.pings.front().is_some_and(|&(at, _)| now.duration_since(at) > WINDOW) {
-            self.pings.pop_front();
+        self.trim(now);
+    }
+
+    fn trim(&mut self, now: Instant) {
+        while self.network.len() > 64
+            || self.network.front().is_some_and(|p| now.duration_since(p.at) > WINDOW)
+        {
+            self.network.pop_front();
         }
     }
 
-    pub fn ping(&mut self, now: Instant, ms: Option<u16>) {
-        self.latest = Some(ms);
-        if let Some(ms) = ms {
-            self.pings.push_back((now, ms));
-            if self.pings.len() > 64 {
-                self.pings.pop_front();
-            }
-        }
+    pub fn network(&mut self, now: Instant, ping: Option<u16>, buffer: Option<u16>) {
+        self.network.push_back(Sample { at: now, ping, buffer });
+        self.trim(now);
+    }
+
+    fn latest(&self, now: Instant) -> Option<Sample> {
+        self.network.back().copied().filter(|p| now.duration_since(p.at) <= GAP)
+    }
+
+    fn series(&self, now: Instant, read: fn(Sample) -> Option<u16>) -> Vec<(f32, u16, bool)> {
+        let mut previous = None;
+        self.network
+            .iter()
+            .copied()
+            .filter_map(|p| {
+                let last = previous.take();
+                let value = read(p)?;
+                if now.duration_since(p.at) > WINDOW {
+                    return None;
+                }
+                previous = Some(p.at);
+                Some((
+                    position(now, p.at),
+                    value,
+                    last.is_some_and(|at| p.at.duration_since(at) <= GAP),
+                ))
+            })
+            .collect()
     }
 
     fn steps(&self, now: Instant) -> Vec<(f32, f32, u16)> {
@@ -88,18 +123,20 @@ pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> N
     let t = ui.theme;
     let delay_ink = tint(ui, "listen");
     let ping_ink = tint(ui, "duet");
+    let buffer_ink = tint(ui, "sing");
     let current = data.changes.back().and_then(|&(_, v)| v);
     let delay = match current {
         Some(0) => "0 ms".into(),
         Some(ms) => format!("+{ms} ms"),
         None => "Off".into(),
     };
-    let ping = match data.latest {
-        Some(Some(ms)) => format!("{ms} ms"),
-        Some(None) => "N/A".into(),
-        None => "...".into(),
-    };
-    let summary = format!("Music delay {delay}, Discord ping {ping}, last 60 seconds");
+    let reading = |ms: Option<u16>| ms.map_or_else(|| "N/A".to_owned(), |ms| format!("{ms} ms"));
+    let sample = data.latest(now);
+    let ping = reading(sample.and_then(|s| s.ping));
+    let buffer = reading(sample.and_then(|s| s.buffer));
+    let summary = format!(
+        "Music delay {delay}, Discord ping {ping}, jitter buffer {buffer}, last 60 seconds"
+    );
     let legend = Node::new(Style {
         justify_content: JustifyContent::SPACE_BETWEEN,
         flex_wrap: FlexWrap::Wrap,
@@ -117,14 +154,36 @@ pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> N
             line(ui, "Ping", text::META.weight(600.0), t.fg),
             line(ui, &ping, text::INSTRUMENT, ping_ink),
         ]),
+        Node::new(row(space::S1)).children([
+            marker(buffer_ink, false),
+            line(ui, "Buffer", text::META.weight(600.0), t.fg),
+            line(ui, &buffer, text::INSTRUMENT, buffer_ink),
+        ]),
     ]);
     let steps = data.steps(now);
-    let pings: Vec<_> = data.pings.iter().map(|&(at, ms)| (position(now, at), ms)).collect();
-    let peak = steps.iter().map(|s| s.2).chain(pings.iter().map(|p| p.1)).max().unwrap_or(0);
-    let top = peak.max(200).div_ceil(200) * 200;
+    let pings = data.series(now, |s| s.ping);
+    let buffers = data.series(now, |s| s.buffer);
+    let peak = steps
+        .iter()
+        .map(|s| s.2)
+        .chain(pings.iter().chain(&buffers).map(|p| p.1))
+        .max()
+        .unwrap_or(0);
+    // Leave headroom for the signed adjustment above the highest step.
+    let top = (u32::from(peak) * 6).div_ceil(500).max(2) * 100;
     let shape = |s: &str| ui.fonts.shape(s, &text::INSTRUMENT);
-    let values = [top, top / 2, 0].map(|ms| shape(&ms.to_string()));
-    let times = ["-60s", "-30s", "Now"].map(shape);
+    let values = [top, top * 3 / 4, top / 2, top / 4, 0].map(|ms| shape(&ms.to_string()));
+    let times = ["-60s", "-45s", "-30s", "-15s", "Now"].map(shape);
+    let changes: Vec<_> = steps
+        .windows(2)
+        .filter_map(|pair| {
+            let [(_, end, old), (start, _, new)] = *pair else { return None };
+            (end == start && start > 0.0 && old != new).then(|| {
+                let change = i32::from(new) - i32::from(old);
+                (start, old, new, shape(&format!("{change:+}")))
+            })
+        })
+        .collect();
     let graph = Node::new(Style {
         size: Size { width: auto(), height: length(144.0) },
         ..Style::default()
@@ -136,14 +195,28 @@ pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> N
         let right = rect.right - space::S1;
         let bottom = rect.bottom - space::S6;
         let x = |fraction: f32| left + fraction * (right - left);
-        let y = |ms: u16| bottom - f32::from(ms) / f32::from(top) * (bottom - rect.top - space::S2);
-        let mut rule = sk::Paint::new(t.rule, None);
-        rule.set_stroke_width(1.0);
+        let ceiling = rect.top + space::S2;
+        let y = |ms: u16| bottom - f32::from(ms) / top as f32 * (bottom - ceiling);
+        let ink = |color: sk::Color4f, alpha: f32, width: f32| {
+            let mut p = sk::Paint::new(color, None);
+            p.set_anti_alias(true).set_alpha_f(color.a * alpha).set_stroke_width(width);
+            p
+        };
+        let major = ink(t.rule, 1.0, 1.0);
+        let minor = ink(t.rule, 0.45, 1.0);
+        for tick in 0..=12 {
+            let at = x(tick as f32 / 12.0);
+            canvas.draw_line(
+                (at, ceiling),
+                (at, bottom),
+                if tick % 3 == 0 { &major } else { &minor },
+            );
+        }
         for (i, value) in values.iter().enumerate() {
-            let fraction = i as f32 * 0.5;
-            let height = y(top - i as u16 * (top / 2));
+            let fraction = i as f32 * 0.25;
+            let height = ceiling + fraction * (bottom - ceiling);
             value.draw(canvas, left - space::S3 - value.width, height + space::S1, t.fg_soft);
-            canvas.draw_line((left, height), (right, height), &rule);
+            canvas.draw_line((left, height), (right, height), &major);
             let time = &times[i];
             time.draw(
                 canvas,
@@ -152,25 +225,45 @@ pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> N
                 t.fg_soft,
             );
         }
-        let mut stroke = sk::Paint::new(delay_ink, None);
-        stroke.set_anti_alias(true).set_stroke_width(2.0);
-        let mut last = None;
+
+        let stroke = ink(delay_ink, 1.0, 2.0);
+        let wash = ink(delay_ink, 0.075, 1.0);
         for &(start, end, ms) in &steps {
-            if let Some((until, prev)) = last
-                && until == start
-            {
-                canvas.draw_line((x(start), y(prev)), (x(start), y(ms)), &stroke);
+            if ms > 0 {
+                canvas.draw_rect(sk::Rect::new(x(start), y(ms), x(end), bottom), &wash);
             }
             canvas.draw_line((x(start), y(ms)), (x(end), y(ms)), &stroke);
-            last = Some((end, ms));
+        }
+        let mut free = right;
+        for (at, old, new, label) in changes.iter().rev() {
+            let at = x(*at);
+            canvas.draw_line((at, y(*old)), (at, y(*new)), &stroke);
+            canvas.draw_circle((at, y(*new)), 2.8, &stroke);
+            // Prefer the newest correction. Reserve its width before older ones.
+            let width = label.width + space::S2;
+            let start = (at - width * 0.5).min(right - width).max(left);
+            let baseline = y((*old).max(*new)) - space::S2;
+            if start + width <= free && baseline >= ceiling + space::S2 {
+                label.draw(canvas, start + space::S1, baseline, delay_ink);
+                free = start;
+            }
+        }
+
+        for (samples, color) in [(&buffers, buffer_ink), (&pings, ping_ink)] {
+            let trace = ink(color, 0.95, 1.5);
+            let mut last = None;
+            for &(at, ms, linked) in samples {
+                let point = (x(at), y(ms));
+                if linked && let Some(prev) = last {
+                    canvas.draw_line(prev, point, &trace);
+                }
+                canvas.draw_circle(point, 2.0, &trace);
+                last = Some(point);
+            }
         }
         if let Some(ms) = current {
-            canvas.draw_circle((right, y(ms)), 3.5, &stroke);
-        }
-        let mut dot = sk::Paint::new(ping_ink, None);
-        dot.set_anti_alias(true);
-        for &(at, ms) in &pings {
-            canvas.draw_circle((x(at), y(ms)), 2.0, &dot);
+            canvas.draw_circle((right, y(ms)), 6.0, &ink(delay_ink, 0.18, 1.0));
+            canvas.draw_circle((right, y(ms)), 3.0, &stroke);
         }
     }));
     let mut parts = vec![legend, graph];
@@ -195,18 +288,41 @@ mod tests {
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
         data.delay(start, &view);
-        data.ping(start, Some(37));
+        data.network(start, Some(37), None);
         data.delay(at(15), &view);
         assert_eq!(data.steps(at(15)), [(0.75, 1.0, 0)]);
         view.voice_delay_ms = 120;
         data.delay(at(30), &view);
-        data.ping(at(30), None);
+        data.network(at(30), None, None);
         data.delay(at(75), &view);
         assert_eq!(data.steps(at(75)), [(0.0, 0.25, 0), (0.25, 1.0, 120)]);
-        assert!(data.pings.is_empty());
-        assert_eq!(data.latest, Some(None));
+        assert!(data.series(at(75), |s| s.ping).is_empty());
+        assert!(data.latest(at(75)).is_none());
         data.delay(at(90), &view);
         assert_eq!(data.steps(at(90)), [(0.0, 1.0, 120)]);
+    }
+
+    #[test]
+    fn network_lines_break_at_missing_values_and_late_scans() {
+        let mut data = Timeline::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        for (second, ping, buffer) in [
+            (0, Some(30), Some(40)),
+            (3, Some(42), None),
+            (6, Some(34), Some(30)),
+            (9, None, Some(32)),
+            (12, Some(51), Some(40)),
+            (20, Some(39), Some(47)),
+        ] {
+            data.network(at(second), ping, buffer);
+        }
+        let links = |read| data.series(at(20), read).iter().map(|v| v.2).collect::<Vec<_>>();
+        assert_eq!(links(|s| s.ping), [false, true, true, false, false]);
+        assert_eq!(links(|s| s.buffer), [false, false, true, true, false]);
+        assert_eq!(data.latest(at(20)).and_then(|p| p.ping), Some(39));
+        assert!(data.latest(at(26)).is_none());
+        assert!(data.series(at(81), |s| s.ping).is_empty());
     }
 
     #[test]

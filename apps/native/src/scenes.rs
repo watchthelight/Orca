@@ -994,7 +994,7 @@ impl Shell {
             }
             Some(Panel::Voice) => {
                 if self.panel == which {
-                    let interval = if ui.frame.tweens.reduced { 1000 } else { 250 };
+                    let interval = if ui.frame.tweens.reduced { 1000 } else { 125 };
                     ui.frame.command(Command::WakeAt(now + Duration::from_millis(interval)));
                 }
                 Some(voice::menu(
