@@ -3,6 +3,22 @@
 
 Last updated: 2026-12-19.
 
+## Synced lyrics audit (2026-12-19)
+
+Partially supported at aa382ff. Windows 11 build 26200, Cargo 1.99.1.
+Keep 3.1.137 open for a live Pod changing tracks, seeking and toggling
+lyrics on two devices.
+
+- `cargo test --locked -p orca-app live_lookup_of_a_well_known_song
+  -- --ignored` passed against LRCLIB. The fixed public query returned
+  synced lyrics with a current line at 60 seconds. No player ran.
+- `cargo test --locked -p orca-lyrics` passed 17 tests on timing,
+  offsets, seeking, line selection and matching. The app filter
+  `lyrics::tests` passed 11 offline tests including stale requests,
+  track changes, disabling in flight, missing and instrumental results.
+  `cargo test --locked -p orca-interface --test lyrics` passed 13 tests
+  including reduced motion and screen reader announcements in the tree.
+
 ## Pod Chat and reactions audit (2026-12-19)
 
 Passed simulation at aa382ff. Windows 11 build 26200, Cargo 1.99.1.
