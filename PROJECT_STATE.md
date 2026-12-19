@@ -52,6 +52,36 @@ The dashboard visible in regular Chrome does not verify Orca's reader.
   Desktop reported 379 passed and one expected failure. The signed-in live
   check remains open at 3.1.2. No tag or release.
 
+### Session changes and late replies (2026-12-18)
+
+Commit `e53f9d3` on release-3.1.2. Windows 11 Pro build 26200, Cargo 1.99.1,
+Node 25.5.0. No players, Pod peers or Friends service were used.
+
+- Failed before the fix. With the new assertions on `01c59cd`,
+  `cargo test -p orca-native signed_in_` returned the previous system's
+  name before the next frame. A Settings read that started during picture
+  composition also replaced the new picture when it finished late.
+- Passed simulation. `cargo test -p orca-app -p orca-native -p orca-players liminal`
+  and `cargo test -p orca-native more_cofront` covered both cases. The
+  worker now drops the shared name with the private picture on session
+  loss or a change of system. Pod and Friends requests carry the listener's
+  own name until the app looks up the current choice. An expired reading
+  cannot restore sharing even when the same members return. Applying or
+  restoring a picture retires outstanding Settings reads.
+  `node scripts/probes/liminal-window.mjs` passed the page replay.
+- Passed live for public recovery.
+  `cargo test -p orca-native live_liminal_closed_window_recovery -- --ignored --nocapture`
+  used a public test profile from decision 0027 with Orca's Liminal
+  window closed. The saved name and picture returned, public sharing
+  stayed off until selected again, and disconnect removed the cache.
+  The intervening private front was simulated.
+- `scripts/precommit.py` passed. Rust reported 1214 passed and 19 ignored.
+  Desktop reported 379 passed and one expected failure.
+- Not tested live. A real signed-in system with a fronting member is
+  still needed for the public and private switches, expiry, reconnect
+  and disconnect. Check the original name and picture and confirm sharing
+  stays off after each change. The audit remains open at 3.1.2.
+
 ## 3.1.2 in preparation (2026-12-18)
 
 Branch release-3.1.2 starts at 7522bb0 and includes the Liminal changes
