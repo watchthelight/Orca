@@ -196,7 +196,7 @@ async fn fetch(
     if !allowed(&url) {
         return Err(network("the address is not the release page"));
     }
-    let mut answer = client(total)?.get(url).send().await.map_err(|error| {
+    let answer = client(total)?.get(url).send().await.map_err(|error| {
         network(if error.is_timeout() {
             "no answer in time"
         } else if error.is_redirect() {
@@ -214,6 +214,15 @@ async fn fetch(
     if !answer.status().is_success() {
         return Err(UpdateError::Network(format!("status {}", answer.status().as_u16())));
     }
+    read_body(answer, limit, progress).await.map(Some)
+}
+
+async fn read_body(
+    mut answer: reqwest::Response,
+    limit: usize,
+    progress: &mut (dyn FnMut(u64, Option<u64>) + Send),
+) -> Result<Vec<u8>, UpdateError> {
+    let network = |what: &str| UpdateError::Network(what.to_owned());
     if answer.content_length().is_some_and(|length| length > limit as u64) {
         return Err(network("the file is larger than a release file can be"));
     }
@@ -227,7 +236,7 @@ async fn fetch(
         bytes.extend_from_slice(&chunk);
         progress(bytes.len() as u64, length);
     }
-    Ok(Some(bytes))
+    Ok(bytes)
 }
 
 /// Asks the release page whether there is a version newer than `current`.
@@ -345,6 +354,7 @@ mod tests {
     #[test]
     fn the_signature_holds_for_its_bytes_key_and_version_only() {
         assert_eq!(verify_with(TEST_KEY, &offer("9.9.9"), SIGNED), Ok(()));
+        assert!(verify_with(TEST_KEY, &offer("9.9.9"), &SIGNED[..SIGNED.len() - 1]).is_err());
         // Other bytes, another version in the list, and the release key in place of the test key.
         assert!(verify_with(TEST_KEY, &offer("9.9.9"), b"orca update test file!\n").is_err());
         assert!(verify_with(TEST_KEY, &offer("9.9.10"), SIGNED).is_err());
@@ -361,17 +371,66 @@ mod tests {
         assert!(!ok("https://github.com:8443/x"));
     }
 
+    #[tokio::test]
+    async fn a_broken_download_reports_partial_progress_and_returns_no_program()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        let server = std::thread::spawn(move || -> std::io::Result<()> {
+            let (mut socket, _) = listener.accept()?;
+            socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            for line in BufReader::new(&socket).lines() {
+                if line?.is_empty() {
+                    break;
+                }
+            }
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart")
+        });
+        // Exercise the body reader alone. The release URL checks stay in fetch.
+        let response =
+            client(Duration::from_secs(5))?.get(format!("http://{address}")).send().await?;
+        let mut reports = Vec::new();
+        let result = read_body(response, MAX_PROGRAM_BYTES, &mut |n, total| {
+            reports.push((n, total));
+        })
+        .await;
+        server.join().expect("test server")?;
+        assert_eq!(result, Err(UpdateError::Network("the download broke off".into())));
+        assert_eq!(reports.first(), Some(&(0, Some(100))));
+        assert_eq!(reports.last(), Some(&(4, Some(100))));
+        Ok(())
+    }
+
     #[test]
     fn the_new_program_takes_the_place_and_the_old_one_is_cleared() {
         let folder = std::env::temp_dir().join(format!("orca-update-test-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::create_dir(&folder).expect("a fresh folder");
         let running = folder.join("Orca.exe");
         std::fs::write(&running, b"old").expect("the old program");
+        let profile = folder.join("profile.json");
+        std::fs::write(&profile, b"{}").expect("profile");
+        let fresh = folder.join("Orca.exe.new");
+        std::fs::write(&fresh, b"partial").expect("interrupted write");
+        clear_leftover(&running);
+        assert!(!fresh.exists());
+        assert_eq!(std::fs::read(&running).expect("read"), b"old");
+
+        let blocked = folder.join("Orca.exe.old");
+        std::fs::create_dir(&blocked).expect("block the backup path");
+        assert!(matches!(place(&running, b"new"), Err(UpdateError::Place(_))));
+        assert_eq!(std::fs::read(&running).expect("read"), b"old");
+        assert!(!fresh.exists());
+        std::fs::remove_dir(blocked).expect("unblock the backup path");
+
         place(&running, b"new").expect("placed");
         assert_eq!(std::fs::read(&running).expect("read"), b"new");
         assert_eq!(std::fs::read(folder.join("Orca.exe.old")).expect("read"), b"old");
         clear_leftover(&running);
         assert!(!folder.join("Orca.exe.old").exists());
+        assert_eq!(std::fs::read(&profile).expect("read"), b"{}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }
