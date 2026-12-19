@@ -3,6 +3,31 @@
 
 Last updated: 2026-12-19.
 
+## Search and scrolling audit (2026-12-19)
+
+Passed simulation at 80d0306. Windows 11 build 26200, Cargo 1.99.1,
+native shell with made-up library replies and no accounts. Keep 3.1.57
+open for visible icons, scrolling and service changes in a live library.
+
+- On aff01ef, `typing_again` and `reopening_add` reproduced two races.
+  An answer during the typing delay could replace the visible hits.
+  A second Add panel could reuse the previous player's request number.
+  An edit now retires pending searches. Each opening identifies its
+  own catalog, search, library and queue replies.
+- `early_typing` and `replacing_search_results` also failed before
+  their fixes. The field now waits for the service before reporting
+  no catalog. Replacing hits closes the old track's playlist menu.
+- `cargo test --locked -p orca-native -- early_typing replacing_search_results
+  scrolling_a_long reopening_add typing_again late_search_results only_a_join
+  a_pause_in_typing the_rows_on_show` passed all nine. The long list
+  test moved the visible range between the beginning, middle and end
+  of 10,000 tracks and back. Order, heart state and menu index held.
+  The cover test kept visible art and pending requests. Only a successful
+  join saved the local service. `cargo test --locked -p orca-interface
+  rows_that_touch_the_list` passed.
+- `scripts/precommit.py` passed 1254 Rust tests with 23 ignored and
+  379 desktop tests with one expected failure.
+
 ## Transitions and glass audit (2026-12-19)
 
 Partially supported at 1ccc39f. Probe `aec7554`. Keep 3.1.52 open.
