@@ -292,6 +292,10 @@ jobs:
           queue=1a7b34cb81d32a7ca4afa574d94ba6819f0649d3
           git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$queue"
           git -C "$RUNNER_TEMP/attach" restore --source="$queue" --worktree -- attach/spotify-control.js
+          # Keep album lookup available on Spotify desktop snapshot builds.
+          album=9747637a7c46b16b328b78dc3dda9ad995e71d4e
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$album"
+          git -C "$RUNNER_TEMP/attach" restore --source="$album" --worktree -- attach/spotify-library.js
           for placeholder in crates/players/src/attach/*.js; do
             f=${placeholder##*/}
             src="$RUNNER_TEMP/attach/attach/$f"
