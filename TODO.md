@@ -58,7 +58,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [ ] **3.1.82 - YouTube Music.** Test sign-in persistence, background playback and recovery after closing the app window. Verify unrelated browser audio is untouched. [Profile, page and mute checks](PROJECT_STATE.md#youtube-music-audit-2026-12-19).
 - [ ] **3.1.87 - Qobuz.** Check link imports, recording selection, unavailable releases and recovery from a delayed load. [Link, identity and delayed load tests](PROJECT_STATE.md#qobuz-audit-2026-12-19).
 - [ ] **3.1.92 - Apple Music.** Test signed-in and signed-out states, preview limits, catalog matching and mute restoration. [Preview and mute ownership tests](PROJECT_STATE.md#apple-music-audit-2026-12-19).
-- [ ] **3.1.97 - SoundCloud.** Check short links, private or removed tracks, sign-in persistence and volume after restarting.
+- [ ] **3.1.97 - SoundCloud.** Check short links, private or removed tracks, sign-in persistence and volume after restarting. [Link forms, profile and preview tests](PROJECT_STATE.md#soundcloud-audit-2026-12-19).
 - [ ] **3.1.102 - Cross-service matching.** Compare studio, live, remastered, explicit and clean versions across providers. Verify manual corrections survive restart and can be cleared.
 
 ## Pod behavior and reliability

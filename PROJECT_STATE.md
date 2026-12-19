@@ -3,6 +3,17 @@
 
 Last updated: 2026-12-19.
 
+## SoundCloud audit (2026-12-19)
+
+Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
+
+`cargo test --locked -p orca-catalog -p orca-players --
+soundcloud win::web::tests a_closed_page volume_is_kept an_id_that_is_not_an_id_is_unavailable` passed 15 tests.
+The fixtures covered share codes, numeric and address lookups, the
+kept profile, a preview and simulated volume. The generic web page
+tests used YouTube Music data. Keep 3.1.97 open for real short link
+resolution, private or removed tracks, sign-in and volume on restart.
+
 ## Apple Music audit (2026-12-19)
 
 Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
