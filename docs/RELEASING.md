@@ -188,9 +188,8 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
    notes of a signed build do not say "the files are not signed", or the draft job stops. Move
    the entries under "Unreleased" in CHANGELOG.md to the version.
 3. Take the network records again (docs/evidence/network/README.md).
-4. Run a trial: `gh workflow run release.yml`, or "Run workflow" on the Actions page with the tag
-   field left empty. Everything is built and tried, and nothing is released. The files stay with
-   the run as an artifact for 30 days.
+4. Check the release commit and the local test results. Use the tag run for the build,
+   signing and Windows checks. Skip the separate trial unless the owner requests one.
 5. Tag the commit and push the tag: `git tag v0.1.0`, then `git push origin v0.1.0`. A pushed tag
    is never moved. If something is wrong with it, the next version fixes it.
 6. The run leaves a draft. Read it, download the files, check them as above and with
