@@ -105,6 +105,16 @@ impl Controller {
         self.recent.clear();
     }
 
+    /// The local target shifted while playback continued. Comparisons and
+    /// seek measurements against the previous target are no longer valid.
+    /// Keep the correction budget, cooldown and learned command latency.
+    pub fn retarget(&mut self) {
+        self.recent.clear();
+        self.error_ms = None;
+        self.wanted = false;
+        self.learning = false;
+    }
+
     /// The values in use.
     pub const fn tuning(&self) -> &Tuning {
         &self.tuning

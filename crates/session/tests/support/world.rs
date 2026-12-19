@@ -132,6 +132,8 @@ pub struct World {
     pub guest_deck: Deck,
     /// Timers fire up to this much late, in microseconds.
     pub late_us: u64,
+    /// Compare listener timing without reports of the singer's player.
+    pub hide_voice_timing: bool,
     /// Items the host's service does not have.
     pub host_cannot: HashSet<ItemId>,
     /// Items the guest's service does not have.
@@ -203,6 +205,7 @@ impl World {
             host_deck: Deck::new(host_manners),
             guest_deck: Deck::new(guest_manners),
             late_us: 0,
+            hide_voice_timing: false,
             host_cannot: HashSet::new(),
             guest_cannot: HashSet::new(),
             proven: Proven::Link,
@@ -544,8 +547,13 @@ impl World {
                 if !self.guest_open {
                     return;
                 }
-                let message: HostMessage =
+                let mut message: HostMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the host sent reads back");
+                if self.hide_voice_timing
+                    && let HostMessage::Status(status) = &mut message
+                {
+                    status.singer_lead_ms = None;
+                }
                 let effects = self.guest.receive(self.guest_now(), message);
                 self.guest_effects(effects);
             }
@@ -553,9 +561,14 @@ impl World {
                 if !self.host_open {
                     return;
                 }
-                let message: GuestMessage =
+                let mut message: GuestMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the guest sent reads back");
                 if self.admitted {
+                    if self.hide_voice_timing
+                        && let GuestMessage::Status(status) = &mut message
+                    {
+                        status.error_ms = None;
+                    }
                     let effects = self.host.receive(self.now, ParticipantId::GUEST, message);
                     self.host_effects(effects);
                 } else if let GuestMessage::Hello(hello) = message {

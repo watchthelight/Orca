@@ -53,11 +53,8 @@ fn debug_page(labels: &[String]) -> Option<Reading> {
 
 impl Reading {
     pub fn playout(self) -> Option<u16> {
-        self.buffer
-            .into_iter()
-            .chain(self.preferred)
-            .reduce(f32::max)
-            .map(|ms| ms.round().clamp(10.0, 200.0) as u16)
+        // The target is useful only when Discord omits the measured buffer.
+        self.buffer.or(self.preferred).map(|ms| ms.round().clamp(0.0, 200.0) as u16)
     }
 }
 
@@ -188,7 +185,7 @@ pub struct Monitor {
     opted: bool,
     current: Option<Reading>,
     pub timeline: voice::Timeline,
-    history: std::collections::VecDeque<u16>,
+    history: std::collections::VecDeque<Reading>,
     last: Option<(Option<u16>, Option<u16>, Instant)>,
 }
 
@@ -202,10 +199,19 @@ impl Drop for Monitor {
 
 impl Monitor {
     fn timing(&self) -> (Option<u16>, Option<u16>) {
-        let mut recent = self.history.iter().copied().collect::<Vec<_>>();
-        recent.sort_unstable();
-        let ping = recent.get(recent.len() / 2).map(|v| ((v + 5) / 10 * 10).clamp(10, 1000));
-        (ping, self.current.and_then(Reading::playout))
+        // With two observations keep the first until a third resolves a spike.
+        fn median(mut newest: impl Iterator<Item = u16>) -> Option<u16> {
+            let a = newest.next()?;
+            let Some(b) = newest.next() else { return Some(a) };
+            let Some(c) = newest.next() else { return Some(b) };
+            let mut samples = [a, b, c];
+            samples.sort_unstable();
+            Some(samples[1])
+        }
+        let ping = median(self.history.iter().rev().map(|r| r.ping))
+            .map(|v| ((v + 5) / 10 * 10).clamp(10, 1000));
+        let buffer = median(self.history.iter().rev().map_while(|r| r.playout()));
+        (ping, buffer)
     }
 
     pub fn details(&self) -> String {
@@ -292,7 +298,7 @@ impl Shell {
         self.call.current = sample;
         self.call.timeline.ping(Instant::now(), sample.map(|r| r.ping));
         if let Some(v) = sample {
-            self.call.history.push_back(v.ping);
+            self.call.history.push_back(v);
             if self.call.history.len() > 3 {
                 self.call.history.pop_front();
             }
@@ -320,10 +326,12 @@ mod tests {
     #[test]
     fn a_ping_spike_does_not_move_the_music() {
         let mut monitor = Monitor::default();
-        monitor.history.extend([31, 500, 32]);
-        assert_eq!(monitor.timing(), (Some(30), None));
-        monitor.current = Some(Reading { buffer: Some(350.0), ..Reading::default() });
-        assert_eq!(monitor.timing(), (Some(30), Some(200)));
+        for (ping, ms) in [(31, 45.0), (500, 350.0), (32, 42.0)] {
+            monitor.history.push_back(Reading { ping, buffer: Some(ms), ..Reading::default() });
+            assert_eq!(monitor.timing(), (Some(30), Some(45)));
+        }
+        let target = Reading { preferred: Some(310.0), ..Reading::default() };
+        assert_eq!(target.playout(), Some(200));
     }
 
     #[test]
@@ -350,7 +358,7 @@ mod tests {
         let got = debug_page(&fields).expect("valid page");
         assert_eq!(
             (got.ping, got.loss, got.late, got.jitter, got.playout()),
-            (34, Some(0.0), Some(2), Some(1.3), Some(40))
+            (34, Some(0.0), Some(2), Some(1.3), Some(2))
         );
         assert!(debug_page(&["Ping".into(), "1234 ms".into()]).is_none());
         assert!(debug_page(&["Last RTCP RR Age".into(), "80 ms".into()]).is_none());

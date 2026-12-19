@@ -971,7 +971,23 @@ impl HostSession {
     /// The host's report about its own side, for the guests' inspectors.
     pub fn report(&self, status: PeerStatus) -> Vec<HostOutput> {
         if self.over.is_none() && self.anyone_here() {
-            self.to_everyone(&HostMessage::Status(status))
+            self.here_now()
+                .into_iter()
+                .map(|who| {
+                    let mut report = status;
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_LEAD)
+                        || !self
+                            .voices
+                            .seats
+                            .iter()
+                            .skip(usize::from(self.voices.active))
+                            .any(|s| s.who == who)
+                    {
+                        report.singer_lead_ms = None;
+                    }
+                    HostOutput::Send(To::One(who), HostMessage::Status(report))
+                })
+                .collect()
         } else {
             Vec::new()
         }

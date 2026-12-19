@@ -1222,6 +1222,9 @@ pub struct PeerStatus {
     /// alignment of reported positions, not of what is heard.
     #[serde(default)]
     pub error_ms: Option<i32>,
+    /// Host to opted-in listeners. Positive when the current singers are ahead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub singer_lead_ms: Option<i16>,
     /// What the drift controller is doing.
     pub lock: LockState,
     /// Corrections made since the sender joined.
@@ -1560,6 +1563,11 @@ impl Validate for PeerStatus {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         safe_integer(self.generation, "generation")?;
+        ensure(
+            self.singer_lead_ms.is_none_or(|ms| ms.unsigned_abs() <= 120),
+            "singer_lead_ms",
+            "outside the correction range",
+        )?;
         if let Some(at) = self.position_at {
             safe_integer(at, "position_at")?;
         }

@@ -143,6 +143,7 @@ pub enum GuestEffect {
 struct Local {
     follower: Follower,
     voice_buffer: u16,
+    alignment: crate::voice::Alignment,
     observed: Observed,
     /// The number of the track that the last load that worked left in the player.
     held: Option<u64>,
@@ -157,6 +158,7 @@ impl Local {
         Self {
             follower: Follower::new(tuning),
             voice_buffer: 40,
+            alignment: crate::voice::Alignment::default(),
             observed: Observed::ABSENT,
             held: None,
             playable: HashMap::new(),
@@ -264,6 +266,7 @@ impl Local {
             position_ms: position.map(|(ms, _)| ms),
             position_at: position.map(|(_, at)| at),
             error_ms: status.error_ms,
+            singer_lead_ms: None,
             lock: status.lock,
             corrections: status.corrections,
             offset_us: clock.map(|clock| clock.offset_us),
@@ -411,7 +414,14 @@ impl HostSide {
         who: ParticipantId,
         message: GuestMessage,
     ) -> Vec<HostEffect> {
+        let report = matches!(message, GuestMessage::Status(_));
         let out = self.session.receive(now, who, message);
+        if report
+            && self.session.here(who)
+            && let Some(status) = self.session.status_of(who)
+        {
+            self.local.alignment.observe(now, who, status);
+        }
         self.after(now, out)
     }
 
@@ -577,7 +587,9 @@ impl HostSide {
         let mut effects = self.route(now, first, effects);
         if now >= self.local.next_status {
             self.local.next_status = now.saturating_add(STATUS_EVERY_US);
-            let status = self.local.status(now, self.session.seq(), Some, None);
+            let mut status = self.local.status(now, self.session.seq(), Some, None);
+            self.local.alignment.observe(now, ParticipantId::HOST, &status);
+            status.singer_lead_ms = self.local.alignment.lead(now);
             effects.extend(self.session.report(status).into_iter().map(HostEffect::Session));
         }
         effects
@@ -610,12 +622,13 @@ impl HostSide {
     ) -> Vec<HostEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
+        self.local.alignment.track(Some(self.session.timeline()), self.session.voices());
         let delay = crate::voice::delay(
             self.session.voices(),
             ParticipantId::HOST,
             self.local.voice_buffer,
         );
-        self.local.follower.set_voice_delay(delay);
+        self.local.follower.set_voice_delay(now, self.local.alignment.adjust(now, delay));
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {
@@ -764,6 +777,16 @@ impl GuestSide {
 
     /// A message from the host, already decoded and validated.
     pub fn receive(&mut self, now: u64, message: HostMessage) -> Vec<GuestEffect> {
+        if self.joined()
+            && self.session.voice_enabled()
+            && let HostMessage::Status(status) = &message
+        {
+            if self.session.seat().is_some_and(|s| s.minor >= orca_protocol::MINOR_VOICE_LEAD) {
+                self.local.alignment.receive(now, status);
+            } else {
+                self.local.alignment.observe(now, ParticipantId::HOST, status);
+            }
+        }
         let out = self.session.receive(now, message);
         self.after(now, out)
     }
@@ -970,13 +993,19 @@ impl GuestSide {
     ) -> Vec<GuestEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
+        let clock = self.session.clock_offset(now);
+        let timeline = self
+            .session
+            .timeline()
+            .filter(|_| self.joined() && clock.is_some_and(|(_, fresh)| fresh));
+        self.local.alignment.track(timeline, self.session.voices());
         let delay = if self.session.voice_enabled() {
             crate::voice::delay(self.session.voices(), self.session.you(), self.local.voice_buffer)
         } else {
             0
         };
-        self.local.follower.set_voice_delay(delay);
-        todo.extend(self.local.follower.set_clock(now, self.session.clock_offset(now)));
+        self.local.follower.set_voice_delay(now, self.local.alignment.adjust(now, delay));
+        todo.extend(self.local.follower.set_clock(now, clock));
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {

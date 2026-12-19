@@ -58,7 +58,9 @@ pub const MAJOR: u8 = 1;
 /// tracks in turns by who added them and answers with the `reordered` event every side already
 /// reads. A guest sends it only to a host of minor 9; a guest of minor 8 or less just sees the
 /// new order.
-pub const MINOR: u16 = 10;
+pub const MINOR: u16 = 11;
+/// A host can report the current singers' measured player lead to listeners.
+pub const MINOR_VOICE_LEAD: u16 = 11;
 /// A choice of singing turn and the corresponding host update.
 pub const MINOR_VOICE: u16 = 10;
 /// The first minor version whose host knows the action `balance`.

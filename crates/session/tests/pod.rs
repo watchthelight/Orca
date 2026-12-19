@@ -54,11 +54,17 @@ fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
     let timeline = world.timeline();
     world.host_act(mode(Sing)).expect("host sings");
     world.guest_act(mode(Listen));
-    world.run(3000);
+    world.run(1800);
     assert_eq!(world.guest.follower().voice_delay_ms(), 160);
+    let before = world.apart_ms();
+    world.run(6500);
+    let after = world.apart_ms();
+    println!("host sings: target 200 ms, before {before} ms, after {after} ms");
+    assert!((after - 200).abs() < (before - 200).abs());
+    assert_eq!(i64::from(world.guest.follower().voice_delay_ms()), 160 - world.host_error_ms());
     assert_eq!(world.host.follower().voice_delay_ms(), 0);
     assert_eq!(world.timeline(), timeline);
-    assert!((world.guest_error_ms() + 200).abs() < 60, "guest error {}", world.guest_error_ms());
+    assert!((after - 200).abs() < 60, "relative delay {after}");
     world.guest_act(mode(Sing));
     world.host_act(mode(Listen)).expect("pass the turn");
     world.run(3000);
@@ -70,6 +76,157 @@ fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
     world.run(100);
     assert_eq!(world.host.follower().voice_delay_ms(), 0);
     assert_eq!(world.host.session().voices().active, 0);
+}
+
+fn error_summary(mut v: Vec<i64>) -> (usize, i64, i64, i64) {
+    v.sort_unstable();
+    let n = v.len();
+    (n, i64::midpoint(v[(n - 1) / 2], v[n / 2]), v[(n * 95).div_ceil(100) - 1], v[n - 1])
+}
+
+#[test]
+fn discord_tracks_singers_ahead_and_behind_across_jitter_and_seek_costs() {
+    use orca_protocol::VoiceMode::*;
+    let mut errors = [Vec::new(), Vec::new()];
+    for host_sings in [false, true] {
+        for play_us in [45_000, 85_000, 135_000, 195_000, 245_000] {
+            for seek_playing_us in [60_000, 110_000, 150_000] {
+                for jitter_us in [4_000, 30_000] {
+                    for (i, bucket) in errors.iter_mut().enumerate() {
+                        let singer = Manners { play_us, ..Manners::LIKE_SPOTIFY };
+                        let listener = Manners { seek_playing_us, ..Manners::LIKE_SPOTIFY };
+                        let mut world = if host_sings {
+                            World::new(singer, listener)
+                        } else {
+                            World::new(listener, singer)
+                        };
+                        world.hide_voice_timing = i == 0;
+                        world.link.jitter_us = jitter_us;
+                        world.late_us = 4_000;
+                        world.host.set_seek_lead_guess(105);
+                        world.guest.set_seek_lead_guess(105);
+                        world.join();
+                        world.add(&[(A, LONG)]);
+                        world.run(8000);
+                        let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+                        world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+                        world.guest_act(mode(if host_sings { Listen } else { Sing }));
+                        world.run(15000);
+                        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+                        bucket.push((gap - 160).abs());
+                    }
+                }
+            }
+        }
+    }
+    let measures = errors.map(error_summary);
+    println!("cases, median, p95, max (ms), network only and with player reports: {measures:?}");
+    assert!(measures[1].1 < measures[0].1);
+    assert!(measures[1].2 < measures[0].2);
+}
+
+#[test]
+fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
+    use orca_protocol::VoiceMode::*;
+    let mut errors = [Vec::new(), Vec::new()];
+    let mut most = 0;
+    for host_sings in [false, true] {
+        for up_us in [12_000, 45_000, 82_000] {
+            for phase in 0..4 {
+                for (i, bucket) in errors.iter_mut().enumerate() {
+                    let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+                    world.hide_voice_timing = i == 0;
+                    world.link.up_us = up_us;
+                    world.link.down_us = 95_000 - up_us;
+                    world.link.jitter_us = 15_000;
+                    world.late_us = 5_000;
+                    world.host.set_seek_lead_guess(180);
+                    world.guest.set_seek_lead_guess(180);
+                    world.join();
+                    world.add(&[(A, LONG)]);
+                    world.run(8000);
+                    world.host_deck.given.clear();
+                    world.guest_deck.given.clear();
+                    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(100) };
+                    world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+                    world.guest_act(mode(if host_sings { Listen } else { Sing }));
+                    for second in 0..60 {
+                        let cost = [115_000, 152_000, 203_000, 240_000][(phase + second) % 4];
+                        world.host_deck.manners.seek_playing_us = cost;
+                        world.guest_deck.manners.seek_playing_us = cost;
+                        world.run(1000);
+                        if second >= 10 {
+                            let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+                            bucket.push((gap - 180).abs());
+                        }
+                    }
+                    let commands =
+                        if host_sings { &world.guest_deck.given } else { &world.host_deck.given };
+                    most = most.max(commands.len());
+                    // Initial delay, singer adjustment and the normal limit of four corrections.
+                    assert!(commands.len() <= 6, "{host_sings} {up_us} {phase} {i} {commands:?}");
+                }
+            }
+        }
+    }
+    let results = errors.map(error_summary);
+    println!("variable seek costs, n/median/p95/max (ms) {results:?}, most commands {most}");
+    assert!(results[1].1 < results[0].1);
+    assert!(results[1].2 < results[0].2);
+}
+
+#[test]
+fn discord_lead_is_sent_only_to_capable_listeners() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = pod();
+    let mut hello = world
+        .sent_up
+        .iter()
+        .find_map(|message| match message {
+            GuestMessage::Hello(hello) => Some(hello.clone()),
+            _ => None,
+        })
+        .expect("hello");
+    hello.minor = orca_protocol::MINOR_VOICE;
+    let key = [56; 32];
+    assert_eq!(world.host.knock(world.now, key, &hello).0, Door::Proof);
+    assert_eq!(world.host.proof(world.now, key, &hello, Proven::Link).0, Door::Open);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(40) };
+    world.host_act(mode(Sing)).expect("singer");
+    let legacy = ParticipantId::ALL[2];
+    let generation = world.timeline().generation;
+    let listen = || {
+        GuestMessage::Intent(orca_protocol::Intent {
+            op: orca_protocol::OpId::random(),
+            base_rev: 0,
+            generation,
+            action: mode(Listen),
+        })
+    };
+    world.host.receive(world.now, legacy, listen());
+    assert!(world.host.session().voices().seats.iter().any(|s| s.who == legacy));
+    let mut status = *world.guest.session().host_status().expect("report");
+    status.singer_lead_ms = Some(-55);
+    let recipients = |world: &World| {
+        world
+            .host
+            .session()
+            .report(status)
+            .into_iter()
+            .filter_map(|out| match out {
+                HostOutput::Send(To::One(id), HostMessage::Status(s))
+                    if s.singer_lead_ms.is_some() =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(recipients(&world).is_empty());
+    // Apply this directly so the simulated transport still has a single guest.
+    world.host.receive(world.now, ParticipantId::GUEST, listen());
+    assert_eq!(recipients(&world), [ParticipantId::GUEST]);
 }
 
 #[test]
