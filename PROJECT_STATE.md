@@ -3,6 +3,35 @@
 
 Last updated: 2026-12-19.
 
+## Discord presence audit (2026-12-19)
+
+Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1, Node 26.15.1.
+Fix and tests `ac0c8b7`. Version 3.1.7.
+
+- Failed before the fix. `only_the_latest_activity_reply_updates_shown`
+  accepted a late reply for the previous status. In
+  `a_ping_does_not_acknowledge_a_clear` the pipe closed on a ping before
+  Discord confirmed the clear. `a_count_change_keeps_a_partly_read_frame`
+  lost the rest of a frame when a guest joined. Orca now keeps the read
+  in progress and matches replies to the latest request. On switch-off
+  it waits up to five seconds for the clear reply while answering pings.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native discord`
+  passed 14 tests and skipped the live check. On Windows named pipes the
+  worker reconnected to a different pipe without another Pod update,
+  restored 2 of 8 with the original start time, sent 3 of 8, cleared on
+  switch-off and sent 2 of 8 on switch-on. The native shell counted only
+  seated people in open and away views and removed the count on leave.
+- `scripts/precommit.py` passed. Rust had 1234 passed and 23 ignored.
+  The desktop had 379 passed and one expected failure. Svelte reported
+  no errors or warnings.
+- Failed live. Ran `live_discord_acknowledges_a_clear` with `--ignored`
+  in the orca-app test binary with the application id set at runtime.
+  Neither Discord pipe returned READY, including on retries ten seconds
+  apart. No activity or clear was sent. The cause is unknown.
+- Not tested live. Restart Discord during a Pod, confirm the count after
+  reconnecting and check that turning presence off removes the visible
+  status. Keep 3.1.22 open. No tag, deployment or release.
+
 ## Friends and presence audit (2026-12-19)
 
 Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Wrangler 4.176.0.
