@@ -77,6 +77,7 @@ async fn first_night_turn() {
         let start = Instant::now();
         let mut costs = vec![];
         let mut previous = shell.gaps.dial.minutes;
+        let mut crossings = Vec::new();
         for i in 1..=90 {
             if drag {
                 // Reverse at 10:00, hold at midnight and release without a fling.
@@ -93,6 +94,11 @@ async fn first_night_turn() {
             shell.dial_tick(now);
             if drag {
                 let minutes = shell.gaps.dial.minutes;
+                let day = shell.sky_day();
+                let above = day.elevation_at(minutes) >= 0.0;
+                if above != (day.elevation_at(previous) >= 0.0) {
+                    crossings.push(above);
+                }
                 assert!(shortest(previous, minutes).abs() < 60.0);
                 if i == 20 {
                     assert!((420.0..=601.0).contains(&minutes), "{minutes}");
@@ -115,6 +121,9 @@ async fn first_night_turn() {
             costs[44].0, costs[89].0, costs[89].1
         );
         assert!(shell.gaps.dial.open);
+        if drag {
+            assert_eq!(crossings, [true, false], "cross sunrise in both directions");
+        }
         if let Some(minutes) = at {
             assert!(shortest(minutes, shell.gaps.dial.minutes).abs() < 0.1);
         }

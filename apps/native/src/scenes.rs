@@ -2995,8 +2995,13 @@ impl App for Shell {
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
         let day = (*self.sky_day()).clone();
-        let mut frames = orca_interface::sundial::rehearsal(&mut ui, day.clone(), elevation);
-        frames.extend(orca_interface::sundial::night_rehearsal(&mut ui, day));
+        // Submit the expensive glass pipelines before a press can arrive. The opening
+        // stages still run while the maps for the stars and Milky Way decode.
+        let mut night = orca_interface::sundial::night_rehearsal(&mut ui, day.clone()).into_iter();
+        let mut frames = Vec::new();
+        frames.extend(night.by_ref().take(1));
+        frames.extend(orca_interface::sundial::rehearsal(&mut ui, day, elevation));
+        frames.extend(night);
         frames
     }
 

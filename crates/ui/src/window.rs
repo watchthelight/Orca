@@ -340,7 +340,7 @@ pub trait App {
     /// are the sizes in pixels of the displays the system has.
     fn created(&mut self, _displays: &[(u32, u32)]) {}
 
-    /// The first frame was presented, which is the moment the window is shown.
+    /// The first frame was presented and the window has been shown.
     fn presented(&mut self) {}
 
     /// Whether a press on nothing is an event for the app ([`Event::Away`]): a popover is open.
@@ -356,6 +356,7 @@ pub trait App {
     }
 
     /// Overlay stages to paint once before the full screens and their crossings.
+    /// The first stage runs on the off-screen surface before the window accepts input.
     fn warm_first(&mut self, _frame: &mut Frame) -> Vec<Node> {
         Vec::new()
     }
@@ -948,9 +949,11 @@ impl<A: App> Runner<A> {
             .collect();
         self.app.created(&displays);
         self.draw().map_err(RunError::Card)?;
+        self.warm_step();
         if let Some(open) = &self.open {
             open.window.set_visible(true);
         }
+        self.app.presented();
         Ok(())
     }
 
@@ -1263,11 +1266,7 @@ impl<A: App> Runner<A> {
             .map_err(|error| open.card.failure(&format!("Present: {error}")))?;
         let returned = began.map(|_| frame_log::now());
         self.presented.push(Instant::now());
-        let first = !self.shown;
         self.shown = true;
-        if first {
-            self.app.presented();
-        }
         if self.presented.len() > 4096 {
             self.presented.drain(..2048);
         }
@@ -1386,6 +1385,9 @@ impl<A: App> Runner<A> {
                 let _ = tree.paint(canvas);
             }
             canvas.restore();
+            if let Some(log) = &mut self.frame_log {
+                log.note("warm-painted");
+            }
             if open.card.context.flush_and_submit_surface(sampled, None).is_err() {
                 log_error(&open.card.failure("could not submit the warm-up frame").to_string());
                 self.warm = None;
