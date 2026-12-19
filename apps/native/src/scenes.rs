@@ -3182,6 +3182,10 @@ pub fn date_text_utc(ms: u64) -> String {
 mod dial_gpu_tests;
 
 #[cfg(test)]
+#[path = "privacy_tests.rs"]
+mod privacy_tests;
+
+#[cfg(test)]
 mod tests {
     #[tokio::test]
     async fn spotify_queue_is_opt_in_from_player_settings() {

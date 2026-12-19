@@ -564,6 +564,34 @@ async fn until(liminal: &Liminal, what: impl Fn(&State) -> bool) {
     }
 }
 
+#[test]
+fn window_details_stay_out_of_debug_messages_even_on_a_late_reply() {
+    let members = own_members();
+    let front = own_front();
+    let snapshot = snapshot_from_window(&members, &front, "PrivateSystem").expect("snapshot");
+    let answer = WindowAnswer::Signed { members, front };
+    let liminal = Liminal::new(|| {});
+    liminal.hold(snapshot.clone());
+    let version = liminal.state().version;
+    assert!(liminal.set_shared_name(Some(version)));
+    let before = liminal.state();
+    assert!(liminal.set_window_picture(before.window_session, Some(b"abc")));
+    let held = liminal.state();
+    liminal.sign_out();
+    let member = snapshot.first_fronter().expect("front");
+    for text in [
+        format!("{answer:?}"),
+        format!("{snapshot:?}"),
+        format!("{held:?}"),
+        format!("{member:?}"),
+        format!("{:?}", member.member),
+    ] {
+        for private in ["PrivateSystem", "Sage", "Private One", "Kitty", "97, 98, 99"] {
+            assert!(!text.contains(private), "private field in diagnostic text");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
     let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
@@ -574,7 +602,14 @@ async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
     ]);
     let minimized = Arc::clone(&window.1);
     let liminal = Liminal::new(|| {});
-    liminal.start(&tokio::runtime::Handle::current(), reader_of(&origin), None, Arc::new(window));
+    let folder = std::env::temp_dir().join(format!("orca-window-cache-{}", std::process::id()));
+    std::fs::create_dir(&folder).expect("fresh cache folder");
+    liminal.start(
+        &tokio::runtime::Handle::current(),
+        reader_of(&origin),
+        Some(folder.clone()),
+        Arc::new(window),
+    );
     liminal.sign_in();
     assert_eq!(liminal.state().sign, Sign::Closed);
     until(&liminal, |state| state.sign == Sign::On).await;
@@ -591,6 +626,7 @@ async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
     let snapshot = state.snapshot.expect("a picture");
     assert!(snapshot.from_window);
     assert_eq!(snapshot.members.len(), 3, "a member that is not public is there");
+    assert!(!folder.join(CACHE_FILE).exists());
     assert_eq!(site.lock().expect("lock").hits.len(), 0, "Orca asked the site nothing");
 
     // Sign out lets go of what came from the window and leaves it at that.
@@ -599,6 +635,7 @@ async fn a_signed_in_window_gives_the_whole_system_and_the_site_is_not_asked() {
     assert_eq!(after.sign, Sign::Off);
     assert!(after.snapshot.is_none());
     assert_eq!(after.status, Status::Off);
+    std::fs::remove_dir(folder).expect("sign-out left the cache folder empty");
 }
 
 #[tokio::test]

@@ -121,7 +121,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// One member of a system, as far as Orca reads it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
     pub id: String,
     pub name: String,
@@ -133,16 +133,29 @@ pub struct Member {
     pub color: Option<String>,
 }
 
+// A delayed reply or a panic may format these after sign-out. Keep member data out of Debug.
+impl std::fmt::Debug for Member {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Member").finish_non_exhaustive()
+    }
+}
+
 /// One who is fronting now.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fronter {
     pub member: Member,
     /// When the member began to front, as the site writes it.
     pub since: Option<String>,
 }
 
+impl std::fmt::Debug for Fronter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fronter").finish_non_exhaustive()
+    }
+}
+
 /// What Orca knows of a system.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub username: String,
     pub system_name: String,
@@ -157,6 +170,12 @@ pub struct Snapshot {
     /// public. Never written to the disk.
     #[serde(default)]
     pub from_window: bool,
+}
+
+impl std::fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot").field("from_window", &self.from_window).finish_non_exhaustive()
+    }
 }
 
 impl Snapshot {
@@ -722,7 +741,7 @@ pub enum Status {
 }
 
 /// What the interface asks of the sync.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct State {
     pub status: Status,
     pub username: Option<String>,
@@ -739,6 +758,16 @@ pub struct State {
     shared_name: Option<String>,
     // Only the current window may supply a private avatar. Never part of the cache.
     window_picture: Option<Arc<[u8]>>,
+}
+
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("status", &self.status)
+            .field("sign", &self.sign)
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl State {
@@ -782,11 +811,21 @@ pub enum Sign {
 }
 
 /// What a reading of the window came to.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum WindowAnswer {
     Signed { members: Value, front: Value },
     NotYet,
     Closed,
+}
+
+impl std::fmt::Debug for WindowAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Signed { .. } => "Signed { .. }",
+            Self::NotYet => "NotYet",
+            Self::Closed => "Closed",
+        })
+    }
 }
 
 /// Liminal's window, as the worker asks it. The real one is the Edge window of Orca's
