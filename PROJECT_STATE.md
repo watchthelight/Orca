@@ -846,6 +846,61 @@ runs used unknown. No driver setting changed.
 
 ## Local data and diagnostics audit (2026-12-19)
 
+### Sign-out diagnostics retest (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1, Python 3.11.9, Node 26.15.1.
+Fixes and native sign-out test `68bc68d`, private test launcher
+`c757dda`. This closes checklist item 3.1.27 and advances the working
+version from 3.1.29 to 3.1.34.
+
+- Failed before the fixes. `local_data_after_sign_out` found the short
+  authorization value in the log. `credentials_and_pod_codes_are_removed_even_when_short`
+  exposed an API key after an equals sign. The scrubber now handles
+  header values after either separator and token fields in camel case.
+  `report_tails_scrub_lines_from_older_versions` checked an older file.
+- Failed before the fixes. `signed_readings_never_format_member_or_front_rows`
+  found private fields in the window reader's debug text. It now prints
+  only the kind of reply. `old_member_debug_output_does_not_reach_a_report`
+  reproduced a leak from a flattened record. The scrubber now covers
+  both flattened and multiline records and keeps the stack heading.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-diag -p orca-native -p orca-players -- local_data_after_sign_out liminal signed_in_picture scrub:: logfile:: crash:: diag::`
+  passed 71 tests with nine ignored. The isolated sign-out test checked
+  the reopened profile, log, crash file, report previews, crash text
+  and clipboard command. It kept the timing fields and found none of
+  the synthetic markers. No report was sent or clipboard changed.
+  `cargo test --locked -p orca-catalog token::tests` passed 19 tests.
+  `node scripts/probes/liminal-window.mjs` passed.
+- Partially supported. `python -I scripts/probes/local-data.py` read
+  one installed profile and two logs with no matches or read errors.
+  No snapshot or crash note was present. The scan cannot identify
+  unlabelled private text or establish that sign-out just happened.
+- The initial `live_liminal_window_sign_in` run returned Waiting
+  instead of On. Signing out of Liminal in the window can leave a
+  Google session active. The test launcher now offers
+  [a separate private window](docs/decisions/0027-liminal-profile-sync.md#testing-another-account).
+  `private_liminal_window_keeps_the_saved_sign_in_separate` checked
+  the profile path and Edge and Chrome launch arguments.
+- Passed live. After sign-in in the separate Edge InPrivate window
+  opened by `liminal-live --private-window`, ran
+  `cargo test --locked -p orca-native live_local_data_after_sign_out -- --ignored`
+  with `ORCA_DEV_ACCOUNTS=off`. The native test read a signed-in
+  system, kept sharing off, pressed Sign out in an isolated copy and
+  reopened its profile. The reader was off. The snapshot and temporary
+  profile files were absent.
+- No checked member ids, names, nicknames, picture links, test
+  credentials or invitations appeared in the profile, log, panic note,
+  crash report text, previews or clipboard export. The test compared
+  member fields in memory and checked values under five characters
+  only when quoted. It triggered a panic and used a Pod fixture.
+  It removed its temporary files without changing the saved browser
+  profile, sending a report or writing to the clipboard. Orca's
+  Sign out stops the reader and leaves the browser session intact.
+- At `68bc68d`, `scripts/precommit.py` passed with 1306 Rust tests and
+  33 ignored. The desktop suite passed 379 tests with one expected
+  failure. No tag, deployment or release.
+
+### Earlier sign-out checks (2026-12-19)
+
 Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Python 3.11.9.
 Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
 
@@ -877,9 +932,8 @@ Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
 - `scripts/precommit.py` passed with 1241 Rust tests passed and 23
   ignored. The desktop had 379 passed and one expected failure.
   Svelte reported no errors or warnings.
-- Not tested live. Repeat the file and export checks after a real
-  signed-in session ends. The installed files alone do not establish
-  that sequence. Keep 3.1.27 open. No tag, deployment or release.
+- Not tested live during the earlier checks. The retest above
+  covers the sign-out sequence with a signed-in system.
 
 ## Discord presence audit (2026-12-19)
 
