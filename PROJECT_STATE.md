@@ -3,6 +3,25 @@
 
 Last updated: 2026-12-19.
 
+## Published 3.1.29 (2026-12-19 23:00 UTC)
+
+Tag v3.1.29 at 585513f combines Discord Sync at d23ef8b and the
+Friends audit at 9dd4a07. The 3.1.25 preparation was never tagged.
+The release pre-commit run passed 1303 Rust tests with 31 ignored
+and 379 desktop tests with one expected failure. Svelte reported no
+warnings or errors.
+
+- Passed live. [Run 50549710175](https://github.com/watchthelight/Orca/actions/runs/50549710175)
+  built and signed the native app, checked Windows startup, install,
+  uninstall and upgrade from 3.1.24, and produced the draft.
+  The draft checks passed SHA-256 sums, Authenticode publisher and
+  timestamp, update signature, provenance and the 20 embedded scripts.
+- Passed live. After publication, the update example's fetch command
+  with current version 3.1.24 downloaded and verified 39850256 bytes.
+  The SHA-256 matched the draft and release checksums.
+- Two-person audible alignment and Bluetooth switching remain unverified.
+  Discord presence is the next open audit. No service deployment.
+
 ## Discord output timing and live adjustments (2026-12-19)
 
 Commits 6429c0e and af3e008 on discord-listener-offset. Unreleased.
