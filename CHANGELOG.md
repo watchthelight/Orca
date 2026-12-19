@@ -4,6 +4,13 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.23 - 2026-12-19
+
+- Update both computers and create a fresh Pod. Ask to join and Orca links can use a relay both sides can reach, even when their first choices differ. Orca also retries direct connections and recovers missing relay routes after a disconnect.
+- Discord Sync adds Sing, Listen and Duet. Solo singers and pairs rotate with the track. Listeners can follow the singing with a local music delay. Choosing a part shares your role and rounded ping with the Pod.
+- A one-minute graph shows music delay and Discord ping separately. Orca reads available call timing on Windows without microphone access. Timing is an estimate.
+- Track rows keep their position as search and library results fade in.
+
 ## 3.1.22 - 2026-12-19
 
 - If Ask to join or a Pod link times out, update the host first and create a new Pod. Orca now checks which public relays answer over HTTPS before it picks one for invitations. Guests can still connect directly.
