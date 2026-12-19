@@ -1,0 +1,49 @@
+// <wtl> project: orca | file: crates/protocol/src/voice.rs | author: watchthelight </wtl>
+//! Discord Sync choices and the host's ordered turn list (minor 10).
+use crate::{Invalid, ParticipantId, SEATS, Validate, validate::ensure};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceMode {
+    Off,
+    Sing,
+    Listen,
+    Duet,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceSeat {
+    pub who: ParticipantId,
+    pub mode: VoiceMode,
+    /// Rounded round trip to Discord. No channel, server or Discord identity.
+    pub ping_ms: Option<u16>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Voices {
+    /// The first zero, one or two seats have the turn.
+    pub active: u8,
+    pub seats: Vec<VoiceSeat>,
+}
+
+impl Validate for Voices {
+    fn validate(&self) -> Result<(), Invalid> {
+        ensure(self.seats.len() <= SEATS, "voices", "too many seats")?;
+        for (i, seat) in self.seats.iter().enumerate() {
+            ensure(
+                seat.mode != VoiceMode::Off && seat.ping_ms.unwrap_or(0) <= 1000,
+                "voices",
+                "invalid seat",
+            )?;
+            ensure(!self.seats[..i].iter().any(|s| s.who == seat.who), "voices", "duplicate")?;
+        }
+        let ok = match self.seats.get(..usize::from(self.active)) {
+            Some([]) => true,
+            Some([one]) => one.mode == VoiceMode::Sing,
+            Some([a, b]) => a.mode == VoiceMode::Duet && b.mode == VoiceMode::Duet,
+            _ => false,
+        };
+        ensure(ok, "voices.active", "invalid turn")
+    }
+}

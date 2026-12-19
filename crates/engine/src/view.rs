@@ -349,6 +349,8 @@ pub struct PodState {
     /// Whether this side can ask for the queue to be balanced (Orca 3.0): the host, or a guest
     /// of a host that speaks minor 9.
     pub can_balance: bool,
+    pub voices: Option<orca_protocol::Voices>,
+    pub voice_delay_ms: u16,
     /// This side's open question about tracks that are not queued, and the answers so far.
     pub who_has: Option<crate::asked::WhoHas>,
     /// Whether this side can offer the Pod to a guest, and what stands in the way (Orca 2.5.5).
@@ -417,6 +419,8 @@ impl PodView {
                 adverts: Vec::new(),
                 can_ask: false,
                 can_balance: false,
+                voices: None,
+                voice_delay_ms: 0,
                 who_has: None,
                 can_offer: CanOffer::No,
                 can_host: false,

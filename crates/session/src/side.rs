@@ -142,6 +142,7 @@ pub enum GuestEffect {
 #[derive(Clone, Debug)]
 struct Local {
     follower: Follower,
+    voice_buffer: u16,
     observed: Observed,
     /// The number of the track that the last load that worked left in the player.
     held: Option<u64>,
@@ -155,6 +156,7 @@ impl Local {
     fn new(tuning: Tuning) -> Self {
         Self {
             follower: Follower::new(tuning),
+            voice_buffer: 40,
             observed: Observed::ABSENT,
             held: None,
             playable: HashMap::new(),
@@ -341,6 +343,10 @@ impl HostSide {
     /// The follower of the host's player, to read.
     pub const fn follower(&self) -> &Follower {
         &self.local.follower
+    }
+
+    pub fn set_voice_buffer(&mut self, ms: Option<u16>) {
+        self.local.voice_buffer = ms.unwrap_or(40).min(200);
     }
 
     /// The numbers about the host's own player.
@@ -604,6 +610,12 @@ impl HostSide {
     ) -> Vec<HostEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
+        let delay = crate::voice::delay(
+            self.session.voices(),
+            ParticipantId::HOST,
+            self.local.voice_buffer,
+        );
+        self.local.follower.set_voice_delay(delay);
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {
@@ -718,6 +730,10 @@ impl GuestSide {
     /// The follower of the guest's player, to read.
     pub const fn follower(&self) -> &Follower {
         &self.local.follower
+    }
+
+    pub fn set_voice_buffer(&mut self, ms: Option<u16>) {
+        self.local.voice_buffer = ms.unwrap_or(40).min(200);
     }
 
     /// The numbers about the guest's own player.
@@ -954,6 +970,12 @@ impl GuestSide {
     ) -> Vec<GuestEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
+        let delay = if self.session.voice_enabled() {
+            crate::voice::delay(self.session.voices(), self.session.you(), self.local.voice_buffer)
+        } else {
+            0
+        };
+        self.local.follower.set_voice_delay(delay);
         todo.extend(self.local.follower.set_clock(now, self.session.clock_offset(now)));
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;

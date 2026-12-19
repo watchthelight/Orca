@@ -211,6 +211,7 @@ struct Offer {
 pub struct HostSession {
     /// The Pod's chat (minor 4), in memory only.
     chat: crate::Chat,
+    voices: orca_protocol::Voices,
     pod: PodId,
     created_unix_ms: u64,
     profile: Profile,
@@ -267,6 +268,7 @@ impl HostSession {
             permissions: config.permissions,
             confirm_everyone: config.confirm_everyone,
             chat: crate::Chat::default(),
+            voices: orca_protocol::Voices::default(),
             grace_ms: config.grace_ms,
             answer_ms: config.answer_ms,
             prepare_ms: config.prepare_ms,
@@ -746,6 +748,9 @@ impl HostSession {
             }),
         ));
         out.push(HostOutput::Send(to, HostMessage::Snapshot(Box::new(self.snapshot()))));
+        if !self.voices.seats.is_empty() {
+            self.send_voices(who, &mut out);
+        }
         // The pictures follow the snapshot, so the guest is in the Pod when they arrive: the
         // host's, and the other guest's.
         if self.picture.is_some() {
@@ -793,6 +798,7 @@ impl HostSession {
                 if self.guests.get_mut(&who).is_some_and(|seat| seat.bucket.take(now)) {
                     let snapshot = HostMessage::Snapshot(Box::new(self.snapshot()));
                     out.push(HostOutput::Send(To::One(who), snapshot));
+                    self.send_voices(who, &mut out);
                 }
             }
             GuestMessage::Leave => {
@@ -838,6 +844,7 @@ impl HostSession {
             profile: seat.profile.clone(),
             presence: Presence::Reconnecting,
         };
+        self.forget_voice(who, &mut out);
         let change = ParticipantChange::Dropped;
         self.emit(now, None, None, Event::Participant { participant, change }, &mut out);
         // An item that was waiting for this guest's report waits no longer.
@@ -920,6 +927,7 @@ impl HostSession {
             Action::Availability { .. }
             | Action::Profile { .. }
             | Action::React { .. }
+            | Action::Voice { .. }
             | Action::Chat { .. }
             | Action::Advert { .. }
             | Action::Ask { .. }
@@ -993,6 +1001,28 @@ impl HostSession {
     /// The Pod's chat, as said in this Pod.
     pub fn chat(&self) -> &[crate::ChatLine] {
         self.chat.lines()
+    }
+
+    pub fn voices(&self) -> &orca_protocol::Voices {
+        &self.voices
+    }
+
+    fn send_voices(&self, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        if self.minor(who).is_some_and(|v| v >= orca_protocol::MINOR_VOICE) {
+            out.push(HostOutput::Send(To::One(who), HostMessage::Voices(self.voices.clone())));
+        }
+    }
+
+    fn broadcast_voices(&self, out: &mut Vec<HostOutput>) {
+        for who in self.here_now() {
+            self.send_voices(who, out);
+        }
+    }
+
+    fn forget_voice(&mut self, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        if crate::voice::choose(&mut self.voices, who, Some(orca_protocol::VoiceMode::Off), None) {
+            self.broadcast_voices(out);
+        }
     }
 
     pub fn set_permissions(
@@ -1178,6 +1208,16 @@ impl HostSession {
             Action::React { item, reaction, on } => {
                 let edit = self.queue.set_reaction(item, by, reaction, on)?;
                 Ok(self.publish(now, by, op, edit, out))
+            }
+            Action::Voice { mode, ping_ms } => {
+                if by.is_guest() && self.minor(by).is_none_or(|m| m < orca_protocol::MINOR_VOICE) {
+                    return Err(RejectReason::Invalid);
+                }
+                if !crate::voice::choose(&mut self.voices, by, mode, ping_ms) {
+                    return Ok(Outcome::Noop);
+                }
+                self.broadcast_voices(out);
+                Ok(Outcome::Applied)
             }
             Action::Chat { text } => {
                 self.chat.push(by, text.clone(), now);
@@ -1567,6 +1607,12 @@ impl HostSession {
         op: Option<OpId>,
         out: &mut Vec<HostOutput>,
     ) {
+        if self.timeline.item.is_some()
+            && reason != TransitionReason::Unplayable
+            && crate::voice::advance(&mut self.voices)
+        {
+            self.broadcast_voices(out);
+        }
         let generation = self.timeline.generation + 1;
         // A development build says why the Pod changed track, where a test can read it.
         #[cfg(debug_assertions)]
@@ -1638,6 +1684,7 @@ impl HostSession {
         if std::mem::take(self.adverts.get_mut(who)) {
             self.emit(now, None, None, Event::Advert { who, on: false }, out);
         }
+        self.forget_voice(who, out);
         self.asks.left(who);
         let participant = Participant { id: who, profile: seat.profile, presence: Presence::Gone };
         let change = ParticipantChange::Left;

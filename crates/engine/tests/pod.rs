@@ -958,6 +958,55 @@ async fn a_note_travels_with_its_track_and_reactions_reach_both_sides() {
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn discord_turns_and_local_music_delay_follow_both_ends() {
+    use orca_protocol::VoiceMode::*;
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let tracks = catalog();
+    let (host, guest) =
+        open_pod(&net, &host_player, &guest_player, Resolver::new(tracks.clone())).await;
+    let (mut h, mut g) = (host.view(), guest.view());
+    let voice = |mode| Command::Voice { mode: Some(mode), ping_ms: Some(30), buffer_ms: Some(40) };
+    let singers = |v: &PodView| {
+        let turns = v.state.voices.as_ref().expect("supported");
+        turns.seats.iter().take(turns.active.into()).map(|s| s.who).collect::<Vec<_>>()
+    };
+    let (a, b) = tokio::join!(host.command(voice(Sing)), guest.command(voice(Sing)));
+    a.expect("host chooses");
+    b.expect("guest chooses");
+    let both =
+        |v: &PodView| v.state.voices.as_ref().is_some_and(|s| s.seats.len() == 2 && s.active == 1);
+    see(&mut h, "two choices", both).await;
+    see(&mut g, "same choices", both).await;
+    let first = singers(&h.borrow())[0];
+    assert_eq!(singers(&g.borrow()), [first]);
+    let next =
+        if first == ParticipantId::HOST { ParticipantId::GUEST } else { ParticipantId::HOST };
+    let items = vec![track(&tracks, "weightless").await, track(&tracks, "weightless").await];
+    host.command(Command::Add { tracks: items, place: Place::End, note: None })
+        .await
+        .expect("tracks");
+    see(&mut g, "start preserves turn", |v| {
+        v.state.queue.current.is_some() && singers(v) == [first]
+    })
+    .await;
+    host.command(Command::Next).await.expect("next track");
+    see(&mut h, "next singer", |v| singers(v) == [next]).await;
+    see(&mut g, "same turn", |v| singers(v) == [next]).await;
+    host.command(voice(Duet)).await.expect("asks for duet");
+    guest.command(voice(Duet)).await.expect("accepts duet");
+    see(&mut h, "two singers", |v| singers(v).len() == 2 && v.state.voice_delay_ms == 0).await;
+    see(&mut g, "no delay for singers", |v| singers(v).len() == 2 && v.state.voice_delay_ms == 0)
+        .await;
+    guest.command(voice(Listen)).await.expect("steps down");
+    see(&mut h, "no lone duet", |v| singers(v).is_empty()).await;
+    host.command(voice(Sing)).await.expect("solo");
+    see(&mut g, "local playout delay", |v| v.state.voice_delay_ms == 110).await;
+    guest.command(voice(Off)).await.expect("stop");
+    see(&mut g, "baseline restored", |v| v.state.voice_delay_ms == 0).await;
+}
+
 /// The Pod's chat (minor 4, Orca 2.1): what the host and the guest say reaches both sides in
 /// order, a guest may chat whatever the host's locks say, and a line over 500 characters is
 /// refused.

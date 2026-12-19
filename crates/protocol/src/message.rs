@@ -694,6 +694,8 @@ impl Validate for Moved {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Action {
+    /// A missing mode updates only the timing of an existing choice.
+    Voice { mode: Option<crate::VoiceMode>, ping_ms: Option<u16> },
     /// Put new items into the upcoming part of the queue.
     Add {
         /// One to fifty items, kept together in this order.
@@ -1270,6 +1272,8 @@ pub enum GuestMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum HostMessage {
+    /// Latest turn list. Sent only to peers of minor 10 or later.
+    Voices(crate::Voices),
     /// Come in.
     Welcome(Welcome),
     /// Wait for the host's answer.
@@ -1497,6 +1501,9 @@ impl Validate for Action {
             | Self::React { .. }
             | Self::Advert { .. }
             | Self::Unknown => Ok(()),
+            Self::Voice { ping_ms, .. } => {
+                ensure(ping_ms.unwrap_or(0) <= 1000, "voice.ping_ms", "too large")
+            }
             Self::Chat { text } => validate::chat(text, "action.text"),
             Self::Ask { tracks, .. } => {
                 ensure(
@@ -1710,6 +1717,7 @@ impl Validate for GuestMessage {
 impl Validate for HostMessage {
     fn validate(&self) -> Result<(), Invalid> {
         match self {
+            Self::Voices(voices) => voices.validate(),
             Self::Welcome(welcome) => welcome.validate(),
             Self::Snapshot(snapshot) => snapshot.validate(),
             Self::Event(event) => event.validate(),

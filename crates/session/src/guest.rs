@@ -201,6 +201,8 @@ pub struct GuestSession {
     /// The Pod's chat as this guest heard it. Kept outside the replica, so a resync does not
     /// lose it.
     chat: crate::Chat,
+    voices: orca_protocol::Voices,
+    voice_enabled: bool,
     /// Whose player plays an advertisement now, as the host said.
     adverts: std::collections::BTreeSet<ParticipantId>,
     /// The questions about tracks that are not queued yet, and their answers (minor 7).
@@ -236,6 +238,8 @@ impl GuestSession {
             resyncs: 0,
             unknown: 0,
             chat: crate::Chat::default(),
+            voices: orca_protocol::Voices::default(),
+            voice_enabled: false,
             adverts: std::collections::BTreeSet::new(),
             asks: crate::Asks::default(),
             offer: None,
@@ -392,6 +396,8 @@ impl GuestSession {
         if let Some(old) = std::mem::replace(&mut self.host_picture, theirs) {
             self.others_pictures.insert(b, old);
         }
+        self.voices = orca_protocol::Voices::default();
+        self.voice_enabled = false;
         self.adverts.clear();
         self.asks = crate::Asks::default();
         self.offer = None;
@@ -559,6 +565,14 @@ impl GuestSession {
         self.chat.lines()
     }
 
+    pub fn voices(&self) -> &orca_protocol::Voices {
+        &self.voices
+    }
+
+    pub(crate) fn voice_enabled(&self) -> bool {
+        self.voice_enabled
+    }
+
     /// The open questions about tracks that are not queued yet, and their answers.
     #[must_use]
     pub fn asks(&self) -> &crate::Asks {
@@ -714,6 +728,8 @@ impl GuestSession {
 
     /// The connection dropped.
     pub fn link_lost(&mut self, now: u64) -> Vec<GuestOutput> {
+        self.voices = orca_protocol::Voices::default();
+        self.voice_enabled = false;
         match self.phase {
             Phase::Over(_) | Phase::New | Phase::Away => Vec::new(),
             _ => match &self.seat {
@@ -805,6 +821,15 @@ impl GuestSession {
                 self.pending.remove(at);
                 vec![GuestOutput::Answered { op: ack.op, outcome: ack.outcome, reason: ack.reason }]
             }
+            (Phase::Joined, HostMessage::Voices(voices)) => {
+                if voices.validate().is_err()
+                    || self.seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE)
+                {
+                    return self.violation();
+                }
+                self.voices = voices;
+                Vec::new()
+            }
             (Phase::Joined, HostMessage::Status(status)) => {
                 self.host_status = Some(status);
                 Vec::new()
@@ -871,6 +896,19 @@ impl GuestSession {
         if std::mem::take(&mut self.returning) {
             // An offer that stood when the link dropped ended with it.
             self.offer = None;
+            // A disconnected singer gave up the turn. Never replay its choice on return.
+            self.pending.retain(|intent| {
+                if matches!(intent.action, Action::Voice { .. }) {
+                    out.push(GuestOutput::Answered {
+                        op: intent.op,
+                        outcome: Outcome::Rejected,
+                        reason: Some(RejectReason::Other),
+                    });
+                    false
+                } else {
+                    true
+                }
+            });
             // The host forgot nothing it answered, so an intent it already has changes nothing
             // the second time.
             out.extend(
@@ -1015,6 +1053,14 @@ impl GuestSession {
         }
         if self.pending.len() >= MAX_PENDING {
             return rejected(RejectReason::TooFast);
+        }
+        if let Action::Voice { mode, .. } = &action {
+            if self.seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE) {
+                return rejected(RejectReason::Invalid);
+            }
+            if let Some(mode) = mode {
+                self.voice_enabled = *mode != orca_protocol::VoiceMode::Off;
+            }
         }
         let intent = Intent {
             op,

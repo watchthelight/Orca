@@ -69,6 +69,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) can_ask: bool,
     /// Whether this side can ask for the queue to be balanced (minor 9).
     pub(crate) can_balance: bool,
+    pub(crate) voices: Option<orca_protocol::Voices>,
+    pub(crate) voice_delay_ms: u16,
     pub(crate) who_has: Option<crate::asked::WhoHas>,
     /// Handing the Pod to a guest (minor 8).
     pub(crate) can_offer: crate::view::CanOffer,
@@ -447,6 +449,8 @@ impl Core {
             adverts: facts.adverts,
             can_ask: facts.can_ask,
             can_balance: facts.can_balance,
+            voices: facts.voices,
+            voice_delay_ms: facts.voice_delay_ms,
             who_has: facts.who_has,
             can_offer: facts.can_offer,
             can_host: facts.can_host,

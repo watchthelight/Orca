@@ -15,6 +15,8 @@ pub mod invite;
 pub mod message;
 pub mod track;
 pub mod validate;
+pub mod voice;
+pub use voice::{VoiceMode, VoiceSeat, Voices};
 
 pub use check::Check;
 pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId, SEATS};
@@ -56,7 +58,9 @@ pub const MAJOR: u8 = 1;
 /// tracks in turns by who added them and answers with the `reordered` event every side already
 /// reads. A guest sends it only to a host of minor 9; a guest of minor 8 or less just sees the
 /// new order.
-pub const MINOR: u16 = 9;
+pub const MINOR: u16 = 10;
+/// A choice of singing turn and the corresponding host update.
+pub const MINOR_VOICE: u16 = 10;
 /// The first minor version whose host knows the action `balance`.
 pub const MINOR_BALANCE: u16 = 9;
 

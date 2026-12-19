@@ -472,6 +472,11 @@ impl Guest {
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
             can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
+            voices: session
+                .seat()
+                .filter(|s| s.minor >= orca_protocol::MINOR_VOICE)
+                .map(|_| session.voices().clone()),
+            voice_delay_ms: self.side.follower().voice_delay_ms(),
             can_balance: session
                 .seat()
                 .is_some_and(|seat| orca_protocol::knows_balance(seat.minor)),
@@ -801,6 +806,16 @@ impl Guest {
                     return;
                 }
                 Action::Ask { n: self.core.library.asked.next(), tracks }
+            }
+            Command::Voice { mode, ping_ms, buffer_ms } => {
+                if self.side.session().seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE) {
+                    let _ = reply.send(Err(Refusal::Invalid {
+                        what: "The host needs to update Orca for Discord Sync.".into(),
+                    }));
+                    return;
+                }
+                self.side.set_voice_buffer(buffer_ms);
+                Action::Voice { mode, ping_ms }
             }
             Command::Chat { text } => {
                 if self.side.session().seat().is_some_and(|seat| seat.minor < 5) {

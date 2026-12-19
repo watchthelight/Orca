@@ -292,6 +292,7 @@ struct Busy {
 #[derive(Clone, Debug)]
 pub struct Follower {
     tuning: Tuning,
+    voice_delay_ms: u16,
     controller: Controller,
     following: bool,
     /// Host time minus local time, and whether it can be relied on.
@@ -378,6 +379,7 @@ impl Follower {
         let tuning = tuning.clamped();
         Self {
             tuning,
+            voice_delay_ms: 0,
             controller: Controller::new(tuning),
             following: true,
             clock: None,
@@ -436,6 +438,21 @@ impl Follower {
     // -----------------------------------------------------------------------------------------
     // What comes in
     // -----------------------------------------------------------------------------------------
+
+    /// An additional local offset for Discord. Do not chase ordinary ping jitter.
+    pub(crate) fn set_voice_delay(&mut self, delay: u16) {
+        if self.voice_delay_ms == delay || (delay > 0 && self.voice_delay_ms.abs_diff(delay) < 25) {
+            return;
+        }
+        self.voice_delay_ms = delay;
+        if self.target.is_some_and(|t| t.timeline.state == PlayState::Playing) {
+            self.realign = true;
+        }
+    }
+
+    pub fn voice_delay_ms(&self) -> u16 {
+        self.voice_delay_ms
+    }
 
     /// Change the values the follower works with.
     pub fn set_tuning(&mut self, tuning: Tuning) {
@@ -1364,7 +1381,7 @@ impl Follower {
         let host = i128::from(local) + i128::from(offset);
         let run =
             if timeline.state == PlayState::Playing { host - i128::from(timeline.at) } else { 0 };
-        let shift = i128::from(self.tuning.offset_ms) * 1000;
+        let shift = (i128::from(self.tuning.offset_ms) + i128::from(self.voice_delay_ms)) * 1000;
         i64::try_from(i128::from(timeline.position_ms) * 1000 + run - shift).ok()
     }
 
