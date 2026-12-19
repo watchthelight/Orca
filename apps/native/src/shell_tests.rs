@@ -1037,6 +1037,125 @@ async fn only_a_join_that_opens_remembers_the_local_service() {
 }
 
 #[tokio::test]
+async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
+    use orca_interface::screens::pod::{add::keys, found::Heart};
+    use orca_ui::anim::sub;
+    let mut shell = spotify_shell();
+    let view = fixture("playing");
+    let now = Instant::now();
+    let hits: Vec<_> =
+        (0..10_000).map(|i| made_hit(&i.to_string(), &format!("Song {i}"))).collect();
+    shell.finds.hits = Some(hits);
+    shell.stock.liked.insert("9998".into(), true);
+    shell.library_keys(sub(keys::PLUS, 9998), &view);
+    for first in [0, 4997, 9994, 10, 9994] {
+        let window = shell.track_rows_in(shell.shown_hits(), &view, now, Some((first, first + 6)));
+        assert_eq!(window.total, 10_000);
+        assert!(window.rows.len() <= 18);
+        assert!(window.first <= first && window.first + window.rows.len() >= first + 6);
+        for (offset, row) in window.rows.iter().enumerate() {
+            let index = window.first + offset;
+            assert_eq!(row.title, format!("Song {index}"));
+            assert_eq!(matches!(row.heart, Heart::On), index == 9998);
+        }
+        assert_eq!(shell.stock.menu, Some(9998));
+    }
+}
+
+#[tokio::test]
+async fn early_typing_waits_for_the_player_before_reporting_no_catalog() {
+    let mut shell = spotify_shell();
+    shell.finds = crate::finds::Finds::default();
+    let start = Instant::now();
+    shell.add_search.text = "new song".into();
+    shell.follow_add(start);
+    shell.follow_add(start + crate::finds::REST);
+    assert!(shell.finds.notice.is_none());
+    assert!(shell.finds.rest_until.is_some());
+    shell.handle(Msg::Reach {
+        generation: shell.add_generation,
+        reach: None,
+        reachable: false,
+        why: None,
+    });
+    shell.follow_add(start + crate::finds::REST);
+    assert_eq!(shell.finds.shown_for, "new song");
+    assert!(shell.finds.notice.is_some());
+    assert!(shell.finds.rest_until.is_none());
+}
+
+#[tokio::test]
+async fn replacing_search_results_closes_the_previous_rows_playlist_menu() {
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(vec![made_hit("a", "One")]);
+    shell.finds.reachable = false;
+    let (turn, query, _) = shell.finds.begin("two");
+    shell.stock.menu = Some(0);
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("b", "Two")])),
+    });
+    assert_eq!(shell.stock.menu, None);
+}
+
+#[tokio::test]
+async fn reopening_add_drops_replies_from_the_previous_player() {
+    let mut shell = spotify_shell();
+    let (turn, query, _) = shell.finds.begin("old");
+    let generation = shell.add_generation;
+    let answer = Msg::Found {
+        generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("old", "Old song")])),
+    };
+    shell.panel = None;
+    shell.open_add();
+    shell.finds.reach = Some(orca_app::pod::Reach {
+        provider: orca_protocol::ProviderKind::Tidal,
+        search: Some(orca_protocol::ProviderKind::Tidal),
+        lookup: true,
+    });
+    let (turn, query, _) = shell.finds.begin("new");
+    shell.add_note.text = "new note".into();
+    shell.handle(Msg::Reach { generation, reach: None, reachable: false, why: Some("old".into()) });
+    shell.handle(Msg::Library(
+        generation,
+        crate::library::Answered::Liked { ids: vec!["old".into()], flags: vec![true] },
+    ));
+    shell.handle(Msg::Added { generation, keys: vec!["old".into()], ok: true, note_used: true });
+    assert_eq!(shell.finds.player(), Some(Player::Tidal));
+    assert!(shell.stock.liked.is_empty());
+    assert!(shell.finds.added.is_empty());
+    assert_eq!(shell.add_note.text, "new note");
+    shell.handle(answer);
+    assert!(shell.finds.busy && shell.finds.hits.is_none());
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![
+            made_hit("two", "Second"),
+            made_hit("one", "First"),
+        ])),
+    });
+    let titles: Vec<_> = shell
+        .finds
+        .hits
+        .as_ref()
+        .expect("new hits")
+        .iter()
+        .map(|hit| hit.track.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Second", "First"]);
+}
+
+#[tokio::test]
 async fn a_pause_in_typing_does_not_restart_the_search_row_fade() {
     let mut shell = spotify_shell();
     let view = fixture("playing");

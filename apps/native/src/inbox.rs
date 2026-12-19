@@ -71,19 +71,30 @@ pub enum Msg {
     /// A link to put on the clipboard, once the short form is made.
     Copy(String),
     /// What the Pod says this side can look things up in, and whether the library can be read.
-    Reach { reach: Option<orca_app::pod::Reach>, reachable: bool, why: Option<String> },
+    Reach {
+        generation: u64,
+        reach: Option<orca_app::pod::Reach>,
+        reachable: bool,
+        why: Option<String>,
+    },
     /// What a page of Settings asked for came back (more_pages.rs).
     More(crate::more_pages::Reply),
     /// The answer to a search of the add panel, for the search that was sent as `turn`.
-    Found { turn: u64, query: String, link: bool, result: Result<crate::finds::Answer, String> },
+    Found {
+        generation: u64,
+        turn: u64,
+        query: String,
+        link: bool,
+        result: Result<crate::finds::Answer, String>,
+    },
     /// What the library answered the add panel, or the program's own account of a change.
-    Library(crate::library::Answered),
+    Library(u64, crate::library::Answered),
     /// What came back for the stage's heart.
     Heart(crate::heart::Answered),
     /// A reaction's press was answered (its place among the four), refused or not.
     Reacted(usize),
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
-    Added { keys: Vec<String>, ok: bool, note_used: bool },
+    Added { generation: u64, keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
     Sent(Result<String, String>),
     /// The shell's answer to the phone's panel: whether Web Control runs, a start, a stop.

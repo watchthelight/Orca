@@ -290,6 +290,8 @@ pub struct Shell {
     pub add_tab: Tab,
     pub add_search: Field,
     pub add_note: Field,
+    /// Each opening can ask a different Pod or service, even for the same query.
+    pub add_generation: u64,
     pub finds: crate::finds::Finds,
     pub stock: crate::library::Stock,
     /// The heart on the stage.
@@ -427,6 +429,7 @@ impl Shell {
             add_tab: Tab::Search,
             add_search: Field::new(""),
             add_note: Field::new(""),
+            add_generation: 0,
             finds: crate::finds::Finds::default(),
             stock: crate::library::Stock::default(),
             heart: crate::heart::HeartState::default(),
@@ -609,6 +612,18 @@ impl Shell {
         let (core, inbox) = (self.core.clone(), Arc::clone(&self.inbox));
         let future = work(core.clone(), inbox);
         core.spawn(future);
+    }
+
+    /// Stamp replies with the panel that issued the request.
+    pub fn spawn_add<F>(&self, work: F)
+    where
+        F: FnOnce(
+            App,
+            Arc<Inbox>,
+            u64,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    {
+        self.spawn(|core, inbox| work(core, inbox, self.add_generation));
     }
 
     /// Looks for the players.
@@ -1369,6 +1384,17 @@ impl Shell {
 
     /// One message.
     pub fn handle(&mut self, message: Msg) {
+        match &message {
+            Msg::Reach { generation, .. }
+            | Msg::Found { generation, .. }
+            | Msg::Added { generation, .. }
+            | Msg::Library(generation, _)
+                if self.panel != Some(Panel::Add) || *generation != self.add_generation =>
+            {
+                return;
+            }
+            _ => {}
+        }
         match message {
             Msg::Event(event) => self.event(event),
             Msg::Started { turn, player, invitation, result } => {
@@ -1455,36 +1481,36 @@ impl Shell {
                     self.picture_came(id, pixels);
                 }
             }
-            Msg::Reach { reach, reachable, why } => {
-                if self.panel == Some(Panel::Add) {
-                    self.finds.reach = reach;
-                    self.finds.reach_read = true;
-                    self.finds.reachable = reachable;
-                    self.stock.lib.why = why;
-                    if reachable {
-                        self.read_library();
-                    }
+            Msg::Reach { reach, reachable, why, .. } => {
+                self.finds.reach = reach;
+                self.finds.reach_read = true;
+                self.finds.reachable = reachable;
+                self.stock.lib.why = why;
+                if reachable {
+                    self.read_library();
                 }
             }
             Msg::Heart(answered) => self.take_heart(answered),
             Msg::Reacted(at) => {
                 self.reacting.remove(&at);
             }
-            Msg::Library(answered) => {
-                if self.panel == Some(Panel::Add) {
-                    let view = self.view.take();
-                    self.take_library(answered, view.as_ref());
-                    self.view = view;
-                }
+            Msg::Library(_, answered) => {
+                let view = self.view.take();
+                self.take_library(answered, view.as_ref());
+                self.view = view;
             }
-            Msg::Found { turn, query, link, result } => {
+            Msg::Found { turn, query, link, result, .. } => {
                 let mine = turn == self.finds.turn;
+                if mine && self.shows_search() {
+                    // A playlist menu belongs to the old track, even at the same row.
+                    self.stock.menu = None;
+                }
                 self.finds.answer(turn, query, result, link);
                 if mine && let Some(hits) = self.finds.hits.clone() {
                     self.read_liked(&hits);
                 }
             }
-            Msg::Added { keys, ok, note_used } => {
+            Msg::Added { keys, ok, note_used, .. } => {
                 for key in keys {
                     self.finds.sending.remove(&key);
                     if ok {

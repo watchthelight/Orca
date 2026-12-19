@@ -1086,7 +1086,9 @@ impl Shell {
             soonest(now + Duration::from_millis(8));
         }
         if self.panel == Some(Panel::Add) {
-            if let Some(until) = self.finds.rest_until {
+            if self.finds.reach_read
+                && let Some(until) = self.finds.rest_until
+            {
                 soonest(until);
             }
             // A row that is on its way into the queue says so once a moment has passed.

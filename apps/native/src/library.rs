@@ -302,7 +302,7 @@ impl Shell {
         self.stock.got = (None, None);
         self.stock.failed = false;
         for playlists in [true, false] {
-            self.spawn(move |core, inbox| {
+            self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let page = if playlists {
                         core.library_playlists(player, None).await
@@ -312,7 +312,7 @@ impl Shell {
                     let result = page
                         .map(|page| page_of(&page))
                         .map_err(|failure| library_failure(&failure, display_name(player)));
-                    inbox.post(Msg::Library(Answered::Shelves { playlists, result }));
+                    inbox.post(Msg::Library(generation, Answered::Shelves { playlists, result }));
                 })
             });
         }
@@ -328,7 +328,7 @@ impl Shell {
         };
         let Some(next) = next else { return };
         self.stock.lib.busy = true;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let page = if playlists {
                     core.library_playlists(player, Some(next)).await
@@ -338,7 +338,7 @@ impl Shell {
                 let result = page
                     .map(|page| page_of(&page))
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::More { playlists, result }));
+                inbox.post(Msg::Library(generation, Answered::More { playlists, result }));
             })
         });
     }
@@ -387,7 +387,7 @@ impl Shell {
         open.busy = true;
         let from = if open.hits.is_empty() { None } else { open.next.clone() };
         let (turn, id, kind) = (open.turn, shelf.id.clone(), shelf.kind.clone());
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let kind = serde_json::from_value(json!(kind));
                 let result = match kind {
@@ -398,7 +398,7 @@ impl Shell {
                         .map_err(|failure| library_failure(&failure, display_name(player))),
                     Err(error) => Err(error.to_string()),
                 };
-                inbox.post(Msg::Library(Answered::Tracks { turn, result }));
+                inbox.post(Msg::Library(generation, Answered::Tracks { turn, result }));
             })
         });
     }
@@ -409,7 +409,7 @@ impl Shell {
         self.leave_list(pressed);
         let id = who.id.clone();
         let turn = self.opening(What::Artist { who, albums: Vec::new(), loaded: false });
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_artist(player, id)
@@ -422,7 +422,7 @@ impl Shell {
                         (page.top, albums)
                     })
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::Artist { turn, result }));
+                inbox.post(Msg::Library(generation, Answered::Artist { turn, result }));
             })
         });
     }
@@ -463,11 +463,14 @@ impl Shell {
         if ids.is_empty() {
             return;
         }
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 for part in ids.chunks(50) {
                     let Ok(flags) = core.library_liked(player, part.to_vec()).await else { return };
-                    inbox.post(Msg::Library(Answered::Liked { ids: part.to_vec(), flags }));
+                    inbox.post(Msg::Library(
+                        generation,
+                        Answered::Liked { ids: part.to_vec(), flags },
+                    ));
                 }
             })
         });
@@ -481,13 +484,13 @@ impl Shell {
         };
         let want = !self.stock.liked.get(&id).copied().unwrap_or(false);
         self.stock.said = None;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_like(player, id.clone(), want)
                     .await
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::Like { id, want, result }));
+                inbox.post(Msg::Library(generation, Answered::Like { id, want, result }));
             })
         });
     }
@@ -512,13 +515,13 @@ impl Shell {
         };
         self.stock.menu = None;
         self.stock.said = None;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_add(player, playlist, vec![id])
                     .await
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::AddedTo { name: label, result }));
+                inbox.post(Msg::Library(generation, Answered::AddedTo { name: label, result }));
             })
         });
     }
@@ -606,12 +609,12 @@ impl Shell {
                 batches.push((keys, command, used));
             }
         }
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let (mut count, mut why) = (0, None);
                 for (keys, command, used) in batches {
                     let size = keys.len();
-                    inbox.post(Msg::Library(Answered::Sending { keys: keys.clone() }));
+                    inbox.post(Msg::Library(generation, Answered::Sending { keys: keys.clone() }));
                     let refused = core.pod_command(command).await.err();
                     let ok = refused.is_none();
                     if let Some(refusal) = refused {
@@ -619,13 +622,14 @@ impl Shell {
                         why = Some(crate::words::refusal(&said));
                         inbox.post(Msg::Declined(said));
                     }
-                    inbox.post(Msg::Added { keys, ok, note_used: ok && used });
+                    inbox.post(Msg::Added { generation, keys, ok, note_used: ok && used });
                     if !ok {
                         break;
                     }
                     count += size;
                 }
-                inbox.post(Msg::Library(Answered::AddedAll { turn, count, total, why }));
+                inbox
+                    .post(Msg::Library(generation, Answered::AddedAll { turn, count, total, why }));
             })
         });
     }
@@ -789,8 +793,18 @@ impl Shell {
     /// The rows of the tracks near the part on show (every row is 56 pixels, so the rest
     /// stand as space), with the first one's number and how many rows there are.
     pub fn track_rows(&self, hits: &[Hit], view: &PodView, now: Instant) -> Window {
+        self.track_rows_in(hits, view, now, self.seen_rows())
+    }
+
+    pub(crate) fn track_rows_in(
+        &self,
+        hits: &[Hit],
+        view: &PodView,
+        now: Instant,
+        seen: Option<(usize, usize)>,
+    ) -> Window {
         let total = hits.len();
-        let (first, end) = match self.seen_rows() {
+        let (first, end) = match seen {
             Some((first, end)) => (first.saturating_sub(MARGIN_ROWS), end + MARGIN_ROWS),
             None => (0, FIRST_ROWS),
         };

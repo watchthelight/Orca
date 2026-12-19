@@ -42,13 +42,14 @@ impl Shell {
     /// Opens the panel with nothing in it, and asks the Pod what this side can look things up
     /// in and whether the library can be read.
     pub fn open_add(&mut self) {
+        self.add_generation += 1;
         self.panel = Some(Panel::Add);
         self.finds = crate::finds::Finds::default();
         self.stock = crate::library::Stock::default();
         self.add_search = Field::new("");
         self.add_note = Field::new("");
         self.add_tab = Tab::Search;
-        self.spawn(|core, inbox| {
+        self.spawn_add(|core, inbox, generation| {
             Box::pin(async move {
                 let reach = core.pod_reach().await;
                 let player = reach
@@ -75,7 +76,7 @@ impl Shell {
                         why = Some(library_failure(&failure, display_name(player)));
                     }
                 }
-                inbox.post(Msg::Reach { reach, reachable, why });
+                inbox.post(Msg::Reach { generation, reach, reachable, why });
             })
         });
     }
@@ -88,7 +89,10 @@ impl Shell {
         }
         let text = self.add_search.text.clone();
         self.finds.watch(&text, now);
-        if let Some(text) = self.finds.due(now) {
+        // Reach wakes the window when the service is known. Keep early input pending.
+        if self.finds.reach_read
+            && let Some(text) = self.finds.due(now)
+        {
             self.search(&text);
         }
     }
@@ -96,6 +100,9 @@ impl Shell {
     /// Sends the search for a text: a link, the library's or the Pod's catalog. An answer for
     /// an older search is dropped when it comes.
     fn search(&mut self, text: &str) {
+        if self.shows_search() {
+            self.stock.menu = None;
+        }
         let (turn, query, plan) = self.finds.begin(text);
         let service = self
             .finds
@@ -106,16 +113,16 @@ impl Shell {
             .map(display_name);
         match plan {
             Plan::Nothing => {}
-            Plan::Link => self.spawn(move |core, inbox| {
+            Plan::Link => self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let result = match core.track_link(&query).await {
                         Ok(linked) => Ok(Answer::tracks(linked.found.into_iter().collect())),
                         Err(failure) => Err(find_failure(&failure, service)),
                     };
-                    inbox.post(Msg::Found { turn, query, link: true, result });
+                    inbox.post(Msg::Found { generation, turn, query, link: true, result });
                 })
             }),
-            Plan::Library(player) => self.spawn(move |core, inbox| {
+            Plan::Library(player) => self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let result = match core.library_find(player, query.clone()).await {
                         Ok(found) => Ok(Answer {
@@ -131,16 +138,16 @@ impl Shell {
                         }),
                         Err(failure) => Err(library_failure(&failure, display_name(player))),
                     };
-                    inbox.post(Msg::Found { turn, query, link: false, result });
+                    inbox.post(Msg::Found { generation, turn, query, link: false, result });
                 })
             }),
-            Plan::Catalog => self.spawn(move |core, inbox| {
+            Plan::Catalog => self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let result = match core.track_search(&query).await {
                         Ok(found) => Ok(Answer::tracks(found)),
                         Err(failure) => Err(find_failure(&failure, service)),
                     };
-                    inbox.post(Msg::Found { turn, query, link: false, result });
+                    inbox.post(Msg::Found { generation, turn, query, link: false, result });
                 })
             }),
         }
@@ -202,7 +209,7 @@ impl Shell {
                 }
                 continue;
             };
-            self.spawn(move |core, inbox| {
+            self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let refused = core.pod_command(command).await.err();
                     let ok = refused.is_none();
@@ -210,7 +217,7 @@ impl Shell {
                         let said = serde_json::to_value(&refusal).unwrap_or_default();
                         inbox.post(Msg::Declined(said));
                     }
-                    inbox.post(Msg::Added { keys, ok, note_used: ok && used });
+                    inbox.post(Msg::Added { generation, keys, ok, note_used: ok && used });
                 })
             });
         }
