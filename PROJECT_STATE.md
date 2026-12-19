@@ -3,6 +3,38 @@
 
 Last updated: 2026-12-19.
 
+## Liminal co-fronting audit (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1. Version 3.1.7
+at `d732c50`, Friends fix at `84a0f4c`. Target 3.1.12 remains open.
+
+- Passed live for a steady public front. The native test built at
+  `416677f`, `real_liminal_front_is_followed_by_the_worker_and_recomposed_once`,
+  watched the public test profile `sameoldshell` for six minutes. It saw
+  two members fronting and composed one 6114-byte WebP. No change of
+  front was observed. The temporary picture and log were removed.
+- Failed before the fix. In
+  `a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remains`,
+  Friends kept the merged picture after the list reported no picture.
+  Seats and Pod Chat cleared it. Each list now respects its own picture
+  flag. When no list needs the picture, Orca drops it and ignores late
+  replies from that request.
+- Passed simulation. `cargo test --locked -p orca-native more_cofront`
+  passed 12 tests. Two local shells followed one, two, the same two in
+  reverse order, six and one again. The test supplied the Pod view and
+  Friends replies locally. `a_late_picture_cannot_restore_a_previous_front`
+  covered separate list updates and replies after a new request.
+- Passed simulation. `cargo test --locked -p orca-interface --lib cofront`
+  passed 14 tests for order, initials, slices and the extra count.
+  `cargo test --locked -p orca-interface --test cofront_places --test avatar_fade`
+  passed 12 drawing and transition tests. `cargo test --locked -p orca-engine --test pod picture`
+  passed four tests with an in-memory Pod.
+- `scripts/precommit.py` passed for the fix. Rust reported 1225 passed
+  and 22 ignored. Desktop reported 379 passed and one expected failure.
+- Not tested live. Follow one member to several and back on a real
+  system. Check the order, missing pictures and extra count with a peer
+  watching seats, Pod Chat and Friends. No tag or release.
+
 ## Liminal sign-in audit
 
 ### Sign-in audit closed (2026-12-19)
@@ -16,6 +48,10 @@ Retest at `416677f`, Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1.
   applied the public name and picture, restored the listener with sharing
   off and cleared the cache on disconnect. The private front was simulated.
 - Passed simulation. `node scripts/probes/liminal-window.mjs` passed.
+- `scripts/precommit.py` passed for `d732c50`. Rust reported 1223 passed
+  and 22 ignored. Desktop reported 379 passed and one expected failure.
+  `cargo test --locked -p orca-app -p orca-native -p orca-players liminal`
+  passed 58 tests and ignored eight after the Friends fix.
 - Failed. `cargo test --locked -p orca-app live_liminal_window_sign_in -- --ignored`
   returned `Waiting` instead of `On`. This run did not independently verify
   a signed-in switch, expiry or reconnect.
