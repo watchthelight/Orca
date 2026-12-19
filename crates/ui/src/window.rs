@@ -542,7 +542,7 @@ struct Runner<A: App> {
     overlays: usize,
     /// The screens the app asked to have warmed, laid out, still to be painted.
     warming: Vec<Tree>,
-    /// The window is minimized (it reports a size of nothing).
+    /// Windows can report a nonzero icon size when minimized.
     minimized: bool,
     /// How the full window stood while the compact player is up.
     full: Option<FullWindow>,
@@ -924,6 +924,9 @@ impl<A: App> Runner<A> {
             .create_window(attributes)
             .map_err(|e| RunError::Card(NoCard(e.to_string())))?;
         shadow(&window);
+        if let Some(handle) = hwnd(&window) {
+            crate::placement::watch(handle);
+        }
         let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         let mut card = Card::new().map_err(RunError::Card)?;
         if std::env::var("ORCA_SAMPLES").as_deref() == Ok("1") {
@@ -1095,6 +1098,9 @@ impl<A: App> Runner<A> {
     /// refreshes (a pointer move, an engine wake) then never adds a second frame to one
     /// refresh, which held the next frame back and showed as a stutter (2026-12-17, row drag).
     fn request(&mut self) {
+        if self.minimized {
+            return;
+        }
         let Some(open) = &self.open else { return };
         match &self.vsync {
             Some(vsync) => {
@@ -1107,6 +1113,10 @@ impl<A: App> Runner<A> {
 
     /// Builds the frame, lays it out and draws it.
     fn redraw(&mut self) {
+        // A beat already in flight can arrive after minimization. Keep the full buffers.
+        if self.minimized {
+            return;
+        }
         if let Err(error) = self.draw() {
             self.dirty = false;
             self.beat_pending = false;
@@ -1980,6 +1990,9 @@ fn access_tree(
 fn bring_forward(window: &Window) {
     window.set_visible(true);
     window.set_minimized(false);
+    if let Some(handle) = hwnd(window) {
+        crate::placement::recover(handle);
+    }
     window.focus_window();
 }
 
@@ -2105,10 +2118,15 @@ fn finish_glide(window: &Window, end: GlideEnd) {
             let _ = window.request_inner_size(was.size);
             window
                 .set_min_inner_size(Some(LogicalSize::new(f64::from(least.0), f64::from(least.1))));
-            if was.maximized {
-                window.set_maximized(true);
-            }
         }
+    }
+    if let Some(handle) = hwnd(window) {
+        crate::placement::recover(handle);
+    }
+    if let GlideEnd::Grow { was, .. } = end
+        && was.maximized
+    {
+        window.set_maximized(true);
     }
 }
 
@@ -2305,9 +2323,25 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         match event {
             WindowEvent::CloseRequested => self.send(Event::CloseRequested),
             WindowEvent::Resized(size) => {
-                let gone = size.width == 0 || size.height == 0;
+                let gone = size.width == 0
+                    || size.height == 0
+                    || self
+                        .open
+                        .as_ref()
+                        .is_some_and(|open| open.window.is_minimized() == Some(true));
                 if gone != self.minimized {
                     self.minimized = gone;
+                    if gone {
+                        self.beat_pending = false;
+                        self.beat_at = None;
+                        if let Some(vsync) = &self.vsync {
+                            vsync.stop();
+                        }
+                    } else if let Some(handle) =
+                        self.open.as_ref().and_then(|open| hwnd(&open.window))
+                    {
+                        crate::placement::recover(handle);
+                    }
                     self.send(Event::Seen(!gone));
                 }
                 if gone {
