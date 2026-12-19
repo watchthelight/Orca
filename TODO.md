@@ -75,4 +75,4 @@ Chrome. The onboarding step and the three music services remain to build.
 ## Long sessions and upgrades
 
 - [ ] **3.1.147 - Resource use.** Track CPU, GPU, memory, handles and network activity during idle, playback, repeated joins and tray use. Compare with 2.5.6 on the same machine. [Isolated process measurements](PROJECT_STATE.md#resource-use-audit-2026-12-19).
-- [ ] **3.1.152 - Installation and updates.** Test portable and installed upgrades in orca-test, including a legacy install, interrupted downloads and invalid signatures. Verify profile retention, recovery and a clean restart.
+- [ ] **3.1.152 - Installation and updates.** Test portable and installed upgrades in orca-test, including a legacy install, interrupted downloads and invalid signatures. Verify profile retention, recovery and a clean restart. [Interrupted transfer, rollback and retry tests](PROJECT_STATE.md#installation-and-updates-audit-2026-12-19).

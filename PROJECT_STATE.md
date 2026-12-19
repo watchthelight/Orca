@@ -3,6 +3,28 @@
 
 Last updated: 2026-12-19.
 
+## Installation and updates audit (2026-12-19)
+
+Passed simulation at f43470c. Windows 11 build 26200, Cargo 1.99.1.
+Keep 3.1.152 open. Hyper-V reported no VM named `orca-test`, so
+`scripts/vm/vm-install-test.ps1` did not run. Portable and installed
+upgrades, a real legacy install and clean restart still need that VM.
+
+- `cargo test --locked -p orca-install -p orca-update` passed 18
+  installer tests and six updater tests. Temporary files and test
+  registry keys covered legacy replacement, missing and failed
+  uninstallers, rollback on launch failure, profile retention and
+  relaunching a copy of the test program.
+- A loopback HTTP fixture announced 100 bytes, sent four and closed.
+  The body reader reported four bytes and returned a network error
+  without a program. The production release host checks remain in
+  place. Signature tests rejected truncated and changed files, a
+  different version and the wrong key.
+- Startup cleanup discarded a partial .new file. Blocking the .old
+  path left the original intact. After removing the obstacle, a retry
+  replaced the file and cleanup preserved the profile. Pre-commit
+  passed 1277 Rust tests with 23 ignored.
+
 ## Resource use audit (2026-12-19)
 
 Partially supported at 76a8668 with probe 8d54507. Windows 11 build
