@@ -312,6 +312,57 @@ async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn replaced_cancelled_and_expired_invitations_never_seat_a_guest() {
+    for action in ["replace", "cancel", "expire"] {
+        let net = net();
+        let (a, b) = (SimPlayer::default(), SimPlayer::default());
+        let mut setup = host_setup(&net, &a, Resolver::new(catalog()));
+        setup.code_lifetime = Duration::from_secs(5);
+        let host = Pod::host(setup).expect("host");
+        let mut hosts = host.view();
+        let ready = see(&mut hosts, "link and code", |v| {
+            v.state.invitation.as_ref().is_some_and(|i| i.link.is_some() && i.code.is_some())
+        })
+        .await;
+        let invite = ready.state.invitation.expect("invitation");
+        let code = invite.code.expect("code");
+        let link = invite.link.expect("link");
+        let mut attempts = vec![Invitation::Code(Code::parse(&code).expect("parse code"))];
+        if action == "expire" {
+            sleep(Duration::from_secs(6)).await;
+        } else {
+            attempts.push(Invitation::parse(&link).expect("parse link"));
+            if action == "replace" {
+                host.command(Command::NewLink).await.expect("new link");
+                host.command(Command::NewCode).await.expect("new code");
+            } else {
+                host.command(Command::CancelInvitations).await.expect("cancel");
+            }
+        }
+        see(&mut hosts, "old invitations gone", |v| {
+            v.state.invitation.as_ref().is_none_or(|i| {
+                i.code.as_ref() != Some(&code)
+                    && (action == "expire" || i.link.as_ref() != Some(&link))
+            })
+        })
+        .await;
+        for invitation in attempts {
+            let guest = Pod::join(guest_setup(&net, &b, Resolver::new(catalog())), invitation)
+                .expect("guest");
+            let mut guests = guest.view();
+            let ended = see(&mut guests, "old invitation refused", |v| {
+                assert!(!matches!(v.state.stage, Stage::Waiting | Stage::Open), "{action}");
+                v.state.over.is_some()
+            })
+            .await;
+            assert_eq!(ended.state.stage, Stage::Over);
+            assert!(hosts.borrow().state.guests.is_empty());
+            assert!(hosts.borrow().state.asking.is_none());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_code_nobody_gave_out_reaches_no_pod() {
     let net = net();
     let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
