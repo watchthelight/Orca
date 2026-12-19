@@ -62,6 +62,7 @@ impl Chat {
     /// The Pod went: nothing is on its way and nothing failed.
     pub fn reset(&mut self) {
         self.said = Said::default();
+        self.sent.clear();
     }
 }
 

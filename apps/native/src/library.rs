@@ -609,6 +609,7 @@ impl Shell {
                 batches.push((keys, command, used));
             }
         }
+        let pod_turn = self.turn;
         self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let (mut count, mut why) = (0, None);
@@ -620,7 +621,7 @@ impl Shell {
                     if let Some(refusal) = refused {
                         let said = serde_json::to_value(&refusal).unwrap_or_default();
                         why = Some(crate::words::refusal(&said));
-                        inbox.post(Msg::Declined(said));
+                        inbox.post(Msg::Declined(pod_turn, said));
                     }
                     inbox.post(Msg::Added { generation, keys, ok, note_used: ok && used });
                     if !ok {

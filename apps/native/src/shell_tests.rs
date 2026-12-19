@@ -871,17 +871,46 @@ async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
 }
 
 #[tokio::test]
+async fn a_late_send_answer_cannot_consume_the_new_pods_draft() {
+    let mut shell = shell();
+    shell.chat_field.text = "old message".into();
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    let reply = Msg::ChatDone { turn: shell.turn, ok: true };
+    shell.session_close();
+    assert!(shell.chat_field.text.is_empty());
+    shell.chat_field.text = "new message".into();
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.handle(reply);
+    shell.handle(Msg::Declined(shell.turn - 1, serde_json::json!({"kind":"stale"})));
+    assert_eq!(shell.said_now(), None);
+    assert_eq!(shell.chat_field.text, "new message");
+    assert!(shell.gaps.chat.said.sending);
+}
+
+#[tokio::test]
+async fn a_new_pod_has_no_pending_reactions_from_the_old_one() {
+    let mut shell = shell();
+    shell.reacting.insert(1, Instant::now());
+    let reply = Msg::Reacted(shell.turn, 1);
+    shell.session_close();
+    assert!(shell.reacting.is_empty());
+    shell.reacting.insert(1, Instant::now());
+    shell.handle(reply);
+    assert!(shell.reacting.contains_key(&1));
+}
+
+#[tokio::test]
 async fn a_chat_line_stays_in_the_field_until_the_pod_took_it() {
     use orca_interface::field::Field;
     let mut shell = shell();
     shell.chat_field = Field::new("see you");
     assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
-    shell.inbox.post(Msg::ChatDone { ok: false });
+    shell.inbox.post(Msg::ChatDone { turn: shell.turn, ok: false });
     shell.drain();
     assert_eq!(shell.chat_field.text, "see you", "the Pod refused it: kept to send again");
     assert!(shell.gaps.chat.said.failed);
     assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
-    shell.inbox.post(Msg::ChatDone { ok: true });
+    shell.inbox.post(Msg::ChatDone { turn: shell.turn, ok: true });
     shell.drain();
     assert_eq!(shell.chat_field.text, "", "taken: the field is empty");
 }
@@ -939,7 +968,7 @@ async fn a_refused_command_is_said_in_the_people_strip_with_the_lock_named() {
     view.permissions.queue = false;
     shell.take_view(view);
     let said = serde_json::json!({"kind": "rejected", "reason": "not_allowed"});
-    shell.inbox.post(Msg::Declined(said));
+    shell.inbox.post(Msg::Declined(shell.turn, said));
     shell.drain();
     assert_eq!(shell.said_now(), Some("The host has locked the queue."));
     // Nothing locked in the view: the refusal's plain words stand.
@@ -956,7 +985,7 @@ async fn a_second_press_on_a_reaction_waits_for_the_first_ones_answer() {
     // The same reaction does not send again; the answer's message frees it.
     shell.react(1, serde_json::json!({"do": "pause"}));
     assert_eq!(shell.reacting.get(&1), Some(&since), "nothing was sent: the first press stands");
-    shell.inbox.post(Msg::Reacted(1));
+    shell.inbox.post(Msg::Reacted(shell.turn, 1));
     shell.drain();
     assert!(shell.reacting.is_empty());
 }

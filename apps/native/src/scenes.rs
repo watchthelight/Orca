@@ -2224,12 +2224,13 @@ impl Shell {
             self.moves.retain(|each| each.key != asked);
             return;
         };
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
                 inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
             })
@@ -2254,12 +2255,13 @@ impl Shell {
             asked: Instant::now(),
             remove: true,
         });
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
                 inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
             })
@@ -2770,14 +2772,15 @@ impl Shell {
             self.gaps.chat.done(false, &self.chat_field.text);
             return;
         };
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
-                inbox.post(crate::inbox::Msg::ChatDone { ok: result.is_ok() });
+                inbox.post(crate::inbox::Msg::ChatDone { turn, ok: result.is_ok() });
             })
         });
     }

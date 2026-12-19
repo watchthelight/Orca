@@ -846,6 +846,7 @@ impl Shell {
         self.chat_seen = 0;
         self.attaching = None;
         self.gaps.chat.reset();
+        self.reacting.clear();
     }
 
     /// How each service's sign-in stands.
@@ -1071,9 +1072,9 @@ impl Shell {
         }
         match result {
             Ok(()) => {
-                self.spawn(|core, inbox| {
+                self.spawn(move |core, inbox| {
                     Box::pin(async move {
-                        inbox.post(Msg::Pod(core.pod_view().await.map(Box::new)));
+                        inbox.post(Msg::Pod(turn, core.pod_view().await.map(Box::new)));
                     })
                 });
             }
@@ -1197,11 +1198,12 @@ impl Shell {
         let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
             return;
         };
-        self.spawn(|core, inbox| {
+        let turn = self.turn;
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 if let Err(refusal) = core.pod_command(command).await {
                     let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                    inbox.post(Msg::Declined(said));
+                    inbox.post(Msg::Declined(turn, said));
                 }
             })
         });
@@ -1217,13 +1219,14 @@ impl Shell {
             return;
         };
         self.reacting.insert(at, Instant::now());
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 if let Err(refusal) = core.pod_command(command).await {
                     let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                    inbox.post(Msg::Declined(said));
+                    inbox.post(Msg::Declined(turn, said));
                 }
-                inbox.post(Msg::Reacted(at));
+                inbox.post(Msg::Reacted(turn, at));
             })
         });
     }
@@ -1385,6 +1388,14 @@ impl Shell {
     /// One message.
     pub fn handle(&mut self, message: Msg) {
         match &message {
+            Msg::Pod(turn, _)
+            | Msg::Declined(turn, _)
+            | Msg::Reacted(turn, _)
+            | Msg::ChatDone { turn, .. }
+                if *turn != self.turn =>
+            {
+                return;
+            }
             Msg::Reach { generation, .. }
             | Msg::Found { generation, .. }
             | Msg::Added { generation, .. }
@@ -1401,7 +1412,7 @@ impl Shell {
                 self.started(turn, player, invitation, result);
             }
             Msg::Closed => self.closing = false,
-            Msg::Pod(view) => {
+            Msg::Pod(_, view) => {
                 if let Some(view) = view
                     && self.open
                     && self.view.is_none()
@@ -1426,7 +1437,7 @@ impl Shell {
             }
             Msg::Version(version) => self.version = Some(version),
             Msg::Befriended { id, name, result } => self.befriended(id, &name, result),
-            Msg::Declined(said) => {
+            Msg::Declined(_, said) => {
                 self.row.accepting = false;
                 let text = self.refusal_words(&said);
                 self.say(text);
@@ -1438,7 +1449,7 @@ impl Shell {
                 self.gaps.admitted = None;
                 self.say(text);
             }
-            Msg::ChatDone { ok } => {
+            Msg::ChatDone { ok, .. } => {
                 if let Some(left) = self.gaps.chat.done(ok, &self.chat_field.text) {
                     self.chat_field = Field::new(left);
                 }
@@ -1491,7 +1502,7 @@ impl Shell {
                 }
             }
             Msg::Heart(answered) => self.take_heart(answered),
-            Msg::Reacted(at) => {
+            Msg::Reacted(_, at) => {
                 self.reacting.remove(&at);
             }
             Msg::Library(_, answered) => {

@@ -24,7 +24,7 @@ pub enum Msg {
     /// The Pod the window let go of is closed in the shell.
     Closed,
     /// The Pod as the shell holds it, read after a start.
-    Pod(Option<Box<orca_engine::PodView>>),
+    Pod(u64, Option<Box<orca_engine::PodView>>),
     /// A reading of the players, or why there is none.
     Statuses(Result<Vec<PlayerStatus>, String>),
     /// Something to say under the player's row: why opening or restarting did not work.
@@ -35,7 +35,7 @@ pub enum Msg {
     Refused(String),
     /// A Pod command was refused, as the engine serialized the refusal: said in the words of the
     /// view as it stands when it is read (a lock is named only when the view confirms it).
-    Declined(serde_json::Value),
+    Declined(u64, serde_json::Value),
     /// Somebody in the Pod was asked to be friends: whether the two are friends now, or why not.
     Befriended { id: String, name: String, result: Result<bool, String> },
     /// A crash note the last run left, if any.
@@ -92,7 +92,7 @@ pub enum Msg {
     /// What came back for the stage's heart.
     Heart(crate::heart::Answered),
     /// A reaction's press was answered (its place among the four), refused or not.
-    Reacted(usize),
+    Reacted(u64, usize),
     /// Tracks were put into the queue from the add panel, or the Pod would not take them.
     Added { generation: u64, keys: Vec<String>, ok: bool, note_used: bool },
     /// The report the person sent has gone, or why not.
@@ -104,7 +104,7 @@ pub enum Msg {
     /// A link pasted for a queue row was taken, or why not, in words.
     Attached { item: String, result: Result<(), String> },
     /// The Pod answered the chat line that was sent: whether it took it.
-    ChatDone { ok: bool },
+    ChatDone { turn: u64, ok: bool },
     /// The Pods hosts listed, as the service serializes them, or why not.
     Listed(u64, Result<serde_json::Value, String>),
     /// The service's answer to a friend request: whether the two are friends now.

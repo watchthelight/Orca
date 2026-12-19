@@ -209,13 +209,14 @@ impl Shell {
                 }
                 continue;
             };
+            let turn = self.turn;
             self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let refused = core.pod_command(command).await.err();
                     let ok = refused.is_none();
                     if let Some(refusal) = refused {
                         let said = serde_json::to_value(&refusal).unwrap_or_default();
-                        inbox.post(Msg::Declined(said));
+                        inbox.post(Msg::Declined(turn, said));
                     }
                     inbox.post(Msg::Added { generation, keys, ok, note_used: ok && used });
                 })
