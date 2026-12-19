@@ -1607,12 +1607,7 @@ impl HostSession {
         op: Option<OpId>,
         out: &mut Vec<HostOutput>,
     ) {
-        if self.timeline.item.is_some()
-            && reason != TransitionReason::Unplayable
-            && crate::voice::advance(&mut self.voices)
-        {
-            self.broadcast_voices(out);
-        }
+        let rotate = self.timeline.item.is_some() && reason != TransitionReason::Unplayable;
         let generation = self.timeline.generation + 1;
         // A development build says why the Pod changed track, where a test can read it.
         #[cfg(debug_assertions)]
@@ -1645,6 +1640,11 @@ impl HostSession {
             self.unplayable.clear();
         }
         self.emit(now, by, op, event, out);
+        // Guests must see the new track before an offset change. A seek
+        // on the outgoing track would delay loading the new one.
+        if rotate && crate::voice::advance(&mut self.voices) {
+            self.broadcast_voices(out);
+        }
     }
 
     /// Same item, new timeline.

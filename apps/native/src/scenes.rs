@@ -31,6 +31,7 @@ use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
 use orca_interface::screens::pod::standing::{balance_off, jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
+use orca_interface::screens::pod::voice;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
 use orca_interface::screens::settings::{self, Pane, Profile, Settings, Source};
@@ -991,6 +992,7 @@ impl Shell {
             Some(Panel::Chat) => {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
+            Some(Panel::Voice) => Some(voice::menu(ui, view, &self.call.details())),
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
             Some(Panel::Lyrics) => {
                 let elapsed = self.view_at.elapsed().as_millis() as u64;
@@ -1945,6 +1947,19 @@ impl Shell {
     fn panel_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         let toggle =
             |now: Option<Panel>, panel| if now == Some(panel) { None } else { Some(panel) };
+        if pressed == voice::OPEN {
+            self.panel = toggle(self.panel, Panel::Voice);
+            self.watch_call();
+            return true;
+        }
+        if self.panel == Some(Panel::Voice)
+            && let Some(mode) = voice::choice(pressed)
+        {
+            if view.stage == "open" && view.voices.is_some() {
+                self.choose_voice(if voice::mine(view) == Some(mode) { "off" } else { mode });
+            }
+            return true;
+        }
         if pressed == controls::SYNC {
             self.panel = toggle(self.panel, Panel::Sync);
             self.read_presets();
@@ -1993,6 +2008,7 @@ impl Shell {
             return true;
         }
         if pressed == add::keys::BACK
+            || pressed == voice::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
             || pressed == lyrics_panel::keys::BACK
@@ -2003,6 +2019,7 @@ impl Shell {
                 return true;
             }
             let opener = match self.panel {
+                Some(Panel::Voice) => voice::OPEN,
                 Some(Panel::Sync) => controls::SYNC,
                 Some(Panel::Chat) => controls::CHAT,
                 Some(Panel::Control) => controls::PHONE,
@@ -2852,6 +2869,7 @@ impl App for Shell {
     fn view(&mut self, frame: &mut Frame) -> Node {
         self.gaps.reduced = frame.tweens.reduced;
         self.tick();
+        self.watch_call();
         self.more_frame(frame);
         let node = self.build(frame);
         self.wake(frame);
@@ -2897,6 +2915,8 @@ impl App for Shell {
                 {
                     // Escape in an empty chat field closes the panel (`Chat.svelte`).
                     self.close_panel(controls::CHAT);
+                } else if self.panel == Some(Panel::Voice) {
+                    self.close_panel(voice::OPEN);
                 } else if self.panel == Some(Panel::Lyrics) {
                     // Escape closes the lyrics panel from anywhere in it.
                     self.close_panel(controls::LYRICS);

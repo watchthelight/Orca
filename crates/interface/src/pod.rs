@@ -219,6 +219,18 @@ pub struct OfferPast {
     pub outcome: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Voices {
+    pub active: usize,
+    pub seats: Vec<VoiceSeat>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct VoiceSeat {
+    pub who: Seat,
+    pub mode: String,
+}
+
 /// The Pod as the engine last described it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -241,6 +253,8 @@ pub struct PodView {
     pub can_ask: bool,
     /// Whether the host's Orca knows the balance request (protocol minor 9).
     pub can_balance: bool,
+    pub voices: Option<Voices>,
+    pub voice_delay_ms: u16,
     /// What this side's own open question about tracks came to so far (`who_has`).
     pub who_has: Option<WhoHas>,
     /// The pictures of the people who chose one, as WebP files in base64.

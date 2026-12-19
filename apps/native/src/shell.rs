@@ -284,6 +284,7 @@ pub struct Shell {
     pub more: crate::more::More,
     pub end_pod_for_update: bool,
     pub next_discord: Instant,
+    pub call: crate::discord_call::Monitor,
 
     // The panels beside the stage.
     pub panel: Option<Panel>,
@@ -425,6 +426,7 @@ impl Shell {
             more: crate::more::More::default(),
             end_pod_for_update: false,
             next_discord: Instant::now(),
+            call: Default::default(),
             panel: None,
             add_tab: Tab::Search,
             add_search: Field::new(""),
@@ -1370,6 +1372,7 @@ impl Shell {
             self.follow(link);
         }
         self.tell_discord();
+        self.watch_call();
     }
 
     fn tell_discord(&mut self) {
@@ -1410,6 +1413,7 @@ impl Shell {
         }
         match message {
             Msg::Event(event) => self.event(event),
+            Msg::Call(serial, reading) => self.call_reading(serial, reading),
             Msg::Started { turn, player, invitation, result } => {
                 self.started(turn, player, invitation, result);
             }

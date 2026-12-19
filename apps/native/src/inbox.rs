@@ -17,6 +17,8 @@ use serde_json::Value;
 /// One thing that happened off the window's thread.
 #[derive(Debug)]
 pub enum Msg {
+    /// A local Discord timing sample for the current monitor.
+    Call(u64, Option<crate::discord_call::Reading>),
     /// The shell raised an event.
     Event(Event),
     /// A Pod was asked for and the shell answered.

@@ -44,6 +44,64 @@ fn upcoming(world: &World) -> Vec<ItemId> {
 }
 
 #[test]
+fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = pod();
+    world.run(4000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+    let tuning = orca_sync::Tuning { offset_ms: 40, ..orca_sync::Tuning::BALANCED };
+    world.guest.set_tuning(tuning);
+    let timeline = world.timeline();
+    world.host_act(mode(Sing)).expect("host sings");
+    world.guest_act(mode(Listen));
+    world.run(3000);
+    assert_eq!(world.guest.follower().voice_delay_ms(), 160);
+    assert_eq!(world.host.follower().voice_delay_ms(), 0);
+    assert_eq!(world.timeline(), timeline);
+    assert!((world.guest_error_ms() + 200).abs() < 60, "guest error {}", world.guest_error_ms());
+    world.guest_act(mode(Sing));
+    world.host_act(mode(Listen)).expect("pass the turn");
+    world.run(3000);
+    assert_eq!(world.guest.follower().voice_delay_ms(), 0);
+    assert_eq!(world.guest.follower().tuning(), &tuning);
+    assert_eq!(world.host.follower().voice_delay_ms(), 160);
+    assert!((world.host_error_ms() + 160).abs() < 60, "host error {}", world.host_error_ms());
+    world.cut();
+    world.run(100);
+    assert_eq!(world.host.follower().voice_delay_ms(), 0);
+    assert_eq!(world.host.session().voices().active, 0);
+}
+
+#[test]
+fn discord_turns_are_never_sent_to_an_older_guest() {
+    let mut world = pod();
+    let mut hello = world
+        .sent_up
+        .iter()
+        .find_map(|message| match message {
+            GuestMessage::Hello(hello) => Some(hello.clone()),
+            _ => None,
+        })
+        .expect("hello");
+    hello.minor = 9;
+    let key = [55; 32];
+    assert_eq!(world.host.knock(world.now, key, &hello).0, Door::Proof);
+    assert_eq!(world.host.proof(world.now, key, &hello, Proven::Link).0, Door::Open);
+    let (_, effects) = world.host.act(
+        world.now,
+        Action::Voice { mode: Some(orca_protocol::VoiceMode::Sing), ping_ms: None },
+    );
+    let updates = effects
+        .iter()
+        .filter_map(|e| match e {
+            HostEffect::Session(HostOutput::Send(to, HostMessage::Voices(_))) => Some(*to),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(updates, [To::One(ParticipantId::GUEST)]);
+}
+
+#[test]
 fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     let mut world = new();
     world.add(&[(A, LONG), (B, LONG)]);

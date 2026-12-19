@@ -322,6 +322,17 @@ pub fn build<'a>(
         }
     };
     let mut view = prepared(PodView::from_json(&read(view_file)).unwrap_or_default());
+    view.voices = Some(crate::pod::Voices::default());
+    if state == "discord-sync" {
+        use crate::pod::{VoiceSeat, Voices};
+        view.voices = Some(Voices {
+            active: 1,
+            seats: vec![
+                VoiceSeat { who: 1, mode: "sing".into() },
+                VoiceSeat { who: 0, mode: "duet".into() },
+            ],
+        });
+    }
     super::cofront::dress(&mut view, fonts, state);
     let staged = mine.as_ref().map(|made| made.apply(&mut view));
     if state == "chat-faces" {

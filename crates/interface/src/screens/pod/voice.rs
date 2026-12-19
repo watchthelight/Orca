@@ -1,0 +1,366 @@
+// <wtl> project: orca | file: crates/interface/src/screens/pod/voice.rs | author: watchthelight </wtl>
+//! Discord Sync. The open panel and the persistent control use the same turn list.
+
+use orca_ui::anim::{Key, key};
+use orca_ui::icon::Icon;
+use orca_ui::sk;
+use orca_ui::tree::taffy::prelude::*;
+use orca_ui::tree::{Align, Corners, Live, Look, Node, hex, solid};
+
+use super::{panel, seat};
+use crate::controls::{Ui, mix};
+use crate::pod::{PodView, VoiceSeat};
+use crate::theme::{radius, space, text};
+use crate::widgets::{CLEAR, avatar_picture};
+
+pub const OPEN: Key = key("pod.discord-sync");
+pub const BACK: Key = key("discord-sync.back");
+pub const SING: Key = key("discord-sync.sing");
+pub const LISTEN: Key = key("discord-sync.listen");
+pub const DUET: Key = key("discord-sync.duet");
+
+pub fn choice(k: Key) -> Option<&'static str> {
+    match k {
+        SING => Some("sing"),
+        LISTEN => Some("listen"),
+        DUET => Some("duet"),
+        _ => None,
+    }
+}
+
+pub fn mine(view: &PodView) -> Option<&str> {
+    view.voices.as_ref()?.seats.iter().find(|s| s.who == view.you).map(|s| s.mode.as_str())
+}
+
+fn singers(view: &PodView) -> &[VoiceSeat] {
+    view.voices.as_ref().and_then(|v| v.seats.get(..v.active)).unwrap_or_default()
+}
+
+fn whose(view: &PodView, id: u8) -> String {
+    if id == view.you {
+        "You".into()
+    } else {
+        seat(view, id).map_or_else(|| "Guest".into(), |p| p.name.clone())
+    }
+}
+
+fn cue(view: &PodView) -> String {
+    let now = singers(view);
+    if view.stage != "open" {
+        return "Reconnecting".into();
+    }
+    if view.voices.is_none() {
+        return "Host update needed".into();
+    }
+    match now {
+        [one] if one.who == view.you => "Your turn".into(),
+        [one] => format!("{} sings", whose(view, one.who)),
+        [a, b] if a.who == view.you || b.who == view.you => {
+            format!("Sing with {}", whose(view, if a.who == view.you { b.who } else { a.who }))
+        }
+        [a, b] => format!("{} & {}", whose(view, a.who), whose(view, b.who)),
+        _ if mine(view) == Some("duet") => "Waiting for a partner".into(),
+        _ if view.voices.as_ref().is_some_and(|v| v.seats.iter().any(|s| s.mode == "duet")) => {
+            "Duet open".into()
+        }
+        _ if mine(view) == Some("listen") => "Listening".into(),
+        _ => "Choose a part".into(),
+    }
+}
+
+fn tint(ui: &Ui, mode: &str) -> sk::Color4f {
+    let color = match mode {
+        "sing" => hex(0xf4ab69),
+        "duet" => hex(0xb49afa),
+        _ => hex(0x61c8bf),
+    };
+    mix(ui.theme.fg, color, if ui.theme.fg.r > 0.6 { 0.80 } else { 0.36 })
+}
+
+fn row(gap: f32) -> Style {
+    Style {
+        display: Display::Flex,
+        align_items: AlignItems::CENTER,
+        gap: Size { width: length(gap), height: zero() },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    }
+}
+
+fn column(gap: f32) -> Style {
+    Style {
+        display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0))],
+        align_content: AlignContent::START,
+        gap: Size { width: zero(), height: length(gap) },
+        min_size: Size { width: zero(), height: auto() },
+        ..Style::default()
+    }
+}
+
+fn line(ui: &Ui, label: &str, style: orca_ui::text::Style, ink: sk::Color4f) -> Node {
+    Node::text(ui.fonts.shape(label, &style), style.line, ink)
+}
+
+pub fn opener(ui: &mut Ui, view: &PodView, open: bool) -> Node {
+    let state = ui.state(OPEN);
+    let t = ui.theme;
+    let active = view
+        .voices
+        .as_ref()
+        .is_some_and(|v| v.seats.iter().any(|s| s.mode != "listen" || s.who == view.you));
+    let cue = cue(view);
+    let title = if active { format!("Discord Sync. {cue}") } else { "Discord Sync".into() };
+    let mut parts = vec![
+        Node::icon(
+            Icon::Bars,
+            16.0,
+            if active {
+                tint(
+                    ui,
+                    singers(view).first().map_or(mine(view).unwrap_or("duet"), |s| s.mode.as_str()),
+                )
+            } else {
+                t.fg_soft
+            },
+        ),
+        line(ui, "Discord Sync", text::META.weight(600.0), t.fg),
+    ];
+    if active {
+        parts.push(Node::ellipsis(cue, ui.fonts, text::META, t.fg_soft));
+    }
+    Node::new(Style {
+        padding: Rect { left: length(space::S2), right: length(space::S2), ..Rect::zero() },
+        margin: Rect { left: length(-space::S2), ..Rect::zero() },
+        size: Size { width: auto(), height: length(28.0) },
+        ..row(space::S2)
+    })
+    .name("discord-sync")
+    .key(OPEN)
+    .expanded(open)
+    .title(&title)
+    .access(accesskit::Role::Button, title)
+    .live(Live::Polite)
+    .look(Look {
+        ground: Some(solid(if open { t.wash_strong } else { mix(CLEAR, t.wash, state.hover) })),
+        corners: Corners::orca(radius::ROW),
+        scale: state.scale,
+        outline: ui.focus_ring(state),
+        ..Look::default()
+    })
+    .children(parts)
+}
+
+fn option(ui: &mut Ui, view: &PodView, k: Key, label: &'static str, icon: Icon, tip: &str) -> Node {
+    let t = ui.theme;
+    let mode = choice(k).unwrap_or_default();
+    let selected = mine(view) == Some(mode);
+    let state = ui.state(k);
+    let accent = tint(ui, mode);
+    let ground = if selected {
+        sk::Color4f::new(accent.r, accent.g, accent.b, 0.17)
+    } else {
+        mix(mix(t.wash, t.wash_strong, state.hover), t.lift_hover, state.press)
+    };
+    let reason = if view.stage != "open" {
+        Some("Wait for the Pod to reconnect.")
+    } else if view.voices.is_none() {
+        Some("The host needs to update Orca for Discord Sync.")
+    } else {
+        None
+    };
+    Node::new(Style {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::CENTER,
+        size: Size { width: auto(), height: length(76.0) },
+        gap: Size { width: zero(), height: length(space::S2) },
+        ..Style::default()
+    })
+    .name(mode)
+    .key(k)
+    .access(accesskit::Role::Button, label)
+    .toggled(selected)
+    .disabled(reason.is_some())
+    .title(reason.unwrap_or(if selected { "Press again to turn off Discord Sync." } else { tip }))
+    .look(Look {
+        corners: Corners::orca(radius::CONTROL),
+        ground: Some(solid(ground)),
+        border: selected.then_some((1.0, accent)),
+        scale: state.scale,
+        outline: ui.focus_ring(state),
+        opacity: if reason.is_some() { 0.45 } else { 1.0 },
+        ..Look::default()
+    })
+    .children([
+        Node::icon(if selected { Icon::Check } else { icon }, 20.0, accent),
+        line(ui, label, text::STRONG, t.fg),
+    ])
+}
+
+pub fn menu(ui: &mut Ui, view: &PodView, diagnostics: &str) -> Node {
+    let t = ui.theme;
+    let head = panel::head(ui, BACK, "Close", "Discord Sync", Vec::new());
+    let now = singers(view);
+    let cue = cue(view);
+    let my = mine(view);
+    let mut current = Vec::new();
+    for s in now {
+        if let Some(p) = seat(view, s.who) {
+            current.push(avatar_picture(
+                ui,
+                &format!("voice-{}", s.who),
+                &p.name,
+                p.avatar.hue,
+                36.0,
+                view.faces.of(s.who),
+            ));
+        }
+    }
+    let label = if now.is_empty() {
+        "Your part"
+    } else if view.queue.current.is_none() {
+        "First up"
+    } else if now.len() == 2 {
+        "Duet"
+    } else {
+        "Solo"
+    };
+    current.push(Node::new(column(space::S1)).children([
+        line(
+            ui,
+            label,
+            text::META.weight(600.0),
+            tint(ui, now.first().map_or("listen", |s| &s.mode)),
+        ),
+        Node::ellipsis(&cue, ui.fonts, text::HEADING, t.fg).title(&cue),
+    ]));
+    let status = Node::new(row(space::S2))
+        .name("voice-turn")
+        .access(accesskit::Role::Status, &cue)
+        .live(Live::Polite)
+        .children(current);
+    let choices = Node::new(Style {
+        display: Display::Grid,
+        grid_template_columns: vec![minmax(zero(), fr(1.0)); 3],
+        gap: Size { width: length(space::S2), height: zero() },
+        ..Style::default()
+    })
+    .children([
+        option(ui, view, SING, "Sing", Icon::Bars, "Take a solo turn."),
+        option(ui, view, LISTEN, "Listen", Icon::Volume, "Line up your music with the singers."),
+        option(ui, view, DUET, "Duet", Icon::People, "Pair with someone else who chooses Duet."),
+    ]);
+    let hint = if view.voices.is_none() {
+        "The host needs to update Orca to use Discord Sync."
+    } else if view.stage != "open" {
+        "Wait for the Pod to reconnect."
+    } else if my.is_none() {
+        "Sing solo or choose Duet with a partner. Listen delays your music to match their voices."
+    } else if my == Some("listen") {
+        "Your music follows the singers. Press Listen again to turn sync off."
+    } else if now.iter().any(|s| s.who == view.you) {
+        "Sing to your music. Choose Listen to pass your turn or press your part again to stop."
+    } else if my == Some("duet") {
+        "Two people choose Duet to pair up. You listen while you wait."
+    } else {
+        "Turns change with each track. You listen until your turn."
+    };
+    let note = |s: &str| Node::paragraph(s, text::META, t.fg_soft, Align::Start);
+    let mut parts = vec![
+        status,
+        Node::new(column(space::S3))
+            .name("voice-options")
+            .children([choices, note(hint).name("voice-hint")]),
+    ];
+    if let Some(turns) = &view.voices {
+        let mut waiting =
+            turns.seats.iter().skip(now.len()).filter(|s| s.mode != "listen").collect::<Vec<_>>();
+        let mut next = Vec::new();
+        let mut first = true;
+        while !waiting.is_empty() {
+            let s = waiting.remove(0);
+            let mut name = whose(view, s.who);
+            let role = if s.mode == "duet" {
+                if let Some(at) = waiting.iter().position(|p| p.mode == "duet") {
+                    name.push_str(" & ");
+                    name.push_str(&whose(view, waiting.remove(at).who));
+                    "Duet"
+                } else {
+                    "Needs a partner"
+                }
+            } else {
+                "Solo"
+            };
+            let role = if role != "Needs a partner" && first {
+                first = false;
+                format!("Next track  /  {role}")
+            } else {
+                role.into()
+            };
+            next.push(
+                Node::new(Style {
+                    justify_content: JustifyContent::SPACE_BETWEEN,
+                    ..row(space::S2)
+                })
+                .children([
+                    Node::ellipsis(&name, ui.fonts, text::BODY, t.fg).title(&name),
+                    line(ui, &role, text::META, tint(ui, &s.mode)),
+                ]),
+            );
+        }
+        if !next.is_empty() {
+            next.insert(0, line(ui, "Waiting", text::META.weight(600.0), t.fg_soft));
+            parts.push(Node::new(column(space::S2)).name("voice-waiting").children(next));
+        }
+        let listeners = turns
+            .seats
+            .iter()
+            .filter(|s| s.mode == "listen")
+            .map(|s| whose(view, s.who))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !listeners.is_empty() {
+            parts.push(Node::new(row(space::S3)).children([
+                line(ui, "Listening", text::META.weight(600.0), tint(ui, "listen")),
+                Node::ellipsis(&listeners, ui.fonts, text::BODY, t.fg).title(&listeners),
+            ]));
+        }
+    }
+    let mut detail = vec![line(ui, "Call timing", text::STRONG, t.fg)];
+    if view.player.follow == "independent" {
+        detail.push(note("Turn on Follow the Pod to sync your music."));
+    } else if view.voice_delay_ms > 0 {
+        detail.push(line(
+            ui,
+            &format!("Music delay  +{} ms", view.voice_delay_ms),
+            text::INSTRUMENT,
+            t.fg,
+        ));
+    }
+    detail.push(Node::paragraph(diagnostics, text::INSTRUMENT, t.fg_soft, Align::Start));
+    detail.push(note(if my.is_none() {
+        "Choosing a part shares your role and rounded ping with this Pod."
+    } else {
+        "Music delay is estimated. Call Debug adds jitter and buffer readings."
+    }));
+    parts.push(Node::new(column(space::S2)).name("voice-timing").children(detail));
+    let list = panel::scrolling(
+        ui,
+        Node::new(Style {
+            min_size: Size { width: zero(), height: zero() },
+            grid_auto_rows: vec![max_content()],
+            padding: Rect {
+                left: length(space::S2),
+                right: length(space::S3),
+                top: length(space::S4),
+                bottom: length(space::S4),
+            },
+            ..column(space::S6)
+        })
+        .name("voice-body")
+        .children(parts),
+    );
+    panel::shape("voice", vec![auto(), minmax(zero(), fr(1.0))], vec![head, list])
+}

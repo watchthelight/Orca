@@ -72,6 +72,11 @@ A field that may be `null` may also be left out. The reference implementation al
   minor, so a guest of an older minor in a Pod with a minor 9 host just sees the new order. A
   guest sends the action only when the agreed minor is 9 or more; a host before it would call
   it `invalid` (`Action::Unknown`).
+- Minor 10 adds Discord Sync. A guest sends the `voice` action only to a compatible
+  host. The host assigns the authenticated seat and sends the complete `voices`
+  message to compatible guests after a change, on resync and on admission to a
+  Pod with choices. It travels outside the queue event sequence. See
+  [Discord Sync](../design/discord-sync.md).
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -80,7 +85,7 @@ Enumerations come in two kinds:
 | Kind | Unknown value | Which |
 | --- | --- | --- |
 | Labels | Read as "something else" and shown that way | provider, capability, availability state, refusal reason, end reason, transition reason, timeline cause, load failure, rejection reason, participant change, follow mode, player state, lock state |
-| State | Protocol violation | play state, repeat mode, presence, readiness, ready outcome, intent outcome |
+| State | Protocol violation | play state, repeat mode, presence, readiness, ready outcome, intent outcome, voice mode |
 
 An unknown `do`, `e`, `at` or `via` is not a violation either. The host rejects an intent with an
 unknown action or place as `invalid` and refuses an unknown way of asking for admission. A guest

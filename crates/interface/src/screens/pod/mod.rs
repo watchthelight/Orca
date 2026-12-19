@@ -31,6 +31,7 @@ pub mod recap;
 pub mod stage;
 pub mod standing;
 pub mod sync;
+pub mod voice;
 pub mod words;
 
 pub use art::Cover;
@@ -41,6 +42,7 @@ pub use standing::Telemetry;
 pub enum Panel {
     Add,
     Sync,
+    Voice,
     Control,
     Chat,
     /// Synced lyrics (decision 0029).

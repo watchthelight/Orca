@@ -97,7 +97,7 @@ fn strip(ui: &mut Ui, strip: &Strip, open: bool) -> Node {
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .children([dot, Node::text(ui.fonts.shape(&strip.text, &style), style.line, ink)])
+    .children([dot, Node::ellipsis(&strip.text, ui.fonts, style, ink)])
 }
 
 /// The count of new chat lines on the chat button's upper right corner: a small solid round
@@ -174,12 +174,14 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     ]);
 
     // Left: the measurements, when the engine has numbers.
-    let mut left = Vec::new();
+    let mut left = vec![super::voice::opener(ui, view, p.panel_open == Some(Panel::Voice))];
     if let Some(found) = strip_of(view, p.telemetry) {
         left.push(strip(ui, &found, p.panel_open == Some(Panel::Sync)));
     }
     let left = Node::new(Style {
         display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::START,
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })

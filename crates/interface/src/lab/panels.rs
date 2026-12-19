@@ -24,6 +24,7 @@ pub fn wanted(state: &str) -> Option<Panel> {
     match state {
         "add" | "add-results" => Some(Panel::Add),
         state if super::library::wanted(state) => Some(Panel::Add),
+        "discord-sync" => Some(Panel::Voice),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" | "chat-kept" | "chat-faces" => Some(Panel::Chat),
         "lyrics-none" => None,
@@ -37,8 +38,10 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "chat-faces"
-        | "phone" | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
+        "discord-sync" | "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept"
+        | "chat-faces" | "phone" | "phone-on" | "phone-starting" | "phone-failed" => {
+            ("playing", "telemetry-host")
+        }
         state if super::library::wanted(state) => ("playing", "telemetry-host"),
         state if lyrics_state(state) => ("playing", "telemetry-host"),
         state if super::cofront::is_chat(state) => ("playing", "telemetry-host"),
@@ -142,6 +145,7 @@ pub fn panel(
             let presets = Presets::from_json(&read("presets")).ok();
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
+        Panel::Voice => crate::screens::pod::voice::menu(ui, view, "No call timing available"),
         Panel::Control => {
             phone::phone(ui, &[(phone_face(state), 1.0)], width, &mut Selectable::default())
         }

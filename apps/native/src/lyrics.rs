@@ -51,7 +51,7 @@ impl Default for Follow {
 
 impl Follow {
     /// The panel for this frame. `elapsed_ms` is how long ago the Pod's view arrived, so the
-    /// position is the one the stage and the seek bar show.
+    /// words follow this listener's music when Discord Sync delays it.
     pub fn panel(
         &mut self,
         ui: &mut Ui,
@@ -67,7 +67,10 @@ impl Follow {
         } else if self.waiting.is_none() {
             self.waiting = Some(now);
         }
-        let position = u32::try_from(position_after(view, elapsed_ms)).unwrap_or(u32::MAX);
+        let delay = if view.player.follow == "independent" { 0 } else { view.voice_delay_ms };
+        let position =
+            u32::try_from(position_after(view, elapsed_ms).saturating_sub(u64::from(delay)))
+                .unwrap_or(u32::MAX);
         let reduced = ui.frame.tweens.reduced;
         let show = match &update.shown {
             Shown::Off => Show::Off,
