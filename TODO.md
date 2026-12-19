@@ -23,6 +23,21 @@ up to date, downloading an update or ready to restart. If a check
 fails, show the reason and offer a retry. Verify each state, including
 a failed check after a successful one.
 
+## Fixes to make next
+
+- [ ] **SoundCloud linking and volume.** The owner reports that linking
+  is unreliable and the volume slider glitches badly when adjusted from
+  Orca. Reproduce the connection failure, then verify sign-in, linking
+  and reconnection after restarting either app. Drag the slider slowly,
+  quickly and back and forth. Check that the thumb follows the pointer
+  and that Orca and SoundCloud settle on the same volume without jumps.
+  Follow the player test rules in CLAUDE.md.
+- [ ] **Center the Orca logo in the top-left corner.** Measure from the
+  center of the visible artwork to the top and left edges of the window.
+  Make those distances equal, accounting for transparent padding in the
+  icon. Compare screenshots at different Windows display scales in both
+  restored and maximized windows.
+
 ## Use an existing Chrome profile during onboarding
 
 Check whether Google Chrome is installed and read its version before
