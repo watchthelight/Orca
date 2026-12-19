@@ -3,6 +3,22 @@
 
 Last updated: 2026-12-19.
 
+## Host handoff audit (2026-12-19)
+
+Passed simulation at f89c770. Windows 11 build 26200, Cargo 1.99.1,
+in-memory links and simulated players. Keep 3.1.122 open for live
+transfer and a disconnect after the guest accepts.
+
+`cargo test --locked -p orca-engine --test pod -- a_dropped_offer
+the_host_hands --nocapture` passed two tests. Losing the link ended
+the first offer. A late acceptance on return got NoOffer. The guest
+sent an append and acceptance together on a fresh offer. Both sides
+kept the same current ID and exactly one copy of the pending item,
+credited to the guest in the new host seat. The three-player case
+covered refusal, transfer during playback, chat, the third seat and
+handing back. `scripts/precommit.py` passed 1271 Rust tests with 23
+ignored.
+
 ## Queue consistency audit (2026-12-19)
 
 Passed simulation at f5c54e4. Windows 11 build 26200, Cargo 1.99.1,
