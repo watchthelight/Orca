@@ -64,7 +64,7 @@ Chrome. The onboarding step and the three music services remain to build.
 ## Pod behavior and reliability
 
 - [ ] **3.1.107 - Invitations and access.** Try valid, expired and revoked invitations. Verify admission, refusal and participant limits from both sides. [Expired, replaced and cancelled invitation tests](PROJECT_STATE.md#invitations-and-access-audit-2026-12-19).
-- [ ] **3.1.112 - Playback timing.** Measure start, pause, seek and drift recovery across different providers under latency and packet loss. Compare host and guest timelines.
+- [ ] **3.1.112 - Playback timing.** Measure start, pause, seek and drift recovery across different providers under latency and packet loss. Compare host and guest timelines. [Measured drift, seek and pause under simulated loss](PROJECT_STATE.md#playback-timing-audit-2026-12-19).
 - [ ] **3.1.117 - Queue consistency.** Race additions, moves, removals, Shuffle and Balance from multiple participants. Verify permissions, order and identical item IDs after reconnecting.
 - [ ] **3.1.122 - Host handoff.** Transfer control during playback and with pending edits. Test acceptance, refusal and a disconnect during the transfer.
 - [ ] **3.1.127 - Network recovery.** Switch networks, suspend Windows and resume with a peer offline. Check reconnection, stale controls and duplicate participants.

@@ -3,6 +3,26 @@
 
 Last updated: 2026-12-19.
 
+## Playback timing audit (2026-12-19)
+
+Passed simulation at 68b6195. Windows 11 build 26200, Cargo 1.99.1.
+Keep 3.1.112 open for real services on separate devices.
+
+- `cargo test --locked -p orca-session --test together -- --nocapture`
+  passed ten tests. The simulated Spotify-like host and TIDAL-like guest
+  with exact timers started 267 ms apart. The worst gap after correction
+  was 103 ms. With timers up to 15 ms late the gaps were 274 and 99 ms.
+- `cargo test --locked -p orca-engine --test pod -- two_clocks --nocapture`
+  used a paused clock, simulated players, a guest running 1500 ppm fast
+  and an in-memory link with 55 ms delay each way, up to 25 ms jitter
+  and 15 percent datagram loss probability. Two runs gave the same
+  absolute position gaps. At two and ten seconds they were 5.2 and
+  17.2 ms. The paused gap was zero. Six seconds after a seek to
+  90 seconds the gap was 7.0 ms. Over the next 120 seconds sampled
+  every 250 ms it peaked at 106.8 ms and ended at 80.2 ms with one
+  guest correction. `scripts/precommit.py` passed 1269 Rust tests
+  with 23 ignored.
+
 ## Invitations and access audit (2026-12-19)
 
 Passed simulation at 51c86cc. Windows 11 build 26200, Cargo 1.99.1,
