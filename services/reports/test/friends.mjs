@@ -223,7 +223,26 @@ await profile(sam, { share_stats: true });
 await call(kai, "POST", "/v1/together", report(300000, [], sam.id));
 check("Kai and Sam have time kept", (await call(kai, "GET", `/v1/friends/${sam.id}/stats`)).data.listened_ms === 300000);
 
+// The Friends list and the picture endpoint must agree when a merged
+// picture gives way to one fronting member with no picture, then returns.
+const samSeenByKai = async () => (await call(kai, "GET", "/v1/friends")).data.friends.find((f) => f.id === sam.id);
+const samPicture = () => call(kai, "GET", `/v1/people/${sam.id}/picture`);
+await profile(sam, { name: "Solo", picture: null });
+const solo = await samSeenByKai();
+check("a solo front without a picture clears the previous image", solo?.name === "Solo" && solo.has_picture === false);
+check("the previous picture is no longer served", (await samPicture()).status === 404);
+await profile(sam, { name: "First", show_online: true });
+await call(sam, "POST", "/v1/me/here", {});
+const back = await samSeenByKai();
+check("the returning front has the new name and a picture", back?.name === "First" && back.has_picture && back.online);
+const restored = await samPicture();
+check("the friend gets the current WebP", restored.status === 200 && Buffer.from(restored.data).toString("base64") === webp);
+
 check("Kai ends the friendship with Sam", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
+await profile(sam, { name: "Next", show_online: true });
+await call(sam, "POST", "/v1/me/here", {});
+check("a former friend sees no later front or presence", (await samSeenByKai()) === undefined);
+check("a former friend cannot fetch the new picture", (await samPicture()).status === 404);
 await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
 await call(kai, "POST", "/v1/friends/ask", { id: sam.id });
 const again = await call(kai, "GET", `/v1/friends/${sam.id}/stats`);

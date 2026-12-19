@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use orca_app::avatar::Source;
 use orca_app::liminal::{Fronter, Member, Snapshot};
 use orca_app::{App, Config, Host};
+use orca_engine::{Command, GuestSetup, HostSetup, MemoryNet, Pod};
 use orca_interface::field::Field;
 use orca_interface::screens::settings::liminal::keys;
 use tokio::runtime::Handle;
@@ -543,9 +544,99 @@ async fn the_pictures_of_the_pod_reach_the_seats_chat_and_invitation_as_images()
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Exercise both Pod engines, including the guest's actual view and chat seat.
+/// No browser, real player or external connection is used.
+async fn joined_pair() -> (Pod, Pod) {
+    use orca_catalog::{Resolver, SimCatalog};
+    use orca_players::SimPlayer;
+    use orca_protocol::{Avatar, ProviderKind, invite::Invitation};
+
+    let net = MemoryNet::new(Default::default());
+    let catalog = SimCatalog::builder(ProviderKind::Simulated).build();
+    let resolver = Arc::new(Resolver::new(Arc::new(catalog)));
+    let host = Pod::host(HostSetup {
+        name: "Listener".into(),
+        avatar: Avatar { hue: 10 },
+        app: "Orca test".into(),
+        player: Arc::new(SimPlayer::new(Default::default())),
+        resolver: resolver.clone(),
+        entrance: Arc::new(net.entrance()),
+        tuning: Default::default(),
+        start_delay_guess_ms: None,
+        first_start_delay_guess_ms: None,
+        seek_lead_guess_ms: None,
+        picture: None,
+        seed: 1,
+        code_lifetime: orca_engine::CODE_LIFETIME,
+        confirm_everyone: false,
+        permissions: Default::default(),
+        orca_id: None,
+        next_dialer: None,
+        next_entrance: None,
+    })
+    .expect("host");
+    let mut invite = None;
+    until("invitation", || {
+        invite = host
+            .view()
+            .borrow()
+            .state
+            .invitation
+            .as_ref()
+            .and_then(|i| i.link.as_deref())
+            .and_then(|link| Invitation::parse(link).ok());
+        invite.is_some()
+    })
+    .await;
+    let guest = Pod::join(
+        GuestSetup {
+            name: "Peer".into(),
+            avatar: Avatar { hue: 100 },
+            app: "Orca test".into(),
+            player: Arc::new(SimPlayer::new(Default::default())),
+            resolver,
+            dialer: Arc::new(net.dialer([7; 32])),
+            tuning: Default::default(),
+            start_delay_guess_ms: None,
+            first_start_delay_guess_ms: None,
+            seek_lead_guess_ms: None,
+            picture: None,
+            seed: 2,
+            code_lifetime: orca_engine::CODE_LIFETIME,
+            orca_id: None,
+            next_dialer: None,
+            next_entrance: None,
+        },
+        invite.expect("invitation"),
+    )
+    .expect("guest");
+    until("guest joined", || guest.view().borrow().state.stage == orca_engine::Stage::Open).await;
+    host.command(Command::Chat { text: "Hello".into() }).await.expect("chat");
+    (host, guest)
+}
+
+async fn received_front(
+    host: &Pod,
+    guest: &Pod,
+    name: &str,
+    bytes: Option<&[u8]>,
+) -> orca_interface::pod::PodView {
+    host.command(Command::Rename { name: name.into() }).await.expect("rename");
+    host.command(Command::SetPicture { image: bytes.map(Vec::from) }).await.expect("picture");
+    let received = || crate::shell::read_view(&guest.view().borrow()).expect("guest view");
+    until("guest received the front", || {
+        let view = received();
+        view.host.as_ref().is_some_and(|host| host.name == name)
+            && view.chat.first().is_some_and(|line| line.who == 0)
+            && view.pictures.iter().find(|p| p.of == 0).and_then(|p| p.bytes()).as_deref() == bytes
+    })
+    .await;
+    received()
+}
+
 #[tokio::test]
 async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remains() {
-    use orca_interface::pod::{PersonPicture, PodView};
+    let (host, guest) = joined_pair().await;
     let folder = scratch("changing-front");
     let mut sender = shell_in(&folder);
     let mut peer = shell_in(&folder.join("peer"));
@@ -553,7 +644,14 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
     sender.liminal_key(keys::CONNECT);
     sender.liminal_key(keys::FOLLOW);
     let mut previous = None;
-    for names in [&["A"][..], &["A", "B"], &["B", "A"], &["B", "A", "C", "D", "E", "F"], &["B"]] {
+    for names in [
+        &["A"][..],
+        &["A", "B"],
+        &["B", "A"],
+        &["B", "A", "C"],
+        &["B", "A", "C", "D", "E", "F"],
+        &["B"],
+    ] {
         sender.core.liminal_hold(system(names));
         sender.liminal_changed();
         assert_eq!(sender.pod_name(), names[0]);
@@ -566,7 +664,7 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
         })
         .await;
         previous = orca_app::avatar::saved_avatar(&sender.core);
-        let mut view = PodView::default();
+        let mut view = received_front(&host, &guest, &sender.pod_name(), previous.as_deref()).await;
         let asked = Instant::now();
         if merged {
             // Stand in for a pending Friends request without contacting the service.
@@ -576,11 +674,11 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
             "friends": [{"id": "friend", "name": names[0], "has_picture": merged}]
         }))));
         if let Some(bytes) = &previous {
-            view.pictures.push(PersonPicture { of: 0, webp_base64: base64(bytes) });
             peer.handle(Msg::Picture { id: "friend".into(), asked, pixels: decode(bytes) });
         }
         peer.take_pictures(&mut view);
-        assert_eq!(view.faces.of(0).is_some(), merged, "seats and Pod Chat");
+        assert_eq!(view.faces.of(view.host.as_ref().expect("host").id).is_some(), merged, "seat");
+        assert_eq!(view.faces.of(view.chat[0].who).is_some(), merged, "Pod Chat");
         assert_eq!(peer.friends.friends[0].person.picture.is_some(), merged, "Friends");
     }
     assert!(!peer.gaps.picture_pixels.contains_key("friend"));
@@ -638,28 +736,35 @@ async fn a_friends_picture_that_came_again_is_replaced_only_when_it_changed() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// By hand, with network pictures saved by `cargo run -p orca-app --example liminal-live -- <name>
-/// <folder>`: `ORCA_DEV_COFRONT_DIR=<folder> cargo test -p orca-native real_liminal -- --ignored`.
-/// Real pictures go through the program's own reading (`picture::pixels`), are put together as
-/// 2, 3 and 4 slices and shrunk to the WebP Orca keeps, which must stay under the limit.
-#[test]
+/// Set ORCA_DEV_COFRONT_DIR to a snapshot from liminal-watch or a folder
+/// from liminal-live. Only liminal-watch records the actual front in order.
+/// Keep the pictures local and the guest on the in-memory transport.
+#[tokio::test]
 #[ignore = "needs real pictures saved by hand, outside the repository"]
-fn real_liminal_pictures_read_compose_and_fit() {
+async fn real_liminal_pictures_read_compose_and_fit() {
     let dir =
         PathBuf::from(std::env::var_os("ORCA_DEV_COFRONT_DIR").expect("ORCA_DEV_COFRONT_DIR"));
     let names = std::fs::read_to_string(dir.join("names.txt")).expect("names.txt");
     let mut slices = Vec::new();
-    for (at, name) in names.lines().enumerate() {
+    for (at, row) in names.lines().enumerate() {
+        // The watch adds color, picture address and start time after the name.
+        let mut fields = row.split('\t');
+        let name = fields.next().expect("member name");
+        let color = fields.next().filter(|value| *value != "-");
         let picture = std::fs::read(dir.join(format!("{at}.webp")))
             .ok()
             .map(|bytes| pixels_of(&bytes).expect("the program reads the real picture"));
         slices.push(orca_interface::cofront::Slice {
             name: name.into(),
-            hue: 40.0 * at as f64,
+            hue: hue_of(&member(name, color)),
             picture,
         });
     }
+    assert!(slices.len() >= 2, "at least two members required");
     let fonts = orca_ui::text::Fonts::new().expect("fonts");
+    let (host, guest) = joined_pair().await;
+    let first: String =
+        slices[0].name.trim().chars().take(orca_protocol::validate::MAX_NAME_CHARS).collect();
     for count in 2..=slices.len() {
         let composed = orca_interface::cofront::compose(
             &slices[..count],
@@ -670,6 +775,9 @@ fn real_liminal_pictures_read_compose_and_fit() {
         .expect("composed");
         let kept = picture::keep_pixels(&composed.rgba).expect("kept");
         assert!(kept.len() <= orca_app::avatar::MAX_AVATAR_BYTES, "{count}: {} bytes", kept.len());
+        let view = received_front(&host, &guest, &first, Some(&kept)).await;
+        let received = view.pictures[0].bytes().expect("guest picture");
+        assert!(decode(&received).is_some(), "guest can decode the merged picture");
         println!("{count} slices: {} bytes", kept.len());
     }
 }
