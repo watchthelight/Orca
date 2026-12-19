@@ -3,6 +3,30 @@
 
 Last updated: 2026-12-19.
 
+## Add tracks and Pod reconnection (2026-12-19)
+
+Windows build 26200. Changes after 3.1.22 on the release branch.
+
+- 2b75eb1. `cargo test --locked -p orca-interface --test add_layout`
+  reproduced a first track starting 191.55 pixels to the right at a
+  panel width of 360. After the change, the first and middle frames of
+  the fade and the outgoing rows matched the settled layout at widths
+  of 360 and 640. Covered short and scrolling lists and mixed search
+  results. The desktop hook reported 379 passes and one expected failure.
+- 16d3786. The pre-commit hook passed 1283 Rust tests with 28 ignored.
+  The ignored public relay checks in `net::tests` and `live_relay` passed
+  separately, six in all. Both peers ran on this computer.
+- `python services/relay/check.py` used two local iroh 1.7.0 servers.
+  With direct paths disabled, detecting a stopped relay took 5.06 s.
+  Redial through the other server, seat hello and a control frame took
+  another 3.23 ms. A direct link survived both servers stopping and
+  reconnected in 2.12 ms including the seat hello and control frame.
+
+An initial remote join needs a common reachable relay. The new regional
+service template has no public deployment. The Linux service unit,
+joining the remote host from the affected network and a live player
+session with this build remain untested. No audit box or version changed.
+
 ## Shared relay fallback (2026-12-19)
 
 Follow-up in 727cb85. The owner confirmed a remote guest joined a
