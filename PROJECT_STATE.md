@@ -3,6 +3,30 @@
 
 Last updated: 2026-12-19.
 
+## Cross-service matching audit (2026-12-19)
+
+Passed simulation at 9816fac. Windows 11 build 26200, Cargo 1.99.1,
+simulated catalogs, players and Pods with a temporary match file.
+Keep 3.1.102 open for a comparison on live services and a real app restart.
+
+- The engine test `a_verified_manual_choice` lost the chosen recording
+  on a fresh resolver. A separate test found identical text cache keys
+  for clean and explicit tracks. The fix separates those keys and saves
+  the listener's verified choice for that source recording. It takes
+  precedence over automatic results. A link that the catalog cannot
+  verify stays local to the item. The loader accepts valid compound
+  SoundCloud IDs and rejects invalid paths.
+- `cargo test --locked -p orca-engine -p orca-catalog -p orca-app --
+  matching::tests resolver::tests a_verified_manual_choice
+  a_side_without_a_catalog forgetting_removes clearing_matches`
+  passed 29 tests. These included studio, live and remaster comparisons.
+  A fresh Pod restored the correction. Removing the test match file
+  restored the automatic result in a third Pod. Separate app tests
+  exercised Clear matches and browser profile retention.
+- `cargo test --locked -p orca-catalog a_choice_follows` passed for
+  changed artwork, another source and a different version.
+  `scripts/precommit.py` passed 1267 Rust tests with 23 ignored.
+
 ## SoundCloud audit (2026-12-19)
 
 Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.

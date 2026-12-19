@@ -59,7 +59,7 @@ Chrome. The onboarding step and the three music services remain to build.
 - [ ] **3.1.87 - Qobuz.** Check link imports, recording selection, unavailable releases and recovery from a delayed load. [Link, identity and delayed load tests](PROJECT_STATE.md#qobuz-audit-2026-12-19).
 - [ ] **3.1.92 - Apple Music.** Test signed-in and signed-out states, preview limits, catalog matching and mute restoration. [Preview and mute ownership tests](PROJECT_STATE.md#apple-music-audit-2026-12-19).
 - [ ] **3.1.97 - SoundCloud.** Check short links, private or removed tracks, sign-in persistence and volume after restarting. [Link forms, profile and preview tests](PROJECT_STATE.md#soundcloud-audit-2026-12-19).
-- [ ] **3.1.102 - Cross-service matching.** Compare studio, live, remastered, explicit and clean versions across providers. Verify manual corrections survive restart and can be cleared.
+- [ ] **3.1.102 - Cross-service matching.** Compare studio, live, remastered, explicit and clean versions across providers. Verify manual corrections survive restart and can be cleared. [Manual choices after restart and clean versions](PROJECT_STATE.md#cross-service-matching-audit-2026-12-19).
 
 ## Pod behavior and reliability
 
