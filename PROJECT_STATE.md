@@ -3,6 +3,35 @@
 
 Last updated: 2026-12-19.
 
+## Published 3.1.22 (2026-12-19 20:00 UTC)
+
+Tag v3.1.22 at 62c8767. GitHub Actions trial 50530499090 and release
+50531498719 passed. The Windows runner verified the portable program,
+links, install and uninstall, then upgraded a signed 3.0.3 installation
+and kept the profile marker. The local orca-test VM was unavailable.
+No legacy NSIS upgrade, website deployment or merge to main.
+
+- Windows build 26200. The pre-commit hook passed 1279 Rust tests
+  with 25 ignored and 379 desktop tests with one expected failure.
+  `scripts/probes/liminal-window.mjs` passed. The orca-players example
+  `live attached` found Spotify and TIDAL. No playback test.
+- The three live relay tests passed again. `scripts/probes/net-surface.ps1`
+  on the test process recorded five TCP connections on port 443 and no
+  listening TCP ports in 25 seconds. `services/reports/test/friends.mjs`
+  passed 69 checks on local Wrangler 4.173.1 and D1, including a listed
+  Pod's invitation. No remote friend join was confirmed.
+- Not tested. The older WebView shell could not create a window on the
+  isolated desktop for `scripts/probes/webrtc-leave.mjs` (0x80070578).
+  The release is native. The Windows runner saw no listening TCP port
+  on Home in the trial.
+- Get-FileHash, Get-AuthenticodeSignature, `gh attestation verify` and
+  `update verify` checked the draft, publisher, timestamp and provenance.
+  `scripts/probes/embedded-scripts.mjs` passed all 20 scripts.
+- The latest redirect briefly served 3.0.3 after publication. The
+  orca-update example `update fetch 3.0.3` then downloaded and verified
+  39443728 bytes twice. Get-Process and Get-FileHash confirmed the
+  installed 3.1.22 was responding and matched the signed release.
+
 ## Co-fronting confirmation (2026-12-19)
 
 The owner confirmed Liminal co-fronting was resolved. This closes the
