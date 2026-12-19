@@ -3,6 +3,49 @@
 
 Last updated: 2026-12-19.
 
+## Radeon startup audit (2026-12-19)
+
+Probe and tests `4733d0a`. Windows 11 build 26200, Intel(R) Graphics
+32.0.101.9150 and NVIDIA GeForce RTX 5070 Laptop GPU 32.0.16.1771
+from Win32_VideoController. Cargo 1.99.1, Python 3.11.9, Pillow 12.2.0.
+Native debug build 3.1.7, 900x640 at 96 DPI. Keep 3.1.32 open.
+
+- Passed live on these two adapters. `cargo build --locked -p orca-native`
+  then `python scripts/probes/radeon-startup.py OUT` for each row below
+  with a fresh output folder, simulated player and accounts off. Intel
+  used `--adapter "Intel(R) Graphics"`. Windows chose NVIDIA by default.
+  The one-sample run added `--single`. Automatic selected four samples.
+- Passed simulation for the update restart. `--before OLD_DEBUG_EXE`
+  ran a debug build of v3.0.3 (`37e4b6e`) on NVIDIA, closed it and put
+  3.1.7 in its place with the same isolated profile. The replacement
+  confirmed the previous process had ended and removed its old file.
+  This exercised `--after-update` without installing or fetching an update.
+
+| Adapter and start | Samples | First content (ms) | Idle (s) | CPU (% of one core) |
+| --- | ---: | ---: | ---: | ---: |
+| Intel, fresh profile | 4 | 711.3 | 15.17 | 0.41 |
+| Intel, update restart | 4 | 832.6 | 15.13 | 0.21 |
+| Intel, fresh profile | 1 | 565.5 | 15.13 | 0.31 |
+| NVIDIA, update restart | 4 | 525.9 | 15.14 | 0.41 |
+
+One observation per row. First content includes PrintWindow capture time.
+The first and post-idle pictures showed Home in each run. No frame began
+inside any CPU measurement interval in the performance counter trace.
+The probe records the overlay setting supplied by the operator. These
+runs used unknown. No driver setting changed.
+
+- Passed simulation. `cargo test --locked -p orca-ui --lib window::sample_tests`
+  passed four tests covering working, black, uniform, unreadable and
+  unallocated targets and fallback after resize.
+  `python scripts/probes/test_radeon_startup.py` passed two tests for
+  ignoring a corner overlay on black and counting only idle frames.
+  `scripts/precommit.py` passed with 1242 Rust tests passed and 23 ignored.
+- Not tested live on the affected Radeon. Repeat automatic selection on
+  the first launch after boot and after updating, with the driver overlay
+  on and off. Compare CPU with the trace and inspect the images. The
+  [reported driver thread](#radeon-follow-up-2026-12-18) remains unverified.
+  No tag, deployment or release.
+
 ## Local data and diagnostics audit (2026-12-19)
 
 Windows 11 build 26200, Cargo 1.99.1, Node 26.15.1, Python 3.11.9.
