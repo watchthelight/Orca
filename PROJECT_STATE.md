@@ -3,6 +3,55 @@
 
 Last updated: 2026-12-19.
 
+## First interaction audit (2026-12-19)
+
+Passed live for the native window in 3.1.47. Fix and probes `5ad4225`.
+This is the third completed check. The version advances from 3.1.12 to
+3.1.17. Window placement still needs a physical disconnect and Snap.
+
+Windows 11 build 26200, GeForce RTX 5070 Laptop GPU, 96 DPI, 1100x740,
+local sky maps, Cargo 1.99.1, Python 3.11.9 and Windows PowerShell 5.1.
+`cargo build --locked -p orca-native` produced the debug executable.
+`python scripts/probes/dial-desktop.py OUT` ran `dial-idle.ps1` on a
+separate desktop with an isolated profile, simulated player and accounts
+off. Input went only to the test process. The startup runs added
+`--warm-step 13`. Idle runs waited ten seconds then another 65 seconds.
+Both retests added `--reverse`.
+
+One process per row. Input measures posting to the first MouseInput
+event. Draw ends at submission. All times are milliseconds from the
+performance counter in the probe and the frame log.
+
+| Build and press | Open input | Peak open draw | Night input | Peak night draw |
+| --- | ---: | ---: | ---: | ---: |
+| 50db2a7 startup | 209.22 | 17.98 | 12.30 | 14.24 |
+| Fixed startup | 30.60 | 6.11 | 64.64 | 8.06 |
+| 50db2a7 idle | 3.50 | 3.90 | 0.36 | 7.92 |
+| Fixed idle | 3.56 | 3.16 | 0.31 | 8.21 |
+
+- Failed before the fix. Step 14, the dark glass panel, took 241.39 ms.
+  In a separate run with the warm-painted marker, painting took 0.82 ms
+  and submission took 235.63 ms. Starting map decoding earlier left
+  step 14 at 233.46 ms. That experiment was reverted.
+- The window now prepares that panel before showing. This moved work
+  into launch. `python scripts/probes/radeon-startup.py OUT --idle 2`
+  captured first content at 1103.8 ms before and 1437.1 ms after the
+  change. Both runs had visible content after idle. The startup night
+  press still waited for later preparation. These probes do not measure
+  scanout or guarantee a frame budget.
+- Both runs saved midnight. The probe dragged the sun to 10:00 and back.
+  PrintWindow measured mean green in a 40x40 sky patch at (80,80).
+  It read 5, 227 and 5 in both runs. Local evidence is under
+  `target/audits/dial` in `check-50db2a7-start`, `check-50db2a7-idle`,
+  `measured13`, `earlier13`, `testreverse`, `verifiedidle`, `first-before`
+  and `first-final`.
+- Passed simulation. `cargo test --locked -p orca-native first_night_turn -- --ignored --nocapture`
+  in full mode passed with the local maps. The test checked both sunrise
+  crossings and the return to midnight. Peak reversal draw including GPU
+  readback was 7.47 ms.
+  `scripts/precommit.py` passed with 1248 Rust tests passed, 23 ignored,
+  379 desktop tests passed and one expected failure. No tag or release.
+
 ## Window placement audit (2026-12-19)
 
 Partially supported. Keep 3.1.42 open at version 3.1.12. Fix and probe
