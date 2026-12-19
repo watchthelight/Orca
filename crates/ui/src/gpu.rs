@@ -53,8 +53,11 @@ pub fn chosen() -> Option<&'static str> {
 }
 
 impl Card {
-    /// The first adapter that is not a software one and can do Direct3D 12.
+    /// The first hardware adapter that can do Direct3D 12. A debug probe can name
+    /// one explicitly on hybrid machines without changing Windows graphics settings.
     pub fn new() -> Result<Self, NoCard> {
+        #[cfg(debug_assertions)]
+        let requested = std::env::var("ORCA_DEV_ADAPTER").ok().filter(|name| !name.is_empty());
         let failed =
             |what: &str, error: windows_gpu::core::Error| NoCard(format!("{what}: {error}"));
         // SAFETY: a plain COM call with no arguments that point anywhere.
@@ -74,14 +77,18 @@ impl Card {
             {
                 continue;
             }
+            let name = String::from_utf16_lossy(&description.Description)
+                .trim_end_matches('\0')
+                .to_string();
+            #[cfg(debug_assertions)]
+            if requested.as_ref().is_some_and(|wanted| !name.eq_ignore_ascii_case(wanted)) {
+                continue;
+            }
             let mut device: Option<ID3D12Device> = None;
             // SAFETY: `device` outlives the call that fills it.
             if unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device) }.is_ok()
                 && let Some(device) = device
             {
-                let name = String::from_utf16_lossy(&description.Description)
-                    .trim_end_matches('\0')
-                    .to_string();
                 break (adapter, device, name);
             }
         };

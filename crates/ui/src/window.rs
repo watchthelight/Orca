@@ -2316,6 +2316,25 @@ mod sample_tests {
     }
 
     #[test]
+    fn a_uniform_resolve_and_an_unreadable_target_both_fall_back() {
+        for size in [(32, 32), (1, 1)] {
+            let mut samples = 4;
+            let surface = drawing_surface(&mut samples, true, |count| {
+                if count == 1 {
+                    return sk::surfaces::raster_n32_premul((32, 32));
+                }
+                let mut surface = sk::surfaces::raster_n32_premul(size)?;
+                // A green centre by itself would miss a broken resolve outside the circle.
+                surface.canvas().clear(sk::Color::GREEN);
+                surface.canvas().clip_rect(sk::Rect::default(), sk::ClipOp::Intersect, false);
+                Some(surface)
+            });
+            assert!(surface.is_some());
+            assert_eq!(samples, 1);
+        }
+    }
+
+    #[test]
     fn allocation_failure_retries_only_the_multisample_target() {
         let mut samples = 4;
         let mut calls = Vec::new();
