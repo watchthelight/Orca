@@ -3,6 +3,17 @@
 
 Last updated: 2026-12-19.
 
+## Apple Music audit (2026-12-19)
+
+Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
+
+`cargo test --locked -p orca-catalog -p orca-players --
+apple_music a_preview_of_ninety a_thirty_second_excerpt a_mute_nobody a_mute_leaves win::held::tests` passed 9 tests.
+The fixtures covered profile selection, links, a catalog lookup by
+code, 30 and 90 second previews, mute ownership and the local mute
+record. Keep 3.1.92 open for both real account states, preview limits
+and volume and mute recovery in the app.
+
 ## Qobuz audit (2026-12-19)
 
 Passed simulation at b4c6b2f. Windows 11 build 26200, Cargo 1.99.1.
