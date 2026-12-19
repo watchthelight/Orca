@@ -11,6 +11,7 @@ mod qobuz;
 // This is the one module that has it: the crate denies unsafe code everywhere else.
 #[allow(unsafe_code)]
 mod raw;
+pub(crate) use raw::file_major;
 mod watch;
 mod web;
 

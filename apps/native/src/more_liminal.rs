@@ -122,6 +122,7 @@ impl Shell {
     /// at once. A listener who signed in through Liminal's window has it looked for, not opened:
     /// the window is theirs to open.
     pub fn start_liminal(&mut self) {
+        self.more.beyond.liminal.chrome_available = liminal::chrome_supported();
         if let Some(user) = self.store.liminal_user() {
             self.core.liminal_connect(Some(&user));
         }
@@ -170,6 +171,7 @@ impl Shell {
             Status::Synced => Link::Held,
         };
         view.follow = follow;
+        view.chrome = state.chrome;
         view.sign = match state.sign {
             Sign::Off => SignView::Off,
             Sign::Closed => SignView::Closed,
@@ -361,6 +363,12 @@ impl Shell {
             let on = !self.liminal_follows();
             self.liminal_set_follow(on);
             true
+        } else if pressed == keys::CHROME && self.more.beyond.liminal.chrome_available {
+            self.stop_following();
+            self.store.set_flag(store::LIMINAL_SIGN, false);
+            self.core.liminal_use_chrome();
+            self.liminal_changed();
+            true
         } else if pressed == keys::SIGN_IN {
             self.liminal_sign_in();
             true
@@ -398,7 +406,7 @@ impl Shell {
     fn liminal_connect(&mut self) {
         let typed = self.more.beyond.liminal_url.text.clone();
         let Some(user) = liminal::parse_profile_url(&typed) else { return };
-        if self.store.flag(store::LIMINAL_SIGN, false) {
+        if self.core.liminal_state().sign != Sign::Off {
             self.store.set_flag(store::LIMINAL_SIGN, false);
             self.core.liminal_sign_out();
         }

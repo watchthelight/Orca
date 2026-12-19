@@ -28,6 +28,7 @@ pub mod keys {
     /// "Use who is fronting as my name and picture".
     pub const FOLLOW: Key = key("settings.liminal.follow");
     /// Sign in: opens Liminal's own window, or brings it back when it was closed.
+    pub const CHROME: Key = key("settings.liminal.chrome");
     pub const SIGN_IN: Key = key("settings.liminal.sign-in");
     /// Sign out: Orca stops reading the window.
     pub const SIGN_OUT: Key = key("settings.liminal.sign-out");
@@ -120,6 +121,8 @@ pub struct LiminalView {
     pub typed_any: bool,
     /// How Liminal's own window stands.
     pub sign: SignView,
+    pub chrome_available: bool,
+    pub chrome: bool,
 }
 
 /// How Liminal's own window stands, as far as the listener is told.
@@ -156,7 +159,11 @@ fn status(ui: &Ui, view: &LiminalView) -> Vec<Node> {
         Link::Held => {
             let signed_in = view.sign == SignView::On;
             let connection = if signed_in {
-                words::signed_in(view.members)
+                if view.chrome {
+                    "Signed in through Google Chrome.".to_owned()
+                } else {
+                    words::signed_in(view.members)
+                }
             } else {
                 words::connected(&view.system, view.members)
             };
@@ -226,8 +233,26 @@ pub fn liminal_group(ui: &mut Ui, view: &LiminalView, typed: &mut Field) -> Node
         rows.push(said(ui, words::FOLLOW_NEEDS));
     }
     rows.push(said(ui, words::SHOWN));
-    // Sign-in, in Liminal's own window.
-    match view.sign {
+    if view.chrome && view.sign != SignView::Closed {
+        if view.sign == SignView::Waiting {
+            rows.push(said(
+                ui,
+                "Waiting for Chrome and your Liminal sign-in. You can cancel here.",
+            ));
+        }
+        rows.push(sign_button(ui, keys::SIGN_OUT, "liminal-sign-out", "Stop using Chrome"));
+        rows.push(said(ui, "This disconnects Orca. You stay signed in to Liminal in Chrome."));
+        return group(rows);
+    }
+    if view.chrome {
+        rows.push(said(ui, "Chrome is disconnected. Check your Liminal sign-in and Chrome permission, or use a separate window."));
+    }
+    if view.chrome_available && matches!(view.sign, SignView::Off | SignView::Closed) {
+        rows.push(sign_button(ui, keys::CHROME, "liminal-chrome", "Use Google Chrome"));
+        rows.push(said(ui, "To use your existing sign-in, enable remote debugging at chrome://inspect/#remote-debugging and approve Orca in Chrome. Chrome grants browser access. Orca uses a new Liminal tab to read your members and who is fronting, including private members."));
+    }
+    // Sign-in in the separate window.
+    match if view.chrome { SignView::Off } else { view.sign } {
         SignView::Off => {
             rows.push(sign_button(ui, keys::SIGN_IN, "liminal-sign-in", words::SIGN_IN));
             rows.push(said(ui, words::SIGN_WHAT));

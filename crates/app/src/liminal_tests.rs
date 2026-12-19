@@ -443,6 +443,26 @@ async fn the_worker_reads_when_connected_and_keeps_a_cache() {
 }
 
 #[tokio::test]
+async fn discovery_distinguishes_unavailable_pages_from_a_missing_script() {
+    let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
+    let reader = Reader::at(&origin, None, None).expect("reader");
+    for (app, home, expected) in [
+        (503, 503, Failure::Network),
+        (503, 200, Failure::Network),
+        (200, 503, Failure::Network),
+        (200, 200, Failure::Shape("no script in the application page")),
+    ] {
+        {
+            let mut site = site.lock().expect("lock");
+            for (path, status) in [("GET /app", app), ("GET /", home)] {
+                site.answers.insert(path.into(), (status, "<html></html>".into()));
+            }
+        }
+        assert_eq!(reader.discover().await.err(), Some(expected));
+    }
+}
+
+#[tokio::test]
 async fn the_service_is_found_through_the_application_page_when_the_front_page_is_plain() {
     let (origin, site) = made_up_site(A_PROFILE, A_SYSTEMS, A_MEMBERS, A_FRONT).await;
     {
@@ -849,4 +869,32 @@ async fn a_closed_window_does_not_accelerate_public_polling() {
     until(&liminal, |s| s.status == Status::Synced && s.sign == Sign::Waiting).await;
     tokio::time::sleep(WINDOW_WAITING_WAIT * 2).await;
     assert_eq!(count(&site, "get_public_fronting"), 1);
+}
+
+#[test]
+fn cancelled_chrome_cannot_accept_a_late_read_or_revive_consent() {
+    let liminal = Liminal::new(|| {});
+    liminal.use_chrome();
+    let cancelled = liminal.state().version;
+    liminal.sign_out();
+    liminal.use_chrome();
+    let snapshot = snapshot_from_window(&own_members(), &own_front(), "").expect("window");
+    assert!(liminal.accept_window(cancelled, snapshot.clone()).is_none());
+    assert!(liminal.state().snapshot.is_none());
+    let version = liminal.state().version;
+    assert_eq!(liminal.accept_window(version, snapshot.clone()), Some(true));
+    let signed = liminal.state();
+    assert!(liminal.set_shared_name(Some(signed.version)));
+    assert!(liminal.set_window_picture(signed.window_session, Some(b"picture")));
+    liminal.set_sign(signed.version, Sign::Closed);
+    assert!(liminal.shared_name().is_none() && liminal.window_picture().is_none());
+    assert!(liminal.state().snapshot.is_none());
+    liminal.use_chrome();
+    let version = liminal.state().version;
+    assert_eq!(liminal.accept_window(version, snapshot), Some(true));
+    assert!(!liminal.set_window_picture(signed.window_session, Some(b"late")));
+    assert!(liminal.shared_name().is_none());
+    liminal.sign_in();
+    assert!(!liminal.state().chrome);
+    assert!(liminal.state().snapshot.is_none());
 }

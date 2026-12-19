@@ -303,6 +303,78 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+async fn wait_for_picture(shell: &mut Shell, source: &str, own: &[u8]) {
+    until("picture in Settings", || {
+        shell.drain();
+        shell.more.beyond.picture.from.as_deref() == Some(source)
+    })
+    .await;
+    let shared = orca_app::avatar::saved_avatar(&shell.core).expect("picture for peers");
+    assert_eq!(shared == own, source == "Spotify");
+}
+
+/// Requires explicit Chrome permission. Exercise the Settings handlers in a
+/// scratch profile. Never show member data in output or connect to peers.
+#[tokio::test]
+#[ignore = "requires Chrome approval and a signed-in Liminal system with a fronting picture"]
+async fn live_liminal_chrome_switch_and_disconnect() {
+    use orca_app::liminal::Sign;
+    assert!(std::env::var_os("ORCA_DEV_DATA_DIR").is_none(), "use isolated test data");
+    let folder = scratch("chrome");
+    let mut shell = shell_in(&folder);
+    let inbox = Arc::clone(&shell.inbox);
+    shell.core.on_event(move |event| inbox.post(Msg::Event(event.clone())));
+    shell.name = "Listener".into();
+    let own = own_webp();
+    shell.core.avatar_save("spotify", &own).expect("own picture");
+    shell.core.start_liminal();
+    shell.start_liminal();
+    assert!(shell.more.beyond.liminal.chrome_available, "Chrome 144 or later required");
+    shell.more.beyond.liminal_url = Field::new("geministarlights");
+    shell.sync_liminal();
+    shell.liminal_key(keys::CONNECT);
+    until("public profile", || {
+        shell.drain();
+        !shell.more.beyond.liminal.fronting.is_empty()
+    })
+    .await;
+    shell.liminal_key(keys::FOLLOW);
+    wait_for_picture(&mut shell, "Liminal", &own).await;
+    assert!(shell.pod_name() == shell.more.beyond.liminal.fronting[0]);
+    println!("Public profile applied. Approve the connection in Chrome.");
+    assert!(shell.liminal_key(keys::CHROME));
+    wait_for_picture(&mut shell, "Spotify", &own).await;
+    tokio::time::timeout(Duration::from_secs(105), async {
+        loop {
+            shell.drain();
+            match shell.core.liminal_state().sign {
+                Sign::On => break,
+                Sign::Waiting => tokio::time::sleep(Duration::from_millis(100)).await,
+                _ => panic!("Chrome did not return a signed-in system"),
+            }
+        }
+    })
+    .await
+    .expect("Chrome approval and a signed-in system");
+    shell.drain();
+    assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
+    assert!(!shell.more.beyond.liminal.fronting.is_empty(), "no fronting member");
+    shell.liminal_key(keys::FOLLOW);
+    wait_for_picture(&mut shell, "Liminal", &own).await;
+    let first = &shell.more.beyond.liminal.fronting[0];
+    let expected: String =
+        first.trim().chars().take(orca_protocol::validate::MAX_NAME_CHARS).collect();
+    assert!(shell.pod_name() == expected);
+    assert!(std::fs::read(folder.join("avatar.webp")).expect("saved picture") == own);
+    shell.liminal_key(keys::DISCONNECT);
+    wait_for_picture(&mut shell, "Spotify", &own).await;
+    assert!(!shell.liminal_follows() && shell.pod_name() == shell.name);
+    let state = shell.core.liminal_state();
+    assert!(state.sign == Sign::Off && !state.chrome && state.snapshot.is_none());
+    assert!(!folder.join("liminal/snapshot.json").exists());
+    std::fs::remove_dir_all(folder).expect("remove test data");
+}
+
 /// Run with Orca's Liminal window open and signed out. Both the public profile and
 /// the signed-out response are live. Only the intervening private identity is made up.
 /// No Pod or Friends service is started. Keep private data out of assertion messages.
@@ -321,16 +393,6 @@ async fn live_liminal_closed_window_recovery() {
 async fn check_public_recovery(expected: orca_app::liminal::Sign) {
     use orca_app::liminal::{Sign, Status};
     use orca_interface::screens::settings::liminal::SignView;
-
-    async fn wait_for_picture(shell: &mut Shell, source: &str, own: &[u8]) {
-        until("picture in Settings", || {
-            shell.drain();
-            shell.more.beyond.picture.from.as_deref() == Some(source)
-        })
-        .await;
-        let shared = orca_app::avatar::saved_avatar(&shell.core).expect("picture for peers");
-        assert_eq!(shared == own, source == "Spotify");
-    }
 
     assert!(std::env::var_os("ORCA_DEV_DATA_DIR").is_none(), "use isolated test data");
     let folder = scratch("public-recovery");

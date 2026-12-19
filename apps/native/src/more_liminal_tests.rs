@@ -287,3 +287,39 @@ async fn a_public_follow_does_not_authorize_private_sharing() {
     assert!(!shell.liminal_follows());
     assert_eq!(shell.pod_name(), "Own");
 }
+
+#[tokio::test]
+async fn chrome_needs_a_press_and_leaves_the_separate_window_available() {
+    let mut shell = shell();
+    shell.name = "Own".into();
+    assert!(!shell.liminal_key(keys::CHROME));
+    shell.more.beyond.liminal.chrome_available = true;
+    assert_eq!(shell.core.liminal_state().sign, Sign::Off);
+    typed(&mut shell, "geministarlights");
+    shell.liminal_key(keys::CONNECT);
+    shell.core.liminal_hold(system(Some("Public"), true));
+    shell.liminal_changed();
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Public");
+    assert!(shell.liminal_key(keys::CHROME));
+    assert!(shell.more.beyond.liminal.chrome);
+    assert_eq!(shell.more.beyond.liminal.sign, SignView::Waiting);
+    assert!(!shell.store.flag(store::LIMINAL_SIGN, true));
+    assert!(!shell.liminal_follows());
+    assert_eq!(shell.pod_name(), "Own");
+    let mut signed = system(Some("Private"), true);
+    signed.username.clear();
+    signed.from_window = true;
+    shell.core.liminal_hold(signed);
+    shell.liminal_changed();
+    assert!(!shell.liminal_follows());
+    shell.liminal_key(keys::FOLLOW);
+    assert_eq!(shell.pod_name(), "Private");
+    shell.liminal_key(keys::SIGN_OUT);
+    assert_eq!(shell.pod_name(), "Own");
+    assert!(!shell.liminal_follows());
+    assert!(!shell.more.beyond.liminal.chrome);
+    shell.liminal_key(keys::SIGN_IN);
+    assert!(shell.store.flag(store::LIMINAL_SIGN, false));
+    assert!(!shell.core.liminal_state().chrome);
+}

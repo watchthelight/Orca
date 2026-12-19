@@ -84,6 +84,7 @@ fn held_view(follow: bool) -> LiminalView {
         typed_ok: true,
         typed_any: true,
         sign: SignView::Off,
+        ..Default::default()
     }
 }
 

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+pub use orca_players::attach::liminal_window::chrome_supported;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -554,15 +555,19 @@ impl Reader {
         // application's own page carries the script. `/` stays as the second try, for a site
         // that serves the application there.
         let mut script = None;
+        let mut failure = Failure::Shape("no script in the application page");
         for path in ["/app", "/"] {
-            if let Ok(page) = self.page(path).await {
-                script = script_in(&page);
-                if script.is_some() {
-                    break;
+            match self.page(path).await {
+                Ok(page) => {
+                    script = script_in(&page);
+                    if script.is_some() {
+                        break;
+                    }
                 }
+                Err(error) => failure = error,
             }
         }
-        let script = script.ok_or(Failure::Shape("no script in the application page"))?;
+        let script = script.ok_or(failure)?;
         let body = self.page(&script).await?;
         let found = service_in(&body).ok_or(Failure::Shape("no data service in the script"))?;
         if let Some(folder) = &self.folder {
@@ -726,6 +731,8 @@ pub struct State {
     pub version: u64,
     /// How the listener's own window stands.
     pub sign: Sign,
+    /// Per-run choice. A closed Chrome connection requires another explicit press.
+    pub chrome: bool,
     /// A new consent boundary when the window opens or switches systems.
     pub window_session: u64,
     // Only the current source may stand in for the listener. Never cached.
@@ -886,6 +893,7 @@ impl Liminal {
                 snapshot: None,
                 version: 0,
                 sign: Sign::Off,
+                chrome: false,
                 window_session: 0,
                 shared_name: None,
                 window_picture: None,
@@ -984,7 +992,10 @@ impl Liminal {
     pub fn sign_in(&self) {
         {
             let mut state = self.lock();
-            if state.sign == Sign::Off {
+            if state.chrome {
+                state.chrome = false;
+                state.leave_window(Sign::Closed);
+            } else if state.sign == Sign::Off {
                 state.sign = Sign::Closed;
                 state.version += 1;
             }
@@ -993,10 +1004,25 @@ impl Liminal {
         self.0.wake.notify_one();
     }
 
+    /// Request Chrome once. A refusal never authorizes the separate browser.
+    pub fn use_chrome(&self) {
+        {
+            let mut state = self.lock();
+            state.chrome = true;
+            state.leave_window(Sign::Waiting);
+        }
+        (self.0.changed)();
+        self.0.wake.notify_one();
+    }
+
     /// Sign out: Orca stops reading the window and lets go of what it took from it. The window,
     /// its profile and the listener's sign-in in it are not touched.
     pub fn sign_out(&self) {
-        self.lock().leave_window(Sign::Off);
+        {
+            let mut state = self.lock();
+            state.chrome = false;
+            state.leave_window(Sign::Off);
+        }
         (self.0.changed)();
         self.0.wake.notify_one();
     }
@@ -1011,6 +1037,53 @@ impl Liminal {
         state.leave_window(sign);
         drop(state);
         (self.0.changed)();
+    }
+
+    /// None means the listener changed the source while this read was in flight.
+    fn accept_window(&self, version: u64, snapshot: Snapshot) -> Option<bool> {
+        let (changed, first) = {
+            let mut state = self.lock();
+            if state.version != version || state.sign == Sign::Off {
+                return None;
+            }
+            let before = (state.sign, state.snapshot.clone());
+            let first = state.sign != Sign::On;
+            state.observe_window(&snapshot);
+            state.sign = Sign::On;
+            state.snapshot = Some(snapshot);
+            state.status = Status::Synced;
+            let changed = before != (state.sign, state.snapshot.clone());
+            if changed {
+                state.version += 1;
+            }
+            (changed, first)
+        };
+        if changed {
+            (self.0.changed)();
+        }
+        Some(first)
+    }
+
+    /// Keep the same approved socket until the listener stops or the tab goes away.
+    async fn chrome_session(&self, mut version: u64) {
+        use orca_players::attach::liminal_window::{ChromeTab, Reading};
+        if let Ok(mut tab) = ChromeTab::request().await {
+            while let Ok(Reading::Signed { members, front }) = tab.read().await {
+                let Ok(snapshot) = snapshot_from_window(&members, &front, "") else { break };
+                if snapshot.members.is_empty() || self.accept_window(version, snapshot).is_none() {
+                    break;
+                }
+                let state = self.state();
+                if !state.chrome || state.sign != Sign::On {
+                    return;
+                }
+                version = state.version;
+                if tab.wait(self.front_every()).await.is_err() {
+                    break;
+                }
+            }
+        }
+        self.set_sign(version, Sign::Closed);
     }
 
     /// One reading of the window. Says how long to wait before the next.
@@ -1032,26 +1105,9 @@ impl Liminal {
                         WINDOW_WAITING_WAIT
                     }
                     Ok(snapshot) => {
-                        let (changed, first) = {
-                            let mut state = self.lock();
-                            if state.version != version || state.sign == Sign::Off {
-                                return FRONT_EVERY;
-                            }
-                            let before = (state.sign, state.snapshot.clone());
-                            let first = state.sign != Sign::On;
-                            state.observe_window(&snapshot);
-                            state.sign = Sign::On;
-                            state.snapshot = Some(snapshot);
-                            state.status = Status::Synced;
-                            let changed = before != (state.sign, state.snapshot.clone());
-                            if changed {
-                                state.version += 1;
-                            }
-                            (changed, first)
+                        let Some(first) = self.accept_window(version, snapshot) else {
+                            return FRONT_EVERY;
                         };
-                        if changed {
-                            (self.0.changed)();
-                        }
                         if first {
                             // Found signed in: the window goes out of the way, once.
                             window.signed_in().await;
@@ -1200,9 +1256,9 @@ impl Liminal {
                 () = self.0.wake.notified() => true,
                 () = tokio::time::sleep(wait) => false,
             };
-            let (sign, version) = {
+            let (sign, version, chrome) = {
                 let state = self.lock();
-                (state.sign, state.version)
+                (state.sign, state.version, state.chrome)
             };
             if asked {
                 public_at = tokio::time::Instant::now();
@@ -1210,7 +1266,17 @@ impl Liminal {
                 misses = 0;
             }
             let mut next = Duration::from_secs(3600);
-            if sign != Sign::Off {
+            if chrome && sign == Sign::Waiting {
+                // A new choice also cancels a pending Chrome permission dialog.
+                tokio::select! {
+                    biased;
+                    () = self.0.wake.notified() => {
+                        self.0.wake.notify_one();
+                        continue;
+                    }
+                    () = self.chrome_session(version) => {}
+                }
+            } else if !chrome && sign != Sign::Off {
                 next = next.min(self.window_step(window.as_ref(), version).await);
             }
             if self.lock().sign == Sign::On {

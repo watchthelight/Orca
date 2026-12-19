@@ -22,7 +22,7 @@ orca@watchthelight.org.
 - Lyrics (from version 3.0) are off unless you turn them on. While they are on, Orca sends the
   title, artist, album and length of each track to lrclib.net to find its lyrics.
 - Following who is fronting in your Liminal system is off unless you give Orca the address of
-  your public Liminal profile or sign in to Liminal in the window Orca opens for it.
+  your public Liminal profile, sign in through Orca's window or choose to use Chrome.
 
 ## What stays on your computer
 
@@ -47,11 +47,11 @@ Orca keeps these in its folder, `%LOCALAPPDATA%\org.watchthelight.orca`:
   you use who is fronting as your name and picture, and a copy of what your public profile
   showed last time (the system's name, the public members' names, nicknames, colors and picture
   addresses, and who was fronting), so Settings shows it before Liminal has answered. If you
-  sign in to Liminal in the window Orca opens, the members Orca sees through that window,
+  use a signed-in Liminal page in Chrome or Orca's window, the members Orca sees there,
   including those you do not share publicly, are held in memory only and are never written to
-  the disk. The window has a browser profile of its own (`liminal`): what Microsoft Edge keeps
-  for any site, and your Liminal sign-in. Orca does not read it. Deleting the folder signs that
-  window out. Your own name and picture are kept aside while a member's stand in their place;
+  the disk by Orca. The separate window has its own browser profile (`liminal`). Edge keeps
+  your Liminal sign-in there. Orca does not read it. Deleting the folder signs that window out.
+  Your own name and picture are kept aside while a member's stand in their place;
 - from version 3.0, if you use SoundCloud, the browser profile of the SoundCloud window Orca
   opens (`soundcloud`), in the same way: what Microsoft Edge keeps for any site, and your
   SoundCloud sign-in if you sign in there, which is how you stay signed in when Orca is closed,
@@ -143,14 +143,20 @@ your searches and the tracks it plays, as it does for its own search field. Orca
 account detail from it.
 
 **Liminal** (liminaldid.com, from version 3.0), only if you give Orca the address of your public
-Liminal profile, or sign in to Liminal in the window Orca opens. With an address, Orca asks
+Liminal profile or choose a signed-in page. With an address, Orca asks
 Liminal's data service for what your public profile page asks for: the profile row, the public
 members and who is fronting, four requests when you connect and every six hours, and one every
 five minutes. Liminal sees Orca's request and your public IP address, as it would for a browser.
 It first reads the site's front page and script once to learn where its data service is. Orca
 sends nothing about you to Liminal. A member's picture is fetched once from Liminal's picture
-storage, or from PluralKit or PluralSpace where the member keeps it. With the sign-in window,
-Orca opens Liminal in a Microsoft Edge window of its own and gives the page one small script
+storage, or from PluralKit or PluralSpace where the member keeps it.
+
+You can sign in through Orca's separate window or use your existing Google Chrome sign-in.
+If you choose Chrome, Orca reads Chrome's local debugging address and requests permission.
+Chrome grants browser-wide access. Orca opens a new Liminal tab and uses only that tab.
+It leaves your other tabs alone. The choice lasts for this connection.
+
+In either browser, Orca gives the Liminal page one small script
 that keeps the answers to the page's own requests for your members and who is fronting. Orca
 reads no cookie, storage or token from the window and never sees your password. When you turn
 on "Use who is fronting as my name and picture", the people in your Pod see the name and picture
@@ -286,8 +292,9 @@ statement. Orca switches off what it can of WebView2's own network use, but one 
 - Turn the Discord status off in Settings, or leave it off; it is off until you turn it on.
 - Sign out of Discord in Settings, Profile. Your picture then stays until you choose another.
 - Disconnect Liminal in Settings, Profile: Orca forgets the address and the copy of your public
-  profile, and puts your own name and picture back. "Sign out" next to it stops Orca reading the
-  Liminal window; sign out of Liminal in the window itself to end that sign-in.
+  profile, and puts your own name and picture back. "Stop using Chrome" or "Sign out" stops
+  Orca reading the page. Sign out on Liminal itself to end your browser sign-in. You can also
+  turn off remote debugging in Chrome.
 - Keep our time together on Orca's service: off unless you turn it on in Settings, Friends.
 - Turn friends, online status or the Pod listing off in Settings. "Forget my Orca id" deletes
   your Orca id and everything kept about it, on the report service and on your computer.

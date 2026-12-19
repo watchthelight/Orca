@@ -13,7 +13,8 @@
 //! the page itself sent; the repeat and its answer stay inside the page. Orca gets back the
 //! members' ids, names, nicknames, picture addresses, colors and who is fronting, and no more.
 //!
-//! Orca opens the port only when it starts this window itself.
+//! The separate window has its own port. For an existing Chrome profile, the listener
+//! enables Chrome's permission prompt and explicitly requests one connection (decision 0031).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -102,6 +103,92 @@ pub const TAP: &str = r#"(function () {
     }
   };
 })();"#;
+
+/// Only a verified installation supports Chrome's per-connection permission prompt.
+pub fn chrome_supported() -> bool {
+    #[cfg(windows)]
+    {
+        let major = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|root| PathBuf::from(root).join("Google/Chrome/Application/chrome.exe"))
+            .find(|exe| exe.is_file())
+            .and_then(|exe| crate::win::file_major(&exe));
+        supported(major)
+    }
+    #[cfg(not(windows))]
+    supported(None)
+}
+
+fn supported(major: Option<u32>) -> bool {
+    matches!(major, Some(144..))
+}
+
+/// Chrome's published loopback endpoint. No profile preferences or site data.
+fn endpoint(text: &str) -> Option<(u16, &str)> {
+    let mut lines = text.lines();
+    let port = lines.next()?.parse::<u16>().ok()?;
+    let id = match lines.next()? {
+        "/devtools/browser" => "",
+        path => path.strip_prefix("/devtools/browser/").filter(|id| !id.is_empty())?,
+    };
+    (port != 0
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && lines.next().is_none())
+    .then_some((port, id))
+}
+
+/// One explicit choice and one Chrome approval per connection (decision 0031).
+/// The only target here is the new tab. Dropping the socket leaves Chrome open.
+pub struct ChromeTab(Page);
+
+impl std::fmt::Debug for ChromeTab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChromeTab").finish_non_exhaustive()
+    }
+}
+
+impl ChromeTab {
+    pub async fn request() -> Result<Self, AttachError> {
+        if !chrome_supported() {
+            return Err(AttachError::Closed);
+        }
+        let file = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(AttachError::Closed)?)
+            .join("Google/Chrome/User Data/DevToolsActivePort");
+        if std::fs::metadata(&file).map_err(|_| AttachError::Closed)?.len() > 512 {
+            return Err(AttachError::Closed);
+        }
+        let text = std::fs::read_to_string(file).map_err(|_| AttachError::Closed)?;
+        let (port, id) = endpoint(&text).ok_or(AttachError::Closed)?;
+        Self::request_at(port, id).await
+    }
+
+    async fn request_at(port: u16, id: &str) -> Result<Self, AttachError> {
+        let mut page = Page::request_chrome(port, id).await?;
+        tokio::time::timeout(ASK, async {
+            if !supported(Some(page.chrome_major().await?)) {
+                return Err(AttachError::Wrong("Chrome 144 or later required".into()));
+            }
+            page.new_tab().await?;
+            let guarded = format!(
+                "if (window === top && location.origin === 'https://liminaldid.com') {{ {TAP} }}"
+            );
+            page.add_on_new_document(&guarded).await?;
+            page.navigate(START).await
+        })
+        .await
+        .map_err(|_| AttachError::Timeout)??;
+        Ok(Self(page))
+    }
+
+    pub async fn read(&mut self) -> Result<Reading, AttachError> {
+        read_page(&mut self.0).await
+    }
+
+    pub async fn wait(&mut self, delay: Duration) -> Result<(), AttachError> {
+        self.0.wait_tab(delay).await
+    }
+}
 
 /// The arguments that start the window.
 pub fn arguments() -> Option<Vec<String>> {
@@ -199,19 +286,23 @@ pub(super) async fn read_at(port: u16) -> Result<Reading, AttachError> {
             waited += STEP;
         }
     }
+    read_page(&mut page).await
+}
+
+async fn read_page(page: &mut Page) -> Result<Reading, AttachError> {
     // The page's own requests, since it loaded: wait a little for the first ones.
     let mut waited = Duration::ZERO;
     loop {
         let view = page
             .evaluate(
-                "window.__orcaLiminal?.version === 2 ? window.__orcaLiminal.view() : null",
+                "location.origin === 'https://liminaldid.com' && window.__orcaLiminal?.version === 2 ? window.__orcaLiminal.view() : null",
                 ASK,
             )
             .await?;
         if view.get("ready").and_then(Value::as_bool) == Some(true) {
             // Ask again, the page's own way, for what is there now.
             let fresh = page
-                .evaluate("window.__orcaLiminal.refresh().catch(function () { return null; })", ASK)
+                .evaluate("location.origin === 'https://liminaldid.com' ? window.__orcaLiminal.refresh().catch(function () { return null; }) : null", ASK)
                 .await?;
             return Ok(split(&fresh).unwrap_or(Reading::NotYet));
         }

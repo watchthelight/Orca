@@ -1124,6 +1124,11 @@ impl App {
         self.0.liminal.sign_in();
     }
 
+    /// Ask Chrome for this session only, after the listener chooses it.
+    pub fn liminal_use_chrome(&self) {
+        self.0.liminal.use_chrome();
+    }
+
     /// `liminal_open_window`: opens Liminal's own window (Edge, a profile of Orca's, a port on
     /// the loopback address). A copy run for tests and the laboratory (`quiet_accounts`) opens
     /// no window.

@@ -44,6 +44,36 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
+/// The major version in the executable's fixed version resource, without starting it.
+pub(crate) fn file_major(path: &Path) -> Option<u32> {
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    };
+    let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    let file = PCWSTR(wide.as_ptr());
+    // SAFETY: the terminated path lives through both calls. The buffer holds the
+    // requested byte count and stays alive while we copy the fixed record.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(file, None);
+        if size == 0 || size > 1024 * 1024 {
+            return None;
+        }
+        let mut data = vec![0u32; (size as usize).div_ceil(4)];
+        GetFileVersionInfoW(file, None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0;
+        if !VerQueryValueW(data.as_ptr().cast(), windows::core::w!("\\"), &mut ptr, &mut len)
+            .as_bool()
+            || ptr.is_null()
+            || (len as usize) < size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let info = ptr.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        (info.dwSignature == 0xfeef04bd).then_some(info.dwFileVersionMS >> 16)
+    }
+}
+
 /// One audio session of a player on the default playback device.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioSession {

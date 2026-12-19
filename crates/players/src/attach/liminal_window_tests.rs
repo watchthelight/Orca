@@ -16,6 +16,8 @@ struct Mock {
     reloaded: bool,
     /// What the page's script has kept.
     view: Value,
+    /// Chrome sends this when the listener closes the tab.
+    detach: bool,
     /// The calls, by name, in order.
     calls: Vec<String>,
 }
@@ -95,13 +97,43 @@ async fn serve_socket(mut stream: TcpStream, mock: Shared) {
                 _ => Value::Null,
             }
         };
-        let result = if method == "Browser.getWindowForTarget" {
+        if mock.lock().expect("lock").calls[0] == "Browser.getVersion" {
+            let browser = matches!(
+                method.as_str(),
+                "Browser.getVersion" | "Target.createTarget" | "Target.attachToTarget"
+            );
+            assert_eq!(request["sessionId"] == "attached", !browser);
+        }
+        let result = if method == "Browser.getVersion" {
+            json!({"product": "Chrome/159.0"})
+        } else if method == "Target.createTarget" {
+            assert_eq!(request["params"], json!({"url": "about:blank"}));
+            json!({"targetId": "fresh"})
+        } else if method == "Target.attachToTarget" {
+            assert_eq!(request["params"], json!({"targetId": "fresh", "flatten": true}));
+            json!({"sessionId": "attached"})
+        } else if method == "Browser.getWindowForTarget" {
             json!({"windowId": 7, "bounds": {}})
         } else {
             json!({"result": {"type": "object", "value": value}})
         };
-        let answer = json!({"id": id, "result": result});
+        if request["sessionId"] == "attached" {
+            if method == "Page.navigate" {
+                assert_eq!(request["params"]["url"], START);
+            } else if method == "Page.addScriptToEvaluateOnNewDocument" {
+                let script = request["params"]["source"].as_str().expect("script");
+                assert!(script.starts_with(
+                    "if (window === top && location.origin === 'https://liminaldid.com')"
+                ));
+            }
+        }
+        let answer = json!({"id": id, "result": result, "sessionId": request["sessionId"]});
         stream.write_all(&text_frame(&answer.to_string())).await.expect("answer");
+        if expression.contains(".refresh()") && mock.lock().expect("lock").detach {
+            let event =
+                json!({"method":"Target.detachedFromTarget", "params":{"sessionId":"attached"}});
+            stream.write_all(&text_frame(&event.to_string())).await.expect("detach");
+        }
     }
 }
 
@@ -127,7 +159,7 @@ async fn serve(listener: TcpListener, mock: Shared, url: &'static str) {
                     {"type": "page", "id": "page-1", "url": url},
                     {"type": "page", "id": "other", "url": "https://example.org/"}
                 ]),
-                _ if path.starts_with("/devtools/page/page-1") => {
+                "/devtools/browser/approved" | "/devtools/page/page-1" => {
                     serve_socket(stream, mock).await;
                     return;
                 }
@@ -261,4 +293,65 @@ fn the_two_lists_are_taken_out_of_the_page_answer() {
     assert_eq!(split(&json!({"members": [], "front": []})), Some(Reading::NotYet));
     assert_eq!(split(&json!({"members": "no", "front": []})), None);
     assert_eq!(split(&Value::Null), None);
+}
+
+#[test]
+fn chrome_requires_a_supported_installation_and_a_local_browser_endpoint() {
+    assert_eq!(endpoint("4567\n/devtools/browser"), Some((4567, "")));
+    assert!(!supported(None) && !supported(Some(143)));
+    assert!(supported(Some(144)) && supported(Some(159)));
+    assert_eq!(endpoint("4567\r\n/devtools/browser/test-id\r\n"), Some((4567, "test-id")));
+    for text in [
+        "",
+        "0\n/devtools/browser/id",
+        "65536\n/devtools/browser/id",
+        "123\n/devtools/page/tab",
+        "123\nws://example.org/id",
+        "123\n/devtools/browser/abc/def",
+        "123\n/devtools/browser/id\nx",
+    ] {
+        assert!(endpoint(text).is_none());
+    }
+}
+
+#[tokio::test]
+async fn chrome_decline_opens_nothing_and_approval_uses_only_the_new_tab() {
+    let (port, mock) = made_up_port(signed_view(), "https://example.org/").await;
+    assert!(ChromeTab::request_at(port, "denied").await.is_err());
+    assert!(mock.lock().expect("lock").calls.is_empty());
+    let mut tab = ChromeTab::request_at(port, "approved").await.expect("approve");
+    assert!(matches!(tab.read().await, Ok(Reading::Signed { .. })));
+    tab.wait(Duration::from_millis(20)).await.expect("still open");
+    drop(tab);
+    let calls = mock.lock().expect("lock").calls.clone();
+    assert_eq!(
+        calls,
+        [
+            "Browser.getVersion",
+            "Target.createTarget",
+            "Target.attachToTarget",
+            "Page.enable",
+            "Page.addScriptToEvaluateOnNewDocument",
+            "Page.navigate",
+            "Runtime.evaluate",
+            "Runtime.evaluate"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn closing_the_chrome_tab_ends_the_wait_before_the_next_read() {
+    let (port, mock) = made_up_port(signed_view(), "https://example.org/").await;
+    mock.lock().expect("lock").detach = true;
+    let mut tab = ChromeTab::request_at(port, "approved").await.expect("approve");
+    assert!(matches!(tab.read().await, Ok(Reading::Signed { .. })));
+    let result =
+        tokio::time::timeout(Duration::from_secs(2), tab.wait(Duration::from_secs(300))).await;
+    assert_eq!(result, Ok(Err(AttachError::Closed)));
+}
+
+#[test]
+#[ignore = "requires a local Google Chrome installation, no browser connection"]
+fn live_liminal_chrome_installation() {
+    assert!(chrome_supported(), "no verified Chrome 144 or later");
 }

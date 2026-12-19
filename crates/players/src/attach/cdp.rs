@@ -142,6 +142,7 @@ pub(super) async fn get_json(port: u16, path: &str) -> Result<Value, AttachError
 pub(super) struct Page {
     stream: TcpStream,
     asked: u64,
+    session: Option<String>,
 }
 
 impl Page {
@@ -160,15 +161,33 @@ impl Page {
     }
 
     async fn open_at(port: u16, kind: &str, target: &str) -> Result<Self, AttachError> {
-        if target.is_empty() || !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        if target.is_empty() {
+            return Err(protocol("missing target"));
+        }
+        Self::handshake(port, kind, target, ANSWER).await
+    }
+
+    /// Chrome may wait for the listener to approve the WebSocket upgrade.
+    pub(super) async fn request_chrome(port: u16, target: &str) -> Result<Self, AttachError> {
+        Self::handshake(port, "browser", target, Duration::from_secs(60)).await
+    }
+
+    async fn handshake(
+        port: u16,
+        kind: &str,
+        target: &str,
+        patience: Duration,
+    ) -> Result<Self, AttachError> {
+        if !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(protocol("the page id is not one"));
         }
         let work = async {
             let mut stream = connect(port).await?;
             // The key only has to be 16 bytes in base64. Nothing here depends on it: the answer
             // comes from the port that was just asked what it is.
+            let slash = if target.is_empty() { "" } else { "/" };
             let request = format!(
-                "GET /devtools/{kind}/{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+                "GET /devtools/{kind}{slash}{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
                  Upgrade: websocket\r\nConnection: Upgrade\r\n\
                  Sec-WebSocket-Key: b3JjYS1hdHRhY2gtMDAwMQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
             );
@@ -180,9 +199,9 @@ impl Page {
             if !rest.is_empty() {
                 return Err(protocol("the page spoke before it was asked"));
             }
-            Ok(Self { stream, asked: 0 })
+            Ok(Self { stream, asked: 0, session: None })
         };
-        timeout(ANSWER, work).await.map_err(|_| AttachError::Timeout)?
+        timeout(patience, work).await.map_err(|_| AttachError::Timeout)?
     }
 
     async fn send(&mut self, opcode: u8, payload: &[u8]) -> Result<(), AttachError> {
@@ -352,17 +371,73 @@ impl Page {
         timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)?.map(|_| ())
     }
 
-    /// One request of the protocol, and its `result`. A script that threw is an error.
+    /// Verify the browser that actually approved the connection before opening a tab.
+    pub(super) async fn chrome_major(&mut self) -> Result<u32, AttachError> {
+        let info = self.call("Browser.getVersion", json!({})).await?;
+        info["product"]
+            .as_str()
+            .and_then(|product| product.strip_prefix("Chrome/"))
+            .and_then(|version| version.split_once('.'))
+            .and_then(|(major, _)| major.parse().ok())
+            .ok_or_else(|| protocol("unknown Chrome version"))
+    }
+
+    /// Attach to a new blank tab without enumerating any existing targets.
+    pub(super) async fn new_tab(&mut self) -> Result<(), AttachError> {
+        let tab = self.call("Target.createTarget", json!({"url":"about:blank"})).await?;
+        let target = tab["targetId"].as_str().ok_or_else(|| protocol("no tab"))?;
+        let attached =
+            self.call("Target.attachToTarget", json!({"targetId":target,"flatten":true})).await?;
+        self.session =
+            Some(attached["sessionId"].as_str().ok_or_else(|| protocol("no session"))?.to_owned());
+        Ok(())
+    }
+
+    pub(super) async fn navigate(&mut self, url: &str) -> Result<(), AttachError> {
+        self.call("Page.navigate", json!({"url":url})).await.map(|_| ())
+    }
+
+    /// A closed tab, a new document or revoked approval ends the session.
+    /// Wait before reading so a timer cannot interrupt a partial frame.
+    pub(super) async fn wait_tab(&mut self, delay: Duration) -> Result<(), AttachError> {
+        let deadline = tokio::time::Instant::now() + delay;
+        loop {
+            let mut byte = [0u8; 1];
+            match tokio::time::timeout_at(deadline, self.stream.peek(&mut byte)).await {
+                Err(_) => return Ok(()),
+                Ok(Err(_) | Ok(0)) => return Err(AttachError::Closed),
+                Ok(Ok(_)) => {}
+            }
+            let raw = timeout(ANSWER, self.receive()).await.map_err(|_| AttachError::Timeout)??;
+            let event: Value = serde_json::from_slice(&raw).map_err(|_| protocol("bad event"))?;
+            match event["method"].as_str() {
+                Some(
+                    "Target.detachedFromTarget" | "Inspector.detached" | "Inspector.targetCrashed",
+                ) => return Err(AttachError::Closed),
+                Some("Page.frameNavigated") if event["params"]["frame"]["parentId"].is_null() => {
+                    return Err(AttachError::Closed);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// One request of the protocol and its result.
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, AttachError> {
         self.asked += 1;
         let id = self.asked;
-        let request = json!({ "id": id, "method": method, "params": params });
+        let mut request = json!({ "id": id, "method": method, "params": params });
+        if let Some(session) = &self.session {
+            request["sessionId"] = json!(session);
+        }
         self.send(0x1, request.to_string().as_bytes()).await?;
         loop {
             let raw = self.receive().await?;
             let answer: Value =
                 serde_json::from_slice(&raw).map_err(|_| protocol("a message is not JSON"))?;
-            if answer.get("id").and_then(Value::as_u64) != Some(id) {
+            if answer.get("id").and_then(Value::as_u64) != Some(id)
+                || answer["sessionId"].as_str() != self.session.as_deref()
+            {
                 continue;
             }
             if let Some(error) = answer.get("error") {
@@ -392,7 +467,7 @@ impl Page {
             "expression": expression,
             "awaitPromise": true,
             "returnByValue": true,
-            "userGesture": true,
+            "userGesture": self.session.is_none(),
         });
         let work = async {
             let result = self.call("Runtime.evaluate", params).await?;
