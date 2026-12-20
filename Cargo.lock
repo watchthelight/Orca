@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "orca-app"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "data-encoding",
  "getrandom 0.4.4",
@@ -4144,11 +4144,11 @@ dependencies = [
 
 [[package]]
 name = "orca-balance"
-version = "3.1.49"
+version = "3.1.50"
 
 [[package]]
 name = "orca-catalog"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -4168,7 +4168,7 @@ dependencies = [
 
 [[package]]
 name = "orca-desktop"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "log",
  "orca-app",
@@ -4185,7 +4185,7 @@ dependencies = [
 
 [[package]]
 name = "orca-diag"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "log",
  "orca-protocol",
@@ -4201,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "orca-engine"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "async-trait",
  "data-encoding",
@@ -4221,7 +4221,7 @@ dependencies = [
 
 [[package]]
 name = "orca-friends"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "data-encoding",
  "ed25519-dalek",
@@ -4239,7 +4239,7 @@ dependencies = [
 
 [[package]]
 name = "orca-install"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "self-replace",
  "tempfile",
@@ -4249,7 +4249,7 @@ dependencies = [
 
 [[package]]
 name = "orca-interface"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "accesskit",
  "data-encoding",
@@ -4265,7 +4265,7 @@ dependencies = [
 
 [[package]]
 name = "orca-lyrics"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "serde",
  "serde_json",
@@ -4273,7 +4273,7 @@ dependencies = [
 
 [[package]]
 name = "orca-native"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "accesskit",
  "data-encoding",
@@ -4299,7 +4299,7 @@ dependencies = [
 
 [[package]]
 name = "orca-players"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "async-trait",
  "log",
@@ -4312,7 +4312,7 @@ dependencies = [
 
 [[package]]
 name = "orca-protocol"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "argon2",
  "blake3",
@@ -4326,7 +4326,7 @@ dependencies = [
 
 [[package]]
 name = "orca-queue"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "orca-balance",
  "orca-protocol",
@@ -4336,7 +4336,7 @@ dependencies = [
 
 [[package]]
 name = "orca-session"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "orca-protocol",
  "orca-queue",
@@ -4347,7 +4347,7 @@ dependencies = [
 
 [[package]]
 name = "orca-spike-link"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "argon2",
  "blake3",
@@ -4358,7 +4358,7 @@ dependencies = [
 
 [[package]]
 name = "orca-sync"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "orca-protocol",
  "serde",
@@ -4367,7 +4367,7 @@ dependencies = [
 
 [[package]]
 name = "orca-transport"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "bytes",
  "iroh",
@@ -4381,7 +4381,7 @@ dependencies = [
 
 [[package]]
 name = "orca-ui"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -4394,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "orca-update"
-version = "3.1.49"
+version = "3.1.50"
 dependencies = [
  "data-encoding",
  "minisign-verify",

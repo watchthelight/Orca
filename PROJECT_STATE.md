@@ -657,6 +657,46 @@ for an account reconnect and comparison with the live library.
   one token refresh on 401. `scripts/precommit.py` passed 1262 Rust
   tests with 23 ignored and 379 desktop tests with one expected failure.
 
+## Spotify queue capture retest (2026-12-20)
+
+Partially supported at ac9cb38, based on 5df510d. Windows 11 build
+26200, Cargo 1.99.1, Node 26.15.1. Keep 3.1.67 open for live transfer
+and exact removal under decision 0030. The move from 3.1.49 to 3.1.50
+is a patch release. No audit increment.
+
+- Failed before the fix. With the capture task running against two
+  engines in memory, a_short_lock_between_polls took the guest entry
+  made during a lock. reconnect_does_not_consume took an old entry
+  again when it disappeared for the first read after reconnect. The
+  task now watches Pod permission and connection changes between
+  reads. It skips the first snapshot on return and keeps the entry IDs
+  for the lifetime of this Pod.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-engine -p orca-players -- spotify_queue:: appended_copies`
+  passed ten tests. With the Tokio clock paused and simulated players,
+  repeated_host_and_guest_copies checked three copies of one track.
+  Both sides agreed on the item IDs and owners. The guest's copy stayed
+  in the manual queue until the host's answer arrived. A dropped link
+  with an unanswered addition and a lock through the retry left that
+  entry alone. The other cases covered a failed Spotify read, an
+  off and on cycle, a lock between polls and the reconnect above.
+  scripts/precommit.py passed 1347 Rust tests with 39 ignored.
+- Passed simulation. Ran `node queue-test.mjs` at the pinned private
+  control revision 1a7b34c. The page refused duplicate or ambiguous
+  matches and a mismatched track. Only the exact copy was removed.
+- Passed live for reads. A local read-only probe (`node lookup.mjs`,
+  outside git) ran the release's Spotify queue control at 1a7b34c and
+  catalog at 770a624 on the existing desktop connection. The manual
+  queue was empty before and after the two by-ID lookups. Both IDs
+  matched the catalog search. No live entry was added or removed.
+  No playback, library change or player restart.
+- Built the native 3.1.50 debug app with Cargo. The isolated Windows
+  run of `scripts/probes/keyboard.py OUT --host` created and ended a
+  Pod with a simulated player and ran the playing fixture. Both closed
+  with a tray removal warning on the separate desktop. Alongside it,
+  `net-surface.ps1 -Root orca-native -Seconds 48` saw the process in
+  957 of 1392 readings, no TCP listener, 14 outgoing rows, four UDP
+  bindings and eight brief sockets. The native app has no WebView2 page.
+
 ## Spotify queue capture audit (2026-12-19)
 
 Passed simulation at 63c07d8. Windows 11 build 26200, Cargo 1.99.1,

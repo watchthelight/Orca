@@ -651,7 +651,7 @@ jobs:
           $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
           "program, Start menu link, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
 
-      - name: upgrade a signed 3.1.35 installation on the Windows runner
+      - name: upgrade a signed 3.1.49 installation on the Windows runner
         shell: pwsh
         timeout-minutes: 5
         run: |
@@ -661,10 +661,10 @@ jobs:
           $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
           $marker = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca\upgrade-check.txt'
           $old = Join-Path $env:RUNNER_TEMP 'previous-orca.exe'
-          Invoke-WebRequest -Uri 'https://github.com/watchthelight/Orca/releases/download/v3.1.35/Orca.exe' -OutFile $old -MaximumRetryCount 2
-          $expected = '408e7987504ec3cffb5a14e19e621dbf9e4025c0fbe38000f466aa6bd82fac60'
-          if ((Get-FileHash -LiteralPath $old).Hash -ne $expected) { throw 'unexpected 3.1.35 download' }
-          if ((Get-AuthenticodeSignature $old).Status -ne 'Valid') { throw 'invalid 3.1.35 signature' }
+          Invoke-WebRequest -Uri 'https://github.com/watchthelight/Orca/releases/download/v3.1.49/Orca.exe' -OutFile $old -MaximumRetryCount 2
+          $expected = '0d388ea777707323d6b686dcd93275da491fb20d0a9b907ae4b4825daf7e4d31'
+          if ((Get-FileHash -LiteralPath $old).Hash -ne $expected) { throw 'unexpected 3.1.49 download' }
+          if ((Get-AuthenticodeSignature $old).Status -ne 'Valid') { throw 'invalid 3.1.49 signature' }
           foreach ($source in @($old, (Resolve-Path 'out/Orca.exe').Path)) {
             $version = (Get-Item -LiteralPath $source).VersionInfo.ProductVersion
             $folder = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))

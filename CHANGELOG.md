@@ -4,6 +4,13 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.50 - 2026-12-20
+
+- If the host briefly locks the Pod queue, Orca now leaves the guest's Spotify additions from that interval in Spotify. Capture resumes from a fresh snapshot when the host unlocks the queue.
+- Orca remembers which Spotify entries it has seen in this Pod after a reconnect, a failed read or turning capture off and on. You can still add another copy of the same song.
+- Spotify queue capture remains off by default in Settings > Music player. Queue reads and track lookups passed with Spotify desktop. Transfer and removal were tested with simulated entries.
+- Player support, Pod protocol and sync timing are unchanged from 3.1.49.
+
 ## 3.1.49 - 2026-12-20
 
 - Orca follows Windows text size when it opens or regains focus. Text and controls grow together as space allows. Enlarge the window to fit more of the requested size. The compact player keeps its fixed size.
