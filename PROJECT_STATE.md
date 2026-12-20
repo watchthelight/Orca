@@ -895,6 +895,49 @@ passed both tests. `scripts/precommit.py` passed at `e55e70c` with
 1244 Rust tests passed and 23 ignored. Rebuilding at 3.1.12 and running
 the same probe with `OUT 2 1 5 2` passed on NVIDIA.
 
+## Radeon startup retest (2026-12-20)
+
+Base `5240ee7`, probe and tests `c18f5fb`. Windows 11 build 26200,
+Cargo 1.99.1, Python 3.11.9 and Pillow 12.2.0. Win32_VideoController
+listed Intel(R) Graphics 32.0.101.9150 and NVIDIA GeForce RTX 5070
+Laptop GPU 32.0.16.1771. Keep 3.1.32 open at 3.1.34.
+
+- Failed before the fix. With `--before OLD_DEBUG_EXE --adapter "Intel(R) Graphics"`,
+  the earlier build drew on NVIDIA and the replacement drew on Intel.
+  The probe reported only Intel. The saved capture logs for the Intel
+  update row on 2026-12-19 show the same switch. That row measures the
+  replacement only. The probe now applies the adapter and sample options
+  to both launches, checks each log and records both choices.
+- Passed simulation. `python scripts/probes/test_radeon_startup.py`
+  passed five tests, including rejection of a build that ignored the
+  adapter selection. `cargo test --locked -p orca-ui --lib window::sample_tests`
+  passed four fallback tests. The pre-commit scans and Python compilation
+  passed.
+- Passed live on Intel and NVIDIA. Built with `cargo build --locked -p orca-native`.
+  Ran `python scripts/probes/radeon-startup.py OUT` with a fresh folder
+  per row, a simulated player and accounts off. Used `--adapter "Intel(R) Graphics"`
+  for Intel, the default for NVIDIA and `--single` for one sample.
+  Home was visible in each first content capture and after idle.
+- Passed simulation for update restarts. `--before OLD_DEBUG_EXE` replaced
+  a debug copy of 3.1.22 with 3.1.34 in the same isolated profile. Both
+  launches used the same adapter and four samples in each update run.
+
+| Adapter and start | Samples | First content (ms) | Idle (s) | CPU (% of one core) |
+| --- | ---: | ---: | ---: | ---: |
+| Intel, fresh profile | 4 | 945.9 | 15.07 | 0.00 |
+| Intel, update restart | 4 | 881.4 | 15.08 | 0.00 |
+| Intel, fresh profile | 1 | 505.0 | 15.08 | 0.31 |
+| NVIDIA, fresh profile | 4 | 888.5 | 15.08 | 0.00 |
+| NVIDIA, update restart | 4 | 908.8 | 15.08 | 0.10 |
+
+One observation per row. First content includes capture time. The trace
+showed no frame starts during idle. CPU values are rounded by
+`window-capture.ps1`. The driver overlay setting was unknown.
+
+Not tested live on the affected Radeon. The first start after boot and
+the update restart still need captures and idle measurements with the
+overlay on and off. No version change, tag or release.
+
 ## Radeon startup audit (2026-12-19)
 
 Probe and tests `4733d0a`. Windows 11 build 26200, Intel(R) Graphics
