@@ -1002,6 +1002,32 @@ Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
 
 ## Discord presence audit (2026-12-19)
 
+### Discord connection and switch retest (2026-12-19)
+
+Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1. Base
+`6f14194`, fix and tests `31f2ecf`. Keep 3.1.22 open at version 3.1.34.
+
+- Failed before the fix. With the new tests,
+  `cargo test --locked -p orca-app --lib -- a_refused_activity a_blocked_count_write`
+  timed out on a refused activity and a count write blocked during switch-off.
+  Orca now retries after refusal. Each write and its reply share a five
+  second deadline. A partially written frame ends the connection.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native discord`
+  passed 25 tests and ignored four. A Windows pipe closed before READY.
+  Settings reported a retry and another pipe accepted 2 of 8 without a
+  Pod change, then accepted the clear. Idle Privacy schedules a refresh
+  while the enabled switch is visible. Settings distinguishes acceptance
+  by Discord from whether another person can see the activity.
+- Failed live. Ran `live_discord_acknowledges_a_clear --ignored --nocapture`
+  in the orca-app test binary with the app id supplied at runtime. Both
+  pipes closed without READY. Both fresh connections also closed before
+  any write in the 100 ms check. No activity or clear was sent. The
+  reason for the early disconnect is unknown. No restart this time.
+- Not tested live. Profile visibility, count changes, recovery across
+  restart and removal still need a working Discord connection.
+- `scripts/precommit.py` passed with 1318 Rust tests passed, 35 ignored,
+  379 desktop tests passed and one expected failure. No release or tag.
+
 ### Discord reconnect retest (2026-12-19)
 
 Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1. Base
