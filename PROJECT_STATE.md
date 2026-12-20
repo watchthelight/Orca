@@ -651,6 +651,54 @@ Keep 3.1.67 open for live transfer and exact removal under decision 0030.
   next append was refused. No real Spotify queue was read or changed.
 - `scripts/precommit.py` passed 1259 Rust tests with 23 ignored.
 
+## Accessibility retest (2026-12-20)
+
+Passed 3.1.62 at c100816 on top of 78c59f0. Working version
+3.1.44 to 3.1.49. Windows 11 build 26200, RTX 5070 Laptop GPU,
+1100x740, 96 DPI. Separate desktop, test profile, accounts off.
+No music or player app was started.
+
+- Passed live for keyboard and focus. Built with
+  `cargo build --locked -p orca-native`. With ORCA_DEV_TEXT_PERCENT=120,
+  `python scripts/probes/keyboard.py OUT --host` created and ended an
+  empty Pod using the simulated player. Tab and Down reached Profile
+  and Music player. Back returned focus to Settings on both Home and
+  the Pod. All inspected focusable controls had names. The playing
+  fixture also passed row navigation, Next, Volume and Pod chat.
+  Both processes exited cleanly. The separate desktop reported a tray
+  icon removal error on exit.
+- Passed live for NVDA 2026.3.2 reading focused controls. A local
+  NVDA scratchpad probe on the isolated desktop used FindFirstBuildCache
+  for HasKeyboardFocus under the test window every 65 ms and called
+  speech.speakObject on changes. Its silent speech log included the
+  Settings button, Profile and Music player tabs, Add tracks, Volume
+  with its value, Pod chat with its toggle state and Full window.
+  The inactive desktop did not deliver ordinary foreground announcements.
+  Automatic speech on an active desktop and audible output remain untested.
+- Passed live for larger text. A local Windows probe (`live.py` and
+  `motion.ps1`, outside git) set TextScaleFactor to 120 for startup,
+  restored the absent value and used the keyboard steps above. The old
+  window used only DPI. The first enlarged Pod picture showed Mute on
+  top of Next. After allowing the volume slider to shrink, the UI
+  Automation bounds left 10 pixels between them. Inspected the picture.
+  The full window fits the increase to its minimum layout. The fixed
+  compact window keeps display DPI.
+- Passed live for motion. The same probe turned client area animation
+  off through SystemParametersInfoW during the compact transition and
+  restored it in a finally block. GetClientRect went from 1099x740 to
+  360x160 in 16 ms with no intermediate size observed. Returned to the
+  full window and ended the Pod with the keyboard.
+- Failed before the fixes. `reducing_motion_midway_finishes_either_direction`
+  kept moving and `larger_text_leaves_next_and_mute_separate` reproduced
+  the overlap. Passed after the fixes. `cargo test --locked -p orca-ui --lib`
+  passed 42 tests and `cargo test --locked -p orca-interface --test names`
+  passed three. The pre-commit run passed 1341 Rust tests with 39 ignored.
+- `net-surface.ps1 -Root orca-native -Seconds 48` alongside the keyboard
+  probe saw Orca in 1101 of 1533 readings, no TCP listener, 15 outgoing
+  rows including loopback attempts, four UDP bindings and eight brief
+  sockets. The native program has no WebView2 page. The old page and
+  WebRTC probes do not exercise this release.
+
 ## Accessibility audit (2026-12-19)
 
 Partially supported at 42541c5. Windows 11 build 26200, 1100x740,

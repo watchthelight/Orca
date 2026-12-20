@@ -4,6 +4,15 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.49 - 2026-12-20
+
+- Orca follows Windows text size when it opens or regains focus. Text and controls grow together as space allows. Enlarge the window to fit more of the requested size. The compact player keeps its fixed size.
+- Turning off Windows animation effects during a switch to or from the compact player now finishes the switch immediately. Next and Mute stay separate in narrow Pod windows.
+- Add tracks keeps results visible while a new search loads. Fast scrolling no longer leaves blank rows. Late replies no longer replace newer searches or undo a confirmed like.
+- The cover and sky fade together. Restoring a maximized window after a display change brings the title bar back within reach.
+- Discord presence retries failed connections and handles quick changes to the sharing setting. The restart check with Discord is still open.
+- Player support, Pod protocol and sync timing are unchanged from 3.1.35.
+
 ## 3.1.35 - 2026-12-19
 
 - Update both computers for Discord Sync. When the host and guest choose Sing or Listen, Orca checks Pod timing against UTC(NIST) and Cloudflare. Both time services see your IP address. Orca leaves your system clock alone and uses Pod timing if the checks fail or disagree.
