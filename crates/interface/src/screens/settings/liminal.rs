@@ -48,7 +48,7 @@ pub mod words {
     pub const NOT_SHARED: &str = "This system does not share who is fronting.";
     pub const NOBODY: &str = "Nobody is shown as fronting.";
     pub const FOLLOW: &str = "Use who is fronting as my name and picture";
-    pub const FOLLOW_LINE: &str = "When several members front together, Orca uses the first member's name and combines their pictures. Turn this off to use your own name and picture.";
+    pub const FOLLOW_LINE: &str = "Orca joins the names shown as fronting with + and combines their pictures. Turn this off to use your own name and picture.";
     pub const FOLLOW_NEEDS: &str = "Connect a public profile or sign in first.";
     pub const SIGN_IN: &str = "Sign in to Liminal";
     pub const OPEN_WINDOW: &str = "Open the Liminal window";

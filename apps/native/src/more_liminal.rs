@@ -5,7 +5,7 @@
 //! The reading itself is the program library's (`orca_app::liminal`), on its own timer. Here is
 //! what the shell does with it: keeps the profile and the choice in the profile file, shows the
 //! last picture of the system in Settings, and, when the listener asked for it, uses the
-//! fronting member's name and picture as theirs. A failed reading is never shown: the library
+//! fronting members' names and picture as theirs. A failed reading is never shown: the library
 //! keeps the last good picture and logs the fault once.
 
 use orca_app::liminal::{self, Sign, Status};
@@ -111,7 +111,7 @@ impl Shell {
         }
     }
 
-    /// The name this side goes by in a Pod and with friends: the fronting member's when the
+    /// The name this side goes by in a Pod and with friends: the fronting members' when the
     /// listener asked for that and somebody is fronting, otherwise the listener's own.
     #[cfg(test)]
     pub fn pod_name(&self) -> String {
@@ -210,8 +210,7 @@ impl Shell {
             self.tell_name();
         }
         if together.len() > 1 {
-            // Two or more are fronting: one picture of them all, in the site's order. The name
-            // stays the first one's.
+            // The picture follows the same order as the shared name.
             self.take_cofront(together);
             return;
         }

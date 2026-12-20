@@ -99,13 +99,18 @@ without redirects. Any other host is refused.
 
 ## What goes to the Pod
 
-Only when the listener turns on "Use who is fronting as my name and picture", which is off until
-they do: the name of the member who is fronting first, and that member's picture, as the Pod's
-name and picture for this listener, as any saved name and picture are. The people in the Pod see
-them and see them change when the front changes (the name goes by the Pod's rename, the picture
-by the same path as a new picture). Nicknames, the other members, who else is near the front and
-the system's name stay on this computer. Friends see the same name Orca tells them for the
-listener. Turning the setting off puts the listener's own saved name and picture back at once.
+On 2026-12-19 the owner asked for both names when two members front together.
+With "Use who is fronting as my name and picture" on, the Pod and Friends see
+the names shown as fronting in Settings, in the same order as the picture.
+For example, two members appear as `Alex + River`. The Pod name can hold 40
+characters and 120 UTF-8 bytes. When the full list does not fit, Orca keeps
+whole names in order and adds a count such as ` +2`. It shortens the first
+name only if necessary. Changes to the list trigger a rename even if the
+first member stays the same.
+
+Sharing is off by default. A signed-in window requires its own choice.
+Nicknames, inactive members and the system's name stay on this computer.
+Turning the setting off restores the listener's saved name and picture.
 
 The member's name is used, not a nickname, because the name is what the other members of the
 system call that member in Liminal's own pages. Which of a member's nicknames to show is an open
@@ -126,9 +131,8 @@ Decided by the owner on 2026-12-17, in his words:
 > When someone switches in or out, crossfade using the existing motion tokens, no sliding.
 > Show it everywhere that member's picture appears: seats, Friends and Pod Chat."
 
-His earlier choice "Name, first fronter" stands: the Pod name is the first fronter's. Only the
-picture merges. With one member fronting nothing changes: that member's own picture, as
-before.
+The name decision above supersedes the original first-member rule.
+With one member fronting, Orca still uses that member's name and picture.
 
 Geometry, in `crates/interface/src/cofront.rs`, in the picture's pixels with y down and
 angles in degrees clockwise from east (90 is down). Slices go in Liminal's order of the front,
@@ -203,7 +207,7 @@ Liminal user sees a field and a disabled sign-in button with the reason beside i
 The public profile is the profile owner's choice: the listener can only connect a profile that
 its owner made public, and Liminal itself returns nothing for one that is not. Connecting
 somebody else's public profile is possible, as it is for anyone with the link. Orca does not
-check that the profile is the listener's own and cannot. The fronting member's name and picture
+check that the profile is the listener's own and cannot. The fronting members' names and picture
 are then shown to the Pod as the listener's; that is the listener's act, and the text says so.
 
 ## How sign-in works without Orca reading a password
@@ -438,8 +442,8 @@ Passed live (a real co-front, `sameoldshell`, Silly Goose Squad, 2026-12-17):
   the initial T on the soft color of its hue, a thin dark seam, the circle crop, Mihou's picture
   centred in its half, the same picture in all three places. The picture the program kept and
   would send (96 pixels, 4.5 KB WebP, source `liminal`) looked the same. The live run did not
-  read the Pod name back; that it is the first fronter's is asserted by the tests of
-  `more_cofront_tests.rs` with made-up fronters (`pod_name` is `Sage` for `Sage, Alex`).
+  read the Pod name back. At the time, `more_cofront_tests.rs` checked the first member's
+  name alone. The 2026-12-19 change above replaces that expectation.
 - Orca's own worker (`orca_app::liminal::Liminal` on the real site, five-minute schedule, the
   shell's `liminal_changed` and composer behind it, no window) read the profile, found the two
   fronting at its first read and composed once. The shell was told again every five seconds

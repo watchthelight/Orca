@@ -75,6 +75,22 @@ fn system(names: &[&str]) -> Snapshot {
     }
 }
 
+#[test]
+fn cofront_names_keep_whole_names_and_respect_both_protocol_limits() {
+    let long = "x".repeat(38);
+    let wide = "\u{1f3b5}".repeat(32);
+    assert_eq!(system(&[]).front_name(), None);
+    assert_eq!(system(&["  ", " A ", "B"]).front_name().as_deref(), Some("A + B"));
+    assert_eq!(system(&["A + B", "C", &long]).front_name().as_deref(), Some("A + B + C +1"));
+    assert_eq!(system(&[&long, "B"]).front_name(), Some(format!("{} +1", "x".repeat(37))));
+    assert_eq!(
+        system(&[&wide, "B", "C"]).front_name(),
+        Some(format!("{} +2", "\u{1f3b5}".repeat(29)))
+    );
+    assert_eq!(system(&["A", "B\nC"]).front_name().as_deref(), Some("A +1"));
+    assert_eq!(system(&["A", "B", "C"]).front_name().as_deref(), Some("A + B + C"));
+}
+
 /// A plain 96 by 96 picture of one color, as the WebP the program keeps.
 fn own_webp() -> Vec<u8> {
     let rgba: Vec<u8> = (0..96 * 96).flat_map(|_| [200, 120, 60, 255]).collect();
@@ -212,10 +228,10 @@ async fn the_sent_picture_is_the_merged_one_while_the_switch_is_on_and_the_own_o
     assert_eq!(shell.pod_name(), "Bash");
 
     assert_eq!(shell.more.beyond.liminal.fronting, ["Sage", "Alex"]);
-    // On: the merged picture is made and kept, and the name is the first one's.
+    // On: the name and merged picture follow the same order.
     assert!(shell.liminal_key(keys::FOLLOW));
     assert_eq!(shell.more.followed.composed, 1);
-    assert_eq!(shell.pod_name(), "Sage");
+    assert_eq!(shell.pod_name(), "Sage + Alex");
     until("the merged picture is kept", || {
         shell.core.avatar_get().is_some_and(|saved| saved.source == Some(Source::Liminal))
     })
@@ -266,7 +282,7 @@ async fn signed_in_picture_is_temporary_and_disconnect_restores_the_listener() {
         shell.more.beyond.picture.from.as_deref() == Some("Liminal")
     })
     .await;
-    assert_eq!(shell.pod_name(), "First");
+    assert_eq!(shell.pod_name(), "First + Second");
     let shared = orca_app::avatar::saved_avatar(&shell.core).expect("shared");
     assert_ne!(shared, own);
     assert!(std::fs::read(folder.join("avatar.webp")).expect("on disk") == own);
@@ -341,7 +357,9 @@ async fn live_liminal_chrome_switch_and_disconnect() {
     .await;
     shell.liminal_key(keys::FOLLOW);
     wait_for_picture(&mut shell, "Liminal", &own).await;
-    assert!(shell.pod_name() == shell.more.beyond.liminal.fronting[0]);
+    assert!(
+        Some(shell.pod_name()) == shell.core.liminal_state().snapshot.expect("front").front_name()
+    );
     println!("Public profile applied. Approve the connection in Chrome.");
     assert!(shell.liminal_key(keys::CHROME));
     wait_for_picture(&mut shell, "Spotify", &own).await;
@@ -362,10 +380,9 @@ async fn live_liminal_chrome_switch_and_disconnect() {
     assert!(!shell.more.beyond.liminal.fronting.is_empty(), "no fronting member");
     shell.liminal_key(keys::FOLLOW);
     wait_for_picture(&mut shell, "Liminal", &own).await;
-    let first = &shell.more.beyond.liminal.fronting[0];
-    let expected: String =
-        first.trim().chars().take(orca_protocol::validate::MAX_NAME_CHARS).collect();
-    assert!(shell.pod_name() == expected);
+    assert!(
+        Some(shell.pod_name()) == shell.core.liminal_state().snapshot.expect("front").front_name()
+    );
     assert!(std::fs::read(folder.join("avatar.webp")).expect("saved picture") == own);
     shell.liminal_key(keys::DISCONNECT);
     wait_for_picture(&mut shell, "Spotify", &own).await;
@@ -414,7 +431,9 @@ async fn check_public_recovery(expected: orca_app::liminal::Sign) {
     .await;
     shell.liminal_key(keys::FOLLOW);
     wait_for_picture(&mut shell, "Liminal", &own).await;
-    assert!(shell.pod_name() == shell.more.beyond.liminal.fronting[0]);
+    assert!(
+        Some(shell.pod_name()) == shell.core.liminal_state().snapshot.expect("front").front_name()
+    );
     println!("Public name and picture applied");
 
     let mut private = system(&["First", "Second"]);
@@ -426,7 +445,7 @@ async fn check_public_recovery(expected: orca_app::liminal::Sign) {
     wait_for_picture(&mut shell, "Spotify", &own).await;
     shell.liminal_key(keys::FOLLOW);
     wait_for_picture(&mut shell, "Liminal", &own).await;
-    assert!(shell.pod_name() == "First");
+    assert!(shell.pod_name() == "First + Second");
     assert!(std::fs::read(folder.join("avatar.webp")).expect("on disk") == own);
     println!("Simulated private front required separate consent");
 
@@ -654,7 +673,7 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
     ] {
         sender.core.liminal_hold(system(names));
         sender.liminal_changed();
-        assert_eq!(sender.pod_name(), names[0]);
+        assert_eq!(sender.pod_name(), names.join(" + "));
         assert_eq!(sender.more.beyond.liminal.fronting, names);
         let merged = names.len() > 1;
         until("front applied", || {
@@ -674,7 +693,7 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
         peer.handle(Msg::Friends(
             read,
             Ok(serde_json::json!({
-                "friends": [{"id": "friend", "name": names[0], "has_picture": merged}]
+                "friends": [{"id": "friend", "name": sender.pod_name(), "has_picture": merged}]
             })),
         ));
         if let Some(bytes) = &previous {
@@ -683,6 +702,7 @@ async fn a_peer_loses_the_merged_picture_when_one_member_without_a_picture_remai
         peer.take_pictures(&mut view);
         assert_eq!(view.faces.of(view.host.as_ref().expect("host").id).is_some(), merged, "seat");
         assert_eq!(view.faces.of(view.chat[0].who).is_some(), merged, "Pod Chat");
+        assert_eq!(peer.friends.friends[0].person.name, names.join(" + "));
         assert_eq!(peer.friends.friends[0].person.picture.is_some(), merged, "Friends");
     }
     assert!(!peer.gaps.picture_pixels.contains_key("friend"));
@@ -775,9 +795,9 @@ async fn real_liminal_pictures_read_compose_and_fit() {
     assert!(slices.len() >= 2, "at least two members required");
     let fonts = orca_ui::text::Fonts::new().expect("fonts");
     let (host, guest) = joined_pair().await;
-    let first: String =
-        slices[0].name.trim().chars().take(orca_protocol::validate::MAX_NAME_CHARS).collect();
     for count in 2..=slices.len() {
+        let names: Vec<_> = slices[..count].iter().map(|s| s.name.as_str()).collect();
+        let name = system(&names).front_name().expect("co-front name");
         let composed = orca_interface::cofront::compose(
             &slices[..count],
             picture::SIZE,
@@ -787,7 +807,7 @@ async fn real_liminal_pictures_read_compose_and_fit() {
         .expect("composed");
         let kept = picture::keep_pixels(&composed.rgba).expect("kept");
         assert!(kept.len() <= orca_app::avatar::MAX_AVATAR_BYTES, "{count}: {} bytes", kept.len());
-        let view = received_front(&host, &guest, &first, Some(&kept)).await;
+        let view = received_front(&host, &guest, &name, Some(&kept)).await;
         let received = view.pictures[0].bytes().expect("guest picture");
         assert!(decode(&received).is_some(), "guest can decode the merged picture");
         println!("{count} slices: {} bytes", kept.len());

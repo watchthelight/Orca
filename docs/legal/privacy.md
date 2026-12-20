@@ -160,9 +160,11 @@ Chrome keeps your sign-in in that profile. Orca uses only the new Liminal tab it
 In either browser, Orca gives the Liminal page one small script
 that keeps the answers to the page's own requests for your members and who is fronting. Orca
 reads no cookie, storage or token from the window and never sees your password. When you turn
-on "Use who is fronting as my name and picture", the people in your Pod see the name and picture
-of the member who is fronting, and they change when the front does. Nobody else in the Pod
-sees the other members, nicknames or your system's name. If Liminal changes what it answers,
+on "Use who is fronting as my name and picture", your Pod and friends see the names and
+pictures of the members shown as fronting in Settings. This can include private members
+when you use a signed-in window. When several members front together, Orca joins their
+names with + and combines their pictures. Orca leaves out inactive members, nicknames
+and your system's name. If Liminal changes what it answers,
 Orca keeps the last public copy and says nothing about it. Liminal's own privacy policy covers
 what it does with your account.
 
