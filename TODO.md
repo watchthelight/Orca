@@ -23,6 +23,13 @@ up to date, downloading an update or ready to restart. If a check
 fails, show the reason and offer a retry. Verify each state, including
 a failed check after a successful one.
 
+## Pod admission
+
+- [ ] **Automatically let anyone in.** Add a host toggle to admit anyone
+  with a valid Pod invitation without approving each person. Check both
+  links and codes, and verify that turning the toggle off restores the
+  usual approval rules.
+
 ## Fixes to make next
 
 - [ ] **SoundCloud linking and volume.** The owner reports that linking
