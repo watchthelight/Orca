@@ -9,6 +9,8 @@ The overlay label records the operator's setting. This never changes it.
 For a cold run, invoke first after boot. A fresh profile alone cannot prove a
 cold start. With --before, run the earlier build first, replace the scratch
 copy and exercise Orca's restart argument. No download or installer is tested.
+--adapter and --single apply to both builds. If the earlier build cannot
+select the requested adapter, omit --adapter and check both names in the summary.
 Inspect the PNGs locally. The centre check only rejects blank content.
 """
 
@@ -90,6 +92,18 @@ def debug_env(root, sky=None):
     return env
 
 
+def graphics(log, adapter, single, stage):
+    card = re.search(r"orca::graphics: (.+) at \d+x\d+", log)
+    samples = re.search(r"orca::graphics: samples per pixel: (\d+)", log)
+    if not card or not samples:
+        raise RuntimeError(f"{stage} missing graphics records")
+    if adapter and card[1].casefold() != adapter.casefold():
+        raise RuntimeError(f"{stage} drew on {card[1]} instead of {adapter}")
+    if single and samples[1] != "1":
+        raise RuntimeError(f"{stage} did not select the requested single sample")
+    return card[1], int(samples[1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
@@ -106,28 +120,24 @@ def main():
     root.mkdir(parents=True)
     env = debug_env(root)
     exe = root / "orca-native.exe"
-    previous = None
-    if args.before:
-        debug_copy(args.before, exe)
-        previous = capture(exe, root / "before", env, 0)["process_id"]
-        exe.rename(root / "orca-native.exe.old")
-    debug_copy(args.exe, exe)
     if args.adapter:
         env["ORCA_DEV_ADAPTER"] = args.adapter
     if args.single:
         env["ORCA_SAMPLES"] = "1"
+    previous = before_adapter = before_samples = None
+    if args.before:
+        debug_copy(args.before, exe)
+        before = capture(exe, root / "before", env, 0)
+        before_adapter, before_samples = graphics(
+            "\n".join(before["stderr"]), args.adapter, args.single, "Earlier build")
+        previous = before["process_id"]
+        exe.rename(root / "orca-native.exe.old")
+    debug_copy(args.exe, exe)
     env["ORCA_DEV_FRAME_LOG"] = str(root / "startup.frames")
     dest = root / "after"
     run = capture(exe, dest, env, args.idle, previous)
     log = "\n".join(run["stderr"])
-    adapter = re.search(r"orca::graphics: (.+) at \d+x\d+", log)
-    samples = re.search(r"orca::graphics: samples per pixel: (\d+)", log)
-    if not adapter or not samples:
-        raise RuntimeError("missing graphics records")
-    if args.adapter and adapter[1].casefold() != args.adapter.casefold():
-        raise RuntimeError("Orca drew on another adapter")
-    if args.single and samples[1] != "1":
-        raise RuntimeError("one sample was requested but was not selected")
+    adapter, samples = graphics(log, args.adapter, args.single, "Current build")
     if previous and ("the copy before ended: true" not in log or (root / "orca-native.exe.old").exists()):
         raise RuntimeError("the update restart did not complete")
     idle = run["idle"]
@@ -135,7 +145,8 @@ def main():
         raise RuntimeError("missing idle measurement or final picture")
     first = next((f for f in run["frames"] if content(dest / f["file"])), None)
     final = content(dest / idle["pictures"][0])
-    result = dict(adapter=adapter[1], samples=int(samples[1]), forced_single=args.single,
+    result = dict(adapter=adapter, samples=samples, forced_single=args.single,
+                  before_adapter=before_adapter, before_samples=before_samples,
                   overlay_label=args.overlay, idle_frames=idle_frames(root / "startup.frames", idle),
                   after_update=bool(previous), first_frame_ms=run["reported"]["first_frame_ms"],
                   first_content_ms=first["ms"] if first else None, visible_after_idle=final,
