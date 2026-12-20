@@ -85,6 +85,7 @@ struct Asking {
 }
 
 struct Host {
+    utc: crate::utc::Reference,
     core: Core,
     side: HostSide,
     entrance: Arc<dyn Entrance>,
@@ -124,6 +125,7 @@ pub(crate) async fn run(
     let accepting = tokio::spawn(accept(Arc::clone(&entrance), door_tx.clone()));
     let noticing = tokio::spawn(notices(entrance.notices(), door_tx.clone()));
     let mut host = Host {
+        utc: Default::default(),
         core,
         side,
         entrance,
@@ -470,6 +472,16 @@ impl Host {
     fn second(&mut self) {
         let now = self.core.now();
         let session = self.side.session();
+        let participants = &session.voices().seats;
+        let enabled = self.core.profile.provider != orca_protocol::ProviderKind::Simulated
+            && participants.iter().any(|s| s.who == ParticipantId::HOST)
+            && participants.iter().any(|s| {
+                s.who.is_guest()
+                    && session.minor(s.who).is_some_and(|m| m >= orca_protocol::MINOR_UTC)
+            });
+        let anchor = self.utc.update(self.core.clock, enabled);
+        self.side.set_utc(anchor);
+        let session = self.side.session();
         // The inspector shows the first guest who is connected.
         let shown = self.lines.keys().next().copied();
         let numbers = Numbers {
@@ -477,6 +489,7 @@ impl Host {
             protocol_minor: shown.and_then(|who| session.minor(who)),
             path: shown.and_then(|who| self.lines.get(&who)).map(|line| line.link().path().into()),
             clock: None,
+            utc_checked: anchor.is_some(),
             pings: None,
             status: self.side.status(now),
             theirs: shown.and_then(|who| session.status_of(who)).copied(),

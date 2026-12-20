@@ -198,7 +198,7 @@ fn option(ui: &mut Ui, view: &PodView, k: Key, label: &'static str, icon: Icon, 
     } else if selected {
         "Turn off Discord Sync".into()
     } else {
-        format!("{tip} Shares your part, rounded ping and player timing with this Pod.")
+        format!("{tip} Shares your part, rounded ping and timing with this Pod. Checks time with NIST and Cloudflare.")
     })
     .look(Look {
         corners: Corners::orca(radius::CONTROL),

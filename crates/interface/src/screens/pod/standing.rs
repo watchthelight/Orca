@@ -69,6 +69,7 @@ pub struct Seat {
 pub struct Telemetry {
     pub path: Option<Path>,
     pub clock: Option<Clock>,
+    pub utc_checked: bool,
     pub mine: Follow,
     pub theirs: Option<Peer>,
     pub others: Vec<Seat>,

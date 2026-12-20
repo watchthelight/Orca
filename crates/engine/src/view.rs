@@ -497,7 +497,7 @@ impl From<PathReport> for PathView {
 /// What the guest believes about the host's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ClockView {
-    /// The host's monotonic clock minus this machine's, in microseconds, from the clock exchange.
+    /// The host's wall clock minus this machine's, in microseconds, from the clock exchange.
     /// Not a playback error.
     pub offset_us: i64,
     /// Half the width of the interval the true offset lies in, in microseconds.
@@ -746,6 +746,8 @@ pub struct Telemetry {
     pub path: Option<PathView>,
     /// Guest: the estimate of the host's clock. The host's clock is the reference and has none.
     pub clock: Option<ClockView>,
+    /// Host has a checked UTC reference, or guest corroborated it with a local reading.
+    pub utc_checked: bool,
     /// Guest: counters of the clock exchange.
     pub pings: Option<PingView>,
     /// How this side's player follows the timeline.

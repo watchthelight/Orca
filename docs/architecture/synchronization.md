@@ -94,10 +94,10 @@ offset       o = ((t1 - t0) + (t2 - t3)) / 2        host time minus guest time
 
 The round trip does not say how it divides into the way there and the way back. All that follows
 from the four times is that the true offset lies within `o` plus or minus `d / 2`. So every
-sample is an interval, and the estimate is the sample whose interval is narrowest after it has
-been widened for its age, by 100 microseconds for every second. Nothing is averaged: an average
-of samples with unequal paths is pulled toward the slow ones, and one sample that a scheduler
-held back would spoil the good ones around it.
+sample is an interval widened for its age by 100 microseconds for every second.
+The estimator starts with the narrowest sample. Sometimes the fastest outbound trip and
+the fastest return trip happen in different exchanges. If the common interval cuts the
+uncertainty by at least half, use its midpoint and round the half width up.
 
 - Sixteen samples are kept. Six are gathered 120 ms apart after a start or a reset, then one a
   second.
@@ -113,9 +113,9 @@ held back would spoil the good ones around it.
 
 Pings travel as datagrams beside the message stream, so a large message does not delay them.
 
-One error cannot be removed. If the way up is slower than the way down, the estimate is off by
-half the difference, and neither side can measure that from the four times. The uncertainty
-reported with the offset is the bound: half the round trip of the chosen sample.
+Consistently unequal paths bias the midpoint by half the difference in one-way travel times.
+A participating Discord Sync guest can also compare an independent [UTC reference](../design/discord-alignment.md#shared-utc-reference)
+against this interval. The host still schedules every event on its monotonic clock.
 
 The offset the follower works with is host time minus guest time, two counters that started at
 different moments, so its size says only how much later one side was started. What the

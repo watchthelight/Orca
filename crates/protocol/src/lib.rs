@@ -58,7 +58,9 @@ pub const MAJOR: u8 = 1;
 /// tracks in turns by who added them and answers with the `reordered` event every side already
 /// reads. A guest sends it only to a host of minor 9; a guest of minor 8 or less just sees the
 /// new order.
-pub const MINOR: u16 = 12;
+pub const MINOR: u16 = 13;
+/// Host UTC anchor for participating Discord Sync clients.
+pub const MINOR_UTC: u16 = 13;
 /// Opted-in output estimates and confirmation of player timing.
 pub const MINOR_VOICE_TIMING: u16 = 12;
 /// A host can report the current singers' measured player lead to listeners.

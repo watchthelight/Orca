@@ -187,7 +187,8 @@ fn discord_tracks_singers_ahead_and_behind_across_jitter_and_seek_costs() {
 #[test]
 fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
     use orca_protocol::VoiceMode::*;
-    let mut errors = [Vec::new(), Vec::new()];
+    let mut errors = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut clock_errors = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     let mut most = 0;
     for host_sings in [false, true] {
         for up_us in [12_000, 45_000, 82_000] {
@@ -195,6 +196,7 @@ fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
                 for (i, bucket) in errors.iter_mut().enumerate() {
                     let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
                     world.hide_voice_timing = i == 0;
+                    world.exact_clock = i == 2;
                     world.link.up_us = up_us;
                     world.link.down_us = 95_000 - up_us;
                     world.link.jitter_us = 15_000;
@@ -210,6 +212,21 @@ fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
                     world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
                     world.guest_act(mode(if host_sings { Listen } else { Sing }));
                     for second in 0..60 {
+                        // Independent local references with a combined 5 ms residual bias.
+                        // First available after two checks. Refresh after 32 seconds.
+                        if i == 3 && matches!(second, 9 | 41) {
+                            let host = orca_protocol::clock::UtcAnchor {
+                                unix_zero_us: 1_700_000_000_000_000,
+                                measured_us: world.now,
+                                uncertainty_us: 10_000,
+                            };
+                            world.host.set_utc(Some(host));
+                            world.guest.set_utc(Some(orca_protocol::clock::UtcAnchor {
+                                unix_zero_us: host.unix_zero_us - world.ahead + 5000,
+                                measured_us: world.guest_now(),
+                                ..host
+                            }));
+                        }
                         let cost = [115_000, 152_000, 203_000, 240_000][(phase + second) % 4];
                         world.host_deck.manners.seek_playing_us = cost;
                         world.guest_deck.manners.seek_playing_us = cost;
@@ -217,6 +234,10 @@ fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
                         if second >= 10 {
                             let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
                             bucket.push((gap - 180).abs());
+                            let host =
+                                world.guest.session().host_time(world.guest_now()).expect("clock");
+                            clock_errors[i]
+                                .push(i64::try_from(host.abs_diff(world.now)).expect("us"));
                         }
                     }
                     let commands =
@@ -229,9 +250,59 @@ fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
         }
     }
     let results = errors.map(error_summary);
+    let clocks = clock_errors.map(error_summary);
+    println!("No singer reports / automatic / exact clock / UTC references");
+    println!("clock error, n/median/p95/max (us) {clocks:?}");
     println!("variable seek costs, n/median/p95/max (ms) {results:?}, most commands {most}");
+    assert_eq!(clocks[2], (1200, 0, 0, 0));
+    assert!(clocks[3].2 < clocks[1].2);
+    assert!(results[3].1 <= results[1].1 && results[3].2 <= results[1].2);
+    assert!(results[3].3 <= 130, "worst transient {:?}", results[3]);
     assert!(results[1].1 < results[0].1);
     assert!(results[1].2 < results[0].2);
+}
+
+#[test]
+fn discord_utc_anchors_correct_an_uneven_path_and_expire() {
+    use orca_protocol::{VoiceMode::*, clock::UtcAnchor};
+    let mut world = new();
+    world.link.up_us = 82_000;
+    world.link.down_us = 12_000;
+    world.link.jitter_us = 0;
+    world.join();
+    world.run(3000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(40) };
+    let host = UtcAnchor {
+        unix_zero_us: 1_700_000_000_000_000,
+        measured_us: world.now,
+        uncertainty_us: 3000,
+    };
+    let guest = UtcAnchor {
+        unix_zero_us: host.unix_zero_us - world.ahead,
+        measured_us: world.guest_now(),
+        ..host
+    };
+    let estimate = |w: &World| w.guest.session().clock_estimate(w.guest_now()).expect("clock");
+    world.host.set_utc(Some(host));
+    world.guest.set_utc(Some(guest));
+    world.host_act(mode(Sing)).expect("singer");
+    world.run(2000);
+    assert!(!world.guest.session().wants_utc());
+    assert!(world.guest.session().host_status().expect("report").utc_anchor.is_none());
+    assert!(!estimate(&world).utc_checked);
+    let error =
+        |w: &World| w.guest.session().host_time(w.guest_now()).expect("host time").abs_diff(w.now);
+    assert_eq!(error(&world), 35_000);
+    world.guest_act(mode(Listen));
+    world.run(2000);
+    assert!(world.guest.session().wants_utc());
+    assert!(estimate(&world).utc_checked);
+    assert_eq!(error(&world), 0);
+    world.run(76000);
+    assert!(!estimate(&world).utc_checked);
+    assert_eq!(error(&world), 35_000);
+    world.guest_act(mode(Off));
+    assert!(!world.guest.session().wants_utc());
 }
 
 #[test]
@@ -265,6 +336,11 @@ fn discord_lead_is_sent_only_to_capable_listeners() {
     world.host.receive(world.now, legacy, listen());
     assert!(world.host.session().voices().seats.iter().any(|s| s.who == legacy));
     let mut status = *world.guest.session().host_status().expect("report");
+    status.utc_anchor = Some(orca_protocol::clock::UtcAnchor {
+        unix_zero_us: 1_700_000_000_000_000,
+        measured_us: world.now,
+        uncertainty_us: 2000,
+    });
     status.singer_lead_ms = Some(-55);
     status.voice_timing = Some(orca_protocol::VoiceTiming { output_ms: 125, synced: true });
     let recipients = |world: &World| {
@@ -276,6 +352,7 @@ fn discord_lead_is_sent_only_to_capable_listeners() {
             .filter_map(|out| match out {
                 HostOutput::Send(To::One(id), HostMessage::Status(s)) => {
                     assert_eq!(s.voice_timing.is_some(), s.singer_lead_ms.is_some());
+                    assert_eq!(s.utc_anchor.is_some(), s.singer_lead_ms.is_some());
                     s.singer_lead_ms.map(|_| id)
                 }
                 _ => None,

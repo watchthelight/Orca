@@ -89,6 +89,15 @@ gap in the delay line. While a part is selected, the history continues
 with the panel closed. The history stays in memory and clears when
 monitoring stops or the Pod changes.
 
+## Clock indicator
+
+The host and guest both choose a part. With compatible versions, the host
+shows UTC(NIST) reference after two corroborated time checks. UTC(NIST)
+checked on the guest means the two references agree with the Pod clock
+within its uncertainty. The guest keeps the direct measurement whenever
+it is more precise. Pod clock means no external check is in effect.
+See [shared UTC reference](discord-alignment.md#shared-utc-reference).
+
 ## What to expect
 
 Selecting Sing from Off keeps your music in place. The listener chooses

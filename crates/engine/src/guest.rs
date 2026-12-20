@@ -66,6 +66,7 @@ struct DialDone {
 }
 
 struct Guest {
+    utc: crate::utc::Reference,
     core: Core,
     side: GuestSide,
     dialer: Arc<dyn Dialer>,
@@ -118,6 +119,7 @@ pub(crate) async fn run(
     let (made_tx, mut made) = mpsc::channel(1);
     let hello_caps = core.profile.caps.clone();
     let mut guest = Guest {
+        utc: Default::default(),
         core,
         side,
         dialer,
@@ -590,12 +592,17 @@ impl Guest {
     /// Once a second: the inspector's numbers, and the position while the Pod plays.
     fn second(&mut self) {
         let now = self.core.now();
+        let enabled = self.core.profile.provider != orca_protocol::ProviderKind::Simulated
+            && self.side.session().wants_utc();
+        self.side.set_utc(self.utc.update(self.core.clock, enabled));
         let session = self.side.session();
+        let clock = session.clock_report(now);
         let numbers = Numbers {
             expected_ms: self.position(now),
             protocol_minor: session.seat().map(|seat| seat.minor),
             path: self.line.as_ref().map(|line| line.link().path().into()),
-            clock: session.clock_report(now).map(Into::into),
+            clock: clock.map(Into::into),
+            utc_checked: clock.is_some_and(|c| c.utc_checked),
             pings: Some(session.clock_stats().into()),
             status: self.side.status(now),
             theirs: session.host_status().copied(),

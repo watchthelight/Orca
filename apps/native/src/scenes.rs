@@ -1004,6 +1004,8 @@ impl Shell {
                     now,
                     &self.call.details(
                         self.telemetry.as_ref().and_then(|t| t.tuning).map_or(0, |t| t.offset_ms),
+                        self.telemetry.as_ref().is_some_and(|t| t.utc_checked),
+                        view.role == "host",
                     ),
                     self.call.audible,
                 ))

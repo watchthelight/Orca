@@ -118,6 +118,52 @@ fn the_true_offset_is_always_inside_the_stated_interval() {
 }
 
 #[test]
+fn opposite_queues_give_a_tighter_bound_than_either_round_trip() {
+    let world = World { offset_us: 50_000, drift_ppm: 0.0 };
+    let mut clock = Clock::new(ClockConfig::default());
+    let (at, _) = world.exchange(&mut clock, 1_000_000, 95_000, 0, 5_000);
+    let first = clock.estimate(at).expect("first");
+    assert_eq!(first.offset_us.abs_diff(world.offset_us), 45_000);
+    let (at, _) = world.exchange(&mut clock, 2_000_000, 5_000, 0, 95_000);
+    let pair = clock.estimate(at).expect("pair");
+    assert!(pair.uncertainty_us <= 5_100);
+    assert!(pair.offset_us.abs_diff(world.offset_us) <= 100);
+}
+
+#[test]
+fn utc_must_be_fresh_consistent_and_more_precise_to_steer_playback() {
+    use orca_protocol::clock::UtcAnchor;
+    let world = World { offset_us: 50_000, drift_ppm: 0.0 };
+    let mut clock = Clock::new(ClockConfig::default());
+    let (now, _) = world.exchange(&mut clock, 100_000_000, 80_000, 0, 10_000);
+    let raw = clock.estimate(now).expect("first");
+    let local =
+        UtcAnchor { unix_zero_us: 1_700_000_000_000_000, measured_us: now, uncertainty_us: 4000 };
+    let host = UtcAnchor {
+        unix_zero_us: local.unix_zero_us - 50_000,
+        measured_us: world.host(now),
+        ..local
+    };
+    let refined = raw.with_utc(now, local, host);
+    assert!(refined.utc_checked);
+    assert_eq!(refined.offset_us, world.offset_us);
+    assert!(refined.uncertainty_us < 8100);
+    let slow = raw.with_utc(now, UtcAnchor { uncertainty_us: 80_000, ..local }, host);
+    assert!(slow.utc_checked);
+    assert_eq!(slow.offset_us, raw.offset_us);
+    assert_eq!(slow.uncertainty_us, raw.uncertainty_us);
+    for invalid in [
+        UtcAnchor { measured_us: 0, ..host },
+        UtcAnchor { measured_us: now + 2_000_000, ..host },
+        UtcAnchor { unix_zero_us: host.unix_zero_us + 1_000_000, ..host },
+    ] {
+        assert_eq!(raw.with_utc(now, local, invalid), raw);
+    }
+    let stale = clock.estimate(now + 11_000_000).expect("stale");
+    assert_eq!(stale.with_utc(now + 11_000_000, local, host), stale);
+}
+
+#[test]
 fn the_narrowest_recent_sample_is_the_estimate() {
     let world = World { offset_us: 1_000_000, drift_ppm: 0.0 };
     let mut clock = Clock::new(ClockConfig::default());

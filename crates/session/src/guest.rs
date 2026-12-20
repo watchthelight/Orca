@@ -189,6 +189,7 @@ pub struct GuestSession {
     pending: VecDeque<Intent>,
     last_ready: Option<Ready>,
     clock: Clock,
+    utc: Option<orca_protocol::clock::UtcAnchor>,
     started_unix_ms: u64,
     next_ping: u64,
     host_status: Option<PeerStatus>,
@@ -229,6 +230,7 @@ impl GuestSession {
             pending: VecDeque::new(),
             last_ready: None,
             clock: Clock::new(config.clock),
+            utc: None,
             started_unix_ms: config.started_unix_ms,
             next_ping: 0,
             host_status: None,
@@ -283,7 +285,7 @@ impl GuestSession {
         let duration_ms = replica.queue.current().map_or(0, |item| item.track.duration_ms);
         // Where the track is now, by the host's clock as this side knows it. Without that
         // clock the track stands where the host last placed it.
-        let position_ms = match (replica.timeline.state, self.clock.host_time(now)) {
+        let position_ms = match (replica.timeline.state, self.host_time(now)) {
             (PlayState::Playing, Some(host_now)) => {
                 replica.timeline.position_at(host_now, duration_ms)
             }
@@ -398,6 +400,7 @@ impl GuestSession {
         }
         self.voices = orca_protocol::Voices::default();
         self.voice_enabled = false;
+        self.utc = None;
         self.adverts.clear();
         self.asks = crate::Asks::default();
         self.offer = None;
@@ -641,9 +644,29 @@ impl GuestSession {
     // The clock
     // -----------------------------------------------------------------------------------------
 
+    /// Both sides have elected to participate and can exchange a reference.
+    pub fn wants_utc(&self) -> bool {
+        self.voice_enabled
+            && self.phase == Phase::Joined
+            && self.seat().is_some_and(|seat| seat.minor >= orca_protocol::MINOR_UTC)
+            && self.voices.seats.iter().any(|s| s.who == self.you())
+            && self.voices.seats.iter().any(|s| s.who == ParticipantId::HOST)
+    }
+
+    pub(crate) fn set_utc(&mut self, anchor: Option<orca_protocol::clock::UtcAnchor>) {
+        self.utc = anchor;
+    }
+
     /// The estimate of the host's clock.
     pub fn clock_estimate(&self, now: u64) -> Option<ClockEstimate> {
-        self.clock.estimate(now)
+        let direct = self.clock.estimate(now)?;
+        if self.wants_utc()
+            && let Some(local) = self.utc
+            && let Some(host) = self.host_status.and_then(|s| s.utc_anchor)
+        {
+            return Some(direct.with_utc(now, local, host));
+        }
+        Some(direct)
     }
 
     /// The estimate of the host's clock as an inspector shows it and a status report carries
@@ -653,7 +676,7 @@ impl GuestSession {
     /// uncertainty the estimate names.
     pub fn clock_report(&self, now: u64) -> Option<ClockEstimate> {
         let seat = self.seat.as_ref()?;
-        let mut estimate = self.clock.estimate(now)?;
+        let mut estimate = self.clock_estimate(now)?;
         estimate.offset_us =
             wall_offset(seat.created_unix_ms, self.started_unix_ms, estimate.offset_us);
         Some(estimate)
@@ -666,12 +689,12 @@ impl GuestSession {
 
     /// The host time that belongs to a time on the guest's clock.
     pub fn host_time(&self, local: u64) -> Option<HostMicros> {
-        self.clock.host_time(local)
+        local.checked_add_signed(self.clock_estimate(local)?.offset_us)
     }
 
     /// Host time minus guest time, and whether the estimate can be relied on.
     pub fn clock_offset(&self, now: u64) -> Option<(i64, bool)> {
-        self.clock.estimate(now).map(|estimate| (estimate.offset_us, !estimate.stale))
+        self.clock_estimate(now).map(|estimate| (estimate.offset_us, !estimate.stale))
     }
 
     /// How the clock estimator is run.
@@ -730,6 +753,7 @@ impl GuestSession {
     pub fn link_lost(&mut self, now: u64) -> Vec<GuestOutput> {
         self.voices = orca_protocol::Voices::default();
         self.voice_enabled = false;
+        self.utc = None;
         match self.phase {
             Phase::Over(_) | Phase::New | Phase::Away => Vec::new(),
             _ => match &self.seat {
@@ -1069,6 +1093,9 @@ impl GuestSession {
             }
             if let Some(mode) = mode {
                 self.voice_enabled = *mode != orca_protocol::VoiceMode::Off;
+                if !self.voice_enabled {
+                    self.utc = None;
+                }
             }
         }
         let intent = Intent {

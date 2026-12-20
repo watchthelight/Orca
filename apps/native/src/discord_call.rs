@@ -275,8 +275,18 @@ impl Monitor {
         self.candidate = Some(outputs);
     }
 
-    pub fn details(&self, offset_ms: i32) -> String {
+    pub fn details(&self, offset_ms: i32, utc_checked: bool, host: bool) -> String {
         let mut details = Vec::new();
+        if self.opted {
+            details.push(
+                match (utc_checked, host) {
+                    (true, true) => "UTC(NIST) reference",
+                    (true, false) => "UTC(NIST) checked",
+                    _ => "Pod clock",
+                }
+                .to_owned(),
+            );
+        }
         if offset_ms != 0 {
             details.push(format!("Manual offset {offset_ms:+} ms"));
         }
@@ -458,9 +468,9 @@ mod tests {
         monitor.observe_outputs(active);
         assert!(monitor.outputs.music.is_none());
         monitor.observe_outputs(active);
-        assert!(monitor.details(0).contains("Shared Bluetooth A2DP ~125 ms"));
-        assert!(!monitor.details(0).contains("Manual offset"));
-        assert!(monitor.details(50).contains("Manual offset +50 ms"));
+        assert!(monitor.details(0, false, false).contains("Shared Bluetooth A2DP ~125 ms"));
+        assert!(!monitor.details(0, false, false).contains("Manual offset"));
+        assert!(monitor.details(50, false, false).contains("Manual offset +50 ms"));
         monitor.observe_outputs(Outputs::default());
         assert_eq!(monitor.outputs, Outputs::default());
         monitor.opted = true;

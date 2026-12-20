@@ -1228,6 +1228,9 @@ pub struct PeerStatus {
     /// Only exchanged with participating clients on minor 12.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_timing: Option<crate::VoiceTiming>,
+    /// Host reference for Discord Sync, minor 13.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_anchor: Option<crate::clock::UtcAnchor>,
     /// What the drift controller is doing.
     pub lock: LockState,
     /// Corrections made since the sender joined.
@@ -1566,6 +1569,15 @@ impl Validate for PeerStatus {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         safe_integer(self.generation, "generation")?;
+        if let Some(utc) = self.utc_anchor {
+            safe_integer(utc.unix_zero_us, "utc_anchor.unix_zero_us")?;
+            safe_integer(utc.measured_us, "utc_anchor.measured_us")?;
+            ensure(
+                (1..=300_000).contains(&utc.uncertainty_us),
+                "utc_anchor",
+                "invalid uncertainty",
+            )?;
+        }
         ensure(
             self.voice_timing.is_none_or(|t| t.output_ms <= 200),
             "voice_timing.output_ms",

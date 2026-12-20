@@ -85,6 +85,9 @@ A field that may be `null` may also be left out. The reference implementation al
   guests on minor 12 or later exchange it with the host. A guest reports
   its local timing and the host sends the group result. A singer's output
   allowance goes to listeners only. Older peers keep the previous fields.
+- Minor 13 adds an optional `utc_anchor` to host status during Discord Sync.
+  Only participating guests at minor 13 or later receive it. Guests never
+  supply the host with a time reference.
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -442,6 +445,7 @@ that is not known is `null`. A `status` is a report. It never changes session st
 | `corrections` | Corrections made since the sender joined |
 | `offset_us`, `uncertainty_us` | Estimated host wall clock minus the sender's wall clock, and the half-width of the interval the estimate lies in |
 | `rtt_us` | Round-trip time of the clock exchange |
+| `utc_anchor` | Optional host UTC estimate at monotonic zero (`unix_zero_us`), monotonic reading at measurement (`measured_us`) and estimated `uncertainty_us` from 1 to 300000. All are integer microseconds. |
 | `drift_ppb` | Estimated rate at which the two clocks move apart, in parts per billion |
 
 `error_ms` compares positions that the players report. It says nothing certain about what is
