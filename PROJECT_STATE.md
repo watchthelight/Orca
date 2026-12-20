@@ -1031,6 +1031,31 @@ Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
 
 ## Discord presence audit (2026-12-19)
 
+### Discord activity retry (2026-12-19)
+
+Windows 11 build 26200, Discord Phoenix 2.0.101989, Cargo 1.99.1.
+Base `8ff6c74`, fix and tests `bbea277`. Keep 3.1.22 open at 3.1.34.
+
+- Failed before the fix. `cargo test --locked -p orca-app --lib a_dropped_first_activity`
+  timed out after READY when the first listener dropped the activity.
+  The worker stopped scanning before it reached the working listener.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native discord`
+  passed 26 tests and ignored four. The new Windows pipe test skipped a
+  different account and sent the same 2 of 8 to a matching listener, then
+  cleared it. The restart test allowed a new account after switch-off.
+  Privacy distinguishes a failed connection from an unconfirmed activity.
+- Failed live. `live_discord_acknowledges_a_clear --ignored --nocapture`
+  in the orca-app test binary with the application id supplied at runtime
+  received no READY. Fresh connections to both pipes closed before a write.
+  Windows `GetNamedPipeServerProcessId` matched both to Discord. A separate
+  `CreateFileW` check of the documented path also ended with Windows
+  error 109 on both pipes. No status or clear was sent. The cause is unknown.
+- Not tested live. Profile visibility, counts, recovery after restart and
+  removal still require a working connection. No release or version change.
+- `scripts/precommit.py` passed with 1321 Rust tests passed and 36
+  ignored. The desktop had 379 passed and one expected failure.
+  Svelte reported no errors or warnings.
+
 ### Discord connection and switch retest (2026-12-19)
 
 Windows 11 build 26200, Discord 2.0.101989, Cargo 1.99.1. Base
