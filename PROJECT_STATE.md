@@ -3,6 +3,30 @@
 
 Last updated: 2026-12-20.
 
+## Published 3.1.49 (2026-12-20 13:40 UTC)
+
+Tag v3.1.49 at 06f77c5 includes 3.1.35 through 78c59f0, the window,
+Discord, transition and search fixes through a72cb0d and the
+[accessibility retest](#accessibility-retest-2026-12-20) at c100816.
+The release pre-commit run passed 1341 Rust tests with 39 ignored,
+379 desktop tests with one expected failure and Svelte with no errors
+or warnings. scripts/checks/protocol_fixtures.py checked 216 files.
+
+- Passed live. [Run 50630965099](https://github.com/watchthelight/Orca/actions/runs/50630965099)
+  built and signed the native app. The Windows runner checked startup,
+  install, uninstall and upgrade from signed 3.1.35. Its installed
+  screenshot showed the opening screen extending beyond the runner
+  desktop. The separate window placement audit remains open. No local
+  orca-test VM was available for the older NSIS migration.
+- The draft matched the release notes and SHA-256 sums. Checked the
+  Authenticode publisher against 3.1.35, timestamp, both version fields
+  and the update signature with the update example's verify command.
+  gh attestation verify matched the tagged workflow and all three
+  subjects. embedded-scripts.mjs checked all 20 player scripts.
+- Passed live. After publication the update example's fetch command as
+  3.1.35 offered 3.1.49 and verified 39918352 bytes. Get-FileHash
+  matched the draft and published SHA-256. No service deployment.
+
 ## Published 3.1.35 (2026-12-20 01:29 UTC)
 
 Tag v3.1.35 at 7635922 includes the shared UTC checks from ab9e2fd.
