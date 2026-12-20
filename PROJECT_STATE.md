@@ -3,6 +3,58 @@
 
 Last updated: 2026-12-20.
 
+## TIDAL retest (2026-12-20)
+
+Passed simulation at 1be7147 on Windows 11 build 26200 with Cargo
+1.99.1. Get-Item on TIDAL.exe reported 2.49.0.0. Get-Process found
+no running TIDAL player. It stayed closed. Keep 3.1.77 open for a
+live restart, exact playback, seek and volume check. No audit increment.
+
+- Failed before the fix. A shuffled album page put disc two first,
+  a gap before track three gave a skip count of one, and a missing
+  mixer reading counted as stable enough to release the startup mute.
+- Passed simulation. Mock API replies checked album page order by
+  disc and track, exact recording IDs, repeated playlist entries,
+  multiple pages and incomplete metadata. An ambiguous position
+  leaves the track available without a skip count.
+- Local player tests checked the 1 ms TIDAL seek target for a return
+  to the start, a new media session after a restart and the first
+  play while the mixer is missing. A replacement session retries the
+  page, drops the previous load's state and accepts a repeated volume
+  request. The startup mute still has a bounded timeout.
+- `cargo test --locked --workspace --all-targets --no-fail-fast --
+  tidal::tests tidal_is tidals_helper a_tidal_row by_id_takes_only
+  seek_moves_the_position volume_is_kept a_volume_move a_first_play
+  tidal_restart tidal_seek admission_switch the_host_hands` passed
+  31 catalog, nine player and three engine tests. The pre-commit
+  run passed 1365 Rust tests with 39 ignored.
+
+## Pod admission switch (2026-12-20)
+
+At abe6dbd on Windows 11 build 26200. This is the unnumbered Pod
+admission item. No version change.
+
+- Failed before the fix. With "Ask before letting anyone in" off, a
+  valid code still left the guest waiting. The host only skipped the
+  question for links. Code review also found that Friends turned the
+  switch back on when it renewed a listing. The renewal now only
+  reports presence. New hosts start with approval on. Turning it off
+  admits anyone with a valid invitation, including through a listing.
+- Passed live on loopback. The orca-engine pod test binary ran
+  `--exact admission_switch_on_loopback` five more times. Each run
+  used two real transport endpoints on this PC with relays disabled
+  and simulated players. Four new guests joined in turn. The code and
+  link joined without a prompt with approval off. Both waited after
+  the host turned it back on. Guests could not change the setting.
+  No public Pod was listed.
+- Passed simulation. `admission_switch_controls_links_and_codes_in_the_same_pod`
+  ran those checks in memory. `the_host_hands_the_pod_to_a_guest_who_says_yes`
+  checked the new host's default. The suite also refused replaced,
+  cancelled and expired invitations. The pre-commit run passed 1359
+  Rust tests with 39 ignored and 379 desktop tests with one expected
+  failure. Svelte reported no errors or warnings and the protocol
+  checker passed all 216 fixtures.
+
 ## Published 3.1.51 (2026-12-20 17:55 UTC)
 
 Tag v3.1.51 at f621522 includes the [Spotify library fixes](#spotify-library-retest-2026-12-20)
