@@ -3,6 +3,35 @@
 
 Last updated: 2026-12-20.
 
+## Published 3.1.51 (2026-12-20 17:55 UTC)
+
+Tag v3.1.51 at f621522 includes the [Spotify library fixes](#spotify-library-retest-2026-12-20)
+at 5dfedeb and [Discord Sync timing checks](#discord-sync-player-timing-2026-12-20)
+at 69413d1. The release pre-commit run passed 1357 Rust tests with 39
+ignored and 379 desktop tests with one expected failure. Svelte reported
+no errors or warnings. scripts/checks/protocol_fixtures.py checked 216 files.
+
+- Passed live. [Run 50658312317](https://github.com/watchthelight/Orca/actions/runs/50658312317)
+  signed the native app and checked Windows startup, installation,
+  uninstall and upgrade from signed 3.1.50. The installed screenshot
+  still shows the opening window extending beyond the right and bottom
+  edges of the runner's 1024 by 768 desktop. No local VM was available.
+- Checked the draft notes and SHA-256 sums. Authenticode showed the same
+  publisher as 3.1.50, a valid signature and a timestamp. Both file and
+  product versions matched. The update example verified the signature.
+  gh attestation verify matched all three files to the release workflow,
+  tag and commit. embedded-scripts.mjs checked all 20 player scripts.
+- Passed live. The local read-only probe `node target/audit51/check-signed.mjs
+  target/audit51/draft/Orca.exe read` identified the embedded Spotify
+  library reader by the 108 member names in the pinned source. It repeated
+  the five desktop comparisons below. Page splits, overlaps where present
+  and fresh reads all matched. Account reconnect and a two-computer
+  Discord listening test remain open.
+- Passed live. After publication the update example's fetch command as
+  3.1.50 offered 3.1.51 and verified 39977232 bytes in a scratch folder.
+  Get-FileHash matched the public download to the draft. No website or
+  service deployment.
+
 ## Spotify library retest (2026-12-20)
 
 Partially supported at 5dfedeb on Windows 11 build 26200 with Spotify
