@@ -3,6 +3,63 @@
 
 Last updated: 2026-12-20.
 
+## Spotify library retest (2026-12-20)
+
+Partially supported at 5dfedeb on Windows 11 build 26200 with Spotify
+1.3.14.3042. Keep 3.1.72 open for a live Spotify account reconnect.
+The reader reconnected to the desktop app. No account was signed out,
+no library entry changed and the probe did not control playback.
+3.1.51 is a patch release without an audit increment.
+
+- Passed live for reads. A local read-only probe, `node target/library-read.mjs`,
+  ran the desktop library reader at private revision 9747637. It opened a
+  fresh connection for each request and compared IDs in memory. Two
+  25-row reads matched the first 50-row page. An overlapping read from
+  offset 25 matched the end of page one and the start of page two.
+  The first page also matched a fresh read. This covered 100 liked
+  songs, 100 playlists, 100 tracks in a playlist, 87 saved albums and
+  the first page of a 30-track album. No account or library identifiers
+  are in the record.
+- Failed before the fix. Four tests reproduced duplicate search and
+  shelf rows, acceptance of an empty cursor and a later page failure
+  hiding loaded tracks. The desktop reader now checks that the next
+  offset advances and fits the request range. The native panel keeps
+  playlist repeats, remembers the next offset even on a filtered page,
+  and leaves Show more available after a failure.
+- Passed simulation. `cargo test --locked -p orca-native -p orca-catalog
+  -p orca-interface --no-fail-fast -- page_library:: spotify::tests
+  spotify_library_ library::tests an_opened_list playlist_filter
+  library_refresh a_failed_first library_artwork scrolling_a_long`
+  passed 24 catalog, 10 interface and 14 native tests on the 3.1.51
+  build tree. This includes overlapping pages, an Add all with no
+  playable rows on an intermediate page, a failed read and a retry.
+- The 3.1.51 native debug build ran `scripts/probes/keyboard.py OUT --host`
+  with isolated profiles and a simulated player. The test created and
+  ended a Pod and checked the playing fixture. Both processes exited
+  with a tray removal warning on the separate desktop. In 48 seconds
+  `net-surface.ps1 -Root orca-native` saw the process in 758 of 1027
+  readings, no TCP listener, 13 outgoing rows, four UDP bindings and
+  eight brief sockets.
+
+## Discord Sync player timing (2026-12-20)
+
+At 69413d1, Pod protocol minor 14 adds timing checks for opted-in
+participants. Older clients can still join. Both ends need the new
+checks to confirm the group. See [Discord Sync](docs/design/discord-sync.md).
+
+- Passed simulation. `cargo test --locked -p orca-session --test pod
+  discord_verifies -- --nocapture` changed the receiver buffer from
+  40 to 940 ms and back. With the host singing, the settled player gaps
+  were 225, 1126 and 226 ms. With the guest singing they were 224, 1124
+  and 225 ms. The targets were 225, 1125 and 225 ms. Removing the
+  listener's measured buffer cleared full timing confirmation at both ends.
+- Passed live for local detection. The native test binary ran
+  `discord_call:: --include-ignored --nocapture --test-threads=1`.
+  Five reads found an active USB microphone session and shared render
+  route with ping from 28 to 33 ms. No buffer was visible in those reads.
+  No audio was captured. Two-computer audible alignment remains unverified.
+  Discord presence after a restart remains a separate open check.
+
 ## Published 3.1.50 (2026-12-20 14:14 UTC)
 
 Tag v3.1.50 at ef60809 includes ac9cb38. This patch fixes Spotify
