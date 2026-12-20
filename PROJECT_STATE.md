@@ -3,6 +3,40 @@
 
 Last updated: 2026-12-19.
 
+## Published 3.1.35 (2026-12-20 01:29 UTC)
+
+Tag v3.1.35 at 7635922 includes the shared UTC checks from ab9e2fd.
+The pre-commit run passed 1322 Rust tests with 36 ignored and 379
+desktop tests with one expected failure. Svelte had no warnings or
+errors. scripts/checks/protocol_fixtures.py checked 216 files.
+
+- Passed live on one computer. The tagged engine's live_utc_reference
+  test confirmed two rounds against NIST and Cloudflare. Its second
+  uncertainty bound was 30.981 ms. net-surface.ps1 observed four brief
+  UDP sockets and no TCP listener in this isolated test. This does
+  not measure the time a voice takes to reach another listener.
+- Passed simulation. closed_pods_and_failed_reads_retire_join_actions
+  covered an out-of-order response, a failed refresh and removal of the
+  Join action. Hosts order their listing updates before sending totals.
+  A lost connection can leave a listing until the service expires it.
+- Passed live for read-only Spotify lookup. The previous desktop script
+  failed to resolve a track by id. The pinned spotify-catalog.js at
+  770a624 returned both requested ids on this computer. The first
+  playlists page returned 50 items and a cursor. Passed simulation
+  for searching later pages, refresh and queue identity checks.
+  No live queue entry was moved or removed.
+- Before the debug window reader change, repeated_call_statistics read
+  five pings from 32 to 69 ms and no jitter buffer. The parser test
+  covers decimal commas. Audible two-person sync, the new nested debug
+  window path and the reported remote presence case still need live checks.
+- Passed live. [Run 50563627591](https://github.com/watchthelight/Orca/actions/runs/50563627591)
+  signed the Windows program and checked startup, install, uninstall
+  and upgrade from 3.1.34. Checked the draft's sums, publisher,
+  timestamp, update signature, provenance and embedded player scripts.
+  After publication the update example fetched 39909136 bytes as version
+  3.1.34 and verified the signed 3.1.35 update against the draft.
+  No service deployment.
+
 ## Published 3.1.34 (2026-12-20 00:36 UTC)
 
 Tag v3.1.34 at 30b3ab8 combines the sync changes at b1a5f73 with the
