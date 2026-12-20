@@ -668,6 +668,60 @@ open for visible icons, scrolling and service changes in a live library.
 - `scripts/precommit.py` passed 1254 Rust tests with 23 ignored and
   379 desktop tests with one expected failure.
 
+## Transitions and glass retest (2026-12-20)
+
+Passed 3.1.52. Base `f115693`, fix and probes `660c8a9`. The working
+version advances from 3.1.34 to 3.1.39. No tag or release.
+
+Windows 11 build 26200, RTX 5070 Laptop GPU, 1100x740 at 96 DPI, Cargo
+1.99.1, Python 3.11.9. Built with `cargo build --locked -p orca-native`
+and `cargo build --locked -p orca-interface --examples`. The native debug
+window ran on an isolated desktop with a simulated player and accounts
+off. Built LAB with `node build-lab.mjs` in apps/desktop from v2.5.6
+(`d5a3e36`). Headless Edge 159.0.4402.72 served the lab from disk.
+
+- Failed intermittently before the fix. Three runs of
+  `python scripts/probes/glass-frames.py OUT --timing-only` gave peak
+  gaps between Present returns of 37.99, 17.99 and 18.51 ms on first
+  dismissal at midnight. The slow frame spent 22.73 ms between paint
+  and submission. Preparing two more frames at 27 and 80 ms left the
+  animation duration unchanged. Repeating at midnight gave 17.26,
+  19.95 and 17.64 ms. A separate turn into night peaked at 27.70 ms,
+  including 13.58 ms waiting for Present to return.
+- `cargo run --locked -p orca-interface --example dial_frames -- --prepare --dismiss --hz=360`
+  found first-use costs of 25.25 and 17.88 ms near 28 and 78 ms of
+  motion with the old preparation. After the fix the first pass peaked
+  at 9.97 ms and a separate run with `--hz=300` peaked at 9.92 ms.
+  These are off-screen draws with GPU readback.
+- Passed live for the native window. Inspected frames from
+  `python scripts/probes/glass-frames.py OUT LAB --pod`. The probe now
+  turns both dials to 00:09 and checks that 2.5.6 holds night before
+  dismissal. At exact midnight the reference sometimes returned to
+  Sunrise. Dismissal reached 44, 88 and 100 percent at 44, 72 and
+  169 ms in the native capture. The reference reached 79 and 100
+  percent at 160 and 325 ms. The stars stayed visible in both.
+  Three timing-only repeats at 00:09 gave peak dismissal gaps of
+  17.17, 17.31 and 17.05 ms. Turning into night peaked at 21.64 ms.
+- Both Privacy pages faded into blurred Terms text before it cleared.
+  Native progress reached 25, 90 and 98 percent at 49, 105 and 126 ms.
+  Edge captured one intermediate sample at 19 percent. Both player
+  menus opened over stars and settled on a solid background. The
+  native sky and dial plate reached 94 and 93 percent at 240 ms and
+  both reached 99 percent by 266 ms. In Edge the plate was still
+  light at 69 percent sky progress. Both settled by the next sample.
+- Passed simulation for guest menu acrylic over artwork. Contrast
+  across the cover edge fell from 32 to 10 at 25 ms and to zero at
+  150 ms in fixed-time native frames. Edge went from 30 to 6 at
+  127 ms and to zero at 263 ms. Blur was visible as the menu opened.
+  Screenshot times measure capture completion. The sparse browser
+  frames cannot establish relative display speed.
+- `cargo test --locked -p orca-interface --test transition --test sky`
+  passed 29 tests. Native filters `a_nested_settings`, `horizon_turn`,
+  `the_dial_panel`, `artfade` and `rounding_into_midnight_keeps_the_night_sky`
+  passed ten. The ignored GPU test `first_night_turn` passed with a
+  14.37 ms peak on reversal. The fix passed `scripts/precommit.py`
+  with 1325 Rust tests passed and 36 ignored.
+
 ## Cover and sky fade (2026-12-19)
 
 Windows 11 build 26200, Cargo 1.99.1. Base `bce8c4b`, fix and tests
