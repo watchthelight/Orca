@@ -668,6 +668,35 @@ open for visible icons, scrolling and service changes in a live library.
 - `scripts/precommit.py` passed 1254 Rust tests with 23 ignored and
   379 desktop tests with one expected failure.
 
+## Cover and sky fade (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1. Base `bce8c4b`, fix and tests
+`9fd9011`. The dial now fades the whole backdrop over the sky in 800 ms.
+Foreground colours, panel, ring and sun follow the same clock. The dial
+accepts another press during the fade. Reduced motion changes the light
+immediately. The track crossfade keeps its own clock.
+
+- Failed before the fix. In the native test
+  `cover_light_crosses_the_sky_without_a_colour_step`, Show the sky
+  changed the red channel by 239 in one step on the default adapter.
+- Passed simulation on real GPUs. Ran
+  `cargo test --locked -p orca-native cover_light_crosses -- --ignored --nocapture`
+  with `ORCA_DEV_ACCOUNTS=off` on the NVIDIA GeForce RTX 5070 Laptop GPU.
+  Repeated with the same test binary and `ORCA_DEV_ADAPTER=Intel(R) Graphics`.
+  The native shell drew a simulated Pod with a blue test cover and the dial
+  open, 900x640 with four samples. GPU readback at (9, 320) every 25 ms
+  of animation went from RGB (7, 22, 68) to (246, 238, 210) and back.
+  The largest channel step was 12 on each adapter in each direction.
+  Reversing at 400 ms kept the colour within two levels at the turn and
+  returned to the original cover. Inspected the NVIDIA frames saved with
+  `ORCA_DEV_COVER_FRAMES`. This measures rendered colours. Display timing
+  was not tested. No player was started.
+- `cargo test --locked -p orca-native -- artfade the_dial_panel` passed
+  seven tests including reversal, reduced motion, day and night colours.
+  `scripts/precommit.py` passed with 1320 Rust tests passed and 36
+  ignored, 379 desktop tests passed and one expected failure. No tag
+  or release. The full comparison with 2.5.6 remains open.
+
 ## Transitions and glass audit (2026-12-19)
 
 Partially supported at 1ccc39f. Probe `aec7554`. Keep 3.1.52 open.
