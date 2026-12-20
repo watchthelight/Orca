@@ -222,6 +222,7 @@ pub struct Shell {
     pub level: Option<Level>,
     /// The sync settings the person is setting, until the engine reports them back.
     pub draft: Option<(Tuning, Instant)>,
+    sync_commands: Option<tokio::sync::mpsc::UnboundedSender<orca_engine::Command>>,
     /// When a volume was last sent while the knob moved.
     pub volume_sent: Instant,
     pub face: Face,
@@ -443,6 +444,7 @@ impl Shell {
             scrub: None,
             level: None,
             draft: None,
+            sync_commands: None,
             volume_sent: now,
             looker: crate::looker::Looker::default(),
             moved: false,
@@ -1034,6 +1036,8 @@ impl Shell {
         self.connecting_since = Some(Instant::now());
         self.view = None;
         self.telemetry = None;
+        self.draft = None;
+        self.sync_commands = None;
         self.row.reset();
         self.reset_panels();
         self.open = true;
@@ -1124,6 +1128,8 @@ impl Shell {
         self.open = false;
         self.view = None;
         self.telemetry = None;
+        self.draft = None;
+        self.sync_commands = None;
         self.row.reset();
         self.reset_panels();
         self.quit_asked = false;
@@ -1196,9 +1202,39 @@ impl Shell {
         }
     }
 
+    /// Keep edits and Resync in input order, even when both arrive in the same frame.
+    pub fn send_sync(&mut self, command: orca_engine::Command) {
+        let turn = self.turn;
+        if self.sync_commands.is_none() {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            self.sync_commands = Some(tx);
+            self.spawn(move |core, inbox| {
+                Box::pin(async move {
+                    while let Some(command) = rx.recv().await {
+                        // A closed window has dropped its sender. Never replay edits in a new Pod.
+                        if rx.is_closed() {
+                            break;
+                        }
+                        if let Err(refusal) = core.pod_command(command).await {
+                            let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                            inbox.post(Msg::Declined(turn, said));
+                        }
+                    }
+                })
+            });
+        }
+        if let Some(tx) = &self.sync_commands
+            && tx.send(command).is_err()
+        {
+            self.sync_commands = None;
+            self.say("Could not apply sync settings");
+        }
+    }
+
     /// Asks the Pod for something. A refusal comes back in words.
     pub fn send(&self, command: Value) {
         let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
+            self.inbox.post(Msg::Refused("Could not send that command".into()));
             return;
         };
         let turn = self.turn;

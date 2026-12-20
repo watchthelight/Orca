@@ -8,12 +8,11 @@ returns to the control. Discord presence and profile sign-in stay independent.
 
 - Sing takes a solo turn or waits behind the current turn.
 - Listen gives up a turn and delays this person's music while someone sings.
-- Duet pairs two people who choose it. A single request waits without
-  holding up a solo. Singers waiting their turn hear the listener mix.
 
-The host orders requests by arrival. Everyone stays in rotation until they
-change parts, opt out or disconnect. Each new track moves the last solo or
-pair to the back. A skipped unplayable item costs nobody a turn. A guest
+The host orders requests by arrival. Each new track moves the last singer
+to the back. Singers waiting their turn hear the listener mix. Everyone
+stays in rotation until they change parts, opt out or disconnect.
+A skipped unplayable item costs nobody a turn. A guest
 who drops out gives up their place. Choose again after rejoining or after
 a host transfer. Older guests continue listening at their usual timing.
 
@@ -46,11 +45,12 @@ Discord's separate activity switch keeps its existing behavior.
 Protocol minor 10 adds a rate-limited, acknowledged `voice` intent. The
 sender can only change their own seat. A missing mode updates timing alone
 and cannot rejoin a turn. The host sends a `voices` list to compatible
-guests. The first zero, one or two entries hold the turn. A seat can
-appear once. See `crates/protocol/src/voice.rs` and `crates/session/src/voice.rs`.
+guests. Only the first seat can hold the turn. A seat can appear once.
+Older clients can still send Duet. Current hosts treat it as Listen.
+A guest receiving a paired turn from an older host waits for a solo. See `crates/protocol/src/voice.rs` and `crates/session/src/voice.rs`.
 
 The listener estimates one-way time from each endpoint to Discord as half
-its round trip. For two singers the estimate uses their mean. The receiver
+its round trip. The receiver
 uses the largest observed audio buffer across streams, or the preferred
 one if the observed value is missing. It adds up to 200 ms of buffering
 and a 40 ms allowance for framing and output. Missing round trips
@@ -60,14 +60,25 @@ and limits updates. The follower ignores nonzero delay changes below 25 ms.
 These are engineering estimates. Ping cannot measure microphone processing,
 headphone latency or the exact time a voice reaches a listener.
 
-The listener subtracts the stable lead of the current singer or pair.
+The listener subtracts the stable lead of the current singer.
 See [automatic alignment](discord-alignment.md) for the filter, limits,
 sources and measurements.
 
 Only the local follower and lyric position shift. The shared timeline and
-saved manual offset stay unchanged. Independent playback stays independent.
-Singers use the common backing track without extra delay. They still hear
-each other through Discord with the call's own latency.
+local manual offset stay unchanged. Independent playback stays independent.
+The singer uses the backing track without extra delay.
+
+Manual offset adds to automatic delay. Positive plays later. The panel
+shows a nonzero offset separately once the engine reports it. A preset
+keeps the offset. Restore clears it. The native client sends integer
+settings and processes edits in order before Resync. Settings apply
+to the current Pod.
+
+Sync shows Offset range after two accepted clock exchanges. It is the
+highest minus lowest offset in the guest's recent sample window. Unequal
+one-way travel times can change it even on steady clocks. The host uses
+a monotonic timeline and the guest maps timestamps onto it. Neither side
+has a timestamp for the sound reaching the listener.
 
 The graph shows the last minute on a five-second grid. A step marks a
 change to local music delay. Signed labels give the adjustment in ms.
@@ -91,7 +102,9 @@ When enabled, the cue plays locally once during alignment after selecting
 a part. It uses the Windows default sound output. Its sound does not
 contribute to the estimate. Players synced requires recent timing reports
 from all participating players. It says nothing about when a syllable
-arrives. An older host may leave the result unconfirmed.
+arrives. Delay estimated appears when the players agree but a required
+ping or the local listener's observed jitter buffer is missing. An older
+host may leave the result unconfirmed.
 
 The panel identifies shared or separate Windows render routes. Engine
 shows the processing interval. A tilde marks an estimated Bluetooth
@@ -101,7 +114,11 @@ the assumptions and limits.
 ## Verification
 
 - `cargo test --locked -p orca-engine --test pod discord` runs both ends with
-  simultaneous requests, a skip, a duet, Listen and Off.
+  simultaneous requests, a skip, a legacy choice, Listen, Off and Resync.
+- `cargo test --locked -p orca-native manual_offset` covers quick edits,
+  preset changes and Resync in the native panel.
+- `cargo test --locked -p orca-sync --test sync offset_range` simulates
+  fixed offsets of +/-50 ms and reversing asymmetric paths.
 - `cargo test --locked -p orca-session --test pod discord` checks simulated
   player positions, manual offset, disconnect and a minor 9 guest.
 - `cargo test --locked -p orca-interface --test discord_sync` checks the

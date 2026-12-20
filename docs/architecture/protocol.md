@@ -436,7 +436,7 @@ that is not known is `null`. A `status` is a report. It never changes session st
 | `player` | `absent`, `idle`, `loading`, `playing`, `paused`, `error` |
 | `position_ms`, `position_at` | The position the player last reported and the host time of that reading |
 | `voice_timing` | Optional object with `synced` (boolean) and `output_ms` (0 to 200). Zero means no extra allowance. |
-| `singer_lead_ms` | Optional signed lead of the current singer or duet, from -120 to 120 ms. A positive value reduces listener delay. |
+| `singer_lead_ms` | Optional signed lead of the current singer (older hosts may report a pair), from -120 to 120 ms. A positive value reduces listener delay. |
 | `error_ms` | Reported position minus expected position. Positive is ahead. |
 | `lock` | Drift controller state: `idle`, `acquiring`, `locked`, `correcting`, `cooldown`, `stabilizing`, `holding` |
 | `corrections` | Corrections made since the sender joined |

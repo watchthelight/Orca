@@ -475,6 +475,48 @@ fn process_tree(root: u32) -> Vec<u32> {
     tree
 }
 
+fn top_level() -> Vec<isize> {
+    let mut all: Vec<isize> = Vec::new();
+    // SAFETY: the callback only pushes into `all`, which outlives the call.
+    unsafe {
+        let _ = EnumWindows(Some(collect_window), LPARAM(&mut all as *mut Vec<isize> as isize));
+    }
+    all
+}
+
+pub(super) fn is_discord(name: &str) -> bool {
+    ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"]
+        .iter()
+        .any(|s| name.eq_ignore_ascii_case(s))
+}
+
+/// Include owned popups (Call Debug) and the titled main window in the tray.
+pub fn discord_windows() -> Vec<(isize, u32)> {
+    let mut processes = HashMap::new();
+    top_level()
+        .into_iter()
+        .filter_map(|handle| {
+            let window = HWND(handle as *mut c_void);
+            let mut pid = 0;
+            // SAFETY: a stale window fails lookup. Check ownership before
+            // asking anything else, including whether the window has a title.
+            unsafe {
+                GetWindowThreadProcessId(window, Some(&mut pid));
+            }
+            if pid == 0
+                || !*processes
+                    .entry(pid)
+                    .or_insert_with(|| exe_name(pid).as_deref().is_some_and(is_discord))
+            {
+                return None;
+            }
+            // SAFETY: these calls retain nothing. UI Automation rechecks the PID.
+            unsafe { IsWindowVisible(window).as_bool() || GetWindowTextLengthW(window) > 0 }
+                .then_some((handle, pid))
+        })
+        .collect()
+}
+
 /// The top-level windows with a title that belong to a process of this program, hidden ones
 /// too: a player closed to the notification area keeps its window and hides it.
 pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
@@ -483,18 +525,13 @@ pub fn player_windows(program: &str) -> Vec<PlayerWindow> {
 
 /// The top-level windows with a title that belong to `owner`, hidden ones too.
 pub fn windows_of(owner: Owner<'_>) -> Vec<PlayerWindow> {
-    let mut all: Vec<isize> = Vec::new();
-    // SAFETY: the callback only pushes into `all`, which outlives the call.
-    unsafe {
-        let _ = EnumWindows(Some(collect_window), LPARAM(&mut all as *mut Vec<isize> as isize));
-    }
     let mut names: HashMap<u32, Option<String>> = HashMap::new();
     let tree = match owner {
         Owner::Process(root) => process_tree(root),
         Owner::Program(_) => Vec::new(),
     };
     let mut found = Vec::new();
-    for raw_handle in all {
+    for raw_handle in top_level() {
         let window = HWND(raw_handle as *mut c_void);
         // SAFETY: only window handles are passed. A handle that went stale in between makes the
         // calls fail or answer false, which skips it.

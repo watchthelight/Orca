@@ -331,8 +331,8 @@ pub fn build<'a>(
         view.voices = Some(Voices {
             active: 1,
             seats: vec![
-                VoiceSeat { who: 1, mode: "sing".into() },
-                VoiceSeat { who: 0, mode: "duet".into() },
+                VoiceSeat { who: 1, mode: "sing".into(), ping_ms: Some(30) },
+                VoiceSeat { who: 0, mode: "sing".into(), ping_ms: Some(50) },
             ],
         });
     }

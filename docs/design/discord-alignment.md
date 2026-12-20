@@ -37,8 +37,7 @@ voice call render independently.
    Discard leads outside +/-120 ms and clock uncertainty above 120 ms.
 3. Collect three reports per singer, spaced at least 750 ms apart within
    five seconds. Take the median when at least two agree within 20 ms.
-   A duet needs both estimates and uses their midpoint. The host sends
-   the aggregate to opted-in listeners with protocol minor 11. A newer
+   The host sends the stable lead to opted-in listeners with protocol minor 11. A newer
    guest of a minor 10 host can still follow a solo by that host using
    its ordinary status. Unavailable measurements leave the call estimate.
 4. Subtract the singer lead from the path estimate. A late singer
@@ -58,7 +57,7 @@ voice call render independently.
 For a listener, take the call estimate, subtract the singer's stable player
 lead, add the singer's extra music output time, then add the listener's
 Discord output time minus their music output time. Shared listener output
-cancels. A duet uses the mean singer allowance. These are additional
+cancels. These are additional
 Bluetooth allowances only. The existing framing budget and the ordinary
 player controller still apply. Bounds stay at 25 through 400 ms.
 

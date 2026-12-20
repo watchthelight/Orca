@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/session/src/voice.rs | author: watchthelight </wtl>
-//! The host orders simultaneous choices. An unmatched duet waits without blocking solos.
+//! The host orders simultaneous choices and assigns one singer at a time.
 use orca_protocol::{ParticipantId, VoiceMode, VoiceSeat, VoiceTiming, Voices};
 
 pub(crate) fn choose(
@@ -8,6 +8,8 @@ pub(crate) fn choose(
     mode: Option<VoiceMode>,
     ping_ms: Option<u16>,
 ) -> bool {
+    // Older clients may still ask for a pair. Never put them on stage uninvited.
+    let mode = mode.map(|m| if m == VoiceMode::Duet { VoiceMode::Listen } else { m });
     if let Some(at) = turns.seats.iter().position(|seat| seat.who == who) {
         let seat = &mut turns.seats[at];
         if mode.is_none_or(|m| seat.mode == m) {
@@ -32,27 +34,13 @@ fn select(turns: &mut Voices) {
         return;
     }
     let seats = &mut turns.seats;
-    for i in 0..seats.len() {
-        match seats[i].mode {
-            VoiceMode::Sing => {
-                seats[..=i].rotate_right(1);
-                turns.active = 1;
-                return;
-            }
-            VoiceMode::Duet => {
-                if let Some(j) = (i + 1..seats.len()).find(|j| seats[*j].mode == VoiceMode::Duet) {
-                    seats[..=i].rotate_right(1);
-                    seats[1..=j].rotate_right(1);
-                    turns.active = 2;
-                    return;
-                }
-            }
-            _ => {}
-        }
+    if let Some(i) = seats.iter().position(|s| s.mode == VoiceMode::Sing) {
+        seats[..=i].rotate_right(1);
+        turns.active = 1;
     }
 }
 
-/// Keep singing until Listen or Off. Give a waiting solo or pair the next track.
+/// Keep singing until Listen or Off. Give the next track to a waiting singer.
 pub(crate) fn advance(turns: &mut Voices) -> bool {
     if turns.active == 0 {
         return false;
@@ -66,24 +54,22 @@ pub(crate) fn advance(turns: &mut Voices) -> bool {
 
 /// A local estimate. Two one-way trips, receiver playout buffer, and a
 /// 40 ms allowance for framing and output. A missing ping uses a 40 ms RTT.
-/// In a duet use the midpoint of the two singers' estimates.
 pub(crate) fn delay(turns: &Voices, me: ParticipantId, buffer: u16) -> u16 {
     let Some(local) = turns.seats.iter().find(|s| s.who == me) else { return 0 };
-    let singers = &turns.seats[..usize::from(turns.active)];
-    if singers.is_empty() || singers.iter().any(|s| s.who == me) {
+    let Some(singer) = turns.seats.first().filter(|_| turns.active == 1) else { return 0 };
+    if singer.who == me {
         return 0;
     }
     let rtt = |s: &VoiceSeat| s.ping_ms.unwrap_or(40).min(1000);
-    let remote = singers.iter().map(rtt).sum::<u16>() / u16::from(turns.active);
-    (40 + buffer.min(200) + (remote + rtt(local)) / 2).min(400)
+    (40 + buffer.min(200) + (rtt(singer) + rtt(local)) / 2).min(400)
 }
 
 /// One sample per measured player report, never one per UI or engine tick.
-/// Only the host combines singers. Listeners use its filtered result directly.
+/// The host filters singer reports. Listeners use its filtered result directly.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Alignment {
-    turn: Option<(orca_protocol::Timeline, [Option<ParticipantId>; 2])>,
-    sources: [Lead; 2],
+    turn: Option<(orca_protocol::Timeline, ParticipantId)>,
+    source: Lead,
     from_host: Option<(u64, i16)>,
     group: Option<(u64, VoiceTiming)>,
     members: Vec<ParticipantId>,
@@ -160,11 +146,8 @@ fn usable(t: orca_protocol::Timeline, s: &orca_protocol::PeerStatus) -> bool {
 impl Alignment {
     pub(crate) fn track(&mut self, timeline: Option<orca_protocol::Timeline>, turns: &Voices) {
         let turn = timeline
-            .filter(|t| t.state == orca_protocol::PlayState::Playing && turns.active > 0)
-            .map(|t| {
-                let mut singers = turns.seats.iter().take(usize::from(turns.active)).map(|s| s.who);
-                (t, [singers.next(), singers.next()])
-            });
+            .filter(|t| t.state == orca_protocol::PlayState::Playing && turns.active == 1)
+            .and_then(|t| turns.seats.first().map(|s| (t, s.who)));
         if self.turn != turn {
             *self = Self { turn, ..Self::default() };
         }
@@ -183,11 +166,11 @@ impl Alignment {
         delay: u16,
         target: u16,
     ) -> Option<VoiceTiming> {
-        let (timeline, singers) = self.turn?;
+        let (timeline, singer) = self.turn?;
         if !self.members.contains(&who) {
             return None;
         }
-        let singing = singers.contains(&Some(who));
+        let singing = singer == who;
         let synced = singing == (delay == 0)
             && delay.abs_diff(target) < 25
             && usable(timeline, status)
@@ -199,11 +182,9 @@ impl Alignment {
     }
 
     pub(crate) fn aggregate(&self, now: u64) -> Option<VoiceTiming> {
-        let (_, singers) = self.turn?;
+        let (_, singer) = self.turn?;
         let fresh = |id| self.reports.get(&id).filter(|r| now.saturating_sub(r.at) <= CONFIRM_US);
-        let output = |id| fresh(id).map_or(0, |r| r.output);
-        let first = output(singers[0]?);
-        let output_ms = singers[1].map_or(first, |id| u16::midpoint(first, output(id)));
+        let output_ms = fresh(singer).map_or(0, |r| r.output);
         // A stable singer lead has already been subtracted from listener targets.
         // Compare the remaining error across the group, including the ideal zero.
         let lead = i32::from(self.lead(now).unwrap_or_default());
@@ -211,7 +192,7 @@ impl Alignment {
         let synced = self.members.len() >= 2
             && self.members.iter().all(|id| {
                 fresh(*id).is_some_and(|r| {
-                    let gap = r.error - if singers.contains(&Some(*id)) { lead } else { 0 };
+                    let gap = r.error - if singer == *id { lead } else { 0 };
                     low = low.min(gap);
                     high = high.max(gap);
                     high - low <= 40
@@ -231,7 +212,7 @@ impl Alignment {
         who: ParticipantId,
         status: &orca_protocol::PeerStatus,
     ) {
-        let Some((timeline, singers)) = self.turn else { return };
+        let Some((timeline, singer)) = self.turn else { return };
         if self.members.contains(&who) {
             if let Some(info) = status
                 .voice_timing
@@ -259,7 +240,9 @@ impl Alignment {
                 self.reports.remove(&who);
             }
         }
-        let Some(i) = singers.iter().position(|s| *s == Some(who)) else { return };
+        if singer != who {
+            return;
+        }
         if status.generation != timeline.generation
             || status.follow != orca_protocol::FollowMode::Following
             || status.player != orca_protocol::PlayerState::Playing
@@ -272,7 +255,7 @@ impl Alignment {
             return;
         }
         if let Some(ms) = status.error_ms.filter(|ms| ms.unsigned_abs() <= 120) {
-            self.sources[i].add(now, ms as i16);
+            self.source.add(now, ms as i16);
         }
     }
 
@@ -287,18 +270,13 @@ impl Alignment {
     }
 
     pub(crate) fn lead(&self, now: u64) -> Option<i16> {
-        let (_, singers) = self.turn?;
+        self.turn?;
         if let Some((at, ms)) = self.from_host
             && now.saturating_sub(at) <= FRESH_US
         {
             return Some(ms);
         }
-        let first = self.sources[0].stable(now)?;
-        if singers[1].is_some() {
-            Some(i16::midpoint(first, self.sources[1].stable(now)?))
-        } else {
-            Some(first)
-        }
+        self.source.stable(now)
     }
 
     pub(crate) fn adjust(&self, now: u64, delay: u16, output: Output) -> u16 {
@@ -349,24 +327,24 @@ mod tests {
     }
 
     #[test]
-    fn duet_uses_both_clocks_and_forgets_the_old_turn() {
+    fn only_the_active_singer_contributes_and_a_new_turn_clears_history() {
         let [a, b, ..] = ParticipantId::ALL;
         let mut v = Voices::default();
-        choose(&mut v, a, Some(Duet), None);
-        choose(&mut v, b, Some(Duet), None);
+        choose(&mut v, a, Some(Sing), None);
+        choose(&mut v, b, Some(Sing), None);
         let mut timing = Alignment::default();
         timing.track(Some(playing()), &v);
         for (i, lead) in [60, -110, 62].into_iter().enumerate() {
             timing.observe((2 + i as u64) * 1_000_000, a, &report(lead));
         }
-        assert_eq!(timing.lead(4_000_000), None);
+        assert_eq!(timing.lead(4_000_000), Some(60));
         for i in 2..=4 {
             timing.observe(i * 1_000_000, b, &report(-10));
         }
-        assert_eq!(timing.adjust(4_000_000, 150, Output::default()), 125);
+        assert_eq!(timing.adjust(4_000_000, 150, Output::default()), 90);
         assert_eq!(timing.adjust(4_000_000, 0, Output::default()), 0);
         assert_eq!(timing.lead(8_000_000), None);
-        choose(&mut v, b, Some(Sing), None);
+        advance(&mut v);
         timing.track(Some(playing()), &v);
         assert_eq!(timing.lead(4_000_000), None);
     }
@@ -388,7 +366,7 @@ mod tests {
         for (i, s) in bad.iter().enumerate() {
             timing.observe((i as u64 + 2) * 1_000_000, a, s);
         }
-        assert!(timing.sources[0].samples.is_empty());
+        assert!(timing.source.samples.is_empty());
         for i in 0..10 {
             timing.observe(8_000_000 + i, a, &report(75));
         }
@@ -438,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn solos_and_pairs_take_turns_without_stealing_or_blocking() {
+    fn legacy_requests_listen_without_stealing_or_blocking_a_turn() {
         let [a, b, c, d, ..] = ParticipantId::ALL;
         let mut v = Voices::default();
         let active =
@@ -453,9 +431,9 @@ mod tests {
         assert_eq!(delay(&v, a, 40), 125);
         assert!(!choose(&mut v, b, Some(Sing), Some(60)));
         assert!(advance(&mut v));
-        assert_eq!(active(&v), [a, c]);
-        assert_eq!(delay(&v, b, 40), 122);
-        assert_eq!(delay(&v, c, 40), 0);
+        assert_eq!(active(&v), [d]);
+        assert_eq!(delay(&v, b, 40), 130);
+        assert_eq!(delay(&v, c, 40), 110);
         choose(&mut v, c, Some(Off), None);
         assert_eq!(active(&v), [d]);
         assert!(!choose(&mut v, c, None, Some(80)));

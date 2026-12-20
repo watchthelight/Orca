@@ -827,7 +827,16 @@ impl GuestSession {
                 {
                     return self.violation();
                 }
+                // Accept older hosts' turn lists without enabling paired singing.
                 self.voices = voices;
+                if self.voices.active == 2 {
+                    self.voices.active = 0;
+                }
+                for seat in &mut self.voices.seats {
+                    if seat.mode == orca_protocol::VoiceMode::Duet {
+                        seat.mode = orca_protocol::VoiceMode::Listen;
+                    }
+                }
                 Vec::new()
             }
             (Phase::Joined, HostMessage::Status(status)) => {

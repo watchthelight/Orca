@@ -959,6 +959,30 @@ async fn a_note_travels_with_its_track_and_reactions_reach_both_sides() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn discord_resync_keeps_each_players_manual_offset() {
+    use orca_protocol::VoiceMode::{Listen, Sing};
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let voice = |mode| Command::Voice { mode: Some(mode), ping_ms: None, buffer_ms: None };
+    host.command(voice(Sing)).await.expect("singer");
+    guest.command(voice(Listen)).await.expect("listener");
+    for (side, offset_ms) in [(&host, -35), (&guest, 50)] {
+        let tuning = Tuning { offset_ms, ..Tuning::PRECISION };
+        side.command(Command::Tuning { tuning }).await.expect("tuning");
+        side.command(Command::Resync).await.expect("resync");
+    }
+    for (singer, listener) in [(&host, &guest), (&guest, &host)] {
+        listener.command(voice(Listen)).await.expect("listen");
+        singer.command(voice(Sing)).await.expect("sing");
+        listener.command(Command::Resync).await.expect("resync again");
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(host.telemetry().borrow().tuning.offset_ms, -35);
+        assert_eq!(guest.telemetry().borrow().tuning.offset_ms, 50);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn discord_turns_and_local_music_delay_follow_both_ends() {
     use orca_protocol::VoiceMode::*;
     let net = net();
@@ -994,13 +1018,18 @@ async fn discord_turns_and_local_music_delay_follow_both_ends() {
     host.command(Command::Next).await.expect("next track");
     see(&mut h, "next singer", |v| singers(v) == [next]).await;
     see(&mut g, "same turn", |v| singers(v) == [next]).await;
-    host.command(voice(Duet)).await.expect("asks for duet");
-    guest.command(voice(Duet)).await.expect("accepts duet");
-    see(&mut h, "two singers", |v| singers(v).len() == 2 && v.state.voice_delay_ms == 0).await;
-    see(&mut g, "no delay for singers", |v| singers(v).len() == 2 && v.state.voice_delay_ms == 0)
-        .await;
-    guest.command(voice(Listen)).await.expect("steps down");
-    see(&mut h, "no lone duet", |v| singers(v).is_empty()).await;
+    guest.command(voice(Duet)).await.expect("legacy request");
+    see(&mut h, "legacy choice listens", |v| {
+        v.state.voices.as_ref().is_some_and(|s| {
+            s.active == 1
+                && s.seats
+                    .iter()
+                    .any(|seat| seat.who == ParticipantId::GUEST && seat.mode == Listen)
+        })
+    })
+    .await;
+    host.command(voice(Listen)).await.expect("steps down");
+    see(&mut h, "no singer", |v| singers(v).is_empty()).await;
     host.command(voice(Sing)).await.expect("solo");
     see(&mut g, "local playout delay", |v| v.state.voice_delay_ms == 110).await;
     guest.command(voice(Off)).await.expect("stop");

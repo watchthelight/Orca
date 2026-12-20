@@ -228,6 +228,7 @@ pub struct Voices {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct VoiceSeat {
     pub who: Seat,
+    pub ping_ms: Option<u16>,
     pub mode: String,
 }
 

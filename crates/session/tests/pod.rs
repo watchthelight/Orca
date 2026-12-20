@@ -79,6 +79,32 @@ fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
 }
 
 #[test]
+fn discord_listener_resync_moves_playback_by_the_signed_offset() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+    world.join();
+    world.add(&[(A, LONG)]);
+    world.run(8000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: None };
+    world.host_act(mode(Sing)).expect("host sings");
+    world.guest_act(mode(Listen));
+    world.run(12000);
+    let timeline = world.timeline();
+    for offset_ms in [50, -50, 0] {
+        world.guest.set_tuning(orca_sync::Tuning { offset_ms, ..Default::default() });
+        let effects = world.guest.resync(world.guest_now());
+        world.guest_effects(effects);
+        world.run(4000);
+        let target = 120 + i64::from(offset_ms);
+        let gap = world.apart_ms();
+        println!("manual {offset_ms}, target {target}, simulated gap {gap}");
+        assert!(gap.abs_diff(target) <= 40);
+        assert_eq!(world.guest.follower().tuning().offset_ms, offset_ms);
+        assert_eq!(world.timeline(), timeline);
+    }
+}
+
+#[test]
 fn discord_output_estimates_and_confirmation_follow_the_active_singer() {
     use orca_protocol::VoiceMode::*;
     for host_sings in [false, true] {

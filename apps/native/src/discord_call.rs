@@ -3,7 +3,7 @@
 
 mod tone;
 use orca_players::{Output, Outputs, Transport};
-use windows::System::Diagnostics::ProcessDiagnosticInfo;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -27,6 +27,12 @@ fn number(label: &str, suffix: &str, max: f32) -> Option<f32> {
 
 fn ping(value: &str) -> Option<u16> {
     number(value, "ms", 1000.0).filter(|n| *n > 0.0).map(|n| n.round() as u16)
+}
+
+fn unique_ping(labels: &[String]) -> Option<u16> {
+    let mut values = labels.iter().filter_map(|s| ping(s));
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
 }
 
 fn debug_page(labels: &[String]) -> Option<Reading> {
@@ -73,18 +79,8 @@ fn read() -> Option<Reading> {
 
 #[allow(unsafe_code)]
 fn sample() -> Option<Reading> {
-    let mut ids = Vec::new();
-    for process in ProcessDiagnosticInfo::GetForProcesses().ok()? {
-        let Ok(name) = process.ExecutableFileName() else { continue };
-        if matches!(
-            name.to_string_lossy().to_ascii_lowercase().as_str(),
-            "discord.exe" | "discordptb.exe" | "discordcanary.exe"
-        ) && let Ok(id) = process.ProcessId()
-        {
-            ids.push(id as i32);
-        }
-    }
-    if ids.is_empty() {
+    let windows = orca_players::discord_windows();
+    if windows.is_empty() {
         return None;
     }
     // SAFETY: COM was initialized by read. Each interface here comes from
@@ -97,23 +93,23 @@ fn sample() -> Option<Reading> {
             let _ = limits.SetConnectionTimeout(700);
             let _ = limits.SetTransactionTimeout(800);
         }
-        let all = ui.CreateTrueCondition().ok()?;
-        let windows = ui.GetRootElement().ok()?.FindAll(TreeScope_Children, &all).ok()?;
         let by_id =
             |id: &str| ui.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id.into()).ok();
         let panel_id = by_id("user-panels")?;
         let status_id = by_id("rtc-status")?;
         let mut live = None;
         let mut debug = None;
-        for i in 0..windows.Length().ok()? {
-            let Ok(window) = windows.GetElement(i) else { continue };
-            let Ok(id) = window.CurrentProcessId() else { continue };
-            if !ids.contains(&id) {
+        for (handle, id) in windows {
+            // Bind directly to the provider. A desktop tree walk can omit the call
+            // window or stall on unrelated applications (including Orca itself).
+            let Ok(window) = ui.ElementFromHandle(HWND(handle as *mut _)) else { continue };
+            if window.CurrentProcessId().ok() != Some(id as i32) {
                 continue;
             }
-            let Ok(title) = window.CurrentName() else { continue };
-            let title = title.to_string();
-            if ["Call Debug", "RTC Debug", "Voice Debug"].iter().any(|s| title.starts_with(s)) {
+            if window.CurrentName().is_ok_and(|title| {
+                let title = title.to_string();
+                ["Call Debug", "RTC Debug", "Voice Debug"].iter().any(|s| title.starts_with(s))
+            }) {
                 if let Some(result) =
                     texts(&ui, &window, TreeScope_Children).and_then(|t| debug_page(&t))
                 {
@@ -128,11 +124,13 @@ fn sample() -> Option<Reading> {
             {
                 continue;
             }
-            let Some(labels) = texts(&ui, &panel, TreeScope_Children) else { continue };
-            let mut values = labels.iter().filter_map(|s| ping(s));
-            if let Some(ms) = values.next()
-                && values.next().is_none()
-            {
+            let direct = texts(&ui, &panel, TreeScope_Children).unwrap_or_default();
+            let labels = if direct.iter().any(|s| ping(s).is_some()) {
+                direct
+            } else {
+                texts(&ui, &panel, TreeScope_Descendants).unwrap_or_default()
+            };
+            if let Some(ms) = unique_ping(&labels) {
                 if live.is_some() {
                     return None;
                 }
@@ -177,11 +175,13 @@ fn texts(
 
 use crate::{inbox::Msg, shell::Shell};
 use orca_interface::screens::pod::{Panel, voice};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Default)]
 pub struct Monitor {
-    task: Option<tokio::task::JoinHandle<()>>,
+    task: Option<mpsc::Sender<()>>,
+    unavailable: bool,
     turn: u64,
     serial: u64,
     opted: bool,
@@ -196,12 +196,28 @@ pub struct Monitor {
     last: Option<(Option<u16>, Option<u16>, Instant)>,
 }
 
-impl Drop for Monitor {
-    fn drop(&mut self) {
-        if let Some(task) = self.task.take() {
-            task.abort();
+// The reader needs its own COM apartment. A shared blocking worker can
+// already be in another apartment. Dropping the sender wakes this thread
+// without waiting on the window thread for a slow provider.
+fn monitor_calls(
+    provider: Option<orca_protocol::ProviderKind>,
+    post: impl Fn(Option<Reading>, Outputs) + Send + 'static,
+) -> std::io::Result<mpsc::Sender<()>> {
+    let (stop, done) = mpsc::channel();
+    std::thread::Builder::new().name("orca-call".into()).spawn(move || {
+        loop {
+            let sample = read();
+            let outputs = provider.map(orca_players::render_outputs).unwrap_or_default();
+            post(sample, outputs);
+            if !matches!(
+                done.recv_timeout(Duration::from_secs(3)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
         }
-    }
+    })?;
+    Ok(stop)
 }
 
 impl Monitor {
@@ -259,8 +275,14 @@ impl Monitor {
         self.candidate = Some(outputs);
     }
 
-    pub fn details(&self) -> String {
+    pub fn details(&self, offset_ms: i32) -> String {
         let mut details = Vec::new();
+        if offset_ms != 0 {
+            details.push(format!("Manual offset {offset_ms:+} ms"));
+        }
+        if self.unavailable {
+            details.push("Timing unavailable".to_owned());
+        }
         if self.failed {
             details.push("Cue unavailable".to_owned());
         }
@@ -342,15 +364,14 @@ impl Shell {
                 });
             }
         }
-        if needed == self.call.task.is_some() {
+        if needed == (self.call.task.is_some() || self.call.unavailable) {
             return;
         }
         self.call.serial = self.call.serial.wrapping_add(1);
         let serial = self.call.serial;
         if !needed {
-            if let Some(task) = self.call.task.take() {
-                task.abort();
-            }
+            self.call.task = None;
+            self.call.unavailable = false;
             self.call.outputs = Outputs::default();
             self.call.candidate = None;
             self.call.current = None;
@@ -365,17 +386,11 @@ impl Shell {
             ))
             .ok()
         });
-        self.call.task = Some(self.core.spawn(async move {
-            loop {
-                let (sample, outputs) = tokio::task::spawn_blocking(move || {
-                    (read(), provider.map(orca_players::render_outputs).unwrap_or_default())
-                })
-                .await
-                .unwrap_or_default();
-                inbox.post(Msg::Call(serial, sample, outputs));
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
-        }));
+        self.call.task = monitor_calls(provider, move |sample, outputs| {
+            inbox.post(Msg::Call(serial, sample, outputs));
+        })
+        .ok();
+        self.call.unavailable = self.call.task.is_none();
     }
 
     pub fn choose_voice(&mut self, mode: &str) {
@@ -443,7 +458,9 @@ mod tests {
         monitor.observe_outputs(active);
         assert!(monitor.outputs.music.is_none());
         monitor.observe_outputs(active);
-        assert!(monitor.details().contains("Shared Bluetooth A2DP ~125 ms"));
+        assert!(monitor.details(0).contains("Shared Bluetooth A2DP ~125 ms"));
+        assert!(!monitor.details(0).contains("Manual offset"));
+        assert!(monitor.details(50).contains("Manual offset +50 ms"));
         monitor.observe_outputs(Outputs::default());
         assert_eq!(monitor.outputs, Outputs::default());
         monitor.opted = true;
@@ -464,6 +481,13 @@ mod tests {
         }
         let target = Reading { preferred: Some(310.0), ..Reading::default() };
         assert_eq!(target.playout(), Some(200));
+    }
+
+    #[test]
+    fn user_panel_rejects_conflicting_pings() {
+        assert_eq!(unique_ping(&["29 ms", "29 ms"].map(String::from)), Some(29));
+        assert_eq!(unique_ping(&["29 ms", "30 ms"].map(String::from)), None);
+        assert_eq!(unique_ping(&["0 ms", "12%", "12 ms ago"].map(String::from)), None);
     }
 
     #[test]
@@ -494,6 +518,35 @@ mod tests {
         );
         assert!(debug_page(&["Ping".into(), "1234 ms".into()]).is_none());
         assert!(debug_page(&["Last RTCP RR Age".into(), "80 ms".into()]).is_none());
+    }
+
+    #[test]
+    #[ignore = "read-only sampling of a connected Discord call"]
+    fn repeated_call_statistics() {
+        let (tx, rx) = mpsc::channel();
+        let worker =
+            monitor_calls(Some(orca_protocol::ProviderKind::Spotify), move |sample, outputs| {
+                let _ = tx.send((sample, outputs));
+            })
+            .expect("call worker");
+        let mut valid = 0;
+        for _ in 0..5 {
+            let (sample, outputs) =
+                rx.recv_timeout(Duration::from_secs(8)).expect("scheduled sample");
+            println!(
+                "ping {:?}, buffer {:?}, shared output {}",
+                sample.map(|v| v.ping),
+                sample.and_then(|v| v.buffer),
+                outputs.shared
+            );
+            valid += usize::from(sample.is_some());
+        }
+        drop(worker);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+        assert!(valid >= 4, "only {valid} valid samples");
     }
 
     #[test]

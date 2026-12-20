@@ -30,6 +30,6 @@ pub use types::{
 #[cfg(windows)]
 pub use win::{
     AudioState, LaunchError, Output, Outputs, Presence, PresenceState, QobuzPlayer, StartError,
-    Transport, WebPlayer, WinConfig, WinMediaPlayer, WinStats, discover, foreground_window, launch,
-    open_liminal_window, render_outputs, restart, undo_leftover_mutes,
+    Transport, WebPlayer, WinConfig, WinMediaPlayer, WinStats, discord_windows, discover,
+    foreground_window, launch, open_liminal_window, render_outputs, restart, undo_leftover_mutes,
 };

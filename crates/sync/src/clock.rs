@@ -107,6 +107,8 @@ pub struct ClockStats {
     pub rtt_last_us: Option<u64>,
     /// Mean difference between one round trip and the next, over the window.
     pub jitter_us: Option<u64>,
+    /// Range of accepted offset estimates in the window, including path asymmetry.
+    pub offset_span_us: Option<u64>,
 }
 
 /// Why an answer did not become a sample.
@@ -338,6 +340,14 @@ impl Clock {
         let steps = rtts.windows(2).map(|pair| pair[0].abs_diff(pair[1]));
         let count = u64::try_from(steps.len()).unwrap_or(u64::MAX);
         let jitter_us = (count > 0).then(|| steps.sum::<u64>() / count);
+        let offset_span_us = (count > 0).then(|| {
+            let (low, high) = self
+                .samples
+                .iter()
+                .map(|s| s.offset_us)
+                .fold((i64::MAX, i64::MIN), |(lo, hi), n| (lo.min(n), hi.max(n)));
+            high.abs_diff(low)
+        });
         let rtt_last_us = rtts.last().copied();
         rtts.sort_unstable();
         ClockStats {
@@ -346,6 +356,7 @@ impl Clock {
             rtt_max_us: rtts.last().copied(),
             rtt_last_us,
             jitter_us,
+            offset_span_us,
             ..self.stats
         }
     }

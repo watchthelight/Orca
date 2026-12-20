@@ -62,6 +62,37 @@ fn an_even_path_gives_the_offset_exactly() {
 }
 
 #[test]
+fn offset_range_distinguishes_a_fixed_fifty_ms_difference_from_path_changes() {
+    for offset_us in [-50_000, 50_000] {
+        let world = World { offset_us, drift_ppm: 0.0 };
+        let mut clock = Clock::new(ClockConfig { window: 4, ..ClockConfig::default() });
+        let mut at = 1_000_000;
+        let mut exchange = |clock: &mut Clock, out, back| {
+            let (now, sample) = world.exchange(clock, at, out, 900, back);
+            at = now + 1_000_000;
+            sample.expect("valid sample");
+            now
+        };
+        let now = exchange(&mut clock, 10_000, 10_000);
+        assert_eq!(clock.host_time(now), Some(world.host(now)));
+        assert_eq!(clock.stats().offset_span_us, None);
+        exchange(&mut clock, 10_000, 10_000);
+        assert_eq!(clock.stats().offset_span_us, Some(0));
+        // The same round trip in opposite directions produces different offsets.
+        exchange(&mut clock, 60_000, 10_000);
+        let now = exchange(&mut clock, 10_000, 60_000);
+        assert_eq!(clock.stats().offset_span_us, Some(50_000));
+        assert_eq!(clock.host_time(now), Some(world.host(now)));
+        for _ in 0..4 {
+            exchange(&mut clock, 10_000, 10_000);
+        }
+        assert_eq!(clock.stats().offset_span_us, Some(0));
+        clock.reset();
+        assert_eq!(clock.stats().offset_span_us, None);
+    }
+}
+
+#[test]
 fn the_true_offset_is_always_inside_the_stated_interval() {
     let world = World { offset_us: -3_250_000, drift_ppm: 0.0 };
     let mut clock = Clock::new(ClockConfig::default());

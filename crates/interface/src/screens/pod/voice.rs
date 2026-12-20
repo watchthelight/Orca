@@ -24,13 +24,11 @@ pub const BACK: Key = key("discord-sync.back");
 pub const CUE: Key = key("discord-sync.cue");
 pub const SING: Key = key("discord-sync.sing");
 pub const LISTEN: Key = key("discord-sync.listen");
-pub const DUET: Key = key("discord-sync.duet");
 
 pub fn choice(k: Key) -> Option<&'static str> {
     match k {
         SING => Some("sing"),
         LISTEN => Some("listen"),
-        DUET => Some("duet"),
         _ => None,
     }
 }
@@ -62,14 +60,6 @@ fn cue(view: &PodView) -> String {
     match now {
         [one] if one.who == view.you => "Your turn".into(),
         [one] => format!("{} sings", whose(view, one.who)),
-        [a, b] if a.who == view.you || b.who == view.you => {
-            format!("Sing with {}", whose(view, if a.who == view.you { b.who } else { a.who }))
-        }
-        [a, b] => format!("{} & {}", whose(view, a.who), whose(view, b.who)),
-        _ if mine(view) == Some("duet") => "Waiting for partner".into(),
-        _ if view.voices.as_ref().is_some_and(|v| v.seats.iter().any(|s| s.mode == "duet")) => {
-            "Duet open".into()
-        }
         _ if mine(view) == Some("listen") => "Listening".into(),
         _ => "Off".into(),
     }
@@ -78,7 +68,7 @@ fn cue(view: &PodView) -> String {
 fn tint(ui: &Ui, mode: &str) -> sk::Color4f {
     let color = match mode {
         "sing" => hex(0xf4ab69),
-        "duet" => hex(0xb49afa),
+        "ping" => hex(0xb49afa),
         _ => hex(0x61c8bf),
     };
     mix(ui.theme.fg, color, if ui.theme.fg.r > 0.6 { 0.80 } else { 0.36 })
@@ -116,7 +106,7 @@ pub fn opener(ui: &mut Ui, view: &PodView, open: bool) -> Node {
     let active = view
         .voices
         .as_ref()
-        .is_some_and(|v| v.seats.iter().any(|s| s.mode != "listen" || s.who == view.you));
+        .is_some_and(|v| v.seats.iter().any(|s| s.mode == "sing" || s.who == view.you));
     let cue = cue(view);
     let title = if active { format!("Discord Sync. {cue}") } else { "Discord Sync".into() };
     let mut parts = vec![
@@ -126,7 +116,9 @@ pub fn opener(ui: &mut Ui, view: &PodView, open: bool) -> Node {
             if active {
                 tint(
                     ui,
-                    singers(view).first().map_or(mine(view).unwrap_or("duet"), |s| s.mode.as_str()),
+                    singers(view)
+                        .first()
+                        .map_or(mine(view).unwrap_or("listen"), |s| s.mode.as_str()),
                 )
             } else {
                 t.fg_soft
@@ -224,30 +216,51 @@ fn option(ui: &mut Ui, view: &PodView, k: Key, label: &'static str, icon: Icon, 
     ])
 }
 
-fn confirmation(ui: &mut Ui, view: &PodView, audible: bool) -> Node {
+fn confirmation(
+    ui: &mut Ui,
+    view: &PodView,
+    audible: bool,
+    timeline: &Timeline,
+    at: Instant,
+) -> Node {
     use super::parts::{Tool, tool};
     let t = ui.theme;
     let ready = view.voice_synced == Some(true)
         && view.voice_error_ms.is_some()
         && view.player.follow != "independent";
+    let listening = !singers(view).iter().any(|s| s.who == view.you);
+    let estimated = !timeline.has_timing(at, listening)
+        || view.voices.as_ref().is_some_and(|v| {
+            v.seats
+                .iter()
+                .filter(|s| {
+                    !listening || s.who == view.you || singers(view).iter().any(|p| p.who == s.who)
+                })
+                .any(|s| s.ping_ms.is_none())
+        });
     let state = match () {
         _ if mine(view).is_none() => "Sync cue",
         _ if view.player.follow == "independent" => "Independent",
         _ if singers(view).is_empty() => "Waiting for singer",
         _ if view.voices.as_ref().is_none_or(|v| v.seats.len() < 2) => "Waiting for listener",
         _ if view.playback.timeline.state != "playing" => "Waiting for playback",
+        _ if ready && estimated => "Delay estimated",
         _ if ready => "Players synced",
         _ if view.voice_synced.is_some() => "Syncing",
         _ => "Unconfirmed",
     };
-    let on = ui.feedback(key("voice.confirmed"), ready, duration::ENTER);
+    let on = ui.feedback(key("voice.confirmed"), ready && !estimated, duration::ENTER);
     let ink = mix(t.fg_soft, tint(ui, "listen"), on);
     let mut row_parts = vec![
-        Node::icon(if ready { Icon::Check } else { Icon::Bars }, 16.0, ink),
+        Node::icon(if ready && !estimated { Icon::Check } else { Icon::Bars }, 16.0, ink),
         line(ui, state, text::META.weight(600.0), ink)
             .access(accesskit::Role::Status, state)
             .live(Live::Polite)
-            .title("Player positions relative to their targets. Voice arrival is estimated."),
+            .title(if ready && estimated {
+                "Players match their targets. Some Discord timing is unavailable."
+            } else {
+                "Player positions relative to their targets. Voice arrival is estimated."
+            }),
     ];
     if let Some(ms) = view.voice_error_ms {
         let label = format!("Drift {ms:+} ms");
@@ -310,10 +323,8 @@ pub fn menu(
         "Your part"
     } else if view.queue.current.is_none() {
         "First up"
-    } else if now.len() == 2 {
-        "Duet"
     } else {
-        "Solo"
+        "Singing"
     };
     current.push(Effect::row_in(arrival).apply(Node::new(column(space::S1)).children([
         line(
@@ -331,49 +342,30 @@ pub fn menu(
         .children(current);
     let choices = Node::new(Style {
         display: Display::Grid,
-        grid_template_columns: vec![minmax(zero(), fr(1.0)); 3],
+        grid_template_columns: vec![minmax(zero(), fr(1.0)); 2],
         gap: Size { width: length(space::S2), height: zero() },
         ..Style::default()
     })
     .children([
-        option(ui, view, SING, "Sing", Icon::Bars, "Take a solo turn."),
-        option(ui, view, LISTEN, "Listen", Icon::Volume, "Line up your music with the singers."),
-        option(ui, view, DUET, "Duet", Icon::People, "Pair with someone else who chooses Duet."),
+        option(ui, view, SING, "Sing", Icon::Bars, "Take a turn singing."),
+        option(ui, view, LISTEN, "Listen", Icon::Volume, "Line up your music with the singer."),
     ]);
-    let mut parts = vec![status, choices.name("voice-options"), confirmation(ui, view, audible)];
+    let mut parts =
+        vec![status, choices.name("voice-options"), confirmation(ui, view, audible, timeline, at)];
     let waiting = view
         .voices
         .as_ref()
-        .is_some_and(|v| v.seats.iter().skip(now.len()).any(|s| s.mode != "listen"));
+        .is_some_and(|v| v.seats.iter().skip(now.len()).any(|s| s.mode == "sing"));
     let listening =
         view.voices.as_ref().is_some_and(|v| v.seats.iter().any(|s| s.mode == "listen"));
     let arrivals = ui.feedback(key("voice.waiting"), waiting, duration::ENTER);
     let audience = ui.feedback(key("voice.listening"), listening, duration::ENTER);
     if let Some(turns) = &view.voices {
-        let mut waiting =
-            turns.seats.iter().skip(now.len()).filter(|s| s.mode != "listen").collect::<Vec<_>>();
+        let waiting = turns.seats.iter().skip(now.len()).filter(|s| s.mode == "sing");
         let mut next = Vec::new();
-        let mut first = true;
-        while !waiting.is_empty() {
-            let s = waiting.remove(0);
-            let mut name = whose(view, s.who);
-            let role = if s.mode == "duet" {
-                if let Some(at) = waiting.iter().position(|p| p.mode == "duet") {
-                    name.push_str(" & ");
-                    name.push_str(&whose(view, waiting.remove(at).who));
-                    "Duet"
-                } else {
-                    "Needs a partner"
-                }
-            } else {
-                "Solo"
-            };
-            let role = if role != "Needs a partner" && first {
-                first = false;
-                format!("Next track  /  {role}")
-            } else {
-                role.into()
-            };
+        for (index, s) in waiting.enumerate() {
+            let name = whose(view, s.who);
+            let role = if index == 0 { "Next track" } else { "Waiting" };
             next.push(
                 Node::new(Style {
                     justify_content: JustifyContent::SPACE_BETWEEN,
@@ -381,7 +373,7 @@ pub fn menu(
                 })
                 .children([
                     Node::ellipsis(&name, ui.fonts, text::BODY, t.fg).title(&name),
-                    line(ui, &role, text::META, tint(ui, &s.mode)),
+                    line(ui, role, text::META, tint(ui, &s.mode)),
                 ]),
             );
         }

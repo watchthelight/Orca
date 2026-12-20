@@ -62,6 +62,10 @@ impl Timeline {
         self.network.back().copied().filter(|p| now.duration_since(p.at) <= GAP)
     }
 
+    pub(super) fn has_timing(&self, now: Instant, listening: bool) -> bool {
+        self.latest(now).is_some_and(|p| p.ping.is_some() && (!listening || p.buffer.is_some()))
+    }
+
     fn series(&self, now: Instant, read: fn(Sample) -> Option<u16>) -> Vec<(f32, u16, bool)> {
         let mut previous = None;
         self.network
@@ -122,7 +126,7 @@ fn marker(ink: sk::Color4f, dot: bool) -> Node {
 pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> Node {
     let t = ui.theme;
     let delay_ink = tint(ui, "listen");
-    let ping_ink = tint(ui, "duet");
+    let ping_ink = tint(ui, "ping");
     let buffer_ink = tint(ui, "sing");
     let current = data.changes.back().and_then(|&(_, v)| v);
     let delay = match current {
@@ -300,6 +304,21 @@ mod tests {
         assert!(data.latest(at(75)).is_none());
         data.delay(at(90), &view);
         assert_eq!(data.steps(at(90)), [(0.0, 1.0, 120)]);
+    }
+
+    #[test]
+    fn missing_ping_or_playout_marks_listener_estimates() {
+        let mut data = Timeline::default();
+        let now = Instant::now();
+        assert!(!data.has_timing(now, false));
+        data.network(now, Some(30), None);
+        assert!(data.has_timing(now, false));
+        assert!(!data.has_timing(now, true));
+        data.network(now, Some(30), Some(21));
+        assert!(data.has_timing(now, true));
+        assert!(!data.has_timing(now + Duration::from_secs(6), true));
+        data.network(now, None, Some(25));
+        assert!(!data.has_timing(now, true));
     }
 
     #[test]

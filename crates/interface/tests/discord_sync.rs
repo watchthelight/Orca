@@ -5,7 +5,7 @@ use orca_interface::{lab, screens::pod::voice};
 use orca_ui::{anim::Tweens, text::Fonts, tree::Tree, window::Frame};
 
 #[test]
-fn discord_sync_guides_the_turn_with_three_distinct_buttons() {
+fn discord_sync_guides_the_turn_with_two_distinct_buttons() {
     let fonts = Fonts::new().expect("fonts");
     for size in [(860.0, 560.0), (1100.0, 740.0), (940.0, 1020.0)] {
         let mut tweens = Tweens::default();
@@ -21,8 +21,10 @@ fn discord_sync_guides_the_turn_with_three_distinct_buttons() {
         assert!(turn.access.as_ref().expect("turn label").1.contains("sings"));
         assert!(rect("voice-turn").bottom < rect("sing").top);
         assert!(tree.find("voice-hint").is_none());
-        assert!(rect("duet").bottom < rect("voice-waiting").top);
-        assert!(rect("voice-confirmation").top >= rect("duet").bottom);
+        assert!(tree.find("duet").is_none());
+        assert!((rect("sing").width() - rect("listen").width()).abs() <= 1.0);
+        assert!(rect("listen").bottom < rect("voice-waiting").top);
+        assert!(rect("voice-confirmation").top >= rect("listen").bottom);
         assert_eq!(
             buttons.iter().find(|c| c.key == voice::CUE).expect("cue").speech.toggled,
             Some(false)
@@ -33,10 +35,10 @@ fn discord_sync_guides_the_turn_with_three_distinct_buttons() {
         assert!(rect("voice-waiting").bottom < rect("voice-timing").top);
         assert!(rect("discord-sync").right < rect("previous").left);
         let mut x = 0.0;
-        for key in [voice::SING, voice::LISTEN, voice::DUET] {
+        for key in [voice::SING, voice::LISTEN] {
             let button = buttons.iter().find(|c| c.key == key).expect("button");
             assert!(!button.disabled && button.rect.left > x);
-            assert_eq!(button.speech.toggled, Some(key == voice::DUET));
+            assert_eq!(button.speech.toggled, Some(key == voice::SING));
             assert_eq!(tree.hit(button.rect.center()).key, Some(key));
             x = button.rect.right;
         }

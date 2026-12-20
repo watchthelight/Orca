@@ -29,7 +29,7 @@ use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::{balance_off, jump_off, queue_off};
+use orca_interface::screens::pod::standing::{Tuning, balance_off, jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
 use orca_interface::screens::pod::voice;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
@@ -1002,7 +1002,9 @@ impl Shell {
                     view,
                     &self.call.timeline,
                     now,
-                    &self.call.details(),
+                    &self.call.details(
+                        self.telemetry.as_ref().and_then(|t| t.tuning).map_or(0, |t| t.offset_ms),
+                    ),
                     self.call.audible,
                 ))
             }
@@ -2064,28 +2066,36 @@ impl Shell {
     }
 
     /// The sync panel's presets and buttons.
-    fn sync_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+    fn current_tuning(&self) -> Tuning {
+        self.draft
+            .map(|(tuning, _)| tuning)
+            .or_else(|| self.telemetry.as_ref().and_then(|t| t.tuning))
+            .unwrap_or_default()
+    }
+
+    fn set_tuning(&mut self, tuning: Tuning, commit: bool) {
+        let tuning = tuning.clamped();
+        self.draft = Some((tuning, Instant::now() + SETTLE));
+        if commit {
+            self.send_sync(orca_engine::Command::Tuning { tuning });
+        }
+    }
+
+    pub(crate) fn sync_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         let presets = self.core.sync_presets();
         let sets = [presets.balanced, presets.precision, presets.smooth];
         for (at, preset) in sets.iter().enumerate() {
             if pressed == sub(sync_panel::keys::PRESET, at as u64) {
                 // A preset leaves the shift the person set by hand alone.
-                let mut next = serde_json::to_value(preset).unwrap_or_default();
-                let offset = self
-                    .telemetry
-                    .as_ref()
-                    .and_then(|t| t.tuning)
-                    .map_or(f64::from(presets.balanced.offset_ms), |t| t.offset_ms);
-                next["offset_ms"] = serde_json::json!(offset);
-                self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+                let offset_ms = self.current_tuning().offset_ms;
+                self.set_tuning(Tuning { offset_ms, ..*preset }, true);
                 return true;
             }
         }
         if pressed == sync_panel::keys::RESTORE {
-            let next = serde_json::to_value(presets.balanced).unwrap_or_default();
-            self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+            self.set_tuning(presets.balanced, true);
         } else if pressed == sync_panel::keys::RESYNC {
-            self.send(serde_json::json!({"do": "resync"}));
+            self.send_sync(orca_engine::Command::Resync);
         } else if pressed == sync_panel::keys::RESET_CLOCK {
             self.send(serde_json::json!({"do": "reset_clock"}));
         } else if pressed == sync_panel::keys::FOLLOW {
@@ -2329,38 +2339,38 @@ impl Shell {
                 self.send(serde_json::json!({"do": "volume", "level": level}));
             }
         } else if let Some(presets) = self.presets {
-            let (field, limit) = if key == sync_panel::keys::THRESHOLD {
-                ("threshold_ms", presets.limits.threshold_ms)
-            } else if key == sync_panel::keys::INTERVAL {
-                ("cooldown_ms", presets.limits.cooldown_ms)
-            } else if key == sync_panel::keys::OFFSET {
-                ("offset_ms", presets.limits.offset_ms)
-            } else {
+            let Some((_, limit)) = self.sync_slider(key, presets.limits) else { return };
+            if !at.is_finite() || limit.step <= 0.0 {
                 return;
-            };
-            let base = self
-                .draft
-                .map(|(tuning, _)| tuning)
-                .or_else(|| self.telemetry.as_ref().and_then(|t| t.tuning))
-                .unwrap_or(presets.balanced);
-            // The browser's range control keeps to its step from its least.
-            let raw = limit.least + f64::from(at) * (limit.most - limit.least);
-            let value = if limit.step > 0.0 {
-                (limit.least + ((raw - limit.least) / limit.step).round() * limit.step)
-                    .clamp(limit.least, limit.most)
+            }
+            let steps = (f64::from(at) * (limit.most - limit.least) / limit.step).round();
+            let value = (limit.least + steps * limit.step).clamp(limit.least, limit.most);
+            let mut next = self.current_tuning();
+            if key == sync_panel::keys::THRESHOLD {
+                next.threshold_ms = value as u32;
+            } else if key == sync_panel::keys::INTERVAL {
+                next.cooldown_ms = value as u32;
             } else {
-                raw
-            };
-            let mut next = base;
-            match field {
-                "threshold_ms" => next.threshold_ms = value,
-                "cooldown_ms" => next.cooldown_ms = value,
-                _ => next.offset_ms = value,
+                next.offset_ms = value as i32;
             }
-            self.draft = Some((next, now + SETTLE));
-            if last && let Ok(tuning) = serde_json::to_value(next) {
-                self.send(serde_json::json!({"do": "tuning", "tuning": tuning}));
-            }
+            self.set_tuning(next, last);
+        }
+    }
+
+    fn sync_slider(
+        &self,
+        key: Key,
+        limits: sync_panel::Limits,
+    ) -> Option<(f64, sync_panel::Limit)> {
+        let tuning = self.current_tuning();
+        if key == sync_panel::keys::THRESHOLD {
+            Some((f64::from(tuning.threshold_ms), limits.threshold_ms))
+        } else if key == sync_panel::keys::INTERVAL {
+            Some((f64::from(tuning.cooldown_ms), limits.cooldown_ms))
+        } else if key == sync_panel::keys::OFFSET {
+            Some((f64::from(tuning.offset_ms), limits.offset_ms))
+        } else {
+            None
         }
     }
 
@@ -2404,39 +2414,16 @@ impl Shell {
             return false;
         }
         let Some(focused) = frame.focused else { return false };
-        let sliders =
-            [sync_panel::keys::THRESHOLD, sync_panel::keys::INTERVAL, sync_panel::keys::OFFSET];
-        let Some(which) = sliders.iter().position(|slider| *slider == focused) else {
-            return false;
-        };
+        self.sync_slider_key(focused, *named)
+    }
+
+    pub(crate) fn sync_slider_key(&mut self, focused: Key, named: NamedKey) -> bool {
         let Some(presets) = self.presets else { return false };
-        let Some(tuning) =
-            self.telemetry.as_ref().and_then(|t| t.tuning).or(Some(presets.balanced))
-        else {
+        let Some((value, limit)) = self.sync_slider(focused, presets.limits) else { return false };
+        let Some(next) = ranged(named, value, limit.least, limit.most, limit.step) else {
             return false;
         };
-        let limits = presets.limits;
-        let (field, now, limit) = match which {
-            0 => ("threshold_ms", tuning.threshold_ms, limits.threshold_ms),
-            1 => ("cooldown_ms", tuning.cooldown_ms, limits.cooldown_ms),
-            _ => ("offset_ms", tuning.offset_ms, limits.offset_ms),
-        };
-        let Some(next) = ranged(*named, now, limit.least, limit.most, limit.step) else {
-            return false;
-        };
-        let mut value = serde_json::json!({
-            "clock_interval_ms": tuning.clock_interval_ms,
-            "clock_window": tuning.clock_window,
-            "observe_interval_ms": tuning.observe_interval_ms,
-            "deadband_ms": tuning.deadband_ms,
-            "threshold_ms": tuning.threshold_ms,
-            "cooldown_ms": tuning.cooldown_ms,
-            "start_lead_ms": tuning.start_lead_ms,
-            "corrections_per_minute": tuning.corrections_per_minute,
-            "offset_ms": tuning.offset_ms,
-        });
-        value[field] = serde_json::json!(next);
-        self.send(serde_json::json!({"do": "tuning", "tuning": value}));
+        self.slide_to(focused, ((next - limit.least) / (limit.most - limit.least)) as f32, true);
         true
     }
 
@@ -2626,7 +2613,7 @@ impl Shell {
         } else if pressed == stage::FOLLOW {
             self.send(serde_json::json!({"do": "follow", "on": true}));
         } else if pressed == stage::RESYNC {
-            self.send(serde_json::json!({"do": "resync"}));
+            self.send_sync(orca_engine::Command::Resync);
         } else if pressed == controls::COMPACT {
             self.compact(true);
         } else if pressed == queue::CLEAR {

@@ -252,7 +252,49 @@ async fn a_sync_slider_keeps_to_its_step_from_its_least() {
     });
     shell.slide_to(keys::THRESHOLD, 0.4, false);
     let held = shell.draft.map(|(tuning, _)| tuning.threshold_ms);
-    assert_eq!(held, Some(60.0), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
+    assert_eq!(held, Some(60), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
+}
+
+#[tokio::test]
+async fn manual_offset_survives_immediate_resync_and_rapid_edits() {
+    use orca_engine::Command::{Resync, Tuning};
+    use orca_interface::screens::pod::sync::keys;
+    use orca_ui::anim::sub;
+    use winit::keyboard::NamedKey;
+    let mut shell = shell();
+    shell.open = true;
+    let view = fixture("playing");
+    shell.take_view(view.clone());
+    shell.read_presets();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.sync_commands = Some(tx);
+    shell.slide_to(keys::OFFSET, 0.525, false);
+    assert!(rx.try_recv().is_err());
+    shell.slide_to(keys::OFFSET, 0.525, true);
+    assert!(shell.sync_keys(keys::RESYNC, &view));
+    let next = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<orca_engine::Command>| {
+        let Tuning { tuning } = rx.try_recv().expect("command") else { panic!("expected tuning") };
+        tuning
+    };
+    assert_eq!(next(&mut rx).offset_ms, 50);
+    assert!(matches!(rx.try_recv(), Ok(Resync)));
+    shell.slide_to(keys::OFFSET, 0.475, true);
+    assert_eq!(next(&mut rx).offset_ms, -50);
+    for expected in [-45, -40] {
+        assert!(shell.sync_slider_key(keys::OFFSET, NamedKey::ArrowRight));
+        assert_eq!(next(&mut rx).offset_ms, expected);
+    }
+    assert!(shell.sync_keys(sub(keys::PRESET, 1), &view));
+    let precision = next(&mut rx);
+    assert_eq!(precision.offset_ms, -40);
+    assert_eq!(precision.threshold_ms, shell.core.sync_presets().precision.threshold_ms);
+    shell.slide_to(keys::INTERVAL, 0.5, true);
+    let interval = next(&mut rx);
+    assert_eq!((interval.offset_ms, interval.cooldown_ms), (-40, 30500));
+    assert!(shell.sync_keys(keys::RESTORE, &view));
+    assert_eq!(next(&mut rx), shell.core.sync_presets().balanced);
+    shell.session_close();
+    assert!(shell.draft.is_none() && rx.is_closed());
 }
 
 #[tokio::test]

@@ -79,7 +79,7 @@ impl Presets {
 
     /// Which preset these values are, offset aside (lib/pod.ts, presetOf).
     pub fn which(&self, t: &Tuning) -> &'static str {
-        let same = |p: &Tuning| Tuning { offset_ms: 0.0, ..*p } == Tuning { offset_ms: 0.0, ..*t };
+        let same = |p: &Tuning| Tuning { offset_ms: 0, ..*p } == Tuning { offset_ms: 0, ..*t };
         if same(&self.balanced) {
             "balanced"
         } else if same(&self.precision) {
@@ -128,6 +128,9 @@ fn tip_of(label: &str) -> Option<&'static str> {
         "Transport" => "How the two computers are connected.",
         "Latency" => "Round trip time of a message to the other side.",
         "Jitter" => "How much the round trip time varies.",
+        "Offset range" => {
+            "Highest minus lowest recent clock offset. Uneven network delays affect this value."
+        }
         "Offset" => {
             "Difference between this computer's clock and the host's, measured over the connection."
         }
@@ -322,6 +325,13 @@ fn facts(ui: &Ui, view: &PodView, t: &Telemetry) -> Node {
         clock.map_or(NOT_MEASURED.into(), |(o, u, _)| plus_minus(o / 1000.0, u / 1000.0)),
         clock.is_some_and(|(_, _, stale)| stale),
     ));
+    if let Some(span) = t.pings.as_ref().and_then(|p| p.offset_span_us) {
+        rows.push((
+            "Offset range".into(),
+            format!("{:.2} ms", span / 1000.0),
+            clock.is_some_and(|(_, _, stale)| stale),
+        ));
+    }
     rows.push(("Drift".into(), t.mine.error_ms.map_or(NOT_MEASURED.into(), signed_ms), false));
     for person in others(view) {
         let report = if view.role == "guest" {
@@ -426,8 +436,8 @@ pub fn sync(
                     keys::THRESHOLD,
                     "threshold",
                     "Correction threshold",
-                    &ms(tuning.threshold_ms),
-                    tuning.threshold_ms,
+                    &ms(f64::from(tuning.threshold_ms)),
+                    f64::from(tuning.threshold_ms),
                     l.threshold_ms,
                 )
                 .title("A drift above this is corrected with a seek."),
@@ -436,8 +446,8 @@ pub fn sync(
                     keys::INTERVAL,
                     "interval",
                     "Correction interval",
-                    &seconds(tuning.cooldown_ms),
-                    tuning.cooldown_ms,
+                    &seconds(f64::from(tuning.cooldown_ms)),
+                    f64::from(tuning.cooldown_ms),
                     l.cooldown_ms,
                 )
                 .title("The least time between two corrections."),
@@ -446,8 +456,8 @@ pub fn sync(
                     keys::OFFSET,
                     "manual-offset",
                     "Manual offset",
-                    &signed_ms(tuning.offset_ms),
-                    tuning.offset_ms,
+                    &signed_ms(f64::from(tuning.offset_ms)),
+                    f64::from(tuning.offset_ms),
                     l.offset_ms,
                 )
                 .title("Shifts your player against the Pod. Positive plays later. For when the two sides sound apart although the drift is small."),

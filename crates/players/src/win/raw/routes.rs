@@ -194,10 +194,7 @@ fn owners(
             }
             let Some(name) = exe_name(pid) else { continue };
             music |= program.is_some_and(|p| plays_for(p, &name)) || web.contains(&pid);
-            discord |= matches!(
-                name.to_ascii_lowercase().as_str(),
-                "discord.exe" | "discordcanary.exe" | "discordptb.exe"
-            );
+            discord |= super::is_discord(&name);
         }
     }
     Ok((music, discord))

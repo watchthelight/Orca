@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 orca-lyrics = { workspace = true }
+orca-sync.workspace = true
 orca-ui = { workspace = true }
 # The order that gives everybody equal turns: the button knows when it has nothing to do.
 orca-balance = { workspace = true }

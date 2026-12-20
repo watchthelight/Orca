@@ -50,22 +50,11 @@ pub struct Peer {
 #[serde(default)]
 pub struct Pings {
     pub jitter_us: Option<f64>,
+    pub offset_span_us: Option<f64>,
 }
 
-/// The values that steer how the players are held together (lib/pod.ts, Tuning).
-#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct Tuning {
-    pub clock_interval_ms: f64,
-    pub clock_window: f64,
-    pub observe_interval_ms: f64,
-    pub deadband_ms: f64,
-    pub threshold_ms: f64,
-    pub cooldown_ms: f64,
-    pub start_lead_ms: f64,
-    pub corrections_per_minute: f64,
-    pub offset_ms: f64,
-}
+// Keep the exact integer fields used in engine commands, including signed offsets.
+pub use orca_sync::Tuning;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]

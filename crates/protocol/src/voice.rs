@@ -9,6 +9,7 @@ pub enum VoiceMode {
     Off,
     Sing,
     Listen,
+    /// Legacy only. Current hosts treat this choice as Listen.
     Duet,
 }
 
@@ -22,7 +23,7 @@ pub struct VoiceSeat {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Voices {
-    /// The first zero, one or two seats have the turn.
+    /// The first seat has the turn if active is one. Older hosts may send two.
     pub active: u8,
     pub seats: Vec<VoiceSeat>,
 }
