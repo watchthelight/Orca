@@ -34,9 +34,12 @@ nothing over the network for it and nothing to Orca's services.
   Discord does not answer the latest activity request within five seconds. A ping or
   an earlier reply does not extend the wait. On reconnect the worker sends the current
   count and the original start time, even if the Pod has not changed again.
-- Discord refuses the handshake (an unknown application id): logged at info, tried again later.
-- Settings shows "Discord shows Orca now." or "Discord isn't running, or hasn't answered yet"
-  from `discord_state`, read every 2 seconds while Settings is open.
+- Each handshake or activity gets five seconds for the write and the reply together.
+  A stuck write, refused activity or failed handshake leads to another attempt while
+  sharing is on. If a clear fails, the connection closes and the worker stays off.
+- Privacy checks `discord_state` every two seconds while the switch is on and visible.
+  It distinguishes waiting for the desktop app, retrying a failed connection and
+  Discord accepting the activity. Discord controls who can see the activity.
 
 ## Default: off
 
@@ -101,6 +104,11 @@ Off until picked.
 
 Run `cargo test --locked -p orca-app -p orca-native discord` for the local checks.
 The Windows tests use their own named pipes. They do not publish an activity.
+
+To check the connection without showing a Pod, supply `ORCA_DISCORD_CLIENT_ID`
+and run `cargo test --locked -p orca-app --lib live_discord_acknowledges_a_clear -- --ignored --nocapture`.
+If no pipe returns READY, the test opens fresh pipes without writing anything and
+reports whether they close within 100 ms. It prints no Discord account data.
 
 For a live check, use a test profile with Discord running and no call in progress.
 The following test shows a temporary Pod to people who can see that profile.

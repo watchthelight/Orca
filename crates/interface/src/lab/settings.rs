@@ -135,6 +135,7 @@ pub(super) fn lab_settings() -> Settings {
             lyrics: None,
             discord_available: Some(false),
             discord_shown: false,
+            discord_retrying: false,
             preview: Preview::Off,
             see_open: false,
         },

@@ -390,6 +390,7 @@ export function webControlTheme(theme: object): Promise<void> {
 export interface DiscordState {
   available: boolean;
   shown: boolean;
+  retrying: boolean;
 }
 
 /** What Discord is to show: on or off, and the Pod's head count as [people, seats], or null. */

@@ -879,6 +879,7 @@ impl Shell {
                 lyrics: Some(self.core.lyrics_state().on),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+                discord_retrying: self.discord.as_ref().is_some_and(|state| state.retrying),
                 preview: self.more.preview,
                 see_open: self.more.see_open,
             },
@@ -1081,11 +1082,21 @@ impl Shell {
         node
     }
 
+    fn discord_status_visible(&self) -> bool {
+        self.settings_pane == Pane::Privacy
+            && (self.screen == Screen::Settings || self.pod_settings)
+            && self.store.flag(store::DISCORD, false)
+            && self.discord.as_ref().is_none_or(|state| state.available)
+    }
+
     /// When the window next has to be drawn though nothing changed.
     fn wake(&self, frame: &mut Frame) {
         let now = Instant::now();
         let mut at: Option<Instant> = None;
         let mut soonest = |when: Instant| at = Some(at.map_or(when, |was| was.min(when)));
+        if self.discord_status_visible() {
+            soonest(self.next_discord);
+        }
         if let Some(since) = self.connecting_since
             && since + WAIT > now
         {
@@ -1220,10 +1231,7 @@ impl Shell {
         if self.switching.is_some_and(|since| now >= since + SWITCH_PATIENCE) {
             self.switching = None;
         }
-        if now >= self.next_discord
-            && self.settings_pane == Pane::Privacy
-            && (self.screen == Screen::Settings || self.pod_settings)
-        {
+        if now >= self.next_discord && self.discord_status_visible() {
             self.discord = Some(self.core.discord_state());
             self.next_discord = now + Duration::from_secs(2);
         }
@@ -3234,6 +3242,36 @@ mod privacy_tests;
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn discord_status_refreshes_in_idle_privacy_settings_only() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        shell.screen = Screen::Settings;
+        shell.settings_pane = Pane::Privacy;
+        shell.store.set_flag(store::DISCORD, true);
+        shell.discord =
+            Some(orca_app::discord::DiscordState { available: true, shown: false, retrying: true });
+        shell.next_discord = Instant::now() + Duration::from_millis(200);
+        let fonts = Fonts::new().expect("fonts");
+        let refreshes = |shell: &Shell| {
+            let mut tweens = Tweens::default();
+            let mut commands = Vec::new();
+            let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+            shell.wake(&mut frame);
+            commands
+                .iter()
+                .any(|cmd| matches!(cmd, Command::WakeAt(at) if *at == shell.next_discord))
+        };
+        assert!(refreshes(&shell));
+        shell.screen = Screen::Home;
+        assert!(!refreshes(&shell));
+        shell.pod_settings = true;
+        assert!(refreshes(&shell));
+        shell.store.set_flag(store::DISCORD, false);
+        assert!(!refreshes(&shell));
+    }
+
     #[tokio::test]
     async fn spotify_queue_is_opt_in_from_player_settings() {
         let mut shell = crate::more::tests::shell();

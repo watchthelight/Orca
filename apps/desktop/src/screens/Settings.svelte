@@ -1201,7 +1201,9 @@
               {#if discord !== null && !discord.available}
                 <p class="settings__notice">{words.discordUnavailable}</p>
               {:else if discordPresence.on && discord !== null}
-                <p class="settings__notice" role="status">{discord.shown ? words.discordShown : words.discordWaiting}</p>
+                <p class="settings__notice" role="status">
+                  {discord.shown ? words.discordShown : discord.retrying ? words.discordRetrying : words.discordWaiting}
+                </p>
               {/if}
             </section>
       {:else if pane === "updates"}

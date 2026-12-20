@@ -142,11 +142,13 @@ pub mod words {
     pub const LYRICS_NAME: &str = "Show synced lyrics";
     pub const LYRICS_LINE: &str = "While lyrics are on, Orca sends the title, artist, album and length of each track to lrclib.net to find its lyrics. Nothing is sent while they are off, and nothing about the Pod or the people in it is ever sent.";
     pub const DISCORD_NAME: &str = "Show Orca in my Discord status";
-    pub const DISCORD_LINE: &str = "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.";
+    pub const DISCORD_LINE: &str = "Orca asks Discord to show its icon and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.";
     pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
-    pub const DISCORD_SHOWN: &str = "Discord shows Orca now.";
-    pub const DISCORD_WAITING: &str =
-        "Discord isn't running, or hasn't answered yet. Orca shows there once Discord starts.";
+    pub const DISCORD_SHOWN: &str =
+        "Discord accepted the activity. Your Discord settings control who can see it.";
+    pub const DISCORD_RETRYING: &str =
+        "Discord has not confirmed the activity. Orca will try again automatically.";
+    pub const DISCORD_WAITING: &str = "Waiting for the Discord desktop app.";
 
     pub const UPDATES: &str = "Updates";
     pub const CHECK_UPDATES: &str = "Check for updates";
@@ -383,6 +385,7 @@ pub struct PrivacyPane {
     /// Whether this copy has Discord's app id; `None` until known.
     pub discord_available: Option<bool>,
     pub discord_shown: bool,
+    pub discord_retrying: bool,
     /// What "What the next report holds" says once it is open.
     pub preview: Preview,
     /// It is open.
@@ -1252,10 +1255,14 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
     if blocked {
         parts.push(notice(ui, words::DISCORD_UNAVAILABLE));
     } else if pane.discord_on && pane.discord_available.is_some() {
-        parts.push(status(
-            ui,
-            if pane.discord_shown { words::DISCORD_SHOWN } else { words::DISCORD_WAITING },
-        ));
+        let line = if pane.discord_shown {
+            words::DISCORD_SHOWN
+        } else if pane.discord_retrying {
+            words::DISCORD_RETRYING
+        } else {
+            words::DISCORD_WAITING
+        };
+        parts.push(status(ui, line));
     }
     if let Some(on) = pane.lyrics {
         parts.push(switch(ui, keys::LYRICS, words::LYRICS_NAME, on, false, false));

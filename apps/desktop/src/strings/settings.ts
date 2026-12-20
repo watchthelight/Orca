@@ -33,10 +33,11 @@ export const settings = {
   // Discord. The line says all that Discord is given, so the yes is made knowing it.
   discordName: "Show Orca in my Discord status",
   discordLine:
-    "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
+    "Orca asks Discord to show its icon and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
   discordUnavailable: "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.",
-  discordShown: "Discord shows Orca now.",
-  discordWaiting: "Discord isn't running, or hasn't answered yet. Orca shows there once Discord starts.",
+  discordShown: "Discord accepted the activity. Your Discord settings control who can see it.",
+  discordRetrying: "Discord has not confirmed the activity. Orca will try again automatically.",
+  discordWaiting: "Waiting for the Discord desktop app.",
   introInPod: "The intro opens on the start screen. Leave the Pod to see it.",
   about: "About",
   version: "Version",
