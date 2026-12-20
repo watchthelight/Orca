@@ -791,6 +791,39 @@ performance counter in the probe and the frame log.
   `scripts/precommit.py` passed with 1248 Rust tests passed, 23 ignored,
   379 desktop tests passed and one expected failure. No tag or release.
 
+## Window placement after maximize (2026-12-20)
+
+Base `bec1e97`, fix and tests `a757fbc`. Windows 11 build 26200, Cargo
+1.99.1, Python 3.11.9 and Pillow 12.2.0. Built the native debug window
+with `cargo build --locked -p orca-native`. The probes used an isolated
+profile, simulated player and accounts off. Keep 3.1.42 open at 3.1.34.
+
+- Failed before the fix. `python scripts/probes/window-placement.py OUT`
+  put a 900x640 window above the desktop and beyond its right edge.
+  After maximizing, posting WM_DISPLAYCHANGE and restoring, the window
+  returned to (40, -100) and (2020, 40). The second case included
+  minimizing and returning through the tray while maximized.
+- Passed simulation for display loss. The same probe recovered the
+  window to (40, 0) and (1020, 40). Between WM_ENTERSIZEMOVE and
+  WM_EXITSIZEMOVE a display change left the placement alone until the
+  move ended. A separate SetWindowPos check with the same maximize,
+  display change and restore sequence put the bar in the gap above
+  display 5 at (-4000, 400). GetWindowRect returned (-4000, 977) for
+  the restored top left, at the top of that display.
+- Passed live for window controls. The placement probe verified both
+  half-screen bounds, maximize and restore by double-click, minimize
+  and tray return on the primary and secondary displays. The frame
+  trace showed no drawing or buffer resize while minimized.
+- `python scripts/probes/multiple-displays.py OUT 2 1 5 2` passed the
+  size, control, dial and pacing checks at 96 and 144 DPI across the
+  NVIDIA and Intel displays. The longest interval across a move was
+  67.7 ms on the way to display 5. `cargo test --locked -p orca-ui --lib`
+  passed 39 tests. `scripts/precommit.py` passed with 1325 Rust tests
+  passed and 36 ignored.
+- Not tested live with Windows Snap, a held pointer drag or a physical
+  display disconnect. The probe used SetWindowPos and messages to the
+  test window. No version change, tag or release.
+
 ## Window placement audit (2026-12-19)
 
 Partially supported. Keep 3.1.42 open at version 3.1.12. Fix and probe
