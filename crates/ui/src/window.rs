@@ -507,6 +507,7 @@ struct Runner<A: App> {
     open: Option<Open>,
     failed: Option<RunError>,
     tree: Option<Tree>,
+    text_percent: u32,
     pointer: Option<sk::Point>,
     hovered: Option<Key>,
     pressed: Option<Key>,
@@ -568,6 +569,40 @@ struct FullWindow {
     size: winit::dpi::PhysicalSize<u32>,
     at: PhysicalPosition<i32>,
     maximized: bool,
+}
+
+/// Windows text size is separate from display DPI. Read it on startup and
+/// when returning from Settings, outside the animation loop.
+fn windows_text_percent() -> u32 {
+    use windows_gpu::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_gpu::core::w;
+    #[cfg(debug_assertions)]
+    if let Some(percent) = std::env::var("ORCA_DEV_TEXT_PERCENT").ok().and_then(|s| s.parse().ok())
+    {
+        return percent;
+    }
+    let mut value = 100u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the destination and its length describe one live DWORD.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Accessibility"),
+            w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    if read.is_ok() { value } else { 100 }
+}
+
+/// Enlarge text and its controls together, keeping the minimum layout
+/// available. A small window can show more of the requested size as it grows.
+fn content_scale(dpi: f32, size: (u32, u32), least: (f32, f32), percent: u32) -> f32 {
+    let requested = dpi * (percent.clamp(100, 225) as f32 / 100.0);
+    requested.min(size.0 as f32 / least.0).min(size.1 as f32 / least.1).max(dpi)
 }
 
 /// Whether the listener turned Windows' animation effects off (Settings, Accessibility, Visual
@@ -635,6 +670,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         open: None,
         failed: None,
         tree: None,
+        text_percent: windows_text_percent(),
         pointer: None,
         hovered: None,
         pressed: None,
@@ -957,7 +993,18 @@ impl<A: App> Runner<A> {
     }
 
     fn scale(&self) -> f32 {
-        self.open.as_ref().map_or(1.0, |open| open.window.scale_factor() as f32)
+        self.open.as_ref().map_or(1.0, |open| {
+            let dpi = open.window.scale_factor() as f32;
+            if self.full.is_some() || self.glide.is_some() {
+                return dpi;
+            }
+            content_scale(
+                dpi,
+                (open.screen.width, open.screen.height),
+                self.options.min_size,
+                self.text_percent,
+            )
+        })
     }
 
     fn logical_size(&self) -> (f32, f32) {
@@ -1023,7 +1070,7 @@ impl<A: App> Runner<A> {
                     self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
                 }
                 Command::TypingAt(rect) => {
-                    let scale = open.window.scale_factor();
+                    let scale = f64::from(self.scale());
                     open.window.set_ime_cursor_area(
                         winit::dpi::PhysicalPosition::new(
                             f64::from(rect.left) * scale,
@@ -1085,7 +1132,7 @@ impl<A: App> Runner<A> {
     fn step_glide(&mut self) {
         let Some((glide, end)) = self.glide else { return };
         let Some(open) = &self.open else { return };
-        let (to, done) = glide.at(Instant::now());
+        let (to, done) = glide.step(Instant::now(), self.tweens.reduced);
         place_box(&open.window, to);
         if !done {
             return;
@@ -1132,6 +1179,7 @@ impl<A: App> Runner<A> {
 
     fn draw(&mut self) -> Result<(), NoCard> {
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
+        self.tweens.reduced = animations_off();
         self.step_glide();
         // The buffers follow the window's real size before anything is drawn: a window that
         // was just moved to a display of another scale would otherwise show one frame
@@ -1149,7 +1197,6 @@ impl<A: App> Runner<A> {
                 log_error(&error.to_string());
             }
         }
-        self.tweens.reduced = animations_off();
         let now = Instant::now();
         self.tweens.frame(now);
         self.scrolls.reduced = self.tweens.reduced;
@@ -1352,13 +1399,13 @@ impl<A: App> Runner<A> {
             }
         }
         let first = self.overlays + SCREEN.len() + 1;
+        let scale = self.scale();
         let Some(open) = &mut self.open else { return };
         if open.screen.sampled.is_none() || (step >= first + 2 * self.warming.len()) {
             self.warm = None;
             self.warming = Vec::new();
             return;
         }
-        let scale = open.window.scale_factor() as f32;
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
         // Each screen is painted as it is, then as it is while it fades and clears.
         let (tree, opacity, blur) = if step < self.overlays {
@@ -1407,7 +1454,7 @@ impl<A: App> Runner<A> {
         match self.tip.showing() {
             Some((text, anchor)) if !self.popup.shown() => {
                 let Some(open) = &self.open else { return };
-                let scale = open.window.scale_factor() as f32;
+                let scale = self.scale();
                 let origin = open.window.inner_position().unwrap_or_default();
                 let pointer = (
                     origin.x + (anchor.x * scale).round() as i32,
@@ -2367,6 +2414,9 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 self.request();
             }
             WindowEvent::Focused(focused) => {
+                if focused {
+                    self.text_percent = windows_text_percent();
+                }
                 self.active = focused;
                 self.dirty = true;
                 self.request();
@@ -2414,6 +2464,16 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
 #[cfg(test)]
 mod sample_tests {
     use super::*;
+
+    #[test]
+    fn larger_text_preserves_the_layout_on_scaled_and_small_displays() {
+        let least = (880.0, 600.0);
+        assert_eq!(content_scale(1.0, (1100, 740), least, 120), 1.2);
+        assert_eq!(content_scale(1.5, (1650, 1200), least, 150), 1.875);
+        assert_eq!(content_scale(1.0, (1100, 660), least, 225), 1.1);
+        assert_eq!(content_scale(1.5, (880, 600), least, 225), 1.5);
+        assert_eq!(content_scale(1.5, (1650, 1200), least, 0), 1.5);
+    }
 
     #[test]
     fn a_working_target_retains_multisampling() {

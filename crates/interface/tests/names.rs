@@ -40,3 +40,21 @@ fn the_names_the_pacing_driver_uses_are_there() {
     has("playing", &["Add tracks", "Next"]);
     has("add", &["Search or paste a track link", "Close"]);
 }
+
+#[test]
+fn larger_text_leaves_next_and_mute_separate() {
+    let fonts = Fonts::new().expect("fonts");
+    for scale in [1.0, 1.2, 1.25] {
+        let size = (1100.0 / scale, 750.0 / scale);
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, size, scale, &mut commands);
+        let root = lab::build(&mut frame, &fonts, "lyrics-none", 30.0).expect("Pod");
+        let mut tree = Tree::new(root).expect("tree");
+        tree.layout(&fonts, size.0, size.1).expect("layout");
+        let next = tree.find("next").expect("next");
+        let mute = tree.find("mute").expect("mute");
+        assert!(next.right + 6.0 <= mute.left, "{scale}: {next:?} {mute:?}");
+        assert!(tree.find("volume").expect("volume").width() >= 100.0);
+    }
+}

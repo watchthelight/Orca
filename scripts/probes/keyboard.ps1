@@ -68,7 +68,7 @@ function Find-ByTab([string]$name) {
     }
     throw "Could not reach $name"
 }
-if ($Scene -eq "home") {
+if ($Scene -in "home","host") {
     Find-ByTab "Settings"
     Send-WindowKey 13
     Start-Sleep -Milliseconds 800
@@ -81,6 +81,28 @@ if ($Scene -eq "home") {
     Send-WindowKey 13
     Start-Sleep -Milliseconds 800
     Confirm-Focus "Settings"
+    if ($Scene -eq "host") {
+        Find-ByTab "Create a Pod"
+        Send-WindowKey 13
+        foreach ($i in 1..40) {
+            Start-Sleep -Milliseconds 250
+            if ((Get-Controls).Current.Name -contains "End Pod") { break }
+        }
+        Show-Names
+        Find-ByTab "Add tracks"
+        Find-ByTab "Pod chat"
+        Find-ByTab "Settings"
+        Send-WindowKey 13
+        Start-Sleep -Milliseconds 800
+        Find-ByTab "Back"
+        Send-WindowKey 13
+        Start-Sleep -Milliseconds 800
+        Confirm-Focus "Settings"
+        Find-ByTab "End Pod"
+        Send-WindowKey 13
+        Start-Sleep -Seconds 2
+        Find-ByTab "Create a Pod"
+    }
 } elseif ($Scene -eq "playing") {
     Find-ByTab "Add tracks"
     Find-ByTab "Blue hour"

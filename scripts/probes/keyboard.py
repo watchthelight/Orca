@@ -1,5 +1,11 @@
 # <wtl> project: orca | file: scripts/probes/keyboard.py | author: watchthelight </wtl>
-"""Run keyboard and UI Automation checks on a separate desktop. Use a new output folder."""
+"""Run keyboard and UI Automation checks on a separate desktop. Use a new output folder.
+
+python scripts/probes/keyboard.py OUT [--host]
+
+With --host also create and end an empty Pod with a simulated player.
+This uses the network. Set ORCA_DEV_TEXT_PERCENT for a larger text check.
+"""
 import ctypes as c
 import os
 from pathlib import Path
@@ -39,15 +45,18 @@ def child(root, scene):
 if __name__ == "__main__":
     startup["check_debug"](exe)
     root = Path(sys.argv[1]).resolve()
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[2] in ("home", "playing", "host"):
         child(root, sys.argv[2])
     else:
         launch = runpy.run_path(str(here / "dial-desktop.py"))["launch"]
-        for scene in ("home", "playing"):
+        scenes = ("host", "playing") if sys.argv[2:] == ["--host"] else ("home", "playing")
+        for scene in scenes:
             out = root / scene
             out.mkdir(parents=True)
             env = startup["debug_env"](out, root / "sky")
             env["ORCA_DEV_SIZE"] = "1100x740"
+            if "ORCA_DEV_TEXT_PERCENT" in os.environ:
+                env["ORCA_DEV_TEXT_PERCENT"] = os.environ["ORCA_DEV_TEXT_PERCENT"]
             if scene == "playing":
                 env["ORCA_DEV_LAB"] = scene
             if launch([sys.executable, str(Path(__file__).resolve()), str(out), scene], env):

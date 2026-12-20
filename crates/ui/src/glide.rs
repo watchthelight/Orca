@@ -51,6 +51,10 @@ impl Glide {
         Self { from, to, started }
     }
 
+    pub(crate) fn step(&self, now: Instant, reduced: bool) -> (Box4, bool) {
+        if reduced { (self.to, true) } else { self.at(now) }
+    }
+
     /// Where the window stands `now`, and whether it has arrived (then it stands on `to`).
     pub fn at(&self, now: Instant) -> (Box4, bool) {
         let t = (now.saturating_duration_since(self.started).as_secs_f64() / GLIDE.as_secs_f64())
@@ -113,6 +117,19 @@ mod tests {
         // Most of the way is done early: the curve decelerates into place.
         let (half, _) = glide.at(start + Duration::from_millis(120));
         assert!(f64::from(1100 - half.w) > 0.8 * 740.0);
+    }
+
+    #[test]
+    fn reducing_motion_midway_finishes_either_direction() {
+        let start = Instant::now();
+        let small = Box4 { x: 900, y: 600, w: 360, h: 160 };
+        let full = Box4 { x: 100, y: 100, w: 1100, h: 740 };
+        for (from, to) in [(small, full), (full, small)] {
+            let glide = Glide::new(from, to, start);
+            let now = start + GLIDE / 3;
+            assert!(!glide.step(now, false).1);
+            assert_eq!(glide.step(now, true), (to, true));
+        }
     }
 
     #[test]

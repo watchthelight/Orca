@@ -265,8 +265,9 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         gap: Size { width: length(space::S2), height: zero() },
+        // Leave room for Next and its focus ring at larger text sizes.
         size: Size { width: length(164.0), height: auto() },
-        flex_shrink: 0.0,
+        min_size: Size { width: length(96.0), height: auto() },
         ..Style::default()
     })
     .name("volume")
@@ -318,6 +319,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         justify_content: JustifyContent::FLEX_END,
+        padding: Rect { left: length(space::S2), ..Rect::zero() },
         gap: Size { width: length(space::S3), height: zero() },
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
