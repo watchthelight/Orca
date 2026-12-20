@@ -4,6 +4,14 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.34 - 2026-12-19
+
+- Update both computers for Discord Sync. Choose Sing or Listen. One person sings at a time, and the next singer takes over on the next track. Duet has been removed.
+- Manual offset now stays set through Resync and preset changes. If the music reaches you before the singer, increase your offset and press Resync. A positive offset plays the music later on your computer.
+- Discord Sync shows the applied manual offset separately from automatic delay. Orca now checks Discord's call window directly for timing. Delay estimated means some call readings are missing. Voice arrival remains an estimate.
+- The Sync panel shows how much recent clock offset readings vary. Discord presence retries a stalled connection.
+- Liminal shows co-fronting names together in Pods and Friends. Diagnostics remove more private member details and credentials.
+
 ## 3.1.29 - 2026-12-19
 
 - Update both computers for Discord Sync. Choose Sing on one and Listen on the other. Orca adjusts the listener's music as the singer's player drifts ahead or behind.

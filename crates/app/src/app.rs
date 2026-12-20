@@ -1158,7 +1158,7 @@ impl App {
         self.0.liminal.shared_name().unwrap_or_else(|| own.to_owned())
     }
 
-    /// Use a member's name from this reading, or None to stop sharing.
+    /// Use the fronting members' names from this reading, or None to stop sharing.
     /// Returns whether the name changed.
     pub fn liminal_share_name(&self, version: Option<u64>) -> bool {
         self.0.liminal.set_shared_name(version)

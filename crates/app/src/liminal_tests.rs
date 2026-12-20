@@ -739,6 +739,9 @@ async fn the_worker_follows_a_front_that_changes_in_one_reading_each() {
     };
     until(&liminal, |state| names(state) == ["Mihou", "Colt"]).await;
     let version = liminal.state().version;
+    assert!(liminal.set_shared_name(Some(version)));
+    assert_eq!(liminal.shared_name().as_deref(), Some("Mihou + Colt"));
+    assert!(!liminal.set_shared_name(Some(version)));
     // The same answer again and again: nothing changes for the listener.
     let reads = count(&site, "get_public_fronting");
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -759,7 +762,11 @@ async fn the_worker_follows_a_front_that_changes_in_one_reading_each() {
             .answers
             .insert("POST /rest/v1/rpc/get_public_fronting".to_owned(), (200, answer));
         until(&liminal, |state| names(state) == expected).await;
-        assert!(liminal.state().version > version);
+        let current = liminal.state().version;
+        assert!(current > version);
+        assert!(liminal.set_shared_name(Some(current)));
+        assert_eq!(liminal.shared_name(), Some(expected.join(" + ")));
+        assert!(!liminal.set_shared_name(Some(version)));
     }
     assert_eq!(others(&site), others_before, "a change of front is one call");
 }
@@ -799,7 +806,7 @@ async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_ret
     let session = liminal.state().window_session;
     let version = liminal.state().version;
     assert!(liminal.set_shared_name(Some(version)));
-    assert_eq!(liminal.shared_name().as_deref(), Some("Sage"));
+    assert_eq!(liminal.shared_name().as_deref(), Some("Sage + Private One"));
     assert!(liminal.set_window_picture(session, Some(b"temporary")));
     assert!(liminal.window_picture().is_some());
 
@@ -820,6 +827,29 @@ async fn an_expired_window_rejects_late_pictures_even_after_the_same_members_ret
     assert!(liminal.shared_name().is_none());
     assert!(!liminal.set_window_picture(session, Some(b"late")));
     assert!(liminal.window_picture().is_none());
+}
+
+/// Check the label in memory only. No Pod, Friends, files or member data in test output.
+#[tokio::test]
+#[ignore = "needs two members fronting in the dedicated Liminal window"]
+async fn live_liminal_cofront_name() {
+    let liminal = Liminal::new(|| {});
+    liminal.sign_in();
+    liminal.window_step(&OrcaWindow, liminal.state().version).await;
+    let state = liminal.state();
+    assert_eq!(state.sign, Sign::On, "no signed-in window");
+    let snapshot = state.snapshot.expect("signed-in snapshot");
+    let [first, second] = snapshot.fronting.as_slice() else {
+        panic!("requires exactly two active members");
+    };
+    let expected = format!("{} + {}", first.member.name.trim(), second.member.name.trim());
+    assert!(expected.chars().count() <= orca_protocol::validate::MAX_NAME_CHARS);
+    assert!(expected.len() <= orca_protocol::validate::MAX_NAME_BYTES);
+    assert!(liminal.shared_name().is_none());
+    assert!(liminal.set_shared_name(Some(state.version)));
+    assert!(liminal.shared_name().as_deref() == Some(expected.as_str()), "wrong co-front name");
+    liminal.sign_out();
+    assert!(liminal.shared_name().is_none());
 }
 
 /// Only the dedicated Orca window. No member data in the output or on disk.

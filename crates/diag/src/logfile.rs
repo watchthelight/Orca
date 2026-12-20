@@ -177,12 +177,13 @@ mod tests {
     #[test]
     fn report_tails_scrub_lines_from_older_versions() {
         let path = std::env::temp_dir().join(format!("orca-old-log-{}.txt", std::process::id()));
-        std::fs::write(&path, "old orca://join/K7VX4P\nnew event\n").expect("old log");
+        std::fs::write(&path, "old orca://join/K7VX4P\nauthorization=small.key\nnew event\n")
+            .expect("old log");
         let report = tail(&path, 1024);
         std::fs::write(&path, "token=x\nnext\n").expect("short value");
         assert_eq!(tail(&path, 13), "next\n", "longer replacement still fits the budget");
         std::fs::remove_file(path).expect("remove old log");
-        assert_eq!(report, "old [link]\nnew event\n");
+        assert_eq!(report, "old [link]\nauthorization= [removed]\nnew event\n");
     }
 
     #[test]

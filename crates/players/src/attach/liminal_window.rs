@@ -247,16 +247,26 @@ impl ChromeTab {
 
 /// The arguments that start the window.
 pub fn arguments() -> Option<Vec<String>> {
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-        .join("org.watchthelight.orca")
-        .join(FOLDER);
-    Some(vec![
+    Some(window_arguments(&PathBuf::from(std::env::var_os("LOCALAPPDATA")?), FOLDER))
+}
+
+fn window_arguments(local: &std::path::Path, folder: &str) -> Vec<String> {
+    let profile = local.join("org.watchthelight.orca").join(folder);
+    vec![
         format!("--remote-debugging-port={PORT}"),
         format!("--user-data-dir={}", profile.display()),
         format!("--app={START}"),
         "--no-first-run".to_owned(),
         "--no-default-browser-check".to_owned(),
-    ])
+    ]
+}
+
+/// A test sign-in that cannot reuse the Google session in the usual Liminal window.
+pub fn private_arguments(local: &std::path::Path, program: &std::path::Path) -> Vec<String> {
+    let mut args = window_arguments(local, "liminal-private");
+    let edge = program.file_name().is_some_and(|name| name.eq_ignore_ascii_case("msedge.exe"));
+    args.push(if edge { "--inprivate" } else { "--incognito" }.into());
+    args
 }
 
 /// Where Edge or Chrome is.
@@ -265,13 +275,23 @@ pub fn program() -> Option<PathBuf> {
 }
 
 /// What a reading of the window found.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Reading {
     /// The window shows no page of the site yet, or the page has not made its requests: the
     /// listener has not signed in, or the page is loading.
     NotYet,
     /// The members and who is fronting, as the page's own answers gave them.
     Signed { members: Value, front: Value },
+}
+
+// The page's private rows can still be in a delayed response after sign-out.
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotYet => "NotYet",
+            Self::Signed { .. } => "Signed { .. }",
+        })
+    }
 }
 
 /// How long the page may take to make its requests after it was loaded again.

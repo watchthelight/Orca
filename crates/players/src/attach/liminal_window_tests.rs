@@ -186,6 +186,17 @@ async fn made_up_port(view: Value, url: &'static str) -> (u16, Shared) {
     (port, mock)
 }
 
+#[test]
+fn signed_readings_never_format_member_or_front_rows() {
+    let reading = split(&signed_view()).expect("signed view");
+    for description in [format!("{reading:?}"), format!("{reading:#?}")] {
+        assert!(description.contains("Signed"));
+        for field in ["Sage", "Kitty", "m1", "started_at", "member_id"] {
+            assert!(!description.contains(field), "private window details in Debug");
+        }
+    }
+}
+
 fn signed_view() -> Value {
     json!({
         "ready": true,
@@ -354,6 +365,19 @@ async fn closing_the_chrome_tab_ends_the_wait_before_the_next_read() {
 #[ignore = "requires a local Google Chrome installation, no browser connection"]
 fn live_liminal_chrome_installation() {
     assert!(chrome_supported(), "no verified Chrome 144 or later");
+}
+
+#[test]
+fn private_liminal_window_keeps_the_saved_sign_in_separate() {
+    let local = PathBuf::from("Local Data");
+    let expected = local.join("org.watchthelight.orca").join("liminal-private");
+    for (exe, flag) in [("msedge.exe", "--inprivate"), ("chrome.exe", "--incognito")] {
+        let args = private_arguments(&local, &PathBuf::from(exe));
+        assert!(args.contains(&flag.to_owned()));
+        assert!(args.contains(&format!("--user-data-dir={}", expected.display())));
+        assert!(args.contains(&format!("--remote-debugging-port={PORT}")));
+        assert!(args.contains(&format!("--app={START}")));
+    }
 }
 
 #[test]

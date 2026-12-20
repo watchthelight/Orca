@@ -33,23 +33,32 @@ fn rule(pattern: &str, with: &'static str) -> Rule {
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     vec![
-        // Old Debug output can include nested rows, names and pictures. Drop the rest
-        // of that line instead of trying to match the end of a nested record.
+        // Old Debug output can include nested rows, names and pictures. Pretty
+        // output in a crash note spans indented lines. The file logger flattened
+        // those lines to spaces. Keep the next log entry or stack heading.
         rule(
-            r"\b(?:Signed \{ members:|Member \{ id:|Fronter \{ member:|Snapshot \{ username:|State \{ status: \w+, username:)[^\r\n]*",
+            concat!(
+                r"\b(?:Signed \{\s+members:|Member \{\s+id:|Fronter \{\s+member:",
+                r"|Snapshot \{\s+username:|State \{\s+status: \w+,\s+username:)",
+                r"[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*(?:\r?\n\})?",
+            ),
             "[private]",
         ),
         rule(r"(?i)\borca://\S+", "[link]"),
         rule(r"(?i)(https?://[^\s#]+)#\S*", "$1#[removed]"),
         rule(
-            r#"(?i)(\b(?:cookie|set-cookie|authorization|x-api-key)["']?[ \t]*:)[^\r\n]*"#,
+            r#"(?i)(\b(?:cookie|set-cookie|authorization|x-api-key)["']?[ \t]*[:=])[^\r\n]*"#,
             "$1 [removed]",
         ),
         rule(r"(?i)(\b(?:bearer|basic)[ \t]+)\S+", "$1[removed]"),
         rule(r"(?i)([?&](?:code|state)=)[^&\s]+", "$1[removed]"),
         // Structured errors can quote the value, including spaces or escaped quotes.
         rule(
-            r#"(?i)(\b(?:access_token|refresh_token|id_token|token|client_secret|password|code_verifier|api_key)\b["']?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;&]+)"#,
+            concat!(
+                r"(?i)(\b(?:(?:access|refresh|id)[_-]?token|token|client[_-]?secret",
+                r#"|password|code[_-]?verifier|api[_-]?key)\b["']?[ \t]*[:=][ \t]*)"#,
+                r#"(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;&]+)"#,
+            ),
             "$1[removed]",
         ),
         rule(
@@ -102,6 +111,12 @@ mod tests {
         assert_eq!(scrub(old), "late [private]\nnext line");
         let old = "failed Member { id: \"private-id\", name: \"OldFront\" }";
         assert_eq!(scrub(old), "failed [private]");
+        // Older loggers replaced newlines in pretty Debug output with spaces.
+        let flat = "late Signed {     members: Array [Object { name: OldFront }],     front: [] }";
+        assert_eq!(scrub(flat), "late [private]");
+        let note = "late Signed {\n    members: Array [\n        OldFront\n    ],\n    front: []\n}\nstack:";
+        assert_eq!(scrub(note), "late [private]\nstack:");
+        assert_eq!(scrub(&note.replace('\n', "\r\n")), "late [private]\r\nstack:");
     }
 
     #[test]
@@ -112,6 +127,10 @@ mod tests {
             "Cookie: sid=short; next=short",
             r#"{"Cookie":"sid=short"}"#,
             "X-Api-Key: short",
+            "X-Api-Key=short",
+            "authorization=short",
+            "cookie=sid=short; other=short",
+            r#"{"accessToken":"short","refreshToken":"short","clientSecret":"short"}"#,
             "https://localhost/callback?code=short&state=ok",
             r#"{"access_token":"short","refresh_token":"short"}"#,
             "client_secret=short",

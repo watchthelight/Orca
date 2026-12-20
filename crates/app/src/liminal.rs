@@ -179,9 +179,49 @@ impl std::fmt::Debug for Snapshot {
 }
 
 impl Snapshot {
-    /// The one whose name and picture stand for the listener: the first who is fronting.
+    /// First member in the order used for the name and picture.
     pub fn first_fronter(&self) -> Option<&Fronter> {
         self.fronting.first()
+    }
+
+    /// Use the same active members and order as the picture. Keep whole names
+    /// when possible and count any that do not fit in a Pod display name.
+    pub fn front_name(&self) -> Option<String> {
+        use orca_protocol::validate::{MAX_NAME_BYTES, MAX_NAME_CHARS, display_name};
+
+        let names: Vec<_> = self
+            .fronting
+            .iter()
+            .map(|front| front.member.name.trim())
+            .filter(|name| !name.is_empty())
+            .collect();
+        let first = *names.first()?;
+        // Even one-character names need three characters between them.
+        let max = names.len().min(MAX_NAME_CHARS.div_ceil(4));
+        for shown in (2..=max).rev() {
+            let joined = names[..shown].join(" + ");
+            let label = if shown == names.len() {
+                joined
+            } else {
+                format!("{joined} +{}", names.len() - shown)
+            };
+            if display_name(&label, "name").is_ok() {
+                return Some(label);
+            }
+        }
+
+        // Leave room for the count, even when the first name alone is too long.
+        let suffix = if names.len() > 1 { format!(" +{}", names.len() - 1) } else { String::new() };
+        let mut short = String::new();
+        for c in first.chars().take(MAX_NAME_CHARS - suffix.len()) {
+            if short.len() + c.len_utf8() + suffix.len() > MAX_NAME_BYTES {
+                break;
+            }
+            short.push(c);
+        }
+        short.truncate(short.trim_end().len());
+        short.push_str(&suffix);
+        display_name(&short, "name").ok().map(|()| short)
     }
 }
 
@@ -975,19 +1015,7 @@ impl Liminal {
         if version.is_some_and(|v| v != state.version) {
             return false;
         }
-        let name = version
-            .and(state.snapshot.as_ref())
-            .and_then(Snapshot::first_fronter)
-            .map(|front| {
-                front
-                    .member
-                    .name
-                    .trim()
-                    .chars()
-                    .take(orca_protocol::validate::MAX_NAME_CHARS)
-                    .collect::<String>()
-            })
-            .filter(|name| !name.is_empty());
+        let name = version.and(state.snapshot.as_ref()).and_then(Snapshot::front_name);
         if state.shared_name == name {
             return false;
         }
