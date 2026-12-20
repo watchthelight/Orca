@@ -2787,6 +2787,10 @@ impl Shell {
         match self.panel {
             Some(Panel::Add) => {
                 let a = self.add_search.event(add::keys::FIELD, event, frame, false);
+                // A catalog reply can reach the inbox before the next frame.
+                if a.changed {
+                    self.finds.watch(&self.add_search.text, Instant::now());
+                }
                 let b = self.add_note.event(add::keys::NOTE, event, frame, false);
                 a.taken || b.taken
             }

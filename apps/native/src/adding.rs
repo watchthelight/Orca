@@ -87,8 +87,7 @@ impl Shell {
         if self.panel != Some(Panel::Add) {
             return;
         }
-        let text = self.add_search.text.clone();
-        self.finds.watch(&text, now);
+        self.finds.watch(&self.add_search.text, now);
         // Reach wakes the window when the service is known. Keep early input pending.
         if self.finds.reach_read
             && let Some(text) = self.finds.due(now)

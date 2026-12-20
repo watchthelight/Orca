@@ -1177,6 +1177,61 @@ async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
 }
 
 #[tokio::test]
+async fn an_edit_retires_the_search_before_the_next_frame() {
+    use orca_interface::screens::pod::add::keys;
+    use orca_ui::{
+        anim::Tweens,
+        text::Fonts,
+        window::{Compose, Event, Frame},
+    };
+
+    let mut shell = spotify_shell();
+    shell.view = Some(fixture("playing"));
+    shell.finds.reachable = false;
+    shell.add_search = orca_interface::field::Field::new("sea");
+    shell.finds.watch("sea", Instant::now());
+    let (turn, query, _) = shell.finds.begin("sea");
+    let fonts = Fonts::new().expect("fonts");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+    frame.focused = Some(keys::FIELD);
+    for letter in ["s", "i", "d", "e"] {
+        orca_ui::window::App::event(
+            &mut shell,
+            Event::Compose(Compose::Commit(letter.into())),
+            &mut frame,
+        );
+    }
+    assert_eq!(shell.add_search.text, "seaside");
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("old", "Sea")])),
+    });
+    assert!(shell.shown_hits().is_empty(), "reply arrived after the edit but before paint");
+    assert_eq!(shell.finds.watched, "seaside");
+}
+
+#[tokio::test]
+async fn a_late_heart_read_cannot_undo_a_like_or_fill_in_missing_flags() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    shell.take_library(Answered::Liked { ids: vec!["a".into()], flags: vec![false] }, None);
+    shell.take_library(Answered::Like { id: "a".into(), want: true, result: Ok(()) }, None);
+    // Another search asked about the same track before the first read came back.
+    shell.take_library(
+        Answered::Liked { ids: vec!["a".into(), "b".into(), "c".into()], flags: vec![false, true] },
+        None,
+    );
+    assert_eq!(shell.stock.liked.get("a"), Some(&true));
+    assert_eq!(shell.stock.liked.get("b"), Some(&true));
+    assert!(!shell.stock.liked.contains_key("c"));
+}
+
+#[tokio::test]
 async fn early_typing_waits_for_the_player_before_reporting_no_catalog() {
     let mut shell = spotify_shell();
     shell.finds = crate::finds::Finds::default();

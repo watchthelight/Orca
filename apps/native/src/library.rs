@@ -704,8 +704,10 @@ impl Shell {
                 self.read_liked(&fresh);
             }
             Answered::Liked { ids, flags } => {
-                for (index, id) in ids.into_iter().enumerate() {
-                    self.stock.liked.insert(id, flags.get(index).copied() == Some(true));
+                // Reads only ask about unknown tracks. A second read can arrive
+                // after the listener has already changed the heart.
+                for (id, flag) in ids.into_iter().zip(flags) {
+                    self.stock.liked.entry(id).or_insert(flag);
                 }
             }
             Answered::Like { id, want, result } => match result {

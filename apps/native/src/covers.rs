@@ -143,10 +143,10 @@ impl Covers {
         }
     }
 
-    /// When the next cover that did not come is asked for again, so that the window is drawn
-    /// then and not before.
+    /// Only visible covers can retry. A past deadline off screen would
+    /// otherwise wake the window every frame until the row came back.
     pub fn next_retry(&self) -> Option<Instant> {
-        self.retry.values().min().copied()
+        self.retry.iter().filter(|(key, _)| self.visible.contains(*key)).map(|(_, at)| *at).min()
     }
 
     /// The cover, drawn filling a square, when it has come.
@@ -257,8 +257,24 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_past_a_failed_cover_stops_its_wakeups_until_it_returns() {
+        let mut covers = Covers::default();
+        covers.visible.insert("old".into());
+        covers.put("old".into(), Some(b"bad image".to_vec()));
+        let retry = covers.next_retry().expect("visible cover due now");
+        covers.begin_frame();
+        covers.visible.insert("new".into());
+        assert_eq!(covers.next_retry(), None);
+        covers.put("new".into(), None);
+        assert!(covers.next_retry().is_some_and(|at| at > retry));
+        covers.visible.insert("old".into());
+        assert_eq!(covers.next_retry(), Some(retry));
+    }
+
+    #[test]
     fn a_cover_that_does_not_come_is_waited_for_twice_and_then_missing() {
         let mut covers = Covers::default();
+        covers.visible.insert("a".into());
         covers.put("a".into(), None);
         assert!(!covers.missing("a"));
         let first = covers.next_retry().expect("a retry");
@@ -276,6 +292,7 @@ mod tests {
     #[test]
     fn bytes_that_cannot_be_drawn_are_asked_for_once_more_at_once() {
         let mut covers = Covers::default();
+        covers.visible.insert("a".into());
         covers.put("a".into(), Some(b"not a picture".to_vec()));
         assert!(!covers.missing("a"));
         let at = covers.next_retry().expect("an ask now");
