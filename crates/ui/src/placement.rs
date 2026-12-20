@@ -9,8 +9,9 @@ use windows_gpu::Win32::Graphics::Gdi::{
 use windows_gpu::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_gpu::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_gpu::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsIconic, IsZoomed, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WM_DISPLAYCHANGE, WM_EXITSIZEMOVE, WM_NCDESTROY,
+    GetWindowRect, IsIconic, IsZoomed, SIZE_MAXIMIZED, SIZE_RESTORED, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCDESTROY,
+    WM_SIZE,
 };
 
 /// The middle of the 40 logical pixel bar, clear of the resize edge, dial and caption buttons.
@@ -62,11 +63,29 @@ pub fn recover(handle: HWND) {
     }
 }
 
+// Store the state in the subclass's per-window reference data. A maximized
+// window can hide lost normal bounds, even across a round trip to the tray.
+const NORMAL: usize = 0;
+const MAXIMIZED: usize = 1;
+const MOVING: usize = 2;
+
+fn placement_event(state: usize, msg: u32, size: u32) -> (usize, bool) {
+    match msg {
+        WM_ENTERSIZEMOVE => (MOVING, false),
+        WM_EXITSIZEMOVE => (NORMAL, true),
+        _ if state == MOVING => (MOVING, false),
+        WM_SIZE if size == SIZE_MAXIMIZED => (MAXIMIZED, false),
+        WM_SIZE if size == SIZE_RESTORED => (NORMAL, state == MAXIMIZED),
+        WM_DISPLAYCHANGE => (state, true),
+        _ => (state, false),
+    }
+}
+
 /// winit does not forward display changes or the end of a native move. Wait until
 /// Windows finishes the move so we never fight the pointer or interrupt Snap.
 pub fn watch(handle: HWND) {
     // SAFETY: installed on the owning thread. No borrowed state crosses the callback.
-    if !unsafe { SetWindowSubclass(handle, Some(message), 1, 0) }.as_bool() {
+    if !unsafe { SetWindowSubclass(handle, Some(message), 1, NORMAL) }.as_bool() {
         log::warn!(target: "orca::graphics", "could not watch window placement");
     }
 }
@@ -77,15 +96,22 @@ unsafe extern "system" fn message(
     w: WPARAM,
     l: LPARAM,
     id: usize,
-    _: usize,
+    state: usize,
 ) -> LRESULT {
     // SAFETY: remove our own callback at destruction and forward every message unchanged.
     unsafe {
+        let (mut next, check) = placement_event(state, msg, w.0 as u32);
+        // Dragging to the top edge can maximize before the move loop ends.
+        if msg == WM_EXITSIZEMOVE && IsZoomed(handle).as_bool() {
+            next = MAXIMIZED;
+        }
         if msg == WM_NCDESTROY {
             let _ = RemoveWindowSubclass(handle, Some(message), id);
+        } else if next != state && !SetWindowSubclass(handle, Some(message), id, next).as_bool() {
+            log::warn!(target: "orca::graphics", "could not update window placement state");
         }
         let result = DefSubclassProc(handle, msg, w, l);
-        if matches!(msg, WM_DISPLAYCHANGE | WM_EXITSIZEMOVE) {
+        if check {
             recover(handle);
         }
         result
@@ -100,6 +126,27 @@ mod tests {
 
     fn window(left: i32, top: i32) -> RECT {
         RECT { left, top, right: left + 900, bottom: top + 640 }
+    }
+
+    #[test]
+    fn restore_checks_saved_bounds_once_even_after_minimizing() {
+        use windows_gpu::Win32::UI::WindowsAndMessaging::SIZE_MINIMIZED;
+
+        let (state, check) = placement_event(NORMAL, WM_SIZE, SIZE_MAXIMIZED);
+        assert!(!check);
+        let (state, _) = placement_event(state, WM_DISPLAYCHANGE, 0);
+        let (state, _) = placement_event(state, WM_SIZE, SIZE_MINIMIZED);
+        assert_eq!(placement_event(state, WM_SIZE, SIZE_RESTORED), (NORMAL, true));
+        assert_eq!(placement_event(NORMAL, WM_SIZE, SIZE_RESTORED), (NORMAL, false));
+    }
+
+    #[test]
+    fn dragging_from_maximized_defers_recovery_until_release() {
+        let (state, check) = placement_event(MAXIMIZED, WM_ENTERSIZEMOVE, 0);
+        assert!(!check);
+        assert_eq!(placement_event(state, WM_SIZE, SIZE_RESTORED), (MOVING, false));
+        assert_eq!(placement_event(state, WM_DISPLAYCHANGE, 0), (MOVING, false));
+        assert_eq!(placement_event(state, WM_EXITSIZEMOVE, 0), (NORMAL, true));
     }
 
     #[test]

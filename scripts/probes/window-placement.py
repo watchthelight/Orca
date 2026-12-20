@@ -122,14 +122,34 @@ def exercise(process, root):
     screens = list(probe["displays"]().values())
     top = min(d["y"] for d in screens) - 100
     right = max(d["x"] + d["width"] for d in screens) + 100
+    size = user.GetSystemMetrics(0) | (user.GetSystemMetrics(1) << 16)
     failures = []
     for name, x, y in (("bar", work.left + 40, top), ("gone", right, work.top + 40),
+                       ("restore-bar", work.left + 40, top), ("restore-gone", right, work.top + 40),
                        ("move-end", work.left + 40, top), ("display-change", right, work.top + 40)):
-        place(x, y, width, height)
         if name == "move-end":
+            post(hwnd, 0x231, 0, 0)  # WM_ENTERSIZEMOVE
+            time.sleep(.1)
+        place(x, y, width, height)
+        if name.startswith("restore-"):
+            # The saved normal bounds can be stranded while the maximized bar is visible.
+            post(hwnd, 0x112, 0xF030, 0)  # WM_SYSCOMMAND, SC_MAXIMIZE
+            wait_for(lambda: user.IsZoomed(hwnd), "maximize")
+            post(hwnd, 0x7E, 32, size)
+            if name == "restore-gone":
+                minimize_and_restore("zoomed-after-change")
+                if not user.IsZoomed(hwnd):
+                    raise RuntimeError("tray restore lost maximized state")
+            post(hwnd, 0x112, 0xF120, 0)  # SC_RESTORE
+            wait_for(lambda: not user.IsZoomed(hwnd), "restore")
+        elif name == "move-end":
+            held = rect()
+            post(hwnd, 0x7E, 32, size)
+            time.sleep(.4)
+            if rect() != held:
+                raise RuntimeError("display change interrupted the move")
             post(hwnd, 0x232, 0, 0)  # WM_EXITSIZEMOVE
         elif name == "display-change":
-            size = user.GetSystemMetrics(0) | (user.GetSystemMetrics(1) << 16)
             post(hwnd, 0x7E, 32, size)  # WM_DISPLAYCHANGE to the test window alone
         else:
             post(tray, 6002, 0, 0x202)
