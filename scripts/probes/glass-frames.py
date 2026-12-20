@@ -30,6 +30,9 @@ from PIL import Image
 
 here = Path(__file__).resolve().parent
 probe = runpy.run_path(str(here / "multiple-displays.py"))
+# Just past midnight. At the bottom of the ring 2.5.6 can round the
+# held time to 1440 and return to Sunrise while the dial closes.
+NIGHT = (840, 250)
 
 
 def record(root, name, capture, press, x, y):
@@ -91,7 +94,7 @@ def native(root, timing_only):
                 capture().save(root / "returned.png")
             press(968, 20)
             time.sleep(1)
-            gesture("sky", 844, 250)
+            gesture("sky", *NIGHT)
             time.sleep(.8)
             gesture("dismiss", 150, 600)
             gesture("menu", 700, 298)
@@ -124,15 +127,25 @@ def reference(root, lab, pod):
         def capture():
             return Image.open(io.BytesIO(page.screenshot())).convert("RGB")
 
-        for name, state, x, y in [("terms", "settings&pane=privacy", 437, 146),
-                                  ("menu", "home&sky=-20", 700, 298), ("sky", "home", 844, 250)]:
-            page.goto("http://orca.test/?lab=" + state)
-            page.wait_for_timeout(1100)
-            if name == "sky":
-                page.mouse.click(968, 20)
-                page.wait_for_timeout(1000)
-            record(root, "ref-" + name, capture, page.mouse.click, x, y)
+        page.goto("http://orca.test/?lab=settings&pane=privacy")
+        page.wait_for_timeout(1100)
+        record(root, "ref-terms", capture, page.mouse.click, 437, 146)
+        # Follow the same path as the native window. A fixed elevation
+        # gives the reference a dark gradient without the stars behind the menu.
+        page.goto("http://orca.test/?lab=home")
+        page.wait_for_timeout(1100)
+        page.mouse.click(968, 20)
+        page.wait_for_timeout(1000)
+        record(root, "ref-sky", capture, page.mouse.click, *NIGHT)
+        page.wait_for_timeout(800)
+        page.wait_for_function("""() => {
+            const held = parseFloat(localStorage.getItem('sky.held'));
+            return held >= 0 && held < 30 && document.documentElement.dataset.sky === 'night';
+        }""", timeout=5000)
+        record(root, "ref-dismiss", capture, page.mouse.click, 150, 600)
+        record(root, "ref-menu", capture, page.mouse.click, 700, 298)
         if pod:
+            page.evaluate("localStorage.removeItem('sky.held')")
             page.goto("http://orca.test/?lab=playing")
             page.wait_for_timeout(1500)
             box = page.locator(".person--menu").first.bounding_box()

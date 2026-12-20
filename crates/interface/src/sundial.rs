@@ -615,8 +615,9 @@ pub fn night_frame(ui: &mut Ui, day: Day, elevation: f64) -> Node {
 
 /// The dark plate shrinks over the stars, then the closed button replaces it.
 pub fn night_dismissal(ui: &mut Ui, day: Day) -> Vec<Node> {
-    // Sample the first scaled clips, fading face and settled corner button.
-    [12.0, 25.0, 33.0, 58.0, 100.0, 400.0]
+    // dial_frames --prepare --dismiss at 300 and 360 Hz found separate
+    // first-use costs at 25 and 27 ms, then again at 80 and 100 ms.
+    [12.0, 25.0, 27.0, 33.0, 58.0, 80.0, 100.0, 400.0]
         .into_iter()
         .map(|ms| {
             let mut view = DialView::at_rest(day.clone());

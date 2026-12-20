@@ -1,8 +1,10 @@
 // <wtl> project: orca | file: crates/interface/examples/dial_frames.rs | author: watchthelight </wtl>
-//! Off-screen opening cost including layout, GPU submission and pixel readback.
+//! Off-screen dial cost including layout, GPU submission and pixel readback.
 //! Run with and without --prepare in separate processes. --dark uses a dark sky.
 //! --hz=120 selects the simulated refresh rate. --stars measures a first
-//! turn into night after the dial opens. No live player.
+//! turn into night after the dial opens. --dismiss measures closing over
+//! the night sky. Use --prepare --dismiss --hz=360 to sample the first
+//! close in small steps. Report frames over the 60 Hz budget. No live player.
 //! This measures work per frame, not display latency or compositor pacing.
 
 use orca_interface::{
@@ -10,7 +12,7 @@ use orca_interface::{
     dial::even_day,
     lab, nightsky,
     sky::sky_at,
-    sundial::{night_rehearsal, rehearsal},
+    sundial::{night_dismissal, night_rehearsal, rehearsal},
     theme::Theme,
 };
 use orca_ui::{anim::Tweens, gpu::Card, text::Fonts, tree::Tree, window::Frame};
@@ -19,6 +21,10 @@ use std::time::Instant;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let prepare = std::env::args().any(|arg| arg == "--prepare");
     let stars = std::env::args().any(|arg| arg == "--stars");
+    let dismiss = std::env::args().any(|arg| arg == "--dismiss");
+    if stars && dismiss {
+        return Err("choose either --stars or --dismiss".into());
+    }
     let elevation = if std::env::args().any(|arg| arg == "--dark") { -20.0 } else { 30.0 };
     let hz =
         std::env::args().find_map(|s| s.strip_prefix("--hz=")?.parse::<u32>().ok()).unwrap_or(120);
@@ -48,6 +54,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for node in night_rehearsal(&mut ui, even_day()) {
                     paint(node)?;
                 }
+                if dismiss {
+                    for node in night_dismissal(&mut ui, even_day()) {
+                        paint(node)?;
+                    }
+                }
             }
         } else if state == "prepare" {
             let mut ui =
@@ -56,6 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 paint(node)?;
             }
         } else {
+            let enter = (state == "dial" || state == "dismiss").then(|| lab::Enter {
+                what: if state == "dismiss" { "dial-close" } else { "dial" }.into(),
+                from: None,
+                at_ms: ms,
+            });
             let (state, elevation) = if state == "turn" {
                 let stars = sky_at(ms).stars;
                 let night = if stars > 0.0 {
@@ -71,14 +87,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 nightsky::set_current(night);
                 ("dial-moved", ms)
+            } else if state == "dismiss" {
+                ("dial-moved", -22.0)
             } else {
                 (state, elevation)
             };
-            let enter = (state == "dial").then(|| lab::Enter {
-                what: "dial".into(),
-                from: None,
-                at_ms: ms,
-            });
             paint(
                 lab::build_with(&mut frame, &fonts, state, elevation, &lab::Options { enter })
                     .ok_or("missing state")?,
@@ -92,9 +105,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if prepare || stars {
         println!("preparation {:.3} ms", draw("prepare", 0.0)? + draw("home", 0.0)?);
     }
-    if stars {
+    if dismiss || stars {
         println!("sky preparation {:.3} ms", draw("sky", 0.0)?);
         draw("dial", 750.0)?;
+    }
+    if dismiss {
+        draw("turn", -22.0)?;
+    } else if stars {
         for run in 1..=3 {
             for sun in [2.0, -2.0, -12.0, -16.0, -17.0, -18.5, -22.0] {
                 println!("turn {run} elevation {sun} {:.3} ms", draw("turn", sun)?);
@@ -106,7 +123,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut times = vec![];
         for frame in 1..=hz.div_ceil(2) {
             let at = f64::from(frame) * 1000.0 / f64::from(hz);
-            let cost = draw("dial", at)?;
+            let cost = draw(if dismiss { "dismiss" } else { "dial" }, at)?;
+            if dismiss && cost > 1000.0 / 60.0 {
+                println!("run {run} at {at:.2} ms cost {cost:.3} ms");
+            }
             times.push((cost, frame));
         }
         let first = times[0].0;
