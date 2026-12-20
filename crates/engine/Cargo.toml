@@ -21,7 +21,8 @@ async-trait.workspace = true
 data-encoding.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+getrandom.workspace = true
+tokio = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
 data-encoding.workspace = true

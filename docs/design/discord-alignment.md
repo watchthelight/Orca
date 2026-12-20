@@ -94,6 +94,38 @@ A change of turn, track or membership clears confirmation. This checks
 reported playback against the model. Voice processing and the sound at
 either ear are outside that check.
 
+## Shared UTC reference
+
+When the host and a compatible guest take part in Discord Sync, each
+client independently queries the [NIST Internet Time Service](https://www.nist.gov/pml/time-and-frequency-division/time-distribution/internet-time-service-its)
+and [Cloudflare time](https://blog.cloudflare.com/secure-time/).
+NIST derives UTC(NIST) from atomic clocks. Network time transfer adds
+uncertainty. Neither computer needs a correct date or time of day.
+Each measures UTC at the zero of its own monotonic counter. Subtracting
+the host's value from the guest's gives the host-minus-guest offset.
+
+The reader in `crates/engine/src/utc.rs` uses connected UDP sockets and
+a random origin echoed in the response. NTP here is unauthenticated.
+A matching origin does not protect against an on-path observer.
+Reject invalid, unsynchronized, leap-pending or delayed replies. Respect
+a server refusal. Allow half the round trip after server processing,
+half the magnitude of root delay, root dispersion and 1 ms of margin.
+Reject uncertainty over 300 ms. Intersect the providers' ranges and
+require two agreeing rounds. Allow 100 ppm of aging per clock.
+Queries start at least eight seconds apart, then 32 seconds apart.
+A missing result clears the check. References expire after 75 seconds.
+
+A guest accepts a fresh pair only if the offset lies within the direct
+Pod interval and differs by at most 100 ms. When the pair's uncertainty
+is smaller, the midpoint of its overlap with the direct interval steers
+the guest's clock. Neither side schedules from the system wall clock.
+A stale Pod estimate cannot be revived by an external time service.
+
+Passed live on one Windows PC. `cargo test --locked -p orca-engine --lib live_utc_reference -- --ignored --nocapture`
+received no confirmed reference after the first round and a local
+uncertainty estimate of 27786 us after the second. The test does not
+measure the true error, another PC or the audio path.
+
 ## Repeatable measurements
 
 Run `cargo test --locked -p orca-session --test pod discord_ -- --nocapture`.
@@ -112,8 +144,24 @@ The first test varies which side sings, player start time, seek cost and
 network jitter. It takes one reading per case after 15 seconds. The second
 uses 24 one-minute runs per configuration. Each samples the last 50 seconds
 once per second. It alternates seek costs from 115 to 240 ms and varies
-network direction and asymmetry. The highest command count was five in
-one minute, including alignment. Repeated samples in a run are correlated.
+network direction and asymmetry. Repeated samples in a run are correlated.
+
+The second test also runs two controls with the same player costs.
+The exact clock control centers the simulated answer at the true midpoint
+without changing packet arrivals. The UTC case supplies simulated
+references after nine seconds and again after 41 seconds, each with
+10 ms uncertainty and a relative bias of 5 ms. These inputs are synthetic.
+The test recorded at most six playback commands in a minute across all cases.
+
+| Source | Clock error median / p95 / max (us) | Playback error median / p95 / max (ms) |
+| --- | ---: | ---: |
+| Pod clock with singer reports | 33797 / 37311 / 40333 | 38 / 86 / 108 |
+| Exact clock with singer reports | 0 / 0 / 0 | 36 / 73 / 75 |
+| Simulated UTC references with singer reports | 5000 / 7075 / 8418 | 35 / 83 / 128 |
+
+The UTC case reduced median and p95 playback error. Its worst transient
+increased when the singer repositioned during playback. A better clock
+cannot remove the player's variable response to seeks.
 
 The separate test
 `discord_output_estimates_and_confirmation_follow_the_active_singer`

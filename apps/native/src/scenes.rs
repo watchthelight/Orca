@@ -984,7 +984,11 @@ impl Shell {
                 ui,
                 Add {
                     tab: self.add_tab,
-                    search: &mut self.add_search,
+                    search: if self.add_tab == Tab::Library {
+                        &mut self.stock.filter
+                    } else {
+                        &mut self.add_search
+                    },
                     note: &mut self.add_note,
                     library: self.finds.player().is_some(),
                     notes: view.reactions,
@@ -1017,6 +1021,8 @@ impl Shell {
                     now,
                     &self.call.details(
                         self.telemetry.as_ref().and_then(|t| t.tuning).map_or(0, |t| t.offset_ms),
+                        self.telemetry.as_ref().is_some_and(|t| t.utc_checked),
+                        view.role == "host",
                     ),
                     self.call.audible,
                 ))
@@ -1101,6 +1107,29 @@ impl Shell {
             && self.discord.as_ref().is_none_or(|state| state.available)
     }
 
+    // Only poll the visible directory. A read schedules its own retry beyond
+    // the service timeout. A reply schedules the next ordinary refresh.
+    pub(crate) fn presence_due(&self) -> Option<Instant> {
+        if !self.seen || self.friends_on != Some(true) || self.starting.is_some() {
+            return None;
+        }
+        if self.pod_settings || self.screen == Screen::Settings {
+            if self.settings_pane != Pane::Friends || self.more.beyond.friend.is_some() {
+                return None;
+            }
+        } else if self.view.is_some() {
+            return None;
+        } else if self.screen == Screen::Join {
+            return self.gaps.listed_due;
+        } else if self.screen != Screen::Friends {
+            return None;
+        }
+        if self.friends.busy || self.more.friends_busy || self.removing.is_some() {
+            return None;
+        }
+        self.gaps.friends_due
+    }
+
     /// When the window next has to be drawn though nothing changed.
     fn wake(&self, frame: &mut Frame) {
         let now = Instant::now();
@@ -1144,6 +1173,9 @@ impl Shell {
         if self.panel == Some(Panel::Lyrics)
             && let Some(at) = self.lyrics.wake(now)
         {
+            soonest(at);
+        }
+        if let Some(at) = self.presence_due() {
             soonest(at);
         }
         if let Some(at) = self.heart_wake(now) {
@@ -1242,6 +1274,21 @@ impl Shell {
         let now = Instant::now();
         if self.switching.is_some_and(|since| now >= since + SWITCH_PATIENCE) {
             self.switching = None;
+        }
+        if let Some(due) = self.presence_due().filter(|due| now >= *due) {
+            // A window restored after sleep must not offer old invitations.
+            let expired = now.duration_since(due) >= Duration::from_secs(12);
+            if self.screen == Screen::Join && !self.pod_settings {
+                if expired {
+                    self.clear_listed();
+                }
+                self.load_listed();
+            } else {
+                if expired {
+                    self.clear_hosting();
+                }
+                self.load_friends();
+            }
         }
         if now >= self.next_discord && self.discord_status_visible() {
             self.discord = Some(self.core.discord_state());
@@ -2786,11 +2833,20 @@ impl Shell {
         }
         match self.panel {
             Some(Panel::Add) => {
-                let a = self.add_search.event(add::keys::FIELD, event, frame, false);
-                // A catalog reply can reach the inbox before the next frame.
-                if a.changed {
-                    self.finds.watch(&self.add_search.text, Instant::now());
-                }
+                let a = if self.add_tab == Tab::Library {
+                    let outcome = self.stock.filter.event(add::keys::FILTER, event, frame, false);
+                    if outcome.changed {
+                        self.filter_playlists();
+                    }
+                    outcome
+                } else {
+                    let outcome = self.add_search.event(add::keys::FIELD, event, frame, false);
+                    // A catalog reply can reach the inbox before the next frame.
+                    if outcome.changed {
+                        self.finds.watch(&self.add_search.text, Instant::now());
+                    }
+                    outcome
+                };
                 let b = self.add_note.event(add::keys::NOTE, event, frame, false);
                 a.taken || b.taken
             }

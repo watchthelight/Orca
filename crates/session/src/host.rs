@@ -975,6 +975,12 @@ impl HostSession {
                 .into_iter()
                 .map(|who| {
                     let mut report = status;
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_UTC)
+                        || !self.voices.seats.iter().any(|s| s.who == who)
+                        || !self.voices.seats.iter().any(|s| s.who == ParticipantId::HOST)
+                    {
+                        report.utc_anchor = None;
+                    }
                     if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING)
                         || !self.voices.seats.iter().any(|s| s.who == who)
                     {

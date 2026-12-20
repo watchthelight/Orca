@@ -156,12 +156,24 @@ pub(super) fn timing(ui: &Ui, data: &Timeline, now: Instant, details: &str) -> N
         Node::new(row(space::S1)).children([
             marker(ping_ink, true),
             line(ui, "Ping", text::META.weight(600.0), t.fg),
-            line(ui, &ping, text::INSTRUMENT, ping_ink),
+            line(ui, &ping, text::INSTRUMENT, ping_ink).title(
+                if sample.and_then(|s| s.ping).is_some() {
+                    "Discord round trip"
+                } else {
+                    "Show the connected call or open Call Debug in Discord to expose ping."
+                },
+            ),
         ]),
         Node::new(row(space::S1)).children([
             marker(buffer_ink, false),
             line(ui, "Buffer", text::META.weight(600.0), t.fg),
-            line(ui, &buffer, text::INSTRUMENT, buffer_ink),
+            line(ui, &buffer, text::INSTRUMENT, buffer_ink).title(
+                if sample.and_then(|s| s.buffer).is_some() {
+                    "Discord jitter buffer"
+                } else {
+                    "Open Call Debug in Discord to expose the audio jitter buffer."
+                },
+            ),
         ]),
     ]);
     let steps = data.steps(now);

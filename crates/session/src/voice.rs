@@ -323,6 +323,7 @@ mod tests {
             drift_ppb: None,
             singer_lead_ms: None,
             voice_timing: None,
+            utc_anchor: None,
         }
     }
 

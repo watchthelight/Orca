@@ -12,13 +12,12 @@
 //!
 //! The round trip says nothing about how it divides into the way there and the way back. All
 //! that follows from the four numbers is that the true offset lies within `o` plus or minus
-//! `d / 2`. So every sample is an interval, and the estimate is the sample whose interval is the
-//! narrowest once it has been widened for its age. Nothing is averaged: an average of samples
-//! with unequal paths is pulled toward the slow ones.
+//! `d / 2`. Intersect the intervals widened for clock drift. The shortest outbound and
+//! return delays may occur on different exchanges. A slow leg cannot widen the result.
 
 use std::collections::VecDeque;
 
-use orca_protocol::clock::{Ping, Pong};
+use orca_protocol::clock::{Ping, Pong, UtcAnchor};
 
 /// How the estimator is run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +80,58 @@ pub struct ClockEstimate {
     pub age_us: u64,
     /// True when no answer has come for longer than the configured time.
     pub stale: bool,
+    /// Both sides have fresh UTC references consistent with the direct clock.
+    pub utc_checked: bool,
+}
+
+impl ClockEstimate {
+    /// UTC at local zero minus UTC at host zero gives host minus local monotonic time.
+    /// Never believe a reference outside the bounds established by the Pod itself.
+    pub fn with_utc(mut self, now: u64, local: UtcAnchor, host: UtcAnchor) -> Self {
+        let Some(host_now) = now.checked_add_signed(self.offset_us) else { return self };
+        if self.stale
+            || !(1..=300_000).contains(&local.uncertainty_us)
+            || !(1..=300_000).contains(&host.uncertainty_us)
+            || local.measured_us > now
+            || host.measured_us > host_now.saturating_add(self.uncertainty_us)
+        {
+            return self;
+        }
+        let local_age = now - local.measured_us;
+        let host_age = host_now.abs_diff(host.measured_us);
+        if local_age.max(host_age) > 75_000_000 {
+            return self;
+        }
+        let Ok(offset) =
+            i64::try_from(i128::from(local.unix_zero_us) - i128::from(host.unix_zero_us))
+        else {
+            return self;
+        };
+        if offset.abs_diff(self.offset_us) > self.uncertainty_us.min(100_000) {
+            return self;
+        }
+        // Allow 100 ppm drift on each device since its measurement. Keep the direct
+        // estimate when both trips to the time services cost more than the Pod trip.
+        let error = u64::from(local.uncertainty_us)
+            + u64::from(host.uncertainty_us)
+            + (local_age + host_age).div_ceil(10_000);
+        self.utc_checked = true;
+        if error < self.uncertainty_us {
+            // Intersect the two bounds. Even a recent external estimate must not
+            // move playback outside the interval allowed by the direct exchange.
+            let low = self
+                .offset_us
+                .saturating_sub_unsigned(self.uncertainty_us)
+                .max(offset.saturating_sub_unsigned(error));
+            let high = self
+                .offset_us
+                .saturating_add_unsigned(self.uncertainty_us)
+                .min(offset.saturating_add_unsigned(error));
+            self.offset_us = i64::midpoint(low, high);
+            self.uncertainty_us = high.abs_diff(low).div_ceil(2);
+        }
+        self
+    }
 }
 
 /// Counters and spreads for the inspector. Every number is counted or measured here.
@@ -238,7 +289,7 @@ impl Clock {
 
         if let Some(estimate) = self.estimate(now_us) {
             let apart = sample.offset_us.abs_diff(estimate.offset_us);
-            if apart > sample.rtt_us / 2 + estimate.uncertainty_us {
+            if apart > sample.rtt_us.div_ceil(2).saturating_add(estimate.uncertainty_us) {
                 self.disagreements += 1;
                 if self.disagreements < DISAGREEMENTS_BEFORE_RESET {
                     return Err(Rejected::Disagrees);
@@ -299,21 +350,38 @@ impl Clock {
 
     /// The estimate at `now_us` on the guest's clock. None before the first sample.
     pub fn estimate(&self, now_us: u64) -> Option<ClockEstimate> {
-        let aged = |sample: &Sample| {
-            let age = u128::from(now_us.saturating_sub(sample.at_us));
-            let widened = age * u128::from(self.config.tolerance_ppm) / 1_000_000;
-            (sample.rtt_us / 2).saturating_add(u64::try_from(widened).unwrap_or(u64::MAX))
-        };
-        let best = self.samples.iter().min_by_key(|sample| aged(sample))?;
         let newest = self.samples.back()?;
+        let mut low = i128::MIN;
+        let mut high = i128::MAX;
+        let mut best = (0, i128::MAX);
+        for sample in &self.samples {
+            let age = i128::from(now_us.abs_diff(sample.at_us));
+            let drift = (age * i128::from(self.config.tolerance_ppm) + 999_999) / 1_000_000;
+            let radius = i128::from(sample.rtt_us.div_ceil(2)) + drift;
+            let offset = i128::from(sample.offset_us);
+            if radius < best.1 {
+                best = (offset, radius);
+            }
+            low = low.max(offset - radius);
+            high = high.min(offset + radius);
+        }
+        // Avoid moving the target on small differences in scheduling. Only switch
+        // when the common interval cuts uncertainty by at least half.
+        let radius = (high - low + 1) / 2;
+        let (center, radius) = if low <= high && radius * 2 <= best.1 {
+            (i128::midpoint(low, high), radius)
+        } else {
+            best
+        };
         let age_us = now_us.saturating_sub(newest.at_us);
         Some(ClockEstimate {
-            offset_us: best.offset_us,
-            uncertainty_us: aged(best),
+            offset_us: i64::try_from(center).ok()?,
+            uncertainty_us: u64::try_from(radius).ok()?,
             rtt_us: self.median_rtt()?,
             drift_ppb: self.drift_ppb(),
             age_us,
             stale: age_us > self.config.stale_us,
+            utc_checked: false,
         })
     }
 

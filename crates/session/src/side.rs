@@ -142,6 +142,7 @@ pub enum GuestEffect {
 #[derive(Clone, Debug)]
 struct Local {
     follower: Follower,
+    utc: Option<orca_protocol::clock::UtcAnchor>,
     voice_buffer: u16,
     voice_target: u16,
     output: crate::voice::Output,
@@ -159,6 +160,7 @@ impl Local {
     fn new(tuning: Tuning) -> Self {
         Self {
             follower: Follower::new(tuning),
+            utc: None,
             voice_buffer: 40,
             voice_target: 0,
             output: crate::voice::Output::default(),
@@ -272,6 +274,7 @@ impl Local {
             error_ms: status.error_ms,
             singer_lead_ms: None,
             voice_timing: None,
+            utc_anchor: None,
             lock: status.lock,
             corrections: status.corrections,
             offset_us: clock.map(|clock| clock.offset_us),
@@ -304,6 +307,11 @@ impl HostSide {
         let _ = local.follower.set_clock(now, Some((0, true)));
         local.next_status = now.saturating_add(STATUS_EVERY_US);
         Self { session: HostSession::new(config, now), local }
+    }
+
+    /// Updated by the nonblocking UTC reader while this host takes part.
+    pub fn set_utc(&mut self, anchor: Option<orca_protocol::clock::UtcAnchor>) {
+        self.local.utc = anchor;
     }
 
     /// The session, to read.
@@ -626,6 +634,8 @@ impl HostSide {
             self.local.alignment.observe(now, ParticipantId::HOST, &status);
             status.voice_timing = self.local.alignment.aggregate(now);
             status.singer_lead_ms = self.local.alignment.lead(now);
+            status.utc_anchor =
+                self.local.utc.filter(|a| now.abs_diff(a.measured_us) <= 75_000_000);
             effects.extend(self.session.report(status).into_iter().map(HostEffect::Session));
         }
         effects
@@ -813,6 +823,11 @@ impl GuestSide {
     // -----------------------------------------------------------------------------------------
     // The link
     // -----------------------------------------------------------------------------------------
+
+    /// Refresh the local reference. The guest needs a matching reference from the host.
+    pub fn set_utc(&mut self, anchor: Option<orca_protocol::clock::UtcAnchor>) {
+        self.session.set_utc(anchor);
+    }
 
     /// A connection to the host is open. See [`GuestSession::connected`].
     pub fn connected(&mut self, now: u64, proof: Option<Proof>) -> Vec<GuestEffect> {

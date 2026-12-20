@@ -205,6 +205,15 @@ Windows build number. A report carries no name, no account and no id, so two rep
 connected to each other or to you. We keep these numbers for about 13 months. Switching the
 counts off deletes any that were not sent yet.
 
+**Discord Sync time checks.** When you and the Pod host choose Sing or Listen
+on compatible versions, your computers check time with time.nist.gov and
+time.cloudflare.com over UDP port 123. A participating host starts checks
+once a compatible guest joins Discord Sync. Both services see your IP address
+and when you ask. Each request contains a random value to match the reply.
+It contains no identity, Pod code, track or audio. The host shares a UTC time
+estimate and its uncertainty with participating guests. Leaving Discord Sync
+or leaving the Pod stops the checks. Orca never sets your system clock.
+
 **Your Discord status**, only if you turn on "Show Orca in my Discord status" in Settings or in
 the intro. Orca tells the Discord app on your computer, through its local connection, that Orca
 is running and since when, and while you are in a Pod, that you are in one and how many people

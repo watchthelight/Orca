@@ -932,12 +932,14 @@ impl Shell {
 
     pub fn open_join(&mut self) {
         self.screen = Screen::Join;
+        self.clear_listed();
         self.load_listed();
         self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
     }
 
     pub fn open_friends(&mut self) {
         self.screen = Screen::Friends;
+        self.clear_hosting();
         self.friends_field = Field::new("");
         self.load_friends();
     }
@@ -952,6 +954,8 @@ impl Shell {
         }
         self.gaps.friends_read_id += 1;
         self.gaps.listed_read_id += 1;
+        self.gaps.listed_due = None;
+        self.gaps.friends_due = None;
         self.friends = Friends::default();
         self.friend_ids.clear();
         self.incoming_ids.clear();

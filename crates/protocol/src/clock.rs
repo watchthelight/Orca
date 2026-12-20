@@ -4,9 +4,18 @@
 //! They travel as QUIC datagrams so that a lost packet never delays the next one. The layouts are
 //! fixed, so the same bytes can also be read from a stream when a path has no datagrams.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::HostMicros;
+
+/// Estimated UTC at monotonic zero. Shared only by the host with opted-in guests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UtcAnchor {
+    pub unix_zero_us: u64,
+    pub measured_us: u64,
+    pub uncertainty_us: u32,
+}
 
 /// First byte of a ping.
 pub const KIND_PING: u8 = 0x01;

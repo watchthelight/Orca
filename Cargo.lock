@@ -4205,6 +4205,7 @@ version = "3.1.44"
 dependencies = [
  "async-trait",
  "data-encoding",
+ "getrandom 0.4.4",
  "orca-catalog",
  "orca-players",
  "orca-protocol",

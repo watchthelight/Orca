@@ -85,11 +85,12 @@ pub struct Open {
 #[derive(Debug, Default)]
 pub struct Stock {
     pub lib: Library,
+    pub filter: orca_interface::field::Field,
+    searched: std::collections::HashSet<String>,
     pub playlists_next: Option<String>,
     pub albums_next: Option<String>,
     /// How many of the two first pages are still on their way, and what came.
     reading: u8,
-    got: (Option<ShelfPage>, Option<ShelfPage>),
     failed: bool,
     pub open: Option<Open>,
     turn: u64,
@@ -314,7 +315,8 @@ impl Shell {
         }
         lib.busy = true;
         self.stock.reading = 2;
-        self.stock.got = (None, None);
+        lib.why = None;
+        self.stock.searched.clear();
         self.stock.failed = false;
         for playlists in [true, false] {
             self.spawn_add(move |core, inbox, generation| {
@@ -331,6 +333,35 @@ impl Shell {
                 })
             });
         }
+    }
+
+    pub(crate) fn filter_playlists(&mut self) {
+        self.out.push(Command::ScrollTo(key(REGION), 0.0));
+        self.search_more_playlists();
+    }
+
+    // Search the listener's own shelves, without sending the query to a catalog.
+    // Fetch at most one page at a time and stop on a repeated cursor or error.
+    fn search_more_playlists(&mut self) {
+        if self.panel == Some(orca_interface::screens::pod::Panel::Add)
+            && self.add_tab == Tab::Library
+            && self.stock.open.is_none()
+            && !self.stock.filter.text.trim().is_empty()
+            && !self.stock.lib.busy
+            && let Some(next) = self.stock.playlists_next.clone()
+            && self.stock.searched.insert(next)
+        {
+            self.more_of(true);
+        }
+    }
+
+    fn matching_playlists(&self) -> impl Iterator<Item = &Shelf> {
+        let query = self.stock.filter.text.trim().to_lowercase();
+        self.stock.lib.playlists.iter().filter(move |p| {
+            query.is_empty()
+                || p.name.to_lowercase().contains(&query)
+                || p.by.as_ref().is_some_and(|by| by.to_lowercase().contains(&query))
+        })
     }
 
     /// Show more under the playlists or the saved albums.
@@ -513,7 +544,7 @@ impl Shell {
     /// The playlists tracks can be added to, once the library was read, in the order the menu
     /// lists them.
     pub fn editable(&self) -> Option<Vec<&Shelf>> {
-        (self.finds.reachable && self.stock.lib.read)
+        (self.finds.reachable && (self.stock.lib.read || !self.stock.lib.playlists.is_empty()))
             .then(|| self.stock.lib.playlists.iter().filter(|shelf| shelf.editable).collect())
     }
 
@@ -656,40 +687,47 @@ impl Shell {
             Answered::Shelves { playlists, result } => {
                 self.stock.reading = self.stock.reading.saturating_sub(1);
                 match result {
-                    Ok(page) if playlists => self.stock.got.0 = Some(page),
-                    Ok(page) => self.stock.got.1 = Some(page),
+                    Ok(page) if playlists => {
+                        self.stock.lib.playlists = page.items;
+                        self.stock.playlists_next = page.next;
+                    }
+                    Ok(page) => {
+                        self.stock.lib.albums = page.items;
+                        self.stock.albums_next = page.next;
+                    }
                     Err(said) => {
                         self.stock.lib.why = Some(said);
                         self.stock.failed = true;
                     }
                 }
                 if self.stock.reading == 0 {
-                    if let (false, (Some(mine), Some(saved))) =
-                        (self.stock.failed, std::mem::take(&mut self.stock.got))
-                    {
-                        self.stock.lib.playlists = mine.items;
-                        self.stock.playlists_next = mine.next;
-                        self.stock.lib.albums = saved.items;
-                        self.stock.albums_next = saved.next;
-                        self.stock.lib.read = true;
-                    }
+                    self.stock.lib.read = !self.stock.failed;
                     self.stock.lib.busy = false;
+                    self.search_more_playlists();
                 }
                 self.sync_more();
             }
             Answered::More { playlists, result } => {
+                self.stock.lib.busy = false;
                 match result {
                     Ok(page) if playlists => {
-                        self.stock.lib.playlists.extend(page.items);
+                        // Spotify can insert a new playlist between page reads.
+                        let mut ids: std::collections::HashSet<_> =
+                            self.stock.lib.playlists.iter().map(|s| s.id.clone()).collect();
+                        self.stock
+                            .lib
+                            .playlists
+                            .extend(page.items.into_iter().filter(|s| ids.insert(s.id.clone())));
                         self.stock.playlists_next = page.next;
+                        self.search_more_playlists();
                     }
                     Ok(page) => {
                         self.stock.lib.albums.extend(page.items);
                         self.stock.albums_next = page.next;
+                        self.search_more_playlists();
                     }
                     Err(said) => self.stock.lib.why = Some(said),
                 }
-                self.stock.lib.busy = false;
                 self.sync_more();
             }
             Answered::Tracks { turn, result } => self.take_tracks(turn, result, view),
@@ -940,12 +978,16 @@ impl Shell {
                 why: self.stock.lib.why.clone(),
                 read: self.stock.lib.read,
                 busy: self.stock.lib.busy,
-                playlists: self.stock.lib.playlists.clone(),
+                playlists: self.matching_playlists().cloned().collect(),
                 more_playlists: self.stock.playlists_next.is_some(),
                 albums: self.stock.lib.albums.clone(),
                 more_albums: self.stock.albums_next.is_some(),
             };
-            let mut parts = view::library_body(&lib, &cover);
+            let mut parts = if self.stock.filter.text.trim().is_empty() {
+                view::library_body(&lib, &cover)
+            } else {
+                view::playlist_results(&lib, &cover)
+            };
             self.fade_shelves(&mut parts, now);
             return (parts, None);
         }
@@ -998,6 +1040,18 @@ impl Shell {
         // Move the prefetch window with the list. Keep a margin above it on a reverse scroll.
         let start = seen.map_or(0, |(first, _)| first.saturating_sub(MARGIN_ROWS));
         addresses.extend(hits.iter().skip(start).take(48).filter_map(|hit| hit.artwork.clone()));
+        if self.stock.open.is_none()
+            && self.add_tab == Tab::Library
+            && !self.stock.filter.text.trim().is_empty()
+        {
+            let start = ((offset / ROW_HEIGHT) as usize).saturating_sub(16);
+            return self
+                .matching_playlists()
+                .skip(start)
+                .take(96)
+                .filter_map(|s| s.artwork.clone())
+                .collect();
+        }
         let (first, second, start): (&[Shelf], &[Shelf], usize) = match &self.stock.open {
             Some(Open { what: What::Artist { albums, .. }, .. }) => (albums, &[], 0),
             Some(_) => (&[], &[], 0),
@@ -1036,9 +1090,18 @@ impl Shell {
     /// heart or the way into a playlist. Whether the key was one of theirs.
     pub fn library_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         self.dismiss_menu(Some(pressed));
+        if pressed == keys::REFRESH_LIBRARY {
+            if !self.stock.lib.busy {
+                self.stock.lib.read = false;
+                self.read_library();
+                self.out.push(Command::ScrollTo(key(REGION), 0.0));
+            }
+            return true;
+        }
         if pressed == keys::LIBRARY {
             self.add_tab = Tab::Library;
             self.read_library();
+            self.search_more_playlists();
             return true;
         }
         if pressed == keys::ALL {
@@ -1089,7 +1152,11 @@ impl Shell {
         let from = |list: &[Shelf], base: Key| {
             (0..list.len()).find(|i| pressed == sub(base, *i as u64)).map(|i| list[i].clone())
         };
-        let found = from(&self.stock.lib.playlists, keys::PLAYLISTS)
+        let found = self
+            .matching_playlists()
+            .enumerate()
+            .find(|(i, _)| pressed == sub(keys::PLAYLISTS, *i as u64))
+            .map(|(_, shelf)| shelf.clone())
             .or_else(|| from(&self.stock.lib.albums, keys::ALBUMS))
             .or_else(|| from(&self.finds.albums, keys::FOUND_ALBUMS))
             .or_else(|| match &self.stock.open {

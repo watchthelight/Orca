@@ -21,7 +21,8 @@ pub struct Reading {
 }
 
 fn number(label: &str, suffix: &str, max: f32) -> Option<f32> {
-    let v = label.trim().strip_suffix(suffix)?.trim().parse::<f32>().ok()?;
+    let value = label.trim().strip_suffix(suffix)?.trim();
+    let v = value.replace(',', ".").parse::<f32>().ok()?;
     (0.0..=max).contains(&v).then_some(v)
 }
 
@@ -110,9 +111,17 @@ fn sample() -> Option<Reading> {
                 let title = title.to_string();
                 ["Call Debug", "RTC Debug", "Voice Debug"].iter().any(|s| title.starts_with(s))
             }) {
-                if let Some(result) =
-                    texts(&ui, &window, TreeScope_Children).and_then(|t| debug_page(&t))
-                {
+                // Some builds nest the measurements below a document node.
+                // Limit the deeper read to Discord's dedicated debug window.
+                let direct = texts(&ui, &window, TreeScope_Children).and_then(|t| debug_page(&t));
+                let result = if direct.is_some_and(|r| r.buffer.is_some()) {
+                    direct
+                } else {
+                    texts(&ui, &window, TreeScope_Descendants)
+                        .and_then(|t| debug_page(&t))
+                        .or(direct)
+                };
+                if let Some(result) = result {
                     debug = Some((id, result));
                 }
                 continue;
@@ -275,8 +284,18 @@ impl Monitor {
         self.candidate = Some(outputs);
     }
 
-    pub fn details(&self, offset_ms: i32) -> String {
+    pub fn details(&self, offset_ms: i32, utc_checked: bool, host: bool) -> String {
         let mut details = Vec::new();
+        if self.opted {
+            details.push(
+                match (utc_checked, host) {
+                    (true, true) => "UTC(NIST) reference",
+                    (true, false) => "UTC(NIST) checked",
+                    _ => "Pod clock",
+                }
+                .to_owned(),
+            );
+        }
         if offset_ms != 0 {
             details.push(format!("Manual offset {offset_ms:+} ms"));
         }
@@ -458,9 +477,9 @@ mod tests {
         monitor.observe_outputs(active);
         assert!(monitor.outputs.music.is_none());
         monitor.observe_outputs(active);
-        assert!(monitor.details(0).contains("Shared Bluetooth A2DP ~125 ms"));
-        assert!(!monitor.details(0).contains("Manual offset"));
-        assert!(monitor.details(50).contains("Manual offset +50 ms"));
+        assert!(monitor.details(0, false, false).contains("Shared Bluetooth A2DP ~125 ms"));
+        assert!(!monitor.details(0, false, false).contains("Manual offset"));
+        assert!(monitor.details(50, false, false).contains("Manual offset +50 ms"));
         monitor.observe_outputs(Outputs::default());
         assert_eq!(monitor.outputs, Outputs::default());
         monitor.opted = true;
@@ -516,6 +535,8 @@ mod tests {
             (got.ping, got.loss, got.late, got.jitter, got.playout()),
             (34, Some(0.0), Some(2), Some(1.3), Some(2))
         );
+        let localized = ["Ping", "32 ms", "Jitter Buffer", "12,5 ms"].map(String::from);
+        assert_eq!(debug_page(&localized).and_then(Reading::playout), Some(13));
         assert!(debug_page(&["Ping".into(), "1234 ms".into()]).is_none());
         assert!(debug_page(&["Last RTCP RR Age".into(), "80 ms".into()]).is_none());
     }
