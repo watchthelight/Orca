@@ -133,15 +133,15 @@ impl TidalCatalog {
         let joined = ids.join(",");
         let url = self.url("/tracks", &[("filter[id]", &joined), ("include", TRACK_INCLUDE)])?;
         let Some(doc) = self.get_doc(&url).await? else { return Ok(Vec::new()) };
-        let mut found = convert_tracks(&doc);
-        // Only what was asked for, in the order asked.
-        found
-            .retain(|t| t.id_in(ProviderKind::Tidal).is_some_and(|id| ids.iter().any(|w| w == id)));
-        found.sort_by_key(|t| {
-            let id = t.id_in(ProviderKind::Tidal).unwrap_or_default();
-            ids.iter().position(|wanted| wanted == id).unwrap_or(usize::MAX)
-        });
-        Ok(found)
+        // The API can return the records in any order and only once per
+        // ID. A relationship may name the same recording more than once.
+        let found = convert_tracks(&doc);
+        Ok(ids
+            .iter()
+            .filter_map(|id| {
+                found.iter().find(|t| t.id_in(ProviderKind::Tidal) == Some(id.as_str())).cloned()
+            })
+            .collect())
     }
 
     /// The play order of one album: `(volume, track number, track id)` for every item.
@@ -153,23 +153,17 @@ impl TidalCatalog {
         for _ in 0..ALBUM_PAGES {
             let Some(doc) = self.get_doc(&url).await? else { return Ok(Vec::new()) };
             for entry in as_list(&doc.data) {
-                let meta = entry.get("meta");
-                let number = |name: &str| {
-                    meta.and_then(|m| m.get(name))
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
+                let Some((volume, track)) = album_position(&entry) else {
+                    return Ok(Vec::new());
                 };
-                let id = entry.get("id").and_then(Value::as_str);
-                let (Some(id), Some(volume), Some(track)) =
-                    (id, number("volumeNumber"), number("trackNumber"))
-                else {
+                let Some(id) = entry.get("id").and_then(Value::as_str).and_then(safe_id) else {
                     return Ok(Vec::new());
                 };
                 // A missing item or overlapping pages can shift every later skip.
                 if !positions.insert((volume, track)) {
                     return Ok(Vec::new());
                 }
-                items.push((volume, track, id.to_owned()));
+                items.push((volume, track, id));
             }
             let Some(next) = doc.links.and_then(|l| l.next) else { return Ok(items) };
             let Some(page) = self.next_page(&next) else { return Ok(Vec::new()) };
@@ -205,11 +199,37 @@ impl TidalCatalog {
     }
 }
 
-/// The place of `track_id` in the play order, counted from 0.
+/// Album positions are one-based. A non-track item makes a skip count unsafe.
+fn album_position(entry: &Value) -> Option<(u32, u32)> {
+    if entry.get("type")?.as_str()? != "tracks" {
+        return None;
+    }
+    let meta = entry.get("meta")?;
+    let number = |key: &str| u32::try_from(meta.get(key)?.as_u64()?).ok().filter(|n| *n > 0);
+    Some((number("volumeNumber")?, number("trackNumber")?))
+}
+
+/// The place of `track_id` in the play order, counted from 0. A gap
+/// after the target cannot change how many presses it takes to get there.
 fn steps_of(items: &[(u32, u32, String)], track_id: &str) -> Option<u32> {
-    let (volume, number, _) = items.iter().find(|(_, _, id)| id == track_id)?;
-    let before = items.iter().filter(|(v, n, _)| (*v, *n) < (*volume, *number)).count();
-    u32::try_from(before).ok()
+    let mut matches = items.iter().filter(|(_, _, id)| id == track_id);
+    let (volume, number, _) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let mut preceding: Vec<_> =
+        items.iter().map(|(v, n, _)| (*v, *n)).filter(|pos| *pos <= (*volume, *number)).collect();
+    preceding.sort_unstable();
+    let mut previous = (1u32, 0u32);
+    for &(disc, track) in &preceding {
+        let next = disc == previous.0 && previous.1.checked_add(1) == Some(track);
+        let new_disc = previous.1 > 0 && previous.0.checked_add(1) == Some(disc) && track == 1;
+        if !next && !new_disc {
+            return None;
+        }
+        previous = (disc, track);
+    }
+    u32::try_from(preceding.len() - 1).ok()
 }
 
 #[async_trait]
@@ -479,9 +499,19 @@ impl TidalCatalog {
     }
 
     /// One page of a relationship, as track ids in order, and the next page.
-    async fn track_ids(&self, url: &Url) -> Result<(Vec<String>, Option<String>), CatalogError> {
+    async fn track_ids(
+        &self,
+        url: &Url,
+        album: bool,
+    ) -> Result<(Vec<String>, Option<String>), CatalogError> {
         let Some(doc) = self.get_doc(url).await? else { return Ok((Vec::new(), None)) };
-        let ids = as_list(&doc.data)
+        let mut entries = as_list(&doc.data);
+        // Other lists have their own sequence. Preserve it, and preserve the
+        // supplied order on an album page without reliable positions.
+        if album && entries.iter().all(|e| album_position(e).is_some()) {
+            entries.sort_by_key(album_position);
+        }
+        let ids = entries
             .iter()
             .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("tracks"))
             .filter_map(|entry| entry.get("id").and_then(Value::as_str))
@@ -662,7 +692,8 @@ impl Library for TidalCatalog {
                 self.url(&format!("/{what}/{id}/relationships/items"), &[])?
             }
         };
-        let (ids, next) = self.track_ids(&self.page_url(first, from)?).await?;
+        let (ids, next) =
+            self.track_ids(&self.page_url(first, from)?, kind == ShelfKind::Album).await?;
         Ok(Page { items: self.tracks_in_order(&ids).await?, next })
     }
 
@@ -719,7 +750,7 @@ impl Library for TidalCatalog {
             &format!("/artists/{id}/relationships/tracks"),
             &[("collapseBy", "FINGERPRINT")],
         )?;
-        let (mut ids, _) = self.track_ids(&tracks_url).await.unwrap_or_default();
+        let (mut ids, _) = self.track_ids(&tracks_url, false).await.unwrap_or_default();
         ids.truncate(ARTIST_TRACKS);
         let top = self.tracks_in_order(&ids).await.unwrap_or_default();
         Ok(ArtistPage { artist, top, albums })
@@ -731,7 +762,7 @@ impl Library for TidalCatalog {
         let mut url = Some(self.url_plain("/userCollectionTracks/me/relationships/items", &[])?);
         for _ in 0..LIKED_PAGES {
             let Some(page) = url.take() else { break };
-            let (found, next) = self.track_ids(&page).await?;
+            let (found, next) = self.track_ids(&page, false).await?;
             seen.extend(found);
             if wanted.iter().all(|id| seen.contains(id)) {
                 break;
@@ -1046,6 +1077,67 @@ mod tests {
             .await;
             let found = catalog(&server).by_id("500").await.expect("lookup").expect("track");
             assert_eq!(found.id_in(ProviderKind::Tidal), Some("500"));
+            assert_eq!(found.steps, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn tidal_album_order_uses_disc_and_track_even_when_the_page_is_shuffled() {
+        let server = MockServer::start(|request| match request.path() {
+            "/v2/albums/b1/relationships/items" => MockReply::json(
+                200,
+                &album_items(&[("488529246", 2, 1), ("488529245", 1, 1)], None),
+            ),
+            _ => router(request),
+        })
+        .await;
+        let tidal = catalog(&server);
+        let page = tidal.tracks(ShelfKind::Album, "b1", None).await.expect("album");
+        let ids: Vec<_> = page.items.iter().filter_map(|t| t.id_in(ProviderKind::Tidal)).collect();
+        assert_eq!(ids, ["488529245", "488529246"]);
+        let exact = tidal.by_id("488529246").await.expect("lookup").expect("one");
+        assert_eq!(exact.id_in(ProviderKind::Tidal), Some("488529246"));
+        assert_eq!(exact.steps, Some(1));
+    }
+
+    #[tokio::test]
+    async fn tidal_playlist_preserves_repeats_and_ignores_album_positions() {
+        let server = MockServer::start(|request| match request.path() {
+            "/v2/playlists/p1/relationships/items" => MockReply::json(
+                200,
+                &album_items(
+                    &[("488529246", 2, 1), ("488529245", 1, 1), ("488529246", 2, 1)],
+                    None,
+                ),
+            ),
+            _ => router(request),
+        })
+        .await;
+        let page = catalog(&server).tracks(ShelfKind::Playlist, "p1", None).await.expect("list");
+        let ids: Vec<_> = page.items.iter().filter_map(|t| t.id_in(ProviderKind::Tidal)).collect();
+        assert_eq!(ids, ["488529246", "488529245", "488529246"]);
+    }
+
+    #[tokio::test]
+    async fn tidal_album_positions_do_not_guess_past_gaps_or_repeated_ids() {
+        for body in [
+            album_items(&[("a", 1, 1), ("488529245", 1, 3)], None),
+            album_items(&[("a", 1, 1), ("488529245", 3, 1)], None),
+            album_items(&[("488529245", 1, 1), ("488529245", 1, 2)], None),
+            album_items(&[("488529245", 1, 0)], None),
+            album_items(&[("a", 1, 1), ("488529245", 1, 2)], None).replacen(
+                "\"tracks\"",
+                "\"videos\"",
+                1,
+            ),
+        ] {
+            let server = MockServer::start(move |request| match request.path() {
+                "/v2/albums/b1/relationships/items" => MockReply::json(200, &body),
+                _ => router(request),
+            })
+            .await;
+            let found = catalog(&server).by_id("488529245").await.expect("lookup").expect("track");
+            assert_eq!(found.id_in(ProviderKind::Tidal), Some("488529245"));
             assert_eq!(found.steps, None);
         }
     }

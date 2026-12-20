@@ -124,13 +124,19 @@ pub struct WinMediaPlayer {
 struct VolumeTurn {
     /// The newest level asked for, as the bits of an `f32`.
     wanted: AtomicU32,
-    /// The level the page last took, held while a move is sent.
-    sent: tokio::sync::Mutex<Option<f32>>,
+    /// The media session and level the page last took, held while a move is sent.
+    sent: tokio::sync::Mutex<Option<(u64, f32)>>,
 }
 
 /// What a move that has its turn sends: the newest level, unless the page already has it.
-fn to_send(newest: f32, sent: Option<f32>) -> Option<f32> {
-    (sent != Some(newest)).then_some(newest)
+fn to_send(session: u64, newest: f32, sent: Option<(u64, f32)>) -> Option<f32> {
+    (sent != Some((session, newest))).then_some(newest)
+}
+
+// TIDAL can acknowledge zero without moving. Use the same one-millisecond
+// target on the first page request and any retries through Windows.
+fn seek_target(provider: ProviderKind, ms: u32) -> u32 {
+    if provider == ProviderKind::Tidal { ms.max(1) } else { ms }
 }
 
 impl std::fmt::Debug for WinMediaPlayer {
@@ -371,16 +377,11 @@ impl WinMediaPlayer {
     /// and lost, so it is repeated a bounded number of times. Returns the position read back.
     async fn seek_confirmed(&self, session: &Session, target_ms: u32) -> Result<u32, CommandError> {
         let config = &self.shared.config;
-        // TIDAL accepts a seek to exactly 0 ms and ignores it. 1 ms works.
-        let wire_ms = if self.shared.provider == ProviderKind::Tidal && target_ms == 0 {
-            1
-        } else {
-            target_ms
-        };
+        let wire_ms = seek_target(self.shared.provider, target_ms);
         let mut rx = self.rx.clone();
         {
             let seen = rx.borrow_and_update();
-            if seen.state != PlayerState::Playing
+            if seen.state == PlayerState::Paused
                 && let Some(position) = seen.position
                 && position.ms.abs_diff(target_ms) <= 20
                 && target_ms != 0
@@ -395,7 +396,7 @@ impl WinMediaPlayer {
             // The first try goes to the player's own seek. A later one, and a player without
             // its page, go through the media controls.
             let pressed =
-                attempt == 0 && self.by_page(attach::Control::Seek(target_ms)).await.is_some();
+                attempt == 0 && self.by_page(attach::Control::Seek(wire_ms)).await.is_some();
             if pressed {
                 // The player has moved by the time its page answers. The read-back counts from
                 // then, so the round trip does not eat into its window.
@@ -433,6 +434,10 @@ impl WinMediaPlayer {
                     (u64::from(position.ms).abs_diff(expected) <= tolerance).then_some(position.ms)
                 })
                 .await;
+            // A restarted player can publish the same position for another track.
+            if self.shared.session().as_ref() != Some(session) {
+                return Err(CommandError::NoPlayer);
+            }
             if let Some(ms) = read_back {
                 return Ok(ms);
             }
@@ -443,7 +448,7 @@ impl WinMediaPlayer {
                 // 2026-12-14, a seek to 0 waited 2.5 s for a position that never came). The
                 // page did the seek and the player is paused, so its word is the one to take, as
                 // for TIDAL in `load_inner`. A position that says otherwise is not overruled.
-                if pressed && seen.position.is_none() && seen.state != PlayerState::Playing {
+                if pressed && seen.position.is_none() && seen.state == PlayerState::Paused {
                     return Ok(target_ms);
                 }
                 log::debug!(
@@ -892,9 +897,11 @@ fn start_step(
     loudest: Option<f32>,
     steady: &mut u32,
 ) -> Start {
-    if let Some(loudest) = loudest
-        && loudest > target + SETTLED_RISE
-    {
+    let Some(loudest) = loudest.filter(|level| level.is_finite()) else {
+        *steady = 0;
+        return Start::Hold;
+    };
+    if loudest > target + SETTLED_RISE {
         *steady = 0;
         return Start::PutBack(target);
     }
@@ -1100,15 +1107,16 @@ impl Player for WinMediaPlayer {
         }
         self.volume.wanted.store(level.to_bits(), Ordering::Relaxed);
         let mut sent = self.volume.sent.lock().await;
+        let session = self.shared.wake.session_generation.load(Ordering::Relaxed);
         let Some(level) =
-            to_send(f32::from_bits(self.volume.wanted.load(Ordering::Relaxed)), *sent)
+            to_send(session, f32::from_bits(self.volume.wanted.load(Ordering::Relaxed)), *sent)
         else {
             return Ok(());
         };
         if self.by_page(attach::Control::Volume(level)).await.is_some() {
             // The player's own slider moved. The level in the mixer is left as it is: raising
             // it could make the player louder at once.
-            *sent = Some(level);
+            *sent = Some((session, level));
             if let Ok(mut chosen) = self.shared.wake.volume.lock() {
                 *chosen = None;
             }
@@ -1312,10 +1320,33 @@ mod window_tests {
 mod tests {
     #[test]
     fn a_volume_move_sends_the_newest_level_once() {
-        assert_eq!(super::to_send(0.4, None), Some(0.4));
-        assert_eq!(super::to_send(0.4, Some(0.3)), Some(0.4));
-        assert_eq!(super::to_send(0.4, Some(0.4)), None, "a move overtaken by a later one");
+        assert_eq!(super::to_send(1, 0.4, None), Some(0.4));
+        assert_eq!(super::to_send(1, 0.4, Some((1, 0.3))), Some(0.4));
+        assert_eq!(super::to_send(1, 0.4, Some((1, 0.4))), None, "a move overtaken by a later one");
+        assert_eq!(super::to_send(2, 0.4, Some((1, 0.4))), Some(0.4), "player restarted");
     }
+
+    #[test]
+    fn tidal_seek_to_start_uses_the_smallest_nonzero_target() {
+        use super::{ProviderKind, seek_target};
+        assert_eq!(seek_target(ProviderKind::Tidal, 0), 1);
+        assert_eq!(seek_target(ProviderKind::Spotify, 0), 0);
+        for ms in [1, 32_519, u32::MAX] {
+            assert_eq!(seek_target(ProviderKind::Tidal, ms), ms);
+        }
+    }
+    #[test]
+    fn tidal_restart_waits_for_a_real_mixer_reading_before_release() {
+        use super::{START_PLAYING, START_STEADY, Start, start_step};
+        let mut steady = START_STEADY - 1;
+        assert_eq!(start_step(0.12, Some(START_PLAYING), None, &mut steady), Start::Hold);
+        assert_eq!(steady, 0);
+        assert_eq!(
+            start_step(0.12, Some(START_PLAYING), Some(0.7), &mut steady),
+            Start::PutBack(0.12)
+        );
+    }
+
     #[test]
     fn a_first_play_holds_until_it_plays_at_its_level() {
         use std::time::Duration;

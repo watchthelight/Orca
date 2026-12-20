@@ -32,6 +32,8 @@ pub(super) struct Wake {
     pub notify: Notify,
     pub sessions_dirty: AtomicBool,
     pub sessions: AtomicU64,
+    /// Changes only when this player's media session is replaced.
+    pub session_generation: AtomicU64,
     pub media: AtomicU64,
     pub playback: AtomicU64,
     pub timeline: AtomicU64,
@@ -159,6 +161,15 @@ impl PageTrack {
 impl Shared {
     pub fn session(&self) -> Option<Session> {
         lock(&self.session).clone()
+    }
+
+    /// A new media session can have a different slider, track and page.
+    /// Keep the listener's explicit mixer choice, but forget the old load.
+    fn new_session(&self) {
+        self.wake.session_generation.fetch_add(1, Ordering::Relaxed);
+        self.wake.page.open();
+        *lock(&self.page_track) = None;
+        *lock(&self.start_level) = None;
     }
 
     /// Notes or forgets the track the page loaded, and corrects what is published already.
@@ -554,6 +565,7 @@ impl Watcher {
                     session.PlaybackInfoChanged(&handler(wake, |w| &w.playback))?,
                     session.TimelinePropertiesChanged(&handler(wake, |w| &w.timeline))?,
                 ];
+                shared.new_session();
                 *lock(&shared.session) = Some(session.clone());
                 // Dropping the old registration removes its handlers.
                 self.registered = Some(Registered { session, tokens });
@@ -620,6 +632,35 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn tidal_restart_forgets_the_old_load_and_retries_the_page() {
+        let (tx, _) = watch::channel(Observation::new(PlayerState::Absent));
+        let shared = Shared {
+            provider: ProviderKind::Tidal,
+            config: WinConfig::default(),
+            tx,
+            session: Mutex::new(None),
+            caps: Mutex::new(Vec::new()),
+            wake: Arc::new(Wake::default()),
+            page_track: Mutex::new(Some(PageTrack {
+                title: "Previous".into(),
+                artists: Vec::new(),
+                shown_ms: 1000,
+                ms: 2000,
+                old_position: None,
+            })),
+            start_level: Mutex::new(Some(0.7)),
+        };
+        shared.wake.page.close(100);
+        *lock(&shared.wake.volume) = Some(0.12);
+        shared.new_session();
+        assert!(!shared.wake.page.closed(110));
+        assert!(lock(&shared.page_track).is_none());
+        assert!(lock(&shared.start_level).is_none());
+        assert_eq!(*lock(&shared.wake.volume), Some(0.12));
+        assert_eq!(shared.wake.session_generation.load(Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn a_track_keeps_the_length_it_landed_with_when_the_page_named_none() {
