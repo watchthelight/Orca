@@ -643,6 +643,53 @@ Pod and changing Animation effects in Windows during a transition.
   passed ten more. `scripts/precommit.py` passed 1257 Rust tests with
   23 ignored and 379 desktop tests with one expected failure.
 
+## Search and scrolling retest (2026-12-20)
+
+Passed 3.1.57. Base `6916bb8`, fixes `8c48843` and `d10f8f0`, probes
+`65b0111`. The working version advances from 3.1.39 to 3.1.44.
+Windows 11 build 26200, RTX 5070 Laptop GPU, 1100x740, Cargo 1.99.1.
+Python 3.11.9, Pillow 12.2.0. No player was opened. No playback,
+library edits, tag or release.
+
+- Failed before the fixes. `an_edit_retires` accepted a stale reply
+  between a field edit and the next frame. `a_late_heart_read` let a
+  second read undo a confirmed like. `scrolling_past_a_failed_cover`
+  kept waking the window for a retry that could only run on screen.
+  The field now retires requests on input. Reads fill only unknown
+  hearts and only covers still in view schedule a wake.
+- Passed simulation. `cargo test --locked -p orca-native search_frames_keep -- --ignored --nocapture`
+  drew the native Add panel off screen with a 10,000-track list. Before
+  the fix the jump to row 5000 produced a blank frame. Starting a new
+  search there did the same. The list now uses the current scroll
+  position for rows and covers and keeps the old rows until a reply
+  replaces them. Inspected the fixture PNGs from `ORCA_DEV_SEARCH_FRAMES`.
+  Seven rows were visible at the top, at 5000 before and after the
+  cover arrived, during search, at 9990 and back at the top.
+  `replacing_search_results` also caught a playlist action still
+  accepted after its menu closed. Only the open row handles it now.
+- Passed live for TIDAL search, library and artwork. With Orca closed,
+  ran the native test binary with `--ignored --nocapture live_tidal_search_and_library_order`,
+  the Orca app client ID in `ORCA_TIDAL_CLIENT_ID` and the kept sign-in.
+  The test drew live responses in a fixture Pod on the GPU without
+  saving pictures. The saved library sample had six tracks. Search
+  returned 20. Four edits with 15 ms waits while covers were pending
+  produced one new query. The playlist button, Play next, Add and
+  heart kept their bounds. The replacement kept the catalog order.
+  For the long list the test read 100 tracks in five pages from a
+  public album through the same library API. The first visible rows
+  were 0, 45, 92 and 0, with 8, 9, 8 and 8 rows in order.
+- Passed live for service selection. Built with
+  `cargo build --locked -p orca-native`. `python scripts/probes/service-selection.py OUT`
+  used a separate desktop, 96 DPI, an isolated profile and accounts
+  off. The Home menu checkmark matched all six choices. The profile
+  matched each press and the window reopened on TIDAL. Only TIDAL
+  supplied live library data. `reopening_add` simulated late Spotify
+  replies after changing to TIDAL.
+- `cargo test --locked -p orca-ui --lib scroll::tests` passed 14 tests.
+  At `65b0111`, `scripts/precommit.py` passed. The Rust suite had
+  1330 passes and 38 ignored tests. The desktop suite had 379 passes
+  and one expected failure. Svelte reported no errors or warnings.
+
 ## Search and scrolling audit (2026-12-19)
 
 Passed simulation at 80d0306. Windows 11 build 26200, Cargo 1.99.1,
