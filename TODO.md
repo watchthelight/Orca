@@ -44,6 +44,11 @@ a failed check after a successful one.
   Make those distances equal, accounting for transparent padding in the
   icon. Compare screenshots at different Windows display scales in both
   restored and maximized windows.
+- [ ] **Make the Pod sync controls easier to scan.** Place Discord Sync
+  and the connection readout (P2P or relay, RTT and drift) side by side
+  or combine them into one button. Keep the turn indicator visible and
+  both sets of details easy to reach. Check narrow windows and larger
+  Windows text for overlap with the playback controls.
 
 ## Use an existing Chrome profile during onboarding
 
