@@ -1555,9 +1555,8 @@ impl Shell {
             }
             Msg::Found { turn, query, link, result, .. } => {
                 let mine = turn == self.finds.turn;
-                if mine && self.shows_search() {
-                    // A playlist menu belongs to the old track, even at the same row.
-                    self.stock.menu = None;
+                if mine {
+                    self.reset_search_rows();
                 }
                 self.finds.answer(turn, query, result, link);
                 if mine && let Some(hits) = self.finds.hits.clone() {

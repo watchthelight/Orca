@@ -283,6 +283,18 @@ struct Region {
     run: Option<(Curve, Instant)>,
 }
 
+impl Region {
+    fn position(&self, now: Instant, reduced: bool) -> f32 {
+        match &self.run {
+            Some((curve, _)) if reduced => curve.target(),
+            Some((curve, start)) => {
+                curve.value(now.saturating_duration_since(*start).as_secs_f64())
+            }
+            None => self.offset,
+        }
+    }
+}
+
 /// The place of every scrolling region of a window, by the region's key. The window keeps it
 /// from one frame to the next, so a screen that is built again keeps its scroll.
 #[derive(Debug, Default)]
@@ -308,17 +320,22 @@ impl Scrolls {
         self.moving
     }
 
+    /// Where this frame will draw a virtual list, before layout can clamp it.
+    pub(crate) fn preview(&self, key: Key) -> f32 {
+        let Some(region) = self.regions.get(&key) else { return 0.0 };
+        self.now.map_or(region.offset, |now| region.position(now, self.reduced))
+    }
+
     /// The offset of a region in this frame, whose content can be scrolled `max` pixels.
     pub fn frame(&mut self, key: Key, max: f32, now: Instant) -> f32 {
         let region = self.regions.entry(key).or_insert(Region { offset: 0.0, run: None });
         let was = region.offset;
+        region.offset = region.position(now, self.reduced);
         if let Some((curve, start)) = &region.run {
             let t = now.saturating_duration_since(*start).as_secs_f64();
             if self.reduced || curve.done(t) {
-                region.offset = curve.target();
                 region.run = None;
             } else {
-                region.offset = curve.value(t);
                 self.moving = true;
             }
         }
@@ -452,6 +469,20 @@ mod tests {
         assert!((curve.value(0.1) - before).abs() < 0.01);
         assert_eq!(curve.value(1.0), 200.0);
         assert!(!curve.done(0.1));
+    }
+
+    #[test]
+    fn virtual_rows_follow_the_current_frame_even_on_a_long_keyboard_scroll() {
+        let mut scrolls = Scrolls::default();
+        let start = Instant::now();
+        scrolls.to(1, 560_000.0, How::Keyboard, 560_000.0, start);
+        for ms in [0, 16, 75, 125, 150] {
+            let now = start + std::time::Duration::from_millis(ms);
+            scrolls.begin(now);
+            let at = scrolls.preview(1);
+            assert_eq!(at, scrolls.frame(1, 560_000.0, now));
+        }
+        assert_eq!(scrolls.offset(1), 560_000.0);
     }
 
     #[test]

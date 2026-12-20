@@ -207,8 +207,17 @@ impl Shell {
     pub fn results_id(&self) -> u64 {
         match &self.stock.open {
             Some(open) => 1_000_000 + open.turn,
-            None if self.add_tab == Tab::Search => 2_000_000 + self.finds.turn,
+            None if self.add_tab == Tab::Search => 2_000_000 + self.finds.shown_turn,
             None => 0,
+        }
+    }
+
+    /// A new answer starts at its first match. A reply while browsing
+    /// a shelf must leave the shelf's menu and scroll position alone.
+    pub fn reset_search_rows(&mut self) {
+        if self.shows_search() {
+            self.stock.menu = None;
+            self.out.push(Command::ScrollTo(key(REGION), 0.0));
         }
     }
 
@@ -802,12 +811,7 @@ impl Shell {
         Some(rows_between(top, bottom, tracks))
     }
 
-    /// The rows of the tracks near the part on show (every row is 56 pixels, so the rest
-    /// stand as space), with the first one's number and how many rows there are.
-    pub fn track_rows(&self, hits: &[Hit], view: &PodView, now: Instant) -> Window {
-        self.track_rows_in(hits, view, now, self.seen_rows())
-    }
-
+    /// Build only the rows near the viewport, leaving space for the rest.
     pub(crate) fn track_rows_in(
         &self,
         hits: &[Hit],
@@ -886,12 +890,17 @@ impl Shell {
     }
 
     /// The body of the panel and the name of what is open.
-    pub fn add_body(&self, view: &PodView, now: Instant) -> (Vec<Part>, Option<String>) {
+    pub fn add_body(
+        &self,
+        view: &PodView,
+        now: Instant,
+        seen: Option<(usize, usize)>,
+    ) -> (Vec<Part>, Option<String>) {
         let cover = |address: &str| self.covers.cover(address);
         let off = queue_off(view).is_some() || self.stock.adding_all;
         let why = queue_off(view).map(str::to_owned);
         if let Some(open) = &self.stock.open {
-            let rows = self.track_rows(&open.hits, view, now);
+            let rows = self.track_rows_in(&open.hits, view, now, seen);
             return match &open.what {
                 What::Shelf(shelf) => (
                     view::shelf_body(OpenedShelf {
@@ -944,7 +953,7 @@ impl Shell {
         let results = Results {
             status: self.finds.status(),
             shown: self.finds.notice.is_none() && self.finds.hits.is_some(),
-            rows: self.track_rows(hits, view, now),
+            rows: self.track_rows_in(hits, view, now, seen),
             albums: self.finds.albums.clone(),
             artists: self.finds.artists.clone(),
             stale: self.finds.stale(),
@@ -965,18 +974,22 @@ impl Shell {
         }
     }
 
-    /// Asks for the covers of what is on show: the tracks and the shelves.
-    pub fn want_library_covers(&mut self) {
+    /// Move the last measured row positions by this frame's scroll delta.
+    /// The same rows need both controls and artwork, even on a jump to End.
+    pub fn prepare_library(&mut self, frame: &orca_ui::window::Frame) -> Option<(usize, usize)> {
         let player = self.pod_player();
-        let geometry = found::seen::last();
-        let offset = if geometry.generation == self.results_id() {
-            geometry.offset().unwrap_or_default()
-        } else {
-            0.0
-        };
-        for address in self.library_artwork(self.track_range(&geometry), offset) {
+        let mut geometry = found::seen::last();
+        let (offset, _) = frame.scroll_of(key(REGION));
+        if let Some(previous) = geometry.offset()
+            && let Some(top) = &mut geometry.tracks
+        {
+            *top += previous - offset;
+        }
+        let seen = self.track_range(&geometry);
+        for address in self.library_artwork(seen, offset) {
             self.covers.want(&self.core, &self.inbox, &address, player);
         }
+        seen
     }
 
     pub(crate) fn library_artwork(&self, seen: Option<(usize, usize)>, offset: f32) -> Vec<String> {
@@ -1052,12 +1065,15 @@ impl Shell {
                 self.stock.menu = if self.stock.menu == Some(index) { None } else { Some(index) };
                 return true;
             }
-            for name in 0..self.editable().map_or(0, |list| list.len()) {
-                if pressed == orca_interface::screens::pod::add::item_key(index, name) {
-                    self.add_to(index, name);
-                    return true;
-                }
-            }
+        }
+        // Only the open row owns playlist actions. A queued press from a
+        // dismissed menu must not select a replacement track at that index.
+        if let Some(row) = self.stock.menu
+            && let Some(name) = (0..self.editable().map_or(0, |list| list.len()))
+                .find(|name| pressed == orca_interface::screens::pod::add::item_key(row, *name))
+        {
+            self.add_to(row, name);
+            return true;
         }
         self.shelf_keys(pressed)
     }

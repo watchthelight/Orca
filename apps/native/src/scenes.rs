@@ -970,9 +970,9 @@ impl Shell {
         let room = panel_room::room(ui, BAR).0;
         let now = Instant::now();
         let (body, opened, leaving, arriving) = if which == Some(Panel::Add) {
-            self.want_library_covers();
+            let seen = self.prepare_library(ui.frame);
             self.body_begin(now, ui.frame.tweens.reduced);
-            let (parts, opened) = self.add_body(view, now);
+            let (parts, opened) = self.add_body(view, now, seen);
             let (body, leaving, arriving) = self.body_end(parts);
             (body, opened, leaving, arriving)
         } else {

@@ -62,6 +62,9 @@ impl Answer {
 pub struct Finds {
     /// The search last sent: an answer for another is dropped.
     pub turn: u64,
+    /// The request that supplied the visible rows. They keep their layout
+    /// while the field changes and a replacement is on the way.
+    pub shown_turn: u64,
     /// The text the field held when it was last looked at.
     pub watched: String,
     /// When the field's rest is over and the search for `watched` goes out.
@@ -202,6 +205,7 @@ impl Finds {
         if turn != self.turn {
             return;
         }
+        self.shown_turn = turn;
         self.busy = false;
         match result {
             Ok(found) => {

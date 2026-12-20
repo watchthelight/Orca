@@ -229,14 +229,13 @@ impl<'a> Frame<'a> {
         out
     }
 
-    /// Where the scrolling region of this name stands and where it is going, as the last frame
-    /// left them: a list that builds only the rows it shows asks this. A picture drawn off
-    /// screen has regions at their tops.
+    /// This frame's offset before layout and the target, so a virtual list
+    /// can build the rows that will be visible when the frame is painted.
     pub fn scroll_of(&self, region: Key) -> (f32, f32) {
         if let Some((_, at)) = self.held_scrolls.iter().find(|(key, _)| *key == region) {
             return (*at, *at);
         }
-        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.offset(region), scrolls.target(region)))
+        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.preview(region), scrolls.target(region)))
     }
 
     /// For a picture drawn off screen: the region of this key stands scrolled by `offset`. The

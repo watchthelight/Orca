@@ -34,10 +34,14 @@ impl Host for Bare {
 }
 
 fn shell() -> Shell {
+    shell_with_store(Store::memory())
+}
+
+fn shell_with_store(store: Store) -> Shell {
     let config = Config { launched: Instant::now(), quiet_accounts: true };
     let core = App::new(Arc::new(Bare), Handle::current(), config);
     let marks = Arc::new(Marks::new(Instant::now()));
-    Shell::new(core, Arc::new(Inbox::default()), Store::memory(), Dev::default(), marks)
+    Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks)
 }
 
 #[tokio::test]
@@ -445,7 +449,7 @@ async fn the_library_tab_fills_when_both_first_pages_are_in_and_not_before() {
         None,
     );
     assert!(shell.stock.lib.read && !shell.stock.lib.busy);
-    let (body, opened) = shell.add_body(&view, now);
+    let (body, opened) = shell.add_body(&view, now, None);
     assert_eq!(opened, None);
     let more = body.iter().filter(|part| matches!(part, Part::More { .. })).count();
     assert_eq!(more, 1, "Show more under the albums, which have a next page");
@@ -1101,6 +1105,27 @@ async fn the_pictures_of_a_pod_are_decoded_from_webp_and_handed_to_the_screens_a
 }
 
 #[tokio::test]
+async fn switching_services_in_home_survives_reopening_the_profile() {
+    use orca_interface::screens::home::keys;
+    use orca_ui::anim::sub;
+
+    let dir = std::env::temp_dir().join(format!("orca-service-test-{}", std::process::id()));
+    std::fs::create_dir(&dir).expect("fresh profile");
+    let mut shell = shell_with_store(Store::open(Some(&dir)));
+    for (i, player) in Player::ALL.into_iter().enumerate() {
+        shell.home_keys(keys::PLAYER);
+        shell.home_keys(sub(keys::MENU, i as u64));
+        assert!(!shell.menu_open);
+        assert_eq!(shell.selected(), player);
+        shell = shell_with_store(Store::open(Some(&dir)));
+        assert_eq!(shell.picked, Some(player));
+        assert_eq!(shell.selected(), player);
+    }
+    std::fs::remove_file(dir.join("profile.json")).expect("remove test profile");
+    std::fs::remove_dir(dir).expect("remove test folder");
+}
+
+#[tokio::test]
 async fn only_a_join_that_opens_remembers_the_local_service() {
     for player in Player::ALL {
         let mut shell = shell();
@@ -1174,6 +1199,96 @@ async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
         }
         assert_eq!(shell.stock.menu, Some(9998));
     }
+}
+
+#[tokio::test]
+#[ignore = "requires a D3D12 adapter"]
+async fn search_frames_keep_the_visible_rows_and_icons() {
+    use orca_interface::screens::pod::add::keys;
+    use orca_ui::{
+        anim::{Tweens, key, sub},
+        gpu::Card,
+        sk,
+        text::Fonts,
+        tree::Tree,
+        window::{App, Frame},
+    };
+    let mut shell = spotify_shell();
+    shell.intro_owed = crate::store::Owed::None;
+    shell.face = Face::Player;
+    let mut view = fixture("playing");
+    view.queue.current = None;
+    view.queue.upcoming.clear();
+    view.can_ask = false;
+    shell.view = Some(view);
+    shell.stock.lib.read = true;
+    shell.stock.lib.playlists = page(&["Test playlist"], None).items;
+    shell.finds.hits =
+        Some((0..10_000).map(|i| made_hit(&i.to_string(), &format!("Song {i}"))).collect());
+    shell.stock.liked.insert("5002".into(), true);
+    let mut card = Card::new().expect("GPU");
+    println!("{}", card.name);
+    let fonts = Fonts::new().expect("fonts");
+    let mut tweens = Tweens::default();
+    tweens.reduced = true;
+    let region = key("add-results");
+    let mut draw = |shell: &mut Shell, first: u64, name: &str| {
+        let offset = first as f32 * 56.0;
+        tweens.frame(Instant::now());
+        let mut commands = vec![];
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        frame.hold_scroll(region, offset);
+        frame.hovered = Some(sub(keys::ROW, first + 2));
+        let mut tree = Tree::new(shell.view(&mut frame)).expect("tree");
+        tree.layout(&fonts, 1100.0, 740.0).expect("layout");
+        tree.scroll_to(|id, max| if id == region { offset.min(max) } else { 0.0 });
+        let pixels = card
+            .picture(1100, 740, 4, |canvas| tree.paint(canvas).expect("paint"))
+            .expect("pixels");
+        if let Some(dir) = std::env::var_os("ORCA_DEV_SEARCH_FRAMES") {
+            let image = crate::pictures::image(1100, 740, &pixels).expect("image");
+            let png = image.encode(None, sk::EncodedImageFormat::PNG, None).expect("png");
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("{name}.png")),
+                png.as_bytes(),
+            )
+            .expect("write");
+        }
+        let list = tree.regions().into_iter().find(|r| r.key == region).expect("list").rect;
+        let controls = tree.controls();
+        let rows: Vec<_> = controls
+            .iter()
+            .filter(|c| c.name == "hit" && c.rect.top < list.bottom && c.rect.bottom > list.top)
+            .collect();
+        println!("{name}: {} visible rows", rows.len());
+        assert_eq!(rows.len(), (list.height() / 56.0).ceil() as usize);
+        for (i, row) in rows.iter().enumerate() {
+            let index = first + i as u64;
+            assert_eq!(row.key, sub(keys::ROW, index));
+            assert_eq!(row.access.as_ref().expect("title").1, format!("Song {index}"));
+        }
+        [keys::PLUS, keys::NEXT, keys::ADD, keys::HEART]
+            .map(|base| controls.iter().find(|c| c.key == sub(base, first + 2)).map(|c| c.rect))
+    };
+    draw(&mut shell, 0, "top");
+    let before = draw(&mut shell, 5000, "middle");
+    assert!(before.iter().all(Option::is_some));
+    let start = Instant::now();
+    for text in ["s", "so", "son", "song"] {
+        shell.add_search = orca_interface::field::Field::new(text);
+        shell.finds.watch(text, start);
+    }
+    let query = shell.finds.due(start + crate::finds::REST).expect("search due");
+    let mut art = sk::surfaces::raster_n32_premul((32, 32)).expect("surface");
+    art.canvas().clear(sk::Color::from_rgb(32, 148, 217));
+    let png = art.image_snapshot().encode(None, sk::EncodedImageFormat::PNG, None).expect("png");
+    shell.finds.hits.as_mut().expect("hits")[5002].artwork = Some("fixture:blue".into());
+    shell.handle(Msg::Cover { key: "fixture:blue".into(), bytes: Some(png.as_bytes().to_vec()) });
+    assert_eq!(before, draw(&mut shell, 5000, "art"));
+    shell.finds.begin(&query);
+    assert_eq!(before, draw(&mut shell, 5000, "searching"));
+    draw(&mut shell, 9990, "near-end");
+    draw(&mut shell, 0, "back");
 }
 
 #[tokio::test]
@@ -1258,7 +1373,9 @@ async fn replacing_search_results_closes_the_previous_rows_playlist_menu() {
     let mut shell = spotify_shell();
     shell.finds.hits = Some(vec![made_hit("a", "One")]);
     shell.finds.reachable = false;
+    let previous = shell.results_id();
     let (turn, query, _) = shell.finds.begin("two");
+    assert_eq!(shell.results_id(), previous);
     shell.stock.menu = Some(0);
     shell.handle(Msg::Found {
         generation: shell.add_generation,
@@ -1268,6 +1385,13 @@ async fn replacing_search_results_closes_the_previous_rows_playlist_menu() {
         result: Ok(crate::finds::Answer::tracks(vec![made_hit("b", "Two")])),
     });
     assert_eq!(shell.stock.menu, None);
+    assert_ne!(shell.results_id(), previous);
+    assert!(shell.out.contains(&Command::ScrollTo(orca_ui::anim::key("add-results"), 0.0)));
+    shell.finds.reachable = true;
+    shell.stock.lib.read = true;
+    shell.stock.lib.playlists = page(&["List"], None).items;
+    let old_item = orca_interface::screens::pod::add::item_key(0, 0);
+    assert!(!shell.library_keys(old_item, &fixture("playing")), "old menu item still active");
 }
 
 #[tokio::test]
@@ -1333,7 +1457,7 @@ async fn a_pause_in_typing_does_not_restart_the_search_row_fade() {
     let mut row = |ms| {
         let now = start + std::time::Duration::from_millis(ms);
         shell.body_begin(now, false);
-        shell.track_rows(&hits, &view, now).rows[0].fade
+        shell.track_rows_in(&hits, &view, now, None).rows[0].fade
     };
     assert_eq!(row(0), 0.4);
     assert_eq!(row(150), 1.0);
