@@ -63,13 +63,28 @@ pub struct DiscordState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Delivery {
     Waiting,
-    Accepted,
+    Accepted(u64),
     ConnectionFailed,
     Retrying,
 }
 
+/// A watch channel can combine several changes before the worker wakes.
+/// Keep the last switch-off so a new count cannot go to the old account.
+#[derive(Clone, Copy, Default)]
+struct Request {
+    value: Wanted,
+    revision: u64,
+    last_off: u64,
+}
+
+impl Request {
+    fn for_connection(self, last_off: u64) -> Wanted {
+        if self.last_off == last_off { self.value } else { Wanted::default() }
+    }
+}
+
 pub struct Discord {
-    wanted: watch::Sender<Wanted>,
+    wanted: watch::Sender<Request>,
     shown: watch::Sender<Delivery>,
     client_id: Option<String>,
     /// The start of the pipe's name; the number of the pipe follows it.
@@ -99,7 +114,7 @@ fn client_id() -> Option<String> {
 
 impl Discord {
     fn new(client_id: Option<String>) -> Self {
-        let (wanted, _) = watch::channel(Wanted::default());
+        let (wanted, _) = watch::channel(Request::default());
         let (shown, _) = watch::channel(Delivery::Waiting);
         Self { wanted, shown, client_id, pipes: PIPES.to_owned() }
     }
@@ -124,15 +139,26 @@ impl Discord {
     }
 
     pub fn set(&self, wanted: Wanted) {
-        self.wanted.send_replace(wanted);
+        self.wanted.send_if_modified(|request| {
+            if request.value == wanted {
+                return false;
+            }
+            request.revision += 1;
+            if !wanted.on {
+                request.last_off = request.revision;
+            }
+            request.value = wanted;
+            true
+        });
     }
 
     pub fn state(&self) -> DiscordState {
         let delivery = *self.shown.borrow();
-        let on = self.wanted.borrow().on;
+        let request = *self.wanted.borrow();
+        let on = request.value.on;
         DiscordState {
             available: self.client_id.is_some(),
-            shown: on && delivery == Delivery::Accepted,
+            shown: on && delivery == Delivery::Accepted(request.revision),
             retrying: on && matches!(delivery, Delivery::Retrying | Delivery::ConnectionFailed),
             connection_failed: on && delivery == Delivery::ConnectionFailed,
         }
@@ -172,7 +198,7 @@ fn note(told: &mut String, text: String) {
 async fn run(
     id: String,
     started: u64,
-    mut wanted: watch::Receiver<Wanted>,
+    mut wanted: watch::Receiver<Request>,
     shown: watch::Sender<Delivery>,
     pipes: String,
 ) {
@@ -180,11 +206,16 @@ async fn run(
     // Discord can have a listener per account. Never move an activity to
     // another account on retry. Forget the comparison when sharing stops.
     let mut account = None;
+    let mut last_off = 0;
     loop {
-        // Nothing to do while it is off: wait for the switch.
-        if !wanted.borrow_and_update().on {
+        let request = *wanted.borrow_and_update();
+        if request.last_off != last_off {
+            last_off = request.last_off;
             account = None;
             shown.send_replace(Delivery::Waiting);
+        }
+        // Nothing to do while it is off: wait for the switch.
+        if !request.value.on {
             if wanted.changed().await.is_err() {
                 return;
             }
@@ -194,7 +225,7 @@ async fn run(
         let mut why = None;
         let mut connected = false;
         for n in 0..PIPE_COUNT {
-            if !wanted.borrow().on {
+            if !wanted.borrow().for_connection(last_off).on {
                 break;
             }
             let pipe = match open(&pipes, n) {
@@ -205,23 +236,25 @@ async fn run(
                     continue;
                 }
             };
-            match serve(pipe, &id, started, &mut wanted, &shown, &mut account).await {
+            match serve(pipe, &id, started, &mut wanted, &shown, &mut account, last_off).await {
                 Served::Ended => {
                     connected = true;
                     // After a successful activity, retry normally. Before the
                     // first acknowledgement try the remaining listeners, but
                     // only if we can check that the account is the same.
-                    if *shown.borrow() == Delivery::Accepted || account.is_none() {
+                    if matches!(*shown.borrow(), Delivery::Accepted(_)) || account.is_none() {
                         break;
                     }
                 }
                 Served::Never(reason) => why = Some(format!("pipe {n}: {reason}")),
             }
         }
-        shown.send_replace(if !wanted.borrow().on {
-            account = None;
-            Delivery::Waiting
-        } else if connected {
+        // The worker may have consumed both switch changes while clearing.
+        // Start the next connection immediately, even with no further change.
+        if wanted.borrow().last_off != last_off {
+            continue;
+        }
+        shown.send_replace(if connected {
             Delivery::Retrying
         } else if why.is_some() {
             Delivery::ConnectionFailed
@@ -312,9 +345,10 @@ async fn serve<P>(
     pipe: P,
     id: &str,
     started: u64,
-    wanted: &mut watch::Receiver<Wanted>,
+    wanted: &mut watch::Receiver<Request>,
     shown: &watch::Sender<Delivery>,
     account: &mut Option<u64>,
+    last_off: u64,
 ) -> Served
 where
     P: AsyncReadExt + AsyncWriteExt + Unpin,
@@ -344,7 +378,8 @@ where
     }
     log::info!("discord: connected");
     let mut nonce = 1u64;
-    let mut now = *wanted.borrow_and_update();
+    let mut request = *wanted.borrow_and_update();
+    let mut now = request.for_connection(last_off);
     if !now.on {
         // Switched off during the handshake. Nothing was set on this connection.
         *account = None;
@@ -375,7 +410,8 @@ where
                 got = read_next => break got,
                 changed = wanted.changed(), if now.on => {
                     if changed.is_err() { return Served::Ended; }
-                    now = *wanted.borrow_and_update();
+                    request = *wanted.borrow_and_update();
+                    now = request.for_connection(last_off);
                     if !now.on {
                         *account = None;
                     }
@@ -403,7 +439,11 @@ where
                 reply_by = None;
                 let ok = body["evt"] != "ERROR";
                 if ok {
-                    shown.send_replace(if now.on { Delivery::Accepted } else { Delivery::Waiting });
+                    shown.send_replace(if now.on {
+                        Delivery::Accepted(request.revision)
+                    } else {
+                        Delivery::Waiting
+                    });
                 }
                 // Counts only, as Discord was given them.
                 log::info!(
@@ -464,7 +504,9 @@ mod tests {
     #[tokio::test]
     async fn a_made_up_discord_gets_the_activity_and_its_clear() {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
-        let (wanted_tx, mut wanted) = watch::channel(Wanted { on: true, pod: None });
+        let wanted_tx = Discord::new(Some("123".into()));
+        wanted_tx.set(Wanted { on: true, pod: None });
+        let mut wanted = wanted_tx.wanted.subscribe();
         let (shown, mut shown_rx) = watch::channel(Delivery::Waiting);
         let server = tokio::spawn(async move {
             let (mut read, mut write) = tokio::io::split(theirs);
@@ -489,21 +531,21 @@ mod tests {
             seen
         });
         let client = tokio::spawn(async move {
-            serve(ours, "123", 9, &mut wanted, &shown, &mut None).await;
+            serve(ours, "123", 9, &mut wanted, &shown, &mut None, 0).await;
         });
         for (i, pod) in
             [None, Some((2, 8)), Some((3, 8)), Some((2, 8)), None].into_iter().enumerate()
         {
             if i != 0 {
-                wanted_tx.send_replace(Wanted { on: true, pod });
+                wanted_tx.set(Wanted { on: true, pod });
             }
             tokio::time::timeout(ANSWER, shown_rx.changed())
                 .await
                 .expect("reply in time")
                 .expect("reply");
-            assert_eq!(*shown_rx.borrow(), Delivery::Accepted);
+            assert_eq!(*shown_rx.borrow(), Delivery::Accepted(wanted_tx.wanted.borrow().revision));
         }
-        wanted_tx.send_replace(Wanted { on: false, pod: None });
+        wanted_tx.set(Wanted { on: false, pod: None });
         client.await.expect("the made-up Discord writes");
         let seen = server.await.expect("the made-up Discord writes");
         let sizes: Vec<Value> = seen.iter().map(|a| a["party"]["size"].clone()).collect();
@@ -530,14 +572,15 @@ mod tests {
             .expect("the pipe stayed open")
     }
 
-    async fn connected()
-    -> (tokio::io::DuplexStream, watch::Sender<Wanted>, watch::Receiver<Delivery>) {
+    async fn connected() -> (tokio::io::DuplexStream, Discord, watch::Receiver<Delivery>) {
         // A write of more than a header only finishes once the reader has taken some bytes.
         let (ours, mut peer) = tokio::io::duplex(8);
-        let (tx, mut wanted) = watch::channel(Wanted { on: true, pod: None });
+        let tx = Discord::new(Some("123".into()));
+        tx.set(Wanted { on: true, pod: None });
+        let mut wanted = tx.wanted.subscribe();
         let (shown, rx) = watch::channel(Delivery::Waiting);
         tokio::spawn(async move {
-            serve(ours, "123", 9, &mut wanted, &shown, &mut None).await;
+            serve(ours, "123", 9, &mut wanted, &shown, &mut None, 0).await;
         });
         assert_eq!(receive(&mut peer).await.0, HANDSHAKE);
         peer.write_all(&frame(FRAME, &json!({ "evt": "READY" }))).await.expect("READY");
@@ -548,13 +591,15 @@ mod tests {
     #[tokio::test]
     async fn switching_off_before_ready_closes_without_sending_activity() {
         let (ours, mut peer) = tokio::io::duplex(1024);
-        let (tx, mut wanted) = watch::channel(Wanted { on: true, pod: Some((2, 8)) });
+        let tx = Discord::new(Some("123".into()));
+        tx.set(Wanted { on: true, pod: Some((2, 8)) });
+        let mut wanted = tx.wanted.subscribe();
         let (shown, _) = watch::channel(Delivery::Waiting);
         let client = tokio::spawn(async move {
-            serve(ours, "123", 9, &mut wanted, &shown, &mut None).await;
+            serve(ours, "123", 9, &mut wanted, &shown, &mut None, 0).await;
         });
         assert_eq!(receive(&mut peer).await.0, HANDSHAKE);
-        tx.send_replace(Wanted::default());
+        tx.set(Wanted::default());
         peer.write_all(&frame(FRAME, &json!({ "evt": "READY" }))).await.expect("READY");
         tokio::time::timeout(ANSWER, client).await.expect("closed on READY").expect("worker");
         assert!(read_frame(&mut peer).await.is_none());
@@ -563,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn only_the_latest_activity_reply_updates_shown() {
         let (mut peer, tx, shown) = connected().await;
-        tx.send_replace(Wanted { on: true, pod: Some((2, 8)) });
+        tx.set(Wanted { on: true, pod: Some((2, 8)) });
         assert_eq!(receive(&mut peer).await.1["nonce"], "2");
         peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1" })))
             .await
@@ -576,13 +621,13 @@ mod tests {
             .expect("current reply");
         peer.write_all(&frame(PING, &json!(2))).await.expect("ping");
         assert_eq!(receive(&mut peer).await, (PONG, json!(2)));
-        assert_eq!(*shown.borrow(), Delivery::Accepted);
+        assert_eq!(*shown.borrow(), Delivery::Accepted(tx.wanted.borrow().revision));
     }
 
     #[tokio::test]
     async fn a_ping_does_not_acknowledge_a_clear() {
         let (mut peer, tx, _) = connected().await;
-        tx.send_replace(Wanted::default());
+        tx.set(Wanted::default());
         let (_, clear) = receive(&mut peer).await;
         assert_eq!(clear["args"]["activity"], Value::Null);
         peer.write_all(&frame(FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1" })))
@@ -627,11 +672,11 @@ mod tests {
             .await
             .expect("initial reply");
         shown.changed().await.expect("initial activity");
-        tx.send_replace(Wanted { on: true, pod: Some((3, 8)) });
+        tx.set(Wanted { on: true, pod: Some((3, 8)) });
         // The pipe holds only eight bytes. Leave the rest of the update blocked.
         let mut byte = [0];
         peer.read_exact(&mut byte).await.expect("the count write began");
-        tx.send_replace(Wanted::default());
+        tx.set(Wanted::default());
         tokio::time::timeout(ANSWER + Duration::from_secs(1), shown.changed())
             .await
             .expect("blocked write prevented switch-off")
@@ -645,8 +690,8 @@ mod tests {
             .await
             .expect("initial reply");
         shown.changed().await.expect("initial activity");
-        assert_eq!(*shown.borrow(), Delivery::Accepted);
-        tx.send_replace(Wanted { on: true, pod: Some((3, 8)) });
+        assert_eq!(*shown.borrow(), Delivery::Accepted(tx.wanted.borrow().revision));
+        tx.set(Wanted { on: true, pod: Some((3, 8)) });
         assert_eq!(receive(&mut peer).await.1["nonce"], "2");
         peer.write_all(&frame(PING, &json!(4))).await.expect("ping");
         assert_eq!(receive(&mut peer).await, (PONG, json!(4)));
@@ -663,7 +708,7 @@ mod tests {
         let (mut peer, tx, _) = connected().await;
         let ping = frame(PING, &json!("two pieces"));
         peer.write_all(&ping[..9]).await.expect("header and one byte");
-        tx.send_replace(Wanted { on: true, pod: Some((3, 8)) });
+        tx.set(Wanted { on: true, pod: Some((3, 8)) });
         assert_eq!(receive(&mut peer).await.1["args"]["activity"]["party"]["size"], json!([3, 8]));
         peer.write_all(&ping[9..]).await.expect("rest of the ping");
         assert_eq!(receive(&mut peer).await, (PONG, json!("two pieces")));
@@ -756,7 +801,7 @@ mod tests {
             async fn wait(rx: &mut watch::Receiver<Delivery>, shown: bool) {
                 tokio::time::timeout(
                     Duration::from_secs(90),
-                    rx.wait_for(|value| (*value == Delivery::Accepted) == shown),
+                    rx.wait_for(|value| matches!(value, Delivery::Accepted(_)) == shown),
                 )
                 .await
                 .expect("timed out waiting for Discord")
@@ -777,7 +822,7 @@ mod tests {
                 .expect("worker");
             assert_eq!(
                 *replies.borrow_and_update(),
-                Delivery::Accepted,
+                Delivery::Accepted(discord.wanted.borrow().revision),
                 "count refused or disconnected"
             );
             eprintln!("Acknowledged 3 of 8. Check the profile before the switch goes off.");
@@ -1007,6 +1052,51 @@ mod tests {
             assert_eq!(next(&mut seen).await.0, HANDSHAKE);
             assert_eq!(next(&mut seen).await.1["args"]["activity"], before);
             shown(&discord, true).await;
+        }
+
+        #[tokio::test]
+        async fn a_quick_toggle_clears_the_old_account_before_sharing_again() {
+            let pipes = prefix("quick-toggle");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let first = fake(&pipes, 0, Kind::Answers, tx.clone());
+            let discord = Discord::on_pipes(Some("123".into()), pipes.clone());
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            discord.start(&tokio::runtime::Handle::current());
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"]["party"]["size"], json!([2, 8]));
+            shown(&discord, true).await;
+
+            let _second = fake(&pipes, 1, Kind::OtherAccount, tx);
+            // Both changes happen before the worker gets another turn.
+            discord.set(Wanted::default());
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            let (op, clear) = next(&mut seen).await;
+            assert_eq!(op, FRAME);
+            assert_eq!(clear["args"]["activity"], Value::Null);
+            tokio::time::timeout(ANSWER, first).await.expect("closed").expect("server");
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"]["party"]["size"], json!([3, 8]));
+            shown(&discord, true).await;
+            discord.set(Wanted::default());
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], Value::Null);
+        }
+
+        #[tokio::test]
+        async fn a_pending_count_is_not_confirmed_by_the_previous_reply() {
+            let pipes = prefix("pending-count");
+            let (tx, mut seen) = mpsc::unbounded_channel();
+            let _server = fake(&pipes, 0, Kind::Stalls, tx);
+            let discord = Discord::on_pipes(Some("123".into()), pipes);
+            discord.set(Wanted { on: true, pod: Some((2, 8)) });
+            discord.start(&tokio::runtime::Handle::current());
+            assert_eq!(next(&mut seen).await.0, HANDSHAKE);
+            assert_eq!(next(&mut seen).await.1["args"]["activity"]["party"]["size"], json!([2, 8]));
+            shown(&discord, true).await;
+            discord.set(Wanted { on: true, pod: Some((3, 8)) });
+            assert_eq!(next(&mut seen).await.1["args"]["activity"]["party"]["size"], json!([3, 8]));
+            assert!(!discord.state().shown);
+            discord.set(Wanted::default());
+            assert_eq!(next(&mut seen).await.1["args"]["activity"], Value::Null);
         }
 
         #[tokio::test]

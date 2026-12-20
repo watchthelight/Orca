@@ -43,10 +43,14 @@ nothing over the network for it and nothing to Orca's services.
   never writes the number to settings or logs or sends it back to Discord.
   The worker forgets it when sharing stops. To switch accounts, turn sharing
   off, open the desired Discord account on its own and turn sharing on again.
+- If sharing goes off and back on before the worker runs, it still clears
+  the old activity and reconnects. A count from the new Pod cannot go down
+  the old connection. If the switch changed during the handshake, the
+  worker closes that connection without sending an activity.
 - Privacy checks `discord_state` every two seconds while the switch is on and visible.
   It distinguishes waiting for the desktop app, failing to connect, receiving
-  no activity confirmation and Discord accepting the activity. Discord controls
-  who can see the activity.
+  no activity confirmation and Discord accepting the activity. Each change
+  to the count needs its own confirmation. Discord controls who can see it.
 
 ## Default: off
 
