@@ -47,7 +47,8 @@ pub async fn read() -> Result<Vec<Entry>, AttachError> {
         .ok_or_else(|| AttachError::Protocol("Spotify queue entries".into()))
 }
 
-fn parse(value: &Value) -> Option<Vec<Entry>> {
+/// Validate a complete manual queue snapshot, rejecting duplicate entry IDs.
+pub fn parse(value: &Value) -> Option<Vec<Entry>> {
     let rows = value.as_array().filter(|rows| rows.len() <= 2000)?;
     let mut seen = std::collections::HashSet::new();
     rows.iter()

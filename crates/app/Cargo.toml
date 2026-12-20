@@ -42,5 +42,8 @@ windows-registry = "0.101"
 # Storage_Streams reads the cover a player hands to the system media controls.
 windows = { workspace = true, features = ["Storage_Streams", "Foundation", "Devices_Geolocation"] }
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

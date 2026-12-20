@@ -12,15 +12,52 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-pub(crate) async fn run(pod: Pod, catalog: Arc<dyn Catalog>, mut enabled: watch::Receiver<bool>) {
+trait ManualQueue {
+    async fn read(&self) -> Option<Vec<Entry>>;
+    async fn remove(&self, entry: &Entry) -> bool;
+}
+
+struct Spotify;
+
+impl ManualQueue for Spotify {
+    async fn read(&self) -> Option<Vec<Entry>> {
+        spotify_queue::read().await.ok()
+    }
+
+    async fn remove(&self, entry: &Entry) -> bool {
+        entry.remove().await.is_ok()
+    }
+}
+
+pub(crate) async fn run(pod: Pod, catalog: Arc<dyn Catalog>, enabled: watch::Receiver<bool>) {
+    capture(&pod, catalog.as_ref(), enabled, &Spotify).await;
+}
+
+async fn capture(
+    pod: &Pod,
+    catalog: &dyn Catalog,
+    mut enabled: watch::Receiver<bool>,
+    source: &impl ManualQueue,
+) {
+    let mut view = pod.view();
+    let mut seen = Seen::default();
     loop {
         if enabled.wait_for(|on| *on).await.is_err() {
             return;
         }
+        match view.wait_for(|v| allowed(v) || v.state.over.is_some()).await {
+            Ok(current) if allowed(&current) => {}
+            _ => return,
+        }
+
+        // A guest can lose permission and regain it between two Spotify reads.
+        // Stop even a pending lookup, then skip the first snapshot but keep old IDs.
+        seen.ready = false;
         tokio::select! {
             biased;
             result = enabled.changed() => if result.is_err() { return; },
-            () = follow(&pod, catalog.as_ref()) => return,
+            result = view.wait_for(|v| !allowed(v)) => if result.is_err() { return; },
+            () = follow(pod, catalog, source, &mut seen) => return,
         }
     }
 }
@@ -53,36 +90,39 @@ impl Seen {
     }
 }
 
-async fn follow(pod: &Pod, catalog: &dyn Catalog) {
+async fn follow(pod: &Pod, catalog: &dyn Catalog, source: &impl ManualQueue, seen: &mut Seen) {
     let view = pod.view();
-    let mut seen = Seen::default();
     loop {
-        if view.borrow().state.over.is_some() {
-            return;
-        }
-        if !allowed(&view.borrow()) {
-            seen = Seen::default();
-        } else if let Ok(entries) = spotify_queue::read().await {
+        if let Some(entries) = source.read().await {
             let ids: Vec<_> = entries.iter().map(Entry::uid).collect();
             for index in seen.added(&ids) {
                 if !allowed(&view.borrow()) {
                     break;
                 }
                 if !matches!(
-                    timeout(Duration::from_secs(20), transfer(pod, catalog, &entries[index])).await,
+                    timeout(
+                        Duration::from_secs(20),
+                        transfer(pod, catalog, source, &entries[index])
+                    )
+                    .await,
                     Ok(true)
                 ) {
                     log::warn!("Spotify queue transfer could not be confirmed");
                 }
             }
         } else {
-            seen = Seen::default();
+            seen.ready = false;
         }
         sleep(Duration::from_secs(2)).await;
     }
 }
 
-async fn transfer(pod: &Pod, catalog: &dyn Catalog, entry: &Entry) -> bool {
+async fn transfer(
+    pod: &Pod,
+    catalog: &dyn Catalog,
+    source: &impl ManualQueue,
+    entry: &Entry,
+) -> bool {
     let Ok(Some(mut found)) = catalog.by_id(entry.id()).await else { return false };
     if found.id_in(ProviderKind::Spotify) != Some(entry.id()) {
         return false;
@@ -90,7 +130,7 @@ async fn transfer(pod: &Pod, catalog: &dyn Catalog, entry: &Entry) -> bool {
     found.track.artwork = found.artwork;
     let mut view = pod.view();
     if found.track.validate().is_err()
-        || !spotify_queue::read().await.is_ok_and(|queue| queue.contains(entry))
+        || !source.read().await.is_some_and(|queue| queue.contains(entry))
         || !allowed(&view.borrow())
     {
         return false;
@@ -110,7 +150,7 @@ async fn transfer(pod: &Pod, catalog: &dyn Catalog, entry: &Entry) -> bool {
             return false;
         }
     }
-    entry.remove().await.is_ok()
+    source.remove(entry).await
 }
 
 fn confirmed(queue: &QueueView, you: ParticipantId, id: ItemId, song: &str) -> bool {
@@ -181,3 +221,6 @@ mod tests {
         assert!(seen.added(&["second", "first", "old"]).is_empty());
     }
 }
+
+#[cfg(test)]
+mod capture_tests;
