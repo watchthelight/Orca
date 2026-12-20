@@ -3,6 +3,28 @@
 
 Last updated: 2026-12-20.
 
+## Published 3.1.50 (2026-12-20 14:14 UTC)
+
+Tag v3.1.50 at ef60809 includes ac9cb38. This patch fixes Spotify
+queue capture across brief locks, reconnects and read failures.
+[The audit](#spotify-queue-capture-retest-2026-12-20) remains open
+for live transfer and removal. The release pre-commit run passed
+1347 Rust tests with 39 ignored and 379 desktop tests with one
+expected failure. Svelte had no errors or warnings.
+scripts/checks/protocol_fixtures.py checked 216 files.
+
+- Passed live. [Run 50634912175](https://github.com/watchthelight/Orca/actions/runs/50634912175)
+  signed the native app and checked Windows startup, installation,
+  uninstall and upgrade from 3.1.49. The installed screenshot again
+  showed part of the opening window beyond the runner desktop.
+- Checked the draft notes, SHA-256 sums, Authenticode publisher against
+  3.1.49, timestamp and versions. The update example verified the
+  signature, gh attestation verify matched all three files to the tag,
+  and embedded-scripts.mjs checked the 20 player scripts.
+- Passed live. After publication the update example's fetch command
+  as 3.1.49 offered 3.1.50 and verified 39954192 bytes. Get-FileHash
+  matched the draft and public SHA-256. No service deployment.
+
 ## Published 3.1.49 (2026-12-20 13:40 UTC)
 
 Tag v3.1.49 at 06f77c5 includes 3.1.35 through 78c59f0, the window,
