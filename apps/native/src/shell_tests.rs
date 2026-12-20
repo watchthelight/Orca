@@ -555,6 +555,139 @@ async fn an_opened_list_takes_its_pages_and_drops_an_answer_for_one_that_was_lef
 }
 
 #[tokio::test]
+async fn spotify_library_overlapping_pages_preserve_playlist_repeats() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    for playlists in [false, true] {
+        shell.take_library(
+            Answered::Shelves { playlists, result: Ok(page(&["a", "a", "b"], Some("50"))) },
+            None,
+        );
+        shell.take_library(
+            Answered::More { playlists, result: Ok(page(&["b", "c", "c"], None)) },
+            None,
+        );
+        let shelves = if playlists { &shell.stock.lib.playlists } else { &shell.stock.lib.albums };
+        assert_eq!(shelves.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+    for (kind, expected) in [("liked", 3), ("playlist", 4)] {
+        shell.stock.open = Some(Open {
+            turn: 1,
+            what: What::Shelf(Shelf { kind: kind.into(), ..Shelf::default() }),
+            hits: vec![],
+            next: None,
+            busy: true,
+            notice: None,
+            said: None,
+        });
+        shell.take_library(
+            Answered::Tracks {
+                turn: 1,
+                result: Ok((vec![made_hit("a", "Same"), made_hit("b", "Same")], Some("50".into()))),
+            },
+            None,
+        );
+        shell.take_library(
+            Answered::Tracks {
+                turn: 1,
+                result: Ok((vec![made_hit("b", "Same"), made_hit("c", "Same")], None)),
+            },
+            None,
+        );
+        assert_eq!(shell.shown_hits().len(), expected);
+    }
+}
+
+#[tokio::test]
+async fn spotify_library_skips_unavailable_pages_without_restarting_or_repeating() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 9,
+        what: What::Shelf(Shelf { kind: "playlist".into(), ..Shelf::default() }),
+        hits: vec![],
+        next: None,
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    for cursor in ["50", "100", "50"] {
+        shell.take_library(
+            Answered::Tracks { turn: 9, result: Ok((vec![], Some(cursor.into()))) },
+            None,
+        );
+        let o = shell.stock.open.as_ref().expect("list");
+        if cursor == "100" {
+            assert_eq!(o.next.as_deref(), Some("100"));
+        }
+    }
+    assert!(shell.stock.open.as_ref().expect("list").next.is_none());
+}
+
+#[tokio::test]
+async fn spotify_library_add_all_continues_past_an_unavailable_page_and_stops_on_failure() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 5,
+        what: What::Shelf(Shelf { kind: "liked".into(), ..Shelf::default() }),
+        hits: vec![made_hit("a", "A")],
+        next: Some("50".into()),
+        busy: false,
+        notice: None,
+        said: None,
+    });
+    shell.add_all(&fixture("playing"));
+    assert!(shell.stock.adding_all);
+    shell
+        .take_library(Answered::Tracks { turn: 5, result: Ok((vec![], Some("100".into()))) }, None);
+    let open = shell.stock.open.as_ref().expect("list");
+    assert!(shell.stock.adding_all && open.busy);
+    assert_eq!(open.next.as_deref(), Some("100"));
+    shell.take_library(Answered::Tracks { turn: 5, result: Err("Unavailable".into()) }, None);
+    assert!(!shell.stock.adding_all);
+    let open = shell.stock.open.as_ref().expect("list");
+    assert_eq!(open.next.as_deref(), Some("100"));
+    assert!(open.said.is_none() && !open.busy);
+}
+
+#[tokio::test]
+async fn spotify_library_retry_keeps_loaded_tracks_and_clears_the_failure() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::{add::keys, found::Part, library::Shelf};
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 4,
+        what: What::Shelf(Shelf { kind: "liked".into(), ..Shelf::default() }),
+        hits: vec![made_hit("a", "A")],
+        next: Some("50".into()),
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    shell.take_library(Answered::Tracks { turn: 4, result: Err("Disconnected".into()) }, None);
+    let (body, _) = shell.add_body(&fixture("playing"), Instant::now(), None);
+    assert!(body.iter().any(|part| matches!(part, Part::Tracks { .. })));
+    assert!(
+        body.iter()
+            .any(|part| matches!(part,Part::More {key,off:false} if *key==keys::MORE_TRACKS))
+    );
+    shell.take_library(
+        Answered::Tracks { turn: 4, result: Ok((vec![made_hit("b", "B")], None)) },
+        None,
+    );
+    assert_eq!(shell.shown_hits().len(), 2);
+    assert!(shell.stock.open.as_ref().expect("open").notice.is_none());
+}
+
+#[tokio::test]
 async fn going_back_puts_the_list_and_the_focus_where_they_were() {
     use crate::library::{Open, What};
     use orca_interface::screens::pod::add::keys;

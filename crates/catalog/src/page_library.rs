@@ -7,6 +7,7 @@
 //! it checks a Web API answer. No sign-in in Orca is needed, and no place on the list of
 //! accounts the Web API answers in development mode: only a Spotify that Orca started.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -112,21 +113,26 @@ fn shelves(value: &Value, key: &str, kind: ShelfKind) -> Vec<Shelf> {
 }
 
 /// The next page's place, when the app named one: an offset, nothing else.
-fn next(value: &Value) -> Option<String> {
-    value
-        .get("next")
-        .and_then(Value::as_str)
-        .filter(|next| next.len() <= 6 && next.bytes().all(|b| b.is_ascii_digit()))
-        .map(str::to_owned)
+fn next(value: &Value, place: Option<&str>) -> Option<String> {
+    let current = offset(place.unwrap_or("0"))?;
+    let next = offset(value.get("next")?.as_str()?)?;
+    (next > current).then(|| next.to_string())
+}
+
+// The desktop reader clamps larger offsets to 100000. Following one
+// would fetch the same rows repeatedly, including during Add all.
+fn offset(raw: &str) -> Option<u32> {
+    if raw.len() > 6 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse().ok().filter(|n| *n <= 100_000)
 }
 
 /// A place in a list as the caller gave it back: an offset, or the start.
 fn from(place: Option<&str>) -> Result<String, CatalogError> {
     match place {
         None => Ok("0".into()),
-        Some(place) if place.len() <= 6 && place.bytes().all(|b| b.is_ascii_digit()) => {
-            Ok(place.to_owned())
-        }
+        Some(place) if offset(place).is_some() => Ok(place.to_owned()),
         Some(_) => Err(CatalogError::InvalidInput("not a place in the list".into())),
     }
 }
@@ -165,13 +171,16 @@ impl Library for PageLibrary {
     async fn playlists(&self, place: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
         let args = json!({ "from": from(place)?, "limit": PAGE_SIZE });
         let answer = (self.ask)("playlists", args).await?;
-        Ok(Page { items: shelves(&answer, "items", ShelfKind::Playlist), next: next(&answer) })
+        Ok(Page {
+            items: shelves(&answer, "items", ShelfKind::Playlist),
+            next: next(&answer, place),
+        })
     }
 
     async fn albums(&self, place: Option<&str>) -> Result<Page<Shelf>, CatalogError> {
         let args = json!({ "from": from(place)?, "limit": PAGE_SIZE });
         let answer = (self.ask)("albums", args).await?;
-        Ok(Page { items: shelves(&answer, "items", ShelfKind::Album), next: next(&answer) })
+        Ok(Page { items: shelves(&answer, "items", ShelfKind::Album), next: next(&answer, place) })
     }
 
     async fn tracks(
@@ -190,20 +199,32 @@ impl Library for PageLibrary {
         }
         let args = json!({ "kind": kind, "id": id, "from": from(place)?, "limit": PAGE_SIZE });
         let answer = (self.ask)("tracks", args).await?;
-        Ok(Page { items: tracks(&answer, "items"), next: next(&answer) })
+        Ok(Page { items: tracks(&answer, "items"), next: next(&answer, place) })
     }
 
     async fn find(&self, query: &str) -> Result<Found, CatalogError> {
         let answer = (self.ask)("find", json!({ "text": find_text(query)? })).await?;
+        let mut seen = HashSet::new();
+        let mut albums = HashSet::new();
+        let mut artists = HashSet::new();
         Ok(Found {
-            tracks: tracks(&answer, "tracks"),
-            albums: shelves(&answer, "albums", ShelfKind::Album),
+            tracks: tracks(&answer, "tracks")
+                .into_iter()
+                .filter(|t| {
+                    t.id_in(ProviderKind::Spotify).is_some_and(|id| seen.insert(id.to_owned()))
+                })
+                .collect(),
+            albums: shelves(&answer, "albums", ShelfKind::Album)
+                .into_iter()
+                .filter(|s| albums.insert(s.id.clone()))
+                .collect(),
             artists: answer
                 .get("artists")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
                 .filter_map(artist)
+                .filter(|a| artists.insert(a.id.clone()))
                 .collect(),
         })
     }
@@ -330,6 +351,44 @@ mod tests {
         let (lib, _) = library(json!({ "items": [], "next": "<script>" }));
         assert!(lib.playlists(Some("abc")).await.is_err());
         assert_eq!(lib.playlists(Some("50")).await.expect("page").next, None);
+    }
+
+    #[tokio::test]
+    async fn spotify_offsets_must_advance_and_fit_the_desktop_reader() {
+        for invalid in ["", "49", "050", "100001"] {
+            let (lib, _) = library(json!({"items": [], "next": invalid}));
+            assert_eq!(lib.albums(Some("50")).await.expect("page").next, None, "{invalid}");
+        }
+        let (lib, asked) = library(json!({"items": [], "next": "100"}));
+        for bad in ["", "100001"] {
+            assert!(lib.playlists(Some(bad)).await.is_err());
+        }
+        assert!(asked.lock().expect("calls").is_empty());
+        assert_eq!(
+            lib.tracks(ShelfKind::Liked, "", Some("50")).await.expect("page").next.as_deref(),
+            Some("100")
+        );
+    }
+
+    #[tokio::test]
+    async fn spotify_search_keeps_distinct_recordings_and_filters_bad_rows() {
+        let mut local = row("0123456789012345678901");
+        local["isLocal"] = json!(true);
+        let mut unavailable = row("0123456789012345678902");
+        unavailable["isPlayable"] = json!(false);
+        let rows = vec![row(TRACK), local, unavailable, row(TRACK), row(LIST)];
+        let (lib, _) = library(json!({
+            "items":rows, "tracks":rows, "albums":[{"id":LIST,"name":"A"},{"id":LIST,"name":"A"}],
+            "artists":[{"id":TRACK,"name":"X"},{"id":TRACK,"name":"X"}]
+        }));
+        let found = lib.find("C418").await.expect("search");
+        assert_eq!((found.tracks.len(), found.albums.len(), found.artists.len()), (2, 1, 1));
+        assert_eq!(found.tracks[1].track.refs[0].id, LIST);
+        let tracks = lib.tracks(ShelfKind::Playlist, LIST, None).await.expect("tracks");
+        assert_eq!(
+            tracks.items.iter().map(|h| h.track.refs[0].id.as_str()).collect::<Vec<_>>(),
+            [TRACK, TRACK, LIST]
+        );
     }
 
     #[tokio::test]

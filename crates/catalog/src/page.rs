@@ -202,6 +202,12 @@ impl Catalog for PageCatalog {
 /// One row of the page as a checked track. `None` when the row cannot make a valid track.
 pub(crate) fn convert(provider: ProviderKind, row: &Value) -> Option<CatalogTrack> {
     let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
+    if provider == ProviderKind::Spotify
+        && (row.get("isLocal").and_then(Value::as_bool) == Some(true)
+            || row.get("isPlayable").and_then(Value::as_bool) == Some(false))
+    {
+        return None;
+    }
     let id = text("id")?;
     let ok = match provider {
         ProviderKind::Spotify => is_spotify_id(&id),

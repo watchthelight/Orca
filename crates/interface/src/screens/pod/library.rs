@@ -344,8 +344,10 @@ pub struct Opened {
 
 /// The body of an opened shelf.
 pub fn shelf_body(o: Opened) -> Vec<Part> {
-    if let Some(notice) = o.notice {
-        return vec![Part::Line(notice)];
+    if !o.more
+        && let Some(notice) = &o.notice
+    {
+        return vec![Part::Line(notice.clone())];
     }
     let left = if o.shelf.kind == "liked" {
         String::new()
@@ -366,8 +368,11 @@ pub fn shelf_body(o: Opened) -> Vec<Part> {
     }
     if o.rows.total > 0 {
         out.push(Part::Tracks { rows: o.rows, dim: false });
-    } else if !o.busy {
+    } else if !o.busy && !o.more {
         out.push(Part::Line(words::EMPTY.into()));
+    }
+    if let Some(notice) = o.notice {
+        out.push(Part::Line(notice));
     }
     if o.busy {
         out.push(Part::Line(words::LOADING.into()));

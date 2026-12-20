@@ -6,7 +6,7 @@
 //! here, and what it draws is built by `orca_interface::screens::pod::library` so that the
 //! laboratory draws the same.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -86,7 +86,10 @@ pub struct Open {
 pub struct Stock {
     pub lib: Library,
     pub filter: orca_interface::field::Field,
-    searched: std::collections::HashSet<String>,
+    searched: HashSet<String>,
+    // A cursor can advance even when every item on that page was unavailable.
+    track_pages: HashSet<String>,
+    liked_rows: HashSet<String>,
     pub playlists_next: Option<String>,
     pub albums_next: Option<String>,
     /// How many of the two first pages are still on their way, and what came.
@@ -400,6 +403,8 @@ impl Shell {
     }
 
     fn opening(&mut self, what: What) -> u64 {
+        self.stock.track_pages.clear();
+        self.stock.liked_rows.clear();
         self.stock.turn += 1;
         let turn = self.stock.turn;
         self.stock.menu = None;
@@ -422,16 +427,23 @@ impl Shell {
         }
         self.leave_list(pressed);
         self.opening(What::Shelf(shelf));
-        self.more_tracks();
+        self.request_tracks();
     }
 
     /// Reads the next page of the tracks of what is open.
     pub fn more_tracks(&mut self) {
+        if self.stock.open.as_ref().is_some_and(|o| !o.busy && o.next.is_some()) {
+            self.request_tracks();
+        }
+    }
+
+    fn request_tracks(&mut self) {
         let Some(player) = self.lib_player() else { return };
         let Some(open) = self.stock.open.as_mut() else { return };
         let What::Shelf(shelf) = &open.what else { return };
         open.busy = true;
-        let from = if open.hits.is_empty() { None } else { open.next.clone() };
+        open.notice = None;
+        let from = open.next.clone();
         let (turn, id, kind) = (open.turn, shelf.id.clone(), shelf.kind.clone());
         self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
@@ -624,6 +636,9 @@ impl Shell {
             return;
         }
         let Some(open) = self.stock.open.as_mut() else { return };
+        if open.busy {
+            return;
+        }
         self.stock.adding_all = true;
         open.said = Some(words::ADDING_ALL.to_owned());
         let turn = open.turn;
@@ -681,20 +696,27 @@ impl Shell {
         });
     }
 
+    fn store_shelves(&mut self, playlists: bool, page: ShelfPage, replace: bool) {
+        let (rows, next) = if playlists {
+            (&mut self.stock.lib.playlists, &mut self.stock.playlists_next)
+        } else {
+            (&mut self.stock.lib.albums, &mut self.stock.albums_next)
+        };
+        if replace {
+            rows.clear();
+        }
+        let mut ids: HashSet<_> = rows.iter().map(|s| s.id.clone()).collect();
+        rows.extend(page.items.into_iter().filter(|s| ids.insert(s.id.clone())));
+        *next = page.next;
+    }
+
     /// Takes in an answer.
     pub fn take_library(&mut self, answered: Answered, view: Option<&PodView>) {
         match answered {
             Answered::Shelves { playlists, result } => {
                 self.stock.reading = self.stock.reading.saturating_sub(1);
                 match result {
-                    Ok(page) if playlists => {
-                        self.stock.lib.playlists = page.items;
-                        self.stock.playlists_next = page.next;
-                    }
-                    Ok(page) => {
-                        self.stock.lib.albums = page.items;
-                        self.stock.albums_next = page.next;
-                    }
+                    Ok(page) => self.store_shelves(playlists, page, true),
                     Err(said) => {
                         self.stock.lib.why = Some(said);
                         self.stock.failed = true;
@@ -710,20 +732,11 @@ impl Shell {
             Answered::More { playlists, result } => {
                 self.stock.lib.busy = false;
                 match result {
-                    Ok(page) if playlists => {
-                        // Spotify can insert a new playlist between page reads.
-                        let mut ids: std::collections::HashSet<_> =
-                            self.stock.lib.playlists.iter().map(|s| s.id.clone()).collect();
-                        self.stock
-                            .lib
-                            .playlists
-                            .extend(page.items.into_iter().filter(|s| ids.insert(s.id.clone())));
-                        self.stock.playlists_next = page.next;
-                        self.search_more_playlists();
-                    }
                     Ok(page) => {
-                        self.stock.lib.albums.extend(page.items);
-                        self.stock.albums_next = page.next;
+                        if !self.stock.failed {
+                            self.stock.lib.why = None;
+                        }
+                        self.store_shelves(playlists, page, false);
                         self.search_more_playlists();
                     }
                     Err(said) => self.stock.lib.why = Some(said),
@@ -800,28 +813,37 @@ impl Shell {
         let Some(open) = self.stock.open.as_mut().filter(|open| open.turn == turn) else {
             return;
         };
-        let before = open.hits.len();
         let mut fresh = Vec::new();
         match result {
-            Ok((items, next)) => {
+            Ok((mut items, next)) => {
+                open.notice = None;
+                if matches!(&open.what, What::Shelf(s) if s.kind == "liked") {
+                    // A new like can shift the page boundary. Playlist copies
+                    // and album sequencing must stay exactly as published.
+                    items.retain(|hit| {
+                        ref_key(hit).is_none_or(|id| self.stock.liked_rows.insert(id))
+                    });
+                }
                 fresh.clone_from(&items);
                 open.hits.extend(items);
-                open.next = next;
+                open.next = next.filter(|cursor| self.stock.track_pages.insert(cursor.clone()));
             }
-            Err(said) => open.notice = Some(said),
+            Err(said) => {
+                open.notice = Some(said);
+                open.said = None;
+            }
         }
         open.busy = false;
-        let (grew, more, failed) =
-            (open.hits.len() > before, open.next.is_some(), open.notice.is_some());
+        let (more, failed) = (open.next.is_some(), open.notice.is_some());
         self.read_liked(&fresh);
         if self.stock.whole != Some(turn) {
             return;
         }
-        // Add all reads on while there is more and the list grows, then adds what is there.
+        // Follow advancing cursors even across a page of unavailable rows.
         if failed {
             self.stock.whole = None;
             self.stock.adding_all = false;
-        } else if more && grew {
+        } else if more {
             self.more_tracks();
         } else {
             self.stock.whole = None;
@@ -935,7 +957,9 @@ impl Shell {
         seen: Option<(usize, usize)>,
     ) -> (Vec<Part>, Option<String>) {
         let cover = |address: &str| self.covers.cover(address);
-        let off = queue_off(view).is_some() || self.stock.adding_all;
+        let off = queue_off(view).is_some()
+            || self.stock.adding_all
+            || self.stock.open.as_ref().is_some_and(|o| o.busy);
         let why = queue_off(view).map(str::to_owned);
         if let Some(open) = &self.stock.open {
             let rows = self.track_rows_in(&open.hits, view, now, seen);
