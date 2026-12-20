@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-20.
 
 ## Published 3.1.34 (2026-12-20 00:36 UTC)
 
@@ -1030,6 +1030,34 @@ Sign-out fix `093eb94`, diagnostics and probe `2f00353`. Version 3.1.7.
   covers the sign-out sequence with a signed-in system.
 
 ## Discord presence audit (2026-12-19)
+
+### Discord quick toggle and count confirmation (2026-12-20)
+
+Windows 11 build 26200, Discord Phoenix (Discord.exe file version
+0.1.0.2383), Cargo 1.99.1. Base `0dd9195`, fix and tests `e6d4280`.
+Audit 3.1.22 remains open. The audit branch stays at 3.1.34.
+
+- Failed before the fix. `cargo test --locked -p orca-app --lib -- a_quick_toggle a_pending_count`
+  reproduced both failures on Windows test pipes. Switching off and on
+  before the worker ran sent 3 of 8 to the old account instead of a clear.
+  Settings also reported an unanswered count as accepted after Discord
+  acknowledged the previous count.
+- Passed simulation. The same tests passed after the fix and on 20 more
+  runs of the orca-app test binary. The first pipe received a clear,
+  the second account received 3 of 8 after a new handshake, and an
+  unanswered count no longer showed as confirmed.
+  `cargo test --locked -p orca-app -p orca-native discord` passed 28 tests
+  and ignored four. The restart test restored 2 of 8, changed to 3 of 8
+  and cleared on switch-off.
+- Passed live for the connection and clear only. Before and after the fix,
+  `live_discord_acknowledges_a_clear --ignored --nocapture` in the orca-app
+  test binary received READY and a matching clear reply. The application
+  id was supplied at runtime. No Pod was shown by this check.
+- Not tested live. The [restart check](docs/design/discord-presence.md#checks)
+  needs an opted-in test profile. Verify 2 of 8 before and after restart,
+  then 3 of 8 and removal from the profile when sharing stops.
+- `scripts/precommit.py` passed the scans, formatting, workspace Clippy
+  and workspace tests with 1323 passed and 36 ignored. No tag or release.
 
 ### Discord activity retry (2026-12-19)
 
