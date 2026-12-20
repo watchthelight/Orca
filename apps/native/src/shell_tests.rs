@@ -386,16 +386,15 @@ async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
 // The add panel's library: the answers are made up, and nothing asks a service or a player.
 
 fn spotify_shell() -> Shell {
-    use orca_app::pod::Reach;
-    use orca_protocol::ProviderKind;
+    library_shell(orca_protocol::ProviderKind::Spotify)
+}
+
+fn library_shell(provider: orca_protocol::ProviderKind) -> Shell {
     let mut shell = shell();
     shell.open = true;
     shell.panel = Some(orca_interface::screens::pod::Panel::Add);
-    shell.finds.reach = Some(Reach {
-        provider: ProviderKind::Spotify,
-        search: Some(ProviderKind::Spotify),
-        lookup: true,
-    });
+    shell.finds.reach =
+        Some(orca_app::pod::Reach { provider, search: Some(provider), lookup: true });
     shell.finds.reach_read = true;
     shell.finds.reachable = true;
     shell
@@ -1201,95 +1200,8 @@ async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
     }
 }
 
-#[tokio::test]
-#[ignore = "requires a D3D12 adapter"]
-async fn search_frames_keep_the_visible_rows_and_icons() {
-    use orca_interface::screens::pod::add::keys;
-    use orca_ui::{
-        anim::{Tweens, key, sub},
-        gpu::Card,
-        sk,
-        text::Fonts,
-        tree::Tree,
-        window::{App, Frame},
-    };
-    let mut shell = spotify_shell();
-    shell.intro_owed = crate::store::Owed::None;
-    shell.face = Face::Player;
-    let mut view = fixture("playing");
-    view.queue.current = None;
-    view.queue.upcoming.clear();
-    view.can_ask = false;
-    shell.view = Some(view);
-    shell.stock.lib.read = true;
-    shell.stock.lib.playlists = page(&["Test playlist"], None).items;
-    shell.finds.hits =
-        Some((0..10_000).map(|i| made_hit(&i.to_string(), &format!("Song {i}"))).collect());
-    shell.stock.liked.insert("5002".into(), true);
-    let mut card = Card::new().expect("GPU");
-    println!("{}", card.name);
-    let fonts = Fonts::new().expect("fonts");
-    let mut tweens = Tweens::default();
-    tweens.reduced = true;
-    let region = key("add-results");
-    let mut draw = |shell: &mut Shell, first: u64, name: &str| {
-        let offset = first as f32 * 56.0;
-        tweens.frame(Instant::now());
-        let mut commands = vec![];
-        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
-        frame.hold_scroll(region, offset);
-        frame.hovered = Some(sub(keys::ROW, first + 2));
-        let mut tree = Tree::new(shell.view(&mut frame)).expect("tree");
-        tree.layout(&fonts, 1100.0, 740.0).expect("layout");
-        tree.scroll_to(|id, max| if id == region { offset.min(max) } else { 0.0 });
-        let pixels = card
-            .picture(1100, 740, 4, |canvas| tree.paint(canvas).expect("paint"))
-            .expect("pixels");
-        if let Some(dir) = std::env::var_os("ORCA_DEV_SEARCH_FRAMES") {
-            let image = crate::pictures::image(1100, 740, &pixels).expect("image");
-            let png = image.encode(None, sk::EncodedImageFormat::PNG, None).expect("png");
-            std::fs::write(
-                std::path::PathBuf::from(dir).join(format!("{name}.png")),
-                png.as_bytes(),
-            )
-            .expect("write");
-        }
-        let list = tree.regions().into_iter().find(|r| r.key == region).expect("list").rect;
-        let controls = tree.controls();
-        let rows: Vec<_> = controls
-            .iter()
-            .filter(|c| c.name == "hit" && c.rect.top < list.bottom && c.rect.bottom > list.top)
-            .collect();
-        println!("{name}: {} visible rows", rows.len());
-        assert_eq!(rows.len(), (list.height() / 56.0).ceil() as usize);
-        for (i, row) in rows.iter().enumerate() {
-            let index = first + i as u64;
-            assert_eq!(row.key, sub(keys::ROW, index));
-            assert_eq!(row.access.as_ref().expect("title").1, format!("Song {index}"));
-        }
-        [keys::PLUS, keys::NEXT, keys::ADD, keys::HEART]
-            .map(|base| controls.iter().find(|c| c.key == sub(base, first + 2)).map(|c| c.rect))
-    };
-    draw(&mut shell, 0, "top");
-    let before = draw(&mut shell, 5000, "middle");
-    assert!(before.iter().all(Option::is_some));
-    let start = Instant::now();
-    for text in ["s", "so", "son", "song"] {
-        shell.add_search = orca_interface::field::Field::new(text);
-        shell.finds.watch(text, start);
-    }
-    let query = shell.finds.due(start + crate::finds::REST).expect("search due");
-    let mut art = sk::surfaces::raster_n32_premul((32, 32)).expect("surface");
-    art.canvas().clear(sk::Color::from_rgb(32, 148, 217));
-    let png = art.image_snapshot().encode(None, sk::EncodedImageFormat::PNG, None).expect("png");
-    shell.finds.hits.as_mut().expect("hits")[5002].artwork = Some("fixture:blue".into());
-    shell.handle(Msg::Cover { key: "fixture:blue".into(), bytes: Some(png.as_bytes().to_vec()) });
-    assert_eq!(before, draw(&mut shell, 5000, "art"));
-    shell.finds.begin(&query);
-    assert_eq!(before, draw(&mut shell, 5000, "searching"));
-    draw(&mut shell, 9990, "near-end");
-    draw(&mut shell, 0, "back");
-}
+#[path = "search_frames_tests.rs"]
+mod search_frames_tests;
 
 #[tokio::test]
 async fn an_edit_retires_the_search_before_the_next_frame() {
