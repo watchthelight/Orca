@@ -197,6 +197,30 @@ No legacy NSIS upgrade, website deployment or merge to main.
   39443728 bytes twice. Get-Process and Get-FileHash confirmed the
   installed 3.1.22 was responding and matched the signed release.
 
+## Co-fronting names (2026-12-19)
+
+Windows 11 build 26200, Cargo 1.99.1. Follow-up to the earlier picture
+audit on `fix-cofront-names`, commit `b895138`. The working version stays
+at 3.1.34. No release.
+
+- Failed before the fix at `3bd52a5` with the updated tests. The live
+  window returned two active members but the shared name contained only
+  the first. The native switch test reproduced it with made-up members.
+- Passed live. With `ORCA_DEV_ACCOUNTS=off`, ran
+  `cargo test --locked -p orca-app --lib live_liminal_cofront_name -- --ignored`.
+  The isolated reader joined both names with ` + ` in snapshot order and
+  cleared the name on sign-out. No names were printed or saved. The test
+  had no Pod or Friends connection. The browser stayed signed in.
+- Passed simulation. `cargo test --locked -p orca-app -p orca-native -- liminal more_cofront local_data_after_sign_out`
+  passed 61 tests with eight ignored. A guest on the in-memory network
+  received the changed names as members joined, changed order and left.
+  The simulated Friends list showed the same names. The limit checks
+  covered 40 characters, 120 UTF-8 bytes and the count of omitted names.
+- `scripts/precommit.py` passed with 1308 Rust tests passed and 34 ignored,
+  216 protocol fixtures, 379 desktop tests passed and one expected failure.
+  Svelte reported no errors or warnings. `cargo build --locked -p orca-native`
+  passed. No live account data was sent to peers.
+
 ## Co-fronting confirmation (2026-12-19)
 
 The owner confirmed Liminal co-fronting was resolved. This closes the
