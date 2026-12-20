@@ -3,6 +3,28 @@
 
 Last updated: 2026-12-19.
 
+## Published 3.1.34 (2026-12-20 00:36 UTC)
+
+Tag v3.1.34 at 30b3ab8 combines the sync changes at b1a5f73 with the
+diagnostics, Discord presence and Liminal changes through 35df08f.
+The release pre-commit run passed 1314 Rust tests with 35 ignored,
+216 protocol fixtures and 379 desktop tests with one expected failure.
+Svelte reported no warnings or errors.
+
+- Passed simulation. `cargo test --locked -p orca-session --test pod discord_listener_resync -- --nocapture`
+  measured player gaps of 187, 86 and 137 ms at manual offsets of +50,
+  -50 and 0 ms. The corresponding targets were 170, 70 and 120 ms.
+  The native manual_offset test checked editing and immediate Resync.
+- Passed live. [Run 50558932550](https://github.com/watchthelight/Orca/actions/runs/50558932550)
+  signed the app and checked startup, install, uninstall and upgrade
+  from 3.1.29 on Windows. The draft passed SHA-256, publisher, timestamp,
+  update signature, provenance and embedded-scripts.mjs checks.
+- Passed live. After publication the update example's fetch command
+  as version 3.1.29 offered 3.1.34 and verified 39865616 bytes. The
+  downloaded program matched the draft by SHA-256.
+- Not tested live for audible alignment between two people. Discord
+  presence still needs its live restart check. No service deployment.
+
 ## Published 3.1.29 (2026-12-19 23:00 UTC)
 
 Tag v3.1.29 at 585513f combines Discord Sync at d23ef8b and the
