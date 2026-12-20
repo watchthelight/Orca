@@ -1202,7 +1202,15 @@
                 <p class="settings__notice">{words.discordUnavailable}</p>
               {:else if discordPresence.on && discord !== null}
                 <p class="settings__notice" role="status">
-                  {discord.shown ? words.discordShown : discord.retrying ? words.discordRetrying : words.discordWaiting}
+                  {#if discord.shown}
+                    {words.discordShown}
+                  {:else if discord.connection_failed}
+                    {words.discordConnectionFailed}
+                  {:else if discord.retrying}
+                    {words.discordRetrying}
+                  {:else}
+                    {words.discordWaiting}
+                  {/if}
                 </p>
               {/if}
             </section>

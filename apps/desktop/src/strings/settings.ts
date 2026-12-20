@@ -36,6 +36,7 @@ export const settings = {
     "Orca asks Discord to show its icon and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
   discordUnavailable: "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.",
   discordShown: "Discord accepted the activity. Your Discord settings control who can see it.",
+  discordConnectionFailed: "Orca couldn't connect to Discord to send your activity. Check that you're signed in to the desktop app. Orca will retry.",
   discordRetrying: "Discord has not confirmed the activity. Orca will try again automatically.",
   discordWaiting: "Waiting for the Discord desktop app.",
   introInPod: "The intro opens on the start screen. Leave the Pod to see it.",

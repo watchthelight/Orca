@@ -37,9 +37,16 @@ nothing over the network for it and nothing to Orca's services.
 - Each handshake or activity gets five seconds for the write and the reply together.
   A stuck write, refused activity or failed handshake leads to another attempt while
   sharing is on. If a clear fails, the connection closes and the worker stays off.
+- If Discord answers READY and then drops the first activity, Orca checks
+  the remaining pipes for the same account. When READY includes a user id,
+  the worker keeps that number in memory to match replies on retries. It
+  never writes the number to settings or logs or sends it back to Discord.
+  The worker forgets it when sharing stops. To switch accounts, turn sharing
+  off, open the desired Discord account on its own and turn sharing on again.
 - Privacy checks `discord_state` every two seconds while the switch is on and visible.
-  It distinguishes waiting for the desktop app, retrying a failed connection and
-  Discord accepting the activity. Discord controls who can see the activity.
+  It distinguishes waiting for the desktop app, failing to connect, receiving
+  no activity confirmation and Discord accepting the activity. Discord controls
+  who can see the activity.
 
 ## Default: off
 

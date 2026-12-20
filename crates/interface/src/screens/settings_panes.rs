@@ -146,6 +146,7 @@ pub mod words {
     pub const DISCORD_UNAVAILABLE: &str = "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.";
     pub const DISCORD_SHOWN: &str =
         "Discord accepted the activity. Your Discord settings control who can see it.";
+    pub const DISCORD_CONNECTION_FAILED: &str = "Orca couldn't connect to Discord to send your activity. Check that you're signed in to the desktop app. Orca will retry.";
     pub const DISCORD_RETRYING: &str =
         "Discord has not confirmed the activity. Orca will try again automatically.";
     pub const DISCORD_WAITING: &str = "Waiting for the Discord desktop app.";
@@ -386,6 +387,7 @@ pub struct PrivacyPane {
     pub discord_available: Option<bool>,
     pub discord_shown: bool,
     pub discord_retrying: bool,
+    pub discord_connection_failed: bool,
     /// What "What the next report holds" says once it is open.
     pub preview: Preview,
     /// It is open.
@@ -1257,6 +1259,8 @@ pub fn privacy(ui: &mut Ui, pane: &PrivacyPane, beyond: &mut Beyond) -> Node {
     } else if pane.discord_on && pane.discord_available.is_some() {
         let line = if pane.discord_shown {
             words::DISCORD_SHOWN
+        } else if pane.discord_connection_failed {
+            words::DISCORD_CONNECTION_FAILED
         } else if pane.discord_retrying {
             words::DISCORD_RETRYING
         } else {

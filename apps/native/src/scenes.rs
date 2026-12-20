@@ -888,6 +888,10 @@ impl Shell {
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
                 discord_retrying: self.discord.as_ref().is_some_and(|state| state.retrying),
+                discord_connection_failed: self
+                    .discord
+                    .as_ref()
+                    .is_some_and(|state| state.connection_failed),
                 preview: self.more.preview,
                 see_open: self.more.see_open,
             },
@@ -3258,8 +3262,12 @@ mod tests {
         shell.screen = Screen::Settings;
         shell.settings_pane = Pane::Privacy;
         shell.store.set_flag(store::DISCORD, true);
-        shell.discord =
-            Some(orca_app::discord::DiscordState { available: true, shown: false, retrying: true });
+        shell.discord = Some(orca_app::discord::DiscordState {
+            available: true,
+            shown: false,
+            retrying: true,
+            connection_failed: true,
+        });
         shell.next_discord = Instant::now() + Duration::from_millis(200);
         let fonts = Fonts::new().expect("fonts");
         let refreshes = |shell: &Shell| {

@@ -136,6 +136,7 @@ pub(super) fn lab_settings() -> Settings {
             discord_available: Some(false),
             discord_shown: false,
             discord_retrying: false,
+            discord_connection_failed: false,
             preview: Preview::Off,
             see_open: false,
         },

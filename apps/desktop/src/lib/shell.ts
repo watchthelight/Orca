@@ -391,6 +391,7 @@ export interface DiscordState {
   available: boolean;
   shown: boolean;
   retrying: boolean;
+  connection_failed: boolean;
 }
 
 /** What Discord is to show: on or off, and the Pod's head count as [people, seats], or null. */
