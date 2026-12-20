@@ -399,6 +399,10 @@ fn fill() -> Rect<LengthPercentageAuto> {
 
 /// The panel, hung from the corner of the button: the plate, the face on it and the sun.
 pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
+    panel_at(ui, view, if view.covered { 0.45 } else { 1.0 })
+}
+
+fn panel_at(ui: &mut Ui, view: &DialView, standing: f32) -> Node {
     let theme = ui.theme;
     let p = view.p;
     let grown = BUTTON / SIZE + (1.0 - BUTTON / SIZE) * p;
@@ -418,7 +422,6 @@ pub fn panel(ui: &mut Ui, view: &DialView) -> Node {
         ..Look::default()
     });
     let shader = ring_shader(&view.day);
-    let standing = if view.covered { 0.45 } else { 1.0 };
     let ring = Node::drawing(
         SIZE - 2.0 * RING_INSET,
         SIZE - 2.0 * RING_INSET,
@@ -589,7 +592,7 @@ pub fn rehearsal(ui: &mut Ui, day: Day, elevation: f64) -> Vec<Node> {
         .into_iter()
         .map(|ms| {
             view.p = Opening::after(true, f64::from(ms));
-            let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
+            let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), 0.0);
             crate::chrome::window(ground.clone(), Node::default(), Some(bar))
         })
         .collect()
@@ -650,14 +653,14 @@ fn night_panel(ui: &mut Ui, mut view: DialView, elevation: f64) -> Node {
         };
         sky.paint(canvas, rect);
     };
-    let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), false);
+    let bar = crate::chrome::title_bar_with(ui, elevation, Vec::new(), Some(&view), 0.0);
     ui.theme = saved;
     crate::chrome::window_with_night(painted(&sky, None), Node::default(), Some(bar), night)
 }
 
 /// The sun dial's place in the title bar: the button alone while it is closed, and the panel
 /// hung from the button's corner, under it, while it is open or on its way.
-pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node) -> Node {
+pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node, standing: f32) -> Node {
     let open_view = view.filter(|v| v.p > 0.0);
     let button = button(ui, open_view, crate::chrome::keys::SUNDIAL, rest_sun);
     match open_view {
@@ -668,7 +671,7 @@ pub fn slot(ui: &mut Ui, view: Option<&DialView>, rest_sun: Node) -> Node {
             ..Style::default()
         })
         .name("sundial-slot")
-        .children([panel(ui, view), if view.open { button.top() } else { button }]),
+        .children([panel_at(ui, view, standing), if view.open { button.top() } else { button }]),
         None => button,
     }
 }

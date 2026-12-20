@@ -19,7 +19,7 @@ use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
 use orca_interface::screens::pod::add::{self, Add, Tab};
-use orca_interface::screens::pod::art::backdrop_crossing;
+use orca_interface::screens::pod::art::Backdrop;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
 use orca_interface::screens::pod::lyrics as lyrics_panel;
@@ -588,6 +588,15 @@ impl Shell {
                 .and_then(|item| key_of(item, player))
                 .and_then(|key| self.covers.backdrop(&key))
                 .is_some();
+        // Input follows the switch immediately, even halfway through a fade.
+        let covered = artwork.is_some() && self.store.flag(store::COVER_LIGHT, true);
+        let light = crate::artfade::cover_light(frame.tweens, artwork.is_some(), covered);
+        let artwork = artwork.filter(|_| light > 0.0).map(|(behind, front, progress)| Backdrop {
+            behind,
+            front,
+            progress,
+            light,
+        });
         let base = Theme::painted(sky.ink, &ground);
         // The night sky behind the screen (Stars.svelte in Frame.svelte): out as the sky goes
         // dark, not while a cover lights the window over it.
@@ -595,17 +604,18 @@ impl Shell {
             elevation,
             sky.stars,
             &base,
-            artwork.is_some(),
+            light >= 1.0,
         ));
-        let theme = if artwork.is_some() {
-            luminous(&base)
-        } else if self.compact_on {
-            compact_screen::luminous(&base)
-        } else {
-            base
-        };
-        // What the window wears, for the phone of Web Control (only while it runs).
-        self.tell_phone(&sky, ground.ground, &theme, artwork.is_some());
+        let sky_theme = if self.compact_on { compact_screen::luminous(&base) } else { base };
+        let cover_theme = luminous(&base);
+        let theme = sky_theme.toward_cover(cover_theme, light);
+        // The phone gets the chosen mode once, not a theme update on every frame.
+        self.tell_phone(
+            &sky,
+            ground.ground,
+            if covered { &cover_theme } else { &sky_theme },
+            covered,
+        );
         let mut ui = Ui { fonts, theme, frame };
 
         let mut actions: Vec<Node> = Vec::new();
@@ -627,9 +637,9 @@ impl Shell {
             // window takes.
             let seen = painted(&sky, bearing).ground;
             let mut root = window(ground, Node::default(), None);
-            if let Some((behind, front, t)) = artwork {
+            if let Some(artwork) = artwork {
                 let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
-                root.children.insert(1, backdrop_crossing(front, behind, t, under));
+                root.children.insert(1, artwork.node(under));
                 root.item.look.lcd = true;
             }
             return root;
@@ -740,11 +750,9 @@ impl Shell {
         }
         overlay = self.overlay_node(&mut ui);
         let hovered = ui.frame.hovered == Some(bar::SUNDIAL);
-        let dial = self.dial_view(hovered, artwork.is_some(), could, ui.frame.focused);
-        if artwork.is_none() {
-            ui.theme.panel = dial_panel;
-        }
-        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref(), artwork.is_some());
+        let dial = self.dial_view(hovered, covered, could, ui.frame.focused);
+        ui.theme.panel = orca_interface::theme::mix(cover_theme.panel, dial_panel, light);
+        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref(), light);
         ui.theme = theme;
         let mut root = window(ground, screen, Some(title));
         router::cross_screens(&mut root, now, leaving);
@@ -754,11 +762,11 @@ impl Shell {
             self.pages = Default::default();
             ui.frame.tweens.forget(settings::keys::GLIDE);
         }
-        if let Some((behind, front, t)) = artwork {
+        if let Some(artwork) = artwork {
             let seen = painted(&sky, bearing).ground;
             let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
             // The artwork lies over the sky and under the screen and the title bar.
-            root.children.insert(1, backdrop_crossing(front, behind, t, under));
+            root.children.insert(1, artwork.node(under));
             root.item.look.lcd = true;
         }
         if let Some(node) = overlay {

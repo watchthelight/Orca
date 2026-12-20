@@ -282,5 +282,5 @@ fn put_dial<'a>(
         view.light = crate::sundial::words::COVERED.into();
         view.toggle = Some(crate::sundial::words::SHOW);
     }
-    actions.children.push(slot(&mut ui, Some(&view), button));
+    actions.children.push(slot(&mut ui, Some(&view), button, if covered { 0.45 } else { 1.0 }));
 }

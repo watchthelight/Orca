@@ -53,6 +53,58 @@ pub const DARK: u32 = 0x001a_1826;
 pub const PALE: u32 = 0x00ec_e7df;
 
 impl Theme {
+    /// Blend the sky palette into the light from a cover.
+    pub fn toward_cover(self, target: Self, amount: f32) -> Self {
+        if amount <= 0.0 {
+            return self;
+        }
+        if amount >= 1.0 {
+            return target;
+        }
+        let colour = |from, to| mix(to, from, amount);
+        // On a bright sky, a straight blend leaves mid-grey type over a
+        // mid-grey background. Deepen dark ink until halfway, then ease the
+        // foreground and solid controls together over the next 150 ms.
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let daylight = self.ink != Ink::Pale && self.fg != target.fg;
+        let part = if daylight { smooth((amount - 0.5) / 0.28) } else { amount };
+        let control = |from, to| mix(to, from, part);
+        let ink = |from, to| {
+            let from = if daylight { mix(hex(0x0c1017), from, smooth(amount * 2.0)) } else { from };
+            control(from, to)
+        };
+        Self {
+            ink: if part < 0.5 { self.ink } else { target.ink },
+            fg: ink(self.fg, target.fg),
+            fg_soft: ink(self.fg_soft, target.fg_soft),
+            rule: colour(self.rule, target.rule),
+            rule_soft: colour(self.rule_soft, target.rule_soft),
+            solid: ink(self.solid, target.solid),
+            solid_hover: ink(self.solid_hover, target.solid_hover),
+            solid_press: ink(self.solid_press, target.solid_press),
+            on_solid: control(self.on_solid, target.on_solid),
+            wash: colour(self.wash, target.wash),
+            wash_strong: colour(self.wash_strong, target.wash_strong),
+            lift: colour(self.lift, target.lift),
+            lift_hover: colour(self.lift_hover, target.lift_hover),
+            panel: colour(self.panel, target.panel),
+            menu: colour(self.menu, target.menu),
+            shadow: colour(self.shadow, target.shadow),
+            spotify: ink(self.spotify, target.spotify),
+            tidal: ink(self.tidal, target.tidal),
+            youtube_music: ink(self.youtube_music, target.youtube_music),
+            qobuz: ink(self.qobuz, target.qobuz),
+            apple_music: ink(self.apple_music, target.apple_music),
+            soundcloud: colour(self.soundcloud, target.soundcloud),
+            close: colour(self.close, target.close),
+            close_press: colour(self.close_press, target.close_press),
+            presence: colour(self.presence, target.presence),
+        }
+    }
+
     /// The soft ink, or the full one while pointed at.
     /// Plate colour before blending between two skies.
     pub fn panel_for(ink: Ink) -> sk::Color4f {

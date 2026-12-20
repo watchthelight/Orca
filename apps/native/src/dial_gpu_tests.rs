@@ -129,3 +129,82 @@ async fn first_night_turn() {
         }
     }
 }
+
+/// Exercise the dial's actual switch and measure pixels in the left margin of
+/// the Pod. The cover is made locally. No player or provider is involved.
+#[tokio::test]
+#[ignore = "requires a D3D12 adapter"]
+async fn cover_light_crosses_the_sky_without_a_colour_step() {
+    use orca_ui::sk;
+    let mut shell = crate::more::tests::shell();
+    shell.intro_owed = crate::store::Owed::None;
+    shell.open = true;
+    shell.face = crate::shell::Face::Player;
+    let mut pod = orca_interface::lab::fixture("playing");
+    pod.queue.upcoming.clear();
+    let item = pod.queue.current.as_mut().expect("playing");
+    let key = "fixture:blue";
+    item.track.artwork = Some(key.into());
+    let mut surface = sk::surfaces::raster_n32_premul((64, 64)).expect("surface");
+    surface.canvas().clear(sk::Color::from_rgb(8, 38, 126));
+    let png =
+        surface.image_snapshot().encode(None, sk::EncodedImageFormat::PNG, None).expect("png");
+    shell.covers.put(key.into(), Some(png.as_bytes().to_vec()));
+    shell.view = Some(pod);
+    shell.dial_show(true, true);
+    let mut card = Card::new().expect("GPU");
+    println!("{} at 900x640 with four samples", card.name);
+    let fonts = Fonts::new().expect("fonts");
+    let mut tweens = Tweens::default();
+    let start = Instant::now();
+    let mut draw = |shell: &mut crate::shell::Shell, ms| {
+        tweens.frame(start + Duration::from_millis(ms));
+        let mut commands = vec![];
+        let mut frame = Frame::still(&fonts, &mut tweens, (900.0, 640.0), 1.0, &mut commands);
+        let mut tree = Tree::new(shell.build(&mut frame)).expect("tree");
+        tree.layout(&fonts, 900.0, 640.0).expect("layout");
+        let pixels =
+            card.picture(900, 640, 4, |canvas| tree.paint(canvas).expect("paint")).expect("pixels");
+        if matches!(ms, 1400 | 1750 | 1800 | 1850 | 2200)
+            && let Some(dir) = std::env::var_os("ORCA_DEV_COVER_FRAMES")
+        {
+            let frame = crate::pictures::image(900, 640, &pixels).expect("image");
+            let png = frame.encode(None, sk::EncodedImageFormat::PNG, None).expect("screenshot");
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("cover-{ms}.png")),
+                png.as_bytes(),
+            )
+            .expect("write frame");
+        }
+        let at = (320 * 900 + 9) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    let difference = |a: [u8; 3], b: [u8; 3]| {
+        a.into_iter().zip(b).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0)
+    };
+    draw(&mut shell, 0);
+    let cover = draw(&mut shell, 1200);
+    let mut last = cover;
+    for (turn, start_ms) in [1400, 2400].into_iter().enumerate() {
+        assert!(shell.dial_keys(orca_interface::sundial::keys::TOGGLE, false));
+        let before = last;
+        let mut largest = 0;
+        for frame in 0..=40 {
+            let next = draw(&mut shell, start_ms + frame * 25);
+            largest = largest.max(difference(next, last));
+            last = next;
+        }
+        println!("turn {turn}: {before:?} to {last:?}, largest channel step {largest}");
+        assert!(difference(before, last) > 80, "cover and sky should be distinct");
+        assert!(largest <= 18, "abrupt colour change");
+    }
+    assert!(difference(cover, last) <= 2, "original cover restored");
+    let toggle = orca_interface::sundial::keys::TOGGLE;
+    assert!(shell.dial_keys(toggle, false));
+    draw(&mut shell, 3500);
+    let halfway = draw(&mut shell, 3900);
+    assert!(difference(cover, halfway) > 40);
+    assert!(shell.dial_keys(toggle, false));
+    assert!(difference(halfway, draw(&mut shell, 3900)) <= 2, "jump on reversal");
+    assert!(difference(cover, draw(&mut shell, 4400)) <= 2, "reverse settled");
+}

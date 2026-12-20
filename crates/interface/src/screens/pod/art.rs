@@ -237,18 +237,28 @@ pub fn backdrop(prepared: Prepared, ground: sk::Color4f) -> Node {
         .with(Box::new(move |canvas, rect| paint_backdrop(canvas, rect, &prepared, ground)))
 }
 
-/// The backdrop as a box over the whole window while one cover gives way to the next:
-/// `behind` is the cover before, whole, and `front` fades in over it by `t`.
-pub fn backdrop_crossing(
-    front: Prepared,
-    behind: Option<Prepared>,
-    t: f32,
-    ground: sk::Color4f,
-) -> Node {
-    Node::new(Style { position: Position::Absolute, inset: Rect::length(0.0), ..Style::default() })
+/// The track crossfade and the dial's cover-to-sky fade are independent.
+#[derive(Clone, Debug)]
+pub struct Backdrop {
+    pub front: Prepared,
+    pub behind: Option<Prepared>,
+    pub progress: f32,
+    pub light: f32,
+}
+
+impl Backdrop {
+    /// Fade the whole composite, including the opaque ground and the shade.
+    pub fn node(self, ground: sk::Color4f) -> Node {
+        let mut node = Node::new(Style {
+            position: Position::Absolute,
+            inset: Rect::length(0.0),
+            ..Style::default()
+        })
         .name("backdrop")
-        .inert()
-        .with(Box::new(move |canvas, rect| {
-            paint_crossing(canvas, rect, &front, behind.as_ref(), t, ground)
+        .inert();
+        node.item.look.opacity = self.light;
+        node.with(Box::new(move |canvas, rect| {
+            paint_crossing(canvas, rect, &self.front, self.behind.as_ref(), self.progress, ground)
         }))
+    }
 }

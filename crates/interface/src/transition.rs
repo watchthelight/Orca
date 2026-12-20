@@ -64,6 +64,8 @@ pub mod ways {
     /// A cover coming in on the stage and behind the window (`Artwork.svelte`,
     /// `Backdrop.svelte`): ambient curve.
     pub const ART_IN: Way = way(duration::ART, 0, curve::ambient);
+    /// Both directions of the dial's switch between the cover and the sky.
+    pub const COVER_LIGHT: Way = way(800, 0, curve::ambient);
     /// The cover that goes from the stage (`Artwork.svelte`, `.artwork--leaving`).
     pub const ART_OUT: Way = way(duration::EXIT, 0, curve::exit);
     /// The sky's colours easing after the sun (`--t-sky`).

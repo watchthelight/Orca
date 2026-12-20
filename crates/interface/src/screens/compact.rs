@@ -16,7 +16,7 @@ use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Corners, Look, Node, hex, rgba, solid};
 
 use super::pod::Cover;
-use super::pod::art::{Prepared, backdrop_crossing};
+use super::pod::art::Backdrop;
 use super::pod::lines;
 use super::standby::over_reason;
 use crate::controls::{Ui, mix};
@@ -451,9 +451,8 @@ pub enum Art {
     /// The laboratory's test cover, the horizon, drawn in both places.
     Lab,
     /// The cover of the track that plays, and the picture behind the window while it gives way
-    /// to the next (behind, in front, how far the front has come). Either may be missing: a
-    /// track with no cover leaves the tile bare and the sky as the environment.
-    Live { cover: Option<Cover>, environment: Option<(Option<Prepared>, Prepared, f32)> },
+    /// to the next. With no cover, the tile is bare and the sky is the environment.
+    Live { cover: Option<Cover>, environment: Option<Backdrop> },
 }
 
 /// What the side of the window shows: the player, a question to let somebody in, the host's
@@ -844,19 +843,22 @@ pub fn compact(
         Art::Live { cover, environment } => {
             let under = rgba(ground[0], ground[1], ground[2], 1.0);
             let node = match environment {
-                Some((behind, front, t)) => backdrop_crossing(front, behind, t, under),
-                // Without artwork the window stands on the sky, as it does under any screen.
-                None => {
-                    let _ = under;
+                Some(art) if art.light >= 1.0 => art.node(under),
+                // The sky stays under the whole backdrop until the fade ends.
+                crossing => {
                     let sky = painted.clone();
-                    Node::new(Style {
+                    let sky_node = Node::new(Style {
                         position: Position::Absolute,
                         inset: Rect::length(0.0),
                         ..Style::default()
                     })
                     .with(Box::new(move |canvas, rect| {
                         crate::chrome::paint_ground(canvas, rect, &sky);
-                    }))
+                    }));
+                    match crossing {
+                        Some(art) => sky_node.child(art.node(under)),
+                        None => sky_node,
+                    }
                 }
             };
             (node.name("environment"), cover)
