@@ -28,16 +28,22 @@ for ordinary ping on the tested build. Another client, language, tray state
 or Discord update may expose different controls or none. Missing readings
 are identified in the panel. Orca never opens or clicks a Discord window.
 
-No microphone, account token or voice permission is involved. The reader
+Windows can identify a unique active Discord microphone session. Orca
+shows its transport and engine period after two matching scans. It never
+opens a capture stream or reads audio. A mic marked active can still
+be muted inside Discord. The reader
 uses the displayed values and has no access to measurements Discord keeps
 internal. It cannot verify that two Pod members joined the same channel.
 Private messages, identities, channel names, server addresses and debug
 reports are never sent to the Pod. Sharing begins with a part selection.
-The Discord data shared with the Pod is the part and rounded ping.
+The Pod sees the selected part and rounded ping.
 The host can also send an aggregate of existing player drift reports
 to listeners on protocol minor 11. Minor 12 adds a confirmation flag
-and an estimated output allowance. Device IDs, process names and Windows
-timing details stay on this computer.
+and an estimated output allowance. Minor 14 adds the active singer seat,
+manual offset, applied delay, combined receiver adjustment and a flag
+for current readings. The host returns the singer offset and group
+result to participants. Device IDs, microphone details and process
+names stay on this computer.
 Discord's separate activity switch keeps its existing behavior.
 
 ## Timing
@@ -52,11 +58,14 @@ A guest receiving a paired turn from an older host waits for a solo. See `crates
 The listener estimates one-way time from each endpoint to Discord as half
 its round trip. The receiver
 uses the largest observed audio buffer across streams, or the preferred
-one if the observed value is missing. It adds up to 200 ms of buffering
-and a 40 ms allowance for framing and output. Missing round trips
-and missing buffers each default to 40 ms. The total is capped at 400 ms.
+one if the observed value is missing. It accepts measured buffers up to
+2000 ms and preferred values up to 200 ms. A large measured buffer needs
+corroboration. A missed scan holds the last measurement for up to seven
+seconds while marking the estimate incomplete. Framing and output get
+40 ms. Missing round trips and missing buffers each default to 40 ms.
+The final automatic delay is bounded to 25 through 2000 ms.
 The client takes the median of up to three recent pings, rounds to 10 ms
-and limits updates. The follower ignores nonzero delay changes below 25 ms.
+and checks that the Pod reflects it. The follower ignores nonzero delay changes below 25 ms.
 These are engineering estimates. Ping cannot measure microphone processing,
 headphone latency or the exact time a voice reaches a listener.
 
@@ -112,8 +121,10 @@ a part. It uses the Windows default sound output. Its sound does not
 contribute to the estimate. Players synced requires recent timing reports
 from all participating players. It says nothing about when a syllable
 arrives. Delay estimated appears when the players agree but a required
-ping or the local listener's observed jitter buffer is missing. An older
-host may leave the result unconfirmed.
+ping, route, singer mic or listener buffer is missing. Listeners should
+keep Discord Call Debug open if the Buffer reading is unavailable.
+Both sides need minor 14 for confirmation. A player that publishes only
+on changes may leave the result unconfirmed during steady playback.
 
 The panel identifies shared or separate Windows render routes. Engine
 shows the processing interval. A tilde marks an estimated Bluetooth
@@ -128,6 +139,9 @@ the assumptions and limits.
   preset changes and Resync in the native panel.
 - `cargo test --locked -p orca-sync --test sync offset_range` simulates
   fixed offsets of +/-50 ms and reversing asymmetric paths.
+- `cargo test --locked -p orca-session --test pod discord_verifies -- --nocapture`
+  checks both roles with receiver buffers of 40, 940 and 40 ms and
+  drops the listener's telemetry while playback continues.
 - `cargo test --locked -p orca-session --test pod discord` checks simulated
   player positions, manual offset, disconnect and a minor 9 guest.
 - `cargo test --locked -p orca-interface --test discord_sync` checks the

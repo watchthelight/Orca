@@ -986,6 +986,11 @@ impl HostSession {
                     {
                         report.voice_timing = None;
                     }
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_CHECK)
+                        && let Some(t) = &mut report.voice_timing
+                    {
+                        t.check = None;
+                    }
                     if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_LEAD)
                         || !self
                             .voices

@@ -229,7 +229,8 @@ fn confirmation(
         && view.voice_error_ms.is_some()
         && view.player.follow != "independent";
     let listening = !singers(view).iter().any(|s| s.who == view.you);
-    let estimated = !timeline.has_timing(at, listening)
+    let estimated = !view.voice_complete
+        || !timeline.has_timing(at, listening)
         || view.voices.as_ref().is_some_and(|v| {
             v.seats
                 .iter()
@@ -256,8 +257,10 @@ fn confirmation(
         line(ui, state, text::META.weight(600.0), ink)
             .access(accesskit::Role::Status, state)
             .live(Live::Polite)
-            .title(if ready && estimated {
-                "Players match their targets. Some Discord timing is unavailable."
+            .title(if ready && listening && !timeline.has_timing(at, true) {
+                "Open Discord Call Debug and keep it open to check the incoming jitter buffer."
+            } else if ready && estimated {
+                "Players match their targets. Check both pings, the singer mic and the listener Call Debug buffer."
             } else {
                 "Player positions relative to their targets. Voice arrival is estimated."
             }),

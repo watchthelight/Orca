@@ -480,6 +480,7 @@ impl Guest {
                 .map(|_| session.voices().clone()),
             voice_delay_ms: self.side.follower().voice_delay_ms(),
             voice_synced: self.side.voice_synced(now),
+            voice_complete: self.side.voice_complete(now),
             can_balance: session
                 .seat()
                 .is_some_and(|seat| orca_protocol::knows_balance(seat.minor)),
@@ -815,8 +816,17 @@ impl Guest {
                 }
                 Action::Ask { n: self.core.library.asked.next(), tracks }
             }
-            Command::VoiceOutput { singer_ms, listener_ms } => {
+            Command::VoiceOutput {
+                singer_ms,
+                listener_ms,
+                ping_ms,
+                buffer_ms,
+                singer_ready,
+                listener_ready,
+            } => {
                 self.side.set_voice_output(now, singer_ms, listener_ms);
+                self.side.voice_scan(ping_ms, singer_ready, listener_ready);
+                self.side.set_voice_buffer(buffer_ms);
                 let _ = reply.send(Ok(()));
                 return;
             }

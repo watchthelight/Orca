@@ -450,8 +450,12 @@ impl Follower {
         // to settle and bound how often a changing estimate can seek.
         let tracking = self.voice_adjusted_at.is_some();
         if delay != 0 && self.voice_delay_ms != 0 {
-            if self.voice_delay_ms.abs_diff(delay) < 25
-                || self.voice_adjusted_at.is_some_and(|at| now.saturating_sub(at) < 12_000_000)
+            let change = self.voice_delay_ms.abs_diff(delay);
+            // A sustained large buffer change should reach the drift controller
+            // by the next scan. Its seek budget and cooldown still apply.
+            let interval = if change > 120 { 3_000_000 } else { 12_000_000 };
+            if change < 25
+                || self.voice_adjusted_at.is_some_and(|at| now.saturating_sub(at) < interval)
             {
                 return;
             }

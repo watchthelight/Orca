@@ -72,6 +72,7 @@ pub(crate) struct Facts<'a> {
     pub(crate) voices: Option<orca_protocol::Voices>,
     pub(crate) voice_delay_ms: u16,
     pub(crate) voice_synced: Option<bool>,
+    pub(crate) voice_complete: bool,
     pub(crate) who_has: Option<crate::asked::WhoHas>,
     /// Handing the Pod to a guest (minor 8).
     pub(crate) can_offer: crate::view::CanOffer,
@@ -454,6 +455,7 @@ impl Core {
             can_balance: facts.can_balance,
             voice_delay_ms: facts.voice_delay_ms,
             voice_synced: facts.voice_synced,
+            voice_complete: facts.voice_complete,
             voice_error_ms: facts
                 .voices
                 .as_ref()

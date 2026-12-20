@@ -16,7 +16,7 @@ pub mod message;
 pub mod track;
 pub mod validate;
 pub mod voice;
-pub use voice::{VoiceMode, VoiceSeat, VoiceTiming, Voices};
+pub use voice::{VoiceCheck, VoiceMode, VoiceSeat, VoiceTiming, Voices};
 
 pub use check::Check;
 pub use ids::{ItemId, OpId, ParticipantId, PerPeer, PodId, SEATS};
@@ -58,7 +58,9 @@ pub const MAJOR: u8 = 1;
 /// tracks in turns by who added them and answers with the `reordered` event every side already
 /// reads. A guest sends it only to a host of minor 9; a guest of minor 8 or less just sees the
 /// new order.
-pub const MINOR: u16 = 13;
+pub const MINOR: u16 = 14;
+/// Cross-check listener delay against player timestamps on both sides.
+pub const MINOR_VOICE_CHECK: u16 = 14;
 /// Host UTC anchor for participating Discord Sync clients.
 pub const MINOR_UTC: u16 = 13;
 /// Opted-in output estimates and confirmation of player timing.

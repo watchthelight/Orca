@@ -337,6 +337,7 @@ impl Host {
             voices: Some(session.voices().clone()),
             voice_delay_ms: self.side.follower().voice_delay_ms(),
             voice_synced: self.side.voice_synced(now),
+            voice_complete: self.side.voice_complete(now),
             who_has: crate::asked::WhoHas::of(session.asks(), ParticipantId::HOST),
             can_offer: if over.is_some() || !session.anyone_here() {
                 CanOffer::No
@@ -867,8 +868,17 @@ impl Host {
                 let n = self.core.library.asked.next();
                 self.act(now, Action::Ask { n, tracks })
             }
-            Command::VoiceOutput { singer_ms, listener_ms } => {
+            Command::VoiceOutput {
+                singer_ms,
+                listener_ms,
+                ping_ms,
+                buffer_ms,
+                singer_ready,
+                listener_ready,
+            } => {
                 self.side.set_voice_output(now, singer_ms, listener_ms);
+                self.side.voice_scan(ping_ms, singer_ready, listener_ready);
+                self.side.set_voice_buffer(buffer_ms);
                 Ok(())
             }
             Command::Voice { mode, ping_ms, buffer_ms } => {

@@ -63,7 +63,9 @@ fn debug_page(labels: &[String]) -> Option<Reading> {
 impl Reading {
     pub fn playout(self) -> Option<u16> {
         // The target is useful only when Discord omits the measured buffer.
-        self.buffer.or(self.preferred).map(|ms| ms.round().clamp(0.0, 200.0) as u16)
+        self.buffer
+            .map(|ms| ms.round().clamp(0.0, 2000.0) as u16)
+            .or_else(|| self.preferred.map(|ms| ms.round().clamp(0.0, 200.0) as u16))
     }
 }
 
@@ -202,7 +204,9 @@ pub struct Monitor {
     current: Option<Reading>,
     pub timeline: voice::Timeline,
     history: std::collections::VecDeque<Reading>,
-    last: Option<(Option<u16>, Option<u16>, Instant)>,
+    sampled: Option<Instant>,
+    // A single failed UI Automation scan should not undo a settled delay.
+    held_buffer: Option<(u16, Instant)>,
 }
 
 // The reader needs its own COM apartment. A shared blocking worker can
@@ -240,10 +244,66 @@ impl Monitor {
             samples.sort_unstable();
             Some(samples[1])
         }
+        if self.sampled.is_some_and(|t| t.elapsed() > Duration::from_secs(5)) {
+            return (None, None);
+        }
         let ping = median(self.history.iter().rev().map(|r| r.ping))
             .map(|v| ((v + 5) / 10 * 10).clamp(10, 1000));
-        let buffer = median(self.history.iter().rev().map_while(|r| r.playout()));
+        // Never let a preferred value outvote a measured buffer.
+        let measured = self.history.back().is_some_and(|r| r.buffer.is_some());
+        let buffer = median(
+            self.history
+                .iter()
+                .rev()
+                .take_while(|r| r.buffer.is_some() == measured)
+                .map_while(|r| r.playout()),
+        );
+        let held = self
+            .held_buffer
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(7))
+            .map(|(ms, _)| ms);
+        let buffer = if measured {
+            // Require two high readings before allowing a large seek, including
+            // on first opening Call Debug or after a break in observations.
+            buffer.map(|ms| {
+                if ms > 200
+                    && !self
+                        .history
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .is_some_and(|r| r.buffer.is_some_and(|b| b > 200.0))
+                {
+                    held.unwrap_or(40)
+                } else {
+                    ms
+                }
+            })
+        } else {
+            held.or(buffer)
+        };
         (ping, buffer)
+    }
+
+    fn observe_call(&mut self, sample: Option<Reading>) {
+        if self.sampled.is_some_and(|at| at.elapsed() > Duration::from_secs(5)) {
+            self.history.clear();
+        }
+        self.sampled = Some(Instant::now());
+        self.current = sample;
+        if let Some(v) = sample {
+            self.history.push_back(v);
+            if self.history.len() > 3 {
+                self.history.pop_front();
+            }
+            if v.buffer.is_some()
+                && let Some(ms) = self.timing().1
+            {
+                self.held_buffer = Some((ms, Instant::now()));
+            }
+        } else {
+            self.history.clear();
+        }
     }
 
     pub fn cue_failed(&mut self, serial: u64) {
@@ -269,7 +329,10 @@ impl Monitor {
     fn observe_outputs(&mut self, outputs: Outputs) {
         // Require a second matching scan before adopting a new profile.
         // A missing or ambiguous route clears its correction immediately.
-        if self.candidate == Some(outputs) {
+        let mut outputs = outputs;
+        let mic = outputs.mic.take();
+        let previous = self.candidate.and_then(|c| c.mic);
+        if self.candidate.map(|c| Outputs { mic: None, ..c }) == Some(outputs) {
             self.outputs = outputs;
         } else {
             if outputs.music != self.outputs.music {
@@ -281,7 +344,8 @@ impl Monitor {
             self.outputs.shared =
                 outputs.shared && self.outputs.music.is_some() && self.outputs.discord.is_some();
         }
-        self.candidate = Some(outputs);
+        self.outputs.mic = mic.filter(|m| Some(*m) == previous);
+        self.candidate = Some(Outputs { mic, ..outputs });
     }
 
     pub fn details(&self, offset_ms: i32, utc_checked: bool, host: bool) -> String {
@@ -305,7 +369,15 @@ impl Monitor {
         if self.failed {
             details.push("Cue unavailable".to_owned());
         }
+        if self.sampled.is_some_and(|at| at.elapsed() > Duration::from_secs(5)) {
+            details.push("Call readings stale".into());
+            return details.join("  /  ");
+        }
         if self.candidate.is_some() {
+            details.push(match self.outputs.mic {
+                Some(mic) => format!("Mic active / {}", route(Some(mic))),
+                None => "Mic unconfirmed".into(),
+            });
             if self.outputs.shared {
                 details.push(format!("Shared {}", route(self.outputs.music)));
             } else {
@@ -314,6 +386,9 @@ impl Monitor {
             }
         }
         let Some(r) = self.current else { return details.join("  /  ") };
+        if r.buffer.is_none() {
+            details.push("No measured buffer. Listeners can open Discord Call Debug.".into());
+        }
         if let Some(v) = r.loss {
             details.push(format!("Loss {v}%"));
         }
@@ -395,6 +470,8 @@ impl Shell {
             self.call.candidate = None;
             self.call.current = None;
             self.call.history.clear();
+            self.call.held_buffer = None;
+            self.call.sampled = None;
             self.call.timeline = voice::Timeline::default();
             return;
         }
@@ -422,12 +499,25 @@ impl Shell {
     fn send_output(&self) {
         let outputs = if self.call.opted { self.call.outputs } else { Outputs::default() };
         let singer = outputs.music.and_then(Output::bluetooth_ms).unwrap_or(0);
-        self.send(serde_json::json!({"do":"voice_output","singer_ms":singer,"listener_ms":outputs.listener_ms()}));
+        let (ping, buffer) = self.call.timing();
+        let music = outputs.music.and_then(Output::bluetooth_ms).is_some();
+        let singer_ready = music && outputs.mic.is_some() && self.call.current.is_some();
+        let listener_ready = (outputs.shared
+            || (music && outputs.discord.and_then(Output::bluetooth_ms).is_some()))
+            && self.call.current.is_some_and(|r| {
+                r.buffer.is_some()
+                    && r.playout()
+                        .zip(buffer)
+                        .is_some_and(|(raw, filtered)| raw.abs_diff(filtered) < 25)
+            });
+        self.send(serde_json::json!({
+            "do":"voice_output", "singer_ms":singer, "listener_ms":outputs.listener_ms(),
+            "ping_ms":ping, "buffer_ms":buffer, "singer_ready":singer_ready, "listener_ready":listener_ready
+        }));
     }
 
     fn send_voice(&mut self, mode: Option<&str>) {
         let (ping, buffer) = if mode == Some("off") { (None, None) } else { self.call.timing() };
-        self.call.last = Some((ping, buffer, Instant::now()));
         self.send(serde_json::json!({"do":"voice","mode":mode,"ping_ms":ping,"buffer_ms":buffer}));
     }
 
@@ -435,33 +525,26 @@ impl Shell {
         if self.call.serial != serial || self.call.turn != self.turn || self.call.task.is_none() {
             return;
         }
+        self.call.observe_call(sample);
         self.call.observe_outputs(outputs);
-        self.call.current = sample;
         self.call.timeline.network(
             Instant::now(),
             sample.map(|r| r.ping),
             sample.and_then(|r| r.buffer).map(|ms| ms.round() as u16),
         );
-        if let Some(v) = sample {
-            self.call.history.push_back(v);
-            if self.call.history.len() > 3 {
-                self.call.history.pop_front();
-            }
-        } else {
-            self.call.history.clear();
-        }
         if !self.call.opted || self.view.as_ref().and_then(voice::mine).is_none() {
             return;
         }
         self.send_output();
-        let (ping, buffer) = self.call.timing();
-        if let Some((old, previous, at)) = self.call.last {
-            let same = ping == old && buffer.unwrap_or(40).abs_diff(previous.unwrap_or(40)) < 15;
-            if same || (old.is_some() && at.elapsed() < Duration::from_secs(12)) {
-                return;
-            }
+        // The follower rate-limits seeks. Keep its inputs current even if
+        // a ping did not change, and retry an unacknowledged ping next scan.
+        let ping = self.call.timing().0;
+        if let Some(view) = &self.view
+            && let Some(turns) = &view.voices
+            && turns.seats.iter().any(|s| s.who == view.you && s.ping_ms != ping)
+        {
+            self.send_voice(None);
         }
-        self.send_voice(None);
     }
 }
 
@@ -473,7 +556,8 @@ mod tests {
     fn only_a_stable_route_counts_and_the_cue_never_repeats_on_drift() {
         let mut monitor = Monitor::default();
         let headset = Output { transport: Transport::Stereo, period_us: Some(10000) };
-        let active = Outputs { music: Some(headset), discord: Some(headset), shared: true };
+        let active =
+            Outputs { music: Some(headset), discord: Some(headset), shared: true, mic: None };
         monitor.observe_outputs(active);
         assert!(monitor.outputs.music.is_none());
         monitor.observe_outputs(active);
@@ -500,6 +584,39 @@ mod tests {
         }
         let target = Reading { preferred: Some(310.0), ..Reading::default() };
         assert_eq!(target.playout(), Some(200));
+    }
+
+    #[test]
+    fn large_buffers_require_corroboration_and_a_missed_scan_does_not_reverse_them() {
+        let mut m = Monitor::default();
+        let actual = |ms| Some(Reading { ping: 33, buffer: Some(ms), ..Reading::default() });
+        m.observe_call(actual(1020.0));
+        assert_eq!(m.timing().1, Some(40));
+        m.observe_call(actual(1000.0));
+        assert_eq!(m.timing().1, Some(1020));
+        m.observe_call(None);
+        assert_eq!(m.timing(), (None, Some(1020)));
+        m.held_buffer = Some((1020, Instant::now() - Duration::from_secs(8)));
+        assert_eq!(m.timing(), (None, None));
+        m.observe_call(Some(Reading { ping: 32, preferred: Some(100.0), ..Reading::default() }));
+        m.observe_call(actual(30.0));
+        assert_eq!(m.timing().1, Some(30));
+        m.observe_call(actual(1200.0));
+        m.observe_call(actual(32.0));
+        assert_eq!(m.timing().1, Some(32));
+    }
+
+    #[test]
+    fn mic_detection_is_independent_of_the_render_routes() {
+        let mut m = Monitor::default();
+        let usb = Output { transport: Transport::Usb, period_us: Some(10000) };
+        let routes = Outputs { music: Some(usb), mic: Some(usb), ..Default::default() };
+        m.observe_outputs(routes);
+        assert!(m.details(0, false, false).contains("Mic unconfirmed"));
+        m.observe_outputs(Outputs { discord: Some(usb), ..routes });
+        assert!(m.details(0, false, false).contains("Mic active / USB"));
+        m.observe_outputs(Outputs { mic: None, ..routes });
+        assert!(m.details(0, false, false).contains("Mic unconfirmed"));
     }
 
     #[test]
@@ -555,10 +672,10 @@ mod tests {
             let (sample, outputs) =
                 rx.recv_timeout(Duration::from_secs(8)).expect("scheduled sample");
             println!(
-                "ping {:?}, buffer {:?}, shared output {}",
+                "ping {:?}, buffer {:?}, routes {:?}",
                 sample.map(|v| v.ping),
                 sample.and_then(|v| v.buffer),
-                outputs.shared
+                outputs
             );
             valid += usize::from(sample.is_some());
         }

@@ -70,8 +70,9 @@ fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
     world.run(3000);
     assert_eq!(world.guest.follower().voice_delay_ms(), 0);
     assert_eq!(world.guest.follower().tuning(), &tuning);
-    assert_eq!(world.host.follower().voice_delay_ms(), 160);
-    assert!((world.host_error_ms() + 160).abs() < 60, "host error {}", world.host_error_ms());
+    // The new singer hears the beat 40 ms late due to their manual offset.
+    assert_eq!(world.host.follower().voice_delay_ms(), 200);
+    assert!((world.host_error_ms() + 200).abs() < 60, "host error {}", world.host_error_ms());
     world.cut();
     world.run(100);
     assert_eq!(world.host.follower().voice_delay_ms(), 0);
@@ -134,6 +135,49 @@ fn discord_output_estimates_and_confirmation_follow_the_active_singer() {
         world.run(1000);
         assert_eq!(world.host.voice_synced(world.now), None);
         assert_eq!(world.guest.voice_synced(world.guest_now()), None);
+    }
+}
+
+#[test]
+fn discord_verifies_both_players_as_receiver_delay_rises_and_falls() {
+    use orca_protocol::VoiceMode::*;
+    for host_sings in [true, false] {
+        let mut w = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+        w.join();
+        w.add(&[(A, LONG)]);
+        w.run(8000);
+        let choose = |singing| Action::Voice {
+            mode: Some(if singing { Sing } else { Listen }),
+            ping_ms: Some(if singing { 30 } else { 50 }),
+        };
+        w.host_act(choose(host_sings)).expect("host role");
+        w.guest_act(choose(!host_sings));
+        let timeline = w.timeline();
+        // Measured gap includes the voice path plus the two output terms.
+        // 40 framing + (30 + 50) / 2 + 125 singer - 20 listener = 185.
+        for buffer in [40, 940, 40] {
+            for _ in 0..8 {
+                w.host.set_voice_output(w.now, 125, -20);
+                w.guest.set_voice_output(w.guest_now(), 125, -20);
+                w.host.voice_scan(Some(if host_sings { 30 } else { 50 }), true, true);
+                w.guest.voice_scan(Some(if host_sings { 50 } else { 30 }), true, true);
+                w.host.set_voice_buffer(Some(if host_sings { 800 } else { buffer }));
+                w.guest.set_voice_buffer(Some(if host_sings { buffer } else { 800 }));
+                w.run(3000);
+            }
+            let gap = if host_sings { w.apart_ms() } else { -w.apart_ms() };
+            println!("host sings {host_sings}, buffer {buffer}, gap {gap}");
+            assert!(gap.abs_diff(185 + i64::from(buffer)) <= 40);
+            assert_eq!(w.host.voice_synced(w.now), Some(true));
+            assert_eq!(w.guest.voice_synced(w.guest_now()), Some(true));
+            assert!(w.host.voice_complete(w.now) && w.guest.voice_complete(w.guest_now()));
+            assert_eq!(w.timeline(), timeline);
+        }
+        // Player positions still agree but the listener lost Call Debug.
+        w.host.voice_scan(Some(if host_sings { 30 } else { 50 }), true, false);
+        w.guest.voice_scan(Some(if host_sings { 50 } else { 30 }), true, false);
+        w.run(2500);
+        assert!(!w.host.voice_complete(w.now) && !w.guest.voice_complete(w.guest_now()));
     }
 }
 
@@ -342,7 +386,8 @@ fn discord_lead_is_sent_only_to_capable_listeners() {
         uncertainty_us: 2000,
     });
     status.singer_lead_ms = Some(-55);
-    status.voice_timing = Some(orca_protocol::VoiceTiming { output_ms: 125, synced: true });
+    status.voice_timing =
+        Some(orca_protocol::VoiceTiming { output_ms: 125, synced: true, check: None });
     let recipients = |world: &World| {
         world
             .host

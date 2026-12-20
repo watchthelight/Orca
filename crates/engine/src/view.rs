@@ -352,6 +352,7 @@ pub struct PodState {
     pub voices: Option<orca_protocol::Voices>,
     pub voice_delay_ms: u16,
     pub voice_synced: Option<bool>,
+    pub voice_complete: bool,
     pub voice_error_ms: Option<i32>,
     /// This side's open question about tracks that are not queued, and the answers so far.
     pub who_has: Option<crate::asked::WhoHas>,
@@ -424,6 +425,7 @@ impl PodView {
                 voices: None,
                 voice_delay_ms: 0,
                 voice_synced: None,
+                voice_complete: false,
                 voice_error_ms: None,
                 who_has: None,
                 can_offer: CanOffer::No,

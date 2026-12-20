@@ -1579,9 +1579,16 @@ impl Validate for PeerStatus {
             )?;
         }
         ensure(
-            self.voice_timing.is_none_or(|t| t.output_ms <= 200),
-            "voice_timing.output_ms",
-            "outside the output range",
+            self.voice_timing.is_none_or(|t| {
+                t.output_ms <= 200
+                    && t.check.is_none_or(|c| {
+                        c.manual_ms.unsigned_abs() <= 1000
+                            && c.applied_ms <= 2000
+                            && (-200..=2200).contains(&c.receiver_ms)
+                    })
+            }),
+            "voice_timing",
+            "outside the timing range",
         )?;
         ensure(
             self.singer_lead_ms.is_none_or(|ms| ms.unsigned_abs() <= 120),

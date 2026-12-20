@@ -326,6 +326,7 @@ pub fn build<'a>(
     if state == "discord-sync" {
         view.voice_delay_ms = 125;
         view.voice_synced = Some(true);
+        view.voice_complete = true;
         view.voice_error_ms = Some(-8);
         use crate::pod::{VoiceSeat, Voices};
         view.voices = Some(Voices {

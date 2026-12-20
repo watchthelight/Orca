@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/players/src/win/raw/routes.rs | author: watchthelight </wtl>
-//! Active render sessions only. No stream is initialized or started.
+//! Active render and Discord capture sessions only. No stream is initialized or started.
 use super::{ComScope, exe_name, plays_for};
 use orca_protocol::ProviderKind;
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -41,6 +41,8 @@ impl Output {
 pub struct Outputs {
     pub music: Option<Output>,
     pub discord: Option<Output>,
+    /// A unique active Discord capture endpoint. No audio samples are read.
+    pub mic: Option<Output>,
     pub shared: bool,
 }
 
@@ -211,6 +213,7 @@ fn resolve(found: &[(bool, bool, Output)]) -> Outputs {
         shared: m.zip(d).is_some_and(|(a, b)| a.0 == b.0),
         music: m.map(|v| v.1),
         discord: d.map(|v| v.1),
+        mic: None,
     }
 }
 
@@ -234,9 +237,32 @@ fn scan(provider: ProviderKind, inspect: bool) -> windows::core::Result<Vec<(boo
     Ok(found)
 }
 
+fn discord_input() -> windows::core::Result<Option<Output>> {
+    let _com = ComScope::enter();
+    let mut mic = None;
+    // SAFETY: local COM objects only. Inspect the sessions Discord already has
+    // open, including non-default inputs. Do not open a capture stream.
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let list = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for i in 0..list.GetCount()? {
+            let device = list.Item(i)?;
+            if owners(&device, None, &[])?.1 {
+                if mic.is_some() {
+                    return Ok(None);
+                }
+                mic = Some(describe(&device));
+            }
+        }
+    }
+    Ok(mic)
+}
+
 /// Blocking. Browser sessions cannot be identified by the shared Edge name.
 pub fn render_outputs(provider: ProviderKind) -> Outputs {
-    resolve(&scan(provider, false).unwrap_or_default())
+    let mut routes = resolve(&scan(provider, false).unwrap_or_default());
+    routes.mic = discord_input().ok().flatten();
+    routes
 }
 
 #[cfg(test)]

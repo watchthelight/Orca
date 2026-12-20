@@ -35,6 +35,21 @@ pub struct VoiceTiming {
     pub output_ms: u16,
     /// Player timestamps agree with their respective targets.
     pub synced: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<VoiceCheck>,
+}
+
+/// Minor 14. Each participant reports its local timing settings to the host.
+/// The host returns only the singer's offset and combined readiness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceCheck {
+    pub singer: ParticipantId,
+    pub manual_ms: i16,
+    pub applied_ms: u16,
+    /// Playout plus the difference between the listener's two render routes.
+    pub receiver_ms: i16,
+    /// Fresh call readings and applicable routes, without device identifiers.
+    pub complete: bool,
 }
 
 impl Validate for Voices {
