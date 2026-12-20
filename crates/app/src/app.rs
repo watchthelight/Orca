@@ -792,7 +792,7 @@ impl App {
         self.0.friends.listed().await
     }
 
-    /// `listed_ask`: the invitation of a listed Pod. Joining with it asks the host.
+    /// `listed_ask`: the invitation of a listed Pod. The host chooses whether to approve joins.
     pub async fn listed_ask(&self, host: String) -> Result<String, String> {
         self.0.friends.ask_to_join(&host).await
     }

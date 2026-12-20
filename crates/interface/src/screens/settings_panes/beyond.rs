@@ -42,7 +42,7 @@ pub mod words {
     pub const TURN_ON: &str = "Use friends";
     pub const SHOW_ONLINE: &str = "Show friends when I'm online";
     pub const LIST_POD: &str = "List my Pod under Join a Pod";
-    pub const LIST_POD_LINE: &str = "Anyone using Orca sees a listed Pod with your name, color, picture and service, and can ask to join. You decide about each person before they come in.";
+    pub const LIST_POD_LINE: &str = "Anyone using Orca can see your name, color, picture and service. If you turn off Pod approval, anyone who sees the listing can join automatically.";
     pub const SHARE_STATS: &str = "Keep our time together on Orca's service";
     pub const SHARE_STATS_LINE: &str = "With this on, and only for friends who turned it on too, Orca's service keeps your time together, your Pods, the days you listened, and the titles and artists of songs you played together, so they follow you to another computer. Turning it off deletes them.";
     pub const FORGET: &str = "Forget my Orca id";

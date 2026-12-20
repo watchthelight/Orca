@@ -157,7 +157,7 @@ pub struct ListedPod {
 /// What a host puts on the list while the Pod is listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
-    /// The Pod's invitation link. Every join of a listed Pod asks the host.
+    /// The Pod's invitation link. The host controls admission.
     pub invitation: String,
     pub provider: String,
     pub people: u8,
@@ -409,7 +409,7 @@ impl Service {
         Self::read(self.call(reqwest::Method::GET, &path, None).await?).await
     }
 
-    /// The invitation of a listed Pod. Dialing it asks the host.
+    /// The invitation of a listed Pod. The host controls admission.
     pub async fn ask_to_join(&self, host: OrcaId) -> Result<String, FriendsError> {
         #[derive(Deserialize)]
         struct Given {

@@ -166,7 +166,7 @@ pub struct HostSetup {
     pub seed: u64,
     /// How long a Pod code works.
     pub code_lifetime: Duration,
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,

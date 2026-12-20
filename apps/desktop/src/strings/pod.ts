@@ -171,7 +171,7 @@ export const pod = {
   admit: "Let in",
   decline: "Decline",
   askFirst: "Ask before letting anyone in",
-  askFirstTip: "On: you decide before a friend with the link comes in. Joining with the code always asks you.",
+  askFirstTip: "Off lets anyone with a valid link or code join, including through the Pod list.",
   inviteNotices,
 
   // In the Pod.

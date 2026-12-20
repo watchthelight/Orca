@@ -142,3 +142,10 @@ code is the way in.
 
 **Costs.** A short link works once. A guest whose join fails after taking it needs a new link
 or the code. Orca 1.2 and older read a short link as no invitation at all.
+
+## Host approval update (2026-12-20)
+
+The [Pod admission change](../../TODO.md#pod-admission) replaces the
+earlier approval rules. Each host starts with approval on. The host can
+turn it off for new joins by code or link, including a listed Pod's link.
+See [invitations](../architecture/invitations.md).

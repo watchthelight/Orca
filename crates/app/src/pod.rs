@@ -379,7 +379,7 @@ impl Pods {
                     picture: crate::avatar::saved_avatar(app),
                     seed: seed(),
                     code_lifetime: CODE_LIFETIME,
-                    confirm_everyone: false,
+                    confirm_everyone: true,
                     permissions: Permissions::default(),
                     orca_id: orca_id.clone(),
                     app: build,

@@ -188,7 +188,9 @@ impl World {
             orca_id: None,
         };
         let pod = PodId::from_u128(0x0009_000D);
-        let config = HostConfig::new(pod, 1_700_000_000_000, profile("Host"), 7);
+        let mut config = HostConfig::new(pod, 1_700_000_000_000, profile("Host"), 7);
+        // Most scenarios dial directly without a human to answer.
+        config.confirm_everyone = false;
         let guest = GuestConfig {
             app: "orca-test".to_owned(),
             profile: profile("Guest"),

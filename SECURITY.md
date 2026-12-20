@@ -51,9 +51,10 @@ made by itself were measured and turned off. The threat model has the records.
 - Peers authenticate each other and all traffic between them is encrypted end to end, including when
   a relay carries it.
 - Invitation secrets come from the operating system's random generator. A code expires after ten
-  minutes, is burned by three wrong tries and can be replaced, and joining is rate limited. A code
-  finds the host and puts a request in front of them, and the host says yes or no. A link lets
-  its first user in without a question unless the host has turned on confirming every guest.
+  minutes, is burned by three wrong tries and can be replaced, and joining is rate limited.
+  New hosts approve link and code joins by default. Turning off "Ask before letting anyone in"
+  admits anyone with a valid invitation automatically. For a listed Pod, anyone who can
+  see the listing can get that invitation. Turn approval back on to check future joins.
 - Every message has a size limit and a schema. Anything else closes the connection.
 - Text from a peer or a music service is drawn as text. It never reaches `innerHTML`, a URL or a
   shell command.

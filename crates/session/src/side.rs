@@ -554,7 +554,7 @@ impl HostSide {
         self.after(now, out)
     }
 
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub const fn set_confirm_everyone(&mut self, on: bool) {
         self.session.set_confirm_everyone(on);
     }

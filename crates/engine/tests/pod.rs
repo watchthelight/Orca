@@ -1,9 +1,8 @@
 // <wtl> project: orca | file: crates/engine/tests/pod.rs | author: watchthelight </wtl>
 //! Two engines in one process: a host and a guest with simulated players and catalogs, joined
-//! by a link in memory, on tokio's paused clock.
-//!
-//! Nothing here touches a real player, a real catalog or a real network. What these tests show
-//! is "Passed simulation" and nothing more.
+//! by a link in memory on tokio's paused clock, except the admission loopback test.
+//! That test uses real endpoints on this machine with relays disabled. No test touches
+//! a real player or a real catalog.
 
 use std::{sync::Arc, time::Duration};
 
@@ -168,6 +167,86 @@ async fn open_pod(
 }
 
 #[tokio::test(start_paused = true)]
+async fn admission_switch_controls_links_and_codes_in_the_same_pod() {
+    check_admission_switch(None).await;
+}
+
+#[tokio::test]
+async fn admission_switch_on_loopback() {
+    use orca_transport::{Config, PodListener, Relays};
+    let config = Config { relays: Relays::Disabled, relay_only: false };
+    let listener = Arc::new(PodListener::bind(&config).await.expect("listener"));
+    timeout(Duration::from_secs(40), check_admission_switch(Some((config, listener))))
+        .await
+        .expect("four local joins");
+}
+
+async fn check_admission_switch(
+    local: Option<(orca_transport::Config, Arc<orca_transport::PodListener>)>,
+) {
+    let net = net();
+    let player = SimPlayer::new(SimConfig::default());
+    let mut setup = host_setup(&net, &player, Resolver::new(catalog()));
+    setup.confirm_everyone = true;
+    if let Some((_, listener)) = &local {
+        setup.entrance = listener.clone();
+    }
+    let host = Pod::host(setup).expect("host");
+    let mut hosts = host.view();
+    for (i, (on, code)) in
+        [(false, true), (false, false), (true, false), (true, true)].into_iter().enumerate()
+    {
+        host.command(Command::ConfirmEveryone { on }).await.expect("host switch");
+        let ready = see(&mut hosts, "host choice and fresh invitations", |v| {
+            v.state.confirm_everyone == on
+                && v.state.guests.is_empty()
+                && v.state.invitation.as_ref().is_some_and(|i| i.code.is_some() && i.link.is_some())
+        })
+        .await;
+        let invite = ready.state.invitation.expect("invitation");
+        let address = if code { invite.code } else { invite.link }.expect("address");
+        let player = SimPlayer::new(SimConfig::default());
+        let mut setup = guest_setup(&net, &player, Resolver::new(catalog()));
+        setup.dialer = if let Some((config, listener)) = &local {
+            let endpoint = orca_transport::GuestEndpoint::bind(config).await.expect("guest");
+            endpoint.add_addresses(listener.key(), listener.direct_addrs());
+            if code {
+                let (key, addresses) = listener.doorbell_addrs().expect("doorbell");
+                endpoint.add_addresses(key, addresses);
+            }
+            Arc::new(endpoint)
+        } else {
+            Arc::new(net.dialer([0x60 + i as u8; 32]))
+        };
+        let guest = Pod::join(setup, Invitation::parse(&address).expect("valid")).expect("dial");
+        let mut guests = guest.view();
+        let result = see(&mut guests, "first admission decision", |v| {
+            matches!(v.state.stage, Stage::Waiting | Stage::Open)
+        })
+        .await;
+        assert_eq!(result.state.stage == Stage::Waiting, on, "code={code}");
+        let decision = see(&mut hosts, "host decision", |v| {
+            v.state.asking.is_some() || !v.state.guests.is_empty()
+        })
+        .await;
+        assert_eq!(decision.state.asking.is_some(), on);
+        if on {
+            host.command(Command::Answer { admit: true }).await.expect("admit");
+            see(&mut guests, "guest admitted", |v| v.state.stage == Stage::Open).await;
+        }
+        assert_eq!(
+            guest.command(Command::ConfirmEveryone { on: !on }).await,
+            Err(Refusal::HostOnly)
+        );
+        assert_eq!(hosts.borrow().state.confirm_everyone, on);
+        guest.command(Command::Leave).await.expect("leave");
+        guest.ended().await;
+    }
+    host.command(Command::Leave).await.expect("end");
+    host.ended().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_pod_from_its_code_to_its_end() {
     let net = net();
     let tracks = catalog();
@@ -182,8 +261,10 @@ async fn a_pod_from_its_code_to_its_end() {
         ..SimConfig::default()
     });
 
-    // Create a Pod. A link and a code are open without asking.
-    let host = Pod::host(host_setup(&net, &host_player, Resolver::new(catalog()))).expect("host");
+    // The host wants to approve each guest.
+    let mut setup = host_setup(&net, &host_player, Resolver::new(catalog()));
+    setup.confirm_everyone = true;
+    let host = Pod::host(setup).expect("host");
     let mut host_view = host.view();
     let invited = see(&mut host_view, "a code", |view| {
         view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
@@ -1475,6 +1556,7 @@ async fn the_host_hands_the_pod_to_a_guest_who_says_yes() {
         (sam, bash, ren)
     };
     let ((sam_now, bash_now, ren_now), ()) = tokio::join!(moved, watch_players);
+    assert!(sam_now.state.confirm_everyone, "a new host starts with approval on");
 
     // The seats: Sam in the host's, Bash where Sam sat, Ren where Ren sat.
     assert_eq!(bash_now.state.you, bash_seat);

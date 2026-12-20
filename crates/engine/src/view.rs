@@ -330,7 +330,7 @@ pub struct PodState {
     pub away_until_ms: Option<u64>,
     /// What the guest may do.
     pub permissions: Permissions,
-    /// Host: a join by link also needs the host's yes.
+    /// Host: new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// Whether this side may react and add notes: always on the host, and on a guest whose host
     /// speaks protocol minor 4 (Orca 2.1).

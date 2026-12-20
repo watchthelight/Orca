@@ -125,7 +125,8 @@ pub mod invite {
     pub const ADMIT: &str = "Let in";
     pub const DECLINE: &str = "Decline";
     pub const ASK_FIRST: &str = "Ask before letting anyone in";
-    pub const ASK_FIRST_TIP: &str = "On: you decide before a friend with the link comes in. Joining with the code always asks you.";
+    pub const ASK_FIRST_TIP: &str =
+        "Off lets anyone with a valid link or code join, including through the Pod list.";
     pub const END_POD: &str = "End Pod";
     pub const QUEUE: &str = "Queue";
 }

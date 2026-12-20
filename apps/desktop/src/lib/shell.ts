@@ -527,7 +527,7 @@ export function listedPods(): Promise<ListedPod[]> {
   return invoke<ListedPod[]>("listed_pods");
 }
 
-/** The invitation of a listed Pod. Joining with it asks the host. */
+/** The invitation of a listed Pod. The host chooses whether to approve joins. */
 export function listedAsk(host: string): Promise<string> {
   return invoke<string>("listed_ask", { host });
 }

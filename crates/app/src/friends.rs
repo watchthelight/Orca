@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::app::App;
 use crate::pod::cache_folder;
-use orca_engine::{Command, PodView, Role, Stage};
+use orca_engine::{PodView, Role, Stage};
 use orca_friends::{
     FriendCode, Friends as Listed, FriendsError, Identity, KeyStore, Ledger, LedgerFile, ListedPod,
     Listing, Me, OrcaId, Service, SharedStats, Together,
@@ -640,10 +640,6 @@ impl Friends {
             return;
         }
         let listing = if settings.list_pod { view.as_ref().and_then(listing_of) } else { None };
-        // A listed Pod asks the host before anyone comes in, also with the link.
-        if listing.is_some() && view.as_ref().is_some_and(|v| !v.state.confirm_everyone) {
-            let _ = app.pods().command(Command::ConfirmEveryone { on: true }).await;
-        }
         let shape = listing.as_ref().map(|l| (l.invitation.clone(), l.people));
         let due = {
             let inner = self.lock();

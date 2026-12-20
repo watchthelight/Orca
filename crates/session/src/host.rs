@@ -71,7 +71,7 @@ pub struct HostConfig {
     pub end_guard_ms: u32,
     /// The limit between "go to the item before" and "start this one again", in milliseconds.
     pub previous_restart_ms: u32,
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,
@@ -93,7 +93,7 @@ impl HostConfig {
             start_lead_ms: 600,
             end_guard_ms: END_GUARD_MS,
             previous_restart_ms: PREVIOUS_RESTART_MS,
-            confirm_everyone: false,
+            confirm_everyone: true,
             permissions: Permissions::default(),
             picture: None,
         }
@@ -427,7 +427,7 @@ impl HostSession {
         self.permissions
     }
 
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub const fn confirm_everyone(&self) -> bool {
         self.confirm_everyone
     }
@@ -657,7 +657,7 @@ impl HostSession {
         }
         match proven {
             Proven::Invalid => Verdict::Refuse(RefuseReason::Invitation),
-            Proven::Link if !self.confirm_everyone => {
+            Proven::Link | Proven::Code if !self.confirm_everyone => {
                 Verdict::Admit(self.seat_guest(now, free, key, hello, ParticipantChange::Joined))
             }
             Proven::Link | Proven::Code => {
@@ -1073,7 +1073,7 @@ impl HostSession {
         out
     }
 
-    /// Whether a join by link also needs the host's yes. Applies to the next join.
+    /// Whether new guests need approval for both links and codes. Applies to the next join.
     pub const fn set_confirm_everyone(&mut self, on: bool) {
         self.confirm_everyone = on;
     }

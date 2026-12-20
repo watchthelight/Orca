@@ -22,7 +22,7 @@ export const friends = {
   showOnline: "Show friends when I'm online",
   listPod: "List my Pod under Join a Pod",
   listPodLine:
-    "Anyone using Orca sees a listed Pod with your name, color, picture and service, and can ask to join. You decide about each person before they come in.",
+    "Anyone using Orca can see your name, color, picture and service. If you turn off Pod approval, anyone who sees the listing can join automatically.",
   forget: "Forget my Orca id",
   forgetTitle: "Forget your Orca id?",
   forgetLine:

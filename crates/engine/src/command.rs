@@ -130,7 +130,7 @@ pub enum Command {
         /// The new permissions.
         permissions: Permissions,
     },
-    /// Host: whether a join by link also needs the host's yes.
+    /// Host: whether new guests need approval for both links and codes.
     ConfirmEveryone {
         /// `true` to ask every time.
         on: bool,

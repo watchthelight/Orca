@@ -440,7 +440,7 @@ fn discord_turns_are_never_sent_to_an_older_guest() {
 }
 
 #[test]
-fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
+fn a_link_joins_automatically_and_a_code_waits_when_approval_is_enabled() {
     let mut world = new();
     world.add(&[(A, LONG), (B, LONG)]);
     world.run(3_000);
@@ -452,6 +452,7 @@ fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     assert_eq!(world.guest.session().timeline(), Some(world.timeline()));
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(500);
@@ -471,6 +472,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     };
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(500);
@@ -480,6 +482,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     assert!(world.host.session().guests().is_empty());
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(u64::from(ANSWER_MS) + 2_000);
