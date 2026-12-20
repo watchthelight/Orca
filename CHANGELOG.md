@@ -4,6 +4,14 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.35 - 2026-12-19
+
+- Update both computers for Discord Sync. When the host and guest choose Sing or Listen, Orca checks Pod timing against UTC(NIST) and Cloudflare. Both time services see your IP address. Orca leaves your system clock alone and uses Pod timing if the checks fail or disagree.
+- Voice arrival is still an estimate. Hover over a missing Ping or Buffer reading for help with Discord Call Debug.
+- Friends and Join a Pod refresh while visible. Failed refreshes remove stale hosting and join options. Hosts send listing changes in order when a Pod closes.
+- In Add tracks, open Your library to search playlists by name or owner across pages. Press Refresh after adding a playlist in Spotify. A failed album request no longer hides playlists.
+- Restored the Spotify track lookup used to move new manual queue entries into a Pod on affected desktop builds. Orca still checks that the Pod accepted the exact entry before asking Spotify to remove it.
+
 ## 3.1.34 - 2026-12-19
 
 - Update both computers for Discord Sync. Choose Sing or Listen. One person sings at a time, and the next singer takes over on the next track. Duet has been removed.

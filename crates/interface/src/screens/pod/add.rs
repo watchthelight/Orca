@@ -32,6 +32,8 @@ pub mod keys {
     pub const SEARCH: Key = key("add.tab-search");
     pub const LIBRARY: Key = key("add.tab-library");
     pub const FIELD: Key = key("add.field");
+    pub const FILTER: Key = key("add.filter-playlists");
+    pub const REFRESH_LIBRARY: Key = key("add.refresh-library");
     pub const NOTE: Key = key("add.note");
     /// The row of the result at an index: `sub(ROW, index)`.
     pub const ROW: Key = key("add.row");
@@ -436,7 +438,7 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     let nothing = || Node::new(Style::default());
     let searching = a.opened.is_none() && a.tab == Tab::Search;
 
-    let tabs = if a.opened.is_none() {
+    let mut tabs = if a.opened.is_none() {
         Node::new(Style {
             display: Display::Flex,
             gap: Size { width: length(space::S1), height: zero() },
@@ -457,13 +459,25 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
         nothing()
     };
 
-    let entry = if searching {
+    if a.opened.is_none() && a.tab == Tab::Library {
+        let refresh = button(
+            ui,
+            Button::new(keys::REFRESH_LIBRARY, "refresh-library", Kind::Quiet, "Refresh"),
+        );
+        tabs.children.push(refresh);
+    }
+    let entry = if a.opened.is_none() {
+        let (key, placeholder) = if searching {
+            (keys::FIELD, SEARCH_FIELD)
+        } else {
+            (keys::FILTER, "Search playlists")
+        };
         let field = a.search.node_shaped(
             ui,
-            keys::FIELD,
+            key,
             "add-field",
-            SEARCH_FIELD,
-            SEARCH_FIELD,
+            placeholder,
+            placeholder,
             Shape {
                 height: 40.0,
                 left: space::S3 + 18.0 + space::S2,

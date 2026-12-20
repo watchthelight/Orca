@@ -452,6 +452,60 @@ async fn the_library_tab_fills_when_both_first_pages_are_in_and_not_before() {
 }
 
 #[tokio::test]
+async fn playlist_filter_fetches_later_pages_and_opens_the_matching_id() {
+    use crate::library::{Answered, What};
+    use orca_interface::screens::pod::add::{Tab, keys};
+    use orca_interface::screens::pod::found::Part;
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.set_reading(2);
+    shell.stock.filter.text = "  nIgHt ".into();
+    shell.take_library(
+        Answered::Shelves { playlists: true, result: Ok(page(&["Day"], Some("50"))) },
+        None,
+    );
+    shell.take_library(Answered::Shelves { playlists: false, result: Ok(page(&[], None)) }, None);
+    assert!(shell.stock.lib.busy);
+    shell.take_library(
+        Answered::More { playlists: true, result: Ok(page(&["Day", "Night"], Some("50"))) },
+        None,
+    );
+    assert!(!shell.stock.lib.busy, "repeated cursor");
+    assert_eq!(shell.stock.lib.playlists.len(), 2);
+    let view = fixture("playing");
+    let (parts, _) = shell.add_body(&view, Instant::now());
+    let Part::Shelves { rows, .. } = &parts[0] else { panic!("search rows") };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Night");
+    assert!(shell.library_keys(orca_ui::anim::sub(keys::PLAYLISTS, 0), &view));
+    let What::Shelf(shelf) = &shell.stock.open.as_ref().expect("opened").what else {
+        panic!("playlist")
+    };
+    assert_eq!(shelf.id, "Night");
+    assert!(shell.add_search.text.is_empty());
+}
+
+#[tokio::test]
+async fn library_refresh_replaces_old_playlists_and_keeps_the_filter() {
+    use crate::library::Answered;
+    use orca_interface::screens::pod::add::{Tab, keys};
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.filter.text = "new".into();
+    shell.stock.lib.read = true;
+    shell.stock.lib.playlists = page(&["Old"], None).items;
+    assert!(shell.library_keys(keys::REFRESH_LIBRARY, &fixture("playing")));
+    assert!(shell.stock.lib.busy);
+    shell.take_library(
+        Answered::Shelves { playlists: true, result: Ok(page(&["New"], None)) },
+        None,
+    );
+    shell.take_library(Answered::Shelves { playlists: false, result: Ok(page(&[], None)) }, None);
+    assert_eq!(shell.stock.lib.playlists[0].name, "New");
+    assert_eq!(shell.stock.filter.text, "new");
+}
+
+#[tokio::test]
 async fn a_failed_first_page_says_why_and_leaves_the_library_unread() {
     use crate::library::Answered;
     let mut shell = spotify_shell();
@@ -464,6 +518,7 @@ async fn a_failed_first_page_says_why_and_leaves_the_library_unread() {
     );
     assert!(!shell.stock.lib.read && !shell.stock.lib.busy);
     assert_eq!(shell.stock.lib.why.as_deref(), Some("Spotify refused the request."));
+    assert_eq!(shell.stock.lib.playlists[0].name, "P", "a failed album read keeps playlists");
 }
 
 #[tokio::test]
@@ -821,6 +876,44 @@ async fn an_old_friends_list_cannot_restore_a_removed_friend_after_reconnecting(
     assert!(shell.friends.on && shell.friends.friends.is_empty());
     assert!(shell.friend_ctx().known.is_empty());
     assert!(shell.gaps.pictures.is_empty() && shell.gaps.picture_pixels.is_empty());
+}
+
+#[tokio::test]
+async fn closed_pods_and_failed_reads_retire_join_actions() {
+    let mut shell = shell();
+    shell.set_friends_enabled(true);
+    shell.seen = true;
+    shell.screen = Screen::Friends;
+    let hosting = serde_json::json!({"friends":[{"id":"peer","online":true,
+        "hosting":{"people":1,"seats":8,"provider":"spotify"}}]});
+    let first = shell.friends_begin_load();
+    shell.handle(Msg::Friends(first, Ok(hosting.clone())));
+    assert!(shell.friends.friends[0].hosting.is_some());
+    assert!(shell.presence_due().is_some());
+    shell.seen = false;
+    assert!(shell.presence_due().is_none());
+    shell.seen = true;
+    let old = shell.friends_begin_load();
+    let new = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        new,
+        Ok(serde_json::json!({"friends":[{"id":"peer","online":true}]})),
+    ));
+    shell.handle(Msg::Friends(old, Ok(hosting.clone())));
+    assert!(shell.friends.friends[0].online && shell.friends.friends[0].hosting.is_none());
+    let next = shell.friends_begin_load();
+    shell.handle(Msg::Friends(next, Ok(hosting)));
+    let failed = shell.friends_begin_load();
+    shell.handle(Msg::Friends(failed, Err("network".into())));
+    assert!(shell.friends.stale && shell.friends.friends[0].hosting.is_none());
+    shell.screen = Screen::Join;
+    shell.take_listed(Ok(serde_json::json!([{"host":{"id":"peer"}}])));
+    assert_eq!(shell.gaps.listed_ids, ["peer"]);
+    shell.take_listed(Err("network".into()));
+    assert!(shell.gaps.listed_ids.is_empty() && shell.gaps.listed.is_none());
+    assert!(shell.presence_due().is_some());
+    shell.screen = Screen::Home;
+    assert!(shell.presence_due().is_none());
 }
 
 #[tokio::test]

@@ -157,6 +157,8 @@ pub struct Gaps {
     /// Only the latest read of each list may supply presence and pictures.
     pub friends_read_id: u64,
     pub listed_read_id: u64,
+    pub friends_due: Option<Instant>,
+    pub listed_due: Option<Instant>,
     /// The Pod as it stood when Let in was pressed, and when: the invitation keeps that face,
     /// inert, until the player comes, the Pod refuses or 2500 ms have gone (`Invite.svelte`).
     pub admitted: Option<(orca_interface::pod::PodView, Instant)>,
@@ -380,6 +382,7 @@ impl Shell {
         }
         self.gaps.listed_read_id += 1;
         let read = self.gaps.listed_read_id;
+        self.gaps.listed_due = Some(Instant::now() + Duration::from_secs(20));
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let list = core
@@ -392,8 +395,10 @@ impl Shell {
     }
 
     pub fn take_listed(&mut self, list: Result<Value, String>) {
+        self.gaps.listed_due = Some(Instant::now() + Duration::from_secs(12));
         match list {
             Ok(value) => {
+                self.gaps.list_notice = None;
                 self.gaps.listed_ids = value
                     .as_array()
                     .map(|list| {
@@ -404,7 +409,22 @@ impl Shell {
                 self.gaps.listed = Some(listed_pods(&value));
                 self.pictures_wanted();
             }
-            Err(why) => self.gaps.list_notice = Some(words::friends_failed(&why)),
+            Err(why) => {
+                self.clear_listed();
+                self.gaps.list_notice = Some(words::friends_failed(&why));
+            }
+        }
+    }
+
+    pub(crate) fn clear_listed(&mut self) {
+        self.gaps.listed = None;
+        self.gaps.listed_ids.clear();
+        self.pictures_wanted();
+    }
+
+    pub(crate) fn clear_hosting(&mut self) {
+        for friend in &mut self.friends.friends {
+            friend.hosting = None;
         }
     }
 
@@ -412,13 +432,19 @@ impl Shell {
     pub fn friends_begin_load(&mut self) -> u64 {
         self.friends.notice = None;
         self.gaps.reading_after = false;
+        self.gaps.friends_due = Some(Instant::now() + Duration::from_secs(20));
         self.gaps.friends_read_id += 1;
         self.gaps.friends_read_id
     }
 
     /// A reading of the list came in (Friends.svelte, `load` and `act`).
     pub fn friends_read(&mut self, page: &Result<Value, String>) {
+        self.gaps.friends_due = Some(Instant::now() + Duration::from_secs(12));
         self.friends.busy = false;
+        if page.is_err() {
+            self.clear_hosting();
+            self.friends.stale = true;
+        }
         match page {
             Ok(_) => self.friends.stale = false,
             Err(why) if self.gaps.reading_after => {

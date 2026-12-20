@@ -253,6 +253,30 @@ pub fn library_body(lib: &Library, cover: &dyn Fn(&str) -> Option<Cover>) -> Vec
     out
 }
 
+/// Only matching playlists, keeping the same row keys as the unfiltered list.
+pub fn playlist_results(lib: &Library, cover: &dyn Fn(&str) -> Option<Cover>) -> Vec<Part> {
+    if !lib.reachable {
+        return library_body(lib, cover);
+    }
+    let mut out = Vec::new();
+    if let Some(why) = &lib.why {
+        out.push(Part::Line(why.clone()));
+    }
+    out.push(Part::Shelves {
+        rows: shelf_rows(&lib.playlists, cover),
+        base: keys::PLAYLISTS,
+        dim: false,
+    });
+    if lib.busy {
+        out.push(Part::Line(words::LOADING.into()));
+    } else if lib.more_playlists {
+        out.push(Part::More { key: keys::MORE_PLAYLISTS, off: false });
+    } else if lib.playlists.is_empty() && lib.why.is_none() {
+        out.push(Part::Line("No matching playlists".into()));
+    }
+    out
+}
+
 /// What the search's results stand on.
 #[derive(Debug, Default)]
 pub struct Results {
