@@ -15,7 +15,7 @@ use orca_interface::pod::{Item, PodView};
 use orca_interface::screens::compact::{self as compact_screen};
 use orca_interface::screens::friends::{self, clean_code};
 use orca_interface::screens::home::{self, Act, Home};
-use orca_interface::screens::intro::{self, intro as intro_screen};
+use orca_interface::screens::intro::{self, intro_with as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
 use orca_interface::screens::pod::add::{self, Add, Tab};
@@ -456,7 +456,7 @@ impl Shell {
             go.since = now;
         }
         let (from, ms) = (go.from, now.duration_since(go.since).as_secs_f64() * 1000.0);
-        let mut node = intro_screen(ui, &self.intro);
+        let mut node = intro_screen(ui, &self.intro, &self.installation.view);
         if from == at || ms > INTRO_MS {
             return node;
         }
@@ -476,7 +476,7 @@ impl Shell {
         let leaving = transition::presence_at(1.0, false, ways::PAGE_OUT, ways::PAGE_OUT, ms);
         let mut before = self.intro.clone();
         opened(from, &mut before);
-        let mut old = intro_screen(ui, &before);
+        let mut old = intro_screen(ui, &before, &self.installation.view);
         let old = router::find_mut(&mut old, "step").map(std::mem::take);
         router::cross_intro(&mut node, old, way, ms as f32, leaving);
         node
@@ -512,7 +512,8 @@ impl Shell {
         let waiting =
             creating && self.connecting_since.is_some_and(|since| since.elapsed() >= WAIT);
         let wait = home::Wait { creating, waiting };
-        let mut node = home::home_with(ui, &model, wait, Some(&mut self.gaps.home));
+        let mut node =
+            home::home_with(ui, &model, wait, Some(&mut self.gaps.home), &self.installation.view);
         if let Some(menu) = router::find_mut(&mut node, "player-menu") {
             router::modify(menu, |n| Effect::grow(t).apply(n));
             menu.item.inert |= !self.menu_open;
@@ -729,6 +730,8 @@ impl Shell {
             self.row.seen.clear();
             self.row.offer_mode = 0;
         }
+        let first = id == ids::INTRO && self.intro.at == 0 && self.intro.reading.is_none();
+        self.installation_page((id == ids::HOME || first).then_some(id));
         let screen = self.screen_node(&mut ui, id, player).unwrap_or_default();
         // The screens cross: the one that is there arrives and the ones before it leave.
         let shown = self.screens.show(
@@ -1381,6 +1384,7 @@ impl Shell {
                     self.install_update(true);
                 }
             }
+            Overlay::Question(Ask::Installation) => self.installation_answer(yes),
             Overlay::Question(Ask::ForgetFriends) => self.forget_answered(yes),
             Overlay::Logs => self.logs_answered(yes),
             Overlay::Question(Ask::Remove) => {
@@ -1546,6 +1550,9 @@ impl Shell {
         if self.menu_open && pressed != home::keys::PLAYER && !item {
             self.menu_open = false;
         }
+        if self.installation_key(pressed) {
+            return;
+        }
         if pressed == home::keys::PLAYER {
             self.menu_open = !self.menu_open;
             if self.menu_open {
@@ -1637,6 +1644,9 @@ impl Shell {
     }
 
     fn intro_keys(&mut self, pressed: Key) {
+        if self.intro.at == 0 && self.intro.reading.is_none() && self.installation_key(pressed) {
+            return;
+        }
         if pressed == intro::keys::NEXT {
             if self.intro.at + 1 < self.intro.pages {
                 self.intro.at += 1;
@@ -3314,6 +3324,110 @@ mod privacy_tests;
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn only_the_first_intro_page_and_home_manage_the_installed_copy() {
+        use super::*;
+        use crate::installation::Reply;
+        use orca_interface::screens::installation::{CopyState, REMOVE};
+
+        let mut shell = crate::more::tests::shell();
+        shell.installation.view.copy = CopyState::Installed("2.5.0".into());
+        shell.activate(REMOVE);
+        assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Installation)));
+        assert_eq!(shell.words_of(Ask::Installation).title, "Uninstall Orca?");
+        shell.activate(asks::CANCEL);
+        assert!(shell.overlay().is_none());
+        assert!(!shell.installation.view.busy);
+        shell.activate(intro::keys::NEXT);
+        shell.activate(REMOVE);
+        assert!(shell.overlay().is_none());
+        shell.intro_done();
+        shell.activate(REMOVE);
+        assert_eq!(shell.overlay(), Some(Overlay::Question(Ask::Installation)));
+        shell.activate(asks::CANCEL);
+
+        // A check on Home is independent of a newer offer for the running copy.
+        shell.available = Some("4.0.0".into());
+        let found = orca_app::update::UpdateState {
+            current: "2.5.1".into(),
+            latest: Some("3.0.0".into()),
+            installable: true,
+        };
+        shell.handle(crate::inbox::Msg::Installation(Reply::Checked(0, Ok(found))));
+        assert_eq!(shell.installation.view.copy, CopyState::Installed("2.5.1".into()));
+        assert_eq!(shell.words_of(Ask::Installation).confirm, "Update to 3.0.0");
+        shell.activate(asks::CANCEL);
+        assert!(shell.overlay().is_none());
+        assert_eq!(shell.available.as_deref(), Some("4.0.0"));
+        assert_eq!(shell.update, Update::Idle);
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn installed_actions_wait_for_confirmation_and_show_update_progress() {
+        use super::*;
+        use crate::inbox::Msg;
+        use crate::installation::Reply;
+        use orca_app::update::{Progress, UpdateState};
+        use orca_interface::screens::installation::{CopyState, REMOVE};
+
+        let mut shell = crate::more::tests::shell();
+        shell.intro_done();
+        shell.installation.view.copy = CopyState::Installed("2.5.0".into());
+        shell.activate(REMOVE);
+        assert!(!shell.installation.view.busy);
+        shell.activate(asks::CONFIRM);
+        assert_eq!(shell.installation.view.notice.as_deref(), Some("Uninstalling Orca"));
+        tokio::task::yield_now().await;
+        shell.drain();
+        assert!(!shell.installation.view.busy);
+
+        let offer = UpdateState {
+            current: "2.5.0".into(),
+            latest: Some("3.0.0".into()),
+            installable: true,
+        };
+        shell.handle(Msg::Installation(Reply::Checked(0, Ok(offer))));
+        assert!(!shell.installation.view.busy);
+        shell.activate(asks::CONFIRM);
+        assert!(shell.installation.updating);
+        shell.handle(Msg::Event(orca_app::Event::UpdateProgress(Progress {
+            step: "verifying",
+            received: 100,
+            total: Some(100),
+        })));
+        assert_eq!(shell.installation.view.notice.as_deref(), Some(panes::words::STEP_VERIFYING));
+        tokio::task::yield_now().await;
+        shell.drain();
+        assert!(!shell.installation.updating);
+        assert!(!shell.installation.view.busy);
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn portable_install_is_single_shot_and_debug_refuses_the_change() {
+        use orca_interface::screens::installation::{CopyState, INSTALL, REMOVE};
+        let mut shell = crate::more::tests::shell();
+        shell.installation.view.copy = CopyState::Portable;
+        shell.activate(INSTALL);
+        shell.activate(INSTALL);
+        shell.activate(REMOVE);
+        assert!(shell.installation.view.busy);
+        assert!(shell.overlay().is_none());
+        tokio::task::yield_now().await;
+        let replies = shell.inbox.take();
+        assert_eq!(replies.len(), 1);
+        for reply in replies {
+            shell.handle(reply);
+        }
+        assert!(!shell.installation.view.busy);
+        assert_eq!(shell.installation.view.copy, CopyState::Hidden);
+        assert_eq!(
+            shell.installation.view.notice.as_deref(),
+            Some("Couldn't install Orca: debug_build")
+        );
+    }
+
     #[tokio::test]
     async fn discord_status_refreshes_in_idle_privacy_settings_only() {
         use super::*;

@@ -82,6 +82,7 @@ pub enum Msg {
     },
     /// An update was installed (this program ends) or why not.
     Installed(Result<(), String>),
+    Installation(crate::installation::Reply),
     /// This month's Pod time, as the shell serializes it.
     Summary(Option<Value>),
     /// Where this computer is, for the live sky, or why not.

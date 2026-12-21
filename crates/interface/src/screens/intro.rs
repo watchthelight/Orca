@@ -732,6 +732,14 @@ fn dots(ui: &Ui, intro: &Intro) -> Node {
 
 /// The intro at one of its pages.
 pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
+    intro_with(ui, intro, &super::installation::Installation::default())
+}
+
+pub fn intro_with(
+    ui: &mut Ui,
+    intro: &Intro,
+    installation: &super::installation::Installation,
+) -> Node {
     let (way, way_name, way_key) = if intro.at > 0 {
         (words::BACK, "back", keys::BACK)
     } else {
@@ -746,7 +754,7 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         ui,
         Button::new(keys::NEXT, "next", Kind::Solid, if last { words::START } else { words::NEXT }),
     );
-    let page = match intro.page() {
+    let mut page = match intro.page() {
         0 => welcome(ui),
         1 => about(ui),
         2 => sky(ui, intro),
@@ -754,6 +762,9 @@ pub fn intro(ui: &mut Ui, intro: &Intro) -> Node {
         4 => picture(ui, intro),
         _ => privacy(ui, intro),
     };
+    if intro.at == 0 && intro.reading.is_none() {
+        page = page.children(installation.controls(ui, false));
+    }
     let actions = Node::new(Style {
         display: Display::Flex,
         gap: Size { width: length(space::S2), height: zero() },
