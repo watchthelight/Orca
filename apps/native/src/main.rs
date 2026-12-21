@@ -22,6 +22,7 @@ mod heart;
 mod host;
 mod icon;
 mod inbox;
+mod installation;
 mod invite_link;
 mod leveldb;
 mod library;

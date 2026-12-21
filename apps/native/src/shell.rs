@@ -93,6 +93,7 @@ pub enum Ask {
     Close,
     Remove,
     EndPodForUpdate,
+    Installation,
     /// "Forget your Orca id?" in the friend settings (more_pages.rs).
     ForgetFriends,
 }
@@ -274,6 +275,7 @@ pub struct Shell {
 
     // The settings panes' own readings.
     pub update: Update,
+    pub installation: crate::installation::Manager,
     pub usage: Option<bool>,
     pub discord: Option<orca_app::discord::DiscordState>,
     pub shortcut: Option<bool>,
@@ -417,6 +419,7 @@ impl Shell {
             crash_sending: false,
             crash_with_log: true,
             update: Update::Idle,
+            installation: crate::installation::Manager::default(),
             usage: None,
             discord: None,
             shortcut: None,
@@ -544,6 +547,9 @@ impl Shell {
         if self.end_pod_for_update {
             return Some(Overlay::Question(Ask::EndPodForUpdate));
         }
+        if self.installation.question.is_some() {
+            return Some(Overlay::Question(Ask::Installation));
+        }
         if self.more.forget_asked {
             return Some(Overlay::Question(Ask::ForgetFriends));
         }
@@ -563,6 +569,7 @@ impl Shell {
             Ask::Leave => words::leave_question(host, other.as_deref()),
             Ask::Close => words::close_question(),
             Ask::EndPodForUpdate => words::update_question(host),
+            Ask::Installation => self.installation.words(),
             Ask::ForgetFriends => crate::more_pages::forget_question(),
             Ask::Remove => {
                 let name = self.removing.as_ref().map_or("", |(_, name)| name.as_str());
@@ -1365,10 +1372,11 @@ impl Shell {
                     || self.notice.as_deref() != Some(words::players_unreadable(error).as_str())
             }
             Msg::Event(Event::UpdateProgress(told)) => {
-                (self.screen == Screen::Settings || self.pod_settings)
-                    && self.settings_pane == Pane::Updates
-                    && matches!(self.update, Update::Installing { .. })
-                    && self.more.progress_shows(told)
+                self.installation.updating
+                    || (self.screen == Screen::Settings || self.pod_settings)
+                        && self.settings_pane == Pane::Updates
+                        && matches!(self.update, Update::Installing { .. })
+                        && self.more.progress_shows(told)
             }
             Msg::Event(Event::Tray(_) | Event::StartupProgress(_)) => false,
             Msg::Event(Event::PodTelemetry(telemetry)) => {
@@ -1616,6 +1624,7 @@ impl Shell {
                     self.more.shortcut_notice = Some(format!("Not saved ({reason}). Try again."));
                 }
             },
+            Msg::Installation(reply) => self.installation.reply(reply),
             Msg::Installed(result) => {
                 if let Err(error) = result {
                     let found = self.available.clone();
@@ -1709,7 +1718,15 @@ impl Shell {
             Event::CloseAsked => self.close_asked = true,
             Event::InvitationOpened => self.collect(),
             Event::Tray(lines) => self.tray_lines = Some(lines),
-            Event::UpdateProgress(told) => self.more.told(&told),
+            Event::UpdateProgress(told) => {
+                self.more.told(&told);
+                if self.installation.updating {
+                    self.installation.view.notice =
+                        Some(orca_interface::screens::settings_panes::Progress::said(
+                            self.more.progress.as_ref(),
+                        ));
+                }
+            }
             Event::StartupProgress(_) => {}
             // The panel reads the lyrics from the library on every frame it is drawn: the
             // event is what wakes the window.

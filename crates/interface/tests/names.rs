@@ -42,6 +42,92 @@ fn the_names_the_pacing_driver_uses_are_there() {
 }
 
 #[test]
+fn installation_actions_fit_the_first_page_and_home_at_the_minimum_size() {
+    let fonts = Fonts::new().expect("fonts");
+    for screen in ["home", "intro"] {
+        for mode in ["portable", "installed"] {
+            let state = format!("{screen}-{mode}");
+            let mut tweens = Tweens::default();
+            let mut commands = Vec::new();
+            let mut frame = Frame::still(&fonts, &mut tweens, (880.0, 600.0), 1.0, &mut commands);
+            let root = lab::build(&mut frame, &fonts, &state, 30.0).expect("first page");
+            let mut tree = Tree::new(root).expect("tree");
+            tree.layout(&fonts, 880.0, 600.0).expect("layout");
+            let portable = mode == "portable";
+            assert_eq!(tree.find("install-orca").is_some(), portable);
+            assert_eq!(tree.find("check-installed").is_some(), !portable);
+            assert_eq!(tree.find("uninstall").is_some(), !portable);
+            let row = tree.find(if portable { "install-orca" } else { "installed" }).expect("row");
+            assert!(row.left >= 0.0 && row.right <= 880.0 && row.bottom <= 600.0);
+            assert!(row.height() <= 36.0, "{state}: {row:?}");
+            if screen == "home" {
+                assert!(tree.find("friends").unwrap().right < row.left);
+            } else {
+                assert!(row.bottom < tree.find("bar").unwrap().top);
+            }
+            if portable {
+                has(&state, &["Install Orca (optional)"]);
+            } else {
+                has(&state, &["Check for updates", "Uninstall"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn installation_status_clears_the_footer_and_the_returning_intro_actions() {
+    use orca_interface::controls::Ui;
+    use orca_interface::marks::Player;
+    use orca_interface::screens::home::{Home, Wait, home_with};
+    use orca_interface::screens::installation::{CopyState, Installation};
+    use orca_interface::screens::intro::{Intro, intro_with};
+    use orca_interface::sky::sky_at;
+    use orca_interface::theme::Theme;
+
+    let fonts = Fonts::new().expect("fonts");
+    let installation = Installation {
+        copy: CopyState::Installed("3.1.52".into()),
+        busy: false,
+        notice: Some("The program is in use. ".repeat(32)),
+    };
+    for footer in [true, false] {
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, (880.0, 600.0), 1.0, &mut commands);
+        let mut ui = Ui { fonts: &fonts, theme: Theme::of(&sky_at(30.0)), frame: &mut frame };
+        let root = if footer {
+            let home = Home {
+                player: Player::Spotify,
+                presence: "",
+                version: Some("3.1.52".into()),
+                act: None,
+                menu: None,
+                failure: None,
+                said: None,
+            };
+            home_with(&mut ui, &home, Wait::default(), None, &installation)
+        } else {
+            intro_with(&mut ui, &Intro::new_pages(), &installation)
+        };
+        let mut tree = Tree::new(root).expect("tree");
+        tree.layout(&fonts, 880.0, 600.0).expect("layout");
+        let row = tree.find("installed").unwrap();
+        let note = tree.find("installation-notice").unwrap();
+        assert!(
+            note.left >= 0.0 && note.right <= 880.0 && note.height() > 0.0,
+            "footer={footer}: {note:?}, row {row:?}"
+        );
+        assert!(tree.regions().iter().any(|region| region.max > 0.0));
+        if footer {
+            assert!((note.center_x() - row.center_x()).abs() < 1.0, "{note:?} {row:?}");
+            assert!(note.bottom < row.top && note.top > tree.find("join").unwrap().bottom);
+        } else {
+            assert!(note.top > row.bottom && note.bottom < tree.find("bar").unwrap().top);
+        }
+    }
+}
+
+#[test]
 fn larger_text_leaves_next_and_mute_separate() {
     let fonts = Fonts::new().expect("fonts");
     for scale in [1.0, 1.2, 1.25] {

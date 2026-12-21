@@ -1,6 +1,5 @@
 // <wtl> project: orca | file: crates/interface/src/screens/home.rs | author: watchthelight </wtl>
 //! Home (screens/Home.svelte): which music player is in use, and the two ways into a Pod.
-//! Nothing else is needed to begin, so nothing else is here.
 
 use orca_ui::anim::{Key, key, sub};
 use orca_ui::icon::Icon;
@@ -8,6 +7,7 @@ use orca_ui::sk;
 use orca_ui::tree::taffy::prelude::*;
 use orca_ui::tree::{Corners, Look, Node, Shadow, solid};
 
+use super::installation::Installation;
 use crate::widgets::{Button, Kind as WidgetKind, button};
 
 use crate::controls::{Ui, mix};
@@ -424,12 +424,18 @@ fn quiet(ui: &mut Ui, name: &'static str, key: Key, icon: Icon, words: &str) -> 
 
 /// The home screen as a tree of boxes.
 pub fn home(ui: &mut Ui, home: &Home) -> Node {
-    home_with(ui, home, Wait::default(), None)
+    home_with(ui, home, Wait::default(), None, &Installation::default())
 }
 
 /// The home screen while a Pod may be being made. `labels` keeps the words of the two buttons
 /// from one frame to the next, so that they cross when they change.
-pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Labels>) -> Node {
+pub fn home_with(
+    ui: &mut Ui,
+    home: &Home,
+    wait: Wait,
+    labels: Option<&mut Labels>,
+    installation: &Installation,
+) -> Node {
     let theme = ui.theme;
     // `.home__rest` and `.home__glyph` ease their opacity over a state change.
     let ms = crate::motion::duration::STATE as f32;
@@ -537,12 +543,13 @@ pub fn home_with(ui: &mut Ui, home: &Home, wait: Wait, labels: Option<&mut Label
         ..flex_row(0.0)
     })
     .name("foot")
-    .children([settings, friends]);
+    .children([settings, friends])
+    .children(installation.controls(ui, true));
     foot.item.look.opacity = rest;
     foot.item.inert = wait.creating;
     if let Some(version) = &home.version {
         foot = foot.child(Node::text(
-            ui.fonts.shape(version, &text::META.tabular()),
+            ui.fonts.shape(&format!("Running {version}"), &text::META.tabular()),
             text::META.line,
             theme.fg_soft,
         ));

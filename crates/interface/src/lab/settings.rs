@@ -70,7 +70,11 @@ pub fn build<'a>(
             settings::settings_with(&mut ui, &view, &mut name, &mut code, &mut lab_beyond())
         }
         "friends" => friends::friends(&mut ui, &lab_friends(), &mut Field::new("")),
-        "intro" => intro::intro(&mut ui, &intro::Intro::without_picture()),
+        "intro" | "intro-installed" | "intro-portable" => intro::intro_with(
+            &mut ui,
+            &intro::Intro::without_picture(),
+            &super::installation(state),
+        ),
         "intro-2" | "intro-3" | "intro-4" | "intro-5" => {
             let at = (state.as_bytes()[state.len() - 1] - b'0') as usize - 1;
             intro::intro(&mut ui, &intro::Intro { at, ..intro::Intro::without_picture() })

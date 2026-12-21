@@ -167,7 +167,7 @@ const SITES: &[Site] = &[
         titles: 1,
         props: 1,
         missing: 0,
-        native: "none: a Question",
+        native: "apps/native installation.rs: the question heading",
     },
     Site {
         file: "ui/PictureChoice.svelte",

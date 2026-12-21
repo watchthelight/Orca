@@ -62,7 +62,13 @@ pub fn build<'a>(
                 failure: None,
                 said: None,
             };
-            home_with(&mut ui, &model, Wait { creating: true, waiting: true }, None)
+            home_with(
+                &mut ui,
+                &model,
+                Wait { creating: true, waiting: true },
+                None,
+                &Default::default(),
+            )
         }
         "join-listed" | "join-busy" => {
             let busy = state == "join-busy";

@@ -27,7 +27,8 @@ use crate::controls::Ui;
 use crate::field::Field;
 use crate::marks::Player;
 use crate::pod::PodView;
-use crate::screens::home::{Act, Home, home};
+use crate::screens::home::{Act, Home, Wait, home_with};
+use crate::screens::installation::{CopyState, Installation};
 use crate::screens::{invite, name, standby};
 use crate::sky::{painted, sky_at};
 use crate::strings::players;
@@ -101,6 +102,17 @@ fn build_state<'a>(
     settings::build(frame, fonts, state, elevation)
 }
 
+fn installation(state: &str) -> Installation {
+    let copy = if state.ends_with("-installed") {
+        CopyState::Installed("2.5.0".into())
+    } else if state.ends_with("-portable") {
+        CopyState::Portable
+    } else {
+        CopyState::Hidden
+    };
+    Installation { copy, ..Installation::default() }
+}
+
 /// The screens before a Pod and the Pod's own screens without a queue.
 fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f64) -> Option<Node> {
     let sky = sky_at(elevation);
@@ -108,7 +120,8 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
     let mut ui = Ui { fonts, theme, frame };
     let mut bar_actions = Vec::new();
     let screen = match state {
-        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" | "home-replaced" => {
+        "home" | "home-tidal" | "home-closed" | "home-failed" | "home-menu" | "home-replaced"
+        | "home-installed" | "home-portable" => {
             let mut h = Home {
                 player: Player::Spotify,
                 presence: players::CONNECTED,
@@ -119,6 +132,9 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                 said: None,
             };
             match state {
+                "home-installed" | "home-portable" => {
+                    h.version = Some(env!("CARGO_PKG_VERSION").into())
+                }
                 "home-replaced" => h.said = Some(crate::strings::home::replaced("0.1.0")),
                 "home-tidal" => h.player = Player::Tidal,
                 "home-closed" => {
@@ -145,7 +161,7 @@ fn first<'a>(frame: &mut Frame<'a>, fonts: &'a Fonts, state: &str, elevation: f6
                 }
                 _ => {}
             }
-            home(&mut ui, &h)
+            home_with(&mut ui, &h, Wait::default(), None, &installation(state))
         }
         "name" | "join" => {
             ui.frame.focused = Some(name::keys::FIELD);

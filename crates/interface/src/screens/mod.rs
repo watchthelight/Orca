@@ -5,6 +5,7 @@ pub mod compact;
 pub mod doc;
 pub mod friends;
 pub mod home;
+pub mod installation;
 pub mod intro;
 pub mod invite;
 pub mod lab_pages;
