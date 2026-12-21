@@ -149,8 +149,12 @@ fn the_pod_and_settings_have_their_ways() {
         "{ duration: springDuration(SPRING_SMOOTH), easing: springEasing(SPRING_SMOOTH) }"
     ));
     let settings = source("screens/Settings.svelte");
-    assert!(settings.contains("transition: translate var(--t-move) var(--ease);"));
-    assert!(settings.contains("<div class=\"settings__page\" transition:quickBlur>"));
+    // The web page now switches tabs immediately. The native interface still
+    // crossfades them, with the standard curve on its sidebar glide.
+    assert!(settings.contains("transition: translate var(--t-move) var(--ease-enter);"));
+    assert!(settings.contains("<div class=\"settings__page\">"));
+    assert!(!settings.contains("transition:quickBlur"));
+    assert_eq!(at_progress(ways::MOVE, 0.5), orca_interface::motion::curve::standard(0.5));
     assert!(settings.contains("<div class=\"settings__pages\" in:soft|global>"));
     assert_eq!(ways::MOVE.ms, duration::MOVE as f32);
     let art = source("pod/Artwork.svelte");
