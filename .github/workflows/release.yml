@@ -309,6 +309,10 @@ jobs:
           album=9747637a7c46b16b328b78dc3dda9ad995e71d4e
           git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$album"
           git -C "$RUNNER_TEMP/attach" restore --source="$album" --worktree -- attach/spotify-library.js
+          # A Qobuz track that is looked up too late must not replace the queue.
+          late=fa4c8092051067807eeb47ea506f334dcc20362e
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$late"
+          git -C "$RUNNER_TEMP/attach" restore --source="$late" --worktree -- attach/qobuz.js
           for placeholder in crates/players/src/attach/*.js; do
             f=${placeholder##*/}
             src="$RUNNER_TEMP/attach/attach/$f"
